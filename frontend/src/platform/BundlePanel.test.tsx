@@ -309,6 +309,8 @@ test("says why a case cannot be chosen, and when nothing is left", async () => {
   expect(screen.queryByRole("button", { name: "Download bundle" })).toBeNull();
 });
 
+type User = ReturnType<typeof userEvent.setup>;
+
 async function readyToDownload(routes: Record<string, unknown> = {}) {
   const panel = await open(routes);
   await panel.user.click(box(/^one/));
@@ -322,20 +324,10 @@ async function readyToDownload(routes: Record<string, unknown> = {}) {
 }
 
 test.each([
-  [
-    "cancelling",
-    (user: ReturnType<typeof userEvent.setup>) =>
-      user.click(button("Cancel preview")),
-  ],
-  [
-    "changing the selection",
-    (user: ReturnType<typeof userEvent.setup>) => user.click(box(/^two/)),
-  ],
-  [
-    "closing",
-    (user: ReturnType<typeof userEvent.setup>) =>
-      user.click(button("Close export")),
-  ],
+  ["cancelling", (user: User) => user.click(button("Cancel preview"))],
+  ["changing the selection", (user: User) => user.click(box(/^two/))],
+  ["taking a review back", (user: User) => user.click(box("I reviewed one"))],
+  ["closing", (user: User) => user.click(button("Close export"))],
   [
     "signing in as someone else",
     async () => sessionStorage.setItem("platform-token", "bob"),
@@ -380,10 +372,10 @@ test("a late preview never replaces a newer selection", async () => {
 });
 
 test("a refused download keeps what still exists selected", async () => {
-  let reads = 0;
   const { user } = await readyToDownload({
-    [CHOICES]: () =>
-      reads++ ? choices({ imports: [source("import-b", "Stew")] }) : choices(),
+    [CHOICES + "?import_id=import-a"]: choices({
+      imports: [source("import-b", "Stew")],
+    }),
     [EXPORT]: refuse(404, "One of these cases or sources was not found."),
   });
   await user.click(button("Download bundle"));
@@ -402,6 +394,7 @@ test("a refused download keeps what still exists selected", async () => {
 
 test("a changed preview asks for another review", async () => {
   const { user } = await readyToDownload({
+    [CHOICES + "?import_id=import-a"]: choices(),
     [EXPORT]: refuse(409, {
       code: "preview_changed",
       message: "This bundle changed.",
@@ -433,24 +426,37 @@ test("a lost reply keeps the review for another try", async () => {
   await waitFor(() => expect(saved).toHaveLength(1));
 });
 
-test("sources that share a name stay apart, and a cut list keeps a chosen one", async () => {
-  let reads = 0;
-  const same = { imports: [source("aaaaaaaa-1"), source("bbbbbbbb-2")] };
+test("sources that share a name stay apart", async () => {
   const { user } = await open({
-    [CHOICES]: () =>
-      reads++
-        ? choices({ imports: [source("new", "Pie")], imports_truncated: true })
-        : choices(same),
-    [PREVIEW]: refuse(413, "Too large."),
+    [CHOICES]: choices({
+      imports: [source("aaaaaaaa-1"), source("bbbbbbbb-2")],
+    }),
   });
-  await user.click(box(/^one/));
   await user.click(box(/^Attach Soup.*\(bbbbbbbb\)$/));
-  await user.click(button("Preview bundle"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Too large.");
+  expect(box(/^Attach Soup.*\(aaaaaaaa\)$/)).not.toBeChecked();
+});
+
+test.each([
+  ["keeps a chosen source that still exists", true],
+  ["drops a chosen source that is gone", false],
+])("a list that is cut short %s", async (_, exists) => {
+  const newer = [source("new", "Pie")];
+  const { user } = await readyToDownload({
+    [CHOICES + "?import_id=import-a"]: choices({
+      imports: exists ? [...newer, source("import-a")] : newer,
+      imports_truncated: true,
+    }),
+    [EXPORT]: refuse(404, "One of these cases or sources was not found."),
+  });
+  await user.click(button("Download bundle"));
   expect(
     await screen.findByRole("checkbox", { name: /^Attach Pie/ }),
   ).toBeVisible();
-  expect(box(/^Attach Soup/)).toBeChecked();
+  if (exists) expect(box(/^Attach Soup/)).toBeChecked();
+  else
+    expect(
+      screen.getByText(/^No longer available, so not selected: Soup/),
+    ).toBeVisible();
 });
 
 test("a failed list can be read again, and a 401 signs out", async () => {

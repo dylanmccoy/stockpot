@@ -237,8 +237,13 @@ def _is_cooking(digits: str) -> bool:
     return True
 
 
-def redact_text(value: str) -> tuple[str, int, list[str]]:
-    """Redact recognizable credentials, emails, and phone numbers from prompt text."""
+def redact_text(value: str, extra=()) -> tuple[str, int, list[str]]:
+    """Redact recognizable credentials, emails, and phone numbers from prompt text.
+
+    `extra` holds more rules, each a name, a pattern and its replacement. They run once the
+    credentials and addresses are gone, whose shape they could break, and before the phone
+    rule, which would leave part of a long code behind.
+    """
     text, total = _redact_private_keys(value)
     categories: list[str] = ["private_key"] if total else []
 
@@ -258,6 +263,8 @@ def redact_text(value: str) -> tuple[str, int, list[str]]:
         before = text
         for name, pattern in (*_SECRET_RULES, ("email", _EMAIL)):
             text = apply(name, pattern, _remove, text)
+        for name, pattern, replace in extra:
+            text = apply(name, pattern, replace, text)
         text = apply("phone", _DIGITS, lambda m: m[0] if _is_cooking(m[0]) else REDACTED, text)
         if text == before:
             break

@@ -341,18 +341,16 @@ function BundleForm({ onClose }: { onClose: () => void }) {
   const load = useCallback(async () => {
     const ticket = ++latestList.current;
     try {
-      const next = await read<Choices>("/evaluation-bundles/choices");
+      // The list is cut short, so the chosen sources are asked for by ID.
+      const wanted = shown.current.picked.imports
+        .slice(0, 100)
+        .map((id) => "import_id=" + encodeURIComponent(id));
+      const next = await read<Choices>(
+        "/evaluation-bundles/choices" +
+          (wanted.length ? "?" + wanted.join("&") : ""),
+      );
       if (!next || ticket !== latestList.current) return;
       const { choices: before, picked: now } = shown.current;
-      // A source missing from a list that was cut short may still exist.
-      if (next.imports_truncated)
-        next.imports.push(
-          ...(before?.imports ?? []).filter(
-            (s) =>
-              now.imports.includes(s.import_id) &&
-              !next.imports.some((other) => other.import_id === s.import_id),
-          ),
-        );
       const manifest =
         next.manifests.find((m) => m.manifest_id === now.manifest) ??
         next.manifests[0];
@@ -406,6 +404,16 @@ function BundleForm({ onClose }: { onClose: () => void }) {
     forget();
     setDropped("");
     setPicked(next);
+  }
+
+  /** Marks one item, or takes the mark back, which also stops a download on its way. */
+  function review(kind: keyof Picked, id: string) {
+    if (working === "export") {
+      latest.current++;
+      setWorking(null);
+    }
+    setStatus("");
+    setReviewed((now) => ({ ...now, [kind]: toggled(now[kind], id) }));
   }
 
   async function act<T>(
@@ -652,12 +660,7 @@ function BundleForm({ onClose }: { onClose: () => void }) {
                   entry={entry}
                   removals={removalsOf("case", entry.case_id)}
                   reviewed={reviewed.cases.includes(entry.case_id)}
-                  onReview={() =>
-                    setReviewed((now) => ({
-                      ...now,
-                      cases: toggled(now.cases, entry.case_id),
-                    }))
-                  }
+                  onReview={() => review("cases", entry.case_id)}
                 />
               ))}
               {attachments.map((source, index) => {
@@ -669,12 +672,7 @@ function BundleForm({ onClose }: { onClose: () => void }) {
                     name={names.get(id) ?? id}
                     removals={removalsOf("import", id)}
                     reviewed={reviewed.imports.includes(id)}
-                    onReview={() =>
-                      setReviewed((now) => ({
-                        ...now,
-                        imports: toggled(now.imports, id),
-                      }))
-                    }
+                    onReview={() => review("imports", id)}
                   />
                 );
               })}

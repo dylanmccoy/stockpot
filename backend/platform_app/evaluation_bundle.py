@@ -11,7 +11,7 @@ import math
 import re
 from typing import Any, NamedTuple, cast
 
-from fastapi import Depends, HTTPException, Response
+from fastapi import Depends, HTTPException, Query, Response
 from pydantic import Field, ValidationInfo, field_validator
 
 from platform_app import evaluation, evaluation_runs, imports
@@ -53,7 +53,8 @@ _MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 _RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
-_LETTER_BY_DIGIT = re.compile(r"[A-Za-z][0-9]|[0-9][A-Za-z]")
+# A signed web token. Its middle part can be short, and holds what it says about a person.
+_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?")
 _MIXED = re.compile(r"[A-Za-z][0-9]|[0-9][A-Za-z]|[a-z][A-Z]")
 _SESSION = re.compile(r"""(?<![\w.-])((?:(?:[\w.-]*(?:\.sid|sessid))["']?\s*[:=]|sid\s*=)\s*["']?)([^\s;&"'<>,]+)""",
                       re.I)
@@ -154,32 +155,26 @@ def _token(match):
     return run
 
 
-def _redact(value: str, identifiers: Identifiers) -> tuple[str, int, set[str]]:
+def _redact(value: str, identifiers: Identifiers) -> tuple[str, int, list[str]]:
     """The text without credentials, contact details and household identifiers, and what was removed."""
-    total, kinds = 0, set()
-
-    def remove(kind, pattern, replace, text):
-        def change(match):
-            nonlocal total
-            result = replace(match)
-            if result != match[0]:
-                total += 1
-                kinds.add(kind)
-            return result
-        return pattern.sub(change, text)
-
     def mark(match):
         return REDACTED
 
-    # IDs go first. The phone rule of `redact_text` would leave part of one behind.
-    value = remove("identifier", identifiers.ids, mark, value)
-    value = remove("identifier", _UUID, mark, value)
-    value = remove("token", _SESSION, lambda m: m[0] if m[2].startswith(REDACTED) else m[1] + REDACTED, value)
-    value = remove("token", _RUN, _token, value)
-    value, count, categories = redact_text(value)
-    # Usernames go last, so an address that holds one is removed whole.
-    value = remove("username", identifiers.names_or_mark, lambda m: m[0] if m[0][0] == "[" else REDACTED, value)
-    return value, total + count, kinds | set(categories)
+    text, count, kinds = redact_text(value, (
+        ("token", _SESSION, lambda match: match[1] + REDACTED), ("token", _JWT, mark),
+        ("identifier", identifiers.ids, mark), ("identifier", _UUID, mark), ("token", _RUN, _token)))
+    # Usernames go last, so that an address holding one is removed whole.
+    named = 0
+
+    def name(match):
+        nonlocal named
+        if match[0].startswith("["):
+            return match[0]
+        named += 1
+        return REDACTED
+
+    text = identifiers.names_or_mark.sub(name, text)
+    return text, count + named, sorted({*kinds, "username"} if named else kinds)
 
 
 def _cleaned(record, identifiers, kind, record_id, removals) -> dict[str, Any]:
@@ -189,7 +184,7 @@ def _cleaned(record, identifiers, kind, record_id, removals) -> dict[str, Any]:
             return value
         text, count, kinds = _redact(value, identifiers)
         if count:
-            removals.append({"kind": kind, "id": record_id, "path": path, "categories": sorted(kinds), "count": count})
+            removals.append({"kind": kind, "id": record_id, "path": path, "categories": kinds, "count": count})
         return text
     return cast(dict[str, Any], walk(record, visit))
 
@@ -375,36 +370,40 @@ def _not_found():
     return HTTPException(404, "One of these cases or sources was not found.")
 
 
-def _household(engine, actor, import_ids, sealed, used_bytes):
-    """What names this household, the chosen sources and those left out, as of one moment."""
+def _sources(connection, actor, import_ids, sealed):
+    """The chosen sources of this household by import, and those left out."""
     sources, exclusions = {}, []
-    with read_transaction(engine) as connection:
-        members = [dict(row) for row in execute(
-            connection, "SELECT id, username FROM users WHERE household_id = :household",
-            household=actor["household_id"]).mappings()]
-        for import_id in import_ids:
-            row = one(connection, """SELECT s.digest, s.media_type, b.byte_size FROM imports i
-                JOIN import_sources s ON s.id = i.source_id
-                JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
-                WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
-                id=import_id, household=actor["household_id"])
-            if row is None:
-                raise _not_found()
-            if row["digest"] in sealed.inputs:
-                exclusions.append(_exclusion("import", import_id, "sealed"))
-            else:
-                sources[import_id] = row
-        # Checked before anything large is decompressed or redacted.
-        if used_bytes + sum(row["byte_size"] for row in sources.values()) > BYTE_LIMIT:
-            raise _too_large("These cases and sources hold more than 10 MiB of text. Choose fewer.")
-        attached = {}
-        for import_id, row in sources.items():
-            raw = imports.stored_bytes(connection, actor["household_id"], row["digest"])
-            try:
-                attached[import_id] = {"media_type": row["media_type"], "text": raw.decode("utf-8-sig")}
-            except UnicodeDecodeError:
-                exclusions.append(_exclusion("import", import_id, "not_text"))
-    return Identifiers(actor["household_id"], members), attached, exclusions
+    for import_id in import_ids:
+        row = one(connection, """SELECT s.digest, s.media_type, b.byte_size FROM imports i
+            JOIN import_sources s ON s.id = i.source_id
+            JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
+            WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
+            id=import_id, household=actor["household_id"])
+        if row is None:
+            raise _not_found()
+        if row["digest"] in sealed.inputs:
+            exclusions.append(_exclusion("import", import_id, "sealed"))
+        else:
+            sources[import_id] = row
+    return sources, exclusions
+
+
+def _fitting(cases, dataset, identifiers):
+    """The v1 entries of the cases that fit one, not yet redacted, and the others with their reason."""
+    entries, exclusions = {}, []
+    for case, page in cases:
+        _refuse_unwritable(case)
+        try:
+            entry = _entry(case, page, dataset.manifest["dataset_version"], identifiers)
+        except _Unsupported as exc:
+            exclusions.append(_exclusion("case", case["id"], "unsupported_case",
+                                         f"A bundle cannot hold this case. {_printable(str(exc))}."))
+            continue
+        if _names_a_member(entry, identifiers):
+            exclusions.append(_exclusion("case", case["id"], "username_in_recipe"))
+        else:
+            entries[case["id"]] = entry
+    return entries, exclusions
 
 
 class Built(NamedTuple):
@@ -426,42 +425,49 @@ def build(engine, actor, selection: Selection):
         raise _not_found()
     sealed = sealed_cases(datasets)
 
-    pages, exclusions = {}, []
+    chosen, exclusions = [], []
     for case_id in sorted(selection.case_ids):
-        code = _ineligible(selection.manifest_id, known[case_id], sealed)
+        case = known[case_id]
+        code = _ineligible(selection.manifest_id, case, sealed)
         if code:
             exclusions.append(_exclusion("case", case_id, code))
         else:
-            pages[case_id] = _case_page(dataset, known[case_id])
-    identifiers, sources, left_out = _household(
-        engine, actor, sorted(selection.import_ids), sealed, sum(map(len, pages.values())))
+            chosen.append((case, _case_page(dataset, case)))
+
+    household = actor["household_id"]
+    with read_transaction(engine) as connection:
+        members = execute(connection, "SELECT id, username FROM users WHERE household_id = :household",
+                          household=household).mappings()
+        identifiers = Identifiers(household, [dict(row) for row in members])
+        rows, left_out = _sources(connection, actor, sorted(selection.import_ids), sealed)
+        fitting, unfit = _fitting(chosen, dataset, identifiers)
+        # Checked before anything large is decompressed or redacted.
+        if (sum(len(page) for case, page in chosen if case["id"] in fitting)
+                + sum(row["byte_size"] for row in rows.values())) > BYTE_LIMIT:
+            raise _too_large("These cases and sources hold more than 10 MiB of text. Choose fewer.")
+        stored = {import_id: imports.stored_bytes(connection, household, row["digest"])
+                  for import_id, row in rows.items()}
 
     removals, entries, attachments = [], [], []
-    for case_id, page in pages.items():
-        case = known[case_id]
-        _refuse_unwritable(case)
-        try:
-            entry = _entry(case, page, dataset.manifest["dataset_version"], identifiers)
-        except _Unsupported as exc:
-            exclusions.append(_exclusion("case", case_id, "unsupported_case",
-                                         f"A bundle cannot hold this case. {_printable(str(exc))}."))
-            continue
-        if _names_a_member(entry, identifiers):
-            exclusions.append(_exclusion("case", case_id, "username_in_recipe"))
-            continue
+    for case_id, entry in fitting.items():
         # The checks report a path, so each record is named in front of its fields.
         refuse_split_keys({case_id: entry})
         entry = _cleaned(entry, identifiers, "case", case_id, removals)
         refuse_leaks({case_id: entry})
         entry["input"]["sha256"] = _sha256(entry["input"]["text"].encode())
         entries.append({**entry, "digest": _sha256(encode_bundle(entry))})
-    for import_id, source in sources.items():
+    for import_id, raw in stored.items():
+        try:
+            source = {"media_type": rows[import_id]["media_type"], "text": raw.decode("utf-8-sig")}
+        except UnicodeDecodeError:
+            left_out.append(_exclusion("import", import_id, "not_text"))
+            continue
         name = f"source {import_id}"
         refuse_split_keys({name: source})
         source = _cleaned(source, identifiers, "import", import_id, removals)
         refuse_leaks({name: source})
         attachments.append((_sha256(source["text"].encode()), import_id, source))
-    exclusions = sorted(exclusions, key=lambda item: item["id"]) + left_out
+    exclusions = sorted(exclusions + unfit, key=lambda item: item["id"]) + left_out
     if not entries:
         return Built(None, None, [], [], exclusions)
 
@@ -501,8 +507,11 @@ def _shown(value):
     return _printable(value) if isinstance(value, str) and value.strip() else None
 
 
-def choices(engine, actor):
-    """What can be chosen, and why a case cannot. A sealed case is only counted."""
+def choices(engine, actor, chosen=()):
+    """What can be chosen, and why a case cannot. A sealed case is only counted.
+
+    `chosen` names imports to list even past the limit, so one that is missing no longer exists.
+    """
     datasets = read_datasets()
     sealed = sealed_cases(datasets)
     manifests = []
@@ -521,23 +530,30 @@ def choices(engine, actor):
                 "available": code is None, "code": code, "reason": code and REASONS[code]})
         manifests.append({"manifest_id": manifest_id, "dataset_version": _printable(dataset.manifest["dataset_version"]),
                           "sealed_count": held_back, **capped("cases", cases, LISTED_CASES)})
+    select = """SELECT i.id AS import_id, json_extract(d.document, '$.title') AS title, i.state,
+        s.media_type, s.captured_at, b.byte_size FROM imports i
+        JOIN import_sources s ON s.id = i.source_id
+        JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
+        JOIN import_drafts d ON d.id = i.head_id
+        WHERE i.household_id = :household AND s.household_id = :household"""
+    household = actor["household_id"]
     with read_transaction(engine) as connection:
-        rows = execute(connection, """SELECT i.id AS import_id, json_extract(d.document, '$.title') AS title, i.state,
-            s.media_type, s.captured_at, b.byte_size FROM imports i
-            JOIN import_sources s ON s.id = i.source_id
-            JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
-            JOIN import_drafts d ON d.id = i.head_id
-            WHERE i.household_id = :household AND s.household_id = :household
-            ORDER BY i.rowid DESC LIMIT :limit""", household=actor["household_id"], limit=LISTED_IMPORTS + 1).mappings()
-        sources = [dict(row) for row in rows]
-    return {"manifests": manifests, **capped("imports", sources, LISTED_IMPORTS),
+        newest = execute(connection, select + " ORDER BY i.rowid DESC LIMIT :limit", household=household,
+                         limit=LISTED_IMPORTS + 1).mappings()
+        listed = capped("imports", [dict(row) for row in newest], LISTED_IMPORTS)
+        names = {row["import_id"] for row in listed["imports"]}
+        older = [one(connection, select + " AND i.id = :id", household=household, id=import_id)
+                 for import_id in dict.fromkeys(chosen) if import_id not in names]
+        listed["imports"] += [dict(row) for row in older if row]
+    return {"manifests": manifests, **listed,
             "case_limit": CASE_LIMIT, "import_limit": IMPORT_LIMIT, "byte_limit": BYTE_LIMIT}
 
 
 def install(app, authenticate, engine):
     @app.get("/api/evaluation-bundles/choices")
-    def bundle_choices(actor=Depends(authenticate)):
-        return choices(engine, actor)
+    def bundle_choices(import_id: list[str] = Query(default=[], max_length=LISTED_IMPORTS),
+                       actor=Depends(authenticate)):
+        return choices(engine, actor, import_id)
 
     @app.post("/api/evaluation-bundles/preview")
     def preview_bundle(payload: Selection, actor=Depends(authenticate)):

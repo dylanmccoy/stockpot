@@ -265,6 +265,22 @@ COOKIE = "9c1f0d2ab34cd56ef7890a1b2c3d4e5f"
     ("Mail alice@home.example", "Mail [REDACTED]", ["email"]),
     ("Checked by Alice on 2026-12-18.", "Checked by [REDACTED] on [REDACTED].", ["phone", "username"]),
     ("-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----", "[REDACTED]", ["private_key"]),
+    # One rule must not break the shape that another one looks for.
+    ("Authorization: Bearer ya29a0AfH6SMBx7Qm2Lk9Pz4Rt8+Wq/Hunter/Secret+Tail==", "Authorization: Bearer [REDACTED]",
+     ["bearer_token"]),
+    ("Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwaW4iOiI0MiJ9.c2lnbmF0dXJl", "Bearer [REDACTED]",
+     ["bearer_token"]),
+    ("saw eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJwaW4iOiI0MiJ9.c2lnbmF0dXJl here", "saw [REDACTED] here", ["token"]),
+    ("defaultDatabaseAdministratorAccountPassword: correct horse battery", "[REDACTED]: [REDACTED]",
+     ["secret_assignment", "token"]),
+    ("PAYMENTS_GATEWAY_PRODUCTION2024_SECRET_KEY=s3cr3tvalue", "[REDACTED]=[REDACTED]",
+     ["secret_assignment", "token"]),
+    ("Mail john.smithfamilykitchen1985recipes@smithhouse.net", "Mail [REDACTED]", ["email"]),
+    ("-----BEGIN PRIVATE KEY-----MIIEvQIBADANBgkqhkiG9w0BAQEFAASC+BKcwggSj/AgEAAoIBAQC7\nVJTUt9Us8cKj+MzEfYyj\n"
+     "-----END PRIVATE KEY-----", "[REDACTED]", ["private_key"]),
+    ("sid=0b9f7a52-3c1d-4e8a-9f60-7d2c41a5e913.Zm9vYmFyc2ln", "sid=[REDACTED]", ["token"]),
+    ("Mail 0b9f7a52-3c1d-4e8a-9f60-7d2c41a5e913@home.example", "Mail [REDACTED]", ["email"]),
+    ("Visit x0EDSm_1234567890-abcDEF12345678", "Visit [REDACTED]", ["token"]),
     ("malice in 1 cup sugar", "malice in 1 cup sugar", None),
     ("Country-Bread-With-Roasted-Garlic-And-2-Tomatoes", "Country-Bread-With-Roasted-Garlic-And-2-Tomatoes", None),
     ("Bake at 350 degrees for 25 - 30 minutes", "Bake at 350 degrees for 25 - 30 minutes", None),
@@ -280,7 +296,8 @@ def test_redaction_table(platform, dataset, wording, expected, kinds):
         [("case", "one", path, kinds) for path in ("input.text", "provenance")] if kinds else [])
     file = export(alice, shown, manifest_id="one", case_ids=["one"])
     assert file.json() == shown["bundle"]
-    for secret in (TOKEN, COOKIE, "0b9f7a52", "short1", "hunter2", "abc.def", "home.example", "867-5309"):
+    for secret in (TOKEN, COOKIE, "0b9f7a52", "short1", "hunter2", "abc.def", "home.example", "867-5309", "Hunter", "eyJ",
+                   "c2ln", "horse", "s3cr3t", "smith", "MIIE", "VJTU", "Zm9v", "1234567890"):
         assert secret not in response.text and secret not in file.text
 
 
@@ -563,6 +580,33 @@ def test_the_real_size_limit(platform, dataset):
     assert finished["code"] == "too_large" and finished["byte_size"] > finished["byte_limit"] == 10_485_760
     before = preview(alice, ["large"], "one").json()["detail"]
     assert before["code"] == "too_large" and "byte_size" not in before
+
+
+def test_a_large_case_that_is_left_out_does_not_count(platform, dataset, monkeypatch):
+    large = "x " * 5000
+    dataset(case("fits"), case("wrong", large, media_type="image/png"), case("named", large, expected={
+        "title": "Eggs", "ingredients": [{"text": "1 egg", "group": None}], "steps": []}))
+    monkeypatch.setattr(evaluation_bundle, "BYTE_LIMIT", 5000)
+    shown = preview(platform.register("egg"), ["fits", "wrong", "named"], "one").json()
+    assert [entry["case_id"] for entry in shown["bundle"]["entries"]] == ["fits"]
+    assert [item["id"] for item in shown["exclusions"]] == ["named", "wrong"]
+
+
+def test_the_list_still_names_a_chosen_source_past_its_end(platform, monkeypatch):
+    monkeypatch.setattr(evaluation_bundle, "LISTED_IMPORTS", 1)
+    alice, bob = platform.register("alice"), platform.register("bob")
+    first, last = capture(alice, "<h1>Soup</h1><p>1</p>"), capture(alice, "<h1>Stew</h1><p>2</p>", "second")
+    foreign = capture(bob, "<h1>Bob's pie</h1><p>3</p>")
+
+    def listed(*chosen):
+        answer = alice.get(BUNDLES + "/choices", params={"import_id": chosen}).json()
+        return [item["title"] for item in answer["imports"]], answer["imports_truncated"]
+
+    assert listed() == (["Stew"], True)
+    assert listed(first["id"], last["id"], foreign["id"], "nothing") == (["Stew", "Soup"], True)
+    gone = alice.request("DELETE", "/api/imports/" + first["id"], json={"operation_id": "delete"})
+    assert gone.status_code == 200
+    assert listed(first["id"]) == (["Stew"], False)
 
 
 def test_unknown_and_foreign_ids_look_the_same(platform):
