@@ -59,6 +59,26 @@ beforeEach(() => {
   sessionStorage.setItem("platform-token", "test");
 });
 
+test("an action's omitted line does not read as an unknown quantity", async () => {
+  const input = { action_label: "Toast", resolved_quantity: null };
+  request.mockResolvedValueOnce({
+    ...plan,
+    engineering_inputs: [
+      { ...input, source_label: "walnuts and pecans", omitted: true },
+      { ...input, source_label: "salt", omitted: false },
+    ],
+  });
+  renderPanel(<CookPlanPanel recipe={recipe} />);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Open cooking plan" }),
+  );
+  const lines = await screen.findAllByText(/^Toast · /);
+  expect(lines.map((line) => line.textContent)).toEqual([
+    "Toast · walnuts and pecans Omitted",
+    "Toast · salt Unknown quantity",
+  ]);
+});
+
 test("explicit choices and scaling are submitted separately from the recipe", async () => {
   const user = userEvent.setup();
   request

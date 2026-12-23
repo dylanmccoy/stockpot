@@ -1266,3 +1266,63 @@ test("a comparison that went out of date has to be made again", async () => {
     screen.getByRole("button", { name: "Compare again" }),
   ).toBeInTheDocument();
 });
+
+test("a comparison and its conflict show the author's decimals", async () => {
+  const decimal: Document = {
+    ...proposal,
+    engineering: {
+      ...proposal.engineering!,
+      totals: [{ ingredient_id: "butter", quantity: "59147/250", unit: "g" }],
+    },
+  };
+  const view: Conversion = {
+    ...stale,
+    document: decimal,
+    allocations: [
+      {
+        action_id: "a",
+        source: "ingredient",
+        source_id: "butter",
+        remainder: false,
+        quantity: "59147/250",
+      },
+    ],
+    conflicts: [
+      {
+        ...conflict,
+        previous: {
+          total: {
+            ingredient_id: "butter",
+            quantity: "59147/250",
+            unit: "g",
+          },
+          shares: [{ action_id: "a", label: "Melt", quantity: "1/2" }],
+        },
+      },
+    ],
+  };
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [view],
+    }),
+    "GET /engineering-conversions/c": () => view,
+    "POST /engineering-conversions/c/transfer/preview": () => ({
+      ...comparison,
+      corrected: decimal,
+    }),
+  });
+  const user = userEvent.setup();
+  show();
+  expect(
+    await screen.findByRole("region", { name: "Conflicts" }),
+  ).toHaveTextContent("Your correction: Total 236.588 g, Melt 0.5");
+  expect(
+    screen.getByRole("region", { name: "Resolved amounts" }),
+  ).toHaveTextContent("236.588 g");
+  await user.click(
+    screen.getByRole("button", { name: "Compare with latest revision" }),
+  );
+  expect(
+    await screen.findByRole("region", { name: "Your corrections" }),
+  ).toHaveTextContent("Total 236.588 g");
+});

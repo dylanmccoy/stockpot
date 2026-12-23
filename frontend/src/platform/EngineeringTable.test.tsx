@@ -199,6 +199,36 @@ test("a line is struck through only when all of it is omitted", () => {
   expect(row.querySelector("strong")).not.toHaveAttribute("data-omitted");
 });
 
+test("a line whose two foods are both left out reads as omitted", () => {
+  const d = doc();
+  d.ingredients[3].interpretation = {
+    requirements: [{ choices: [] }, { choices: [] }],
+  } as never;
+  const left = (food: string) => ({
+    text: "Omitted " + food,
+    omitted: true,
+    factor: "1",
+  });
+  render(
+    <EngineeringTable
+      document={d}
+      scaled={[
+        {
+          action_id: "mix",
+          source: "ingredient",
+          source_id: "salt",
+          resolved_quantity: null,
+          omitted: true,
+        },
+      ]}
+      notes={new Map([["salt", [left("walnuts"), left("pecans")]]])}
+    />,
+  );
+  const row = screen.getAllByRole("rowheader")[3];
+  expect(row.querySelector("strong")).toHaveAttribute("data-omitted");
+  expect(within(row).getByRole("listitem")).toHaveTextContent(/^omitted · /);
+});
+
 test("tiny and recurring allocations stay exact instead of rounding to zero", () => {
   const recipe = doc();
   const input = recipe.engineering!.actions[0].inputs[0];

@@ -113,32 +113,58 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
         return (multiplier if selection.scale_mode == "normal" else Fraction(1)
                 if selection.scale_mode == "fixed" else factor(selection.custom_factor))
     selections = selections or {}
+
+    def cook_choice(identity):
+        """The cook's selection for one food, or None."""
+        if not (selected := selections.get(identity)):
+            return None
+        return Selection.model_validate(selected) if isinstance(selected, dict) else selected
+
+    def cook_factor(identity, any_mode):
+        """The factor the cook gave one food, or None where the recipe's own scaling applies."""
+        if not (selected := cook_choice(identity)):
+            return None
+        return scaling(identity, selected) if any_mode or selected.scale_mode != "normal" else None
     graph = document.get("engineering")
     source_factors = {}
     omitted_sources, held_lines = set(), set()
-    drawn = {} if batch else recipe_inputs(document)
+    # Lines of a draft graph the cook scales apart from the recipe, and those whose foods then differ.
+    cook_scaled, split_lines = set(), set()
+    draft = bool(graph) and not graph.get("complete")
+    drawn = recipe_inputs(document)
     for line in document.get("ingredients", []):
         reqs, selected = (line.get("interpretation") or {}).get("requirements") or [], None
-        if len(reqs) == 1:
-            selected = selections.get(reqs[0].get("id"))
-            if selected:
-                selected = Selection.model_validate(selected) if isinstance(selected, dict) else selected
-                if not selected.included:
-                    omitted_sources.add(line["id"])
-                source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
-        if held_scale(drawn.get(line.get("id"), [])) == "fixed":
+        chosen = [cook_choice(req.get("id")) for req in reqs]
+        if chosen and all(choice and not choice.included for choice in chosen):
+            omitted_sources.add(line["id"])
+        if len(reqs) == 1 and (selected := chosen[0]):
+            source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
+        held = held_scale(drawn.get(line.get("id"), [])) == "fixed"
+        if held and not batch:
             # The steps and the total must agree, so this comes before either is worked out.
             held_lines.add(line["id"])
             if len(reqs) != 1 or not selected or selected.scale_mode == "normal":
                 source_factors[line["id"]] = Fraction(1)
+        if draft:
+            # The recipe's own fixed lines reach a batch as "fixed" selections, so another mode is the cook's.
+            own = [cook_factor(req.get("id"), batch and held) for req in reqs]
+            if any(value is not None for value in own):
+                usual = Fraction(1) if held else multiplier
+                factors = {usual if value is None else value for value in own}
+                if len(factors) == 1:
+                    cook_scaled.add(line["id"])
+                    source_factors[line["id"]] = factors.pop()
+                else:
+                    split_lines.add(line["id"])
     try:
-        graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources) if graph else []
+        graph_inputs = resolved_inputs(graph, scale, source_factors, omitted_sources, cook_scaled) if graph else []
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     action_labels = {a["id"]: a["label"] for a in (graph or {}).get("actions", [])}
     source_labels = {l["id"]: l["text"] for l in document.get("ingredients", [])}
     source_labels.update({o["id"]: o["label"] for a in (graph or {}).get("actions", []) for o in a["outputs"]})
-    graph_inputs = [{**i, "omitted": i["source"] == "ingredient" and i["source_id"] in omitted_sources, "action_label": action_labels.get(i["action_id"], "Action"),
+    graph_inputs = [{**i, **({"resolved_quantity": None} if i["source"] == "ingredient" and i["source_id"] in split_lines else {}),
+                     "omitted": i["source"] == "ingredient" and i["source_id"] in omitted_sources, "action_label": action_labels.get(i["action_id"], "Action"),
                      "source_label": source_labels.get(i["source_id"], "Missing source")} for i in graph_inputs]
     resolved, normalized, adjustments, known = [], {}, [], set()
     convention = document.get("convention") or "us_customary"
