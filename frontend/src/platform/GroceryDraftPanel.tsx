@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { mergeValue, sameValue, type DraftConflict } from "./draftMerge";
+import {
+  dinnerOf,
+  GroceryDishes,
+  GroceryUses,
+  type GroceryMeal,
+} from "./GroceryMeal";
+import type { Contribution } from "./mealApi";
 import { exact, readable } from "./readableAmount";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
@@ -27,6 +34,10 @@ export type GroceryLine = {
   estimated: boolean;
   uncertain: boolean;
   tracking?: "quantity" | "presence" | "always" | "untracked" | null;
+  /** The line names a package that could not be worked out. */
+  unread_package?: boolean;
+  /** On a meal's list, every line of the dinner that uses this food. */
+  contributions?: Contribution[];
   received_packages?: number;
   received_amount?: string;
   outstanding?: boolean;
@@ -38,18 +49,43 @@ export type GroceryLine = {
     amount: string | null;
   }>;
 };
+/** A recipe's list names its plan. A meal's names the dinner instead. */
 export type GroceryDraft = {
   id: string;
-  recipe_id: string;
-  revision_id: string;
-  plan_version: number;
+  recipe_id: string | null;
+  revision_id: string | null;
+  plan_version: number | null;
+  meal: GroceryMeal | null;
   version: number;
   lines: GroceryLine[];
 };
 export type GrocerySummary = Pick<
   GroceryDraft,
   "id" | "plan_version" | "version"
-> & { created_at: string };
+> & {
+  created_at: string;
+  meal:
+    | (Pick<GroceryMeal, "id" | "version" | "name"> & { dish_titles: string[] })
+    | null;
+};
+
+/** Replies can arrive out of order, so an older version never replaces a newer one. */
+export const newest = (held: GroceryDraft | null, next: GroceryDraft) =>
+  held?.id === next.id && held.version > next.version ? held : next;
+
+/** Tells the lines apart by food. Lines for the same food are numbered. */
+function lineNames(lines: GroceryLine[]): Record<string, string> {
+  return Object.fromEntries(
+    lines.map((line, i) => {
+      const same = (other: GroceryLine) => other.food === line.food;
+      const number = lines.slice(0, i + 1).filter(same).length;
+      return [
+        line.id,
+        line.food + (lines.filter(same).length > 1 ? ` (${number})` : ""),
+      ];
+    }),
+  );
+}
 
 type Edit = {
   selected: boolean;
@@ -162,8 +198,8 @@ export function GroceryDraftPanel({
   onClose,
 }: {
   /**
-   * The newest version the parent holds. A newer one than this panel shows takes its
-   * place. Unsaved edits stay on screen beside it.
+   * The newest version the parent holds. It takes the place of an older one here, or of
+   * one the server called out of date. Unsaved edits stay on screen beside it.
    */
   initial: GroceryDraft;
   /**
@@ -181,10 +217,10 @@ export function GroceryDraftPanel({
     error,
     setError,
   } = usePanelRequest();
-  /** What this panel told the parent last. It comes back as `initial` and is no news. */
-  const told = useRef<GroceryDraft | null>(null);
+  /** The last copy given to the parent or taken from it, so neither is news again. */
+  const seen = useRef<GroceryDraft | null>(null);
   function report(list: GroceryDraft | null) {
-    told.current = list;
+    seen.current = list;
     onChange(list);
   }
   const work = useRecoverableDraft<GroceryDraft, Work>({
@@ -232,15 +268,17 @@ export function GroceryDraftPanel({
   }, [first, open, runOnce]);
   const known = latest ?? work.record;
   useEffect(() => {
-    if (!known || initial === told.current || initial.version <= known.version)
-      return;
+    if (!known || initial === seen.current) return;
+    seen.current = initial;
+    if (initial.version < known.version) return;
+    if (initial.version === known.version && !stale) return;
     if (changed || unconfirmed) review(initial);
     else {
       start(initial);
       setStale(false);
       setError("");
     }
-  }, [initial, known, changed, unconfirmed, review, start, setError]);
+  }, [initial, known, stale, changed, unconfirmed, review, start, setError]);
   if (!work.value)
     return (
       <section aria-label="Grocery list" className="grocery-draft">
@@ -252,6 +290,7 @@ export function GroceryDraftPanel({
     );
 
   const { list: draft, edits, received, conflicts } = work.value;
+  const names = lineNames(draft.lines);
   const amend = (patch: Partial<Work>) =>
     work.change({ ...work.value!, ...patch });
   function update(id: string, patch: Partial<Edit>) {
@@ -323,12 +362,18 @@ export function GroceryDraftPanel({
     const used = work.value!;
     const checked = draft.lines.filter((line) => line.selected);
     const lines = checked.map((line) => {
-      if (isPresence(line)) return { id: line.id };
+      // What this copy says about the food, so the server can tell when it is out of date.
+      const read = {
+        id: line.id,
+        default_version: line.default_version,
+        tracking: line.tracking,
+      };
+      if (isPresence(line)) return read;
       const value = received[line.id] ?? receiveDefault(line);
       return line.package_size
-        ? { id: line.id, packages: Number(value) }
+        ? { ...read, packages: Number(value) }
         : {
-            id: line.id,
+            ...read,
             amount: exact(value, outstandingAmount(line), line.unit),
           };
     });
@@ -375,7 +420,8 @@ export function GroceryDraftPanel({
   }
   return (
     <section aria-label="Grocery list" className="grocery-draft">
-      <h4>Grocery list</h4>
+      <h4>Grocery list{draft.meal && " for " + dinnerOf(draft.meal)}</h4>
+      {draft.meal && <GroceryDishes meal={draft.meal} />}
       <p>
         Needs are preserved separately from purchase sizes. Selection marks
         purchase intent. Stock changes only when checked purchases are received.
@@ -458,15 +504,18 @@ export function GroceryDraftPanel({
         {draft.lines.map((line) => {
           const e = edits[line.id];
           if (!e) return null;
+          const name = names[line.id];
+          const inUnit = e.unit && "(" + e.unit + ")";
           const remembered =
             line.available_defaults?.find((d) => d.unit === e.unit)?.size ??
             line.remembered_size;
           return (
             <fieldset key={line.id}>
-              <legend>{line.food}</legend>
+              <legend>{name}</legend>
               <label>
                 <input
                   type="checkbox"
+                  aria-label={"Mark for purchase · " + name}
                   checked={e.selected}
                   onChange={(v) =>
                     update(line.id, { selected: v.target.checked })
@@ -504,10 +553,25 @@ export function GroceryDraftPanel({
                 </p>
               )}
               <p>Source · {line.original}</p>
+              {line.unread_package && (
+                <p>
+                  Check the package: its wording could not be worked out, so it
+                  suggests no package size.
+                </p>
+              )}
+              {draft.meal && !!line.contributions?.length && (
+                <GroceryUses
+                  meal={draft.meal}
+                  food={name}
+                  unit={line.unit}
+                  uses={line.contributions}
+                />
+              )}
               {!line.unit && (
                 <label>
                   Purchase unit
                   <select
+                    aria-label={"Purchase unit · " + name}
                     value={e.unit}
                     onChange={(v) => update(line.id, { unit: v.target.value })}
                   >
@@ -534,6 +598,7 @@ export function GroceryDraftPanel({
               <label>
                 Purchase method
                 <select
+                  aria-label={"Purchase method · " + name}
                   value={e.mode}
                   onChange={(v) =>
                     update(line.id, { mode: v.target.value as Edit["mode"] })
@@ -546,8 +611,9 @@ export function GroceryDraftPanel({
               {e.mode === "package" ? (
                 <>
                   <label>
-                    Package size {e.unit && "(" + e.unit + ")"}
+                    Package size {inUnit}
                     <input
+                      aria-label={`Package size ${inUnit} · ${name}`}
                       value={e.size}
                       onChange={(v) =>
                         update(line.id, { size: v.target.value })
@@ -557,6 +623,7 @@ export function GroceryDraftPanel({
                   <label>
                     Package count
                     <input
+                      aria-label={"Package count · " + name}
                       type="number"
                       min="1"
                       step="1"
@@ -571,6 +638,9 @@ export function GroceryDraftPanel({
                     <label>
                       <input
                         type="checkbox"
+                        aria-label={
+                          "Remember package size for this food · " + name
+                        }
                         checked={e.remember}
                         onChange={(v) =>
                           update(line.id, { remember: v.target.checked })
@@ -582,8 +652,9 @@ export function GroceryDraftPanel({
                 </>
               ) : (
                 <label>
-                  Purchase amount {e.unit && "(" + e.unit + ")"}
+                  Purchase amount {inUnit}
                   <input
+                    aria-label={`Purchase amount ${inUnit} · ${name}`}
                     value={e.amount}
                     onChange={(v) =>
                       update(line.id, { amount: v.target.value })
@@ -596,6 +667,12 @@ export function GroceryDraftPanel({
                   Saved purchase · {readable(line.purchase_amount, line.unit)}{" "}
                   {line.unit}
                   {line.packages && " · " + line.packages + " packages"}
+                </p>
+              )}
+              {line.received_amount && line.received_amount !== "0" && (
+                <p>
+                  Received so far · {readable(line.received_amount, line.unit)}{" "}
+                  {line.unit}
                 </p>
               )}
               {line.received_purchases?.length ? (
@@ -632,11 +709,11 @@ export function GroceryDraftPanel({
                     ) : (
                       <label>
                         {line.package_size
-                          ? "Packages received · " + line.food
+                          ? "Packages received · " + names[line.id]
                           : "Amount received " +
                             (line.unit ?? "") +
                             " · " +
-                            line.food}
+                            names[line.id]}
                         <input
                           type={line.package_size ? "number" : "text"}
                           min={line.package_size ? "1" : undefined}

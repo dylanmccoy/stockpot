@@ -51,6 +51,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - `open(saved, proposed?)` restores this tab's copy or starts a draft. When it first has to settle an unconfirmed save, it resolves to whether the record holds only that save. `start(saved)` drops the draft and edits `saved` as it stands.
 - `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the draft holds changes made after the confirmed save was sent.
 - `review(latest)`, then `keep()` or `start(latest)`.
+- `spent(value)` drops this tab's copy if it still reads as the draft another request used, such as a receipt.
 - `discard()` drops this tab's copy. `close()` leaves it.
 - `value`, `record`, `revision`, `latest`, `changed`, `unconfirmed`, `stored`.
 

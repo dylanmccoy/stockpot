@@ -3,7 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
-import { GroceryDraftPanel, type GroceryDraft } from "./GroceryDraftPanel";
+import {
+  GroceryDraftPanel,
+  type GroceryDraft,
+  type GroceryLine,
+} from "./GroceryDraftPanel";
 import { clearPrivateDrafts } from "./draftStorage";
 
 const request = scripted();
@@ -12,6 +16,7 @@ const draft: GroceryDraft = {
   recipe_id: "recipe",
   revision_id: "rev",
   plan_version: 7,
+  meal: null,
   version: 1,
   lines: [
     {
@@ -145,7 +150,7 @@ test("receives checked lines and reuses operation id", async () => {
   expect(calls[0][2]).toEqual(
     expect.objectContaining({
       version: 1,
-      lines: [{ id: "line", packages: 2 }],
+      lines: [{ id: "line", default_version: 3, packages: 2 }],
     }),
   );
   expect(calls[1][2]).toEqual(calls[0][2]);
@@ -341,7 +346,7 @@ test("presence lines receive availability without quantities", async () => {
     "POST",
     expect.objectContaining({
       version: 1,
-      lines: [{ id: "salt" }],
+      lines: [{ id: "salt", default_version: 3, tracking: "presence" }],
     }),
   );
 });
@@ -622,4 +627,169 @@ test("a removed list is reported so it cannot be opened again", async () => {
   await user.click(screen.getByRole("button", { name: "Confirm remove list" }));
   await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null));
   expect(kept()).toEqual([]);
+});
+
+/** A checked line, opened and received. */
+async function receiveChecked(over: Partial<GroceryLine> = {}) {
+  const checked: GroceryDraft = {
+    ...draft,
+    lines: [
+      {
+        ...draft.lines[0],
+        selected: true,
+        tracking: "quantity",
+        outstanding: true,
+        outstanding_packages: 2,
+        outstanding_amount: "1000",
+        ...over,
+      },
+    ],
+  };
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  const panel = (initial: GroceryDraft) => (
+    <GroceryDraftPanel
+      initial={initial}
+      onChange={onChange}
+      onClose={vi.fn()}
+    />
+  );
+  const view = renderPanel(panel(checked));
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  return {
+    user,
+    checked,
+    onChange,
+    show: (initial: GroceryDraft) => view.rerender(panel(initial)),
+  };
+}
+
+test("a package that cannot be worked out shows a warning", () => {
+  const cases = {
+    ...draft,
+    lines: [{ ...draft.lines[0], package_size: null, unread_package: true }],
+  };
+  const { unmount } = renderPanel(
+    <GroceryDraftPanel initial={cases} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
+  expect(screen.getByText(/^Check the package/)).toBeVisible();
+  unmount();
+  renderPanel(
+    <GroceryDraftPanel initial={draft} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
+  expect(screen.queryByText(/^Check the package/)).toBeNull();
+});
+
+test("a tracking change asks for a reload", async () => {
+  const reason = "Tracking changed; reload the grocery list";
+  request.mockRejectedValueOnce(new RequestError(reason, 422));
+  const { user, checked } = await receiveChecked();
+  expect(await screen.findByText(reason)).toBeVisible();
+  expect(request.mock.calls[0][2]).toMatchObject({
+    lines: [{ tracking: "quantity" }],
+  });
+  expect(screen.queryByText(/Purchases received/)).toBeNull();
+  request.mockResolvedValueOnce({
+    ...checked,
+    lines: [{ ...checked.lines[0], tracking: "presence" }],
+  });
+  await user.click(screen.getByRole("button", { name: "Reload grocery list" }));
+  expect(await screen.findByText(/tracking changed; reload the/)).toBeVisible();
+});
+
+const resized = () =>
+  new RequestError("The usual package size of Wheat flour changed.", 409, {
+    code: "package_size_changed",
+    version: 4,
+  });
+
+test("a changed package size offers the latest list", async () => {
+  request.mockRejectedValueOnce(resized());
+  const { user, checked } = await receiveChecked();
+  await screen.findByText(/The usual package size of Wheat flour changed/);
+  expect(request.mock.calls[0][2]).toMatchObject({
+    lines: [{ default_version: 3 }],
+  });
+  const receive = () =>
+    screen.getByRole("button", { name: "Receive checked purchases" });
+  expect(receive()).toBeDisabled();
+  request.mockResolvedValueOnce({
+    ...checked,
+    lines: [
+      { ...checked.lines[0], default_version: 4, remembered_size: "750" },
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Compare latest list" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Use latest list" }),
+  );
+  expect(screen.getByText(/Remembered package · 750/)).toBeVisible();
+  request.mockResolvedValueOnce({ ...checked, version: 2 });
+  await user.click(receive());
+  await screen.findByText(/^Purchases received/);
+  expect(request).toHaveBeenLastCalledWith(
+    "/groceries/draft/receive",
+    "POST",
+    expect.objectContaining({
+      lines: [expect.objectContaining({ default_version: 4 })],
+    }),
+  );
+});
+
+test("opening the list again takes a copy the refused one was out of date with", async () => {
+  request.mockRejectedValueOnce(resized());
+  const { checked, show } = await receiveChecked();
+  await screen.findByText(/The usual package size of Wheat flour changed/);
+  // Its version is the same. Only the household's usual size moved.
+  show({ ...checked, lines: [{ ...checked.lines[0], default_version: 4 }] });
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Receive checked purchases" }),
+    ).toBeEnabled(),
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a list received elsewhere offers the newer one", async () => {
+  request.mockRejectedValueOnce(
+    new RequestError("Grocery list changed.", 409, {
+      code: "grocery_list_changed",
+      version: 2,
+    }),
+  );
+  const { user, checked } = await receiveChecked();
+  await screen.findByText("Grocery list changed.");
+  request.mockResolvedValueOnce({
+    ...checked,
+    version: 2,
+    lines: [
+      {
+        ...checked.lines[0],
+        selected: false,
+        outstanding: false,
+        received_purchases: [
+          { received_purchase_id: "p", packages: 2, amount: "1000" },
+        ],
+      },
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Compare latest list" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Use latest list" }),
+  );
+  expect(screen.getByText("Received in full")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Receive checked purchases" }),
+  ).toBeNull();
+});
+
+test("a receipt without a reply is not shown as received", async () => {
+  request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  const { onChange } = await receiveChecked();
+  expect(await screen.findByText("Failed to fetch")).toBeVisible();
+  expect(screen.queryByText(/Received|Purchases received/)).toBeNull();
+  expect(screen.getByText("Outstanding 2 packages · 1000 g")).toBeVisible();
+  expect(onChange).not.toHaveBeenCalled();
 });

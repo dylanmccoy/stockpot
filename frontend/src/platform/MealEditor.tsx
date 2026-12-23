@@ -19,6 +19,7 @@ import {
   type ReviewedDish,
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
+import { MealGroceries, MealGroceryLists } from "./MealGroceries";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
 import { typedChoices } from "./PreparedStock";
@@ -504,6 +505,7 @@ export function MealEditor({
             ) : (
               <p>No saved meals.</p>
             )}
+            <MealGroceryLists />
           </>
         ) : (
           <>
@@ -833,6 +835,13 @@ export function MealEditor({
                 )}
               />
             )}
+            <MealGroceries
+              key={openKey}
+              work={work!}
+              plan={plan}
+              totals={totals}
+              onRefresh={showTotals}
+            />
             <button type="button" onClick={() => void save(false)}>
               Save meal
             </button>

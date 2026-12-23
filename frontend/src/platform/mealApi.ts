@@ -54,6 +54,9 @@ export type Review = {
 /** What one line, or one portion to buy, adds to the dinner. */
 export type Contribution = {
   dish_id: string;
+  /** The revision whose line this is, a linked recipe's when `paths` has any. */
+  revision_id: string;
+  paths: string[][];
   batch_id: string | null;
   requirement_id: string | null;
   original: string;

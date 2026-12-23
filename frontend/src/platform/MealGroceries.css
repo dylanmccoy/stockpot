@@ -1,0 +1,16 @@
+/* Long food names and pasted lines wrap instead of widening the page. */
+.meal-groceries {
+  border-block-start: 2px solid #c5ccc4;
+  margin-block-start: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.meal-groceries > ul {
+  list-style: none;
+  padding: 0;
+}
+
+.meal-groceries > ul > li {
+  border-block-end: 1px solid #c5ccc4;
+  padding-block: 0.5rem;
+}

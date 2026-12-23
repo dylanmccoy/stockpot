@@ -56,7 +56,8 @@ merged into `operations` after that baseline, so 45 of the 51 tables remain.
 | `stock_settings` | — | `stock_schema.py` | Tracking mode and version per scope and target |
 | `stock_balances` | — | `stock_schema.py` | Household food, unit, state and basis → versioned balance |
 | `stock_changes` | — | `stock_schema.py` | Ordered before/after ledger with reversal links |
-| `grocery_lists` | — | `grocery_schema.py` | Household list, recipe revision, plan version and decisions |
+| `grocery_lists` | — | `grocery_schema.py` | Household list and decisions, owned by a recipe revision with its plan version, or by one `grocery_meals` row |
+| `grocery_meals`, `grocery_meal_revisions` | — | `grocery_schema.py` | The dinner a meal list was made for, frozen, and every recipe revision it uses |
 | `purchase_defaults` | — | `grocery_schema.py` | Versioned package size by food and bucket |
 | `cook_plans` | — | `cook_plan.py` | Personal recipe revision, version and working choices |
 | `cook_reviews` | — | `cook_records.py` | Actor's frozen plan and stock review |

@@ -134,8 +134,8 @@ def read(c, actor, identity):
         derive_received_state(line)
         line["tracking"] = stock.setting(c, actor["household_id"], line["food_id"], tracking)[0] if line.get("food_id") else None
     return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
-            "plan_version": row["plan_version"],
-            "meal": grocery_meals.view(c, row["grocery_meal_id"]) if row["grocery_meal_id"] else None, "version": row["version"], "created_at": row["created_at"],
+            "plan_version": row["plan_version"], "version": row["version"], "created_at": row["created_at"],
+            "meal": grocery_meals.view(c, row["grocery_meal_id"]) if row["grocery_meal_id"] else None,
             "lines": lines}
 
 

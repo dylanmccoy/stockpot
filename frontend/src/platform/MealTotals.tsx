@@ -37,6 +37,12 @@ function uncovered(share: Contribution, unit: string | null): string {
     : ` · ${rounded(share.shortfall_min, unit)}–${most} not covered`;
 }
 
+/** What one line asks for, in the author's words when it has no measured amount. */
+export const shareText = (share: Contribution, unit: string | null) =>
+  (share.needed ? range(share.needed, unit) : share.original) +
+  (share.optional ? " · Optional" : "") +
+  uncovered(share, unit);
+
 /** Stock for a line with no amount to compare. */
 const PRESENCE: Record<string, string> = { out: "Out", low: "Running low" };
 
@@ -231,10 +237,7 @@ function NeedRow({
       <ul>
         {need.contributions.map((share, i) => (
           <li key={i}>
-            {from(share)} ·{" "}
-            {share.needed ? range(share.needed, need.unit) : share.original}
-            {share.optional && " · Optional"}
-            {uncovered(share, need.unit)}
+            {from(share)} · {shareText(share, need.unit)}
           </li>
         ))}
       </ul>
