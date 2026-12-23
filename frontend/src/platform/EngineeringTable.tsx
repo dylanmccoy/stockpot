@@ -127,7 +127,8 @@ export const severalFoods = (doc: Document, line: string) =>
 
 /**
  * What a plan gives one input of an action: an amount, "omitted", or null when nobody can tell.
- * The diagrams, paper and the list of actions all ask here, so they never disagree.
+ * The diagrams, paper and the list of actions all ask here. In a draft, a fraction or remainder
+ * rests on a total nobody checked. No diagram draws a draft, and paper prints no such amount.
  */
 export function plannedInput(
   doc: Document,

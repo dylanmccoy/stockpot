@@ -201,7 +201,7 @@ function onlyScales(
 
 /**
  * What the reader's plan gives one input of an action, or null when it keeps the amount as
- * written. An ingredient's amount is the one the engineering table shows.
+ * written. In a complete graph, an ingredient's amount is the one the engineering table shows.
  */
 export function inputNote(
   document: Document,
