@@ -322,8 +322,8 @@ def edit_review(client, auth, review, document, key="edit", passages=None, resol
 
 
 def decide(client, auth, review, decision="approve", key="decide", version=None):
-    return client.post(f"/api/conversions/{review['id']}/decision", headers=auth, json={
-        "operation_id": key, "version": version or review["version"], "decision": decision})
+    return client.post(f"/api/conversions/{review['id']}/{decision}", headers=auth, json={
+        "operation_id": key, "version": version or review["version"]})
 
 
 def read_exchange(client, auth, exchange):
@@ -1069,7 +1069,9 @@ def routes(recipe_id, exchange_id, conversion_id, revision, digest):
         ("GET", f"/api/recipes/{recipe_id}/conversions", None),
         ("GET", review, None),
         ("PATCH", review, {"operation_id": "x", "version": 1, "document": {"title": "Taken"}}),
-        ("POST", review + "/decision", {"operation_id": "x", "version": 1, "decision": "reject"}),
+        ("POST", review + "/approve", {"operation_id": "x", "version": 1}),
+        ("POST", review + "/reject", {"operation_id": "x", "version": 1}),
+        ("POST", review + "/cancel", {"operation_id": "x", "version": 1}),
         ("POST", review + "/transfer/preview", pinned),
         ("POST", review + "/transfer", {**pinned, "operation_id": "x", "preview_digest": "0"}),
     ]

@@ -97,7 +97,9 @@ STALE = {
     "POST /api/groceries/purchase-defaults": {"version": "package_size_changed"},
     "POST /api/recipes/{recipe_id}/conversions": {"base_revision": "recipe_changed"},
     "PATCH /api/conversions/{conversion_id}": {"version": "engineering_conversion_changed"},
-    "POST /api/conversions/{conversion_id}/decision": {"version": "engineering_conversion_changed"},
+    "POST /api/conversions/{conversion_id}/approve": {"version": "engineering_conversion_changed"},
+    "POST /api/conversions/{conversion_id}/reject": {"version": "engineering_conversion_changed"},
+    "POST /api/conversions/{conversion_id}/cancel": {"version": "engineering_conversion_changed"},
     "POST /api/conversions/{conversion_id}/generate": {"version": "engineering_conversion_changed"},
     "POST /api/conversions/{conversion_id}/transfer": {
         "version": "engineering_conversion_changed", "preview_digest": "preview_changed"},
@@ -202,10 +204,10 @@ class Kitchen:
         saved = self.send("POST", f"/api/imports/{draft['id']}/approve", {"revision": draft["revision"]})
         return self.client.get(f"/api/recipes/{saved['recipe_id']}").json()
 
-    def conversion(self):
+    def conversion(self, *actions):
         recipe = self.recipe()
         return self.send("POST", f"/api/recipes/{recipe['id']}/conversions",
-                         {"base_revision": recipe["revision_id"], "document": graph(recipe)})
+                         {"base_revision": recipe["revision_id"], "document": graph(recipe, *actions)})
 
     def image(self):
         self.keys += 1
@@ -229,8 +231,12 @@ class Kitchen:
         return self.send("POST", "/api/learning/replay", {"capability": "food.choice", "version": 1})
 
 
-def graph(recipe):
-    return {**recipe["document"], "engineering": {"complete": False, "totals": [], "actions": []}}
+def graph(recipe, *actions):
+    """The recipe with one action for each label, each using the first ingredient in the first step."""
+    document = recipe["document"]
+    used = {"source": "ingredient", "source_id": document["ingredients"][0]["id"]}
+    return {**document, "engineering": {"complete": bool(actions), "totals": [], "actions": [
+        {"id": label, "step_id": document["steps"][0]["id"], "label": label, "inputs": [used]} for label in actions]}}
 
 
 def passage(document):
@@ -480,10 +486,17 @@ def _(k):
              "resolutions": {"action:none": "discarded"}})
 
 
-@sample("POST /api/conversions/{conversion_id}/decision")
+@sample("POST /api/conversions/{conversion_id}/approve")
+def _(k):
+    opened = k.conversion("Simmer")
+    return {"conversion_id": opened["id"]}, {"version": opened["version"]}, {}
+
+
+@sample("POST /api/conversions/{conversion_id}/reject")
+@sample("POST /api/conversions/{conversion_id}/cancel")
 def _(k):
     opened = k.conversion()
-    return {"conversion_id": opened["id"]}, {"version": opened["version"], "decision": "reject"}, {}
+    return {"conversion_id": opened["id"]}, {"version": opened["version"]}, {}
 
 
 @sample("POST /api/conversions/{conversion_id}/transfer")
@@ -765,16 +778,17 @@ def _(k):
     return {"run_id": k.send("POST", "/api/evaluation-runs/live", LIVE)["run_id"]}, {}, {}
 
 
-@sample("POST /api/evaluation-runs/{run_id}/resolve")
+@sample("POST /api/evaluation-runs/{run_id}/attempts/{attempt_id}/resubmit")
+@sample("POST /api/evaluation-runs/{run_id}/attempts/{attempt_id}/fail")
 def _(k):
-    """Only an uncertain request can be resolved. Nothing listens here, so the job is made uncertain."""
+    """Only an uncertain request can be sent again or failed. Nothing listens here, so the job is made uncertain."""
     run_id = k.send("POST", "/api/evaluation-runs/live", LIVE)["run_id"]
     engine = k.client.app.state.engine
     evaluation_queue.advance(engine, time.time())
     with write_transaction(engine) as connection:
         connection.execute(text("UPDATE owned_jobs SET state = 'uncertain' WHERE owner_id = :run"), {"run": run_id})
     attempt = k.client.get(f"/api/evaluation-runs/{run_id}").json()["queued"]["attention"]["attempt_id"]
-    return {"run_id": run_id}, {"attempt_id": attempt, "action": "resubmit"}, {}
+    return {"run_id": run_id, "attempt_id": attempt}, {}, {}
 
 
 @pytest.fixture(scope="module")

@@ -104,8 +104,7 @@ class Bench:
         return response.json()
 
     def decide(self, review, decision="approve"):
-        return self.post(review, "decision", {
-            "operation_id": self.key(), "version": review["version"], "decision": decision})
+        return self.post(review, decision, {"operation_id": self.key(), "version": review["version"]})
 
     def worker(self, **provider):
         return Worker(self.engine, Provider(self.queue.url, **provider), clock=self.clock)
