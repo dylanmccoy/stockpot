@@ -586,11 +586,12 @@ def _create_review(connection, actor, recipe, payload, provider):
         AND occurrence_id = :line AND task = :task AND state = 'open'""",
         recipe=recipe["id"], line=line["id"], task=span_resolution.TASK), recipe["revision_id"])
     proposal_id = uid()
+    family, page = span_resolution.source(connection, actor["household_id"], recipe["id"])
     frozen = {
         "proposal_id": proposal_id, "recipe_id": recipe["id"], "revision_id": recipe["revision_id"],
         "occurrence_id": line["id"], "actor": actor["id"], "versions": span_resolution.VERSIONS, "text": line["text"],
         "conflict": _conflict(connection, actor["household_id"], recipe["id"], line["text"]),
-        "source_family": span_resolution.source_family(connection, actor["household_id"], recipe["id"]),
+        "source_family": family, "source_digest": page,
     }
     row = _insert(connection, actor, recipe, line, proposal_id, frozen, span_resolution.TASK)
     if payload.rank and not _no_provider(provider):

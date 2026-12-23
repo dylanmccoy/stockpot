@@ -57,7 +57,10 @@ NONE = Families()
 
 
 def read(connection, household):
-    """What this household assigned, with every page it imported or ran."""
+    """What this household assigned, with every page it imported, ran or reviewed a line of.
+
+    A reviewed line names its page itself, so a deleted import does not unseal it.
+    """
     rows = execute(connection, "SELECT * FROM challenge_families WHERE household_id = :household ORDER BY number",
                    household=household).mappings()
     pages = [(recorded_family(row["origin"], row["digest"]), row["digest"]) for row in execute(
@@ -65,7 +68,10 @@ def read(connection, household):
         WHERE i.household_id = :household""", household=household).mappings()]
     pages += [tuple(row) for row in execute(connection, """SELECT DISTINCT json_extract(c.frozen, '$.source_family'),
         json_extract(c.frozen, '$.input_sha256') FROM evaluation_cases c JOIN evaluation_runs r ON r.id = c.run_id
-        WHERE r.household_id = :household""", household=household)]
+        WHERE r.household_id = :household
+        UNION SELECT json_extract(frozen, '$.source_family'), json_extract(frozen, '$.source_digest')
+        FROM food_proposals WHERE household_id = :household AND json_extract(frozen, '$.source_digest') IS NOT NULL""",
+        household=household)]
     return Families([dict(row) for row in rows], pages)
 
 

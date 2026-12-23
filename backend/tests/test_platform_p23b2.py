@@ -420,6 +420,18 @@ def test_an_import_of_the_held_out_page_is_sealed(bench, dataset):  # noqa: F811
     assert bench.only()["sealed"] is True
 
 
+def test_a_deleted_import_keeps_its_line_sealed(bench, dataset):  # noqa: F811
+    origin = "https://one.example/r"
+    dataset(held_out(bench.page(GLUGS, title=origin)))
+    bench.glugs(origin)
+    assert bench.only()["sealed"] is True
+    [found] = bench.rows("SELECT id FROM imports")
+    deleted = bench.alice.request("DELETE", f"/api/imports/{found['id']}", json={"operation_id": "delete"})
+    assert deleted.status_code == 200, deleted.text
+    assert bench.only()["sealed"] is True
+    assert refusal(bench.verify(bench.only())) == (409, "blocked")
+
+
 def bundle_preview(client, *case_ids, manifest_id="one"):
     return client.post("/api/evaluation-bundles/preview", json={
         "manifest_id": manifest_id, "case_ids": list(case_ids)}).json()
@@ -670,6 +682,41 @@ def test_decisions_after_a_join_and_a_split(bench):
     assert [row["state"] for row in bench.case(two["challenge_id"])["earlier_decisions"]] == ["verified", "rejected"]
 
 
+def test_a_join_with_an_undecided_source_needs_a_review(bench):
+    for origin in ("https://one.example/r", "https://two.example/r"):
+        bench.glugs(origin)
+    one, two = sorted(bench.listed(), key=lambda case: case["source_family"])
+    bench.verified(two)
+    for case in (one, bench.case(two["challenge_id"])):
+        joined = bench.assign(case, "Shared")
+    assert (joined["state"], len(joined["earlier_decisions"])) == ("unverified", 1)
+    assert bench.left_out(joined) == {joined["challenge_id"]: "not_verified"}
+    # New evidence of a source that was reviewed changes nothing.
+    assert bench.verified(joined)["state"] == "verified"
+    bench.glugs("https://two.example/r")
+    assert (bench.only()["state"], bench.only()["evidence_count"]) == ("verified", 3)
+
+
+def test_an_answer_stays_with_its_own_line(bench):
+    """Offsets into a line with two spaces name other words in the line that a joined case shows."""
+    spaced = "2  glugs milk"
+    bench.glugs("https://one.example/r")
+    bench.glugs("https://two.example/r", spaced, [
+        quantity(0, 1, "2"), unknown(3, 8, field="unit"), words("food", 9, 13)])
+    for case in bench.listed():
+        # Equal answers, so only the line itself tells them apart.
+        bench.verified(case, {"terms": [], "abstain": ["unit"]})
+    # The newest decision is about the later line.
+    two = next(case for case in bench.listed() if case["title"] == spaced)
+    bench.verified(bench.case(two["challenge_id"]), {"terms": [], "abstain": ["unit"]})
+    for case in bench.listed():
+        joined = bench.assign(case, "Shared")
+    assert joined["input"]["text"] == GLUGS
+    assert (joined["state"], joined["decision"]) == ("unverified", None)
+    [entry] = bench.preview(bench.verified(joined))["bundle"]["entries"]
+    assert entry["input"]["text"] == GLUGS
+
+
 def test_equal_decisions_agree_after_a_join(bench):
     for origin in ("https://one.example/r", "https://two.example/r"):
         bench.glugs(origin)
@@ -713,14 +760,34 @@ def test_removal_takes_the_reviews(bench):
     assert bench.listed() == [] and bench.count("challenge_families") == 0
 
 
+def test_a_removed_rejection_does_not_verify(bench):
+    page = bench.page("1 cup oats")
+    first = bench.corrected(bench.imported(page, "https://one.example/r"), "2 cups oats", "3 cups oats")
+    rejected, _ = (bench.corrected(bench.imported(page, "https://two.example/r"), "2 cups oats", "3 cups oats")
+                   for _ in range(2))
+    one, two = sorted(bench.listed(), key=lambda case: case["source_family"])
+    assert (one["evidence_count"], two["evidence_count"]) == (1, 2)
+    bench.verified(one, {"title": "Oats", "ingredients": [], "steps": []})
+    assert bench.act(two, "reject", reason="We like it so.",
+                     correction_origin="household_preference").status_code == 200
+    for case in bench.listed():
+        joined = bench.assign(case, "Shared")
+    assert joined["state"] == "unverified"
+    deleted = bench.alice.request("DELETE", f"/api/imports/{rejected['id']}", json={"operation_id": "delete"})
+    assert deleted.status_code == 200, deleted.text
+    left = bench.only()
+    assert (left["state"], left["evidence_count"], left["evidence"][0]["id"]) == ("unverified", 2, first["id"])
+    assert bench.left_out(left) == {left["challenge_id"]: "not_verified"}
+
+
 def test_an_older_decision_does_not_return(bench):
     """The newest decision goes with its import. The older one was already replaced."""
     page = bench.page("1 cup oats")
     first = bench.corrected(bench.imported(page, "https://one.example/r"), "2 cups oats", "3 cups oats")
     second = bench.corrected(bench.imported(page, "https://two.example/r"), "2 cups oats", "3 cups oats")
-    one, two = sorted(bench.listed(), key=lambda case: case["source_family"])
     answer = {"title": "Oats", "ingredients": [{"text": "1 cup oats", "group": None}], "steps": []}
-    bench.verified(two, answer)
+    for case in bench.listed():
+        bench.verified(case, answer)
     for case in bench.listed():
         joined = bench.assign(case, "Shared")
     assert joined["state"] == "verified" and joined["evidence"][0]["id"] == first["id"]

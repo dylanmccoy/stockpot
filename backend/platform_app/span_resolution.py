@@ -89,8 +89,9 @@ def blocker(line):
     return None
 
 
-def source_family(connection, household, recipe_id):
-    """Where the wording came from, so that copies of one source count once. Never an instruction."""
+def source(connection, household, recipe_id):
+    """Where the wording came from, so that copies of one source count once: its family and the hash of its
+    page, if it has one. Never an instruction."""
     seen = set()
     while True:
         seen.add(recipe_id)
@@ -99,12 +100,12 @@ def source_family(connection, household, recipe_id):
             r=recipe_id, h=household) or one(connection, """SELECT origin, digest FROM image_sources
             WHERE recipe_id = :r AND household_id = :h ORDER BY rowid DESC LIMIT 1""", r=recipe_id, h=household)
         if found:
-            return recorded_family(found["origin"], found["digest"])
+            return recorded_family(found["origin"], found["digest"]), found["digest"]
         parent = one(connection, """SELECT v.recipe_id AS id FROM recipes r
             JOIN revisions v ON v.id = r.source_revision_id
             WHERE r.id = :r AND r.household_id = :h""", r=recipe_id, h=household)
         if not parent or parent["id"] in seen:
-            return "recipe:" + recipe_id
+            return "recipe:" + recipe_id, None
         recipe_id = parent["id"]
 
 

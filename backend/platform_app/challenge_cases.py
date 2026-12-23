@@ -191,13 +191,19 @@ class Case:
             sorted(str(families.assignment(name)) for name in self.recorded), [row["id"] for row in about]]))
 
     def _standing(self, about):
-        """The decision that counts. Each ID has its newest one, and after a join those must agree."""
+        """The decision that counts, if any.
+
+        Each ID has its newest one. After a join every ID needs one and they must agree. An ID without one
+        may have lost it to a removal. The answer must also be about the very input shown now, since its
+        offsets mean other words in a line that is spaced differently.
+        """
         newest = {case_id: decision for decision in about for case_id in decision["case_ids"] & self.ids}
-        if not newest:
+        if newest.keys() != self.ids:
             return None
         last = max(newest.values(), key=lambda decision: decision["number"])
         agreed = all(_content(decision) == _content(last) for decision in newest.values())
-        return last if agreed and self.evidence_of(last) else None
+        about_this = self.shown is None or last["input_sha256"] == self.shown.input_sha256
+        return last if agreed and about_this and self.evidence_of(last) else None
 
     def evidence_of(self, decision):
         """The evidence a decision was made on, while the case holds it."""

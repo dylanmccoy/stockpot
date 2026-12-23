@@ -497,6 +497,27 @@ test("gives the reason when verify or export is off", async () => {
   );
 });
 
+test("shows the words of a decision only on the line it was made on", async () => {
+  await openCase(
+    line("one", {
+      evidence: [
+        evidence("lost", { source_available: false }),
+        evidence("one"),
+        evidence("two"),
+      ],
+      earlier_decisions: [
+        decision(),
+        decision({ evidence_id: "evidence-two", decided_by: "beth" }),
+      ],
+    }),
+  );
+  const [own, other] = screen
+    .getAllByText(/^Verified by/)
+    .map((node) => node.nextElementSibling);
+  expect(own).toHaveTextContent("Unit “cups” at 4–8, meaning cup");
+  expect(other).toHaveTextContent("Unit at 4–8, meaning cup");
+});
+
 test("filters the list and tells equal lines apart", async () => {
   const same = { title: "2 glugs milk" };
   const { calls, person } = await openList({

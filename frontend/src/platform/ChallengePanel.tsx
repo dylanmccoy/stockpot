@@ -242,6 +242,8 @@ function CaseReview({
             : noReason));
   const rejectBlocked = waiting || noReason;
   const familyBlocked = waiting || (family.trim() ? "" : "Type a name first.");
+  // The source on screen. A decision made on another may be about a line that is spaced differently.
+  const shown = item.evidence.find((one) => one.source_available);
   const assigned = item.evidence.some(
     (one) =>
       one.source_family.toLowerCase() !== item.source_family.toLowerCase(),
@@ -326,7 +328,11 @@ function CaseReview({
         <details>
           <summary>Earlier decisions about {name}</summary>
           {item.earlier_decisions.map((decision, index) => (
-            <DecisionView key={index} decision={decision} text={text} />
+            <DecisionView
+              key={index}
+              decision={decision}
+              text={decision.evidence_id === shown?.id ? text : null}
+            />
           ))}
         </details>
       )}
