@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 const shots = process.env.E02A1_SHOTS;
 
@@ -125,6 +126,7 @@ async function open(page: Page, title: string) {
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Traditional" })).toBeEnabled();
+  await recipeLoaded(page);
 }
 
 const rowNames = (table: Locator) =>
@@ -322,6 +324,7 @@ for (const screen of [
       await expect(table).toContainText("Plan: 375 g flour");
       await press(button("History and lifecycle"));
       await press(button("Close history"));
+      await recipeLoaded(page);
       if (screen.touch) await press(button("Table"));
       await expect(table).toContainText("Plan: 250 g flour");
 
@@ -329,6 +332,7 @@ for (const screen of [
       await press(page.getByRole("button", { name: /Edit recipe/ }));
       await pressEnter(page.getByRole("button", { name: "Move up" }).nth(1));
       await pressEnter(page.getByRole("button", { name: "Save recipe" }));
+      await recipeLoaded(page);
       if (screen.touch) await press(button("Table"));
       await expect(table).toBeVisible();
       expect((await rowNames(table)).slice(0, 2)).toEqual([

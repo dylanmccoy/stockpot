@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 const LEMON = "🍋 2 cups flour, sifted twice";
 
@@ -31,6 +32,7 @@ async function reopen(page: Page) {
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).click();
   await page.getByRole("button", { name: "P22B bake" }).click();
+  await recipeLoaded(page);
 }
 
 const panelFor = (page: Page, line: string) =>

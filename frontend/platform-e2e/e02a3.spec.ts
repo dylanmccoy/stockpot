@@ -4,6 +4,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = process.env.E02A3_SHOTS;
 const STIR =
@@ -130,6 +131,7 @@ async function openRecipe(page: Page, title: string) {
   await page.getByRole("button", { name: "Load library" }).click();
   await page.getByRole("button", { name: title }).click();
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await recipeLoaded(page);
 }
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
@@ -428,6 +430,7 @@ test.describe("on a phone", () => {
     const { title } = await setUp(page, request, graphed);
     await openRecipe(page, title);
     await button(page, "Kitchen view").tap();
+    await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
     await button(page, "Compact").tap();
     await button(page, "200%").tap();
@@ -472,6 +475,7 @@ test.describe("on a phone", () => {
     await button(page, "Engineering").tap();
     await button(page, "Vertical").tap();
     await button(page, "Kitchen view").tap();
+    await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
     for (const theme of ["Light", "Dark"]) {
       await button(page, theme).tap();
@@ -604,6 +608,8 @@ test("an expired session leaves kitchen view and releases the lock", async ({
   await button(page, "Keep screen awake").click();
   await expect(page.getByText("The screen is staying awake.")).toBeVisible();
   await page.getByText("Kitchen settings").click();
+  // Settings still loading would meet the expired session first, and Dark would never enable.
+  await expect(button(page, "Dark")).toBeEnabled();
   expect((await request.post("/api/logout", { headers })).ok()).toBeTruthy();
   await button(page, "Dark").click();
   await expect(page.getByLabel("Username")).toBeVisible();

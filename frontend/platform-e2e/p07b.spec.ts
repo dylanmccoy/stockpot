@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import { SCREENS, register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 const POLICY = process.env.PLATFORM_TEST_VERIFICATION || "always";
 
@@ -42,6 +43,7 @@ async function openRecipe(page: Page, title: string) {
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).click();
   await page.getByRole("button", { name: title, exact: true }).click();
+  await recipeLoaded(page);
 }
 
 /** Approve the open review, then correct its first ingredient in the household's recipe. */
@@ -55,6 +57,7 @@ async function saveAndCorrect(page: Page, title: string) {
   await page.getByLabel("Revision reason").fill("Household sugar");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("25 g sugar")).toBeVisible();
+  await recipeLoaded(page);
 }
 
 const noSidewaysScroll = (page: Page) =>

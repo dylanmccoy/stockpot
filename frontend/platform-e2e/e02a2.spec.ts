@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 const shots = process.env.E02A2_SHOTS;
 
@@ -172,6 +173,7 @@ async function openEngineering(page: Page, title = "Carbonara") {
   await page.reload();
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: title }));
+  await recipeLoaded(page);
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();

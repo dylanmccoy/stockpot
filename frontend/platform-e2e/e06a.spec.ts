@@ -18,6 +18,7 @@ import {
   type Seeded,
 } from "./dinners";
 import { test } from "./fixtures";
+import { recipeLoaded } from "./loaded";
 
 const width = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth);
@@ -32,6 +33,7 @@ async function openRecipe(
   await page.reload();
   await act(button(page, "Load library"));
   await act(button(page, title));
+  await recipeLoaded(page);
   await act(button(page, "Engineering"));
 }
 /** Opens a saved meal in Engineering, the format that this ticket is about. */

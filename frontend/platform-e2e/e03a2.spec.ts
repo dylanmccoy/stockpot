@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
 
@@ -66,6 +67,7 @@ async function openRecipe(page: Page, title: string) {
   await page.reload();
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: title }));
+  await recipeLoaded(page);
 }
 
 /** What a well-behaved outside tool returns: the exported recipe with a 60 g and remainder split. */

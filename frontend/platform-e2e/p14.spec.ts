@@ -2,6 +2,7 @@ import { expect, type Locator } from "@playwright/test";
 import { test } from "./fixtures";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 test("scoped evidence, package conversion and usable yield survive reload", async ({
   page,
@@ -233,13 +234,12 @@ test.describe("household measurements", () => {
       };
       const open = async () => {
         await page.reload();
-        for (const name of [
-          "Load library",
-          "Sifted flour",
-          "Food measurement evidence",
-        ]) {
-          await activate(page.getByRole("button", { name, exact: true }));
-        }
+        const press = (name: string) =>
+          activate(page.getByRole("button", { name, exact: true }));
+        await press("Load library");
+        await press("Sifted flour");
+        await recipeLoaded(page);
+        await press("Food measurement evidence");
       };
       const save = async (last: Locator, name: string) => {
         const button = page.getByRole("button", { name });
