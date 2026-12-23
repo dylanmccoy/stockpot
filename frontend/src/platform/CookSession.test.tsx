@@ -801,7 +801,7 @@ test("a lost pause that did arrive stops asking for another press", async () => 
   expect(screen.queryByText(/^No answer came/)).toBeNull();
 });
 
-test("a timer action keeps a conflicting check pending", async () => {
+test("a timer action leaves a conflicting check to the cook", async () => {
   const theirs = step("s1", "two");
   const { calls, user } = await open({
     [READ]: withTimer("12:03"),
