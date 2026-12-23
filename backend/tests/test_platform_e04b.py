@@ -912,7 +912,7 @@ def test_a_batch_says_whether_the_recipe_or_the_cook_scales_a_line(platform, lea
     (({"quantity": "1", "scale_mode": "proportional"}, {"quantity": "2", **TRIPLE}), True, False),
 ])
 def test_only_steps_that_hold_a_line_make_it_the_recipes(platform, shares, complete, recipes):
-    """`recipe_scaling` means that a batch of any size gives the line the same amount."""
+    """`set_by_recipe` means that a batch of any size gives the line the same amount."""
     client = platform.register()
     red = recipe(client, "sauce", fixed_leaves(*shares, complete=complete))
     found = []
@@ -923,7 +923,50 @@ def test_only_steps_that_hold_a_line_make_it_the_recipes(platform, shares, compl
         plan = preview(client, meal, component_choices=[choice(left, red, selections=scaled(red, "3 bay leaves", "normal"))])
         found.append(bay(plan))
     assert (found[0]["amount"] == found[1]["amount"]) is recipes
-    assert all((each["recipe_scaling"], each["set_by_recipe"]) == (recipes, recipes) for each in found)
+    assert all(each["set_by_recipe"] is recipes for each in found)
+
+
+PROPORTIONAL = {"scale_mode": "proportional"}
+
+
+@pytest.mark.parametrize("complete", [False, True])
+@pytest.mark.parametrize("shares, recipes", [
+    (({"quantity": "1", **TRIPLE}, {"quantity": "2", **PROPORTIONAL}), True),
+    (({"quantity": "1"}, {"quantity": "2", **PROPORTIONAL}), True),
+    # This one meets the cooking scale at 2, and only there.
+    (({"quantity": "1", "scale_mode": "custom", "custom_factor": "2"}, {"quantity": "2", **PROPORTIONAL}), True),
+    (({"quantity": "3", **TRIPLE},), True),
+    (({"quantity": "3"},), True),
+    # A remainder does not say how much it takes, so the line follows the scale.
+    (({"quantity": "1"}, {"remainder": True, **PROPORTIONAL}), False),
+    (({"quantity": "3", **PROPORTIONAL},), False),
+])
+def test_the_first_scaling_choice_says_what_it_does(platform, shares, recipes, complete):
+    """E04B-G8. "Use cooking scale" and "Use batch scale" are only for a line that gets that scale at every size."""
+    client = platform.register()
+    red = recipe(client, "sauce", fixed_leaves(*shares, complete=complete))
+    normal = scaled(red, "3 bay leaves", "normal")
+
+    def alone(scale):
+        plan = preview(client, red, scale=scale, selections=normal)
+        return next(r for r in plan["requirements"] if r["original"] == "3 bay leaves")
+
+    def linked(scale):
+        meal = recipe(client, "dinner-" + scale, {"title": "Dinner", "components": [
+            use(red, str(400 * Fraction(scale)), identity="temp:left")]})
+        left = (meal["document"]["components"][0]["id"],)
+        return bay(preview(client, meal, component_choices=[choice(left, red, selections=normal)]))
+
+    def says(shown):
+        """What each size reads, which must match how the amounts move."""
+        sizes = {scale: shown(scale) for scale in ("1/2", "2", "3")}
+        follows = all(Fraction(each["amount"]["value"]) == 3 * Fraction(scale) for scale, each in sizes.items())
+        assert {each["recipe_scaling"] for each in sizes.values()} == {not follows}
+        return not follows
+
+    assert says(alone) is recipes
+    # In a batch, "normal" replaces a line that a draft holds fixed. See E04B-D5.
+    assert says(linked) is (recipes and (complete or shares != ({"quantity": "3"},)))
 
 
 def test_what_the_panel_says_about_a_line_is_not_part_of_a_dinners_fingerprint(platform):
