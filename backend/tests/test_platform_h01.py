@@ -789,6 +789,15 @@ def test_a_commit_that_waits_for_a_reader_saves_nothing(home):
     assert save().status_code == 201
 
 
+def test_a_busy_read_says_nothing_about_saving(home):
+    alice = home.register()
+    with impatient(home.app.state.engine), closing(sqlite3.connect(home.path, isolation_level=None)) as other:
+        other.execute("BEGIN EXCLUSIVE")
+        message = refused(alice.get("/api/recipes"), 503, "busy")["message"]
+        other.execute("ROLLBACK")
+    assert message == "The database is busy, so this could not be loaded. Trying again is safe."
+
+
 def test_a_read_after_a_save_never_says_that_nothing_was_saved(installed):  # noqa: F811
     """A conversion is read again once it is saved. Another connection takes the file in between."""
     route = "POST /api/recipes/{recipe_id}/engineering-conversions"

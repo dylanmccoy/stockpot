@@ -136,3 +136,22 @@ test("a changed password clears the form", async () => {
     new_password: "password456",
   });
 });
+
+test("a list that cannot be read again never hides what was saved", async () => {
+  serve({
+    ...account,
+    "GET /join-codes": inTurn({ join_codes: [] }, lost, {
+      join_codes: [listed],
+    }),
+    "POST /join-codes": made,
+  });
+  renderPanel(<AccountPanel onClose={() => {}} />);
+  await screen.findByText("No join code is open.");
+  await press("Make a join code");
+  await screen.findByText(/^The open codes could not be loaded/);
+  expect(screen.getByText(/^New join code/)).toBeVisible();
+  expect(screen.queryByText("No join code is open.")).toBeNull();
+  await press("Load join codes again");
+  await screen.findByText(/^Made by carol/);
+  expect(screen.getByText(/^New join code/)).toBeVisible();
+});

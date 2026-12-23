@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { usePanelRequest, whyRefused } from "./usePanelRequest";
+import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./AccountPanel.css";
 
 type OpenCode = {
@@ -70,6 +70,15 @@ function JoinCodes() {
     const found = await read<{ join_codes: OpenCode[] }>("/join-codes");
     if (found) setOpen(found.join_codes);
   }
+  /** Reads the list again after a change that is saved already, whatever comes of this. */
+  async function reload() {
+    try {
+      await load();
+    } catch (e) {
+      setOpen(null);
+      throw new Error("The open codes could not be loaded. " + errorText(e));
+    }
+  }
   useEffect(() => {
     void run(load);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -89,7 +98,7 @@ function JoinCodes() {
         throw e;
       }
       unanswered.current = "";
-      await load();
+      await reload();
     });
 
   const cancel = ({ id }: OpenCode) =>
@@ -107,7 +116,7 @@ function JoinCodes() {
       setMessage(ended);
       // The button that had the focus goes with its row.
       heading.current?.focus();
-      await load();
+      await reload();
     });
 
   return (

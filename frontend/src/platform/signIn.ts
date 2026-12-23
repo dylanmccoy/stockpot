@@ -14,6 +14,15 @@ const SHARED = "stockpot.sign-in";
 /** The session token this tab uses, or null when it shows nobody. */
 export const tabToken = () => sessionStorage.getItem(TAB);
 
+/** Goes up with every change, because this tab can show nobody twice with someone in between. */
+let changes = 0;
+
+/** Remembers the current sign-in. The function returned says whether it still is the current one. */
+export function rememberSignIn() {
+  const before = [tabToken(), changes];
+  return () => before[0] === tabToken() && before[1] === changes;
+}
+
 /** Undefined when the browser keeps no storage for this site. Then each tab is on its own. */
 function sharedToken() {
   try {
@@ -24,6 +33,7 @@ function sharedToken() {
 }
 
 function keepInTab(token: string | null, shared: boolean) {
+  changes++;
   if (token) sessionStorage.setItem(TAB, token);
   else sessionStorage.removeItem(TAB);
   if (token && shared) sessionStorage.setItem(WAS_SHARED, "1");

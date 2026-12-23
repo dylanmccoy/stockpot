@@ -56,6 +56,7 @@ def described(status, detail):
 
 
 BUSY = "The database is busy. This attempt saved nothing, and trying again is safe."
+BUSY_READING = "The database is busy, so this could not be loaded. Trying again is safe."
 BUSY_AFTER_SAVING = "The database is busy. Your change was saved, but could not be shown. Trying again is safe."
 
 
@@ -67,7 +68,9 @@ def install(app):
         """The one answer to a lock timeout. Every transaction has rolled back by now."""
         if not is_busy(exc):
             raise exc
-        message = BUSY_AFTER_SAVING if request_committed() else BUSY
+        # A page often reads right after it saved something, so a read says nothing about saving.
+        message = (BUSY_AFTER_SAVING if request_committed() else
+                   BUSY_READING if request.method == "GET" else BUSY)
         return JSONResponse({"detail": {"code": "busy", "message": message}}, 503)
 
     @app.exception_handler(AnyHTTPException)

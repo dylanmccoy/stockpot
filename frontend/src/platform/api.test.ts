@@ -214,3 +214,14 @@ test("storage that cannot be read is not a missing sign-in", () => {
   localStorage.clear();
   expect(outOfDate()).toBe(false);
 });
+
+test("a sign-in that came and went drops the reply to an earlier one", async () => {
+  sessionStorage.clear();
+  const late = expect(
+    request("/login", "POST", { username: "carol" }),
+  ).rejects.toBeInstanceOf(SessionChangedError);
+  startSignIn("bob");
+  endSignIn();
+  answer(reply(200, { token: "carol" }));
+  await late;
+});

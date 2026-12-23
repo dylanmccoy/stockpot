@@ -1,6 +1,6 @@
 import { sameValue } from "./draftMerge";
 import type { Interpretation } from "./IngredientReview";
-import { followSoon, outOfDate, tabToken } from "./signIn";
+import { followSoon, outOfDate, rememberSignIn, tabToken } from "./signIn";
 export type Group = { id: string | null; title: string };
 export type Line = {
   id: string | null;
@@ -407,9 +407,10 @@ export async function sessionFetch(
   read = (response: Response) => response.json(),
 ) {
   const token = tabToken();
+  const isCurrent = rememberSignIn();
   const requireSameSession = () => {
     if (outOfDate()) followSoon();
-    else if (token === tabToken()) return;
+    else if (isCurrent()) return;
     throw new SessionChangedError();
   };
   requireSameSession();

@@ -66,18 +66,23 @@ function stillSo(
 /** The reply to a change. A start also names its timer, and a new schedule comes whole. */
 type Made = Progress &
   Partial<Pick<StoredCookSession, "schedule">> & { timer_id?: string };
-/** A change the server never answered. It may have been made. */
-type Unanswered = { version: number; seen: unknown };
+/** A change to repeat. It may have been made, unless the server was `busy` each time. */
+type Unanswered = { version: number; seen: unknown; busy?: boolean };
 
 /** The change may have been made. Doing it again repeats the same request. */
 export class NoAnswer extends Error {
-  constructor(cause: unknown) {
+  constructor(cause: unknown, busy = false) {
     super(
-      "No answer came, so it may or may not have been done. Do it again to make sure. " +
+      (busy
+        ? ""
+        : "No answer came, so it may or may not have been done. Do it again to make sure. ") +
         errorText(cause),
     );
   }
 }
+/** The server says itself what a busy database did to this change. Only an earlier try is unknown. */
+const onlyBusy = (e: unknown, earlier?: Unanswered) =>
+  whyRefused(e)?.code === "busy" && (!earlier || !!earlier.busy);
 const requestKey = (path: string, fields: object) =>
   JSON.stringify([path, fields]);
 const UNCHANGED: Record<string, boolean> = {};
@@ -400,7 +405,11 @@ export function useCookSession(id: string) {
         if (version === earlier?.version) await look();
         return progress;
       } catch (e) {
-        if (!isFinal(e)) throw new NoAnswer(e);
+        if (!isFinal(e)) {
+          const busy = onlyBusy(e, earlier);
+          unanswered.current.set(key, { version, seen, busy });
+          throw new NoAnswer(e, busy);
+        }
         unanswered.current.delete(key);
         const why = whyRefused(e);
         if (why?.code === "already_closed") {
@@ -706,8 +715,9 @@ export function useCookSession(id: string) {
         return null;
       } catch (e) {
         if (!isFinal(e)) {
-          unanswered.current.set(key, { version, seen: null });
-          throw new NoAnswer(e);
+          const busy = onlyBusy(e, earlier);
+          unanswered.current.set(key, { version, seen: null, busy });
+          throw new NoAnswer(e, busy);
         }
         unanswered.current.delete(key);
         const why = whyRefused(e);
