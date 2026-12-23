@@ -36,7 +36,7 @@ type Choices = {
   import_limit: number;
 };
 export type Line = { text: string; group: string | null };
-type Entry = {
+export type Entry = {
   case_id: string;
   split: string;
   source_family: string;
@@ -59,7 +59,7 @@ type Entry = {
   versions: { dataset: string; scorer: string; redaction: string };
   digest: string;
 };
-type Attachment = { media_type: string; text: string; sha256: string };
+export type Attachment = { media_type: string; text: string; sha256: string };
 type Kind = "case" | "import";
 export type Removal = {
   kind: Kind;

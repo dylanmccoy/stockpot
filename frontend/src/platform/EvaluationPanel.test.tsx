@@ -3,9 +3,17 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { EvaluationPanel } from "./EvaluationPanel";
 import { RequestError } from "./api";
-import { job, renderPanel, scripted } from "./fakeServer";
+import {
+  inTurn,
+  job,
+  renderPanel,
+  scripted,
+  sent,
+  serve as serveRoutes,
+} from "./fakeServer";
 
-const request = scripted();
+const noNamespaces = { namespaces: [], namespaces_truncated: false };
+const request = scripted({ "/evaluation-namespaces": noNamespaces });
 
 const checks = {
   units: { status: "unscorable", reason: "units_not_compared" },
@@ -1630,4 +1638,68 @@ test("an ended session signs out from the list", async () => {
   request.mockRejectedValue(new RequestError("Sign in required", 401));
   const { signOut } = mount();
   await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+});
+
+test("an imported namespace is offered offline only", async () => {
+  const id = "0a1b2c3d-3c1d-4e8a-9f60-7d2c41a5e913";
+  const reply = {
+    namespace_id: id,
+    dataset_version: "shared-1",
+    case_count: 2,
+    attachment_count: 0,
+  };
+  const saved = { ...reply, byte_size: 9, created_at: "2026-12-23T10:00:00Z" };
+  const started = { ...summary("new00000"), manifest_id: id };
+  const calls = serveRoutes({
+    "GET /evaluation-runs": inTurn(listing(), listing(started)),
+    "GET /evaluation-namespaces": inTurn(noNamespaces, noNamespaces, {
+      namespaces: [saved],
+      namespaces_truncated: false,
+    }),
+    "POST /evaluation-bundles/import/preview": {
+      ...saved,
+      split_counts: {},
+      cases: [],
+    },
+    "POST /evaluation-bundles/import": reply,
+    "POST /evaluation-runs": { run_id: "new00000" },
+    "GET /evaluation-runs/new00000": run("new00000", {
+      manifest_id: id,
+      manifest: { ...run("new00000").manifest, synthetic: false },
+    }),
+  });
+  const user = userEvent.setup();
+  mount();
+  await user.click(await screen.findByRole("button", { name: "Import cases" }));
+  const file = new File(["bundle"], "bundle.json");
+  file.arrayBuffer = async () => new TextEncoder().encode("bundle").buffer;
+  await user.upload(screen.getByLabelText(/^Bundle file/), file);
+  await user.click(
+    await screen.findByRole("button", { name: "Import 2 cases" }),
+  );
+
+  const name = "Imported shared-1, 2 cases, 0a1b2c3d";
+  const offline = screen.getByLabelText("Manifest");
+  await user.selectOptions(
+    offline,
+    await within(offline).findByRole("option", { name }),
+  );
+  const live = screen.getByRole("group", { name: "Live run on local AI" });
+  expect(live).toHaveTextContent(
+    "Imported cases replay offline only, so they are not offered here.",
+  );
+  expect(
+    within(screen.getByLabelText("Manifest for the live run"))
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["p09"]);
+
+  await user.click(screen.getByRole("button", { name: "Start run" }));
+  const opened = await screen.findByRole("region", { name: "Opened run" });
+  expect(sent(calls, "POST /evaluation-runs")[0].body.manifest_id).toBe(id);
+  expect(opened).toHaveTextContent(
+    "platform_cards on imported cases 0a1b2c3d, new00000",
+  );
+  expect(opened).toHaveTextContent("Measured on imported cases");
+  expect(opened).not.toHaveTextContent("Synthetic fixture measurement");
 });

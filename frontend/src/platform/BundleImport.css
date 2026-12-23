@@ -1,0 +1,5 @@
+/* The rest of the look is .export-review in platform.css. */
+.bundle-import code,
+.bundle-import li {
+  overflow-wrap: anywhere;
+}
