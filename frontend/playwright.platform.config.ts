@@ -17,7 +17,8 @@ export default defineConfig({
   testDir: "./platform-e2e",
   fullyParallel: true,
   // Playwright uses half the cores. The CI runner has four and nothing else to do.
-  workers: process.env.CI ? 4 : undefined,
+  // More only slow each other down: they share one server.
+  workers: process.env.CI ? 4 : 6,
   use: {
     baseURL: webUrl,
     browserName: "chromium",
