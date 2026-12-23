@@ -186,8 +186,7 @@ export function RecipeFormat({
     );
 
   const applies = current?.revision_id === recipe.revision_id;
-  const notes =
-    current && applies ? planNotes(recipe.document, current) : undefined;
+  const notes = current && applies ? planNotes(recipe, current) : undefined;
   const planNote = (lineId: string) =>
     notes?.get(lineId)?.map((note) => (
       <span key={note.text} className="plan-note">

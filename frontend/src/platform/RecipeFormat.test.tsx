@@ -1339,8 +1339,8 @@ test("an earlier plan, hidden links and an archived recipe", async () => {
       included: true,
       factor: "1",
       selections: {
-        "r-butter": chosen({ choice_id: "c-butter", explicit: true }),
-        "r-salt": chosen({ choice_id: "c-salt", inclusion_explicit: true }),
+        "r-butter": { choice_id: "c-butter", explicit: true },
+        "r-salt": { choice_id: "c-salt", inclusion_explicit: true },
       },
       component_choices: [
         {

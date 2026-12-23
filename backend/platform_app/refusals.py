@@ -19,6 +19,7 @@ Code = Literal[
     "invalid_credentials",
     "key_reused",
     "recipe_archived",
+    "review_required",
 ]
 
 # What a refusal says when nothing more exact is known.

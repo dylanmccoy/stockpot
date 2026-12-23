@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Recipe } from "./api";
-import type { MealPreview } from "./mealApi";
+import type { MealPreview, PreviewBody } from "./mealApi";
 import { MealDiagram, type MealReading } from "./MealReference";
-import type { ComponentChoice } from "./PlanBatches";
+import type { ComponentChoice, PlanBatch } from "./PlanBatches";
 import type { CookPlanView } from "./RecipeFormat";
+import { planAsDish } from "./StartCooking";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
 const DISH = "temp:recipe";
@@ -13,7 +14,7 @@ const DISH = "temp:recipe";
  * among a batch's alternatives, and a cooking plan does not. A line that waits for its amount
  * stays out, because naming it would confirm it.
  */
-function linkedChoices(plan: CookPlanView): ComponentChoice[] {
+function linkedChoices(plan: Planned): ComponentChoice[] {
   const choices = new Map(
     (plan.component_choices ?? []).map((c) => [JSON.stringify(c.path), c]),
   );
@@ -42,71 +43,55 @@ function linkedChoices(plan: CookPlanView): ComponentChoice[] {
   return [...choices.values()];
 }
 
+type Planned = Omit<Parameters<typeof planAsDish>[2], "requirements"> & {
+  requirements: Array<{ id: string; optional: boolean; choices: unknown[] }>;
+  batches?: PlanBatch[];
+};
+const fromPlan = (plan: CookPlanView): Planned => ({
+  ...plan,
+  scale: plan.scale ?? "1",
+  selections: plan.selections ?? {},
+  requirements: (plan.requirements ?? []).flatMap(
+    ({ id, optional, choices }) =>
+      id ? [{ id, optional: !!optional, choices }] : [],
+  ),
+});
+
 /** This revision as its author wrote it: the first choice of every line, and nothing left out. */
-function asWritten({ document, revision_id }: Recipe): CookPlanView {
+function asWritten({ document, revision_id }: Recipe): Planned {
   const requirements = document.ingredients.flatMap((line) =>
     (line.interpretation?.requirements ?? []).map((requirement) => ({
       id: requirement.id!,
-      choices: requirement.choices.map(({ id }) => ({ id: id! })),
       optional: !!(requirement.optional || line.optional),
+      choices: requirement.choices,
     })),
   );
   return {
     revision_id,
+    scale: "1",
     requirements,
     selections: Object.fromEntries(
       requirements.map(({ id, choices }) => [
         id,
-        {
-          choice_id: choices[0].id,
-          included: true,
-          inclusion_explicit: false,
-          explicit: false,
-          substitute: null,
-          substitution_factor: "1",
-          scale_mode: "normal",
-          custom_factor: "1",
-        },
+        { choice_id: choices[0].id! },
       ]),
     ),
   };
 }
 
 /**
- * A recipe and its cooking plan as a meal of one dish. The plan's choices are sent as the
- * cook's own, since a meal refuses an alternative that only stock picked.
+ * A plan as a meal of one dish. Its choices are sent as the cook's own, since a meal refuses
+ * an alternative that only stock picked and would pick again where one is left open.
  */
-function asMeal(recipe: Recipe, plan: CookPlanView) {
-  const selections = Object.fromEntries(
-    (plan.requirements ?? []).flatMap((line) => {
-      const chosen = line.id && plan.selections?.[line.id];
-      if (!chosen) return [];
-      return [
-        [
-          line.id,
-          {
-            ...chosen,
-            explicit: chosen.explicit || line.choices.length > 1,
-            inclusion_explicit: chosen.inclusion_explicit || !!line.optional,
-          },
-        ],
-      ];
-    }),
-  );
-  return {
-    multiplier: "1",
-    dishes: [
-      {
-        id: DISH,
-        recipe_id: recipe.id,
-        revision_id: recipe.revision_id,
-        included: true,
-        factor: plan.scale ?? "1",
-        selections,
-        component_choices: linkedChoices(plan),
-      },
-    ],
-  };
+function asMeal(recipe: Recipe, plan: Planned): PreviewBody {
+  const dish = planAsDish(DISH, recipe.id, {
+    ...plan,
+    component_choices: linkedChoices(plan),
+  });
+  for (const { id, choices } of plan.requirements)
+    if (dish.selections[id] && choices.length > 1)
+      dish.selections[id] = { ...dish.selections[id], explicit: true };
+  return { multiplier: "1", dishes: [dish] };
 }
 
 /** The recipe with the recipes it links to, or its own diagram when those cannot be drawn. */
@@ -134,7 +119,7 @@ export function LinkedReference({
     result?: MealPreview;
     error?: string;
   } | null>(null);
-  const planned = plan ?? asWritten(recipe);
+  const planned = plan ? fromPlan(plan) : asWritten(recipe);
   const body = asMeal(recipe, planned);
   const asked = JSON.stringify([body, attempt]);
   const wanted = shown && !waiting && !recipe.archived;

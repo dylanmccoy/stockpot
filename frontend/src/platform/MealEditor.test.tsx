@@ -37,6 +37,9 @@ let receipts: Record<string, SavedMeal>;
 let loseReply: boolean;
 /** What the server works out for a ready meal. */
 let totals: (body: any) => any;
+let startCooking: (body: any) => any;
+/** Changes when a balance the plan could use is counted again. */
+let digest: string;
 /** A newer sauce revision keeps the requirement's ID. */
 let keepsIds: boolean;
 
@@ -176,7 +179,7 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
     return {
       ...review,
       plan: review.ready ? totals(body) : null,
-      preview_digest: review.ready ? "digest" : null,
+      preview_digest: review.ready ? digest : null,
     };
   }
   if (path === "/meals" && method === "GET")
@@ -196,6 +199,7 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
     library.find((r) => path.includes(r.id))!.archived = false;
     return {};
   }
+  if (path === "/cook-sessions") return startCooking(body);
   const existing = meals.find((m) => path === "/meals/" + m.id);
   if (method === "GET")
     return { ...existing, ...reviewed(existing!.multiplier, existing!.dishes) };
@@ -288,6 +292,8 @@ beforeEach(() => {
   loseReply = false;
   keepsIds = false;
   totals = () => worked();
+  startCooking = () => ({ id: "cooking" });
+  digest = "digest";
   request.mockImplementation(fake);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -296,6 +302,7 @@ function mount() {
   const props = {
     onClose: vi.fn(),
     onOpenRecipe: vi.fn(),
+    onCook: vi.fn(),
   };
   return {
     user: userEvent.setup(),
@@ -1875,6 +1882,10 @@ test("the open view follows portions, a replacement and an omission", async () =
     await screen.findByRole("article", { name: /^Cook other/ }),
   ).toBeVisible();
   expect(reading()).not.toHaveTextContent("Steak");
+  // Reading is not the review that cooking starts from.
+  expect(startButton()).toHaveAccessibleDescription(
+    "Show the totals before you start.",
+  );
   expect(screen.queryByText(/^Tracing/)).toBeNull();
 
   await view.user.click(screen.getByLabelText("Include dish 2: Mash"));
@@ -1928,11 +1939,15 @@ test("undoing an edit before its preview returns keeps the diagram", async () =>
 });
 
 test("opening the meal to read keeps totals that are on their way", async () => {
+  totals = (body) => ({ ...drawnDinner(body), needs: [need()] });
   const view = await openDinner();
   await click(view, "Show totals");
   expect(await region()).toHaveTextContent("Short 30 g");
   // Someone buys butter before the cook asks again.
-  totals = () => worked({ needs: [need({ status: "sufficient" })] });
+  totals = (body) => ({
+    ...drawnDinner(body),
+    needs: [need({ status: "sufficient" })],
+  });
   const release = holdNext("/meals/preview");
   await click(view, "Show totals");
   await click(view, "Read the meal");
@@ -2028,3 +2043,211 @@ test("saving keeps the meal open to read, and another meal starts closed", async
   await screen.findByText("Ready to use.");
   expect(screen.queryByRole("region", { name: "Meal to read" })).toBeNull();
 });
+
+const startButton = () => screen.getByRole("button", { name: "Start cooking" });
+const starts = () => sent.filter((s) => s.path === "/cook-sessions");
+async function showTotals(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole("button", { name: /^(Show|Update) totals$/ }),
+  );
+  await waitFor(() => expect(startButton()).toBeEnabled());
+}
+
+test("cooking starts from exactly the totals on screen, or says why it cannot", async () => {
+  const { user, props } = await openDinner();
+  expect(startButton()).toBeDisabled();
+  expect(startButton()).toHaveAccessibleDescription(
+    "Show the totals before you start.",
+  );
+  await showTotals(user);
+  await user.type(screen.getByLabelText("Meal multiplier"), "0");
+  expect(startButton()).toHaveAccessibleDescription(/The plan changed/);
+  await showTotals(user);
+  const [, { body: asked }] = sent.filter((s) => s.path === "/meals/preview");
+  await user.click(startButton());
+  await waitFor(() => expect(props.onCook).toHaveBeenCalledWith("cooking"));
+  expect(starts()[0].body).toEqual({
+    ...asked,
+    operation_id: expect.any(String),
+    preview_digest: "digest",
+  });
+  expect(asked).toMatchObject({
+    multiplier: "20",
+    meal_id: "dinner",
+    version: 1,
+  });
+  expect(writes().map((s) => s.path)).toEqual(["/cook-sessions"]);
+});
+
+test("a one-off meal starts without being saved, once however often it is retried", async () => {
+  const { user, props } = mount();
+  await user.click(await screen.findByRole("button", { name: "New meal" }));
+  await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
+  await showTotals(user);
+  let lostOnce = false;
+  startCooking = () => {
+    if (lostOnce) return { id: "cooking" };
+    lostOnce = true;
+    throw new TypeError("Failed to fetch");
+  };
+  await user.click(startButton());
+  expect(await screen.findByText(/cooking may have started/)).toBeVisible();
+  await user.click(startButton());
+  await waitFor(() => expect(props.onCook).toHaveBeenCalledTimes(1));
+  expect(starts()[1].body).toEqual(starts()[0].body);
+  expect(starts()[0].body.meal_id).toBeUndefined();
+});
+
+test("a refused start keeps the plan, names the dish and shows the totals again", async () => {
+  const { user, props } = await openDinner();
+  await user.type(screen.getByLabelText("Meal name"), " tonight");
+  await showTotals(user);
+  Object.assign(library[1], { revision_id: "mash-2", number: 2 });
+  startCooking = () => {
+    throw new RequestError("A recipe in this plan changed.", 409, {
+      code: "recipe_changed",
+      dish_id: "b",
+      current_revision: "mash-2",
+    });
+  };
+  await user.click(startButton());
+  expect(await screen.findByText(/^Cooking did not start/)).toHaveTextContent(
+    "Dish 2: Mash. A recipe in this plan changed.",
+  );
+  expect(
+    await screen.findByText(/revision 2 is newer than the reviewed revision 1/),
+  ).toBeVisible();
+  expect(startButton()).toBeDisabled();
+  expect(startButton()).toHaveAccessibleDescription(/not ready/);
+  expect(screen.getByLabelText("Meal name")).toHaveValue(
+    "Steak dinner tonight",
+  );
+  expect(titles()).toEqual(["Steak", "Mash", "Sauce"]);
+  expect(props.onCook).not.toHaveBeenCalled();
+});
+
+test("a start refused for linked recipes names them", async () => {
+  totals = () => {
+    const plan = worked();
+    Object.assign(plan.dishes[1], {
+      uses: [
+        {
+          path: ["left"],
+          label: "Left",
+          title: "Gravy",
+          amount: "100",
+          unit: "g",
+          flags: ["changed"],
+          batch_id: null,
+        },
+      ],
+      batches: [],
+    });
+    return plan;
+  };
+  startCooking = () => {
+    throw new RequestError(
+      "A linked recipe needs review before cooking.",
+      409,
+      {
+        code: "linked_recipe_changed",
+        dish_id: "b",
+        paths: [["left"]],
+      },
+    );
+  };
+  const { user } = await openDinner();
+  await showTotals(user);
+  await user.click(startButton());
+  expect(await screen.findByText(/^Cooking did not start/)).toHaveTextContent(
+    "Dish 2: Mash. A linked recipe needs review before cooking. Review Gravy.",
+  );
+});
+
+test("a linked use that was not worked out still shows its scaled amount", async () => {
+  const pesto = {
+    path: ["p"],
+    label: "Pesto",
+    title: null,
+    revision_id: null,
+    output_id: null,
+    amount: "100",
+    unit: "g",
+    demand: null,
+    demand_unit: null,
+    separate: false,
+    flags: ["unlinked"],
+    reviewed: null,
+    current: null,
+    batch_id: null,
+  };
+  const supply = {
+    unit: "g",
+    needed: "200",
+    stored: "0",
+    bought: "0",
+    made: "0",
+    unresolved: "200",
+    held: "0",
+    sourcing: "make",
+    stock_amount: null,
+    coverage: "unknown",
+    review: [],
+    food: null,
+    recorded: [],
+  };
+  totals = () =>
+    worked({
+      dishes: [
+        {
+          dish_id: "b",
+          recipe_id: "mash",
+          revision_id: "mash-1",
+          adjustments: [],
+          requirements: [],
+          uses: [{ ...pesto, supply }],
+          batches: [],
+        },
+      ],
+      needs: [],
+    });
+  const view = await openDinner();
+  await click(view, "Show totals");
+  expect(
+    await screen.findByRole("region", {
+      name: "Linked recipes in dish 2: Mash",
+    }),
+  ).toHaveTextContent("Pesto in dish 2: Mash · Needs 200 g");
+});
+
+test.each(["the plan", "its stock"])(
+  "after an unconfirmed start, a change to %s no longer promises one start",
+  async (what) => {
+    const { user, props } = await openDinner();
+    await showTotals(user);
+    startCooking = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    await user.click(startButton());
+    expect(await screen.findByText(/It will not start twice/)).toBeVisible();
+    if (what === "the plan")
+      await user.type(screen.getByLabelText("Meal multiplier"), "0");
+    else digest = "recounted";
+    await user.click(
+      screen.getByRole("button", { name: /^(Show|Update) totals$/ }),
+    );
+    expect(await screen.findByText(/can start another/)).toHaveTextContent(
+      "Look under Resume cooking first.",
+    );
+    expect(screen.queryByText(/It will not start twice/)).toBeNull();
+    await waitFor(() => expect(startButton()).toBeEnabled());
+    startCooking = () => {
+      throw new RequestError("Include at least one dish", 422);
+    };
+    await user.click(startButton());
+    // This refusal says nothing about the first start.
+    expect(await screen.findByText(/^Cooking did not start/)).toBeVisible();
+    expect(screen.getByText(/can start another/)).toBeVisible();
+    expect(props.onCook).not.toHaveBeenCalled();
+  },
+);

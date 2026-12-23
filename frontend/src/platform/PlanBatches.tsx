@@ -123,6 +123,14 @@ const key = (path: string[]) => JSON.stringify(path);
 const within = (path: string[], root: string[]) =>
   root.every((id, i) => path[i] === id);
 
+/** How much a use needs at the planned scale. A use that nothing scaled reads as the recipe has it. */
+export function amountNeeded({ demand, demand_unit, supply, ...use }: PlanUse) {
+  if (demand) return readable(demand, demand_unit) + " " + demand_unit;
+  if (supply && supply.needed !== "0")
+    return readable(supply.needed, supply.unit) + " " + supply.unit;
+  return typedAmount(use.amount) + " " + use.unit;
+}
+
 /** Each use's titles from the plan's recipe down, told apart when two read the same. */
 export function pathNames(uses: PlanUse[]) {
   const found = new Map(uses.map((use) => [key(use.path), use]));
@@ -286,10 +294,7 @@ export function PlanBatches({
           const settled = use.supply?.unresolved === "0";
           return (
             <li key={key(use.path)}>
-              <strong>{at}</strong> · Needs{" "}
-              {use.demand
-                ? readable(use.demand, use.demand_unit) + " " + use.demand_unit
-                : typedAmount(use.amount) + " " + use.unit}
+              <strong>{at}</strong> · Needs {amountNeeded(use)}
               {!settled &&
                 use.flags.map((flag) => (
                   <p key={flag}>Not expanded · {FLAGS[flag] ?? flag}</p>

@@ -173,6 +173,13 @@ export type Totals = {
   prepared_stock: PreparedBalance[];
   warnings: MealWarning[];
 };
+/** The plan `/meals/preview` works out. Starting a cook session sends it again. */
+export type PreviewBody = {
+  multiplier: string;
+  dishes: MealDish[];
+  meal_id?: string;
+  version?: number;
+};
 export type MealPreview = Review & {
   /** Null until the plan is ready. */
   plan: Totals | null;

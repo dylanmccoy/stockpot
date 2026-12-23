@@ -10,7 +10,7 @@ const LAYOUTS: Record<LayoutChoice, string> = {
   vertical: "Vertical",
 };
 
-function useNarrowLayout() {
+export function useNarrowLayout() {
   const [narrow, setNarrow] = useState(
     () =>
       typeof window.matchMedia === "function" &&

@@ -566,7 +566,7 @@ test("doubt never reads as a definite shortage", async () => {
     "Short: some of what is needed is missing.",
   );
   expect(availability()).toHaveTextContent(
-    "Nobody can tell which line goes without, so no line is called short.",
+    "Nobody can tell which needed line goes without.",
   );
   expect(availability()).toHaveTextContent("Butter · Uncertain, up to 30 g");
   for (const header of screen.getAllByRole("rowheader"))

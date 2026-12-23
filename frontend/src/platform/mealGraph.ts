@@ -79,7 +79,7 @@ function partsOf(plan: Totals, names: Record<string, string>): Part[] {
       const graph = document.engineering;
       const notes: Part["notes"] = problem
         ? new Map()
-        : planNotes(document, {
+        : planNotes(batch ?? dish, {
             scale: (batch ?? dish).scale ?? "1",
             requirements,
             engineering_inputs,

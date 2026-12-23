@@ -53,6 +53,8 @@ UNKEYED = {
     "POST /api/image-sources/{source_id}/availability": "read only, one question to the local queue",
     "POST /api/stock/settings/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
+    "POST /api/evaluation-bundles/preview": "read only",
+    "POST /api/evaluation-bundles/export": "read only, the reply is a file",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
     "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",
@@ -90,6 +92,9 @@ STALE = {
     "POST /api/image-sources/{source_id}/recognize": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/recognize/accept": {"version": "transcript_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
+    "POST /api/cook-sessions": {"version": "meal_changed", "preview_digest": "preview_changed"},
+    "PATCH /api/cook-sessions/{cook_session_id}": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/abandon": {"version": "cook_session_changed"},
     "PUT /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
     "DELETE /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed"},
     "POST /api/recipes/{recipe_id}/cooking-plan/groceries": {"version": "cooking_plan_changed"},
@@ -454,6 +459,27 @@ def _(k):
     return ({"meal_id": saved["id"]},
             {"version": 1, "name": "Dinner", "multiplier": "1", "dishes": [dish]},
             {"multiplier": "2", "dishes": [{**dish, "component_choices": []}]})
+
+
+@sample("POST /api/cook-sessions")
+def _(k):
+    saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
+    body = fixtures.previewed(k.client, saved["dishes"], saved["multiplier"], meal_id=saved["id"], version=1)
+    return {}, body, {"multiplier": "3", "dishes": [{**saved["dishes"][0], "component_choices": []}], "meal_id": "other"}
+
+
+@sample("PATCH /api/cook-sessions/{cook_session_id}")
+def _(k):
+    recipe = k.recipe()
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")])
+    check = {"scope_id": "dish", "kind": "step", "line_id": recipe["document"]["steps"][0]["id"], "checked": True}
+    return {"cook_session_id": started["id"]}, {"version": 1, "checks": [check]}, {"checks": [{**check, "checked": False}]}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/abandon")
+def _(k):
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    return {"cook_session_id": started["id"]}, {"version": 1}, {}
 
 
 # Plans, shopping and cooking

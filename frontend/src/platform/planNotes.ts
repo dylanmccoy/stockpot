@@ -5,7 +5,7 @@ import type { CookPlanView } from "./RecipeFormat";
 
 /** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
 export function planNotes(
-  document: Document,
+  { document }: { document: Document },
   plan: Omit<CookPlanView, "revision_id">,
 ) {
   const notes = new Map<string, PlanNote[]>();

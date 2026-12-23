@@ -282,7 +282,9 @@ def _open_to_change(connection, actor, recipe_id, payload):
 
 def recipes_in(recipe_id, plan):
     """Every recipe a plan shows: its own and those of its linked batches."""
-    return sorted({recipe_id, *(item["recipe_id"] for item in [*plan.get("uses", []), *plan.get("batches", [])])})
+    shown = [*plan.get("uses", []), *plan.get("batches", [])]
+    # A use from an import can have no linked recipe yet.
+    return sorted({recipe_id, *(item["recipe_id"] for item in shown if item["recipe_id"])})
 
 
 def save_plan(engine, actor, recipe_id, payload):
