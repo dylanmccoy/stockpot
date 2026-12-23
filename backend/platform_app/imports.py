@@ -12,11 +12,14 @@ from pydantic import Field
 from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
+from platform_app.lists import capped
 from platform_app import components as component_links, operations
 from platform_app.observations import Observation, record
 from platform_app.stages import queue_new_import, stop_import
 from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, uid, write_recipe
 from platform_app.stale import stale_edit
+
+MATCH_LIMIT = 20
 
 
 class Review(StrictModel):
@@ -214,7 +217,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
             if matches and decision == "recheck":
                 evidence["recheck_of"] = matches[0]["id"]
             if matches and decision is None:
-                raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
+                raise imported_before(matches)
         source_id, import_id, revision = uid(), uid(), uid()
         timestamp = now().isoformat()
         keep_bytes(connection, actor["household_id"], digest, compressed, len(raw))
@@ -402,7 +405,7 @@ def url_matches(connection, actor, requested, digest=None, resolved=None, reques
             OR json_extract(r.evidence, '$.url_identity.requested') IN (:requested, :resolved)
             OR json_extract(r.evidence, '$.url_identity.resolved') IN (:requested, :resolved))
         ORDER BY CASE i.state WHEN 'approved' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,
-        i.rowid DESC LIMIT 20""", household=actor["household_id"],
+        i.rowid DESC LIMIT :limit""", household=actor["household_id"], limit=MATCH_LIMIT + 1,
         requested=requested, resolved=resolved or requested, digest=digest,
         origin1=query_free(requested_url), origin2=query_free(resolved_url)).mappings()
     return [dict(row) for row in rows]
@@ -411,6 +414,11 @@ def url_matches(connection, actor, requested, digest=None, resolved=None, reques
 def query_free(url):
     # Older paste and upload origins omit queries. Match only unambiguous URLs.
     return url if url and "?" not in url and "#" not in url else None
+
+
+def imported_before(matches):
+    return HTTPException(409, {"message": "This source was imported before.",
+                               **capped("matches", matches, MATCH_LIMIT)})
 
 
 def existing_url_matches(engine, actor, url):

@@ -50,6 +50,7 @@ const listing = (...runs: Array<ReturnType<typeof summary>>) => ({
   manifest_ids: ["p09"],
   baselines: ["library_recipe_scrapers", "platform_cards"],
   runs,
+  runs_truncated: false,
   workflows,
   model_policies: [
     { id: "default", available: true, reasons: [] },
@@ -463,6 +464,16 @@ test("offers only runs that started earlier", async () => {
     screen.queryByRole("option", { name: /after000/ }),
   ).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: /^Compare runs/ })).toBeDisabled();
+});
+
+test("says when older runs are left out", async () => {
+  request.mockResolvedValue({
+    ...listing(summary("after000")),
+    runs_truncated: true,
+  });
+  mount();
+
+  expect(await screen.findByText("Showing the latest 1 runs.")).toBeVisible();
 });
 
 test("clears the load error after a successful retry", async () => {

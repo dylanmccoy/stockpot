@@ -53,7 +53,7 @@ Based on [AIP-136](https://google.aip.dev/136) and [AIP-216](https://google.aip.
 Based on [AIP-158](https://google.aip.dev/158) and [AIP-157](https://google.aip.dev/157).
 
 - Return an object with a named list, such as `{"recipes": [...]}`, never a bare array.
-- If the server caps a list, say so in the reply. Add paging when a list needs it.
+- If the server caps a list, say so beside it: a capped `runs` comes with `runs_truncated`, true when there are more. Add paging when a list needs it.
 - Return a summary of each record: its ID and what the list shows. The record's own `GET` route returns the rest.
 
 ### Retried writes
@@ -138,8 +138,6 @@ Revisit the version rule before anything outside this repository calls the API.
 | Prompt exchanges | `prompt_sha256` for the previewed prompt | [Stale edits](#stale-edits) |
 | `/conversions/{id}/decision` and `/evaluation-runs/{id}/resolve` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |
 | Foods | Lifecycle called `status` | [Approvals and states](#approvals-and-states) |
-| Evaluation runs and food proposals | Stop at 50 without saying so | [Lists](#lists) |
-| Catalog search, a food's stock history in the catalog, and earlier imports of the same address | Stop at 20 without saying so | [Lists](#lists) |
 | Starting an import | Key sent as `X-Import-Key` | [Retried writes](#retried-writes) |
 | Deleting an import | Key sent as a header with no upload | [Retried writes](#retried-writes) |
 | Lists of recipes, engineering conversions, food proposals and prompt exchanges | Every record in full | [Lists](#lists) |

@@ -223,3 +223,19 @@ test("an ended session signs out from the catalog and from a food search", async
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
   await waitFor(() => expect(picker.signOut).toHaveBeenCalledOnce());
 });
+
+test("a search cut short says how many foods it shows", async () => {
+  const onion = { id: "onion", name: "Onion", form: "", status: "curated" };
+  serve({
+    "GET /catalog/search?q=onion": inTurn(
+      { foods: [onion], foods_truncated: true },
+      { foods: [onion], foods_truncated: false },
+    ),
+  });
+  renderPanel(<FoodPicker initial="onion" onSelect={vi.fn()} />);
+  const cut = /Showing the closest 1 foods/;
+  fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
+  expect(await screen.findByText(cut)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
+  await waitFor(() => expect(screen.queryByText(cut)).toBeNull());
+});
