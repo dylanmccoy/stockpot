@@ -147,4 +147,3 @@ Revisit the version rule before anything outside this repository calls the API.
 | Food proposals | No `job_id` or `cancelling`, and `not_sent` before the first job | [Background jobs](#background-jobs) |
 | Evaluation attempts | No `job_id`, `cancelling` or `reason` | [Background jobs](#background-jobs) |
 | Every job | No `done`, so four panels each keep a list of running states | [Background jobs](#background-jobs) |
-| Learning removal | A count called `deleted` | [Times and quantities](#times-and-quantities) |
