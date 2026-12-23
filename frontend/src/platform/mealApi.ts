@@ -113,6 +113,8 @@ export type PlannedLine = {
   ingredient_id: string;
   food: string;
   display: string;
+  /** What else the plan says about the line, such as “Additional 40 g for dusting”. */
+  details?: string[];
   estimated: boolean;
   included: boolean;
   scale_factor: string;

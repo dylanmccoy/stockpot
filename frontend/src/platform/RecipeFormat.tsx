@@ -45,6 +45,7 @@ export type CookPlanView = {
     ingredient_id: string;
     food: string;
     display: string;
+    details?: string[];
     estimated?: boolean;
     included: boolean;
     scale_factor: string;

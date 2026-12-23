@@ -981,6 +981,19 @@ test("a step total counts every line of that food, and one that waits is no amou
   expect(card("Stew (Red sauce for dish 1: Steak)")).toHaveTextContent(said);
 });
 
+test("a total says what a food needs beside its own amount", async () => {
+  format = "traditional";
+  const dish = buttery();
+  dish.requirements[0].details = ["Additional 8 g for greasing"];
+  dish.document.ingredients.push({ id: "more", text: "Butter, to serve" });
+  await read(planOf([dish]), { b: "dish 1: Mash" });
+  const [line, , , , step] = lines(written("dish 1: Mash"));
+  expect(line).toBe("10 g butterPlan: 40 g butter, plus 8 g for greasing");
+  expect(step).toBe(
+    "Melt the butter with care.Plan: 40 g butter in total for this recipe, plus 8 g for greasing, plus “Butter, to serve”",
+  );
+});
+
 test("a food that stock settled on replaces the one the step first named", async () => {
   format = "traditional";
   const dish = buttery();

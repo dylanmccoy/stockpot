@@ -402,14 +402,18 @@ export function combineMeal(
           (path) => [...path, c.id].join("/") === use.path.join("/"),
         ),
       );
-      if (!known)
-        part.uses.push({
-          text:
-            `${c.label}: not worked out.` +
-            (c.amount
-              ? ` As written it takes ${typedAmount(c.amount)} ${c.unit}.`
-              : ""),
-        });
+      if (known) continue;
+      const portion = {
+        text:
+          `${c.label}: not worked out.` +
+          (c.amount
+            ? ` As written it takes ${typedAmount(c.amount)} ${c.unit}.`
+            : ""),
+      };
+      part.uses.push(portion);
+      if (!part.drawn) continue;
+      const action = c.action_id && idIn(part.key, c.action_id);
+      say(action && actions.has(action) ? action : endOf(part), portion);
     }
   }
   if (serve) {

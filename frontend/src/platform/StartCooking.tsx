@@ -69,7 +69,14 @@ export function StartCooking({
     blocked ??
     (digest ? null : "The plan is not ready. Settle what it names first.");
   const body = why ? null : { ...reviewed!.body, preview_digest: digest };
-  const sent = JSON.stringify(body);
+  const asked = JSON.stringify(body);
+  // Saving the meal moves its version, not the plan. A start that nobody confirmed is
+  // found again only as it was sent, and the server refuses it if it never arrived.
+  const planOnly = (request: string) =>
+    JSON.stringify({ ...JSON.parse(request), version: null });
+  const sent = body
+    ? (unanswered.find((other) => planOnly(other) === planOnly(asked)) ?? asked)
+    : asked;
   const start = () =>
     run(async () => {
       setRefused("");
@@ -77,7 +84,7 @@ export function StartCooking({
         const started = await write<{ id: string }>(
           "/cook-sessions",
           "POST",
-          body!,
+          JSON.parse(sent) as object,
         );
         if (started) onStarted(started.id);
       } catch (e) {

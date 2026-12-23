@@ -4,6 +4,19 @@ import { formatAmount, sumAmounts, type PlanNote } from "./EngineeringTable";
 import type { PlannedLine, PlannedStep } from "./mealApi";
 import type { CookPlanView } from "./RecipeFormat";
 
+/** What a line takes beside its own amount, which the server lists apart from it. */
+const besides = (details: string[] = []) =>
+  details.flatMap((detail) => {
+    const [, check, amount] =
+      /^(Original additional use, verify:|Additional) (.*)$/.exec(detail) ?? [];
+    return amount
+      ? [
+          (check === "Additional" ? "plus " : "check the original's ") +
+            readableText(amount),
+        ]
+      : [];
+  });
+
 /** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
 export function planNotes(
   { document }: { document: Document },
@@ -31,12 +44,14 @@ export function planNotes(
       toNumber(req.scale_factor) !== 1
     )
       add(req.ingredient_id, {
-        text:
+        text: [
           (req.estimated ? "Approximately " : "") +
-          readableText(req.display) +
-          " " +
-          req.food +
-          (substitute ? " (substitute)" : ""),
+            readableText(req.display) +
+            " " +
+            req.food +
+            (substitute ? " (substitute)" : ""),
+          ...besides(req.details),
+        ].join(", "),
         factor: substitute ? substitution_factor : "1",
       });
   }
@@ -76,7 +91,8 @@ export const WAITING = "waits for you to confirm its amount";
 /**
  * What the plan changes in the foods each step names, since its words stay as written. The
  * server finds the names. Nobody knows how much of a food one written step takes, so an
- * amount is always the total of every line in the recipe with that food.
+ * amount is always the total of every line in the recipe with that food. A line that names
+ * the food without an amount anyone could read is quoted beside it.
  */
 export function stepNotes({
   document,
@@ -104,7 +120,16 @@ export function stepNotes({
       (r) => (r.estimated ? "approximately " : "") + readableText(r.display),
     );
     const substitute = lines.some((r) => r.selection.substitute);
-    return `${amounts.join(" + ")} ${food}${substitute ? " (substitute)" : ""} in total for this recipe`;
+    const unread = document.ingredients.filter(
+      ({ id, text }) =>
+        !requirements.some((r) => r.ingredient_id === id) &&
+        text.toLowerCase().includes(food.toLowerCase()),
+    );
+    return [
+      `${amounts.join(" + ")} ${food}${substitute ? " (substitute)" : ""} in total for this recipe`,
+      ...new Set(lines.flatMap((r) => besides(r.details))),
+      ...unread.map((line) => `plus “${line.text}”`),
+    ].join(", ");
   };
   const told = (adjustment: string) => {
     const [, omitted] = /^Omit (.*)$/.exec(adjustment) ?? [];

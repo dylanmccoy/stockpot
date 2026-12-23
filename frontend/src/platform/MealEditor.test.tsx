@@ -2433,6 +2433,28 @@ test("a kept draft starts on the first press, unless stock changed", async () =>
   expect(starts()[1].body.dishes).toEqual(starts()[0].body.dishes);
 });
 
+test("a start that nobody confirmed is found again after keeping the draft", async () => {
+  const view = await openDinner();
+  await showTotals(view.user);
+  let lost = true;
+  startCooking = () => {
+    if (!lost) return { id: "cooking" };
+    lost = false;
+    throw new TypeError("Failed to fetch");
+  };
+  await view.user.click(startButton());
+  await screen.findByText(/cooking may have started/);
+  meals = meals.map((m) => ({ ...m, version: 2 }));
+  await view.user.type(screen.getByLabelText("Meal name"), "!");
+  await click(view, "Save meal");
+  await click(view, "Keep my draft");
+  expect(screen.getByText(/It will not start twice/)).toBeVisible();
+  await view.user.click(startButton());
+  await waitFor(() => expect(view.props.onCook).toHaveBeenCalledTimes(1));
+  expect(starts()).toHaveLength(2);
+  expect(starts()[1].body).toEqual(starts()[0].body);
+});
+
 test("a late preview or default format reaches no other meal, account or choice", async () => {
   totals = drawnDinner;
   const view = await openDinner();

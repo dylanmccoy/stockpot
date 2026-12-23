@@ -223,7 +223,7 @@ test("one recipe as two dishes prints two sets of amounts", async () => {
 });
 
 const withSauce = (
-  use: ReturnType<typeof linkOf>,
+  use: ReturnType<typeof linkOf> | null,
   over: Partial<Totals> = {},
   batches: Array<ReturnType<typeof batchOf>> = [],
 ) =>
@@ -238,7 +238,7 @@ const withSauce = (
           [{ id: "sauce", label: "Sauce", recipe_id: "sauce", into: "Toss" }],
         ),
         "1",
-        { uses: [use], batches },
+        { uses: use ? [use] : [], batches },
       ),
     ],
     over,
@@ -273,12 +273,22 @@ test("batch problems, unsettled uses and the use limit print their reason", asyn
       "Sauce: not worked out. Changed since last review.",
     );
   await open(
-    withSauce(linkOf(["sauce"], null, lost, label), {
+    // Over the limit the server works out no use at all.
+    withSauce(null, {
       expansion: { complete: false, problem: "too_many_paths" },
     }),
   );
-  for (const kind of both)
+  for (const kind of both) {
     expect(sheet(kind)).toHaveTextContent("no linked recipe is printed");
+    expect(sheet(kind)).toHaveTextContent("Sauce: not worked out.");
+  }
+  act(() => void window.dispatchEvent(new Event("afterprint")));
+  for (const name of ["Traditional", "Engineering"]) {
+    await userEvent.click(screen.getByRole("button", { name }));
+    expect(
+      screen.getByRole("article", { name: /Toss|Written recipe/ }),
+    ).toHaveTextContent("Sauce: not worked out.");
+  }
 });
 
 test("stock states stay off paper, and stored portions are only planned", async () => {
