@@ -904,7 +904,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
 
     summary = {
         "title": normalized["title"],
-        "unchanged": previous_canonical == normalized,
+        "unchanged": previous_canonical == canonical_document(normalized),
         "ingredient_groups": diff_counts("ingredient_groups"),
         "ingredients": diff_counts("ingredients"),
         "instruction_groups": diff_counts("instruction_groups"),

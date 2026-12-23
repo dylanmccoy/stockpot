@@ -12,6 +12,7 @@ import copy
 import hashlib
 
 from platform_app.amount_evidence import MARKER
+from platform_app.recipes import canonical_reading
 
 # What an input takes from its source. A custom factor is scaling, and stays.
 AMOUNTS = ("quantity", "fraction", "remainder")
@@ -49,7 +50,10 @@ def _references(action):
 
 
 def _reading(line):
-    return None if line is None else (line["text"], line.get("interpretation"), bool(line.get("unresolved")))
+    if line is None:
+        return None
+    reading = line.get("interpretation")
+    return line["text"], reading and canonical_reading(reading), bool(line.get("unresolved"))
 
 
 def _conflict(kind, subject, label, reason, previous, current):
