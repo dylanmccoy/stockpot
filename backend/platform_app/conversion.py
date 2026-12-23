@@ -18,6 +18,7 @@ from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_sha
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction
 from platform_app.engineering import resolved_inputs, validate_graph
+from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
 from platform_app.observations import Observation, record
@@ -647,3 +648,13 @@ def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "
     return operations.run(engine, actor, payload.operation_id, "conversion." + decision,
                           operations.sent(payload, conversion_id=conversion_id), action,
                           about=lambda reply: [reply["recipe_id"]])
+
+
+def naming(connection, household, wanted):
+    """Every engineering conversion that names a wanted food or relationship. Only an open one can change."""
+    rows = execute(connection, """SELECT id, state, version, document, json_extract(document, '$.title') AS title
+        FROM conversions WHERE household_id = :household ORDER BY state != 'review', rowid DESC""",
+        household=household).mappings()
+    for row, uses in reading(rows, wanted, "document"):
+        yield Use("engineering_conversion", EDITABLE if row["state"] == "review" else IMMUTABLE, row["id"], row["title"],
+                  version=row["version"], uses=uses)

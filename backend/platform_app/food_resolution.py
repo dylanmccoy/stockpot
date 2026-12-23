@@ -19,6 +19,7 @@ from platform_app import (catalog, challenge_decisions, operations, owned_jobs, 
                           span_resolution)
 from platform_app.catalog_values import counted, key, same_but_for_number
 from platform_app.database import one, read_transaction
+from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, UNITS,
                                             VERSION as PARSER_VERSION, WORDS, interpret, names_food)
 from platform_app.lists import capped
@@ -973,3 +974,13 @@ def install(app, authenticate, engine, provider, worker_status):
     @app.post("/api/food-proposals/{proposal_id}/cancel")
     def cancel_food_proposal(proposal_id: str, payload: Write, actor=Depends(authenticate)):
         return live(cancel(engine, actor, proposal_id, payload, provider))
+
+
+def naming(connection, household, wanted):
+    """Every food or measurement proposal that names a wanted food or relationship. An open one can still be approved."""
+    rows = execute(connection, """SELECT p.id, p.state, p.frozen, p.decision, json_extract(v.document, '$.title') AS title
+        FROM food_proposals p JOIN revisions v ON v.id = p.revision_id WHERE p.household_id = :household
+        ORDER BY p.state != 'open', p.rowid DESC""", household=household).mappings()
+    for row, uses in reading(rows, wanted, "frozen", "decision"):
+        yield Use("food_proposal", PINNED if row["state"] == "open" else IMMUTABLE, row["id"], row["title"],
+                  content=[row["state"], row["frozen"], row["decision"]], uses=uses)

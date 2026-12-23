@@ -1,0 +1,57 @@
+.food-merge {
+  border-block-start: 2px solid #c5ccc4;
+  margin-block-start: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.food-merge details > ul {
+  list-style: none;
+  padding: 0;
+}
+
+/* The line at the side repeats what the label says: solid, dashed or double. */
+.merge-row {
+  display: grid;
+  gap: 0.25rem;
+  border-inline-start: 4px solid #285b9e;
+  margin-block: 0.75rem;
+  padding-inline-start: 0.75rem;
+}
+
+.merge-row[data-group="pinned"] {
+  border-inline-start-style: dashed;
+}
+
+.merge-row[data-group="immutable"] {
+  border-inline-start: 6px double #4b5563;
+}
+
+.merge-row small {
+  color: #4b5563;
+}
+
+.merge-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+}
+
+.merge-tag {
+  border: 1px solid #4b5563;
+  font-size: 0.85rem;
+  padding: 0 0.4rem;
+}
+
+.merge-bucket {
+  border-block-end: 1px solid #c5ccc4;
+}
+
+.food-merge h6 {
+  font-size: 1rem;
+  margin-block: 0.75rem 0.25rem;
+}
+
+.merge-changes {
+  border-inline-start: 4px solid #8a5a00;
+  padding-inline-start: 0.75rem;
+}

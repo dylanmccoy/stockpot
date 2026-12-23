@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from platform_app import cook_plan, grocery_meals, meal_plan, operations, stock
 from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
+from platform_app.food_uses import EDITABLE, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.stale import stale_edit
@@ -472,6 +473,17 @@ def summaries(c, actor, recipe_id=None, kind=None):
         found.append({**{name: value for name, value in row.items() if name != "grocery_meal_id"},
                       "meal": grocery_meals.summary(c, meal) if meal else None})
     return found
+
+
+def naming(c, household, wanted):
+    """Every list that names a wanted food. A recipe's list is its maker's alone."""
+    rows = execute(c, """SELECT l.id,l.actor_id,l.version,l.data,m.id AS meal,m.name,
+            json_extract(v.document,'$.title') AS title FROM grocery_lists l
+        LEFT JOIN grocery_meals m ON m.id=l.grocery_meal_id LEFT JOIN revisions v ON v.id=l.revision_id
+        WHERE l.household_id=:h ORDER BY l.created_at DESC,l.id""", h=household).mappings()
+    for row, uses in reading(rows, wanted, "data"):
+        yield Use("grocery_list", EDITABLE, row["id"], row["title"] or row["name"] or "Meal", version=row["version"],
+                  uses=uses, owner=None if row["meal"] else row["actor_id"])
 
 
 def install(app, authenticate, engine):

@@ -1,4 +1,4 @@
-"""Finds the values of session settings and cookies in text from any web page.
+"""Finds the values of session settings and cookies, and long tokens, in text from any web page.
 
 A small pattern finds the label. `_value_span` then walks the value once, so no pattern has to
 describe brackets inside brackets, and the work grows with the length of the text. What counts
@@ -7,7 +7,7 @@ as a label and where a value ends: docs/platform/tickets/P23B1a.md#redaction.
 import re
 from typing import cast
 
-from platform_app.prompt_exchange import REDACTED
+REDACTED = "[REDACTED]"
 
 _QUOTE = r"""\\*+["'`]"""
 # A name holds `session` or `sessid`, or one of its parts between `.`, `_` and `-` is `sid` or `sess`.
@@ -129,3 +129,39 @@ class SessionValues:
                 parts += text[copied:start], change(_ANY.fullmatch(text, start, end))
                 copied = end
         return "".join(parts) + text[copied:]
+
+
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+_RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
+_MIXED = re.compile(r"[A-Za-z][0-9]|[0-9][A-Za-z]|[a-z][A-Z]")
+# A signed or encrypted web token. Its parts can be short, and hold what it says about a person.
+_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*){0,3}\.[A-Za-z0-9_-]+")
+# Standard base64, whose `+`, `/` and `=` would cut a run in pieces.
+_BASE64 = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/]{24,}+(?![_-])={0,2}")
+
+
+def _token(match):
+    run = match[0]
+    if any(len(piece) >= 12 and re.search("[A-Za-z]", piece) and re.search("[0-9]", piece)
+           for piece in re.split("[-_]", run)) or (len(run) >= 40 and _MIXED.search(run)):
+        return REDACTED
+    return run
+
+
+def mark(match):
+    return REDACTED
+
+
+def _base64(match):
+    run = match[0]
+    # A web address has slashes too, but seldom a plus sign or an equals sign at its end.
+    looks_encoded = "+" in run or "/" in run and run.endswith("=")
+    if all(re.fullmatch("[A-Z]?[a-z]*|[0-9]+", word) for word in re.split("[+/]", run)):
+        return run  # Words of a web address, as in `Easy+Chicken+Tacos`.
+    return REDACTED if looks_encoded and all(re.search(kind, run) for kind in ("[a-z]", "[A-Z]", "[0-9]")) else run
+
+
+# Rules for `redact_text`: the first go in `first`, the others in `extra`.
+NESTED_SESSIONS = (("token", SessionValues(plain=False), mark),)
+SESSIONS = (("token", SessionValues(plain=True), mark), ("token", _JWT, mark), ("token", _BASE64, _base64))
+LONG_TOKEN = ("token", _RUN, _token)

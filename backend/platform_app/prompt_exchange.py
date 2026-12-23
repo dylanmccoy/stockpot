@@ -6,7 +6,7 @@ Reuses Interchange v1 parsing/validation and immutable revision persistence.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import hashlib
 import json
 import re
@@ -20,6 +20,7 @@ from platform_app import operations
 from platform_app.amount_evidence import MARKER
 from platform_app.conversion import ENGINEERING_VERSION, response_digest, response_errors
 from platform_app.database import one, read_transaction, write_transaction
+from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, found, mentioned
 from platform_app.interchange import (
     InterchangeError,
     export_document,
@@ -39,11 +40,11 @@ from platform_app.recipes import (
     uid,
 )
 from platform_app.refusals import refuse
+from platform_app.session_values import LONG_TOKEN, NESTED_SESSIONS, REDACTED, SESSIONS, UUID, mark
 from platform_app.stale import recipe_changed, stale_edit
 
 PROMPT_VERSION = "manual-exchange/1"
 MAX_NOTE_LENGTH = 2000
-REDACTED = "[REDACTED]"
 # Exported strings that are codes, never redacted. A field missing here is redacted (E03A2-D6).
 _CODE_FIELDS = frozenset({
     "id", "group", "step_id", "source_id", "ingredient_id", "action_id", "prerequisites", "reference",
@@ -161,6 +162,7 @@ _DIGITS = re.compile(r"(?<!\d)\+?\d[\d\s().-]{8,}\d(?!\d)")
 _NUMBER = r"(?:(?:[1-9]\d{0,3}|0)(?:\.\d{1,3})?|[1-9]\d\d00)"
 _AMOUNT = rf"({_NUMBER})(?:([ ]?-[ ]?)({_NUMBER}))?"
 _AMOUNTS = re.compile(rf"(?:\d{{1,2}}\.\s+)?{_AMOUNT}(?:[ ]?\({_AMOUNT})?(?:\.\s+{_NUMBER})?")
+_DATE = re.compile(r"(?<![\d.-])(?:19|20)\d\d-\d\d-\d\d(?![\d-])")
 
 
 class ExchangePreviewRequest(StrictModel):
@@ -237,13 +239,28 @@ def _is_cooking(digits: str) -> bool:
     return True
 
 
-def redact_text(value: str, extra=(), first=()) -> tuple[str, int, list[str]]:
+def _is_dated(digits: str) -> bool:
+    """Whether a run of digits is only real dates, and perhaps amounts or an hour beside them."""
+    def real(match):
+        try:
+            date.fromisoformat(match[0])
+        except ValueError:
+            return match[0]
+        return "|"
+
+    parts = _DATE.sub(real, digits).split("|")
+    beside = [part.strip(" \t\r\n.()-") for part in parts]
+    return len(parts) > 1 and all(not part or re.fullmatch(r"\d\d", part) or _is_cooking(part) for part in beside)
+
+
+def redact_text(value: str, extra=(), first=(), keep_dates=False) -> tuple[str, int, list[str]]:
     """Redact recognizable credentials, emails, and phone numbers from prompt text.
 
     `extra` holds more rules, each a name, a pattern and its replacement. They run once the
     credentials and addresses are gone, whose shape they could break, and before the phone
     rule, which would leave part of a long code behind. `first` holds rules that run before the
-    credentials, whose removal would break the brackets those rules look for.
+    credentials, whose removal would break the brackets those rules look for. `keep_dates` stops
+    the phone rule from taking a date such as 2026-12-18.
     """
     text, total = _redact_private_keys(value)
     categories: list[str] = ["private_key"] if total else []
@@ -268,10 +285,16 @@ def redact_text(value: str, extra=(), first=()) -> tuple[str, int, list[str]]:
             text = apply(name, pattern, _remove, text)
         for name, pattern, replace in extra:
             text = apply(name, pattern, replace, text)
-        text = apply("phone", _DIGITS, lambda m: m[0] if _is_cooking(m[0]) else REDACTED, text)
+        text = apply("phone", _DIGITS, lambda m: m[0] if _is_cooking(m[0]) or keep_dates and _is_dated(m[0])
+                     else REDACTED, text)
         if text == before:
             break
     return text, total, categories
+
+
+def _redact_prompt(value: str) -> tuple[str, int, list[str]]:
+    """Also removes session values and long tokens, as a bundle does, and keeps dates."""
+    return redact_text(value, (*SESSIONS, ("token", UUID, mark), LONG_TOKEN), NESTED_SESSIONS, keep_dates=True)
 
 
 def refuse_leaks(document, note=""):
@@ -303,7 +326,7 @@ def _redacted_export(document: dict[str, Any]):
     def visit(path, field, value):
         if field in _CODE_FIELDS:
             return value
-        cleaned, count, categories = redact_text(value)
+        cleaned, count, categories = _redact_prompt(value)
         if count:
             removed.append({"path": path, "categories": sorted(categories), "count": count})
         return cleaned
@@ -403,7 +426,7 @@ def build_prompt_preview(
     exported, redacted, redactions = _redacted_export(document)
     refuse_split_keys(exported)
     redacted_yaml = yaml.safe_dump(redacted, allow_unicode=True, sort_keys=False, default_flow_style=False)
-    note, note_count, note_categories = redact_text(instructions.strip()) if instructions.strip() else ("", 0, [])
+    note, note_count, note_categories = _redact_prompt(instructions.strip()) if instructions.strip() else ("", 0, [])
     if note_count:
         redactions.append({"path": "instructions", "categories": sorted(note_categories), "count": note_count})
     refuse_leaks(redacted, note)
@@ -830,3 +853,19 @@ def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
     return operations.run(engine, actor, payload.operation_id, "prompt_exchange.cancel",
                           operations.sent(payload, exchange_id=exchange_id), action,
                           about=lambda reply: [reply["recipe_id"]])
+
+
+def naming(connection, household, wanted):
+    """Every prompt exchange that names a wanted food or relationship. It has no version, so its state counts.
+
+    Closing one clears the checked document but keeps the pasted answer, which need not be JSON.
+    """
+    rows = execute(connection, """SELECT e.id, e.state, e.validated_document, e.draft_response,
+            json_extract(v.document, '$.title') AS title FROM prompt_exchanges e JOIN revisions v ON v.id = e.base_revision
+        WHERE e.household_id = :household ORDER BY e.state NOT IN ('exported', 'validated'), e.rowid DESC""",
+        household=household).mappings()
+    for row in rows:
+        document = json.loads(row["validated_document"]) if row["validated_document"] else None
+        if uses := found(document, wanted) or mentioned(row["draft_response"], wanted):
+            yield Use("prompt_exchange", EDITABLE if row["state"] in ("exported", "validated") else IMMUTABLE, row["id"],
+                      row["title"], content=[row["state"], row["validated_document"], row["draft_response"]], uses=uses)

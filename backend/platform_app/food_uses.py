@@ -1,0 +1,73 @@
+"""Finds the saved records that name a food, for the modules that own them.
+
+Each of those modules has a `naming(connection, household, wanted)` that yields one `Use` per record.
+`wanted` holds food IDs and the IDs of relationships. Only an exact ID counts, so a record that names
+`food:garlic-powder` does not name `food:garlic`. `merge_preview` decides what a member may see of each.
+"""
+from collections.abc import Iterable, Set
+from dataclasses import dataclass, field
+import json
+import re
+from typing import Any
+
+# What a merge may do to a record: change it, only read it as the surviving food, or leave it alone.
+EDITABLE, PINNED, IMMUTABLE = "editable", "pinned", "immutable"
+# What a person wrote or reads. It can never be an ID, whatever it says.
+WORDING = frozenset({"food", "text", "title", "label", "name", "note", "notes", "original", "source_text"})
+
+
+@dataclass(frozen=True)
+class Use:
+    """One saved record that names a wanted ID."""
+
+    kind: str
+    group: str
+    # Its ID, or its key where the table has none.
+    place: str | dict
+    name: str | None = None
+    # Its version, or everything that can change about it.
+    version: int | None = None
+    content: Any = None
+    # Where it names the food: the field, the wording beside it and the ID.
+    uses: list[dict] = field(default_factory=list)
+    # The one member who may read it, or None when the household shares it.
+    owner: str | None = None
+
+
+def found(value, wanted: Set[str]) -> list[dict]:
+    """Each place in a stored JSON value that holds a wanted ID, once."""
+    places = {}
+
+    def walk(item, name, wording):
+        if isinstance(item, dict):
+            wording = next((item[key] for key in ("text", "food", "label", "title")
+                            if isinstance(item.get(key), str) and item[key]), wording)
+            for key, inner in item.items():
+                if key in wanted:
+                    places[name, wording, key] = None
+                if key not in WORDING or not isinstance(inner, str):
+                    walk(inner, key, wording)
+        elif isinstance(item, list):
+            for inner in item:
+                walk(inner, name, wording)
+        elif isinstance(item, str) and item in wanted:
+            places[name, wording, item] = None
+
+    walk(value, "", None)
+    return [{"field": name, "wording": wording, "id": identity} for name, wording, identity in places]
+
+
+def mentioned(text: str | None, wanted: Iterable[str]) -> list[dict]:
+    """The wanted IDs in text that need not be JSON, such as a pasted answer."""
+    return [{"field": "text", "wording": None, "id": identity} for identity in sorted(wanted)
+            if text and re.search(rf"(?<![\w:-]){re.escape(identity)}(?![\w:-])", text)]
+
+
+def reading(rows, wanted: Set[str], *columns: str):
+    """Each row whose JSON columns name a wanted ID, as a dict, with the places."""
+    for row in rows:
+        texts = [row[column] for column in columns if row[column]]
+        # Most records name neither food. Reading their JSON is the slow part.
+        if any(identity in text for text in texts for identity in wanted):
+            if places := found([json.loads(text) for text in texts], wanted):
+                yield dict(row), places
