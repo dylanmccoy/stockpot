@@ -160,6 +160,7 @@ export function useCookSession(id: string) {
 
   /** Reads what the server has, and what time it is there. Null when there is nothing new to show. */
   async function reread() {
+    const first = !timed.current;
     let slow: StoredCookSession | null = null;
     for (;;) {
       const asked = Date.now();
@@ -167,11 +168,12 @@ export function useCookSession(id: string) {
       try {
         found = await main.read<StoredCookSession>(url);
       } catch (e) {
-        if (slow) {
+        if (!known.current || whyRefused(e)?.code !== "not_found") {
+          if (!slow || !first) throw e;
+          // Enough to open it with.
           setBehind(errorText(e));
           return slow;
         }
-        if (!known.current || whyRefused(e)?.code !== "not_found") throw e;
         // Only an abandoned one can go, with a recipe that was removed.
         learn({ ...known.current, state: "abandoned" });
         setMessage(CLOSED + " It has since been removed.");
@@ -343,8 +345,9 @@ export function useCookSession(id: string) {
   const startTimer = async (timer: NewTimer) =>
     started(timer, await change("/timers", timer, () => null, ""));
   /**
-   * Finds out whether an unanswered start was made, once a timer like it is on screen. By
-   * then its version is old, so repeating it gets its own reply or a refusal, never a new timer.
+   * Finds out whether an unanswered start was made, once a timer like it is on screen.
+   * Repeating the request gets its first reply, or a refusal when another change was saved
+   * instead. It never starts a second one.
    */
   async function confirmStart(timer: NewTimer): Promise<boolean> {
     const key = requestKey("/timers", timer);
@@ -371,13 +374,22 @@ export function useCookSession(id: string) {
       (now) => now.timers.find((t) => t.id === timer.id) ?? null,
       `“${timer.label}” had changed in the meantime, so your change was not made. The timers are shown as they are now.`,
     ));
-  const setPaused = async (paused: boolean) =>
-    void (await change(
+  async function setPaused(paused: boolean) {
+    const made = await change(
       paused ? "/pause" : "/resume",
       {},
       (now) => now.paused_at,
       "The pause had changed in the meantime, so your change was not made. It is shown as it is now.",
-    ));
+    );
+    // A repeated one can find that another device has changed it back.
+    const { state, paused_at } = known.current!;
+    if (made && state === "active" && !!paused_at !== paused)
+      setMessage(
+        paused
+          ? "Cooking had been paused, and was resumed since."
+          : "Cooking had been resumed, and was paused since.",
+      );
+  }
 
   /** Never sent again by itself. The cook confirms after seeing what changed. */
   const abandon = (done: () => void) =>

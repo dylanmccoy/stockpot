@@ -65,10 +65,10 @@ export function CookSession({
 
   const active = shown?.state === "active";
   const wake = useWakeLock();
-  const { status, request, withdraw } = wake;
+  const { supported, status, request, withdraw } = wake;
   useEffect(() => {
     if (!active) return;
-    if (keepAwake) request();
+    if (keepAwake && supported) request();
     return withdraw;
     // Only opening it asks. Afterwards the button decides.
   }, [active]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -142,7 +142,7 @@ export function CookSession({
               {shown.paused_at && (
                 <p className="cook-flag">
                   <strong>Cooking is paused</strong> since{" "}
-                  {startedAt(shown.paused_at)}. Timers keep running.
+                  {startedAt(shown.paused_at)}. This does not pause timers.
                 </p>
               )}
               <button

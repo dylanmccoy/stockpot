@@ -801,6 +801,23 @@ test("a lost pause that did arrive stops asking for another press", async () => 
   expect(screen.queryByText(/^No answer came/)).toBeNull();
 });
 
+test("a repeated pause says when cooking was resumed since", async () => {
+  const { user } = await open({
+    [READ]: inTurn(session(), session({ version: 3 })),
+    "POST /cook-sessions/k/pause": inTurn(
+      lost,
+      timed(2, [], { paused_at: at("12:03") }),
+    ),
+  });
+  await user.click(button("Pause cooking"));
+  await screen.findByText(/^No answer came/);
+  await user.click(button("Pause cooking"));
+  expect(
+    await screen.findByText("Cooking had been paused, and was resumed since."),
+  ).toBeVisible();
+  expect(screen.queryByText("Cooking is paused")).toBeNull();
+});
+
 test("a timer action leaves a conflicting check to the cook", async () => {
   const theirs = step("s1", "two");
   const { calls, user } = await open({
@@ -1358,6 +1375,7 @@ test("unavailable timer and wake controls say why", async () => {
     [READ]: inTurn(session(), session({ version: 2, state: "abandoned" })),
   });
   expect(button("Keep screen awake")).toBeDisabled();
+  expect(button("Keep screen awake")).toHaveAttribute("aria-pressed", "false");
   expect(
     screen.getByText(/browser cannot keep the screen awake/),
   ).toBeVisible();

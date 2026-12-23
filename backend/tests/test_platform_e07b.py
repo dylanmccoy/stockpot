@@ -212,6 +212,15 @@ def test_pause_and_cancel_race_one_version(kitchen):
     assert opened(a, identity)["version"] == 3
 
 
+def test_a_key_belongs_to_one_timer(kitchen):
+    client = kitchen.register()
+    identity, first, _ = timing(client)
+    second = saved(start(client, identity, 2, label="Rest"), 3)["timer_id"]
+    saved(on(client, identity, first, "pause", 3, "same"), 4)
+    refusal(on(client, identity, second, "pause", 3, "same"), "key_reused")
+    assert {t["id"]: t["state"] for t in opened(client, identity)["timers"]} == {first: "paused", second: "running"}
+
+
 def test_two_devices_start_one_timer(kitchen):
     a, b = kitchen.register(), kitchen.login()
     identity, _ = cooking(a)

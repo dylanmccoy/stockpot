@@ -41,7 +41,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 | --- | --- |
 | `scope(saved)`, `revision(saved)` | Where this tab keeps the draft |
 | `value(saved)` | The editable part of the record |
-| `prepare(value)` | The draft as it will be sent. New parts get a `temp:` name |
+| `prepare(value, revision)` | The draft as it will be sent, against the revision it is based on. New parts get a `temp:` name |
 | `adopt(draft, sent, saved)` | The draft with the names the server gave |
 | `merge(draft, latest, base)` | The draft moved onto a newer record |
 | `send(save, saved)` | One request. Null when the reply is no longer this screen's. `saved` only identifies the record, because a retry can come with a newer one |

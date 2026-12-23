@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -34,14 +35,23 @@ export function inWords(seconds: number) {
   return found.join(" ") || "0 seconds";
 }
 
-/** Every action a timer can be linked to, with the dish or batch it is in. */
+/**
+ * Every action a timer can be linked to, with the dish or batch it is in. Actions of one
+ * recipe can share a label, so those are numbered.
+ */
 const actionsOf = (parts: Part[]) =>
-  parts.flatMap(({ scope, name, plan }) =>
-    (plan.document.engineering?.actions ?? []).map(({ id, label }) => ({
-      action: { scope_id: scope.scope_id, action_id: id } as ScopedAction,
-      name: `${label} in ${name}`,
-    })),
-  );
+  parts.flatMap(({ scope, name, plan }) => {
+    const actions = plan.document.engineering?.actions ?? [];
+    return actions.map(({ id, label }) => {
+      const alike = actions.filter((a) => a.label === label);
+      const place = alike.findIndex((a) => a.id === id) + 1;
+      const which = alike.length > 1 ? ` (${place} of ${alike.length})` : "";
+      return {
+        action: { scope_id: scope.scope_id, action_id: id } as ScopedAction,
+        name: `${label}${which} in ${name}`,
+      };
+    });
+  });
 
 type Change = (timer: Timer, action: TimerAction) => Promise<void>;
 
@@ -71,6 +81,13 @@ function TimerRow({
       if (node?.contains(document.activeElement)) gone.current();
     };
   }, []);
+  // Cancel goes when the timer finishes. Acknowledge must not take a press meant for it.
+  const cancel = useRef<HTMLButtonElement | null>(null);
+  const cancelRef = useCallback((node: HTMLButtonElement | null) => {
+    if (!node && cancel.current === document.activeElement)
+      row.current?.focus();
+    cancel.current = node;
+  }, []);
   // What went wrong was about the timer as it was.
   useEffect(() => {
     setError("");
@@ -86,6 +103,7 @@ function TimerRow({
   const button = (action: TimerAction, text: string) => (
     <button
       type="button"
+      ref={action === "cancel" ? cancelRef : undefined}
       // Disabling it would drop keyboard focus. A second press does nothing meanwhile.
       aria-disabled={busy}
       onClick={() => act(action)}
@@ -95,7 +113,11 @@ function TimerRow({
     </button>
   );
   return (
-    <li ref={row} className={overdue ? "cook-timer overdue" : "cook-timer"}>
+    <li
+      ref={row}
+      tabIndex={-1}
+      className={overdue ? "cook-timer overdue" : "cook-timer"}
+    >
       <p>
         <strong>{timer.label}</strong>
         {linked && " · " + linked}
@@ -238,11 +260,14 @@ function StartTimer({
           Step (optional)
           <select value={linked} onChange={(e) => setLinked(e.target.value)}>
             <option value="">No step</option>
-            {actions.map(({ action, name }) => (
-              <option key={name} value={JSON.stringify(action)}>
-                {name}
-              </option>
-            ))}
+            {actions.map(({ action, name }) => {
+              const value = JSON.stringify(action);
+              return (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              );
+            })}
           </select>
         </label>
       )}

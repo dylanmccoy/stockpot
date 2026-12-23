@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
@@ -125,6 +125,31 @@ test("a pause button keeps the focus while it changes, and is pressed once", asy
   update([timer({ state: "paused", deadline_at: null, remaining_seconds: 2 })]);
   await act(async () => settle());
   expect(button("Resume Boil")).toHaveFocus();
+});
+
+test("a timer that finishes keeps the focus of its cancel button in its row", async () => {
+  const { user } = show([timer()]);
+  act(() => button("Cancel Boil").focus());
+  await pass(2);
+  expect(screen.getByRole("listitem")).toHaveFocus();
+  // A press meant for Cancel must not acknowledge it unseen.
+  await user.tab();
+  expect(button("Acknowledge Boil")).toHaveFocus();
+});
+
+test("actions with one label are told apart", async () => {
+  const melt = parts[1].plan.document.engineering!.actions[0];
+  const plan = structuredClone(parts[1].plan);
+  plan.document.engineering!.actions = [melt, { ...melt, id: "again" }];
+  show([], { parts: [{ ...parts[1], plan }] });
+  const names = within(screen.getByLabelText("Step (optional)"))
+    .getAllByRole("option", { hidden: true })
+    .map((option) => option.textContent);
+  expect(names).toEqual([
+    "No step",
+    "Melt (1 of 2) in Dish 2: Mash",
+    "Melt (2 of 2) in Dish 2: Mash",
+  ]);
 });
 
 test("a refused or unanswered start keeps the form and claims nothing", async () => {
