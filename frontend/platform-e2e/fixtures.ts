@@ -18,14 +18,15 @@ export const test = base.extend<{ signedInPage: Page }>({
   },
 });
 
-/** The sizes that the cooking release checks compare. */
-export const DEVICES = {
+/** The sizes that the release checks compare. */
+export const SCREENS = {
   phone: { width: 390, height: 844 },
-  tablet: { width: 768, height: 1024 },
   desktop: { width: 1280, height: 720 },
 };
+/** The cooking checks need a tablet too. */
+const DEVICES = { ...SCREENS, tablet: { width: 768, height: 1024 } };
 
-/** Runs the tests inside at each of those sizes. */
+/** Runs the tests inside on a phone, a tablet and a desktop, all with touch unless told otherwise. */
 export function onEachDevice(define: () => void, hasTouch = true) {
   for (const [device, viewport] of Object.entries(DEVICES))
     test.describe(device, () => {

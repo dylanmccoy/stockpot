@@ -12,11 +12,14 @@ import {
   seed,
   type Seeded,
 } from "./dinners";
-import { DEVICES, register, test } from "./fixtures";
+import { onEachDevice, register, test } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
 // and recovery on one recipe. Each feature's own journeys are in its own file.
+
+// The server runs on the real clock, so a target is in 2099 and no worked time depends on now.
+test.use({ timezoneId: "America/New_York" });
 
 const { fits, plan } = cooking;
 
@@ -592,53 +595,45 @@ const urlConversion = async (page: Page) => {
   await expect(source).toContainText("Imported by url from " + SOUP);
 };
 
-for (const [device, viewport] of Object.entries(DEVICES))
-  test.describe(device, () => {
-    test.use({
-      viewport,
-      hasTouch: true,
-      isMobile: device !== "desktop",
-      timezoneId: "America/New_York",
-    });
-
-    test("a nested meal keeps each dish’s choices, and tried changes stay unsaved", async ({
-      browser,
-      page,
-      contextOptions,
-    }) => {
-      const other = await cooking.twoDevices(browser, page, contextOptions);
-      await nestedMeal(page, other);
-      await other.context().close();
-    });
-
-    test("a dinner starts at 17:45, moves to a later target and ends late after a delay", ({
-      page,
-    }) => dinnerTimes(page));
-
-    test("switching format while guided keeps progress, and an edited recipe leaves the paused cook alone", async ({
-      browser,
-      page,
-      contextOptions,
-    }) => {
-      const other = await cooking.twoDevices(browser, page, contextOptions);
-      await guidedCook(page, other);
-      await other.context().close();
-    });
-
-    test("one recipe recovers from another device’s edit, a relabelled file and a bad answer", async ({
-      browser,
-      page,
-      contextOptions,
-    }) => {
-      const other = await cooking.twoDevices(browser, page, contextOptions);
-      const stranger = await browser.newPage();
-      await register(stranger);
-      await recovery(page, other, stranger);
-      await stranger.close();
-      await other.context().close();
-    });
-
-    test("a recipe from a URL keeps its origin through a rejected and an approved conversion", ({
-      page,
-    }) => urlConversion(page));
+onEachDevice(() => {
+  test("a nested meal keeps each dish’s choices, and tried changes stay unsaved", async ({
+    browser,
+    page,
+    contextOptions,
+  }) => {
+    const other = await cooking.twoDevices(browser, page, contextOptions);
+    await nestedMeal(page, other);
+    await other.context().close();
   });
+
+  test("a dinner starts at 17:45, moves to a later target and ends late after a delay", ({
+    page,
+  }) => dinnerTimes(page));
+
+  test("switching format while guided keeps progress, and an edited recipe leaves the paused cook alone", async ({
+    browser,
+    page,
+    contextOptions,
+  }) => {
+    const other = await cooking.twoDevices(browser, page, contextOptions);
+    await guidedCook(page, other);
+    await other.context().close();
+  });
+
+  test("one recipe recovers from another device’s edit, a relabelled file and a bad answer", async ({
+    browser,
+    page,
+    contextOptions,
+  }) => {
+    const other = await cooking.twoDevices(browser, page, contextOptions);
+    const stranger = await browser.newPage();
+    await register(stranger);
+    await recovery(page, other, stranger);
+    await stranger.close();
+    await other.context().close();
+  });
+
+  test("a recipe from a URL keeps its origin through a rejected and an approved conversion", ({
+    page,
+  }) => urlConversion(page));
+});

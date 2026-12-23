@@ -4,38 +4,11 @@ This is the normative implementation contract for the **frontend v1** SPA. It
 defines the stack, the app shell, per-screen behavior, the client-owned pure
 logic (with locked oracle tables), the error model, and the accessibility bar.
 
-## Document map
+Related documents:
 
-| Document | Authority |
-|---|---|
-| [`spec.md`](spec.md) (this file) | Normative frontend v1 behavior: stack, shell, screens, pure logic, errors, a11y |
-| [`plan.md`](plan.md) | Delivery sequence: frontend-native phases 0–8 and their mapping to backend phases |
-| [`decisions.md`](decisions.md) | Historical rationale for the decisions in this spec (grill outcomes Q1–Q25); non-normative |
-| [`../spec.md`](../spec.md) | **The backend contract.** The API sections here are a hand mirror of it; when they disagree, the backend spec wins — fix this file |
-
-### Partition (unchanged)
-
-- `frontend/**` and `docs/frontend/**` are the frontend track's to own.
-- The frontend track **reads** `../spec.md` as the API contract and does **not**
-  edit `../spec.md`, `../plan.md`, `../phases/**`, `../issues.md`,
-  `../decisions.md`, or `backend/**`.
-- One row in `../features.md` is owned by the backend track; a v2 note is
-  proposed there (see §11, Q19) but any change goes through the backend process.
-
-### Sync discipline (R-1)
-
-`§5` (API mirror) and `frontend/src/types.ts` are **hand-maintained mirrors** of
-`../spec.md` §5 (+ §0). They are transcription, not a second source of truth.
-When `../spec.md` changes:
-
-1. Update `§5` here and `frontend/src/types.ts` together.
-2. Diff both against the backend spec section that moved.
-3. If a math DTO moved (availability / cook / grocery), the owning screen stays
-   behind its `src/api/<resource>.ts` adapter until the change is absorbed (R-2).
-
-Watch `git log -- docs/spec.md` during backend Phases 2–6.
-
----
+- [Backend spec](../../.scratch/backend-v1/spec.md) is the API contract. Where §5 here disagrees, the backend spec wins.
+- [`decisions.md`](decisions.md) gives the reasons (Q1–Q25). It is not normative.
+- `§5` and `frontend/src/types.ts` are hand-written copies of the backend spec §5. Change both together.
 
 ## 0. Conventions
 
@@ -59,7 +32,7 @@ Watch `git log -- docs/spec.md` during backend Phases 2–6.
 | Routing | `react-router-dom` v6+, **classic component routing** | no data-router loaders/actions — TanStack Query owns data |
 | Data / cache | **TanStack Query** (`@tanstack/react-query`) | query keys per resource; `invalidateQueries` after mutations; built-in loading/error/stale |
 | Styling | **CSS Modules** + a `src/styles/tokens.css` custom-property layer | scoped by default; light/dark = a `:root` / `[data-theme]` token swap; no CSS framework |
-| Tests | Vitest + Testing Library (already configured) + **MSW** | MSW handlers mirror `../spec.md` §5 and are the "backend" until integration |
+| Tests | Vitest + Testing Library (already configured) + **MSW** | MSW handlers mirror the backend spec §5 and are the "backend" until integration |
 | Lint / format | ESLint (`@typescript-eslint`, `eslint-plugin-react-hooks`) + Prettier | added in Phase 0; `npm run lint` must be green in CI |
 
 New runtime deps: `react-router-dom`, `@tanstack/react-query`.
@@ -83,7 +56,7 @@ src/
   api/
     client.ts              # the one fetch wrapper: /api prefix, bearer inject, ApiError normalize, 204
     auth.ts recipes.ts inventory.ts cookLogs.ts grocery.ts   # thin typed wrappers (adapters, R-2)
-  types.ts                 # hand mirror of ../spec.md §5 (R-1)
+  types.ts                 # hand mirror of backend spec §5 (R-1)
   auth/
     AuthProvider.tsx useAuth.ts context.ts   # token in localStorage, login/logout, 401 handling
                                              # (context.ts holds the createContext object so
@@ -113,25 +86,6 @@ Import direction is one-way:
 `lib/` is a pure leaf layer (`parseIngredients`, `format`, `apiError`) with no
 I/O; `api/client.ts` may import `lib/apiError.ts` for `parseApiError`. `auth/`
 sits beside `api/` (client injects the token that `auth/` owns).
-
----
-
-## 2. Existing skeleton — disposition
-
-Delete-and-rewrite in **Phase 0**, in one PR, keeping the `frontend` CI job green
-(`npm run lint && npm run test:run && npm run build`).
-
-| File | Fate |
-|---|---|
-| `src/App.tsx` | **delete** → becomes `app/AppShell.tsx` + `app/router.tsx` |
-| `src/types.ts` | **delete** → rewrite from `../spec.md` §5 (§5 below) |
-| `src/api.ts` | **delete** → `api/client.ts` + `api/<resource>.ts` |
-| `src/api.test.ts` | **delete** → `api/client.test.ts` + per-resource tests against MSW |
-| `src/main.tsx` | rewrite: mount the provider stack |
-| `src/setupTests.ts` | keep + extend: start/stop the MSW server, `jest-dom` |
-| `src/vite-env.d.ts` | keep; add `VITE_ENABLE_REGISTER` to an `ImportMetaEnv` interface |
-| `vite.config.ts`, `tsconfig*`, `index.html` | keep (retitle `index.html` to "Recipes") |
-| `package.json` | add the deps in §1; add `lint` script |
 
 ---
 
@@ -178,7 +132,7 @@ Delete-and-rewrite in **Phase 0**, in one PR, keeping the `frontend` CI job gree
 
 ## 4. Auth & session
 
-From `../spec.md` §0, §5.1, §3.4:
+From the backend spec §0, §5.1, §3.4:
 
 - **Token:** opaque bearer. `POST /api/auth/login { username, password }` (JSON,
   **not** OAuth2 form) → `{ token, user }`. Store `token` in `localStorage`
@@ -208,9 +162,9 @@ From `../spec.md` §0, §5.1, §3.4:
 
 ---
 
-## 5. API mirror (non-normative — mirrors `../spec.md` §5)
+## 5. API mirror (non-normative — mirrors the backend spec §5)
 
-TypeScript shapes for `src/types.ts`. **If this disagrees with `../spec.md`, the
+TypeScript shapes for `src/types.ts`. **If this disagrees with the backend spec, the
 backend spec is right — fix this section and `types.ts` together (R-1).**
 
 ### Image import — `/api/image-import`
@@ -534,7 +488,7 @@ Ingredient build rules the client must respect:
   — real-backend confirmed, frontend ticket 15.
 - Author units are stored verbatim, lower-cased with one trailing . stripped,
   **not** singularized: pasted 2 cups flour and {unit:"Tbsp."} persist as
-  cups / tbsp (../spec.md §5.2).
+  cups / tbsp (backend spec §5.2).
 
 ### Availability — `GET /api/recipes/{id}/availability?multiplier=<number>`
 
@@ -931,7 +885,7 @@ Toasts are `aria-live="polite"` regions (§9).
 
 ### Consolidated catalog
 
-Derived from `../spec.md` §0, §5, and R-11/R-13 — **non-authoritative mirror**.
+Derived from the backend spec §0, §5, and R-11/R-13 — **non-authoritative mirror**.
 
 | status | `detail` shape | trigger(s) | endpoints | FE surface | copy |
 |---|---|---|---|---|---|
@@ -957,7 +911,7 @@ above, so each surface is exercised in tests without a real backend.
 
 `§7.1`–`§7.3` are the frontend's load-bearing pure logic. Their oracle tables
 below are **locked**: authored and accepted as black-box tests **before** the
-implementation pass (see [`plan.md`](plan.md) §Contract-test gate). An
+implementation pass. An
 implementation may add cases but must not alter an accepted expected value; a
 wrong oracle is fixed by editing this spec and the test together, with a reason.
 
@@ -1073,7 +1027,7 @@ Rules:
 `parseApiError` keeps every `ValidationIssue` verbatim (oracle rows E1/E8). The
 `loc` → form-field mapping in `useFormErrors` (§6) then reconciles the one shape
 the running backend emits that spec §10.3 didn't anticipate: a bad **object**
-element of `ingredients: list[RecipeIngredientIn | str]` (`../spec.md` §5.2) comes
+element of `ingredients: list[RecipeIngredientIn | str]` (the backend spec §5.2) comes
 back as `["body","ingredients",N,"RecipeIngredientIn","<field>"]` plus a
 losing-branch sibling `["body","ingredients",N,"str"]`.
 - `normalizeLoc` drops an *interior* branch tag (a `str`/`int`/`float`/`bool`
@@ -1099,8 +1053,7 @@ shortfall number for these.
 | Availability row | amber badge **"Check what you have"**; subtext "You have some, but in a unit we can't compare (e.g. cans vs grams)." |
 | Grocery line | amber tag **"amount uncertain"** beside the quantity; subtext "buy based on what you find you're short." |
 
-A backend rename of these two names is **out of scope for v1**; a v2
-investigation note is recorded (§11, Q19).
+A backend rename of these two names is **out of scope** (Q19).
 
 ---
 
@@ -1345,40 +1298,17 @@ sit behind their `src/api/<resource>.ts` adapter until that phase's DTOs land
 
 ---
 
-## 11. Open decisions
-
-Tracked here (few enough to not need a separate `issues.md`). Each is resolved
-before its owning phase.
-
-| # | Decision | Owning phase | Lean |
-|---|---|---|---|
-| O-1 | Tag/cuisine facet source — derive from the loaded recipe list, or a fixed vocab | 3 | derive from loaded list |
-| O-2 | Reorder UX for ingredient rows / steps — drag vs up/down buttons | 3 | up/down buttons (keyboard-safe, cheap); drag is a later polish |
-| O-3 | History "Load more" vs numbered pages | 5 | Load more |
-| O-4 | Theme toggle placement (user menu vs a settings screen) | 1 | user menu; no settings screen in v1 |
-| O-5 | Offline/refetch behavior for the store-walk (grocery detail on a phone with flaky wifi) | 6 | React Query defaults + a visible "reconnecting" hint; no service worker in v1 |
-
-**Q19 — backend vocabulary (v2, backend-owned):** investigate renaming
-`AvailabilityStatus` `"have_uncertain"` and the `nettable` boolean (a negated
-name) to something a reader parses without the spec — e.g. `units_comparable` /
-`incomparable_units`, and consider giving grocery lines a status enum for
-parity. **Not a v1 frontend change**; a one-line note is proposed in
-`../features.md` for the backend track to carry through its own process. v1
-frontend copy (§7.4) fully covers the cook-facing language regardless.
-
----
-
 ## 12. Definition of done (frontend v1)
 
 - Every screen in §10 is implemented against real endpoints (backend Phases 2–6
   merged) with the loading/empty/error conventions of §3.
 - The three oracle suites (§7.1–§7.3) are green and were authored under the
-  contract-test gate ([`plan.md`](plan.md)).
+  contract-test gate.
 - Testing Library flow tests cover Login, RecipeForm (create + edit), Inventory
   PATCH rules, and Grocery check→submit (Q21).
 - `npm run lint && npm run test:run && npm run build` are green; the `frontend`
   CI job passes.
-- `src/types.ts` matches `../spec.md` §5 (R-1 diff done).
+- `src/types.ts` matches the backend spec §5 (R-1 diff done).
 - No signup UI in the default bundle (`VITE_ENABLE_REGISTER` unset).
 - The a11y bar (§9) is met on every screen.
 - LAN deployment notes exist (Phase 8): serving origin added to
