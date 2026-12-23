@@ -8,8 +8,9 @@ from platform_app.ingredient_models import Amount
 from platform_app.main import create_app
 from platform_app.measurements import (
     Presentation, convert_amount, present, present_temperature, scale_factor,
-    Temperature, sum_amounts, unit_info,
+    Temperature,
 )
+from platform_app.units import sum_amounts, unit_info
 from platform_app.interchange import export_document, parse_interchange, remap_for_import
 
 

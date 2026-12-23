@@ -1,0 +1,123 @@
+"""Which preferences exist, who owns each one and how its subjects are named."""
+import json
+
+from fastapi import HTTPException
+
+from platform_app.catalog import visible
+from platform_app.catalog_values import key
+from platform_app.database import one
+from platform_app.ingredient_models import requirements
+from platform_app.persistence import encode, execute
+
+# The subject for a person's own units, wherever no food or category has its own.
+PERSONAL_UNITS = "personal.units"
+UNIT_MODES = ("original", "metric", "us", "weight_first")
+
+CAPABILITIES = {"food.choice": "personal", "food.identity": "household", "food.substitution": "household",
+                "measurement.estimate": "household", "stock.tracking": "household",
+                "purchase.size": "household", "display.personal_units": "personal",
+                "cook.optional": "personal", "measurement.accounting": "household"}
+
+
+def scope(actor, capability):
+    kind = CAPABILITIES.get(capability)
+    if not kind:
+        raise HTTPException(404, "Learning capability not found")
+    return actor["household_id"], actor["id"] if kind == "personal" else actor["household_id"]
+
+
+def subject_key(prefix, *parts):
+    return prefix + ":" + encode(list(parts))
+
+
+def display_subjects(activity, choice, category=None):
+    """What a cook can set units for at one ingredient choice: its food and that food's category."""
+    food = choice.get("food_id")
+    named = ("food", food) if food else ("name", key(choice["food"]))
+    return {"food": subject_key("display", activity, *named),
+            **({"category": subject_key("display", activity, "category", category)} if category else {})}
+
+
+def parse_subject(subject, prefix, length):
+    try:
+        if not subject.startswith(prefix + ":"):
+            raise ValueError()
+        parts = json.loads(subject[len(prefix) + 1:])
+        if not isinstance(parts, list) or len(parts) != length or not all(isinstance(p, str) for p in parts):
+            raise ValueError()
+        if subject != subject_key(prefix, *parts):
+            raise ValueError()
+        return parts
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(422, "Invalid learning scope") from exc
+
+
+def validate_subject(connection, household, capability, subject):
+    if capability == "food.identity":
+        alias, form = parse_subject(subject, "identity", 2)
+        row = one(connection, """SELECT a.id FROM food_aliases a JOIN foods f ON f.id=a.food_id
+            WHERE a.normalized=:n AND f.form=:f AND (a.household_id IS NULL OR a.household_id=:h)
+            AND (f.household_id IS NULL OR f.household_id=:h)""", n=alias, f=form, h=household)
+        if not row:
+            raise HTTPException(404, "Approved alias not found in this form")
+        return
+    if capability == "food.substitution":
+        visible(connection, "foods", subject, household)
+        return
+    if capability == "cook.optional":
+        recipe, requirement = parse_subject(subject, "optional", 2)
+        row = one(connection, "SELECT id FROM recipes WHERE id=:r AND household_id=:h", r=recipe, h=household)
+        if not row:
+            raise HTTPException(404, "Recipe not found")
+        revisions = execute(connection, "SELECT document FROM revisions WHERE recipe_id=:r", r=recipe).scalars()
+        found = False
+        for document in revisions:
+            for line, req in requirements(json.loads(document)):
+                if req.get("id") == requirement:
+                    found = True
+                    if line.get("optional") or req.get("optional"):
+                        return
+        if found:
+            raise HTTPException(422, "Requirement is not optional")
+        raise HTTPException(404, "Optional requirement not found in this recipe")
+    if capability == "measurement.estimate":
+        food, state, form, basis, convention, context, source, target = parse_subject(subject, "estimate", 8)
+        if food.startswith("id:"):
+            visible(connection, "foods", food[3:], household)
+        elif not food.startswith("name:") or not food[5:]:
+            raise HTTPException(422, "Invalid estimate food")
+        if (basis not in ("purchase", "consumption", "usable") or convention not in ("us_customary", "metric", "uk")
+                or {source, target} != {"mass", "volume"} or not context):
+            raise HTTPException(422, "Invalid measurement context")
+        return
+    if capability == "measurement.accounting":
+        food, state, basis = parse_subject(subject, "accounting", 3)
+        if food.startswith("id:"):
+            visible(connection, "foods", food[3:], household)
+        elif not food.startswith("name:") or not food[5:]:
+            raise HTTPException(422, "Invalid accounting food")
+        if basis not in ("purchase", "consumption", "usable"):
+            raise HTTPException(422, "Invalid accounting basis")
+        return
+    if capability == "display.personal_units":
+        if subject == PERSONAL_UNITS:
+            return
+        activity, kind, target = parse_subject(subject, "display", 3)
+        if activity not in ("cooking", "shopping", "inventory") or kind not in ("food", "category", "name"):
+            raise HTTPException(422, "Invalid personal units scope")
+        if kind == "name":
+            if not target or len(target) > 300 or key(target) != target:
+                raise HTTPException(422, "Invalid food name")
+        else:
+            visible(connection, "foods" if kind == "food" else "food_categories", target, household)
+        return
+    if capability == "purchase.size":
+        parts = parse_subject(subject, "purchase", 4)
+        visible(connection, "foods", parts[0], household)
+        if not parts[1]:
+            raise HTTPException(422, "A purchase unit is required")
+        return
+    if capability in ("food.choice", "stock.tracking"):
+        category = capability == "stock.tracking" and one(connection, """SELECT id FROM food_categories
+            WHERE id=:id AND (household_id IS NULL OR household_id=:h)""", id=subject, h=household)
+        visible(connection, "food_categories" if category else "foods", subject, household)

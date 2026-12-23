@@ -7,13 +7,13 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import operations
+from platform_app import operations, preferences
 from platform_app.catalog import visible
 from platform_app.database import one
-from platform_app.measurements import ALIASES, US, METRIC, UK, unit_info
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.stale import stale_edit
+from platform_app.units import ALIASES, METRIC, UK, US, unit_info
 
 Mode = Literal["quantity", "presence", "always", "untracked"]
 Presence = Literal["available", "low", "out", "unknown"]
@@ -51,35 +51,16 @@ def mutate(engine, actor, payload, action, perform):
 
 
 def tracking_preferences(c, household):
-    from platform_app.learning import effective_preferences
-    return effective_preferences(c, {"household_id": household}, "stock.tracking")
+    """Read once and pass to `setting` when asking about several foods."""
+    return preferences.read(c, {"household_id": household}, "stock.tracking")
 
 
 def setting(c, h, food, learned=None):
-    item = visible(c, "foods", food, h)
-    for scope, identity in (("food", food), ("category", item["category_id"])):
-        if identity:
-            row = one(c, "SELECT mode,version FROM stock_settings WHERE household_id=:h AND scope=:s AND target=:t",
-                      h=h, s=scope, t=identity)
-            if row and row["mode"]:
-                own = one(c, "SELECT version FROM stock_settings WHERE household_id=:h AND scope='food' AND target=:t", h=h, t=food)
-                return row["mode"], scope, own["version"] if own else 0
-    if learned is None:
-        learned = tracking_preferences(c, h)
-    category = learned.get(item["category_id"])
-    mode = category["value"] if category else default_mode(item)
-    own = one(c, "SELECT version FROM stock_settings WHERE household_id=:h AND scope='food' AND target=:t", h=h, t=food)
-    return mode, ("manual_category" if category and category["origin"] == "manual" else
-                  "learned_category" if category else "curated" if mode != "untracked" else "unknown"), own["version"] if own else 0
-
-
-def default_mode(item):
-    category, food = item["category_id"], item["id"]
-    if food == "food:tap-water":
-        return "always"
-    return ("presence" if category == "category:herbs" or food in ("food:olive-oil", "food:salt")
-            else "quantity" if category in ("category:produce", "category:dairy", "category:protein", "category:pantry")
-            else "untracked")
+    """How a food is tracked, where that came from, and the version its own setting is at."""
+    visible(c, "foods", food, h)
+    tracking = learned or tracking_preferences(c, h)
+    found = tracking.choose(food)
+    return found["value"], found["origin"].removeprefix("explicit_"), tracking.saved_version(food)
 
 
 OPAQUE = ("clove", "bulb", "can", "jar", "bunch", "bag", "bottle", "box", "package")

@@ -110,7 +110,8 @@ def test_sum_wording_and_original_unit_tokens(wording):
 
 
 def test_parent_sum_approximation():
-    from platform_app.measurements import convert_amount, sum_amounts
+    from platform_app.measurements import convert_amount
+    from platform_app.units import sum_amounts
     amount = Amount(sum=[Amount(value="1", unit="cup"), Amount(value="2", unit="tbsp")], approximate=True)
     assert convert_amount(amount.model_dump(), "metric", "metric")["estimated"]
     assert sum_amounts([amount], "metric", "ml")["estimated"]

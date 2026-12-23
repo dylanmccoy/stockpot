@@ -6,10 +6,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
 from platform_app.catalog import visible
-from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
 from platform_app.stale import stale_edit
-from platform_app.stock import Mode, Mutation, default_mode, setting, tracking_preferences
+from platform_app.stock import Mode, Mutation, setting, tracking_preferences
 
 
 class SettingChange(Mutation):
@@ -33,28 +32,23 @@ def preview(c, h, p):
         visible(c, "food_categories", p.target, h)
         foods = list(execute(c, """SELECT * FROM foods WHERE category_id=:t
             AND (household_id IS NULL OR household_id=:h) ORDER BY id""", t=p.target, h=h).mappings())
-    current = one(c, "SELECT mode,version FROM stock_settings WHERE household_id=:h AND scope=:s AND target=:t",
-                  h=h, s=p.scope, t=p.target)
     affected = []
     snapshot = []
-    learned = tracking_preferences(c, h)
-    for food in foods:
-        mode, origin, _ = setting(c, h, food["id"], learned)
+    tracking = tracking_preferences(c, h)
+    now = [setting(c, h, food["id"], tracking) for food in foods]
+    after = tracking.with_saved(p.target, p.mode)
+    current = tracking.saved.get(p.target)
+    for food, (mode, origin, _) in zip(foods, now):
         balances = [dict(r) for r in execute(c, """SELECT unit,state,basis,value,estimated,version,stale
             FROM stock_balances WHERE household_id=:h AND food_id=:f ORDER BY unit,state,basis""",
             h=h, f=food["id"]).mappings()]
-        own = one(c, "SELECT mode,version FROM stock_settings WHERE household_id=:h AND scope='food' AND target=:t",
-                  h=h, t=food["id"])
-        category = one(c, "SELECT mode FROM stock_settings WHERE household_id=:h AND scope='category' AND target=:t",
-                       h=h, t=food["category_id"]) if food["category_id"] else None
-        food_mode = p.mode if p.scope == "food" else own["mode"] if own else None
-        category_mode = p.mode if p.scope == "category" else category["mode"] if category else None
-        next_mode = food_mode or category_mode or (learned.get(food["category_id"]) or {}).get("value") or default_mode(food)
-        snapshot.append([food["id"], mode, next_mode, dict(own) if own else None, balances])
+        own = tracking.saved.get(food["id"])
+        next_mode = after.choose(food["id"])["value"]
+        snapshot.append([food["id"], mode, next_mode, own, balances])
         affected.append(dict(id=food["id"], name=food["name"], mode=mode, next_mode=next_mode, origin=origin,
-                             overridden=bool(own and own["mode"]), balance_count=len(balances)))
-    digest = hashlib.sha256(encode([h, p.scope, p.target, p.mode, dict(current) if current else None, snapshot]).encode()).hexdigest()
-    return dict(preview_digest=digest, current=current["mode"] if current else None, affected=affected)
+                             overridden=bool(own and own[0]), balance_count=len(balances)))
+    digest = hashlib.sha256(encode([h, p.scope, p.target, p.mode, current, snapshot]).encode()).hexdigest()
+    return dict(preview_digest=digest, current=current[0] if current else None, affected=affected)
 
 
 def apply(c, actor, p):

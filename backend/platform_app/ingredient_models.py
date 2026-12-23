@@ -7,6 +7,8 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, model_serializer
 
+from platform_app.units import unit_info
+
 
 class IngredientModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -63,13 +65,11 @@ class Amount(IngredientModel):
                 raise ValueError("Use a sum or a value/range")
             if any(t.kind != "measured" or t.sum is not None for t in self.sum):
                 raise ValueError("Sum terms must be measured values or ranges")
-            from platform_app.measurements import unit_info
             units = [unit_info(t.unit, "us_customary") for t in self.sum]
             if not all(units) or len({u[1] for u in units}) != 1:
                 raise ValueError("Sum terms require compatible units")
             return self
         if self.source_unit is not None:
-            from platform_app.measurements import unit_info
             raw, canonical = self.source_unit.strip().casefold().rstrip("."), (self.unit or "").casefold()
             matches = all(unit_info(raw, region) == unit_info(canonical, region)
                           for region in ("us_customary", "metric", "uk"))
@@ -269,3 +269,15 @@ def identify_interpretation(value, previous=None, *, external=False, text=None):
         result["source_text"] = result["source_text"] or old.get("source_text") or text
         result["needs_review"] = result["source_text"] != text
     return result
+
+
+def requirements(document):
+    """Each ingredient with one of its needs, leaving out readings that still need review."""
+    for line in document.get("ingredients", []):
+        interpretation = line.get("interpretation") or {}
+        if line.get("unresolved") or interpretation.get("needs_review") or (
+            interpretation.get("source_text") and interpretation["source_text"] != line["text"]
+        ):
+            continue
+        for requirement in interpretation.get("requirements", []):
+            yield line, requirement

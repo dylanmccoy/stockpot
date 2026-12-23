@@ -13,7 +13,7 @@ from platform_app.ingredient_models import Interpretation, Requirement, identify
 from platform_app.recipes import canonical_document, is_temp_group_id
 from platform_app import components as component_links
 from platform_app.engineering import Engineering, normalize_graph
-from platform_app.measurements import Convention
+from platform_app.units import Convention
 
 SUPPORTED_VERSION = 1
 MAX_DOCUMENT_BYTES = 256_000

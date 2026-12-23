@@ -11,7 +11,7 @@ from platform_app.catalog_values import key
 from platform_app.measurement_evidence import choice_conversion, list_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import execute
-from platform_app import stock
+from platform_app import preferences, stock
 
 # A named unit stays opaque until a food-specific conversion establishes it.
 opaque_unit = stock.opaque_unit
@@ -377,12 +377,10 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
     foods, relations, balances = snapshot(c, actor["household_id"])
     modes = {}
     tracking = stock.tracking_preferences(c, actor["household_id"])
-    from platform_app.learning import effective_preferences
-    food_preferences = effective_preferences(c, actor, "food.choice")
+    food_preferences = preferences.read(c, actor, "food.choice").known()
     # These are read-only request-local dependencies, passed explicitly to the resolver.
     convention = document.get("convention") or "us_customary"
-    from platform_app.groceries import effective_defaults
-    purchase_defaults = effective_defaults(c, actor)
+    purchase_defaults = preferences.purchase_sizes(c, actor)
     evidence = list_evidence(c, actor)
     requirements = {r["id"]: r for line in document.get("ingredients", [])
                     for r in (line.get("interpretation") or {}).get("requirements", [])}
