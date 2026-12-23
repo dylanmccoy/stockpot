@@ -1,0 +1,20 @@
+.training-case {
+  border-top: 1px solid #8884;
+  padding: 0.75rem 0;
+}
+
+.training-case > p,
+.training-case > form,
+.training-case > button {
+  margin: 0.25rem 0 0.25rem 1.9rem;
+}
+
+/* A reason can be one long word. */
+.training-case > p {
+  overflow-wrap: anywhere;
+}
+
+.training-case textarea {
+  display: block;
+  width: 100%;
+}

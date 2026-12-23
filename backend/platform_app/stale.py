@@ -27,6 +27,7 @@ Code = Literal[
     "recognition_changed",
     "response_changed",
     "stock_changed",
+    "training_consent_changed",
     "transcript_changed",
     "view_preferences_changed",
 ]

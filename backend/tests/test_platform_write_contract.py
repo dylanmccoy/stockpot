@@ -54,6 +54,7 @@ UNKEYED = {
     "POST /api/stock/settings/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/evaluation-bundles/preview": "read only",
+    "POST /api/training-exports/preview": "read only",
     "POST /api/evaluation-bundles/export": "read only, the reply is a file",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
@@ -114,6 +115,9 @@ STALE = {
     "POST /api/engineering-conversions/{engineering_conversion_id}/transfer": {
         "version": "engineering_conversion_changed", "preview_digest": "preview_changed"},
     "POST /api/stock/change": {"version": "stock_changed"},
+    "POST /api/training-consents/allow": {"version": "training_consent_changed"},
+    "POST /api/training-consents/revoke": {"version": "training_consent_changed"},
+    "POST /api/training-exports/download": {"preview_digest": "preview_changed"},
     "POST /api/stock/recalibrate-package": {"version": "stock_changed"},
     "POST /api/stock/settings": {"preview_digest": "preview_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"job_id": "proposal_changed"},
@@ -895,6 +899,30 @@ def _(k):
     return {}, {"variable": "model", "baseline_run_ids": runs[:1], "candidate_run_ids": runs[1:]}, {
         "baseline_run_ids": runs[1:], "candidate_run_ids": runs[:1],
         "findings": [{"kind": "unsafe_merge", "reason": "Two salts became one."}]}
+
+
+BREAD = {"manifest_id": "p09", "case_id": "rep_grouped_bread"}
+
+
+@sample("POST /api/training-consents/allow")
+def _(k):
+    return {}, {**BREAD, "version": 0, "reason": "Synthetic"}, {}
+
+
+@sample("POST /api/training-consents/revoke")
+def _(k):
+    k.send("POST", "/api/training-consents/allow", {**BREAD, "version": 0, "reason": "Synthetic"})
+    return {}, {**BREAD, "version": 1}, {}
+
+
+@sample("POST /api/training-exports/download")
+def _(k):
+    """One example is one line, which also reads as JSON."""
+    k.send("POST", "/api/training-consents/allow", {**BREAD, "version": 0, "reason": "Synthetic"})
+    chosen = {"manifest_id": "p09", "case_ids": ["rep_grouped_bread"]}
+    shown = k.send("POST", "/api/training-exports/preview", chosen, keyed=False)
+    return {}, {**chosen, "preview_digest": shown["preview_digest"], "reviewed_case_ids": ["rep_grouped_bread"]}, {
+        "case_ids": ["rep_grouped_bread", "rep_jsonld_soup"], "reviewed_case_ids": []}
 
 
 @pytest.fixture(scope="module")
