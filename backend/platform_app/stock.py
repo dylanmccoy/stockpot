@@ -415,8 +415,8 @@ def transfer(c, actor, foods, counts, *, merge, time, reasons):
                              e=0, v=row["version"] + 1, rev=None), reason=reasons[0], first=None)
             if presence:
                 # A word cannot be 0. Left behind, it would have to agree with every later one.
-                execute(c, "DELETE FROM stock_balances WHERE household_id=:h AND food_id=:f AND unit='presence'",
-                        h=actor["household_id"], f=row["food_id"])
+                execute(c, """DELETE FROM stock_balances WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s
+                    AND basis=:b""", h=actor["household_id"], f=row["food_id"], u=unit, s=state, b=basis)
             own = {"value": value, "estimated": int(held["estimated"] or row["estimated"]), "stale": stale,
                    "version": held["version"] + (row["version"] if presence else 0) + 1}
             enter(dict(f=foods[0], before=held["value"], be=held["estimated"], after=value,

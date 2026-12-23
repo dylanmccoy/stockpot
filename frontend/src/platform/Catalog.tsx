@@ -74,12 +74,18 @@ type Detail = Food & {
   knowledge?: Knowledge;
 };
 
-function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
+function FoodKnowledge({
+  knowledge,
+  open = false,
+}: {
+  knowledge?: Knowledge;
+  open?: boolean;
+}) {
   if (!knowledge) return null;
   const measure = (amount: Measure) =>
     [amount.value, amount.unit].filter(Boolean).join(" ");
   return (
-    <details>
+    <details open={open}>
       <summary>Measurements, calculations and defaults</summary>
       <h4>Measurement evidence</h4>
       {!knowledge.evidence.length && <p>No recorded evidence.</p>}
@@ -518,7 +524,9 @@ export function CatalogPanel({
             {detail.name} {detail.form && "(" + detail.form + ")"}
           </h3>
           {merged === detail.id && (
-            <p role="status">The foods were merged into this one.</p>
+            <p role="status">
+              The foods were merged into this one. Its stock is below.
+            </p>
           )}
           <p>Status · {detail.state}</p>
           {detail.state === "draft" && (
@@ -624,7 +632,10 @@ export function CatalogPanel({
           >
             Approve relationship
           </button>
-          <FoodKnowledge knowledge={detail.knowledge} />
+          <FoodKnowledge
+            knowledge={detail.knowledge}
+            open={merged === detail.id}
+          />
           <h4>Recipes using this food</h4>
           <ul>
             {detail.recipes.map((r) => (

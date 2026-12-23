@@ -628,7 +628,12 @@ export function FoodMerge({
                   : "Nothing changed since the last preview.",
       });
     } catch (e) {
-      if (asked === sequence.current) setError(errorText(e));
+      if (asked === sequence.current)
+        setError(
+          (cause === "refused"
+            ? "Nothing was merged, because these foods changed. The new preview failed: "
+            : "") + errorText(e),
+        );
     } finally {
       if (asked === sequence.current) setBusy(false);
     }

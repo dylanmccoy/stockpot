@@ -163,6 +163,9 @@ test("merge scallions by keyboard and reopen the survivor", async ({
   const detail = page.getByRole("region", { name: "Food detail" });
   await expect(detail).toContainText("The foods were merged into this one.");
   await expect(button(page, "Garden scallions")).toHaveCount(0);
+  // Its stock is open already.
+  const total = detail.getByRole("listitem").filter({ hasText: /^300 g/ });
+  await expect(total).toBeVisible();
   await page.screenshot({ path: "shots/p13a2b-desktop.png", fullPage: true });
   await mergedInto(page, foods, "50", "300");
 
@@ -176,6 +179,8 @@ test("merge scallions by keyboard and reopen the survivor", async ({
   await expect(button(page, "Garden scallions")).toHaveCount(0);
   await pressEnter(button(page, "Market scallions"));
   await expect(heading).toBeVisible();
+  await pressEnter(detail.getByText("Measurements, calculations and defaults"));
+  await expect(total).toBeVisible();
   await mergedInto(page, foods, "50", "300");
 });
 
@@ -210,6 +215,9 @@ test.describe("on a phone", () => {
     await expect(
       page.getByRole("heading", { name: "Market scallions", exact: true }),
     ).toBeInViewport();
+    await expect(
+      page.getByRole("listitem").filter({ hasText: /^250 g/ }),
+    ).toBeVisible();
     await noSidewaysScroll(page);
     await mergedInto(page, foods, "75", "250");
   });

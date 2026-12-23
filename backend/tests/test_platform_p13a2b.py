@@ -347,7 +347,7 @@ def test_every_members_values_end_up_as_previewed(kitchen, mia, choice):
     body = kitchen.reviewed(a, c, choice)
     shown = kitchen.preview(a, c, **body["decisions"])
     assert kitchen.confirm(body).status_code == 201
-    assert saved_under(kitchen, a, b) == [(kitchen.actor["id"], "food.choice", leek)][:0]
+    assert saved_under(kitchen, a, b) == []
     assert kitchen.query("SELECT value FROM learning_overrides WHERE subject=?", leek) == [(a,)], "A pick stays as saved"
     assert kitchen.explain("food.choice", leek)["value"] == c
     took = choice == "redirect"
@@ -451,10 +451,10 @@ def test_a_retired_relationship_stops_here_only(platform):  # noqa: F811
     shared = alice.query("SELECT id,source_id,target_id FROM food_relations WHERE household_id IS NULL AND kind='satisfies' ORDER BY id")
     relation, source, target = shared[0]
     leek = alice.food("Leek")
-    kept = alice.relate(leek, source)
+    alice.relate(leek, source)
     # Leek stands in for the source, and the source for the target. With the target merged into leek, that leads back.
     alice.merge(target, leek)
-    assert alice.query("SELECT relation_id FROM retired_relations") == [(relation,)] or kept
+    assert alice.query("SELECT relation_id FROM retired_relations") == [(relation,)]
     for kitchen, food, counts in ((alice, leek, False), (bob, target, True)):
         relations = {each["id"] for each in kitchen.get(f"/catalog/foods/{food}")["relations"]}
         assert (relation in relations) is counts

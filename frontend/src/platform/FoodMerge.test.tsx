@@ -194,7 +194,22 @@ test("opens from a food and retires it", async () => {
       relations: [],
       recipes: [],
     },
-    "GET /catalog/foods/b": { ...b, aliases: [], relations: [], recipes: [] },
+    "GET /catalog/foods/b": {
+      ...b,
+      aliases: [],
+      relations: [],
+      recipes: [],
+      knowledge: {
+        evidence: [],
+        calculations: [],
+        calculations_truncated: false,
+        accounting: [],
+        purchase_defaults: [],
+        stock: [{ ...grams, value: "250" }],
+        history: [],
+        history_truncated: false,
+      },
+    },
     [PREVIEW]: reply(),
     [MERGE]: { id: "m", survivor_id: "b" },
   });
@@ -229,8 +244,9 @@ test("opens from a food and retires it", async () => {
   const heading = await screen.findByRole("heading", { name: "Green onions" });
   await waitFor(() => expect(heading).toHaveFocus());
   expect(
-    screen.getByText("The foods were merged into this one."),
+    screen.getByText(/^The foods were merged into this one\./),
   ).toBeVisible();
+  expect(screen.getByText(/^250 g/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Scallions" })).toBeNull();
 });
 
@@ -586,6 +602,24 @@ test("previews again when the foods changed, and keeps the decisions", async () 
   expect(second.decisions).toEqual({ pack: "redirect" });
   expect(second.preview_digest).not.toBe(first.preview_digest);
   expect(second.operation_id).not.toBe(first.operation_id);
+});
+
+test("says that nothing was merged when the new preview fails", async () => {
+  let fail = false;
+  await open(
+    () => (fail ? lost() : reply()),
+    true,
+    () => {
+      fail = true;
+      return refuse(409, { code: "preview_changed", message: "Changed." });
+    },
+  );
+  await canConfirm();
+  fireEvent.click(confirm());
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Nothing was merged, because these foods changed\. The new preview failed: Failed to fetch/,
+  );
+  expect(screen.getByRole("alert")).not.toHaveTextContent("not known");
 });
 
 test("a late or missing reply never says merged", async () => {
