@@ -60,6 +60,17 @@ const source: ImageSource = {
   transcript_id: "t",
   origin: null,
   approved_version: null,
+  width: 1200,
+  height: 1600,
+  recognition: null,
+  local: {
+    configured: false,
+    images: false,
+    destination: null,
+    reason: "Local AI is not configured",
+    can_recognize: false,
+    worker: { alive: false },
+  },
 };
 const read = (
   text: string,

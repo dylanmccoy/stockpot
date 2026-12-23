@@ -23,6 +23,7 @@ Code = Literal[
     "preview_changed",
     "proposal_changed",
     "recipe_changed",
+    "recognition_changed",
     "response_changed",
     "stock_changed",
     "transcript_changed",

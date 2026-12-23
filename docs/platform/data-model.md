@@ -157,8 +157,12 @@ pins `recipe_id`, `approved_revision`, `approved_version` and `reading_rules` in
 that transaction, then freezes the text. Purge clears the recipe and revision
 links and keeps the image. Recipe reads carry `source_image_id`. Conversion
 `provenance` copies the pin and image facts, never the live transcript.
-[E03B2](tickets/E03B2.md) binds to `transcript_id`, `version` and `digest` and
-writes text only through the same PATCH.
+[E03B2](tickets/E03B2.md) asks for a reading as an owned job of kind `image_source`,
+bound to the transcript `version` and the image `digest`. The job row holds the
+reading. `image_reading_decisions` in
+[recognition_schema.py](../../backend/platform_app/recognition_schema.py) holds what
+a person decided when they accepted it. Accepting writes text through the same
+versioned update as PATCH. Removing the image deletes both.
 
 **Food proposals.** [P22A2](tickets/P22A2.md) adds `food_proposals` in
 [food_resolution_schema.py](../../backend/platform_app/food_resolution_schema.py).

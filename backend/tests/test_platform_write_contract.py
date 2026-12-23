@@ -48,6 +48,7 @@ UNKEYED = {
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/transfer/preview": "read only",
     "POST /api/engineering-conversions/{engineering_conversion_id}/availability": "read only, one question to the local queue",
+    "POST /api/image-sources/{source_id}/availability": "read only, one question to the local queue",
     "POST /api/stock/settings/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
@@ -84,6 +85,8 @@ STALE = {
     "PATCH /api/image-sources/{source_id}/transcript": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/approve": {"version": "transcript_changed"},
     "DELETE /api/image-sources/{source_id}": {"version": "transcript_changed"},
+    "POST /api/image-sources/{source_id}/recognize": {"version": "transcript_changed"},
+    "POST /api/image-sources/{source_id}/recognize/accept": {"version": "transcript_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
     "PUT /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
     "DELETE /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed"},
@@ -120,6 +123,8 @@ NOT_STALE = {
     ("POST /api/recipes/{recipe_id}/restore", "revision_id"): "names the revision to restore",
     ("POST /api/learning/replay", "version"): "names the rule to replay",
     ("POST /api/engineering-conversions/{engineering_conversion_id}/generate/cancel", "job_id"): "names the job to stop",
+    ("POST /api/image-sources/{source_id}/recognize/cancel", "job_id"): "names the job to stop",
+    ("POST /api/image-sources/{source_id}/recognize/accept", "job_id"): "404 unless it was a request, covered by E03B2",
     ("POST /api/recipes/{recipe_id}/engineering-conversions", "response_digest"): "sent with an exchange, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "base_revision"): "sent with a preview, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "preview_digest"): "sent with a preview, covered by E03A2",
@@ -129,7 +134,7 @@ NOT_STALE = {
     ("POST /api/stock/recalibrate-package", "default_version"): "optional, covered by P29",
 }
 # Imports queue a check only with a provider. The worker calls it, so nothing listens here.
-PROVIDER = Provider("http://127.0.0.1:9")
+PROVIDER = Provider("http://127.0.0.1:9", images=True)
 
 
 def sample(route):
@@ -390,6 +395,31 @@ def _(k):
     source = k.image()
     k.send("PATCH", f"/api/image-sources/{source['id']}/transcript", {"version": 1, "text": "Soup"})
     return {"source_id": source["id"]}, {"version": 2}, {}
+
+
+@sample("POST /api/image-sources/{source_id}/recognize")
+def _(k):
+    return {"source_id": k.image()["id"]}, {"version": 1}, {}
+
+
+@sample("POST /api/image-sources/{source_id}/recognize/cancel")
+def _(k):
+    source = k.image()
+    asked = k.send("POST", f"/api/image-sources/{source['id']}/recognize", {"version": 1})
+    return {"source_id": source["id"]}, {"job_id": asked["job_id"]}, {}
+
+
+@sample("POST /api/image-sources/{source_id}/recognize/accept")
+def _(k):
+    source = k.image()
+    asked = k.send("POST", f"/api/image-sources/{source['id']}/recognize", {"version": 1})
+    line = {"line": 1, "region": {"left": 0, "top": 0, "right": 1, "bottom": 1}, "kind": "text", "reading": "Soup",
+            "uncertain": False}
+    answered(k, {"decision": "read", "spans": [line]},
+             lambda: k.client.get(f"/api/image-sources/{source['id']}").json()["recognition"]["reading"])
+    keep = [{"span_id": "s1", "action": "keep"}]
+    return {"source_id": source["id"]}, {"version": 1, "job_id": asked["job_id"], "decisions": keep}, {
+        "decisions": [{"span_id": "s1", "action": "correct", "text": "Stew"}]}
 
 
 @sample("DELETE /api/image-sources/{source_id}")
@@ -663,6 +693,23 @@ def _(k):
     return comparison(k, True)[0], {}, {}
 
 
+def answered(k, answer, done):
+    """Let a worker give this answer to every request until `done()`."""
+    clock = fixtures.Clock()
+    clock.value = time.time()
+    with closing(FakeQueue()) as queue:
+        worker = Worker(k.client.app.state.engine, Provider(queue.url, images=True), clock=clock)
+        for _ in range(40):
+            if done():
+                return
+            clock.advance(120)
+            worker.tick()
+            for number, job in enumerate(queue.jobs.values()):
+                if job["status"] == "queued":
+                    queue.complete(answer, number)
+    raise AssertionError("The request was never answered")
+
+
 def measured(k):
     """One measurement review, answered by the worker. It leaves a rejected part and an unfamiliar one."""
     recipe = k.send("POST", "/api/recipes", {"document": {"title": "Porridge",
@@ -674,19 +721,8 @@ def measured(k):
     terms = [{"field": "quantity", "start": 0, "end": 1, "kind": "number", "value": "3", "reason": None},
              {"field": "unit", "start": 2, "end": 7, "kind": "unknown", "value": None, "reason": "unfamiliar"},
              {"field": "food", "start": 8, "end": 12, "kind": "words", "value": None, "reason": None}]
-    clock = fixtures.Clock()
-    clock.value = time.time()
-    with closing(FakeQueue()) as queue:
-        worker = Worker(k.client.app.state.engine, Provider(queue.url), clock=clock)
-        for _ in range(40):
-            if k.client.get(f"/api/food-proposals/{view['id']}").json()["review"]:
-                return {"proposal_id": view["id"]}, recipe
-            clock.advance(120)
-            worker.tick()
-            for number, job in enumerate(queue.jobs.values()):
-                if job["status"] == "queued":
-                    queue.complete({"terms": terms}, number)
-    raise AssertionError("The review never completed")
+    answered(k, {"terms": terms}, lambda: k.client.get(f"/api/food-proposals/{view['id']}").json()["review"])
+    return {"proposal_id": view["id"]}, recipe
 
 
 @sample("POST /api/food-proposals/{proposal_id}/retry-term")

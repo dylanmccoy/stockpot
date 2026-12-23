@@ -1,0 +1,39 @@
+.stored-picture {
+  position: relative;
+  width: fit-content;
+}
+
+.stored-picture img {
+  display: block;
+  max-width: 100%;
+}
+
+.picture-mark {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #285b9e;
+}
+
+/* The number sits above the box, so it covers neither these words nor the ones before them. */
+.picture-mark b {
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  padding-inline: 0.15rem;
+  font-size: 0.6rem;
+  line-height: 1.1;
+  white-space: nowrap;
+  color: #fff;
+  background: #285b9e;
+}
+
+.picture-region {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid #6b7280;
+}
+
+.picture-region img {
+  position: absolute;
+  max-width: none;
+}

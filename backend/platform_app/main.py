@@ -31,6 +31,7 @@ from platform_app import (
     prompt_exchange_routes,
     queue_client,
     recipe_routes,
+    recognition_routes,
     refusals,
     regeneration,
     stock_routes,
@@ -134,7 +135,8 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     interchange_routes.install(app, authenticate, engine)
     prompt_exchange_routes.install(app, authenticate, engine)
     catalog_routes.install(app, authenticate, engine)
-    image_source.install(app, authenticate, engine)
+    image_source.install(app, authenticate, engine, inference, lambda: worker_status(path))
+    recognition_routes.install(app, authenticate, engine, inference)
     stock_routes.install(app, authenticate, engine)
     groceries.install(app, authenticate, engine)
     learning.install(app, authenticate, engine)

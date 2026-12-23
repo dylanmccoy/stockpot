@@ -7,6 +7,12 @@ import {
   sessionFetch,
 } from "./api";
 import { ImageRefusal, readImageFile, type ImageFile } from "./imageFile";
+import {
+  RecognitionPanel,
+  type Recognition,
+  type RecognitionSettings,
+} from "./RecognitionPanel";
+import { Picture, type Region } from "./StoredPicture";
 import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 import "./ImageReview.css";
@@ -24,6 +30,10 @@ export type ImageSource = Item & {
   transcript_id: string;
   origin: string | null;
   approved_version: number | null;
+  width: number;
+  height: number;
+  recognition: Recognition | null;
+  local: RecognitionSettings;
 };
 export type Transcript = {
   version: number;
@@ -45,32 +55,19 @@ type Saved = { source: ImageSource; transcript: Transcript };
 
 const MAX_TEXT = 100_000;
 
-/** Shows a blob without a URL that outlives it. */
-function Picture({
-  image,
-  alt,
-  onError,
-}: {
-  image: Blob;
-  alt: string;
-  onError?: () => void;
-}) {
-  const [url, setUrl] = useState<string>();
-  useEffect(() => {
-    const next = URL.createObjectURL(image);
-    setUrl(next);
-    return () => URL.revokeObjectURL(next);
-  }, [image]);
-  return url ? <img src={url} alt={alt} onError={onError} /> : null;
-}
+// Approval closes the text without giving it a new version.
+const revisionOf = ({ source, transcript }: Saved) =>
+  transcript.version + (source.state === "review" ? "" : ":approved");
 
 function ImageView({
   image,
   alt,
+  marks,
   onError,
 }: {
   image: Blob;
   alt: string;
+  marks?: Region[];
   onError?: () => void;
 }) {
   const [enlarged, setEnlarged] = useState(false);
@@ -89,7 +86,7 @@ function ImageView({
         tabIndex={0}
         className={"image-view" + (enlarged ? " enlarged" : "")}
       >
-        <Picture image={image} alt={alt} onError={onError} />
+        <Picture image={image} alt={alt} marks={marks} onError={onError} />
       </div>
     </div>
   );
@@ -170,6 +167,8 @@ export function ImageReview({
   const [refused, setRefused] = useState(false);
   const [image, setImage] = useState<Blob | null>(null);
   const [gone, setGone] = useState(false);
+  // What the server last said about reading the page. The draft's copy of the image is older.
+  const [page, setPage] = useState<ImageSource | null>(null);
   const [status, setStatus] = useState("");
   const {
     read,
@@ -180,14 +179,13 @@ export function ImageReview({
     setError,
   } = usePanelRequest();
   const reading = useRef(0);
+  const looked = useRef(0);
   const uploadKey = useRef<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   const draft = useRecoverableDraft<Saved, string>({
     scope: ({ source }) => "image:" + source.id,
-    // Approval closes the text without giving it a new version.
-    revision: ({ source, transcript }) =>
-      transcript.version + (source.state === "review" ? "" : ":approved"),
+    revision: revisionOf,
     value: ({ transcript }) => transcript.text,
     prepare: (text) => text,
     adopt: (text) => text,
@@ -216,6 +214,9 @@ export function ImageReview({
   // After a lost reply the server may hold either text.
   const dirty = draft.changed || draft.unconfirmed;
   const length = [...text].length;
+  // For a reply that arrives after more typing.
+  const onScreen = useRef({ text, dirty, revision: draft.revision, source });
+  onScreen.current = { text, dirty, revision: draft.revision, source };
 
   const run = useCallback(
     (action: () => Promise<void>) =>
@@ -231,11 +232,22 @@ export function ImageReview({
     if (found) setItems(found.image_sources);
   }, [read]);
 
+  /** Asks for the image again. An older reply never replaces a newer one. */
+  const look = useCallback(
+    async (id: string) => {
+      const turn = ++looked.current;
+      const next = await read<ImageSource>("/image-sources/" + id);
+      if (next && turn === looked.current) setPage(next);
+      return next;
+    },
+    [read],
+  );
+
   const open = useCallback(
     async (id: string) => {
       const path = "/image-sources/" + id;
       const [next, transcript, picture] = await Promise.all([
-        read<ImageSource>(path),
+        look(id),
         read<Transcript>(path + "/transcript"),
         requestImage(path + "/image"),
       ]);
@@ -246,7 +258,7 @@ export function ImageReview({
       // The cook's own earlier save leaves nothing to choose.
       if (await openDraft({ source: next, transcript })) keepDraft();
     },
-    [read, openDraft, keepDraft],
+    [read, look, openDraft, keepDraft],
   );
 
   useEffect(() => {
@@ -333,19 +345,36 @@ export function ImageReview({
     }
     const why = whyRefused(e);
     // It is also blocked once approved, which another device may have done.
-    if (source && (why?.stale || why?.code === "blocked")) {
-      const path = "/image-sources/" + source.id;
-      const [latest, transcript] = await Promise.all([
-        read<ImageSource>(path),
-        read<Transcript>(path + "/transcript"),
-      ]);
-      if (latest && transcript) {
-        const next = { source: latest, transcript };
-        if (transcript.text === text) draft.start(next);
-        else draft.review(next);
-      }
+    if (why?.stale || why?.code === "blocked") {
+      const next = await fetchSaved();
+      const now = onScreen.current;
+      if (next?.transcript.text === now.text) draft.start(next);
+      else if (next && revisionOf(next) !== now.revision) draft.review(next);
     }
     throw e;
+  }
+
+  /** The image and text the server has, or null if another image is on screen by then. */
+  async function fetchSaved(): Promise<Saved | null> {
+    if (!source) return null;
+    const [latest, transcript] = await Promise.all([
+      look(source.id),
+      read<Transcript>("/image-sources/" + source.id + "/transcript"),
+    ]);
+    if (!latest || !transcript || onScreen.current.source?.id !== latest.id)
+      return null;
+    return { source: latest, transcript };
+  }
+
+  /** Shows the text an accepted reading saved, or offers it beside words typed since. */
+  async function accepted() {
+    const next = await fetchSaved();
+    if (!next) return;
+    if (onScreen.current.dirty) draft.review(next);
+    else draft.start(next);
+    setStatus(
+      "The reading is saved as text version " + next.source.version + ".",
+    );
   }
 
   async function save() {
@@ -355,7 +384,10 @@ export function ImageReview({
       draft.keep();
       outcome = await draft.save().catch(settle);
     }
-    if (outcome) await preview("Text saved.", outcome.saved.source);
+    if (!outcome) return;
+    // The text is saved either way, and the next look catches up.
+    await look(outcome.saved.source.id).catch(() => null);
+    await preview("Text saved.", outcome.saved.source);
   }
 
   async function preview(done: string, of = source!) {
@@ -382,6 +414,7 @@ export function ImageReview({
       source: { ...source!, ...done, approved_version: done.version },
       transcript: saved!,
     });
+    await look(source!.id).catch(() => null);
     setStatus("Approved and saved as a recipe.");
   }
 
@@ -389,9 +422,12 @@ export function ImageReview({
     const rejecting = source!.state === "review";
     if (
       !window.confirm(
-        rejecting
+        (rejecting
           ? "Reject this image? Its picture and text are deleted."
-          : "Remove this image and its text?",
+          : "Remove this image and its text?") +
+          (page?.recognition
+            ? " The local queue may keep its own copy of the picture."
+            : ""),
       )
     )
       return;
@@ -426,6 +462,7 @@ export function ImageReview({
           ? "Load the recipe preview before approving."
           : "";
   const recipe = saved?.reading;
+  const shownPage = page?.id === source?.id ? page : null;
   return (
     <section aria-label="Recipe from an image" className="image-review">
       <h2>Recipe from an image</h2>
@@ -577,6 +614,9 @@ export function ImageReview({
                 key={source.id}
                 image={image}
                 alt="Stored source image"
+                marks={shownPage?.recognition?.reading?.spans.map(
+                  (span) => span.region,
+                )}
               />
             )}
             <div>
@@ -622,6 +662,25 @@ export function ImageReview({
                 >
                   Save text
                 </button>
+              )}
+              {shownPage && saved && (
+                <RecognitionPanel
+                  key={source.id}
+                  page={shownPage}
+                  image={image}
+                  saved={saved}
+                  editing={editing}
+                  blocked={
+                    elsewhere
+                      ? "Choose which text to keep first."
+                      : dirty
+                        ? "Save your text first."
+                        : ""
+                  }
+                  onLook={() => look(source.id)}
+                  onRefused={settle}
+                  onAccepted={accepted}
+                />
               )}
             </div>
           </div>

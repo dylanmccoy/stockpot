@@ -13,10 +13,11 @@ from collections import Counter
 from fractions import Fraction
 import re
 
-from platform_app.ingredient_parser import UNITS, interpret
+from platform_app.ingredient_parser import UNITS, interpret, unreadable
 from platform_app.measurements import unit_info
 
-MARKER = re.compile(r"\s*\[([A-Za-z0-9_-]{1,12})\]")
+# `[unreadable]` is part of the wording, not a reference. A line that holds it states no amount.
+MARKER = re.compile(r"\s*\[(?!unreadable\])([A-Za-z0-9_-]{1,12})\]", re.I)
 VULGAR = {"¼": "1/4", "½": "1/2", "¾": "3/4", "⅓": "1/3", "⅔": "2/3",
           "⅛": "1/8", "⅜": "3/8", "⅝": "5/8", "⅞": "7/8"}
 NUMBER = re.compile(r"(?<![\d./])(?:(\d+)\s*(?=[¼½¾⅓⅔⅛⅜⅝⅞])|(\d+)\s+(?=\d+/\d+))?"
@@ -192,6 +193,8 @@ def _value(amount):
 def stated_numbers(text):
     """Every number written in source prose. Hours are also counted as minutes."""
     found = set()
+    if unreadable(text or ""):
+        return found
     for whole_vulgar, whole_slash, number, hours in NUMBER.findall(_digits(text or "")):
         amount = Fraction(VULGAR.get(number, number)) + int(whole_vulgar or whole_slash or 0)
         found.add(amount)
@@ -283,7 +286,7 @@ def _marked(line, passage, identity, foods):
     a longer number or a longer food name short.
     """
     start = line.find(passage)
-    if start < 0 or not _on_boundaries(line, start, start + len(passage)):
+    if start < 0 or unreadable(line) or not _on_boundaries(line, start, start + len(passage)):
         return []
     before, inner, after = (_all_digits(MARKER.sub("", part)) for part in
                             (line[:start], passage, line[start + len(passage):]))
@@ -374,7 +377,7 @@ def unsupported_shares(source, graph, passages):
                 wanted.append(("portion", typed / total))  # "Half the butter" is 50 g of 100 g.
             offers = [(action["step_id"], kind, value)
                       for amount, word, owners in _read(_digits(MARKER.sub("", prose)), foods)
-                      if owners == {identity} for kind, value in _measure(amount, word, unit, convention)]
+                      if owners == {identity} and not unreadable(prose) for kind, value in _measure(amount, word, unit, convention)]
             for passage in passages:
                 line = passage["line_id"]
                 # An ingredient line speaks only for itself, and its total is not a share of it.

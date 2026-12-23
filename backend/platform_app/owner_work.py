@@ -44,6 +44,7 @@ class Handler:
     advance(engine, now)             Optional. Called before each claim, so an owner can queue its next job
                                      after one ended without an answer. Makes no queue call.
     group(job)                       Optional. The queue's group for a job, when the owner ID must not be sent.
+    needs_images                     Its messages hold a picture. Refused before load when the provider takes none.
 
     load and apply raise Refused or Superseded. Any other error ends the job as an internal error, and
     whatever apply wrote is rolled back.
@@ -55,9 +56,10 @@ class Handler:
     apply: Callable
     advance: Callable | None = None
     group: Callable | None = None
+    needs_images: bool = False
 
 
-# Owner kind to handler. `conversion_generate`, `evaluation_queue` and `food_resolution` add their own.
+# Owner kind to handler. `conversion_generate`, `evaluation_queue`, `food_resolution` and `recognition` add their own.
 HANDLERS: dict[str, Handler] = {}
 
 
@@ -130,14 +132,16 @@ class OwnerWork:
     def _load(self, connection, job):
         """The request to send, or None when the owner refused. The claim commits either way."""
         built, claim = [], self._claim_of(job)
-        group = self.handlers[job["owner_kind"]].group
+        handler = self.handlers[job["owner_kind"]]
 
         def step():
-            messages = self.handlers[job["owner_kind"]].load(connection, job)
+            if handler.needs_images and not self.provider.images:
+                raise Refused(queue_client.TEXT_ONLY)
+            messages = handler.load(connection, job)
             requested = owned_jobs.request(connection, **claim, requested={
                 "model_policy": self.provider.model_policy, "priority": self.provider.priority})
             built.append(queue_client.submission(messages, requested, task=job["task"],
-                                                 group_id=group(job) if group else job["owner_id"],
+                                                 group_id=handler.group(job) if handler.group else job["owner_id"],
                                                  idempotency_key=job["id"]))
             encode(built[0])  # Unsendable messages are the handler's error, not the queue's.
 

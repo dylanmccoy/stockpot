@@ -7,25 +7,19 @@ import json
 import time
 
 from platform_app import owned_jobs
-from platform_app.database import one
 from platform_app.persistence import execute
 
 OWNER = "conversion"
 TASK = "graph-conversion"
-# A job in one of these can still be stopped. The others have ended.
-STOPPABLE = (*owned_jobs.RUNNING, "uncertain", "needs_attention")
 
 
 def latest(connection, household, conversion_id):
-    return one(connection, """SELECT * FROM owned_jobs WHERE household_id = :h AND owner_kind = :kind
-        AND owner_id = :id ORDER BY input_version DESC, attempt DESC LIMIT 1""",
-        h=household, kind=OWNER, id=conversion_id)
+    return owned_jobs.latest(connection, household_id=household, owner_kind=OWNER, owner_id=conversion_id)
 
 
 def retries_left(connection, household, conversion_id):
-    used = owned_jobs.budget(connection, household_id=household, owner_kind=OWNER, owner_id=conversion_id,
-                             task=TASK)["retries"]
-    return max(owned_jobs.RETRY_LIMIT - used, 0)
+    return owned_jobs.retries_left(connection, household_id=household, owner_kind=OWNER, owner_id=conversion_id,
+                                   task=TASK)
 
 
 def view(connection, household, conversion_id):
@@ -49,11 +43,7 @@ def view(connection, household, conversion_id):
 
 def stop(connection, household, conversion_id):
     """Ask every unfinished request of this review to stop, in the caller's transaction."""
-    rows = execute(connection, """SELECT id, state FROM owned_jobs WHERE household_id = :h AND owner_kind = :kind
-        AND owner_id = :id""", h=household, kind=OWNER, id=conversion_id).mappings().all()
-    for row in rows:
-        if row["state"] in STOPPABLE:
-            owned_jobs.cancel(connection, household_id=household, job_id=row["id"], now=time.time())
+    owned_jobs.stop(connection, household_id=household, owner_kind=OWNER, owner_id=conversion_id, now=time.time())
 
 
 def forget_recipe(connection, household, recipe_id):
