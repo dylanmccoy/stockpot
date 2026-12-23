@@ -113,6 +113,16 @@ html[data-kitchen] .print-controls {
     display: table-header-group;
   }
 
+  /* A header never stays behind on the page before its first row. */
+  .print-sheet .engineering-table thead {
+    break-inside: avoid;
+    break-after: avoid;
+  }
+
+  .print-sheet .engineering-table tbody > tr:first-child {
+    break-before: avoid;
+  }
+
   /* Not on rows: a merged cell would tie all its rows together and push the
      whole table off the first page. */
   .print-sheet .engineering-table th {

@@ -1,12 +1,17 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { App } from "./main";
 import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
 import { listed } from "./recipes.fixture";
+import { refuse, serve } from "./fakeServer";
+import { forgetMealDrafts } from "./mealDrafts";
+import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
 
+// The fake server signs a cook in. These tests start signed out.
+beforeEach(() => sessionStorage.clear());
 afterEach(() => {
   vi.restoreAllMocks();
   sessionStorage.clear();
@@ -1303,3 +1308,262 @@ test.each(["new", "existing"])(
     expect(await screen.findByRole("button", { name: /verde$/ })).toBeVisible();
   },
 );
+
+/** A signed-in cook with one saved dinner on screen, opened to read. */
+async function openDinner(routes: Record<string, unknown> = {}) {
+  forgetMealDrafts();
+  sessionStorage.setItem("platform-token", "alice");
+  const saved = {
+    id: "a",
+    recipe_id: "steak",
+    revision_id: "steak-1",
+    included: true,
+    factor: "4",
+    selections: {},
+    component_choices: [],
+  };
+  const revision = { revision_id: "steak-1", number: 1, title: "Steak" };
+  const review = (body: Record<string, unknown>) => ({
+    multiplier: "1",
+    ready: true,
+    dishes: ((body.dishes as Array<typeof saved>) ?? [saved]).map((dish) => ({
+      ...dish,
+      effective_factor: dish.factor,
+      flags: [],
+      reviewed: revision,
+      current: revision,
+      requirements: [],
+      incompatible: [],
+      incompatible_components: [],
+    })),
+  });
+  const list = {
+    id: "list",
+    recipe_id: null,
+    revision_id: null,
+    plan_version: null,
+    version: 1,
+    created_at: "2026-12-23T10:00:00Z",
+    meal: {
+      id: "dinner",
+      version: 1,
+      name: "Steak dinner",
+      multiplier: "1",
+      dishes: [{ ...saved, position: 1 }],
+      recipes: [{ recipe_id: "steak", ...revision }],
+    },
+    lines: [
+      {
+        id: "butter",
+        food_id: "food:butter",
+        food: "Butter",
+        original: "10 g butter",
+        unit: "g",
+        shortfall: "30",
+        package_size: null,
+        packages: null,
+        purchase_amount: "30",
+        default_version: 0,
+        tracking: "quantity",
+        selected: false,
+        optional: false,
+        estimated: false,
+        uncertain: false,
+        contributions: [],
+      },
+    ],
+  };
+  const calls = serve({
+    "GET /recipes": { recipes: [] },
+    "GET /meals": {
+      meals: [
+        { id: "dinner", version: 1, name: "Steak dinner", dish_count: 1 },
+      ],
+    },
+    "GET /groceries?kind=meal": { grocery_lists: [] },
+    "POST /meals/groceries": list,
+    "GET /meals/dinner": {
+      ...review({}),
+      id: "dinner",
+      version: 1,
+      name: "Steak dinner",
+    },
+    "POST /meals/review": review,
+    "POST /meals/preview": (body: { dishes: Array<typeof saved> }) => ({
+      ...review(body),
+      plan: planOf(
+        body.dishes.map((dish) =>
+          dishOf(
+            dish.id,
+            recipeOf("Steak", { butter: "10 g butter" }, ["Sear"]),
+            dish.factor,
+          ),
+        ),
+      ),
+      preview_digest: "digest",
+    }),
+    "GET /preferences/recipe-view": { version: 0, format: "engineering" },
+    "GET /preferences/kitchen-view": {
+      version: 0,
+      density: "comfortable",
+      text_size: 100,
+      theme: "light",
+      monochrome: false,
+    },
+    ...routes,
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  const click = (name: string | RegExp) =>
+    user.click(screen.getByRole("button", { name }));
+  await click("Load library");
+  await user.click(await screen.findByRole("button", { name: "Meals" }));
+  await user.click(
+    await screen.findByRole("button", { name: /^Steak dinner/ }),
+  );
+  await screen.findByText("Ready to use.");
+  return { user, click, calls };
+}
+const read = async (click: (name: string) => Promise<void>) => {
+  await click("Read the meal");
+  await screen.findByRole("table");
+};
+/** A device that grants the wake lock, and counts those still held. */
+function wakeLock() {
+  const wake = { held: 0 };
+  vi.stubGlobal("navigator", {
+    onLine: true,
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    clipboard: navigator.clipboard,
+    wakeLock: {
+      async request() {
+        wake.held++;
+        return {
+          released: false,
+          addEventListener: () => undefined,
+          release: async () => void wake.held--,
+        };
+      },
+    },
+  });
+  return wake;
+}
+const kitchenButton = () =>
+  screen.queryByRole("button", { name: "Kitchen view" });
+
+test("kitchen view for a meal needs it open to read, names it and hides its controls", async () => {
+  const { click } = await openDinner();
+  expect(kitchenButton()).toBeNull();
+  await read(click);
+  await click("Kitchen view");
+  expect(screen.getByRole("heading", { name: "Steak dinner" })).toBeVisible();
+  expect(
+    screen.getByRole("list", { name: "Planned amounts" }),
+  ).toHaveTextContent("dish 1: Steak · 4×");
+  const left = screen
+    .getAllByRole("button")
+    .filter((b) => !b.closest(".print-controls, article, table"))
+    .map((b) => b.textContent);
+  expect(left).toEqual([
+    "Exit kitchen view",
+    "Fullscreen",
+    "Keep screen awake",
+    "Comfortable",
+    "Compact",
+    "100%",
+    "125%",
+    "150%",
+    "200%",
+    "Light",
+    "Dark",
+    "Monochrome",
+    "Traditional",
+    "Engineering",
+    "Auto",
+    "Table",
+    "Vertical",
+    "Show availability",
+  ]);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+
+  await click("Exit kitchen view");
+  expect(kitchenButton()).toHaveFocus();
+  await click("Read the meal");
+  expect(kitchenButton()).toBeNull();
+  // Opening it again does not bring kitchen view back.
+  await read(click);
+  expect(screen.getByRole("button", { name: "Save meal" })).toBeVisible();
+});
+
+test("leaving kitchen view keeps portion and grocery edits", async () => {
+  const { user, click } = await openDinner();
+  await user.type(
+    screen.getByLabelText("Factor for dish 1: Steak"),
+    "{Backspace}6",
+  );
+  await click("Show totals");
+  const create = screen.getByRole("button", { name: "Create grocery list" });
+  await waitFor(() => expect(create).toBeEnabled());
+  await user.click(create);
+  const bought = await screen.findByLabelText(/^Purchase amount/);
+  await user.type(bought, "5");
+  await read(click);
+  await click("Kitchen view");
+  expect(bought).not.toBeVisible();
+  await click("Exit kitchen view");
+  expect(screen.getByLabelText("Factor for dish 1: Steak")).toHaveValue("6");
+  expect(screen.getByLabelText(/^Purchase amount/)).toBe(bought);
+  expect(bought).toHaveValue("305");
+});
+
+test.each([
+  ["a late Start", { id: "cooking" }],
+  ["an expired session", refuse(401)],
+])(
+  "%s closes a meal's kitchen view and releases the lock",
+  async (_, answer) => {
+    const wake = wakeLock();
+    let release = (_reply: unknown) => {};
+    const { user, click } = await openDinner({
+      "POST /cook-sessions": () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+      "GET /cook-sessions/cooking": () => new Promise(() => {}),
+    });
+    await click("Show totals");
+    const start = screen.getByRole("button", { name: "Start cooking" });
+    await waitFor(() => expect(start).toBeEnabled());
+    await user.click(start);
+    await read(click);
+    await click("Kitchen view");
+    await user.click(
+      await screen.findByRole("button", { name: "Keep screen awake" }),
+    );
+    await screen.findByText("The screen is staying awake.");
+    expect(wake.held).toBe(1);
+    await act(async () => release(answer));
+    await waitFor(() => expect(wake.held).toBe(0));
+    expect(screen.queryByRole("button", { name: /kitchen view/i })).toBeNull();
+    expect(document.documentElement.dataset.kitchen).toBeUndefined();
+  },
+);
+
+test("a meal's kitchen view explains missing fullscreen and wake lock", async () => {
+  const { click } = await openDinner();
+  await read(click);
+  await click("Kitchen view");
+  expect(
+    screen.getByText("This browser cannot keep the screen awake."),
+  ).toBeVisible();
+  expect(
+    screen.getByText(/^This browser cannot show fullscreen/),
+  ).toBeVisible();
+  expect(
+    within(screen.getByRole("region", { name: "Meal to read" })).getByRole(
+      "table",
+    ),
+  ).toBeVisible();
+});

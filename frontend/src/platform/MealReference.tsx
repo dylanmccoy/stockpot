@@ -1,5 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
-import type { Group, Line } from "./api";
+import { useEffect, useMemo, useState } from "react";
 import type { Selection } from "./diagram";
 import {
   GroupSwitch,
@@ -7,20 +6,20 @@ import {
   TraceStatus,
   useDiagramReading,
 } from "./diagramReading";
-import { EngineeringTable, LineTags } from "./EngineeringTable";
+import { EngineeringTable } from "./EngineeringTable";
 import type { MealPreview, Totals } from "./mealApi";
 import {
-  amount,
   combineMeal,
   groupsReached,
-  idIn,
   type CombinedMeal,
   type Part,
-  type Portion,
 } from "./mealGraph";
+import { MealPrint } from "./MealPrintSheet";
+import { Amounts, PartProse, remarksOf } from "./MealProse";
 import { shareText } from "./MealTotals";
-import { typedAmount } from "./readableAmount";
+import { FORMAT_LABEL, type RecipeFormatName } from "./RecipeProse";
 import { stockWords, type StockWords } from "./stockWords";
+import { usePanelRequest } from "./usePanelRequest";
 import { VerticalStages } from "./VerticalStages";
 import "./MealReference.css";
 
@@ -45,17 +44,38 @@ export function useMealReading(active: boolean) {
 }
 export type MealReading = ReturnType<typeof useMealReading>;
 
+/** The format to read in: what the reader picked for now, otherwise their default. */
+function useFormat() {
+  const { read } = usePanelRequest();
+  const [picked, pick] = useState<RecipeFormatName | null>(null);
+  const [usual, setUsual] = useState<RecipeFormatName>("traditional");
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    read<{ format: RecipeFormatName }>("/preferences/recipe-view").then(
+      (view) => view && setUsual(view.format),
+      () => setFailed(true),
+    );
+  }, [read]);
+  return { format: picked ?? usual, pick, failed: failed && !picked };
+}
+
 /**
- * The dinner to read: every dish with its handoffs, and its stock once asked for. It draws
- * one reply for the plan on screen, and nothing while that is on its way. Read only.
+ * The dinner to read or print: every dish with its handoffs, and its stock once asked for. It
+ * shows one reply for the plan on screen, and nothing while that is on its way. Read only.
  */
 export function MealReference({
+  title,
+  unsaved,
   result,
   names,
   problems,
   error,
   onRetry,
 }: {
+  /** What to call the dinner on paper. */
+  title: string;
+  /** What the plan on screen has that the saved meal lacks, in words, or nothing. */
+  unsaved: string;
   /** The reply for the plan on screen, or null without one. */
   result: MealPreview | null;
   /** Each dish as the editor calls it, by its ID. */
@@ -65,10 +85,44 @@ export function MealReference({
   error: string;
   onRetry: () => void;
 }) {
-  const reading = useMealReading(true);
+  const { format, pick, failed } = useFormat();
+  // Escape clears a trace only where the reader can see it.
+  const reading = useMealReading(format === "engineering");
+  const plan = (!error && result?.plan) || null;
   return (
     <section aria-label="Meal to read" className="meal-reference">
       <h3>Meal to read</h3>
+      <div role="group" aria-label="Meal format" className="layout-switch">
+        {(["traditional", "engineering"] as const).map((name) => (
+          <button
+            key={name}
+            type="button"
+            aria-pressed={format === name}
+            onClick={() => pick(name)}
+          >
+            {FORMAT_LABEL[name]}
+          </button>
+        ))}
+      </div>
+      {failed && (
+        <p role="status">
+          Your default format could not load, so this opens in Traditional.
+        </p>
+      )}
+      <MealPrint
+        title={title}
+        unsaved={unsaved}
+        plan={plan}
+        blocked={
+          error
+            ? "Nothing to print, because the meal could not be worked out."
+            : result
+              ? "Nothing to print until the meal is ready."
+              : "Nothing to print until the meal is worked out."
+        }
+        names={names}
+        shown={format}
+      />
       {error ? (
         <>
           <p role="alert">The meal could not be worked out. {error}</p>
@@ -78,28 +132,36 @@ export function MealReference({
         </>
       ) : !result ? (
         <p role="status">Working out the meal…</p>
-      ) : !result.plan ? (
+      ) : !plan ? (
         <p role="status">
-          Nothing is drawn until the meal is ready: {problems.join("; ")}.
+          Nothing is shown until the meal is ready: {problems.join("; ")}.
         </p>
       ) : (
-        <MealDiagram plan={result.plan} names={names} reading={reading} serve />
+        <MealView
+          plan={plan}
+          names={names}
+          reading={reading}
+          serve
+          format={format}
+        />
       )}
     </section>
   );
 }
 
-export function MealDiagram({
+export function MealView({
   plan,
   names,
   reading,
   serve,
+  format,
 }: {
   plan: Totals;
   names: Record<string, string>;
   reading: MealReading;
   /** Whether the dishes end at one serving point. A recipe read alone just ends. */
   serve: boolean;
+  format: RecipeFormatName;
 }) {
   const meal = useMemo(
     () =>
@@ -126,12 +188,7 @@ export function MealDiagram({
     notes: meal.notes,
     scope: {
       ...meal.scope,
-      remarks: new Map(
-        [...meal.portions].map(([id, told]) => [
-          id,
-          told.map((portion) => portionText(portion, !!stock)),
-        ]),
-      ),
+      remarks: remarksOf(meal.portions, !!stock),
       stock: stock?.lines,
     },
     selection,
@@ -140,7 +197,8 @@ export function MealDiagram({
     collapsed: grouped ? reading.collapsed : new Set<string>(),
     onToggleGroup: reading.toggleGroup,
   };
-  const drawn = meal.parts.some((part) => part.drawn);
+  const traditional = format === "traditional";
+  const drawn = !traditional && meal.parts.some((part) => part.drawn);
   const Diagram =
     reading.layout === "table" ? EngineeringTable : VerticalStages;
   return (
@@ -148,10 +206,10 @@ export function MealDiagram({
       {plan.expansion.problem && (
         <p className="meal-flag">
           Too many recipes are linked here, or linked too deeply, so no linked
-          recipe is drawn.
+          recipe is {traditional ? "shown" : "drawn"}.
         </p>
       )}
-      <Amounts meal={meal} />
+      <Amounts parts={meal.parts} />
       {drawn && <LayoutSwitch reading={reading} />}
       <div role="group" aria-label="View" className="layout-switch">
         {drawn && groups.length > 1 && (
@@ -188,32 +246,16 @@ export function MealDiagram({
         </>
       )}
       {meal.parts
-        .filter((part) => !part.drawn)
+        .filter((part) => traditional || !part.drawn)
         .map((part) => (
-          <WrittenRecipe key={part.key} part={part} stock={stock} />
+          <WrittenRecipe
+            key={part.key}
+            part={part}
+            stock={stock}
+            traditional={traditional}
+          />
         ))}
     </>
-  );
-}
-
-const portionText = (portion: Portion, stock: boolean) =>
-  portion.text + (stock && portion.bought ? " · Short" : "");
-
-/** How much of each recipe the plan makes. */
-function Amounts({ meal }: { meal: CombinedMeal }) {
-  return (
-    <ul aria-label="Planned amounts">
-      {meal.parts.map(({ key, owner, dish, batch }) => (
-        <li key={key}>
-          {owner} ·{" "}
-          {!batch
-            ? typedAmount(dish.scale) + "×"
-            : batch.total && !batch.problem
-              ? "makes " + amount(batch.total, batch.unit)
-              : "amount not worked out"}
-        </li>
-      ))}
-    </ul>
   );
 }
 
@@ -254,97 +296,30 @@ function Availability({
   );
 }
 
-/** A recipe without a complete graph, as its author wrote it, with what the plan changes. */
+/** One dish or batch that is not in the diagram. */
 function WrittenRecipe({
   part,
   stock,
+  traditional,
 }: {
   part: Part;
   stock: StockWords | null;
+  /** The reader asked for prose, so nothing needs to explain it. */
+  traditional: boolean;
 }) {
-  const { document, notes, owner, problem, uses } = part;
-  const ingredient = (line: Line) => (
-    <>
-      {line.text}
-      <LineTags line={line} />
-      {line.id &&
-        notes.get(line.id)?.map((note) => (
-          <span key={note.text} className="plan-note">
-            {"Plan: " + note.text}
-          </span>
-        ))}
-      {line.id &&
-        stock?.lines.get(idIn(part.key, line.id))?.map((text, i) => (
-          <span key={i} className="reading-stock">
-            {text}
-          </span>
-        ))}
-    </>
-  );
   return (
-    <article className="written-recipe" aria-label={"Written recipe: " + owner}>
-      <h4>{owner}</h4>
-      <p>
-        {problem
-          ? `Not worked out. ${problem} Amounts are as the recipe writes them, not what to use here.`
-          : "This recipe has no complete diagram, so its instructions are shown in full."}
-      </p>
-      {uses.map((portion, i) => (
-        <p key={i} className="reading-remark">
-          {portionText(portion, !!stock)}
+    <article
+      className="written-recipe"
+      aria-label={"Written recipe: " + part.owner}
+    >
+      <h4>{part.owner}</h4>
+      {!traditional && !part.problem && (
+        <p>
+          This recipe has no complete diagram, so its instructions are shown in
+          full.
         </p>
-      ))}
-      <h5>Ingredients</h5>
-      <Grouped
-        lines={document.ingredients}
-        groups={document.ingredient_groups}
-        show={ingredient}
-      />
-      <h5>Steps</h5>
-      <Grouped
-        lines={document.steps}
-        groups={document.instruction_groups}
-        show={(step) => step.text + (step.optional ? " (optional)" : "")}
-        ordered
-      />
-    </article>
-  );
-}
-
-function Grouped({
-  lines,
-  groups = [],
-  show,
-  ordered,
-}: {
-  lines: Line[];
-  groups?: Group[];
-  show: (line: Line) => ReactNode;
-  ordered?: boolean;
-}) {
-  if (!lines.length) return <p>None written.</p>;
-  const List = ordered ? "ol" : "ul";
-  const list = (some: Line[]) =>
-    !!some.length && (
-      <List>
-        {some.map((line, i) => (
-          <li key={line.id ?? i}>{show(line)}</li>
-        ))}
-      </List>
-    );
-  return (
-    <>
-      {groups.map((group) => (
-        <div key={group.id}>
-          <h6>{group.title}</h6>
-          {list(lines.filter((line) => line.group === group.id))}
-        </div>
-      ))}
-      {list(
-        lines.filter(
-          (line) => !groups.some((group) => group.id === line.group),
-        ),
       )}
-    </>
+      <PartProse part={part} stock={stock} level={5} />
+    </article>
   );
 }

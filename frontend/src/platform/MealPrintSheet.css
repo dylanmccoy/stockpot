@@ -1,0 +1,46 @@
+/* A dish or linked recipe on paper. Its table exists only so that its name repeats on each page. */
+@media print {
+  .print-sheet .print-section {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+
+  .print-sheet .print-section thead {
+    display: table-header-group;
+  }
+
+  .print-sheet .print-section > thead > tr > th {
+    break-inside: avoid;
+    padding: 8pt 0 2pt;
+    border-bottom: 1pt solid #444;
+    text-align: start;
+  }
+
+  .print-sheet .print-section > tbody > tr > td {
+    padding: 0;
+    vertical-align: top;
+  }
+
+  .print-sheet .print-section h2 {
+    margin: 0;
+  }
+
+  /* A margin that alone crosses a page end would repeat the name over nothing. */
+  .print-sheet .print-section > tbody > tr > td > :last-child,
+  .print-sheet .print-section :is(ol, ul, li):last-child {
+    margin-bottom: 0;
+  }
+
+  /* Belongs with the first step. */
+  .print-sheet .as-written {
+    margin: 2pt 0;
+    break-after: avoid;
+  }
+
+  /* What a plan adds reads apart from the author's words without colour. */
+  .print-sheet :is(.reading-remark, .reading-owner) {
+    display: block;
+    margin: 2pt 0;
+  }
+}
