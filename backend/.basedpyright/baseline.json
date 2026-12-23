@@ -832,16 +832,6 @@
                 }
             }
         ],
-        "./platform_app/main.py": [
-            {
-                "code": "reportOptionalSubscript",
-                "range": {
-                    "startColumn": 37,
-                    "endColumn": 50,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./platform_app/measurement_evidence.py": [
             {
                 "code": "reportOperatorIssue",

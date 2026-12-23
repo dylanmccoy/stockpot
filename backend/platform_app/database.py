@@ -1,6 +1,7 @@
 """One current platform schema and its transactions. Existing incompatible files are never modified."""
 
 from contextlib import closing, contextmanager
+from contextvars import ContextVar
 import os
 from pathlib import Path
 import sqlite3
@@ -115,6 +116,9 @@ def write_transaction(engine):
         except BaseException:
             connection.rollback()
             raise
+    commits = _commits.get()
+    if commits is not None:
+        commits.append(True)
 
 
 def one(connection, sql, **params):
@@ -129,3 +133,53 @@ def read_transaction(engine):
             yield connection
         finally:
             connection.rollback()
+
+
+_commits: ContextVar[list | None] = ContextVar("commits", default=None)
+
+
+class CountCommits:
+    """Lets a refusal say truthfully whether its request had already saved something."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        # A list, because a route runs in a thread with a copy of this context.
+        token = _commits.set([])
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            _commits.reset(token)
+
+
+def request_committed():
+    return bool(_commits.get())
+
+
+def is_busy(exc):
+    """Whether another connection held the lock past the wait, at any step of a transaction."""
+    code = getattr(getattr(exc, "orig", exc), "sqlite_errorcode", None)
+    return code is not None and code & 0xFF == sqlite3.SQLITE_BUSY
+
+
+BRIEF_WAIT_MS = 200
+
+
+@contextmanager
+def brief_write_transaction(engine):
+    """A write for housekeeping that a caller's read can do without. Raises quickly when the database is locked."""
+    with engine.connect() as connection:
+        before = connection.exec_driver_sql("PRAGMA busy_timeout").scalar()
+        connection.exec_driver_sql(f"PRAGMA busy_timeout={BRIEF_WAIT_MS}")
+        try:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            try:
+                yield connection
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+        finally:
+            # The pool hands this connection to other writes, which need the full wait.
+            connection.exec_driver_sql(f"PRAGMA busy_timeout={int(before)}")

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from app import security
-from platform_app import main
+from platform_app import accounts
 
 BACKEND = Path(__file__).resolve().parents[1]
 
@@ -16,7 +16,7 @@ V1 = """
 from app.security import hash_password, verify_password
 """
 PLATFORM = """
-from platform_app.main import passwords
+from platform_app.accounts import passwords
 hash_password, verify_password = passwords.hash, passwords.verify
 """
 CHECK = """
@@ -38,5 +38,5 @@ def test_production_hashing_is_strong_and_verifies(load):
 
 
 def test_suite_hashes_cheaply():
-    for hashed in (security.hash_password("password123"), main.passwords.hash("password123")):
+    for hashed in (security.hash_password("password123"), accounts.passwords.hash("password123")):
         assert hashed.startswith("$argon2id$v=19$m=8,t=1,p=1$")
