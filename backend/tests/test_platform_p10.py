@@ -157,7 +157,20 @@ def test_a_kept_back_amount_is_not_a_second_food(line):
     "1 cup broth or a splash of wine", "1/4 cup lemon juice or juice of 2 lemons", "1 tsp thyme or a few sprigs rosemary", "1 tbsp butter or a drizzle of olive oil",
     "2 lb potatoes and 1 lb carrots or parsnips", "1 cup white wine or none", "1 cup milk or a little more",
     "1 tsp garlic powder or several cloves garlic", "1 tbsp fresh thyme or dried thyme", "1 tbsp vegetable oil or cooking spray", "1 cup rice per person or quinoa",
+    "1 tsp dried thyme or fresh thyme", "1 tsp ground ginger or fresh ginger", "1 tsp garlic powder or garlic",
+    "1 cup milk powder or milk", "2 tbsp tomato paste or tomatoes", "1 tbsp fresh ginger or ground ginger",
+    "1/4 cup fresh parsley or parsley flakes", "1 cup coffee or instant coffee", "1 lb dried beans or canned beans",
+    "1 tbsp minced garlic or granulated garlic", "2 cups chicken broth or chicken base", "1/2 cup sugar or stevia",
 ])
 def test_an_alternative_with_its_own_amount_does_not_take_the_first(line):
     first, second = interpret(line).requirements[0].choices
     assert (first.amount.kind, second.amount.kind) == ("measured", "unspecified")
+
+
+@pytest.mark.parametrize("line", [
+    "1 cup buttermilk or plain yogurt", "1 lb ground beef or turkey", "2 cups chicken stock or vegetable stock",
+    "1 cup red or white wine", "1 tsp lemon extract or vanilla extract", "2 tbsp extra virgin olive oil or butter",
+])
+def test_an_alternative_of_the_same_kind_takes_the_amount(line):
+    first, second = interpret(line).requirements[0].choices
+    assert first.amount == second.amount and first.amount.kind == "measured"

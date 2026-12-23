@@ -669,6 +669,8 @@ def test_manual_choice_without_provider(tmp_path, queue, clock):
     ("6 slices 1 oz butter", "food:butter", "6 slices 1 oz"),
     ("1 cup plus 2 tbsp milk and cream", "food:milk", "1 cup + 2 tbsp milk and cream"),
     ("1 cup milk and jelly", "food:milk", "1 cup milk and jelly"),
+    ("2 cups onions and cut okra", ONION, "2 cups onions and cut okra"),
+    ("2 cups onions and reserved juice", ONION, "2 cups onions and reserved juice"),
 ])
 def test_approval_never_counts_an_unread_unit(bench, line, food, left):
     """The parser leaves an unknown unit in the food name, so the bare number counts something else."""
@@ -693,6 +695,12 @@ def test_approval_never_counts_an_unread_unit(bench, line, food, left):
     ("3 cloves garlic", "food:garlic", "3", "clove"),
     ("2 cups cold milk", "food:milk", "2", "cup"),
     ("1 cup peeled and finely diced onion", ONION, "1", "cup"),
+    ("1 lb onions trimmed and torn into pieces", ONION, "1", "lb"),
+    ("1 lb onions trimmed and in cubes", ONION, "1", "lb"),
+    ("1 cup onion chopped and toasted until golden", ONION, "1", "cup"),
+    ("1 cup onion cooked and cooled overnight", ONION, "1", "cup"),
+    ("1 cup milk hot and simmering", "food:milk", "1", "cup"),
+    ("1 cup green onion leaves and tender stalks", GREEN_ONION, "1", "cup"),
     ("1 cup half and half", "food:cream", "1", "cup"),
 ])
 def test_approval_keeps_an_amount_it_can_read(bench, line, food, value, unit):

@@ -50,12 +50,14 @@ JOINED_NAMES = re.compile(r"(?<!\w)(?:half (?:and|&) half|mac(?:aroni)? (?:and|&
 # "peeled", "finely" and "skin-on" describe a food. "Seed", "seaweed" and "jelly" are foods.
 _DESCRIBES = re.compile(r"(?:(?<!e)ed|-(?:in|on|off|free))$")
 _DESCRIBING = {*DESCRIPTIONS, *PREPS, "pureed", "cut", "dry", "cold", "warm", "hot", "crisp", "thin", "thick", "lean",
-               "leaves", "stems", "tops", "finely", "thinly", "thickly", "roughly", "coarsely", "lightly", "freshly"}
+               "leaves", "stems", "stalks", "tops", "tender", "torn", "simmering", "finely", "thinly", "thickly", "roughly", "coarsely", "lightly", "freshly"}
 # No food starts with these, as in "1 cup milk or enough to cover" or "2 apples and 2 to serve".
-NOT_A_FOOD = re.compile(r"(?:to|as|at|for|more|less|enough|until|if|use|cut|set|none|omit|skip|leave|not|slightly|possibly"
-                        r"|whatever|any|extra(?=\s+(?:for|to|if|as)\b|\s*$))\b", re.I)
-# "1/4 cup liquid reserved" is part of a food the line already named.
-KEPT_BACK = re.compile(r"\b(?:reserved|removed|discarded)\b", re.I)
+NOT_A_FOOD = re.compile(r"(?:to|as|at|for|more|less|enough|until|if|use|set|none|omit|skip|leave|not|slightly|possibly"
+                        r"|whatever|any|cut(?=\s+(?:in|into|up|to|on|crosswise|lengthwise|\d+)\b|\s*$)|extra(?=\s+(?:for|to|if|as)\b|\s*$))\b", re.I)
+# "1/4 cup liquid reserved" is part of a food the line already named. "Reserved juice" is a food of its own.
+KEPT_BACK = re.compile(r"\b(?:reserved(?!\s+\w)|removed|discarded)\b", re.I)
+# What follows one of these is about the food before it, as in "torn into pieces" or "toasted until golden".
+_ABOUT = re.compile(r"(?:^|\s)(?:in|into|until|with|overnight|lengthwise|crosswise|still)(?:\s.*)?$", re.I | re.S)
 
 WORDS = {word: str(n) for n, word in enumerate(
     "one two three four five six seven eight nine ten eleven twelve".split(), 1)}
@@ -75,14 +77,28 @@ SEASONINGS = re.compile(rf"({SEASONING})\s+(?:and|&)\s+({SEASONING})(\s+to\s+tas
 ANOTHER = re.compile(rf"\b(?:and|with|minus|less|per|apiece|half|an?|{'|'.join(WORDS)})\b|[&/\d]", re.I)
 JOINED = re.compile(r",?\s+(?:and|&)\s+", re.I)
 # Words that make an alternative too unlike the first food to take its amount, as in "broth or bouillon cubes".
-FORMS = frozenset("dried dry powder powdered cube cubes bouillon spray paste concentrate extract granules".split())
+FORMS = frozenset("dried dry powder powdered cube cubes bouillon spray paste concentrate extract granules granulated ground "
+                  "flake flakes instant base canned packet packets stevia sweetener".split())
+GROUND_MEAT = re.compile(r"\bground\s+(?=beef|pork|turkey|chicken|lamb|veal|bison|meat)", re.I)
 HEDGE = re.compile(r"^(?:about|approximately)\s+", re.I)
 
 
 def names_food(text):
     """Whether this wording names a food, rather than describing one or saying what to do with it."""
-    return not (NOT_A_FOOD.match(text.strip()) or KEPT_BACK.search(text)
-                or all(word in _DESCRIBING or _DESCRIBES.search(word) for word in text.casefold().split()))
+    return not (NOT_A_FOOD.match(text.strip()) or KEPT_BACK.search(text) or all(
+        word in _DESCRIBING or _DESCRIBES.search(word) for word in _ABOUT.sub("", text).casefold().split()))
+
+
+def _unlike(one, other):
+    """Whether an amount of one food says nothing about the other.
+
+    That holds for two forms of one food ("garlic powder" and "garlic") and for a form only one of
+    them has ("broth" and "bouillon cubes").
+    """
+    words, others = ({re.sub(r"(?:(?<=o)es|s)$", "", word) for word in GROUND_MEAT.sub("", food).casefold().split()}
+                     for food in (one, other))
+    forms = {word.removesuffix("s") for word in FORMS}
+    return words <= others or others <= words or bool((words ^ others) & forms)
 
 
 def unreadable(text):
@@ -157,7 +173,7 @@ def _each_measured(text):
         named, *rest = part.split(",")
         choice = _choice(named)
         if (not choice or choice.amount.kind != "measured" or not choice.food[0].isalpha()
-                or not names_food(choice.food) or re.search(r"\d|\b(?:per|apiece)\b", choice.food, re.I)
+                or not names_food(choice.food) or re.search(r"\d|\b(?:per|apiece|reserved)\b", choice.food, re.I)
                 or any(ANOTHER.search(segment) for segment in rest)):
             return None
     return parts
@@ -178,8 +194,8 @@ def _share_amount(choices):
         words = set(other.food.casefold().split())
         own_amount = (ANOTHER.search(JOINED_NAMES.sub("", other.food))
                       or words & {"of", "few", "several", "couple", "some", *INFORMAL, *UNITS, *COUNTED, *COUNTED.values()})
-        unlike = words & FORMS - set(first.food.casefold().split())
-        if other.amount.kind == "unspecified" and names_food(other.food) and not own_amount and not unlike:
+        if (other.amount.kind == "unspecified" and names_food(other.food) and not own_amount
+                and not _unlike(first.food, other.food)):
             other.amount = first.amount.model_copy(deep=True)
 
 
