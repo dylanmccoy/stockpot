@@ -1,7 +1,7 @@
 # Alembic adoption: baseline, startup behaviour, and the live-data procedure
 
 Type: grilling
-Status: open
+Status: wontfix — replaced by [H02](../../../docs/platform/tickets/H02.md)
 Blocked by: 07
 Parent: ../map.md
 
@@ -39,3 +39,7 @@ Decide:
 
 Ticket 07 names the first schema change. The migration procedure should be
 designed and rehearsed against a real one rather than in the abstract.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H02](../../../docs/platform/tickets/H02.md). The rest is not carried over.

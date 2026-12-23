@@ -1,7 +1,7 @@
 # Does URL import preview before saving, and where does it live?
 
 Type: prototype
-Status: open
+Status: wontfix
 Blocked by: 10
 Parent: ../map.md
 
@@ -39,3 +39,7 @@ Decide, by building something rough enough to react to:
   prototype against them rather than inventing a parallel shape.
 - Do not design a second parser or a new API contract; the route contract is
   already specced.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Website import with a review before saving has shipped, in v1 and in the platform.

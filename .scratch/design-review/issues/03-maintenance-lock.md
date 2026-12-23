@@ -1,6 +1,6 @@
 # One maintenance / DB lock shared by supervise, keeper, deploy and ops
 
-Status: ready-for-agent
+Status: wontfix — replaced by [H03](../../../docs/platform/tickets/H03.md)
 Type: task
 Severity: high
 Blocked by: —
@@ -36,3 +36,7 @@ Nothing coordinates the processes that touch the app or the DB file:
 ## Source
 
 Wave-1 deploy #1, #2; ops #1; cross-seam D #8.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H03](../../../docs/platform/tickets/H03.md). The rest is not carried over.

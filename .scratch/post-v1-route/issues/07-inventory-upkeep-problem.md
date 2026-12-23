@@ -1,7 +1,7 @@
 # Which inventory-upkeep problem is actually real?
 
 Type: grilling
-Status: open
+Status: wontfix
 Blocked by: 03
 Parent: ../map.md
 
@@ -32,3 +32,7 @@ one uniform reverse operation across cook, grocery, and later receipts — not a
 per-action `/undo` route — and possibly a mutation audit trail. The snapshots
 it would need already exist (`CookLog.deductions` records
 requested/deducted/before/after; `GroceryListItem.applied_quantity/unit`).
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. The platform has receiving, recounts and undo of stock changes. New evidence comes from the friction log in ticket 03.

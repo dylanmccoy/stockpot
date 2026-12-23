@@ -1,6 +1,6 @@
 # Generate `types.ts` from OpenAPI; real-backend E2E per resource
 
-Status: needs-triage
+Status: wontfix
 Type: task
 Severity: high
 Blocked by: 13
@@ -28,3 +28,7 @@ where the error-string drift (ticket 05) survived.
 ## Source
 
 Wave-1 contract #2, #3; frontend-data (types.ts).
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Generates types for the v1 API. Platform browser journeys run against the real backend.

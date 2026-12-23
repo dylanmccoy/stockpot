@@ -1,6 +1,6 @@
 # One unit vocabulary + parser grammar shared by backend and frontend
 
-Status: needs-triage
+Status: wontfix
 Type: task
 Severity: med
 Blocked by: —
@@ -32,3 +32,7 @@ Triage: shared fixture corpus vs. `/api/units` endpoint vs. build-time generatio
 ## Source
 
 Wave-1 domain #7, #8, #9; frontend-data (unit table x3, fraction grammar); frontend-UI (Inventory unit tables); cross-seam A #4.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Shares v1's two unit parsers. The platform converts and parses amounts on the server.

@@ -1,6 +1,6 @@
 # Grocery submit must not overwrite inventory `display_unit`
 
-Status: ready-for-agent
+Status: wontfix
 Type: task
 Severity: high
 Blocked by: —
@@ -29,3 +29,7 @@ user's preference. Probe: milk with `display_unit="Cups."` → after submitting 
 ## Source
 
 Cross-seam A #1. Related: post-v1-route ticket 04 (display-unit preference).
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Reproduced on 2026-12-23, in v1 code only. Not worth fixing in an app nobody will use.

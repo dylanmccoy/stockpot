@@ -1,6 +1,6 @@
 # Fix contradictory / dead agent docs; trim doc sprawl
 
-Status: ready-for-agent
+Status: wontfix — replaced by [H04](../../../docs/platform/tickets/H04.md)
 Type: task
 Severity: med
 Blocked by: —
@@ -24,6 +24,7 @@ Parent: ../README.md
 
 ## Comments
 
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H04](../../../docs/platform/tickets/H04.md). The rest is not carried over.
 - 2026-12-22: v1 maps moved to `backend/app/AGENTS.md` and `docs/frontend/v1-map.md`.
   Removed the informal frontend spec and finished planning docs. Everything else above
   still needs a check against current code.

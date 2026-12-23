@@ -104,8 +104,8 @@ and phase rules for this initiative. Use isolated fixtures and leave v1 data alo
 | Effort (`.scratch/<slug>/`) | Status |
 | --- | --- |
 | `engineering-recipes-and-meals` | source requirements — read only the sections a platform ticket links |
-| `post-v1-route` | active — ongoing research/backlog (wayfinder map) |
-| `design-review` | active — 23 fix tickets from the 2026-09-26 seam + cross-seam design review |
+| `post-v1-route` | closed, except the friction log (ticket 03), which waits for household use of the platform |
+| `design-review` | closed: v1 is being retired. What still matters is in platform tickets H01 to H04 |
 
 `backend-v1` and `private-household-deployment` shipped. Open them only when code
 or a v1 map cites a section. Finished planning docs removed in December 2026 are in

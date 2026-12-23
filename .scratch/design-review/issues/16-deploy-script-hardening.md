@@ -1,6 +1,6 @@
 # Deploy script hardening (rollback scope, build path, error handling, config)
 
-Status: ready-for-agent
+Status: wontfix — replaced by [H03](../../../docs/platform/tickets/H03.md)
 Type: task
 Severity: med
 Blocked by: 03
@@ -28,3 +28,7 @@ Parent: ../README.md
 ## Source
 
 Wave-1 deploy #3–#8, #10.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H03](../../../docs/platform/tickets/H03.md). The rest is not carried over.

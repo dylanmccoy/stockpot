@@ -9,6 +9,7 @@ import {
   twoDevices,
 } from "./cooking";
 import { register, test } from "./fixtures";
+import { recipeLoaded } from "./loaded";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -145,6 +146,7 @@ test.describe("on a touch phone", () => {
     await page.reload();
     await button(page, "Load library").tap();
     await button(page, "Mash").tap();
+    await recipeLoaded(page);
     await button(page, "Open cooking plan").tap();
     await page.getByRole("textbox", { name: "Cooking scale" }).fill("2");
     await expect(

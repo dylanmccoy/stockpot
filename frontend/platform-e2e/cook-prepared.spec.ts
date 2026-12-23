@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { call, make, type Seeded } from "./cooking";
 import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 const linkTo = (child: Seeded, label: string, amount: string) => ({
   label,
@@ -78,7 +79,7 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   await page.reload();
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Dinner", exact: true }));
-  await expect(page.getByText("Linked method").first()).toBeVisible();
+  await recipeLoaded(page);
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(
     page.getByRole("region", { name: "Prepared stock" }),

@@ -1,7 +1,7 @@
 # Prep-descriptor matching: which trailing words are safe to ignore?
 
 Type: grilling
-Status: open
+Status: wontfix
 Blocked by: 03
 Parent: ../map.md
 
@@ -32,3 +32,7 @@ Decide:
   availability checks, grocery generation, and cook deductions. A rule that
   matches during availability but not during deduction is worse than no rule.
 - The ingredient's original display text is preserved regardless.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. The platform matches foods through its catalog and approved aliases, not by comparing names.

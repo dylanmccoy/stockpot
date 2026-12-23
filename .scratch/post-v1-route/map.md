@@ -2,6 +2,8 @@
 
 Label: `wayfinder:map`
 Charted: 2026-09-05
+Closed: 2026-12-23. The [platform plan](../../docs/platform/README.md) replaced this route and v1 is being
+retired. Only [ticket 03](issues/03-record-real-use-friction.md), the friction log, is still open.
 
 ## Destination
 

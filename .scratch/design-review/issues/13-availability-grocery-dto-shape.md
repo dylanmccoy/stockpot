@@ -1,6 +1,6 @@
 # Clarify availability / grocery line DTOs: `amount_basis`, `groups[]`, bucket, dead fields
 
-Status: needs-triage
+Status: wontfix
 Type: task
 Severity: med
 Blocked by: —
@@ -31,3 +31,7 @@ Parent: ../README.md
 ## Source
 
 Cross-seam A #3, #5, #6, #8; wave-1 backend-http #6.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Reshapes v1 responses that go away with v1.

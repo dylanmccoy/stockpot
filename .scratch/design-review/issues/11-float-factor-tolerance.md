@@ -1,6 +1,6 @@
 # Exact unit factors + tolerance in netting (phantom shortfalls)
 
-Status: ready-for-agent
+Status: wontfix
 Type: task
 Severity: high
 Blocked by: —
@@ -29,3 +29,7 @@ checks are exact float compares.
 ## Source
 
 Wave-1 domain #1.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Reproduced on 2026-12-23, in v1 code only. Platform units are exact fractions.
