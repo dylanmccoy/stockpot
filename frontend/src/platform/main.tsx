@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import "./platform.css";
 import {
   adoptIdentities,
-  canonicalizeDraftGroups,
+  prepareDraft,
   reconcileDraftWithLatest,
   request,
   RequestError,
@@ -15,12 +15,7 @@ import {
 } from "./api";
 import { CatalogPanel } from "./Catalog";
 import { ConversionReview } from "./ConversionReview";
-import {
-  clearPrivateDrafts,
-  readPrivateDraft,
-  removePrivateDraft,
-  writePrivateDraft,
-} from "./draftStorage";
+import { clearPrivateDrafts } from "./draftStorage";
 import { EvaluationPanel } from "./EvaluationPanel";
 import { HistoryPanel } from "./HistoryPanel";
 import { ImageReview } from "./ImageReview";
@@ -38,18 +33,7 @@ import { RecipePage } from "./RecipePage";
 import { SignIn, type SignInInput } from "./SignIn";
 import { StockPanel } from "./StockPanel";
 import { SignOutContext, whyRefused } from "./usePanelRequest";
-
-type RecipeSavePayload = {
-  operation_id: string;
-  document: Document | null;
-  base_revision: string | null;
-  reason?: string;
-};
-type PendingSave = {
-  signature: string;
-  id: string;
-  payload?: RecipeSavePayload;
-};
+import { useRecoverableDraft, type DraftKind } from "./useRecoverableDraft";
 
 /** What fills the page. "recipes" is the library, the open recipe or its editor. */
 type Screen =
@@ -77,6 +61,38 @@ const empty = (): Document => ({
   components: [],
 });
 
+/** A new recipe has no record yet, so its draft starts from null. */
+type RecipeDraft = { document: Document; reason: string };
+const recipeDraft: DraftKind<Recipe | null, RecipeDraft> = {
+  scope: (recipe) => "recipe:" + (recipe?.id ?? "new"),
+  revision: (recipe) => recipe?.revision_id ?? "new",
+  value: (recipe) => ({ document: recipe?.document ?? empty(), reason: "" }),
+  prepare: (draft) => ({ ...draft, document: prepareDraft(draft.document) }),
+  adopt: (draft, sent, saved) => ({
+    ...draft,
+    document: adoptIdentities(draft.document, sent.document, saved.document),
+  }),
+  merge: (draft, latest, base) => ({
+    ...draft,
+    document: reconcileDraftWithLatest(
+      draft.document,
+      latest?.document ?? empty(),
+      base.document,
+    ),
+  }),
+  send: ({ id, revision, value }, recipe) =>
+    request<Recipe>(
+      recipe ? "/recipes/" + recipe.id : "/recipes",
+      recipe ? "PUT" : "POST",
+      {
+        operation_id: id,
+        document: value.document,
+        ...(value.reason ? { reason: value.reason } : {}),
+        base_revision: recipe ? revision : null,
+      },
+    ),
+};
+
 /** The sign-in that started a request is over, so its outcome is not this page's to report. */
 const sessionEnded = (e: unknown) =>
   e instanceof SessionChangedError ||
@@ -93,10 +109,10 @@ export function App() {
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState<Recipe | null>(null);
-  const [document, setDocument] = useState<Document | null>(null);
+  const draft = useRecoverableDraft(recipeDraft);
+  const document = draft.value?.document ?? null;
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [latest, setLatest] = useState<Recipe | null>(null);
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [connectionFailed, setConnectionFailed] = useState(false);
@@ -112,8 +128,6 @@ export function App() {
   }, []);
   const [screen, setScreen] = useState<Screen>({ at: "recipes" });
   const [includeArchived, setIncludeArchived] = useState(false);
-  const [saveReason, setSaveReason] = useState("");
-  const [cacheRevision, setCacheRevision] = useState<string | null>(null);
   const [editFocus, setEditFocus] = useState<number | null>(null);
   useEffect(() => {
     if (document && editFocus !== null) {
@@ -121,37 +135,7 @@ export function App() {
       setEditFocus(null);
     }
   }, [document, editFocus]);
-  const token = sessionStorage.getItem("platform-token");
-  const cacheScope = "recipe:" + (current?.id ?? "new");
-  useEffect(() => {
-    if (!signedIn || !document || !cacheRevision) return;
-    const base = current?.document ?? empty();
-    if (
-      JSON.stringify(document) === JSON.stringify(base) &&
-      !saveReason &&
-      !pending.current
-    )
-      removePrivateDraft(cacheScope, cacheRevision);
-    else
-      writePrivateDraft(cacheScope, cacheRevision, token, {
-        document,
-        reason: saveReason,
-        pending: pending.current,
-        base: draftBase.current,
-      });
-  }, [
-    signedIn,
-    document,
-    cacheRevision,
-    cacheScope,
-    token,
-    current,
-    saveReason,
-  ]);
   const running = useRef(false);
-  const pending = useRef<PendingSave | null>(null);
-  // The saved document the draft's edits start from. It outlives the recipe on screen.
-  const draftBase = useRef<Document | undefined>(undefined);
   const [kitchenView, setKitchenView] = useState(false);
 
   /** Names the screen to leave, so a late reply cannot close the one opened since. */
@@ -161,15 +145,10 @@ export function App() {
 
   function clearDraft() {
     setKitchenView(false);
-    setCacheRevision(null);
     setScreen({ at: "recipes" });
-    setSaveReason("");
-    setDocument(null);
-    setLatest(null);
+    draft.close();
     setError("");
     setNotice("");
-    pending.current = null;
-    draftBase.current = undefined;
   }
 
   function clearSession() {
@@ -249,124 +228,47 @@ export function App() {
   function openEditor(recipe: Recipe | null, proposed?: Document, reason = "") {
     clearDraft();
     setCurrent(recipe);
-    const revision = recipe?.revision_id ?? "new";
-    const cached = readPrivateDraft<{
-      document: Document;
-      reason: string;
-      pending?: PendingSave | null;
-      base?: Document;
-    }>("recipe:" + (recipe?.id ?? "new"), revision, token);
-    draftBase.current = cached ? cached.value.base : recipe?.document;
-    setCacheRevision(cached?.revision ?? revision);
-    setDocument(
-      cached?.value.document ?? proposed ?? recipe?.document ?? empty(),
+    const confirming = draft.open(
+      recipe,
+      proposed || reason
+        ? { document: proposed ?? recipe?.document ?? empty(), reason }
+        : undefined,
     );
-    setSaveReason(cached?.value.reason ?? reason);
-    pending.current = cached?.value.pending ?? null;
-    if (cached && cached.revision !== revision && recipe) setLatest(recipe);
+    if (confirming) void run(() => confirming);
   }
   function discardEditor() {
-    if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
+    draft.discard();
     clearDraft();
   }
   /** Resolves to the saved recipe only when `stay` kept the editor open on it. */
   async function save(stay = false) {
-    if (latest)
-      throw new Error("Review the latest revision before saving your draft.");
     if (window.document.querySelector("[data-ingredient-review-open]")) {
       throw new Error(
         "Apply or cancel the open ingredient review before saving.",
       );
     }
-    const normalizedDocument = document
-      ? canonicalizeDraftGroups(document)
-      : null;
-    const signature = JSON.stringify([
-      current?.id,
-      current?.revision_id,
-      normalizedDocument,
-      saveReason,
-    ]);
-    const retryPrevious =
-      !!pending.current?.payload && pending.current.signature !== signature;
-    if (
-      !pending.current ||
-      (!pending.current.payload && pending.current.signature !== signature)
-    )
-      pending.current = { signature, id: crypto.randomUUID() };
-    const operation = pending.current;
-    const payload = operation.payload ?? {
-      operation_id: operation.id,
-      document: normalizedDocument,
-      ...(saveReason ? { reason: saveReason } : {}),
-      base_revision: current?.revision_id ?? null,
-    };
-    operation.payload = payload;
-    if (cacheRevision && document)
-      writePrivateDraft(cacheScope, cacheRevision, token, {
-        document,
-        reason: saveReason,
-        pending: operation,
-        base: draftBase.current,
-      });
-    let saved: Recipe;
+    let outcome: Awaited<ReturnType<typeof draft.save>>;
     try {
-      saved = await request<Recipe>(
-        current ? "/recipes/" + current.id : "/recipes",
-        current ? "PUT" : "POST",
-        payload,
-      );
+      outcome = await draft.save();
     } catch (error) {
-      if (
-        error instanceof RequestError &&
-        error.status >= 400 &&
-        error.status < 500
-      ) {
-        pending.current = null;
-        if (cacheRevision && document)
-          writePrivateDraft(cacheScope, cacheRevision, token, {
-            document,
-            reason: saveReason,
-            base: draftBase.current,
-          });
-      }
       if (current && whyRefused(error)?.stale) {
-        setLatest(await request<Recipe>("/recipes/" + current.id));
+        draft.review(await request<Recipe>("/recipes/" + current.id));
       }
       throw error;
     }
-    if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
-    pending.current = null;
-    if (retryPrevious) {
-      draftBase.current = saved.document;
-      const sent = payload.document;
-      if (sent)
-        setDocument(
-          (draft) => draft && adoptIdentities(draft, sent, saved.document),
-        );
-      setCurrent(saved);
-      setCacheRevision(saved.revision_id);
-      setLatest(saved);
+    if (!outcome) return;
+    const { saved, edited } = outcome;
+    setCurrent(saved);
+    if (edited) {
       await list();
       return;
     }
-    pending.current = null;
-    setSaveReason("");
-    setLatest(null);
-    setCurrent(saved);
-    if (stay) {
-      draftBase.current = saved.document;
-      setDocument(saved.document);
-      setCacheRevision(saved.revision_id);
-    } else {
-      setCacheRevision(null);
-      setDocument(null);
-    }
+    if (!stay) draft.close();
     await list().catch((failed) => {
       if (!stay || sessionEnded(failed)) throw failed;
       setError("The recipe was saved, but the library could not reload.");
     });
-    return stay ? saved : undefined;
+    return stay ? (saved ?? undefined) : undefined;
   }
   async function saveAndStay() {
     let saved: Recipe | null = null;
@@ -375,11 +277,6 @@ export function App() {
     });
     return saved;
   }
-  const unsaved =
-    !!document &&
-    !!current &&
-    (!!saveReason ||
-      JSON.stringify(document) !== JSON.stringify(current.document));
   async function promoted(id: string) {
     discardEditor();
     setCurrent(null);
@@ -395,25 +292,17 @@ export function App() {
   async function reloadParent() {
     if (!current) return;
     const saved = await request<Recipe>("/recipes/" + current.id);
-    if (unsaved) {
-      setLatest(saved);
+    if (draft.changed) {
+      draft.review(saved);
       return;
     }
-    draftBase.current = saved.document;
     setCurrent(saved);
-    setDocument(saved.document);
-    setCacheRevision(saved.revision_id);
+    draft.start(saved);
   }
   function keepDraft() {
-    if (!document || !latest || latest.id !== current?.id) return;
-    setDocument(
-      reconcileDraftWithLatest(document, latest.document, draftBase.current),
-    );
-    draftBase.current = latest.document;
-    if (cacheRevision) removePrivateDraft(cacheScope, cacheRevision);
-    setCacheRevision(latest.revision_id);
+    const latest = draft.keep();
+    if (!latest) return;
     setCurrent(latest);
-    setLatest(null);
     setError("");
   }
   function openRecipe(id: string) {
@@ -542,28 +431,32 @@ export function App() {
                 }}
                 onCancel={() => leave("interchange")}
               />
-            ) : document ? (
+            ) : draft.value ? (
               <RecipeEditor
                 recipe={current}
-                document={document}
-                latest={latest}
-                reason={saveReason}
+                document={draft.value.document}
+                latest={draft.latest}
+                reason={draft.value.reason}
                 busy={busy}
-                stored={!!cacheRevision}
+                stored={draft.stored}
                 promote={
                   <PromoteGroup
-                    document={document}
+                    document={draft.value.document}
                     recipe={current}
-                    dirty={unsaved}
-                    awaitingReview={!!latest}
+                    dirty={!!current && draft.changed}
+                    awaitingReview={!!draft.latest}
                     onSave={saveAndStay}
                     onRun={run}
                     onPromoted={promoted}
                     onReload={() => void run(reloadParent)}
                   />
                 }
-                onChange={setDocument}
-                onReason={setSaveReason}
+                onChange={(document) =>
+                  draft.change({ document, reason: draft.value!.reason })
+                }
+                onReason={(reason) =>
+                  draft.change({ document: draft.value!.document, reason })
+                }
                 onError={setError}
                 onKeepDraft={keepDraft}
                 onSave={() =>

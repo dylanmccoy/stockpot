@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
-import { reconcileDraftWithLatest, type Document } from "./api";
+import {
+  adoptIdentities,
+  prepareDraft,
+  reconcileDraftWithLatest,
+  type Document,
+} from "./api";
 
 test("three-way merge retains independent changes and reports competing edits", () => {
   const conflicts: DraftConflict[] = [];
@@ -108,4 +113,117 @@ test("the order of an object's keys is not an edit", () => {
     remote,
   );
   expect(conflicts).toEqual([]);
+});
+
+const reading = (requirement?: string, choice?: string) =>
+  ({
+    needs_review: false,
+    unresolved: [],
+    requirements: [{ id: requirement, choices: [{ id: choice, name: "Oil" }] }],
+  }) as unknown as NonNullable<Document["ingredients"][0]["interpretation"]>;
+
+/** A draft with one new part of each kind, as sent and as the server saved it. */
+function lostSave() {
+  const sent = prepareDraft({
+    version: 1,
+    title: "Soup",
+    ingredients: [
+      { id: null, text: "Salt", group: null },
+      { id: null, text: "Oil", group: null, interpretation: reading() },
+    ],
+    instruction_groups: [{ id: "temp:g", title: "Base" }],
+    steps: [{ id: "temp:s", text: "Stir", group: "temp:g" }],
+    components: [{ id: "temp:c", label: "Stock", amount: "1", unit: "cup" }],
+  });
+  const oil = sent.ingredients[1].id!;
+  sent.engineering = {
+    complete: false,
+    totals: [{ ingredient_id: oil, quantity: "1", unit: "g" }],
+    actions: [
+      {
+        id: "a",
+        step_id: "temp:s",
+        label: "Stir",
+        prerequisites: [],
+        inputs: [
+          { source: "ingredient", source_id: oil },
+          { source: "output", source_id: "o" },
+        ],
+        outputs: [],
+      },
+    ],
+  };
+  const saved: Document = {
+    ...sent,
+    ingredients: [
+      { id: "i1", text: "Salt", group: null },
+      { ...sent.ingredients[1], id: "i2", interpretation: reading("r", "c") },
+    ],
+    instruction_groups: [{ id: "g", title: "Base" }],
+    steps: [{ id: "s", text: "Stir", group: "g" }],
+    components: [{ ...sent.components![0], id: "c" }],
+  };
+  return { sent, saved };
+}
+
+test("a draft takes every name the server gave, wherever its parts moved", () => {
+  const { sent, saved } = lostSave();
+  const [salt, oil] = sent.ingredients;
+  const added = { id: null, text: "Rice" };
+  const adopted = adoptIdentities(
+    {
+      ...sent,
+      ingredients: [added, { ...oil, text: "Olive oil" }, salt],
+      steps: [added, ...sent.steps],
+    },
+    sent,
+    saved,
+  );
+  expect(adopted.ingredients.map((l) => l.id)).toEqual([null, "i2", "i1"]);
+  expect(adopted.ingredients[1]).toMatchObject({
+    text: "Olive oil",
+    interpretation: reading("r", "c"),
+  });
+  expect(adopted.instruction_groups).toEqual([{ id: "g", title: "Base" }]);
+  expect(adopted.steps[1]).toMatchObject({ id: "s", group: "g" });
+  expect(adopted.components![0].id).toBe("c");
+  expect(adopted.engineering).toMatchObject({
+    totals: [{ ingredient_id: "i2" }],
+    actions: [
+      { step_id: "s", inputs: [{ source_id: "i2" }, { source_id: "o" }] },
+    ],
+  });
+});
+
+test("a reading changed since the save keeps the change", () => {
+  const { sent, saved } = lostSave();
+  const changed = { ...reading(), unresolved: ["how much"] };
+  const adopted = adoptIdentities(
+    {
+      ...sent,
+      ingredients: [{ ...sent.ingredients[1], interpretation: changed }],
+    },
+    sent,
+    saved,
+  );
+  expect(adopted.ingredients[0]).toMatchObject({
+    id: "i2",
+    interpretation: changed,
+  });
+});
+
+test("a line removed elsewhere is offered as new, with a new reading", () => {
+  const { saved } = lostSave();
+  const draft = { ...saved, engineering: null };
+  const merged = reconcileDraftWithLatest(
+    draft,
+    { ...draft, ingredients: [] },
+    draft,
+  );
+  const [, oil] = merged.ingredients;
+  expect(oil.id).toBeNull();
+  // The server refuses a name that it does not hold for this line.
+  expect(JSON.parse(JSON.stringify(oil.interpretation))).toEqual(
+    JSON.parse(JSON.stringify(reading())),
+  );
 });
