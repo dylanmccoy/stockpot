@@ -2,7 +2,8 @@ Role: **criteria reviewer**, before any code exists.
 
 Follow "Criteria and Ready check" in docs/platform/implementation.md. Return the
 exact Markdown to apply to the ticket: criteria, applicable shared criteria,
-exclusions with reasons, and Ready check details. Keep every requirement already
+exclusions with reasons, Ready check details and the
+[proof table](../../../../docs/platform/testing.md#record-a-result). Map a test to a criterion only there. Keep every requirement already
 in the ticket.
 
 Add only criteria that the ticket's outcome or a shared requirement needs. Count
