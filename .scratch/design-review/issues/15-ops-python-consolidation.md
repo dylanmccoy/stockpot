@@ -1,6 +1,6 @@
 # Consolidate Python ops modules (DB checks, paths, accounts, CLI conventions)
 
-Status: ready-for-agent
+Status: wontfix — replaced by [H02](../../../docs/platform/tickets/H02.md)
 Type: task
 Severity: med
 Blocked by: 01
@@ -27,3 +27,7 @@ Parent: ../README.md
 ## Source
 
 Wave-1 ops #2–#10.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H02](../../../docs/platform/tickets/H02.md). The rest is not carried over.

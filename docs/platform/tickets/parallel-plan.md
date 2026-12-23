@@ -5,6 +5,7 @@
 | Stage | Queue A | Queue B | Done when |
 | --- | --- | --- | --- |
 | Features | E05B through P13B2 · 14 tickets | E03B2 through P23B4 · 10 tickets | All [R01B1 prerequisites](R01B1.md) merged |
+| Household use | H01 → H02 → H03. H02 waits for P13B2 | — | R01B1 can pin the candidate |
 | Release | R01B1 → R01B2 → R01C1 → R01C2 → R01D | One candidate, one report | R01D gives its verdict |
 | Conditional | P27A → P27B, P31A → P31B | P30, P24 | Each [trigger](README.md#deferred-within-this-backlog) is checked by itself |
 
@@ -42,6 +43,8 @@ Only **E07B → E08A1a** crosses queues. Arrows show the preferred order.
 - **Every Ready check.** Compare the files each open ticket will edit. Keep edits to route, panel and CSS registration small. Coordinate changes to the same table.
 - **After merging both sides**, build a fresh combined fixture. Check a restart with data and a staged restore.
 - **Tracking.** Use one linked nested session, worktree and PR per ticket. Keep its reviews and fixes there. Keep both branches’ entries in the decisions register.
+
+- **Accounts.** H01 edits `main.py`, `main.tsx` and every reader of the sign-in token. H02 freezes the stored tables, so finish every other table change first.
 
 ## Finish together
 

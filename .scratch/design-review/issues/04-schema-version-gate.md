@@ -1,6 +1,6 @@
 # Enforce schema compatibility on start / restore / update / rollback
 
-Status: needs-triage
+Status: wontfix
 Type: task
 Severity: med-high
 Blocked by: —
@@ -36,3 +36,7 @@ Triage: do this as a cheap stopgap now, or fold into post-v1 ticket 08 (Alembic)
 ## Source
 
 Cross-seam D #4.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. The platform checks the whole schema whenever it opens, backs up or restores a file, and refuses another one unchanged.

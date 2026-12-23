@@ -1,6 +1,6 @@
 # Ops CLIs must target the live DB explicitly
 
-Status: ready-for-agent
+Status: wontfix — replaced by [H02](../../../docs/platform/tickets/H02.md)
 Type: task
 Severity: high
 Blocked by: —
@@ -35,3 +35,7 @@ Following the README runbook edits the wrong DB and reports success.
 ## Source
 
 Design review 2026-09-26, cross-seam D #1.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H02](../../../docs/platform/tickets/H02.md). The rest is not carried over.

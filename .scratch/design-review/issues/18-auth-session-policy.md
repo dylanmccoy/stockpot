@@ -1,6 +1,6 @@
 # Auth/session policy gaps (expiry, password change UI, throttling, CORS, token storage)
 
-Status: needs-triage
+Status: wontfix — replaced by [H01](../../../docs/platform/tickets/H01.md)
 Type: task
 Severity: low-med
 Blocked by: —
@@ -26,3 +26,7 @@ Parent: ../README.md
 ## Source
 
 Cross-seam C #3–#6; wave-1 backend-http #5, #9.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. What still matters on the platform moved to [H01](../../../docs/platform/tickets/H01.md). The rest is not carried over.

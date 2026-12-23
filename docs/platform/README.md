@@ -6,7 +6,7 @@
 
 **Development before household use** — Build and test incrementally against a fresh installation. No interim deployment, dual writes, transitional UI or personal use is required. Keep reproducible seed data and controlled provider fixtures separate from household records. Include two users, noisy pages, ambiguous quantities, overlapping stock, pending jobs and a partially completed meal as those features arrive. Simulated choices test replay and isolation but cannot establish actual household preferences or real-world accuracy.
 
-R01 verifies the integrated application including coordinated meals. It is a readiness checkpoint, not a deployment instruction. Four conditional follow-ups stay last in this same backlog. They can be exercised with representative fixtures before first use. Record any unmet trigger and rerun affected release checks before adoption.
+R01 verifies the integrated application including coordinated meals. It is a readiness checkpoint, not a deployment instruction. [Household use](tickets/README.md#household-use) prepares the deployment that Dylan switches to afterwards. Four conditional follow-ups stay last in this same backlog. They can be exercised with representative fixtures before first use. Record any unmet trigger and rerun affected release checks before adoption.
 
 **Architecture decision** — Replace the intertwined recipe and inventory models on a fresh SQLite schema. Keep the useful Python and React infrastructure. [F03](tickets/F03.md) creates the current schema directly from feature definitions. Use a new path after a schema change, leaving old files untouched. Keep same-schema recovery and introduce migrations before changing a baseline with retained data.
 

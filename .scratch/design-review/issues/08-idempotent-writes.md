@@ -1,6 +1,6 @@
 # Prevent double-apply on retried non-idempotent writes
 
-Status: needs-triage
+Status: wontfix
 Type: task
 Severity: med
 Blocked by: —
@@ -31,3 +31,7 @@ grocery create duplicate. Flaky in-store Wi-Fi is an explicit use case.
 ## Source
 
 Cross-seam B #5.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Platform writes run through `operations.run`, which returns the saved reply when the same request is repeated.

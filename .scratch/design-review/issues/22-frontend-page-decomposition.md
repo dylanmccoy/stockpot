@@ -1,6 +1,6 @@
 # Slim god-pages; shared UI primitives; fix confirm double-delete
 
-Status: ready-for-agent
+Status: wontfix
 Type: task
 Severity: med
 Blocked by: 12, 21
@@ -27,3 +27,7 @@ Parent: ../README.md
 ## Source
 
 Wave-1 frontend-UI #1–#3, #5–#10.
+
+## Comments
+
+- 2026-12-23: V1 is being retired. Dylan uses only the platform once it is ready. Refactors v1 pages that go away with v1.

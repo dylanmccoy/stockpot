@@ -17,6 +17,8 @@ The commit recording this approval fixes the reviewed behavior for all 16 batche
 
 The same day 21 criteria were reworded to match the code: E07A-A23, E05B-A22, E05C-A9, P13A1a-A1 and A14, P13A1b-A12 and A22, P13A2a-A16 and A17, P13A2b-A11, P13B1-A12, P13B2-A16, P23B4-A11, A13 to A15 and A20, P24-A12, A14 and A15, and P27B-A3. Dylan approved E07A-A23 and asked for the rest to follow the code. The commit that changed them holds the old wording and reasons.
 
+The same day Dylan approved a change to R01B1-A18, because [H03](tickets/H03.md) adds a scheduled backup. It said “The report identifies the missing recovery UI and scheduler.”
+
 | Batch | Area | Tickets |
 | --- | --- | --- |
 | [1](#batch-1) | First review | P07B · P23A1 · R01A · E02A1 |
