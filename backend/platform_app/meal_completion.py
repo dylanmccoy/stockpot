@@ -146,7 +146,8 @@ def complete(engine, actor, identity, payload, clock):
 
 def _untaken(line, edit):
     amount = line["requested"] if not edit or edit.amount is None else str(draw_down.quantity(edit.amount))
-    return {**line, "requested": amount, "actual": "0", "changes": [], "reason": NOT_DEDUCTED}
+    return {**line, "requested": amount, "actual": "0", "changes": [],
+            "reason": line["reason"] if line["available"] is None else NOT_DEDUCTED}
 
 
 def _recorded(line, edit):

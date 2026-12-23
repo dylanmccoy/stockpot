@@ -1,13 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import {
-  call,
-  dish,
-  focusShows,
-  make,
-  mash,
-  press,
-  twoDevices,
-} from "./cooking";
+import { call, dish, make, mash, press, twoDevices } from "./cooking";
 import { register, test } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
@@ -84,14 +76,14 @@ test("review, edit and record a dinner by keyboard", async ({ page }) => {
   await page.reload();
   await open(page);
   await press(page, button(page, /^Open the review by /));
-  await amount(page, "Dish 1").focus();
-  expect(await focusShows(page)).toBe(true);
+  await press(page, amount(page, "Dish 1"));
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("40");
   await expect(panel(page)).toContainText("Takes 40 g.");
-  await page
-    .getByRole("textbox", { name: /^Note for Butter, .* in Dish 2/ })
-    .focus();
+  await press(
+    page,
+    page.getByRole("textbox", { name: /^Note for Butter, .* in Dish 2/ }),
+  );
   await page.keyboard.type("Less than usual");
   await count(page, "70", 1);
   await press(page, button(page, "Record this meal"));

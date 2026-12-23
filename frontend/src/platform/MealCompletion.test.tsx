@@ -268,11 +268,12 @@ test("an unanswered completion claims nothing and repeats once", async () => {
 
 test("a review discarded elsewhere is replaced, with the edits kept", async () => {
   const gone = line({ available: null, reason: "Not tracked in stock" });
-  const { user } = await reviewed({
+  const { calls, user } = await reviewed({
     [REVIEW]: inTurn(review(), review("fresh", [gone])),
-    [COMPLETE]: refuse(404, "Not found"),
+    [COMPLETE]: inTurn(refuse(404, "Not found"), done),
   });
   await user.click(screen.getByRole("checkbox", { name: /^Skip/ }));
+  await user.type(screen.getByRole("textbox", { name: /^Note/ }), "Cold");
   await user.click(button("Record this meal"));
   expect(
     await screen.findByText(/^This review was replaced or discarded\./),
@@ -282,6 +283,20 @@ test("a review discarded elsewhere is replaced, with the edits kept", async () =
       /Your change to Butter no longer applies: Not tracked in stock\./,
     ),
   ).toBeVisible();
+  // The note says nothing about stock, so it stays.
+  expect(screen.getByRole("textbox", { name: /^Note/ })).toHaveValue("Cold");
+  await user.click(button("Record this meal"));
+  await screen.findByText(/^The meal is recorded/);
+  expect(sent(calls, COMPLETE)[1].body.edits).toEqual([
+    {
+      scope_id: "one",
+      line_id: "butter",
+      amount: null,
+      skip: false,
+      accept_estimate: false,
+      note: "Cold",
+    },
+  ]);
 });
 
 test("a completion refused as already recorded shows the record", async () => {
@@ -434,4 +449,41 @@ test("a late reply reaches no other account or cook session", async () => {
   await screen.findByText(/^Started /);
   expect(document.body).not.toHaveTextContent(/is recorded|Recorded\./);
   expect(start()).toBeVisible();
+});
+
+test("a typed amount follows its line into another unit", async () => {
+  const cups = line({
+    unit: "ml",
+    requested: "240",
+    actual: "240",
+    available: "1000",
+  });
+  const grams = line({
+    unit: "g",
+    requested: "120",
+    actual: "120",
+    available: "900",
+  });
+  const { calls, user } = await reviewed({
+    [REVIEW]: inTurn(review("r", [cups]), review("fresh", [grams])),
+    [COMPLETE]: inTurn(
+      refuse(409, { code: "stock_changed", message: "Changed" }),
+      done,
+    ),
+  });
+  await user.clear(amount());
+  await user.type(amount(), "200");
+  await user.click(button("Record this meal"));
+  expect(
+    await screen.findByText(
+      /Butter is now measured in g, so your 200 ml became 100 g\./,
+    ),
+  ).toBeVisible();
+  expect(amount()).toHaveValue("100");
+  expect(screen.getByText("Takes 100 g.")).toBeVisible();
+  await user.click(button("Record this meal"));
+  await screen.findByText(/^The meal is recorded/);
+  expect(sent(calls, COMPLETE)[1].body.edits).toMatchObject([
+    { amount: "100" },
+  ]);
 });

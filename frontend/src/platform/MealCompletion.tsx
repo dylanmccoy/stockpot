@@ -14,6 +14,8 @@ type Edit = {
   note?: string;
 };
 const NONE: Edit = {};
+/** The amounts the server takes. */
+const AMOUNT = /^\d+([./]\d+)?$/;
 const keyOf = (scope: string, line: string) => JSON.stringify([scope, line]);
 const listed = (review: CookReview) =>
   review.scopes.flatMap((scope) =>
@@ -31,13 +33,48 @@ const amountOf = (line: ReviewLine, edit: Edit) =>
     ? line.requested
     : exact(edit.amount.trim(), line.requested, line.unit);
 
+/** An edit moved to the same line of a newer review, and what to tell the cook about it. */
+function carried(
+  edit: Edit,
+  was: ReviewLine,
+  line: ReviewLine,
+): { edit: Edit; said: string } {
+  if (line.available === null)
+    return {
+      edit: { note: edit.note },
+      said:
+        was.available !== null && moves(was, edit)
+          ? ` Your change to ${line.food} no longer applies: ${line.reason}.`
+          : "",
+    };
+  if (edit.amount === undefined || was.unit === line.unit)
+    return { edit, said: "" };
+  // Stock can be counted in another unit by now, so the number alone would mean something else.
+  const typed = amountOf(was, edit)!;
+  if (typed === was.requested)
+    return { edit: { ...edit, amount: undefined }, said: "" };
+  const share = toNumber(typed) / toNumber(was.requested!);
+  const amount = String(
+    Number((share * toNumber(line.requested!)).toPrecision(6)),
+  );
+  if (!AMOUNT.test(typed) || !AMOUNT.test(amount))
+    return {
+      edit: { ...edit, amount: undefined },
+      said: ` ${line.food} is now measured another way, so enter your amount again.`,
+    };
+  return {
+    edit: { ...edit, amount },
+    said: ` ${line.food} is now measured ${line.unit === "unit" ? "by count" : "in " + line.unit}, so your ${measured(typed, was.unit)} became ${measured(amount, line.unit)}.`,
+  };
+}
+
 /** What recording takes for this line, as far as this screen can tell. */
 function taking(line: ReviewLine, edit: Edit, shared: boolean) {
   if (edit.skip) return "Takes nothing, because you skip it.";
   if (line.needs_approval && !edit.accept)
     return "Takes nothing, because an estimate is involved. Accept the estimate to take it.";
   const asked = amountOf(line, edit)!;
-  if (!/^\d+([./]\d+)?$/.test(asked)) return "Enter an amount, such as 80.";
+  if (!AMOUNT.test(asked)) return "Enter an amount, such as 80.";
   // Another change of the same food can leave this line more or less.
   if (shared)
     return `Takes up to ${measured(asked, line.unit)}, depending on your other changes to ${line.food}.`;
@@ -128,9 +165,12 @@ export function MealCompletion({
     if (!next) return;
     const old = new Map(listed(last).map(({ key, line }) => [key, line]));
     const now = listed(next);
-    const lost = now.filter(
-      ({ key, line }) => edits[key] && line.available === null,
-    );
+    const kept = now
+      .filter(({ key }) => edits[key])
+      .map(({ key, line }) => ({
+        key,
+        ...carried(edits[key], old.get(key) ?? line, line),
+      }));
     setBefore(
       Object.fromEntries(
         now
@@ -141,23 +181,12 @@ export function MealCompletion({
           .map(({ key }) => [key, old.get(key)!]),
       ),
     );
-    setEdits((mine) =>
-      Object.fromEntries(
-        Object.entries(mine).filter(
-          ([key]) => !lost.some((line) => line.key === key),
-        ),
-      ),
-    );
+    setEdits(Object.fromEntries(kept.map(({ key, edit }) => [key, edit])));
     setReview(next);
     setNotice(
       said +
         "This is a new review with your changes kept. Check it, then record the meal again." +
-        lost
-          .map(
-            ({ line }) =>
-              ` Your change to ${line.food} no longer applies: ${line.reason}.`,
-          )
-          .join(""),
+        kept.map(({ said }) => said).join(""),
     );
   }
   async function complete() {
@@ -379,6 +408,16 @@ function LineReview({
       {measured(was.actual, was.unit)}.
     </p>
   );
+  const note = (
+    <label>
+      <span>Note{about}</span>
+      <input
+        value={edit.note ?? ""}
+        maxLength={1000}
+        onChange={(e) => onEdit({ note: e.target.value })}
+      />
+    </label>
+  );
   if (line.available === null)
     return (
       <li>
@@ -390,6 +429,7 @@ function LineReview({
           · Not taken from stock. {line.reason}.
         </p>
         {changed}
+        {note}
       </li>
     );
   return (
@@ -447,14 +487,7 @@ function LineReview({
             <span>Skip{about}</span>
           </label>
         )}
-        <label>
-          <span>Note{about}</span>
-          <input
-            value={edit.note ?? ""}
-            maxLength={1000}
-            onChange={(e) => onEdit({ note: e.target.value })}
-          />
-        </label>
+        {note}
       </div>
     </li>
   );

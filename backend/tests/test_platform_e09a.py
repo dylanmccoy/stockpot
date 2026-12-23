@@ -556,6 +556,15 @@ def test_recording_without_deduction(platform):
     assert (balance(client), len(client.get(RECORDS).json()["cook_records"])) == ([("30", False)], 1)
 
 
+def test_recording_without_deduction_keeps_why_a_line_was_left_out(platform):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    made = cook(client, "Toast", butter("10"), {"text": "Something nice"})
+    session = cook_session(client, [dish_of(made, id="dish")])
+    record = recorded(client, session, review(client, session), deduct=False)
+    assert [each["reason"] for each in lines(record)] == ["Recorded without deduction", "Not read, so nothing is taken"]
+
+
 def test_reviews_and_records_block_removal(platform):
     client = platform.register()
     red_food = stocked(client, "400")
