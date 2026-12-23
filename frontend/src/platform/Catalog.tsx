@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { FoodMerge } from "./FoodMerge";
 import { readable } from "./readableAmount";
 import { usePanelRequest } from "./usePanelRequest";
 
@@ -618,6 +619,7 @@ export function CatalogPanel({
               </li>
             ))}
           </ul>
+          <FoodMerge key={detail.id} food={detail} />
         </section>
       )}
       <h3>Household categories</h3>

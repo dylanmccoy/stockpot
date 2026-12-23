@@ -1,0 +1,723 @@
+import { useRef, useState } from "react";
+import { FoodPicker, type Food } from "./Catalog";
+import { measured } from "./readableAmount";
+import { errorText, usePanelRequest } from "./usePanelRequest";
+import "./FoodMerge.css";
+
+type Choice = "keep" | "redirect" | "retire";
+type Decisions = Record<string, Choice>;
+type Side = {
+  requested: { id: string; name: string };
+  id: string;
+  name: string;
+  form: string;
+};
+type Row = {
+  kind: string;
+  ref: string;
+  mark: string;
+  group: "editable" | "pinned" | "immutable";
+  treatment:
+    | "keep"
+    | "move"
+    | "retire"
+    | "outranked"
+    | "resolve"
+    | "recompute"
+    | "unchanged";
+  /** It belongs to another member, so nothing below is sent. */
+  private?: true;
+  name?: string | null;
+  id?: string;
+  key?: Record<string, string>;
+  version?: number;
+  hash?: string;
+  binding?: unknown;
+  record?: Record<string, unknown>;
+  uses?: Array<{ field: string; wording: string | null; id: string }>;
+  outranked_by?: string;
+};
+type Category = {
+  kind: string;
+  rows: Row[];
+  row_count: number;
+  rows_truncated: boolean;
+  /** Every row, also those cut from `rows`. */
+  marks: Array<{ ref: string; mark: string; name: string | null }>;
+};
+type Conflict = {
+  id: string;
+  kind: string;
+  rows: Array<{ kind: string; ref: string }>;
+  allowed: Choice[];
+  decision: Choice | null;
+};
+type Bucket = {
+  unit: string;
+  state: string;
+  basis: string;
+  form: string;
+  active: string | null;
+  stale: string | null;
+  estimated: boolean;
+  needs_count: boolean;
+  in_use: boolean;
+  amounts: Array<{
+    food_id: string;
+    value: string;
+    estimated: boolean;
+    stale: boolean;
+  }>;
+};
+export type MergePreview = {
+  source: Side;
+  survivor: Side;
+  categories: Category[];
+  buckets: Bucket[];
+  tracking: { source: string; survivor: string; proposed: string };
+  conflicts: Conflict[];
+  not_listed: string[];
+  confirmable: boolean;
+  preview_digest: string;
+};
+type Change = { place: string; text: string };
+type Shown = {
+  result: MergePreview;
+  /** The digest before any decision, so two previews can be compared. */
+  undecided: string;
+  /** What is different from the preview before. */
+  changes: Change[];
+  /** How many decisions were about a row that changed since. */
+  askAgain: number;
+  note: string;
+};
+
+/** The heading for each kind of row, and one row of it in a sentence. */
+const KINDS: Record<string, [string, string]> = {
+  food: ["Foods", "food"],
+  category: ["Categories", "category"],
+  alias: ["Aliases", "alias"],
+  relationship: ["Relationships", "relationship"],
+  setting: ["Tracking settings", "tracking setting"],
+  balance: ["Stock amounts", "stock amount"],
+  default: ["Saved package sizes", "package size"],
+  accounting_unit: ["Saved accounting units", "accounting unit"],
+  evidence: ["Measurements", "measurement"],
+  manual_preference: ["Choices set by hand", "choice set by hand"],
+  learned_preference: ["Learned from past choices", "learned choice"],
+  learning_reset: ["Learning started again", "learning reset"],
+  grocery_list: ["Grocery lists", "grocery list"],
+  grocery_meal: ["Meals in grocery lists", "meal in a grocery list"],
+  cooking_plan: ["Cooking plans", "cooking plan"],
+  meal: ["Meals", "meal"],
+  recipe_revision: ["Recipe revisions", "recipe revision"],
+  import_draft: ["Imports", "import"],
+  engineering_conversion: ["Conversions", "conversion"],
+  prompt_exchange: ["Prompt exchanges", "prompt exchange"],
+  food_proposal: ["Food proposals", "food proposal"],
+  cook_review: ["Cook reviews of a recipe", "cook review"],
+  cook_session: ["Cook sessions", "cook session"],
+  meal_cook_review: ["Cook reviews of a meal", "meal cook review"],
+  cook_record: ["Cook records of a recipe", "cook record"],
+  meal_cook_record: ["Cook records of a meal", "meal cook record"],
+  leftover_credit: ["Leftovers added to stock", "leftover"],
+  stock_change: ["Stock changes", "stock change"],
+};
+const NOT_LISTED: Record<string, string> = {
+  saved_replies: "saved replies",
+  observations: "recorded observations",
+  learning_runs: "learning runs",
+  background_jobs: "background jobs",
+};
+const GROUPS = {
+  editable: "Editable",
+  pinned: "Pinned",
+  immutable: "Permanent",
+};
+const PREFERENCES: Record<string, string> = {
+  "food.choice": "Preferred food",
+  "food.identity": "Meaning of a name",
+  "food.substitution": "Substitution",
+  "purchase.size": "Package size",
+  "measurement.accounting": "Accounting unit",
+  "measurement.estimate": "Estimated measurement",
+  "display.personal_units": "Your units",
+  "stock.tracking": "Tracking",
+};
+
+const heading = (kind: string) => KINDS[kind]?.[0] ?? kind;
+const one = (kind: string) => KINDS[kind]?.[1] ?? kind;
+const foodName = (food: { name: string; form: string }) =>
+  food.name + (food.form ? " (" + food.form + ")" : "");
+const placeOf = (kind: string, ref: string) => kind + " " + ref;
+const text = (value: unknown) => (typeof value === "string" ? value : "");
+const sum = (value: string, unit: string) =>
+  unit === "presence" ? value : measured(value, unit);
+
+/** What a row says, apart from which food it is about. */
+function valueOf(row: Row): string {
+  const record = row.record ?? {};
+  switch (row.kind) {
+    case "balance":
+      return sum(text(record.value), text(record.unit));
+    case "default":
+      return measured(text(record.size), text(record.unit));
+    case "accounting_unit":
+      return text(record.unit);
+    case "setting":
+      return text(record.mode) || "no setting";
+    case "relationship":
+      return [
+        row.name,
+        record.quantity_factor && "× " + text(record.quantity_factor),
+        record.note,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+    case "manual_preference":
+    case "learned_preference": {
+      // A choice of food is an ID, and the name already says which food.
+      const chosen = text(record.capability).startsWith("food.")
+        ? ""
+        : text(record.value);
+      return [PREFERENCES[text(record.capability)], chosen]
+        .filter(Boolean)
+        .join(" · ");
+    }
+  }
+  return "";
+}
+
+const marksOf = (result: MergePreview) =>
+  new Map(
+    result.categories.flatMap(({ kind, marks }) =>
+      marks.map((row) => [placeOf(kind, row.ref), { kind, ...row }] as const),
+    ),
+  );
+
+/** Names each row that is new, gone or different, also one that was cut. */
+function changesSince(before: Shown, after: MergePreview, undecided: string) {
+  const old = marksOf(before.result);
+  const now = marksOf(after);
+  const changes: Change[] = [];
+  const add = (place: string, what: string) => {
+    const { kind, name } = (now.get(place) ?? old.get(place))!;
+    // A row of another member has no name. Removed recipes have none either.
+    const said = name ? one(kind) + " " + name : "A " + one(kind);
+    changes.push({
+      place,
+      text: said[0].toUpperCase() + said.slice(1) + " " + what,
+    });
+  };
+  for (const [place, { mark }] of now) {
+    if (!old.has(place)) add(place, "is new.");
+    else if (old.get(place)!.mark !== mark) add(place, "changed.");
+  }
+  for (const place of old.keys())
+    if (!now.has(place)) add(place, "is no longer listed.");
+  if (!changes.length && before.undecided !== undecided)
+    changes.push({
+      place: "",
+      text:
+        before.result.tracking.proposed !== after.tracking.proposed
+          ? "The proposed tracking changed."
+          : "The proposed result changed.",
+    });
+  return changes;
+}
+
+/** The decisions whose conflict still has the same rows, none of them changed. */
+function stillApplying(
+  decisions: Decisions,
+  before: MergePreview | null,
+  after: MergePreview,
+): Decisions {
+  if (!before) return {};
+  const old = marksOf(before);
+  const now = marksOf(after);
+  const rows = (result: MergePreview, id: string) =>
+    result.conflicts.find((conflict) => conflict.id === id);
+  const places = (conflict: Conflict) =>
+    conflict.rows.map((row) => placeOf(row.kind, row.ref));
+  return Object.fromEntries(
+    Object.entries(decisions).filter(([id, choice]) => {
+      const [was, is] = [rows(before, id), rows(after, id)];
+      return (
+        was &&
+        is?.allowed.includes(choice) &&
+        places(was).join("\n") === places(is).join("\n") &&
+        places(is).every(
+          (place) =>
+            now.has(place) && old.get(place)?.mark === now.get(place)?.mark,
+        )
+      );
+    }),
+  );
+}
+
+/** What a conflict is about and what each answer does. */
+function question(conflict: Conflict, result: MergePreview) {
+  const { source, survivor, tracking, categories } = result;
+  const all = categories.flatMap((category) => category.rows);
+  const rows = conflict.rows.flatMap(
+    (wanted) =>
+      all.find((row) => row.kind === wanted.kind && row.ref === wanted.ref) ??
+      [],
+  );
+  const [other, own] = rows;
+  const kept = foodName(survivor);
+  const retired = foodName(source);
+  const category = (side: Side) =>
+    all.find((row) => row.kind === "category" && row.binding === side.id)
+      ?.name ?? "no category";
+  const answers = (keep: string, redirect: string) => ({
+    keep: "Keep the surviving food’s: " + keep,
+    redirect: "Use the retired food’s: " + redirect,
+    retire: "",
+  });
+  switch (conflict.kind) {
+    case "form":
+      return {
+        title: `${retired} and ${kept} have different forms`,
+        help: conflict.allowed.length
+          ? "Stock does not record a form, so the amounts would be combined."
+          : "Stock does not record a form, so these foods cannot be merged.",
+        answers: answers(survivor.form || "no form", source.form),
+      };
+    case "category":
+      return {
+        title: `${retired} and ${kept} are in different categories`,
+        help: "",
+        answers: answers(category(survivor), category(source)),
+      };
+    case "tracking":
+      return {
+        title: `${other?.name ?? retired} is tracked in another way`,
+        help: "",
+        answers: answers(
+          own ? valueOf(own) : tracking.survivor,
+          other ? valueOf(other) : tracking.source,
+        ),
+      };
+    case "duplicate":
+      return {
+        title: `${other?.name} would be saved twice`,
+        help: "",
+        answers: answers(own ? valueOf(own) : "", other ? valueOf(other) : ""),
+      };
+    case "self_link":
+    case "cycle":
+      return {
+        title: `Relationship ${other?.name}`,
+        help:
+          conflict.kind === "cycle"
+            ? "After the merge it would lead back to where it starts."
+            : "After the merge it would link the food to itself.",
+        answers: { keep: "", redirect: "", retire: "Stop using it" },
+      };
+  }
+  // Values of one kind in one place, such as the package size in grams. The two names can be the same.
+  const said = (row?: Row) => (row ? valueOf(row) + ` (${row.name})` : "");
+  return {
+    title: `Different ${KINDS[conflict.kind]?.[0].toLowerCase() ?? "values"}: ${[
+      ...new Set([other?.name, own?.name].filter(Boolean)),
+    ].join(" and ")}`,
+    help: "",
+    answers: answers(said(own), said(other)),
+  };
+}
+
+function treatmentText(row: Row, survivor: string, asked: boolean) {
+  if (asked) return "Depends on a decision above";
+  switch (row.treatment) {
+    case "keep":
+      return "Stays as it is";
+    case "move":
+      return row.private ? "Carries over" : "Carries over to " + survivor;
+    case "retire":
+      if (row.private) return "Their choice for the surviving food stays";
+      return row.kind === "food" ? "Would be retired" : "No longer used";
+    case "outranked":
+      return row.kind === "setting"
+        ? `Does not decide, because ${row.outranked_by} has its own setting`
+        : `Replaced by the saved ${row.record?.capability === "purchase.size" ? "package size" : "accounting unit"} ${row.outranked_by}`;
+    case "resolve":
+      return row.private
+        ? "Stays as written, read as the surviving food"
+        : "Stays as written, read as " + survivor;
+    case "recompute":
+      return "Worked out again from past choices";
+    case "unchanged":
+      return "Never changes";
+  }
+}
+
+function MergeRow({
+  row,
+  survivor,
+  asked,
+  changed,
+}: {
+  row: Row;
+  survivor: string;
+  asked: boolean;
+  changed: boolean;
+}) {
+  const wordings = [
+    ...new Set((row.uses ?? []).flatMap((use) => use.wording ?? [])),
+  ];
+  const place =
+    row.id ??
+    Object.values(row.key ?? {})
+      .filter(Boolean)
+      .join(" · ");
+  return (
+    <li className="merge-row" data-group={row.group}>
+      <span>
+        {row.private
+          ? "Another member’s " + one(row.kind)
+          : [row.name ?? "Removed recipe", valueOf(row)]
+              .filter((part, n, parts) => part && parts.indexOf(part) === n)
+              .join(" · ")}
+      </span>
+      <span className="merge-tags">
+        <span className="merge-tag">{GROUPS[row.group]}</span>
+        {!!row.record?.stale && <span className="merge-tag">Out of date</span>}
+        {changed && (
+          <strong className="merge-tag">Changed since the last preview</strong>
+        )}
+      </span>
+      <span>{treatmentText(row, survivor, asked)}</span>
+      {!!wordings.length && <span>Used as {wordings.join(", ")}</span>}
+      <small>
+        Reference {row.private ? row.ref.slice(0, 12) : place} ·{" "}
+        {row.version !== undefined
+          ? "version " + row.version
+          : "content " + (row.hash ?? row.mark).slice(0, 12)}
+      </small>
+    </li>
+  );
+}
+
+function StockAmounts({ result }: { result: MergePreview }) {
+  const { buckets, survivor, tracking, categories } = result;
+  const foods = categories.find(({ kind }) => kind === "food")?.rows ?? [];
+  const named = (id: string) =>
+    (foods.find((row) => row.id === id)?.name ?? "Merged food") +
+    (id === survivor.id ? " (kept)" : " (retired)");
+  return (
+    <section aria-label="Stock after the merge">
+      <h5>Stock after the merge</h5>
+      {!buckets.length && <p>Neither food has stock.</p>}
+      {buckets.map((bucket) => {
+        const about = (value: string) =>
+          (bucket.estimated ? "about " : "") + sum(value, bucket.unit);
+        const title = [
+          bucket.unit === "presence"
+            ? "Without an amount"
+            : "Counted in " + (bucket.unit === "unit" ? "units" : bucket.unit),
+          bucket.form,
+          bucket.state,
+          bucket.basis,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <section
+            key={[bucket.unit, bucket.state, bucket.basis, bucket.form].join(
+              "\n",
+            )}
+            aria-label={title}
+            className="merge-bucket"
+          >
+            <h6>{title}</h6>
+            <ul>
+              {bucket.amounts.map((amount, n) => (
+                <li key={n}>
+                  {named(amount.food_id)} ·{" "}
+                  {(amount.estimated ? "about " : "") +
+                    sum(amount.value, bucket.unit)}{" "}
+                  now{amount.stale && " · out of date"}
+                </li>
+              ))}
+            </ul>
+            {!bucket.in_use ? (
+              <p>
+                Kept but not tracked, because the food would be tracked by{" "}
+                {tracking.proposed}.
+              </p>
+            ) : (
+              <>
+                {bucket.active !== null && (
+                  <p>
+                    <strong>Proposed total · {about(bucket.active)}</strong>.
+                    This is not stock on hand.
+                  </p>
+                )}
+                {bucket.needs_count && (
+                  <p>
+                    {bucket.stale !== null
+                      ? `Count needed: ${about(bucket.stale)} is out of date and is not used until you count it.`
+                      : "Count needed: the foods disagree."}
+                  </p>
+                )}
+              </>
+            )}
+          </section>
+        );
+      })}
+      <p>
+        Tracking ·{" "}
+        {tracking.source === tracking.proposed &&
+        tracking.survivor === tracking.proposed
+          ? `${tracking.proposed} for both foods, unchanged`
+          : `${tracking.source} (retired) and ${tracking.survivor} (kept) now, ${tracking.proposed} proposed`}
+      </p>
+    </section>
+  );
+}
+
+/** Which food each side stands for once earlier merges are followed. */
+function Effective({ side, verb }: { side: Side; verb: string }) {
+  return (
+    <li>
+      {verb} · <strong>{foodName(side)}</strong>
+      {side.requested.id !== side.id &&
+        `. You chose ${side.requested.name}, which was merged into it earlier.`}
+    </li>
+  );
+}
+
+/** Shows what merging a food into another would touch. Nothing here saves anything. */
+export function FoodMerge({ food }: { food: Food }) {
+  const { read, error, setError } = usePanelRequest();
+  const [open, setOpen] = useState(false);
+  const [survivor, setSurvivor] = useState<Food | null>(null);
+  const [decisions, setDecisions] = useState<Decisions>({});
+  const [shown, setShown] = useState<Shown | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Only the latest preview may be shown. An earlier one can be for another food.
+  const sequence = useRef(0);
+
+  async function preview(
+    target: Food,
+    chosen: Decisions,
+    before: Shown | null,
+    decided = false,
+  ) {
+    const asked = ++sequence.current;
+    setBusy(true);
+    setError("");
+    const ask = (sent: Decisions) =>
+      read<MergePreview>("/foods/merges/preview", {
+        source_id: food.id,
+        survivor_id: target.id,
+        decisions: sent,
+      });
+    try {
+      // A decision for a conflict that is gone is refused, so look at the conflicts first.
+      const undecided = await ask({});
+      let result = undecided;
+      let sent: Decisions = {};
+      let kept = chosen;
+      for (;;) {
+        if (!result || !undecided || asked !== sequence.current) return;
+        kept = stillApplying(kept, before?.result ?? null, result);
+        // It can shrink while asking, but never grows.
+        if (Object.keys(kept).length === Object.keys(sent).length) break;
+        sent = kept;
+        result = await ask(sent);
+      }
+      const changes = before
+        ? changesSince(before, result, undecided.preview_digest)
+        : [];
+      setDecisions(kept);
+      setShown({
+        result,
+        undecided: undecided.preview_digest,
+        // A decision keeps what the last refresh found on screen.
+        changes: decided && !changes.length ? before!.changes : changes,
+        askAgain: result.conflicts.filter(
+          ({ id }) => id in chosen && !(id in kept),
+        ).length,
+        note: !before
+          ? "Preview ready."
+          : changes.length
+            ? "Some records changed since the last preview."
+            : decided
+              ? "Preview updated."
+              : "Nothing changed since the last preview.",
+      });
+    } catch (e) {
+      if (asked === sequence.current) setError(errorText(e));
+    } finally {
+      if (asked === sequence.current) setBusy(false);
+    }
+  }
+
+  function choose(target: Food) {
+    setSurvivor(target);
+    setShown(null);
+    setDecisions({});
+    void preview(target, {}, null);
+  }
+
+  // It shows at once and stays if the preview fails. "Preview again" sends it.
+  function decide(conflict: string, choice: Choice) {
+    if (!survivor) return;
+    const next = { ...decisions, [conflict]: choice };
+    setDecisions(next);
+    void preview(survivor, next, shown, true);
+  }
+
+  const result = shown?.result;
+  const undecided = result?.conflicts.filter((c) => !decisions[c.id]) ?? [];
+  const waiting = new Set(
+    undecided.flatMap((c) => c.rows.map((row) => placeOf(row.kind, row.ref))),
+  );
+  const changed = new Set(shown?.changes.map((change) => change.place));
+  const kept = result ? foodName(result.survivor) : "";
+  return (
+    <section aria-label="Merge this food" className="food-merge">
+      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+        Merge into another food
+      </button>
+      {open && (
+        <>
+          <p>
+            Choose the food to keep. {foodName(food)} would be retired. This is
+            a preview, so nothing is saved.
+          </p>
+          <FoodPicker
+            initial=""
+            subject="the food to keep"
+            onSelect={(target) => choose(target)}
+          />
+          {survivor && (
+            <button
+              type="button"
+              onClick={() => void preview(survivor, decisions, shown)}
+            >
+              Preview again
+            </button>
+          )}
+          <p role="status">
+            {busy ? "Working out the merge…" : error ? "" : shown?.note}
+          </p>
+          {error && (
+            <p role="alert">
+              {error}
+              {shown && " The last preview is still shown."}
+            </p>
+          )}
+          {!!shown?.changes.length && (
+            <section
+              aria-label="Changed since the last preview"
+              className="merge-changes"
+            >
+              <h5>Changed since the last preview</h5>
+              <ul>
+                {shown.changes.map((change, n) => (
+                  <li key={n}>{change.text}</li>
+                ))}
+              </ul>
+              {shown.askAgain > 0 && (
+                <p>
+                  {shown.askAgain === 1
+                    ? "One decision was about a changed value. Decide it again."
+                    : shown.askAgain +
+                      " decisions were about changed values. Decide them again."}
+                </p>
+              )}
+            </section>
+          )}
+          {shown && result && (
+            <>
+              <ul>
+                <Effective side={result.source} verb="Retire" />
+                <Effective side={result.survivor} verb="Keep" />
+              </ul>
+              {!!result.conflicts.length && (
+                <section aria-label="Decisions">
+                  <h5>Decisions</h5>
+                  {result.conflicts.map((conflict) => {
+                    const { title, help, answers } = question(conflict, result);
+                    return (
+                      <fieldset key={conflict.id}>
+                        <legend>
+                          {title}
+                          {!decisions[conflict.id] && " · not decided"}
+                        </legend>
+                        {help && <p>{help}</p>}
+                        {conflict.allowed.map((choice) => (
+                          <label key={choice}>
+                            <input
+                              type="radio"
+                              name={"merge " + conflict.id}
+                              checked={decisions[conflict.id] === choice}
+                              onChange={() => decide(conflict.id, choice)}
+                            />
+                            {answers[choice]}
+                          </label>
+                        ))}
+                      </fieldset>
+                    );
+                  })}
+                </section>
+              )}
+              <StockAmounts result={result} />
+              <section aria-label="Records this merge touches">
+                <h5>Records this merge touches</h5>
+                {result.categories.map((category) => (
+                  <details key={category.kind}>
+                    <summary>
+                      {heading(category.kind)} · {category.row_count}
+                      {category.marks.some(({ ref }) =>
+                        changed.has(placeOf(category.kind, ref)),
+                      ) && " · changed"}
+                    </summary>
+                    <ul>
+                      {category.rows.map((row) => {
+                        const place = placeOf(row.kind, row.ref);
+                        return (
+                          <MergeRow
+                            key={row.ref}
+                            row={row}
+                            survivor={kept}
+                            asked={waiting.has(place)}
+                            changed={changed.has(place)}
+                          />
+                        );
+                      })}
+                    </ul>
+                    {category.rows_truncated && (
+                      <p>
+                        Showing {category.rows.length} of {category.row_count}.
+                        The preview covers all of them.
+                      </p>
+                    )}
+                  </details>
+                ))}
+                <p>
+                  Not listed, because they are kept copies:{" "}
+                  {result.not_listed
+                    .map((name) => NOT_LISTED[name] ?? name)
+                    .join(", ")}
+                  .
+                </p>
+              </section>
+              <button type="button" disabled aria-describedby="merge-reason">
+                Merge foods
+              </button>
+              <p id="merge-reason">
+                {undecided.length
+                  ? `Decide ${undecided.length} more first. Merging is also not available yet.`
+                  : "Merging is not available yet. This only previews it."}
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

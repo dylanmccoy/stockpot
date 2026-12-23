@@ -1,0 +1,605 @@
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { expect, test, vi } from "vitest";
+import { CatalogPanel } from "./Catalog";
+import { FoodMerge, type MergePreview } from "./FoodMerge";
+import {
+  inTurn,
+  lost,
+  refuse,
+  renderPanel,
+  sent,
+  serve,
+  type Call,
+} from "./fakeServer";
+
+const PREVIEW = "POST /foods/merges/preview";
+type Category = MergePreview["categories"][number];
+type Row = Category["rows"][number];
+
+const food = (id: string, name: string) => ({
+  id,
+  name,
+  form: "",
+  state: "curated",
+  category_id: null,
+  household_id: null,
+});
+const a = food("a", "Scallions");
+const b = food("b", "Green onions");
+
+function row(kind: string, ref: string, changes: Partial<Row> = {}): Row {
+  return {
+    kind,
+    ref,
+    id: ref,
+    mark: ref + " 1",
+    group: "editable",
+    treatment: "move",
+    name: ref,
+    version: 1,
+    ...changes,
+  };
+}
+
+/** A category as the server sends it, with rows that were cut after the shown ones. */
+const category = (rows: Row[], cut: Row[] = []): Category => ({
+  kind: rows[0].kind,
+  rows,
+  row_count: rows.length + cut.length,
+  rows_truncated: !!cut.length,
+  marks: [...rows, ...cut].map(({ ref, mark, name }) => ({
+    ref,
+    mark,
+    name: name ?? null,
+  })),
+});
+
+const foods = category([
+  row("food", "a", { name: "Scallions", treatment: "retire" }),
+  row("food", "b", { name: "Green onions", treatment: "keep" }),
+]);
+const size = (id: string, name: string, value: string, mark = "1") =>
+  row("default", id + " g", {
+    name: name + " · g",
+    mark,
+    binding: id,
+    record: { food_id: id, unit: "g", size: value },
+  });
+const sizes = (mark = "1", value = "50") =>
+  category([
+    size("a", "Scallions", value, mark),
+    size("b", "Green onions", "75"),
+  ]);
+const grams = {
+  unit: "g",
+  state: "",
+  basis: "",
+  form: "",
+  active: "250",
+  stale: null,
+  estimated: false,
+  needs_count: false,
+  in_use: true,
+  amounts: [
+    { food_id: "a", value: "100", estimated: false, stale: false },
+    { food_id: "b", value: "150", estimated: false, stale: false },
+  ],
+};
+
+/** The digest follows from what the reply says, like the server's. */
+function reply(changes: Partial<MergePreview> = {}): MergePreview {
+  const said = {
+    source: { requested: a, ...a },
+    survivor: { requested: b, ...b },
+    categories: [foods],
+    buckets: [grams],
+    tracking: {
+      source: "quantity",
+      survivor: "quantity",
+      proposed: "quantity",
+    },
+    conflicts: [],
+    not_listed: [
+      "saved_replies",
+      "observations",
+      "learning_runs",
+      "background_jobs",
+    ],
+    confirmable: true,
+    preview_digest: "",
+    ...changes,
+  };
+  return {
+    ...said,
+    preview_digest: changes.preview_digest || JSON.stringify(said),
+  };
+}
+
+/** A pack size conflict, answered as the request says. */
+const packs =
+  (categories: () => Category[] = () => [foods, sizes()]) =>
+  (body: Record<string, unknown>) => {
+    const { pack } = body.decisions as Record<string, "keep" | "redirect">;
+    return reply({
+      categories: categories(),
+      confirmable: !!pack,
+      conflicts: [
+        {
+          id: "pack",
+          kind: "default",
+          rows: [
+            { kind: "default", ref: "a g" },
+            { kind: "default", ref: "b g" },
+          ],
+          allowed: ["keep", "redirect"],
+          decision: pack ?? null,
+        },
+      ],
+    });
+  };
+
+const SEARCH = {
+  "GET /catalog/search?q=onion": { foods: [b, food("c", "Chives")] },
+};
+
+async function choose(name = "Green onions") {
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Select " + name }),
+  );
+}
+
+/** Opens the panel for Scallions and keeps Green onions. */
+async function open(preview: unknown, wait = true) {
+  const calls = serve({ ...SEARCH, [PREVIEW]: preview });
+  const view = renderPanel(<FoodMerge food={a} />);
+  fireEvent.click(
+    screen.getByRole("button", { name: "Merge into another food" }),
+  );
+  fireEvent.change(screen.getByLabelText("Search foods for the food to keep"), {
+    target: { value: "onion" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Find foods for the food to keep" }),
+  );
+  await choose();
+  if (wait) await screen.findByText("Preview ready.");
+  return { calls, ...view };
+}
+
+const last = (calls: Call[]) => sent(calls, PREVIEW).slice(-1)[0].body;
+const again = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Preview again" }));
+const changed = () =>
+  screen.findByRole("region", { name: "Changed since the last preview" });
+const records = () =>
+  screen.getByRole("region", { name: "Records this merge touches" });
+
+test("opens from a food and retires it", async () => {
+  const calls = serve({
+    ...SEARCH,
+    "GET /catalog/search?q=scallions": { foods: [a] },
+    "GET /catalog/foods/a": {
+      ...a,
+      aliases: [],
+      relations: [],
+      recipes: [],
+    },
+    [PREVIEW]: reply(),
+  });
+  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Food name"), {
+    target: { value: "scallions" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Search catalog" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Scallions" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Merge into another food" }),
+  );
+  const merge = screen.getByRole("region", { name: "Merge this food" });
+  expect(merge).toHaveTextContent("Scallions would be retired.");
+  fireEvent.change(screen.getByLabelText("Search foods for the food to keep"), {
+    target: { value: "onion" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: "Find foods for the food to keep" }),
+  );
+  await choose();
+  expect(await screen.findByText("Preview ready.")).toBeVisible();
+  expect(merge).toHaveTextContent("Retire · Scallions");
+  expect(merge).toHaveTextContent("Keep · Green onions");
+  expect(sent(calls, PREVIEW)[0].body).toEqual({
+    source_id: "a",
+    survivor_id: "b",
+    decisions: {},
+  });
+});
+
+test("names the food each side stands for", async () => {
+  await open(
+    reply({
+      source: { requested: a, id: "c", name: "Spring onions", form: "sliced" },
+    }),
+  );
+  expect(
+    screen.getByText(/You chose Scallions, which was merged into it earlier/),
+  ).toHaveTextContent("Retire · Spring onions (sliced)");
+  expect(screen.queryByText(/You chose Green onions/)).toBeNull();
+});
+
+test("shows both amounts against the proposed total", async () => {
+  await open(
+    reply({
+      buckets: [
+        grams,
+        {
+          ...grams,
+          unit: "bunch",
+          active: "1",
+          amounts: [
+            { food_id: "a", value: "1", estimated: false, stale: false },
+          ],
+        },
+      ],
+    }),
+  );
+  const inGrams = screen.getByRole("region", { name: "Counted in g" });
+  expect(inGrams).toHaveTextContent("Scallions (retired) · 100 g now");
+  expect(inGrams).toHaveTextContent("Green onions (kept) · 150 g now");
+  expect(inGrams).toHaveTextContent(
+    "Proposed total · 250 g. This is not stock on hand.",
+  );
+  expect(
+    screen.getByRole("region", { name: "Counted in bunch" }),
+  ).toHaveTextContent("Proposed total · 1 bunch");
+});
+
+test("asks for a count only where the unit is tracked", async () => {
+  const stale = { active: null, stale: "150", needs_count: true };
+  await open(
+    reply({
+      buckets: [
+        {
+          ...grams,
+          ...stale,
+          amounts: [
+            { food_id: "b", value: "150", estimated: false, stale: true },
+          ],
+        },
+        {
+          ...grams,
+          ...stale,
+          unit: "presence",
+          stale: "low",
+          in_use: false,
+          amounts: [
+            { food_id: "a", value: "low", estimated: false, stale: true },
+          ],
+        },
+      ],
+    }),
+  );
+  const tracked = screen.getByRole("region", { name: "Counted in g" });
+  expect(tracked).toHaveTextContent("150 g now · out of date");
+  expect(tracked).toHaveTextContent("Count needed: 150 g is out of date");
+  expect(tracked).not.toHaveTextContent("Proposed total");
+  const other = screen.getByRole("region", { name: "Without an amount" });
+  expect(other).toHaveTextContent("Kept but not tracked");
+  expect(other).not.toHaveTextContent("Count needed");
+});
+
+test("names what changed since the last preview", async () => {
+  const at = (mark: string) =>
+    reply({
+      categories: [
+        foods,
+        category([row("balance", "a g", { name: "Scallions · g", mark })]),
+        category([
+          row("cooking_plan", "secret", {
+            private: true,
+            name: undefined,
+            mark,
+          }),
+        ]),
+        ...(mark === "2"
+          ? [category([row("meal_cook_record", "r", { name: "Pasta" })])]
+          : [category([row("alias", "Bulb")])]),
+      ],
+    });
+  await open(
+    inTurn(at("1"), at("2"), reply({ categories: at("2").categories })),
+  );
+  again();
+  const list = await changed();
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent),
+  ).toEqual([
+    "Stock amount Scallions · g changed.",
+    "A cooking plan changed.",
+    "Meal cook record Pasta is new.",
+    "Alias Bulb is no longer listed.",
+  ]);
+  expect(list).not.toHaveTextContent("secret");
+  expect(within(records()).getByText(/^Stock amounts · 1/)).toHaveTextContent(
+    "Stock amounts · 1 · changed",
+  );
+});
+
+test("says when nothing changed, and when only the result did", async () => {
+  const same = reply();
+  const { calls } = await open(
+    inTurn(same, same, {
+      ...same,
+      preview_digest: "other",
+      tracking: { ...same.tracking, proposed: "always" },
+    }),
+  );
+  again();
+  expect(
+    await screen.findByText("Nothing changed since the last preview."),
+  ).toBeVisible();
+  again();
+  expect(await changed()).toHaveTextContent("The proposed tracking changed.");
+  expect(sent(calls, PREVIEW)).toHaveLength(3);
+});
+
+test("names a changed row that was cut", async () => {
+  const at = (mark: string) =>
+    reply({
+      categories: [
+        category(
+          [row("stock_change", "first", { group: "immutable" })],
+          [row("stock_change", "last", { name: "add · 2026-12-01", mark })],
+        ),
+      ],
+    });
+  await open(inTurn(at("1"), at("2")));
+  expect(records()).toHaveTextContent(
+    "Showing 1 of 2. The preview covers all of them.",
+  );
+  again();
+  expect(await changed()).toHaveTextContent(
+    "Stock change add · 2026-12-01 changed.",
+  );
+});
+
+test("merge stays disabled and says why", async () => {
+  await open(packs());
+  const merge = screen.getByRole("button", { name: "Merge foods" });
+  expect(merge).toBeDisabled();
+  expect(merge).toHaveAccessibleDescription(/^Decide 1 more first/);
+  fireEvent.click(screen.getByLabelText(/Keep the surviving food’s: 75 g/));
+  await screen.findByText("Preview updated.");
+  expect(merge).toBeDisabled();
+  expect(merge).toHaveAccessibleDescription(/^Merging is not available yet/);
+});
+
+test("says which copies are not listed", async () => {
+  await open(reply());
+  expect(records()).toHaveTextContent(
+    "Not listed, because they are kept copies: saved replies, recorded observations, learning runs, background jobs.",
+  );
+});
+
+test("keeps a decision only while its values are the same", async () => {
+  let categories = [foods, sizes()];
+  const { calls } = await open(packs(() => categories));
+  const use = () => screen.getByLabelText(/Use the retired food’s: /);
+  fireEvent.click(use());
+  await screen.findByText("Preview updated.");
+  expect(use()).toBeChecked();
+  // Another record changed, so the decision still applies.
+  categories = [foods, sizes(), category([row("alias", "Bulb")])];
+  again();
+  expect(await changed()).toHaveTextContent("Alias Bulb is new.");
+  expect(use()).toBeChecked();
+  expect(last(calls).decisions).toEqual({
+    pack: "redirect",
+  });
+  // Its own value changed, so it is asked again.
+  categories = [foods, sizes("2", "60"), categories[2]];
+  again();
+  await waitFor(() => expect(use()).not.toBeChecked());
+  expect(await changed()).toHaveTextContent(
+    "One decision was about a changed value. Decide it again.",
+  );
+  expect(screen.getByLabelText(/Use the retired food’s: 60 g/)).toBeVisible();
+  expect(last(calls).decisions).toEqual({});
+});
+
+test("drops a decision whose conflict is gone without sending it", async () => {
+  const { calls } = await open(
+    inTurn(packs(), packs(), packs(), reply({ categories: [foods] })),
+  );
+  fireEvent.click(screen.getByLabelText(/Keep the surviving food’s/));
+  await screen.findByText("Preview updated.");
+  again();
+  expect(await changed()).toHaveTextContent("is no longer listed.");
+  expect(screen.queryByText(/Decide it again/)).toBeNull();
+  expect(sent(calls, PREVIEW)).toHaveLength(4);
+});
+
+test("a failed refresh keeps the preview and decisions", async () => {
+  let fail = false;
+  const answer = packs();
+  await open((body: Record<string, unknown>) => (fail ? lost() : answer(body)));
+  fireEvent.click(screen.getByLabelText(/Use the retired food’s: 50 g/));
+  await screen.findByText("Preview updated.");
+  fail = true;
+  again();
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The last preview is still shown.",
+  );
+  expect(screen.getByLabelText(/Use the retired food’s: 50 g/)).toBeChecked();
+  expect(
+    screen.getByRole("region", { name: "Counted in g" }),
+  ).toHaveTextContent("250 g");
+  // A decision that could not be sent stays too, and the next preview sends it.
+  fireEvent.click(screen.getByLabelText(/Keep the surviving food’s: 75 g/));
+  await screen.findByRole("alert");
+  fail = false;
+  again();
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  await screen.findByText("Nothing changed since the last preview.");
+  expect(
+    screen.getByLabelText(/Keep the surviving food’s: 75 g/),
+  ).toBeChecked();
+});
+
+test("a late preview reaches no other account or pair", async () => {
+  const waiting: Array<(value: unknown) => void> = [];
+  const held = () => new Promise((resolve) => waiting.push(resolve));
+  const { rerender } = await open(held, false);
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  await choose("Chives");
+  await waitFor(() => expect(waiting).toHaveLength(2));
+  const chives = food("c", "Chives");
+  await act(async () =>
+    waiting[1](reply({ survivor: { requested: chives, ...chives } })),
+  );
+  expect(await screen.findByText("Preview ready.")).toBeVisible();
+  await act(async () => waiting[0](reply()));
+  const merge = screen.getByRole("region", { name: "Merge this food" });
+  expect(merge).toHaveTextContent("Keep · Chives");
+  expect(merge).not.toHaveTextContent("Keep · Green onions");
+  // The next account sees nothing that was asked for this one.
+  again();
+  await waitFor(() => expect(waiting).toHaveLength(3));
+  sessionStorage.setItem("platform-token", "bob");
+  rerender(<FoodMerge key="bob" food={a} />);
+  await act(async () => waiting[2](reply()));
+  expect(screen.queryByText("Keep", { exact: false })).toBeNull();
+});
+
+test("an ended session signs out", async () => {
+  const { signOut } = await open(refuse(401, "Sign in again"), false);
+  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
+});
+
+test("each row and decision reads without color", async () => {
+  const labels = ["editable", "pinned", "immutable"] as const;
+  await open(
+    inTurn(
+      ...["1", "2"].map((mark) =>
+        packs(() => [
+          foods,
+          sizes(),
+          category([
+            row("balance", "a g", {
+              name: "Scallions · g",
+              record: { value: "100", unit: "g", stale: 1 },
+              mark,
+            }),
+          ]),
+          category(labels.map((group) => row("cook_review", group, { group }))),
+          category([
+            row("cooking_plan", "0123456789abcdef", {
+              private: true,
+              name: undefined,
+              id: undefined,
+              version: undefined,
+              treatment: "resolve",
+            }),
+          ]),
+          category([
+            row("manual_preference", "m", {
+              name: "Green onions · g",
+              treatment: "outranked",
+              outranked_by: "Scallions · g",
+              record: { capability: "purchase.size", value: "75" },
+            }),
+            row("manual_preference", "n", {
+              private: true,
+              name: undefined,
+              treatment: "retire",
+            }),
+          ]),
+        ]),
+      ),
+    ),
+  );
+  again();
+  await changed();
+  const rowOf = (words: string | RegExp) =>
+    within(records()).getByText(words).closest("li")!;
+  expect(rowOf("editable")).toHaveTextContent("Editable");
+  expect(rowOf("pinned")).toHaveTextContent("Pinned");
+  expect(rowOf("immutable")).toHaveTextContent("Permanent");
+  expect(rowOf("Scallions · g · 100 g")).toHaveTextContent(
+    "Out of date" + "Changed since the last preview",
+  );
+  expect(rowOf("Another member’s cooking plan")).toHaveTextContent(
+    "Stays as written, read as the surviving food",
+  );
+  expect(rowOf(/Package size · 75/)).toHaveTextContent(
+    "Replaced by the saved package size Scallions · g",
+  );
+  expect(rowOf("Another member’s choice set by hand")).toHaveTextContent(
+    "Their choice for the surviving food stays",
+  );
+  const asked = screen.getByRole("group", {
+    name: "Different saved package sizes: Scallions · g and Green onions · g · not decided",
+  });
+  expect(
+    within(asked)
+      .getAllByRole("radio")
+      .map((radio) => (radio as HTMLInputElement).labels![0].textContent),
+  ).toEqual([
+    "Keep the surviving food’s: 75 g (Green onions · g)",
+    "Use the retired food’s: 50 g (Scallions · g)",
+  ]);
+});
+
+test("each kind of conflict says what its answers do", async () => {
+  const setting = row("setting", "s", {
+    name: "Scallions",
+    record: { mode: "always" },
+  });
+  const relation = row("relationship", "r", {
+    name: "Scallions satisfies Green onions",
+  });
+  const foodRows = [
+    { kind: "food", ref: "a" },
+    { kind: "food", ref: "b" },
+  ];
+  const conflict = (
+    kind: string,
+    rows: Array<{ kind: string; ref: string }>,
+    allowed: Array<"keep" | "redirect" | "retire">,
+  ) => ({ id: kind, kind, rows, allowed, decision: null });
+  await open(
+    reply({
+      source: { requested: a, ...a, form: "sliced" },
+      categories: [
+        foods,
+        category([setting]),
+        category([relation]),
+        category([row("category", "herbs", { name: "Herbs", binding: "b" })]),
+      ],
+      conflicts: [
+        conflict("form", foodRows, []),
+        conflict("category", foodRows, ["keep", "redirect"]),
+        conflict("tracking", [setting], ["keep", "redirect"]),
+        conflict("self_link", [relation], ["retire"]),
+      ],
+    }),
+  );
+  const decisions = screen.getByRole("region", { name: "Decisions" });
+  expect(decisions).toHaveTextContent("so these foods cannot be merged");
+  for (const label of [
+    "Keep the surviving food’s: Herbs",
+    "Use the retired food’s: no category",
+    "Keep the surviving food’s: quantity",
+    "Use the retired food’s: always",
+    "Stop using it",
+  ])
+    expect(within(decisions).getByLabelText(label)).toBeVisible();
+  expect(decisions).toHaveTextContent("it would link the food to itself");
+});
