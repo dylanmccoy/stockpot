@@ -17,8 +17,18 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 MODEL_POLICIES = ("default", "auto")
 # always: check every import. uncertain: check only drafts that need a second opinion. disabled: no checks.
 VERIFICATIONS = ("always", "uncertain", "disabled")
-# The queue has no health route that says a job can run. It answers 404 for this job, which is never issued.
+# An older queue has no health route. It answers 404 for this job, which is never issued.
 PROBE_JOB = "stockpot-availability-check"
+# The states of a queue that runs jobs. Each names its mode, never the model a request gets.
+RUNNING = ("full", "low", "coding")
+READY = ("The queue is ready and taking work. A request may still wait for its turn or its model. "
+         "This does not show which model will answer.")
+# An idle queue with no model loaded reports the same state as one that makes way for other work.
+PAUSED = ("The queue is paused. A request waits there until it resumes. It may be keeping memory free until work "
+          "arrives, or the computer may be busy. The queue does not say which.")
+UNKNOWN_STATE = "The queue answered, but it does not say that it is ready or paused. A request might wait there."
+NO_HEALTH = ("The queue answered, but it cannot report its state. It may be paused. "
+             "This does not show that a model is ready.")
 NOT_CONFIGURED = "Local AI is not configured"
 DISABLED = "Local AI checks are turned off"
 TEXT_ONLY = "The local queue is set up for text only"
@@ -160,18 +170,32 @@ def poll(provider, job_id):
     return value
 
 
+def _state(provider):
+    """What the queue says about itself. Its capabilities say no more about readiness, or about pictures."""
+    status, value = _exchange(provider, "GET", "/health")
+    if status == 404:
+        try:
+            poll(provider, PROBE_JOB)
+        except UnknownJob:
+            pass
+        return NO_HEALTH
+    state = value.get("state")
+    if status != 200 or not isinstance(state, str):
+        raise Uncertain("The local queue returned no state.")
+    if state == "paused":
+        return PAUSED
+    return READY if state in RUNNING and value.get("status") == "ok" else UNKNOWN_STATE
+
+
 def availability(provider):
-    """One deliberate question to the queue. Hold no transaction while it waits."""
+    """Whether the queue answers, and its state. Hold no transaction while it waits."""
     try:
-        poll(provider, PROBE_JOB)
-    except UnknownJob:
-        pass
+        message = _state(provider)
     except NotSent:
         return {"destination": provider.url, "available": False, "message": "The queue cannot be reached."}
     except QueueError:
         return {"destination": provider.url, "available": False, "message": "The queue gave no valid answer."}
-    return {"destination": provider.url, "available": True,
-            "message": "The queue answered. This does not show that a model is ready."}
+    return {"destination": provider.url, "available": True, "message": message}
 
 
 def cancel(provider, job_id):

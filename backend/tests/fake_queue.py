@@ -1,6 +1,7 @@
 """A loopback stand-in for the local queue. It speaks the original broker contract.
 
 `dedup=True` adds the upgraded broker's idempotency keys and cancel replies.
+`health` adds its health report.
 """
 
 import json
@@ -17,6 +18,8 @@ class FakeQueue:
         self.lose_acknowledgement = False
         self.submit_status = None        # refuse every submission with an HTTP status
         self.poll_status = None          # force an HTTP status on every poll
+        self.health = None               # (HTTP status, body) for GET /health. None is a queue without one
+        self.location = None             # where a redirecting health report points
         self.on_submit = None            # called with each accepted body
         self.gate = None                 # threading.Event that holds submit and poll
         self.entered = Event()
@@ -32,6 +35,8 @@ class FakeQueue:
                 self.send_response(status)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(data)))
+                if 300 <= status < 400:
+                    self.send_header("Location", queue.location)
                 self.end_headers()
                 self.wfile.write(data)
 
@@ -60,6 +65,10 @@ class FakeQueue:
             def do_GET(self):
                 queue.requests.append(("GET", self.path))
                 self.hold()
+                if self.path == "/health" and queue.health:
+                    return self.reply(*queue.health)
+                if self.path == "/health":
+                    return self.reply(404, {"error": "Not found"})
                 if queue.poll_status:
                     return self.reply(queue.poll_status, {"error": "unavailable"})
                 job = queue.jobs.get(self.path.removeprefix("/queue/jobs/"))

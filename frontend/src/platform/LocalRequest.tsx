@@ -76,7 +76,7 @@ export function jobStatus(job: LocalJob, outcomes: Outcomes) {
 const seconds = (value: number | null | undefined) =>
   value === null || value === undefined ? "unknown" : `${value} s`;
 
-/** Where requests go, and one deliberate question to it. The question sends nothing else. */
+/** Where requests go, and one deliberate question about its state. The question sends nothing else. */
 export function QueueConnection({
   path,
   local,
@@ -115,7 +115,7 @@ export function QueueConnection({
       {busy && <p role="status">Testing the connection.</p>}
       {availability && (
         <p role="status">
-          {availability.available ? "Available. " : "Not available. "}
+          {!availability.available && "Not available. "}
           {availability.message}
         </p>
       )}
