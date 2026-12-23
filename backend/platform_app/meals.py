@@ -11,7 +11,7 @@ from platform_app.catalog import visible
 from platform_app.components import identify
 from platform_app.cook_plan import ComponentChoice, optional_default, optional_lines
 from platform_app.database import one
-from platform_app.food_uses import EDITABLE, Use, reading
+from platform_app.food_uses import EDITABLE, Use, reading, selected
 from platform_app.ingredient_models import requirements
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -307,12 +307,13 @@ def delete(engine, actor, identity, payload):
 
 def naming(connection, household, wanted):
     """Every saved meal with a dish that names a wanted food."""
-    rows = execute(connection, """SELECT m.id, m.name, m.version, d.selections, d.component_choices FROM meals m
+    rows = execute(connection, """SELECT m.id, m.name, m.version, d.revision_id, d.selections, d.component_choices FROM meals m
         JOIN meal_dishes d ON d.meal_id = m.id WHERE m.household_id = :household
         ORDER BY m.name, m.id, d.position""", household=household).mappings()
     saved = {}
     for row, uses in reading(rows, wanted, "selections", "component_choices"):
-        found = saved.setdefault(row["id"], (row, []))[1]
+        _, found, picks = saved.setdefault(row["id"], (row, [], []))
         found.extend(use for use in uses if use not in found)
-    for row, uses in saved.values():
-        yield Use("meal", EDITABLE, row["id"], row["name"], version=row["version"], uses=uses)
+        picks += selected(row["revision_id"], json.loads(row["selections"]), json.loads(row["component_choices"]))
+    for row, uses, picks in saved.values():
+        yield Use("meal", EDITABLE, row["id"], row["name"], version=row["version"], uses=uses, picks=picks)

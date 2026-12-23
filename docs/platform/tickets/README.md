@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `fc12cbf`, **77 of 90 tickets merged**. None is in progress, seven tickets are planned and six are deferred. **[P13B1](P13B1.md) is ready.**
+At `origin/main` `279bd8a`, **78 of 90 tickets merged**. None is in progress, six tickets are planned and six are deferred. **[P13B2](P13B2.md) is ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -160,7 +160,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P13A1b — Review all food merge references](P13A1b.md) | P13A1a | Merged · #319 · `d515da8` |
 | [P13A2a — Resolve live food IDs across consumers](P13A2a.md) | P13A1b | Merged · #323 · `dfd4128` |
 | [P13A2b — Commit a reviewed food merge](P13A2b.md) | P13A2a | Merged · #335 · `fc12cbf` |
-| [P13B1 — Undo a separable merge](P13B1.md) | P13A2b | Planned |
+| [P13B1 — Undo a separable merge](P13B1.md) | P13A2b | Merged · #340 · `279bd8a` |
 | [P13B2 — Reconcile a manual food split](P13B2.md) | P13B1 | Planned |
 | [R01A — Rehearse supervised worker recovery](R01A.md) | P20, P21B, F04, F05 | Merged · #215 · `18b2d61` |
 | [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b | Planned |

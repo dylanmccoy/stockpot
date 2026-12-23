@@ -3,6 +3,7 @@
 `visible` returns the row of the ID it was given, also for a food that was merged into another.
 Everything else here answers for the foods that are in use now.
 """
+from collections.abc import Set
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 import json
@@ -77,14 +78,14 @@ def retired_relations(connection, household):
     return set(execute(connection, "SELECT relation_id FROM retired_relations WHERE household_id=:h", h=household).scalars())
 
 
-def live_relations(connection, household, redirects):
+def live_relations(connection, household, redirects, returning: Set[str] = frozenset()):
     """The household's relationships between the foods that are in use now, by ID.
 
     One that a merge retired or that is between two foods that became the same is gone. Where several
     became the same, the one whose foods were merged most recently counts, and one that names both
-    foods in use comes first.
+    foods in use comes first. `returning` has the IDs of retired ones to count all the same.
     """
-    retired = retired_relations(connection, household)
+    retired = retired_relations(connection, household).difference(returning)
     relations = [dict(row) for row in execute(connection, """SELECT * FROM food_relations
         WHERE household_id IS NULL OR household_id=:h ORDER BY id""", h=household).mappings() if row["id"] not in retired]
     if not redirects:
@@ -118,9 +119,20 @@ def _approved(relation, kind, choice, redirects):
         food_redirects.resolve(redirects, relation["source_id"]) == food_redirects.resolve(redirects, choice["food_id"]))
 
 
-def validate_choices(connection, document, household):
-    """Refuse a choice whose food, wording or relationship does not match the catalog. Keeps every ID as sent."""
-    redirects = food_redirects.saved(connection, household)
+def stands_in(redirects, relations, requested, actual):
+    """Whether one food is the one asked for, or satisfies it by one of these live relationships."""
+    requested, actual = (food_redirects.resolve(redirects, food) for food in (requested, actual))
+    return requested == actual or any(
+        (relation["source_id"], relation["target_id"], relation["kind"]) == (actual, requested, "satisfies")
+        for relation in relations)
+
+
+def validate_choices(connection, document, household, redirects=None):
+    """Refuse a choice whose food, wording or relationship does not match the catalog. Keeps every ID as sent.
+
+    Pass `redirects` to ask what the household's catalog would say with other ones.
+    """
+    redirects = food_redirects.saved(connection, household) if redirects is None else redirects
     for line in document.get("ingredients", []):
         for requirement in (line.get("interpretation") or {}).get("requirements", []):
             for choice in requirement["choices"]:
@@ -232,7 +244,8 @@ def search(connection, household, query, limit=SEARCH_LIMIT):
     return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:limit]
 
 
-def mutate(engine, actor, payload, action, perform):
+def mutate(engine, actor, payload, action, perform, **target):
+    """`target` names the record in the URL, unless `action` does."""
     def change(c):
         result = perform(c)
         record(c, "catalog:" + payload.operation_id, action, Observation(
@@ -240,7 +253,7 @@ def mutate(engine, actor, payload, action, perform):
             action=action, source=result["id"], revision=None, result="approved", choice="deliberate"))
         return result
 
-    return operations.run(engine, actor, payload.operation_id, action, operations.sent(payload), change, about=[])
+    return operations.run(engine, actor, payload.operation_id, action, operations.sent(payload, **target), change, about=[])
 
 
 def clean_name(name):

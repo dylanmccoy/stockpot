@@ -12,7 +12,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from threading import Event
 
 log = logging.getLogger("stockpot.worker")
 
@@ -45,7 +44,25 @@ def claim_single_instance(database: Path):
     return handle
 
 
-def run(worker, database: Path, stop: Event, interval=1.0):
+class Stop:
+    """A stop request for signal handlers to set. It takes no lock: a second signal deadlocks `Event.set`."""
+
+    requested = False
+
+    def set(self, *_):
+        self.requested = True
+
+    def is_set(self):
+        return self.requested
+
+    def wait(self, seconds):
+        deadline = time.monotonic() + seconds
+        while not self.requested and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return self.requested
+
+
+def run(worker, database: Path, stop: Stop, interval=1.0):
     """Tick until stopped. One failing stage must not end the loop."""
     with claim_single_instance(database):
         while not stop.is_set():
@@ -59,7 +76,7 @@ def run(worker, database: Path, stop: Event, interval=1.0):
                 stop.wait(interval)
 
 
-def supervise(run_child, stop: Event, clock=time.monotonic):
+def supervise(run_child, stop: Stop, clock=time.monotonic):
     """Restart the worker when it exits, doubling the delay while it keeps failing.
 
     A second worker or an incompatible database stays that way, so those exits are final.
@@ -82,9 +99,9 @@ def main(argv=None):
     path, url = os.environ.get("STOCKPOT_PLATFORM_DB"), os.environ.get("STOCKPOT_PLATFORM_INFERENCE_URL")
     if not path or not url:
         raise SystemExit("Set STOCKPOT_PLATFORM_DB and STOCKPOT_PLATFORM_INFERENCE_URL")
-    stop = Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    signal.signal(signal.SIGINT, lambda *_: stop.set())
+    stop = Stop()
+    signal.signal(signal.SIGTERM, stop.set)
+    signal.signal(signal.SIGINT, stop.set)
     if "--child" in argv:
         from platform_app import queue_client
         from platform_app.database import IncompatibleDatabase, open_database
@@ -117,4 +134,8 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    code = main()
+    # Python drops its handlers while it exits. A second signal then would end a clean stop with an error.
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    raise SystemExit(code)

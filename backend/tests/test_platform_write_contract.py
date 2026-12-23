@@ -54,6 +54,7 @@ UNKEYED = {
     "POST /api/image-sources/{source_id}/availability": "read only, one question to the local queue",
     "POST /api/stock/settings/preview": "read only",
     "POST /api/foods/merges/preview": "read only",
+    "POST /api/foods/merges/{merge_id}/undo/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/evaluation-bundles/preview": "read only",
     "POST /api/training-exports/preview": "read only",
@@ -146,6 +147,7 @@ STALE = {
     "POST /api/stock/recalibrate-package": {"version": "stock_changed"},
     "POST /api/stock/settings": {"preview_digest": "preview_changed"},
     "POST /api/foods/merges": {"preview_digest": "preview_changed"},
+    "POST /api/foods/merges/{merge_id}/undo": {"preview_digest": "preview_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"job_id": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
     "POST /api/food-proposals/{proposal_id}/retry-term": {"job_id": "proposal_changed"},
@@ -848,6 +850,19 @@ def _(k):
     body = {"source_id": source, "survivor_id": survivor, "decisions": {f"self_link:{relation['id']}": "retire"}}
     preview = k.client.post("/api/foods/merges/preview", json=body).json()
     return {}, {**body, "preview_digest": preview["preview_digest"]}, {"survivor_id": other, "decisions": {}}
+
+
+@sample("POST /api/foods/merges/{merge_id}/undo")
+def _(k):
+    source, survivor = (fixtures.food(k.client, name, name)["id"] for name in ("Garden scallions", "Market scallions"))
+    for key, food in (("stock-source", source), ("stock-survivor", survivor)):
+        k.track(food, "quantity")
+        fixtures.stock(k.client, food, "100", operation=key)
+    body = {"source_id": source, "survivor_id": survivor, "decisions": {}}
+    preview = k.client.post("/api/foods/merges/preview", json=body).json()
+    merged = k.send("POST", "/api/foods/merges", {**body, "preview_digest": preview["preview_digest"]})
+    shown = k.client.post(f"/api/foods/merges/{merged['id']}/undo/preview", json={}).json()
+    return {"merge_id": merged["id"]}, {"preview_digest": shown["preview_digest"]}, {}
 
 
 @sample("POST /api/measurements/evidence")
