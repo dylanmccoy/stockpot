@@ -1,10 +1,8 @@
-import { expect } from "@playwright/test";
-import { register, test } from "./fixtures";
+import { expect, type Page } from "@playwright/test";
+import { SCREENS, register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
-test("history, independent variants and reversible archive", async ({
-  signedInPage: page,
-}) => {
+const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("History soup");
   await page.getByLabel("Ingredient 1").count(); // Add a line before editing it.
@@ -52,7 +50,12 @@ test("history, independent variants and reversible archive", async ({
   await expect(
     page.getByRole("heading", { name: "Soup variant" }),
   ).toBeVisible();
-});
+};
+for (const [screen, viewport] of Object.entries(SCREENS))
+  test.describe(screen, () => {
+    test.use({ viewport });
+    test("history, independent variants and reversible archive", keepHistory);
+  });
 
 test("phone keyboard archive preview and confirmed removal", async ({
   page,

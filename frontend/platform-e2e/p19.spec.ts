@@ -1,17 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type PlaywrightTestArgs } from "@playwright/test";
+import { SCREENS, register } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
-test("cook review records once and reopens feedback on a phone", async ({
-  page,
-  request,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p19_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+const recordCooking = async ({ page, request }: PlaywrightTestArgs) => {
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
@@ -97,4 +89,9 @@ test("cook review records once and reopens feedback on a phone", async ({
   await pressEnter(page.getByRole("button", { name: "Cancel", exact: true }));
   await expect(page.getByText("800 g wheat flour")).toBeVisible();
   await expect(page.getByText("Revision 1")).toBeVisible();
-});
+};
+for (const [screen, viewport] of Object.entries(SCREENS))
+  test.describe(screen, () => {
+    test.use({ viewport });
+    test("cook review records once and reopens feedback", recordCooking);
+  });

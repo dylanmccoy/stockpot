@@ -1,4 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { call } from "./cooking";
+import { SCREENS, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 test("review independent cards and conflicting evidence on a phone", async ({
@@ -48,3 +50,100 @@ test("review independent cards and conflicting evidence on a phone", async ({
   await pressEnter(page.getByRole("button", { name: "Soup", exact: true }));
   await expect(page.getByText("Simmer")).toBeVisible();
 });
+
+const card = (title: string, groups: Record<string, string[]>, steps: string) =>
+  `<h1>${title}</h1><h2>Ingredients</h2>${Object.entries(groups)
+    .map(
+      ([name, lines]) =>
+        `<h3>${name}</h3><ul>${lines.map((line) => `<li>${line}</li>`).join("")}</ul>`,
+    )
+    .join("")}<h2>Directions</h2><ol>${steps}</ol>`;
+const noisy =
+  "<nav><a href='/'>Home</a> <a href='/shop'>Shop knives</a></nav><aside>Subscribe to our letter</aside>" +
+  card("Garlic bread", { Bread: ["1 loaf"] }, "<li>Toast it</li>") +
+  "<div>Advert: 20 g of protein in every bar</div>" +
+  card(
+    "Tomato soup",
+    { Soup: ["1 kg tomatoes", "2 onions"], Topping: ["20 g basil"] },
+    "<li>Fry the onions</li><li>Add the tomatoes</li><li>Simmer</li><li>Top with basil</li>",
+  ) +
+  "<h2>Comments</h2><p>My family loved it. I used 3 onions.</p><footer>All rights reserved</footer>";
+
+// Also run with PLATFORM_TEST_PROVIDER=off, where the household has no local AI.
+for (const [screen, viewport] of Object.entries(SCREENS))
+  test.describe(screen, () => {
+    test.use({ viewport });
+
+    test("one corrected card of a noisy page is saved with its origin, groups and steps", async ({
+      signedInPage: page,
+    }) => {
+      const press = (name: string, nth = 0) =>
+        pressEnter(page.getByRole("button", { name, exact: true }).nth(nth));
+      await press("Import recipe");
+      await page.getByLabel("Source format").selectOption("text/html");
+      await page.getByLabel("Paste source").fill(noisy);
+      await page
+        .getByLabel("Origin URL (optional)")
+        .fill("https://example.com/soup-night");
+      await press("Capture for review");
+      const cards = page.getByRole("region", { name: "Recipe candidates" });
+      await expect(cards.getByRole("button")).toHaveText([
+        "Garlic bread",
+        "Tomato soup",
+      ]);
+      if (process.env.PLATFORM_TEST_PROVIDER === "off")
+        await expect(
+          page.getByText("Local AI is not configured."),
+        ).toBeVisible();
+
+      await press("Tomato soup");
+      await expect(page.getByLabel("Reviewed title")).toHaveValue(
+        "Tomato soup",
+      );
+      await page
+        .getByRole("textbox", { name: "Soup · Ingredient 2" })
+        .fill("3 onions");
+      // The comment follows the last card, so it is offered as a step. The cook takes it out.
+      const comment = page.getByRole("textbox", { name: "Comments · Step 5" });
+      await expect(comment).toHaveValue(/^My family loved it/);
+      await press("Remove", 7);
+      await expect(comment).toHaveCount(0);
+      await press("Approve and save recipe");
+      await expect(page.getByText("Status · approved")).toBeVisible();
+
+      await page.reload();
+      await press("Load library");
+      expect(
+        (
+          await call<{ recipes: Array<{ title: string }> }>(
+            page,
+            "GET",
+            "/recipes",
+          )
+        ).recipes.map(({ title }) => title),
+      ).toEqual(["Tomato soup"]);
+      await press("Tomato soup");
+      const recipe = page.getByRole("article");
+      const under = (name: string) =>
+        recipe
+          .getByRole("heading", { name, exact: true })
+          .locator("xpath=..")
+          .getByRole("listitem");
+      await expect(under("Soup")).toHaveText([/^1 kg tomatoes/, /^3 onions/]);
+      await expect(under("Topping")).toHaveText([/^20 g basil/]);
+      await expect(
+        recipe.locator("ol").first().getByRole("listitem"),
+      ).toHaveText([
+        "Fry the onions",
+        "Add the tomatoes",
+        "Simmer",
+        "Top with basil",
+      ]);
+      await press("View import evidence");
+      await expect(
+        page.getByText("Origin · https://example.com/soup-night"),
+      ).toBeVisible();
+      await page.getByText("Initial extraction").click();
+      await expect(page.getByText("2 onions")).toBeVisible();
+    });
+  });

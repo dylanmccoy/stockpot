@@ -1,17 +1,9 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type PlaywrightTestArgs } from "@playwright/test";
+import { SCREENS, register } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
-test("checked purchases are received once, leave the remainder outstanding and survive reload", async ({
-  page,
-  request,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p18_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
+  await register(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
@@ -108,7 +100,15 @@ test("checked purchases are received once, leave the remainder outstanding and s
     draft2.getByText("Still outstanding · 1 package · 500 g"),
   ).toBeVisible();
   await expect(draft2.getByLabel("Mark for purchase")).not.toBeChecked();
-});
+};
+for (const [screen, viewport] of Object.entries(SCREENS))
+  test.describe(screen, () => {
+    test.use({ viewport });
+    test(
+      "checked purchases are received once, leave the remainder outstanding and survive reload",
+      receivePurchases,
+    );
+  });
 
 test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   page,

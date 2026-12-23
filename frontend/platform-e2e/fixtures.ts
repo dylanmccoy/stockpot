@@ -17,3 +17,9 @@ export const test = base.extend<{ signedInPage: Page }>({
     await runTest(page);
   },
 });
+
+/** The sizes that the release checks compare. */
+export const SCREENS = {
+  phone: { width: 390, height: 844 },
+  desktop: { width: 1280, height: 720 },
+};
