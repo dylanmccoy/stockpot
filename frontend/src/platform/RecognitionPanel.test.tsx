@@ -207,9 +207,7 @@ test("shows the page, destination and what is sent before the button", async () 
     ).toBeTruthy();
   expect(calls.every((call) => call.method === "GET")).toBe(true);
   await user.click(button("Test connection to the local queue"));
-  expect(
-    await screen.findByText(/Available\. The queue answered/),
-  ).toBeVisible();
+  expect(await screen.findByText("The queue answered.")).toBeVisible();
   expect(sent(calls, ASK)).toEqual([]);
 });
 

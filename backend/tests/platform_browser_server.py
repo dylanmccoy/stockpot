@@ -226,6 +226,7 @@ def main():
         database = Path(directory).resolve() / "platform.sqlite"
         queue, stop = FakeQueue(), Event()
         queue.on_submit = lambda job: answer(queue, job)
+        queue.health = (200, {"status": "ok", "state": "paused"})  # As the real one is before work arrives.
         # PLATFORM_TEST_PROVIDER=off serves the app as a household with no provider or worker has it.
         # PLATFORM_TEST_VERIFICATION sets the household's verification policy: always, uncertain or disabled.
         verification = os.environ.get("PLATFORM_TEST_VERIFICATION", "always")
