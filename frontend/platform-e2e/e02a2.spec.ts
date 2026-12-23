@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   expect,
   test,
@@ -235,7 +236,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_kb_${Date.now()}`);
+    const token = await signUp(page, `e02a2_kb_${randomUUID()}`);
     await createCarbonara(request, token, "e02a2-kb");
     await openEngineering(page);
     await expect(
@@ -295,7 +296,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_touch_${Date.now()}`);
+    const token = await signUp(page, `e02a2_touch_${randomUUID()}`);
     await createCarbonara(request, token, "e02a2-touch");
     await openEngineering(page);
     await page.getByRole("button", { name: "[A] to Emulsify sauce" }).tap();
@@ -337,7 +338,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_layout_${Date.now()}`);
+    const token = await signUp(page, `e02a2_layout_${randomUUID()}`);
     await createCarbonara(request, token, "e02a2-layout");
     await openEngineering(page);
     await saveScale2(page);
@@ -419,7 +420,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_hidden_${Date.now()}`);
+    const token = await signUp(page, `e02a2_hidden_${randomUUID()}`);
     await createCarbonara(request, token, "e02a2-hidden");
     await openEngineering(page);
     await expect(
@@ -467,7 +468,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_qq_${Date.now()}`);
+    const token = await signUp(page, `e02a2_qq_${randomUUID()}`);
     await createCarbonara(request, token, "e02a2-qq");
     await openEngineering(page);
     await saveScale2(page);
@@ -501,7 +502,7 @@ test.describe("phone", () => {
     page,
     request,
   }) => {
-    const token = await signUp(page, `e02a2_read_${Date.now()}`);
+    const token = await signUp(page, `e02a2_read_${randomUUID()}`);
     const recipe = await createCarbonara(request, token, "e02a2-read");
     await openEngineering(page);
     await saveScale2(page);
@@ -540,7 +541,7 @@ test.describe("phone", () => {
     request,
   }) => {
     await page.setViewportSize({ width: 320, height: 700 });
-    const token = await signUp(page, `e02a2_zoom_${Date.now()}`);
+    const token = await signUp(page, `e02a2_zoom_${randomUUID()}`);
     await createCarbonara(request, token, "e02a2-zoom");
     await openEngineering(page);
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
@@ -611,7 +612,7 @@ test("desktop vertical override shows every action with inputs", async ({
   request,
 }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  const token = await signUp(page, `e02a2_desktop_${Date.now()}`);
+  const token = await signUp(page, `e02a2_desktop_${randomUUID()}`);
   await createCarbonara(request, token, "e02a2-desktop");
   await openEngineering(page);
   await expect(page.getByRole("table")).toBeVisible();
@@ -654,7 +655,7 @@ test("rest instructions and waiting survive layout switches", async ({
   request,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const token = await signUp(page, `e02a2_rest_${Date.now()}`);
+  const token = await signUp(page, `e02a2_rest_${randomUUID()}`);
   const act = (id: string, label: string, step_id: string, extra: object) => ({
     id,
     step_id: "temp:" + step_id,
