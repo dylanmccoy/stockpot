@@ -26,6 +26,10 @@ The [roadmap](tickets/README.md) says which tickets are ready. A ticket marked �
 | --- | --- | --- | --- |
 | [H01](tickets/H01.md) · Accounts | Expert | 50 | Prove that a join code works once under a race, that no private draft crosses people, and that a late reply never reaches the next person. |
 | [H05](tickets/H05.md) · Recipe pictures | Expert | 13 | Count every use before bytes are deleted. Prove that two people changing one picture lose nothing silently, and that no picture reaches a recipe revision. |
+| [H06](tickets/H06.md) · Planned meals | Expert | 15 | Prove that removing a recipe or a meal takes its plans and nothing else, and that planning changes no stock, list or cook. |
+| [H07](tickets/H07.md) · Shopping list | Expert | 11 | Undo and split a food merge with items on the list. Show that two people never overwrite each other, and that every later column is there. |
+| [H08](tickets/H08.md) · Add from a recipe | Expert | 8 | Add twice, at another scale and after a hand edit, and count the rows. Share stock once between recipes. |
+| [H09](tickets/H09.md) · Put in stock | Expert | 9 | Repeat and race one receipt, and credit once. Undo everything or nothing after each later change of the stock. |
 | [H02](tickets/H02.md) · Real records | Expert | 16 | Kill a migration at every step and show the original file unchanged. Refuse any path that was not given. |
 | [H03](tickets/H03.md) · Deployment | Expert | 19 | Fail an update at every step and show the previous release running on its own copy. Leave v1 untouched. |
 
