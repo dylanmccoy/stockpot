@@ -134,6 +134,8 @@ export type PlannedBatch = PlanBatch & {
   document: Document;
   requirements?: PlannedLine[];
   engineering_inputs?: ScaledInput[];
+  /** The outputs of actions whose amounts nobody can tell in this plan. */
+  changed_results?: string[];
 };
 export type PlannedDish = Omit<PlanExpansion, "batches"> & {
   dish_id: string;
@@ -145,6 +147,8 @@ export type PlannedDish = Omit<PlanExpansion, "batches"> & {
   adjustments: string[];
   requirements: PlannedLine[];
   engineering_inputs?: ScaledInput[];
+  /** As in a batch. */
+  changed_results?: string[];
   batches?: PlannedBatch[];
 };
 /** What the one allocation says about one line of a dish or batch. */

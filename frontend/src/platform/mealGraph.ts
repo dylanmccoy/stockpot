@@ -2,7 +2,12 @@
 import type { Document, EngineeringAction, Line } from "./api";
 import { FLAGS } from "./ComponentLinks";
 import { traceIngredient, type Selection } from "./diagram";
-import type { PlanNote, ReadingScope, ScaledInput } from "./EngineeringTable";
+import {
+  resultScale,
+  type PlanNote,
+  type ReadingScope,
+  type ScaledInput,
+} from "./EngineeringTable";
 import type { PlannedBatch, PlannedDish, Totals } from "./mealApi";
 import { batchProblem, type PlanUse } from "./PlanBatches";
 import { planNotes, stepNotes, WAITING } from "./planNotes";
@@ -171,7 +176,7 @@ export function combineMeal(
   const scaled: ScaledInput[] = [];
   const notes: CombinedMeal["notes"] = new Map();
   const owners = new Map<string, string>();
-  const scales = new Map<string, string>();
+  const scales = new Map<string, string | null>();
   const adjusted = new Map<string, string[]>();
   const points = new Set<string>();
   const portions: CombinedMeal["portions"] = new Map();
@@ -182,7 +187,6 @@ export function combineMeal(
     if (!part.drawn) continue;
     const at = (id: string) => idIn(part.key, id);
     const graph = part.document.engineering!;
-    const scale = (part.batch ?? part.dish).scale ?? "1";
     for (const line of part.document.ingredients) {
       if (!line.id) continue;
       const id = at(line.id);
@@ -215,7 +219,10 @@ export function combineMeal(
           source_id: at(input.source_id),
         })),
         outputs: action.outputs.map((output) => {
-          scales.set(at(output.id), scale);
+          scales.set(
+            at(output.id),
+            resultScale(part.batch ?? part.dish, output.id),
+          );
           return { ...output, id: at(output.id) };
         }),
       });

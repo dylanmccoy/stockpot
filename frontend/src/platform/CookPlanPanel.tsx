@@ -3,6 +3,12 @@ import type { Document, Recipe } from "./api";
 import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
 import { CookReviewPanel } from "./CookReviewPanel";
 import {
+  NOT_WORKED_OUT,
+  resultScale,
+  sharesResult,
+  type ScaledInput,
+} from "./EngineeringTable";
+import {
   GroceryDraftPanel,
   newest,
   type GroceryDraft,
@@ -219,15 +225,11 @@ type Plan = PlanExpansion & {
     planned_text: string;
     adjustments: string[];
   }>;
-  engineering_inputs?: Array<{
-    action_id: string;
-    source: string;
-    source_id: string;
-    resolved_quantity: string | null;
-    action_label: string;
-    source_label: string;
-    omitted?: boolean;
-  }>;
+  /** The outputs of actions whose amounts nobody can tell in this plan. */
+  changed_results?: string[];
+  engineering_inputs?: Array<
+    ScaledInput & { action_label: string; source_label: string }
+  >;
   adjustments: string[];
   unresolved: Array<{
     ingredient_id: string;
@@ -490,9 +492,12 @@ export function CookPlanPanel({
                         {item.action_label} · {item.source_label}{" "}
                         {item.omitted
                           ? "Omitted"
-                          : readableFraction(
-                              item.resolved_quantity ?? "Unknown quantity",
-                            )}
+                          : resultScale(plan, item.source_id) === null &&
+                              sharesResult(recipe.document.engineering!, item)
+                            ? NOT_WORKED_OUT
+                            : readableFraction(
+                                item.resolved_quantity ?? "Unknown quantity",
+                              )}
                       </p>
                     ))}
                   </section>

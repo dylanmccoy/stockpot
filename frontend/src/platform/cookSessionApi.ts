@@ -192,6 +192,8 @@ export type PlannedPart = {
   scale: string | null;
   requirements?: PlannedRequirement[];
   engineering_inputs?: ScaledInput[];
+  /** The outputs of actions whose amounts nobody can tell in this plan. */
+  changed_results?: string[];
   steps?: Array<Line & { adjustments?: string[] }>;
 };
 export type PinnedBatch = PlannedPart & PlanBatch;

@@ -272,6 +272,25 @@ test("traditional print of a graph lists the reference at its source and use ste
   expect(sheet).toHaveTextContent("Amount unresolved · Whisk yolks");
 });
 
+test.each(["engineering", "traditional"])(
+  "%s print keeps a changed plan's results as written and says why",
+  async (format) => {
+    mockServer(format, { ...scaledTwice, changed_results: ["water"] });
+    const { sheet } = await printed(carbonara());
+    const said =
+      "Plan: Not worked out, because the plan does not simply scale the whole recipe";
+    const ends =
+      format === "engineering"
+        ? ["Pasta water · 150 ml", "Pasta water from Boil pasta · 150 ml"]
+        : [
+            "[A] Pasta water · 150 ml to Emulsify",
+            "[A] Pasta water · 150 ml from Boil pasta",
+          ];
+    for (const end of ends) expect(sheet).toHaveTextContent(end + said);
+    expect(sheet).not.toHaveTextContent("300 ml");
+  },
+);
+
 test("a draft graph prints all prose with the unresolved label", async () => {
   mockServer("engineering");
   const draft = carbonara();

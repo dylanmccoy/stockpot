@@ -423,6 +423,52 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
   expect(writes).toEqual([]);
 });
 
+test("a changed line leaves the results made from it as written, on screen and on paper", async ({
+  signedInPage: page,
+  request,
+}) => {
+  await open(page, request, carbonara(), "Carbonara");
+  await showEngineering(page);
+  await page.getByRole("button", { name: "Open cooking plan" }).click();
+  const panel = page.getByRole("region", { name: "Cooking plan" });
+  const boil = page.getByRole("article", { name: "Boil spaghetti" });
+  const emulsify = page.getByRole("article", { name: "Emulsify sauce" });
+  await expect(boil).toContainText("Pasta water · 300 ml");
+  await panel
+    .getByLabel("Scaling for this requirement")
+    .first()
+    .selectOption("custom");
+  await panel.getByRole("textbox", { name: "Custom multiplier" }).fill("3");
+  await panel.getByRole("button", { name: "Preview plan" }).click();
+  const said =
+    "Plan: Not worked out, because the plan does not simply scale the whole recipe";
+  const ends = [
+    "Pasta water · 150 ml" + said,
+    "Pasta water from Boil spaghetti · 150 ml" + said,
+  ];
+  for (const [layout, width] of [
+    ["Table", 1280],
+    ["Vertical", 390],
+  ] as const) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.getByRole("button", { name: layout, exact: true }).click();
+    await expect(boil).toContainText(ends[0]);
+    await expect(emulsify).toContainText(ends[1]);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <=
+          document.documentElement.clientWidth,
+      ),
+    ).toBe(true);
+    if (shots) await boil.screenshot({ path: `${shots}/changed-${width}.png` });
+  }
+  await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
+  const sheet = page.locator("[data-print-sheet]");
+  for (const end of ends) await expect(sheet).toContainText(end);
+  await expect(sheet).not.toContainText("300 ml");
+});
+
 test("a previewed plan prints before it is saved", async ({
   signedInPage: page,
   request,
