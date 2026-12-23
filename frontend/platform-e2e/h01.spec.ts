@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Browser, type Page } from "@playwright/test";
 import { button, call, fits, focusShows, make, mash, press } from "./cooking";
+import { recipeLoaded } from "./loaded";
 import { register, storedText, tabToken, test } from "./fixtures";
 
 const shots = "shots/h01-";
@@ -56,6 +57,7 @@ const openRecipe = async (page: Page, title: string) => {
   await page.reload();
   await button(page, "Load library").click();
   await page.getByRole("button", { name: title, exact: true }).click();
+  await recipeLoaded(page);
 };
 /** Leaves an unsaved new recipe in this tab. */
 async function draftSoup(page: Page) {
@@ -81,7 +83,7 @@ test("two people share one household", async ({ browser, page }) => {
 
   await button(other, "Account").click();
   await expect(other.getByText(`Signed in as ${bob}.`)).toBeVisible();
-  await button(other, new RegExp("^Cancel the join code " + alice)).click();
+  await button(other, new RegExp("^Cancel code made by " + alice)).click();
   await expect(other.getByText("Join code cancelled.")).toBeVisible();
 
   // What Alice saves is there for Bob.
@@ -173,6 +175,22 @@ test("signing out clears every tab, also offline", async ({
       await signIn(page, alice);
       await expect(library(second)).toBeVisible();
     }
+  }
+});
+
+test("signing out does not wait for a server that never answers", async ({
+  context,
+  page,
+}) => {
+  await signUp(page, person("alice"));
+  const second = await context.newPage();
+  await second.goto("/platform.html");
+  await draftSoup(page);
+  await page.route("**/api/logout", () => {}); // Never answered.
+  await button(page, "Sign out").click();
+  for (const tab of [page, second]) {
+    await expect(signedOut(tab)).toBeVisible();
+    expect(await storedText(tab)).toBe("{}{}");
   }
 });
 
@@ -358,7 +376,7 @@ test("by keyboard", async ({ browser, page }) => {
   await press(page, button(page, "Account"));
   await press(page, button(page, "Make a join code"));
   await expect(page.getByText(/^New join code/)).toBeVisible();
-  const cancel = button(page, new RegExp("^Cancel the join code " + alice));
+  const cancel = button(page, new RegExp("^Cancel code made by " + alice));
   await press(page, cancel);
   await expect(page.getByText("Join code cancelled.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Join codes" })).toBeFocused();
@@ -431,7 +449,7 @@ test.describe("on a phone", () => {
     await expect(library(other)).toBeVisible();
 
     await button(page, "Make a join code").tap();
-    await button(page, new RegExp("^Cancel the join code " + alice)).tap();
+    await button(page, new RegExp("^Cancel code made by " + alice)).tap();
     await expect(page.getByText("Join code cancelled.")).toBeVisible();
     await page.getByLabel("Current password").fill("password124");
     await page.getByLabel(/^New password/).fill("password456");

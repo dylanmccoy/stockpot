@@ -18,7 +18,7 @@ See the [owner map](../../backend/platform_app/AGENTS.md#schema-owners).
 Every saved reply stores an actor, operation ID, request hash, original response
 and the records it is about. [Six feature stores](../../.scratch/operation-receipts/spec.md)
 merged into `operations` after that baseline, so 45 of the 51 tables remain.
-The table below adds five later ones. The owner map covers the rest.
+The table below adds six later ones. The owner map covers the rest.
 
 | Table | Named indexes | Feature owner | Persisted meaning |
 | --- | --- | --- | --- |

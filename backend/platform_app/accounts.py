@@ -58,7 +58,12 @@ class CancelJoinCode(StrictModel):
 
 def secret_hash(secret):
     """For a token or join code only. Both are random, so a fast hash cannot be guessed back."""
-    return hashlib.sha256(secret.encode()).hexdigest()
+    return hashlib.sha256(_bytes(secret)).hexdigest()
+
+
+def _bytes(text):
+    """Any text a request can hold. JSON can name half a character, which UTF-8 alone refuses."""
+    return text.encode(errors="surrogatepass")
 
 
 def moment(at):
@@ -216,7 +221,7 @@ def change_password(engine, actor, token, payload):
     refused = refuse(403, "wrong_password", "That is not your current password. Nothing was changed.")
     # A saved reply keeps a fast hash of its request, which would let someone with a backup guess
     # passwords. The token is stored nowhere, so its key makes that hash useless to them.
-    request = hmac.new(token.encode(), encode([payload.current_password, payload.new_password]).encode(),
+    request = hmac.new(token.encode(), _bytes(encode([payload.current_password, payload.new_password])),
                        hashlib.sha256).hexdigest()
     with read_transaction(engine) as connection:
         # One snapshot of both, so the second of two identical requests either finds the reply or passes the check.
@@ -224,7 +229,7 @@ def change_password(engine, actor, token, payload):
         if saved is not None:
             return saved
         checked = one(connection, "SELECT password_hash FROM users WHERE id = :id", id=actor["id"])["password_hash"]
-    if len(payload.current_password) > LONGEST_PASSWORD or not passwords.verify(payload.current_password, checked):
+    if len(payload.current_password) > LONGEST_PASSWORD or not passwords.verify(_bytes(payload.current_password), checked):
         raise refused
     hashed = passwords.hash(payload.new_password)
 

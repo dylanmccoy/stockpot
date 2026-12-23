@@ -106,16 +106,22 @@ def open_database(path: Path):
 
 
 @contextmanager
+def _locked(connection):
+    """Commit what the block writes, or nothing of it."""
+    connection.exec_driver_sql("BEGIN IMMEDIATE")
+    try:
+        yield
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+
+
+@contextmanager
 def write_transaction(engine):
     """Serialize the short check-and-write section across connections."""
-    with engine.connect() as connection:
-        connection.exec_driver_sql("BEGIN IMMEDIATE")
-        try:
-            yield connection
-            connection.commit()
-        except BaseException:
-            connection.rollback()
-            raise
+    with engine.connect() as connection, _locked(connection):
+        yield connection
     commits = _commits.get()
     if commits is not None:
         commits.append(True)
@@ -173,13 +179,8 @@ def brief_write_transaction(engine):
         before = connection.exec_driver_sql("PRAGMA busy_timeout").scalar()
         connection.exec_driver_sql(f"PRAGMA busy_timeout={BRIEF_WAIT_MS}")
         try:
-            connection.exec_driver_sql("BEGIN IMMEDIATE")
-            try:
+            with _locked(connection):
                 yield connection
-                connection.commit()
-            except BaseException:
-                connection.rollback()
-                raise
         finally:
             # The pool hands this connection to other writes, which need the full wait.
             connection.exec_driver_sql(f"PRAGMA busy_timeout={int(before)}")

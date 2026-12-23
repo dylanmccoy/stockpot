@@ -16,6 +16,7 @@ import {
   reconcileDraftWithLatest,
   request,
   RequestError,
+  revokeSignIn,
   SessionChangedError,
   type Document,
   type Recipe,
@@ -43,6 +44,7 @@ import { RecipePage } from "./RecipePage";
 import {
   endSignIn,
   followSignIn,
+  followSoon,
   outOfDate,
   startSignIn,
   tabToken,
@@ -120,11 +122,16 @@ const sessionEnded = (e: unknown) =>
 
 type ChangePerson = (change: () => void, next?: Partial<Opening>) => void;
 /** How the page opens for a person. */
-type Opening = { error: string; load: boolean };
+type Opening = {
+  error: string;
+  load: boolean;
+  /** The sign-out just made. */
+  revoked?: Promise<boolean>;
+};
 
 /** Shows one person at a time. Whatever the last one had open goes with their `key`. */
 export function App() {
-  const [visit, setVisit] = useState(() => {
+  const [visit, setVisit] = useState<Opening & { number: number }>(() => {
     // Another tab changed the sign-in while this one was closed.
     if (outOfDate()) {
       clearPrivateDrafts();
@@ -220,18 +227,22 @@ function Visit({
   const expireSession = () =>
     changePerson(endSignIn, { error: "Sign in required" });
 
-  async function signOut() {
-    let error = "";
-    try {
-      await request("/logout", "POST");
-    } catch (e) {
-      // Another tab ended this sign-in first, and this one follows it.
-      if (e instanceof SessionChangedError) return;
-      error =
-        "Signed out on this device. Server session revocation could not be confirmed.";
-    }
-    changePerson(endSignIn, { error });
+  /** Clears this browser at once. A server out of reach may take minutes to say so. */
+  function signOut() {
+    // Another tab ended this sign-in first, so this one only follows it.
+    if (outOfDate()) return followSoon();
+    const revoked = revokeSignIn(tabToken()!);
+    changePerson(endSignIn, { revoked });
   }
+  useEffect(() => {
+    // Whoever signs in meanwhile gets a page of their own and never sees this.
+    void opening.revoked?.then((confirmed) => {
+      if (!confirmed)
+        setError(
+          "Signed out on this device. Server session revocation could not be confirmed.",
+        );
+    });
+  }, [opening.revoked]);
 
   async function run(action: () => Promise<void>) {
     if (running.current) return;
@@ -419,7 +430,7 @@ function Visit({
             />
           )}
           <fieldset disabled={busy} className="session">
-            <button hidden={kitchen} onClick={() => void run(signOut)}>
+            <button hidden={kitchen} onClick={signOut}>
               Sign out
             </button>
             {!loaded && !kitchen && (

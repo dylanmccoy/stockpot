@@ -24,7 +24,10 @@ const codes = () => screen.getByRole("region", { name: "Join codes" });
 test("a new code is kept in no browser storage", async () => {
   const calls = serve({
     ...account,
-    "GET /join-codes": inTurn({ join_codes: [] }, { join_codes: [listed] }),
+    "GET /join-codes": inTurn(
+      { join_codes: [] },
+      { join_codes: [listed, { ...listed, id: "new", created_by: "alice" }] },
+    ),
     "POST /join-codes": inTurn(lost, refuse(503, "Busy"), made),
   });
   renderPanel(<AccountPanel onClose={() => {}} />);
@@ -68,10 +71,10 @@ test("cancelling says how a code ended and moves the focus on", async () => {
   });
   renderPanel(<AccountPanel onClose={() => {}} />);
   await screen.findByText(/^Made by bob/);
-  await press(/^Cancel the join code bob made/);
+  await press(/^Cancel code made by bob/);
   await screen.findByText("Join code cancelled.");
   expect(screen.getByRole("heading", { name: "Join codes" })).toHaveFocus();
-  await press(/^Cancel the join code carol made/);
+  await press(/^Cancel code made by carol/);
   await screen.findByText("This join code was already used.");
   await screen.findByText("No join code is open.");
 });
@@ -141,7 +144,7 @@ test("a list that cannot be read again never hides what was saved", async () => 
   serve({
     ...account,
     "GET /join-codes": inTurn({ join_codes: [] }, lost, {
-      join_codes: [listed],
+      join_codes: [listed, { ...listed, id: "new", created_by: "alice" }],
     }),
     "POST /join-codes": made,
   });
@@ -154,4 +157,26 @@ test("a list that cannot be read again never hides what was saved", async () => 
   await press("Load join codes again");
   await screen.findByText(/^Made by carol/);
   expect(screen.getByText(/^New join code/)).toBeVisible();
+});
+
+test("a code that was used or cancelled meanwhile is no longer offered", async () => {
+  serve({
+    ...account,
+    "GET /join-codes": inTurn(
+      { join_codes: [listed] },
+      { join_codes: [listed, { ...listed, id: "new", created_by: "alice" }] },
+      { join_codes: [] },
+    ),
+    "POST /join-codes": made,
+    "POST /join-codes/one/cancel": { id: "one", state: "cancelled" },
+  });
+  renderPanel(<AccountPanel onClose={() => {}} />);
+  await screen.findByText(/^Made by carol/);
+  await press("Make a join code");
+  await screen.findByText(/^Made by alice/);
+  expect(screen.getByText(/^New join code/)).toBeVisible();
+  // Someone registers with it before this.
+  await press(/^Cancel code made by carol/);
+  await screen.findByText("The code you made here is no longer open.");
+  expect(screen.queryByText(/^New join code/)).toBeNull();
 });

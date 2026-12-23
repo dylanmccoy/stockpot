@@ -431,6 +431,20 @@ export async function sessionFetch(
   }
 }
 
+/** Ends a sign-in that this tab has already dropped. Says whether the server confirmed it. */
+export async function revokeSignIn(token: string) {
+  try {
+    const { ok } = await fetch("/api/logout", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + token },
+      keepalive: true, // Also when the page closes at once.
+    });
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function request<T>(
   path: string,
   method = "GET",

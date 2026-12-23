@@ -1,10 +1,14 @@
 """Two people in one household: join codes, sessions, password changes and a busy database."""
 from contextlib import closing, contextmanager
 from datetime import datetime, timezone
+import io
+import json
 import logging
+from pathlib import Path
 import sqlite3
 import time
 
+from PIL import Image
 import pytest
 from sqlalchemy import event
 
@@ -51,8 +55,8 @@ def cancel(client, identity, key="cancel"):
 
 
 def join(home, name="carol", code=CODE, password="password123", headers=None):
-    return home.client().post("/api/register", headers=headers or {},
-                              json={"username": name, "password": password, "join_code": code})
+    sent = raw({"username": name, "password": password, "join_code": code})
+    return home.client().post("/api/register", content=sent["content"], headers={**sent["headers"], **(headers or {})})
 
 
 def joined(home, name="carol", code=CODE):
@@ -72,7 +76,12 @@ def sign_in(home, name="alice", password="password123"):
 
 
 def change(client, current="password123", new="password456", key="change"):
-    return client.post(PASSWORD, json={"operation_id": key, "current_password": current, "new_password": new})
+    return client.post(PASSWORD, **raw({"operation_id": key, "current_password": current, "new_password": new}))
+
+
+def raw(body):
+    """JSON as a client could send it. The test client refuses half a character itself."""
+    return {"content": json.dumps(body), "headers": {"Content-Type": "application/json"}}
 
 
 def refused(response, status, code):
@@ -284,7 +293,7 @@ def test_every_bad_code_gets_one_refusal(home, clock):
     clock.advance(86400)
     before = dump(home.path)
     bodies = set()
-    for code in (*codes.values(), "4444444444444444", "", "5", "ü" * 5000):
+    for code in (*codes.values(), "4444444444444444", "", "5", "ü" * 5000, "\ud800"):
         for name in ("dave", "alice"):
             response = join(home, name, code, headers={"X-Registration-Code": "fixture-code"})
             refused(response, 403, "invalid_join_code")
@@ -541,7 +550,7 @@ def test_a_wrong_current_password_changes_nothing(home):
     alice, phone = home.register(), home.login()
     before = dump(home.path)
     for current, new in (("password124", "password456"), ("no", "password456"), ("", "password456"),
-                         ("x" * 5000, "password456"), ("password124", "password123")):
+                         ("x" * 5000, "password456"), ("\ud800" * 9, "password456"), ("password124", "password123")):
         refused(change(alice, current, new), 403, "wrong_password")
     assert dump(home.path) == before
     assert change(alice).status_code == 200  # The refused key is free again.
@@ -760,6 +769,55 @@ def test_an_account_write_answers_busy_and_saves_nothing(home):
     assert [send().is_success for send in sends] == [True] * 6
 
 
+def _exchange_answer(k):
+    exchange = k.exchange()
+    return "POST", f"/api/prompt-exchanges/{exchange['id']}/validate", {"json": {"format": "json", "response": "{}"}}
+
+
+def _check_cancel(k):
+    draft = k.capture()
+    stage = k.client.get(f"/api/imports/{draft['id']}/check").json()["check"]
+    return "POST", f"/api/imports/{draft['id']}/check/cancel", {"json": {"job_id": stage["job_id"]}}
+
+
+def _review_cancel(k):
+    return "DELETE", f"/api/cook-reviews/{k.review()['id']}", {}
+
+
+def _meal_review_cancel(k):
+    route = "POST /api/cook-sessions/{cook_session_id}/cook-reviews"
+    _, send = performed(k, route)
+    review = send()
+    return "DELETE", f"/api/cook-sessions/{review['cook_session_id']}/cook-reviews/{review['id']}", {}
+
+
+def _picture(k):
+    picture = io.BytesIO()
+    Image.new("RGB", (2, 2), "white").save(picture, "PNG")
+    return "POST", "/api/image-sources", {"content": picture.getvalue(), "headers": {
+        "Content-Type": "image/png", "X-Operation-Key": "key"}}
+
+
+def _bundle(k):
+    return "POST", "/api/evaluation-bundles/import", {
+        "content": (Path(__file__).parent / "fixtures/bundle_v1.json").read_bytes(),
+        "headers": {"X-Operation-Key": "key"}}
+
+
+@pytest.mark.parametrize("build", [_exchange_answer, _check_cancel, _review_cancel, _meal_review_cancel, _picture, _bundle])
+def test_a_write_without_an_operation_id_answers_busy(installed, build):  # noqa: F811
+    method, url, sent = build(Kitchen(installed.alice, installed.remote))
+    engine = installed.app.state.engine
+    before = installed.dump()
+    with impatient(engine), locked(fixtures.Platform(engine.url.database, installed.app, None)):
+        response = installed.alice.request(method, url, **sent)
+        assert (response.status_code, response.json()) == (503, BUSY)
+    assert installed.dump() == before
+    response = installed.alice.request(method, url, **sent)
+    assert response.is_success, response.text
+    assert installed.dump() != before
+
+
 def test_a_busy_write_commits_once_when_sent_again(home):
     alice = home.register()
 
@@ -796,6 +854,31 @@ def test_a_busy_read_says_nothing_about_saving(home):
         message = refused(alice.get("/api/recipes"), 503, "busy")["message"]
         other.execute("ROLLBACK")
     assert message == "The database is busy, so this could not be loaded. Trying again is safe."
+
+
+def test_a_busy_read_never_claims_a_save(home, monkeypatch):
+    """Opening the list closes a run whose deadline has passed, before it reads."""
+    alice, engine = home.register(), home.app.state.engine
+
+    def crash(*_):
+        raise RuntimeError("fixture failure")
+    monkeypatch.setattr(evaluation_runs, "_replay", crash)
+    with pytest.raises(RuntimeError, match="fixture failure"):
+        alice.post("/api/evaluation-runs", json={
+            "operation_id": "run", "manifest_id": "p09", "baseline": "platform_cards"})
+    later = time.time() + evaluation_runs.TIME_LIMIT + evaluation_runs.GRACE + 1
+    monkeypatch.setattr(evaluation_runs, "now", lambda: int(later))
+    with closing(sqlite3.connect(home.path, isolation_level=None, check_same_thread=False)) as other:
+        def take(connection, cursor, statement, parameters, context, many):
+            if statement == "BEGIN" and counted and not other.in_transaction:
+                other.execute("BEGIN EXCLUSIVE")
+        with impatient(engine), commits(engine) as counted:
+            event.listen(engine, "before_cursor_execute", take)
+            response = alice.get("/api/evaluation-runs")
+            event.remove(engine, "before_cursor_execute", take)
+        assert counted
+        other.execute("ROLLBACK")
+    assert "could not be loaded" in refused(response, 503, "busy")["message"]
 
 
 def test_a_read_after_a_save_never_says_that_nothing_was_saved(installed):  # noqa: F811

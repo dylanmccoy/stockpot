@@ -1695,3 +1695,24 @@ test("a join code registers without the registration code, also with Enter", asy
   });
   expect(localStorage.getItem(SHARED)).toBe("carol");
 });
+
+test("signing out clears this browser before the server answers", async () => {
+  startSignIn("alice");
+  let answer: (value: unknown) => void = () => {};
+  const fetchMock = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<App />);
+  await draftSoup(user);
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(sessionStorage).toHaveLength(0);
+  expect(localStorage).toHaveLength(0);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/logout",
+    expect.objectContaining({ headers: { Authorization: "Bearer alice" } }),
+  );
+  await user.type(screen.getByLabelText("Username"), "bob");
+  await act(async () => answer({ ok: false }));
+  expect(screen.getByRole("alert")).toHaveTextContent("could not be confirmed");
+  expect(screen.getByLabelText("Username")).toHaveValue("bob");
+});

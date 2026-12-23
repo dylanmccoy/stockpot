@@ -61,14 +61,21 @@ function JoinCodes() {
   const { read, write, run, busy, error } = usePanelRequest();
   const [open, setOpen] = useState<OpenCode[] | null>(null);
   const [made, setMade] = useState<NewCode | null>(null);
+  /** The list was read since `made`, and no longer has it. */
+  const [gone, setGone] = useState(false);
   const [message, setMessage] = useState("");
   // Sent and not answered. The next press asks for the same one again.
   const unanswered = useRef("");
+  // The ID of `made`, for the read that follows at once.
+  const shown = useRef("");
   const heading = useRef<HTMLHeadingElement>(null);
 
   async function load() {
     const found = await read<{ join_codes: OpenCode[] }>("/join-codes");
-    if (found) setOpen(found.join_codes);
+    if (!found) return;
+    setOpen(found.join_codes);
+    const latest = shown.current;
+    setGone(!!latest && !found.join_codes.some(({ id }) => id === latest));
   }
   /** Reads the list again after a change that is saved already, whatever comes of this. */
   async function reload() {
@@ -92,6 +99,8 @@ function JoinCodes() {
           code: unanswered.current,
         });
         if (!reply) return;
+        shown.current = reply.id;
+        setGone(false);
         setMade(reply);
       } catch (e) {
         if (whyRefused(e)?.code === "already_exists") unanswered.current = "";
@@ -112,7 +121,10 @@ function JoinCodes() {
         if (refused?.code !== "already_closed") throw e;
         ended = refused.message;
       }
-      setMade((now) => (now?.id === id ? null : now));
+      if (shown.current === id) {
+        shown.current = "";
+        setMade(null);
+      }
       setMessage(ended);
       // The button that had the focus goes with its row.
       heading.current?.focus();
@@ -147,7 +159,8 @@ function JoinCodes() {
       )}
       <div role="status">
         {message && <p>{message}</p>}
-        {made && (
+        {made && gone && <p>The code you made here is no longer open.</p>}
+        {made && !gone && (
           <>
             <p>
               New join code: <strong>{inGroups(made.code)}</strong>
@@ -169,7 +182,7 @@ function JoinCodes() {
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Cancel the join code ${code.created_by} made ${when(code.created_at)}`}
+                aria-label={`Cancel code made by ${code.created_by}, ${when(code.created_at)}`}
                 onClick={() => void cancel(code)}
               >
                 Cancel code

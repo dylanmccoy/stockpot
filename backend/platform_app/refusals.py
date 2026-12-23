@@ -69,8 +69,8 @@ def install(app):
         if not is_busy(exc):
             raise exc
         # A page often reads right after it saved something, so a read says nothing about saving.
-        message = (BUSY_AFTER_SAVING if request_committed() else
-                   BUSY_READING if request.method == "GET" else BUSY)
+        message = (BUSY_READING if request.method == "GET" else
+                   BUSY_AFTER_SAVING if request_committed() else BUSY)
         return JSONResponse({"detail": {"code": "busy", "message": message}}, 503)
 
     @app.exception_handler(AnyHTTPException)
