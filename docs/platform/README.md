@@ -18,7 +18,7 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Platform data model](data-model.md) | Shipped storage, proposed relationships and executable examples |
 | [Product specification](spec.md) | Recipe lifecycle, stock, shopping, personalization and interaction rules |
 | [Domain glossary](../../CONTEXT.md) | Shared terms |
-| [API conventions](api-conventions.md) | Names, errors, stale edits, approvals and lists in the JSON API |
+| [API conventions](api-conventions.md) | Names, errors, edits, previews, approvals, lists and background jobs in the JSON API |
 | [Recipe document and measurements](measurements.md) | YAML/JSON shapes, relationships, scaling, conversions and test examples |
 | [Import and inference](import.md) | Source acquisition, validation, queued jobs and review |
 | [Evaluation and improvement](evaluation.md) | Datasets, scoring, replay and reviewed Codex-assisted improvements |
