@@ -53,7 +53,7 @@ def _seed_populated_installation(tmp_path: Path):
         corrected_doc = {**pending["document"], "title": "Pending Unique Soup"}
         pending = client.put(
             f"/api/imports/{pending['id']}",
-            json={"operation_id": "corr-1", "revision": pending["revision"], "document": corrected_doc},
+            json={"operation_id": "corr-1", "draft_id": pending["draft_id"], "document": corrected_doc},
             headers=alice,
         ).json()
 

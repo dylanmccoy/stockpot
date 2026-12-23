@@ -48,7 +48,7 @@ def approved_recipe(client, auth, remote):
     draft = client.post("/api/imports/url", headers=auth,
                         json={"operation_id": "first", "url": URL}).json()
     approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                           json={"operation_id": "approve", "revision": draft["revision"]})
+                           json={"operation_id": "approve", "draft_id": draft["draft_id"]})
     assert approved.status_code == 200, approved.text
     return client.get(f"/api/recipes/{approved.json()['recipe_id']}", headers=auth).json()
 
@@ -76,7 +76,7 @@ def refresh(client, auth, recipe, key="refresh"):
 
 def merge(client, auth, proposal, choices=None, key="merge", base=None):
     return client.post(f"/api/imports/{proposal['import']['id']}/merge", headers=auth, json={
-        "operation_id": key, "revision": proposal["import"]["revision"],
+        "operation_id": key, "draft_id": proposal["import"]["draft_id"],
         "base_revision": base or proposal["preview"]["base_revision"], "choices": choices or {}})
 
 
@@ -139,10 +139,10 @@ def corrected_import(client, auth, remote):
     document = draft["document"]
     set_text("20 g sugar", "25 g sugar")(document)
     corrected = client.put(f"/api/imports/{draft['id']}", headers=auth, json={
-        "operation_id": "correct", "revision": draft["revision"], "document": document})
+        "operation_id": "correct", "draft_id": draft["draft_id"], "document": document})
     assert corrected.status_code == 200, corrected.text
     approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth, json={
-        "operation_id": "approve", "revision": corrected.json()["revision"]})
+        "operation_id": "approve", "draft_id": corrected.json()["draft_id"]})
     assert approved.status_code == 200, approved.text
     return client.get(f"/api/recipes/{approved.json()['recipe_id']}", headers=auth).json()
 
@@ -230,7 +230,7 @@ def test_cancel_keeps_saved_head(world):
     remote.body = page(minutes="40 minutes")
     proposal = refresh(client, alice, recipe).json()
     rejected = client.post(f"/api/imports/{proposal['import']['id']}/reject", headers=alice,
-                           json={"operation_id": "cancel", "revision": proposal["import"]["revision"]})
+                           json={"operation_id": "cancel", "draft_id": proposal["import"]["draft_id"]})
     assert rejected.status_code == 200
     assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json() == {"proposal": None}
     assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["revision_id"] == recipe["revision_id"]

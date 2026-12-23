@@ -131,7 +131,7 @@ def test_provenance_from_paste_and_url(client, monkeypatch):
     for index, (imported, method, origin) in enumerate(
             [(pasted, "paste", "https://example.org/paste"), (fetched, "url", "https://example.net/soup")]):
         approved = client.post(f"/api/imports/{imported['id']}/approve", headers=auth, json={
-            "operation_id": f"approve-{index}", "revision": imported["revision"]}).json()
+            "operation_id": f"approve-{index}", "draft_id": imported["draft_id"]}).json()
         recipe = client.get("/api/recipes/" + approved["recipe_id"], headers=auth).json()
         provenance = start(client, auth, recipe, key=f"open-{index}").json()["provenance"]
         assert provenance["source_import_id"] == imported["id"]

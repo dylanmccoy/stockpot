@@ -36,9 +36,9 @@ def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
     assert draft.is_success, draft.text
     approve = f"/api/imports/{draft.json()['id']}/approve"
     fixtures.recipe(alice, "shared")
-    refused = alice.post(approve, json={"operation_id": "shared", "revision": draft.json()["revision"]})
+    refused = alice.post(approve, json={"operation_id": "shared", "draft_id": draft.json()["draft_id"]})
     assert refused.status_code == 409 and refused.json() == {"detail": operations.REUSED}
-    assert alice.post(approve, json={"operation_id": "import", "revision": draft.json()["revision"]}).is_success
+    assert alice.post(approve, json={"operation_id": "import", "draft_id": draft.json()["draft_id"]}).is_success
     again = alice.post("/api/recipes", json={"operation_id": "import", "document": {"title": "Stew"}})
     assert again.status_code == 409 and again.json() == {"detail": operations.REUSED}
 

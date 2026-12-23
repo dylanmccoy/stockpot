@@ -869,7 +869,7 @@ def imported(bench):
     assert response.status_code == 201, response.text
     draft = response.json()
     response = bench.alice.post(f"/api/imports/{draft['id']}/approve", json={
-        "operation_id": bench.key(), "revision": draft["revision"], "reviewed_conflicts": True})
+        "operation_id": bench.key(), "draft_id": draft["draft_id"], "reviewed_conflicts": True})
     assert response.status_code == 200, response.text
     return bench.alice.get(f"/api/recipes/{response.json()['recipe_id']}").json()
 

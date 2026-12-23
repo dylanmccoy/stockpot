@@ -50,7 +50,7 @@ def card(client, auth, index=1, body=TWO_CARDS, key="capture"):
     if index == 0:
         return draft
     response = post(client, auth, f"/api/imports/{draft['id']}/candidate",
-                    operation_id=f"{key}-card", revision=draft["revision"], index=index)
+                    operation_id=f"{key}-card", draft_id=draft["draft_id"], index=index)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -61,14 +61,14 @@ def correct(client, auth, draft, old, new):
         if line["text"] == old:
             line["text"], line["interpretation"] = new, None
     response = client.put(f"/api/imports/{draft['id']}", headers=auth, json={
-        "operation_id": "correct", "revision": draft["revision"], "document": document})
+        "operation_id": "correct", "draft_id": draft["draft_id"], "document": document})
     assert response.status_code == 200, response.text
     return response.json()
 
 
 def approve(client, auth, draft, key="approve"):
     response = post(client, auth, f"/api/imports/{draft['id']}/approve",
-                    operation_id=key, revision=draft["revision"], reviewed_conflicts=True)
+                    operation_id=key, draft_id=draft["draft_id"], reviewed_conflicts=True)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -79,13 +79,13 @@ def recipe(client, auth, recipe_id):
 
 def preview(client, auth, draft, stage="extraction", status=200):
     response = post(client, auth, f"/api/imports/{draft['id']}/regenerate/preview",
-                    revision=draft["revision"], stage=stage)
+                    draft_id=draft["draft_id"], stage=stage)
     assert response.status_code == status, response.text
     return response.json()
 
 
 def submission(draft, view, stage="extraction", key="regenerate"):
-    return {"operation_id": key, "revision": draft["revision"], "stage": stage,
+    return {"operation_id": key, "draft_id": draft["draft_id"], "stage": stage,
             **{name: view[name] for name in ("input_digest", "previous_id", "base_revision")}}
 
 
@@ -124,7 +124,7 @@ def refreshes(client, auth, recipe_id):
 
 def merge(client, auth, proposal, choices, key="merge", status=200):
     response = post(client, auth, f"/api/imports/{proposal['import']['id']}/merge",
-                    operation_id=key, revision=proposal["import"]["revision"],
+                    operation_id=key, draft_id=proposal["import"]["draft_id"],
                     base_revision=proposal["preview"]["base_revision"], choices=choices)
     assert response.status_code == status, response.text
     return response.json()
@@ -211,7 +211,7 @@ def test_regenerate_replays_original_run(client, auth, monkeypatch):
     regenerate(client, auth, glaze, view=view, status=404)
 
 
-@pytest.mark.parametrize("field, value", [("revision", "old"), ("input_digest", "old"), ("previous_id", "old"),
+@pytest.mark.parametrize("field, value", [("draft_id", "old"), ("input_digest", "old"), ("previous_id", "old"),
                                           ("base_revision", None)])
 def test_stale_regeneration_is_refused(app, client, auth, monkeypatch, field, value):
     glaze = approve(client, auth, card(client, auth))
@@ -301,7 +301,7 @@ def test_other_card_from_proposal_is_ordinary(client, auth, monkeypatch):
     proposal = client.get(f"/api/imports/{result['proposal_import_id']}", headers=auth).json()
 
     other = post(client, auth, f"/api/imports/{proposal['id']}/candidate",
-                 operation_id="other", revision=proposal["revision"], index=0).json()
+                 operation_id="other", draft_id=proposal["draft_id"], index=0).json()
 
     assert other["document"]["title"] == "Cake"
     assert not {"regeneration", "refresh_of"} & set(other["evidence"])
@@ -1095,7 +1095,7 @@ def test_regeneration_keeps_recipe_and_evidence(app, client, auth, monkeypatch):
     result = regenerate(client, auth, glaze)
     proposal = client.get(f"/api/imports/{result['proposal_import_id']}", headers=auth).json()
     assert post(client, auth, f"/api/imports/{proposal['id']}/reject", operation_id="cancel",
-                revision=proposal["revision"]).status_code == 200
+                draft_id=proposal["draft_id"]).status_code == 200
 
     assert snapshot(app, "recipes", "revisions", "source_blobs") == before
     assert client.delete(f"/api/imports/{proposal['id']}",
@@ -1128,7 +1128,7 @@ def test_regeneration_requires_household(app, client, auth, queue, clock, worker
 
     for who, status in (({}, 401), (bob, 404)):
         responses = [
-            post(client, who, base + "/regenerate/preview", revision=glaze["revision"], stage="extraction"),
+            post(client, who, base + "/regenerate/preview", draft_id=glaze["draft_id"], stage="extraction"),
             post(client, who, base + "/regenerate", **body),
             post(client, who, base + "/check", operation_id="x", after=view["previous_id"]),
         ]
@@ -1138,12 +1138,12 @@ def test_regeneration_requires_household(app, client, auth, queue, clock, worker
 
 
 @pytest.mark.parametrize("url, body", [
-    ("/regenerate/preview", {"revision": "r"}),
-    ("/regenerate/preview", {"revision": "r", "stage": "cards"}),
-    ("/regenerate/preview", {"revision": "r", "stage": "extraction", "force": True}),
-    ("/regenerate", {"revision": "r", "stage": "extraction", "operation_id": "k", "input_digest": "d",
+    ("/regenerate/preview", {"draft_id": "r"}),
+    ("/regenerate/preview", {"draft_id": "r", "stage": "cards"}),
+    ("/regenerate/preview", {"draft_id": "r", "stage": "extraction", "force": True}),
+    ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "k", "input_digest": "d",
                      "previous_id": None}),
-    ("/regenerate", {"revision": "r", "stage": "extraction", "operation_id": "internal:k", "input_digest": "d",
+    ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "internal:k", "input_digest": "d",
                      "previous_id": None, "base_revision": None}),
     ("/check", {"operation_id": "k", "after": None, "budget": "attempts", "continue": True}),
     ("/check", {"operation_id": "internal:k", "after": None}),

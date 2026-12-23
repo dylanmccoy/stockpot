@@ -582,7 +582,7 @@ def test_candidate_provenance(bench):
     [source] = bench.rows("SELECT id, origin, digest FROM import_sources")
     draft = imported.json()
     saved = bench.alice.post(f"/api/imports/{draft['id']}/approve", json={
-        "operation_id": bench.key(), "revision": draft["revision"]})
+        "operation_id": bench.key(), "draft_id": draft["draft_id"]})
     assert saved.status_code in (200, 201), saved.text
     recipe_id = bench.rows("SELECT recipe_id FROM imports")[0]["recipe_id"]
     from_url = bench.request(bench.read({"id": recipe_id}), rank=True).json()

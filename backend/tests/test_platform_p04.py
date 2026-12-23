@@ -169,7 +169,7 @@ def test_url_review_duplicates_retry_and_household_isolation(tmp_path, monkeypat
             assert draft["source"]["method"] == "url"
             assert client.post("/api/imports/url", headers=alice, json=payload).json() == draft
             assert len(calls) == 1
-            approve = {"operation_id": "approve", "revision": draft["revision"]}
+            approve = {"operation_id": "approve", "draft_id": draft["draft_id"]}
             assert client.post(f"/api/imports/{draft['id']}/approve", headers=alice, json=approve).status_code == 200
             duplicate = client.post("/api/imports/url", headers=alice, json={**payload, "operation_id": "again"})
             assert duplicate.status_code == 409

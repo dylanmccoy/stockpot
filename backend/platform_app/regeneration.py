@@ -24,7 +24,7 @@ SAME_CARD = 0.5
 
 
 class Preview(StrictModel):
-    revision: str = Field(min_length=1, max_length=128)
+    draft_id: str = Field(min_length=1, max_length=128)
     stage: Literal["extraction", "source-selection", "supplemental-notes"]
 
 
@@ -76,11 +76,11 @@ def _queued_block(connection, actor, imported, provider, task, previous, planned
     return f"Inference limit reached: {reason}." if reason else None
 
 
-def _inspect(connection, actor, import_id, revision, stage, provider):
+def _inspect(connection, actor, import_id, draft_id, stage, provider):
     """The preview of one regeneration, and the rows a submission needs."""
     imported = read_import(connection, actor, import_id)
-    if imported["revision"] != revision:
-        raise stale_edit("import_changed", "Import changed. Reload it.", current_revision=imported["revision"])
+    if imported["draft_id"] != draft_id:
+        raise stale_edit("import_changed", "Import changed. Reload it.", current_draft_id=imported["draft_id"])
     evidence = imported["evidence"]
     recipe = _recipe(connection, actor, imported)
     chosen = import_decisions.chosen(evidence) or {}
@@ -103,7 +103,7 @@ def _inspect(connection, actor, import_id, revision, stage, provider):
         previous = stages.latest(connection, actor, import_id, stage)
         planned = stages.plan(connection, actor, import_id, stage, previous, regenerate=True)
         if previous:
-            presented = stages.present(previous, {"head_id": imported["revision"], "state": imported["state"],
+            presented = stages.present(previous, {"head_id": imported["draft_id"], "state": imported["state"],
                                                   "digest": imported["source"]["digest"]}, evidence)
             view.update(previous_id=previous["id"], previous_version=presented["versions"],
                         previous_result=presented["result"])
@@ -181,7 +181,7 @@ def _propose(connection, actor, payload, context, document, evidence):
     response = {"import_id": import_id, "stage": EXTRACTION, "outcome": "no_change", "run_id": None,
                 "proposal_import_id": None}
     if not refresh.upstream_changed(imported["original_document"], document):
-        _record(connection, actor, payload.operation_id, import_id, imported["revision"], "no_change")
+        _record(connection, actor, payload.operation_id, import_id, imported["draft_id"], "no_change")
         return response
     retained = imported["evidence"]
     link = {"source_import_id": import_id, "budget_import_id": stages.budget_of(retained, import_id),
@@ -197,7 +197,7 @@ def _propose(connection, actor, payload, context, document, evidence):
 
 def preview(engine, actor, import_id, payload, provider):
     with read_transaction(engine) as connection:
-        return _inspect(connection, actor, import_id, payload.revision, payload.stage, provider)[0]
+        return _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)[0]
 
 
 def submit(engine, actor, import_id, payload, provider):
@@ -207,14 +207,14 @@ def submit(engine, actor, import_id, payload, provider):
         read_import(connection, actor, import_id)  # A removed or foreign import replays nothing.
         replay = operations.prior(connection, actor, payload.operation_id, "regenerate", request)
         if not replay and payload.stage == EXTRACTION:
-            view, context = _inspect(connection, actor, import_id, payload.revision, payload.stage, provider)
+            view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)
             _require_current(view, payload)
             prepared = context["imported"], source_bytes(connection, actor, import_id)
     if prepared:
         prepared = _extract(prepared[1], prepared[0])
 
     def mutate(connection):
-        view, context = _inspect(connection, actor, import_id, payload.revision, payload.stage, provider)
+        view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)
         _require_current(view, payload)
         if prepared:
             return _propose(connection, actor, payload, context, *prepared)
