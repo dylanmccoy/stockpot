@@ -87,13 +87,26 @@ def _case(entry, input_path):
     }
 
 
+def write_manifest(entries, folder: Path):
+    """Write the entries of a checked bundle to an empty folder, as a manifest with its inputs. Gives its path.
+
+    Files are named by position, so no text from a bundle becomes a path. The same entries always
+    make the same bytes.
+    """
+    cases = []
+    for position, entry in enumerate(entries, 1):
+        name = f"{position}.input"
+        (folder / name).write_bytes(entry["input"]["text"].encode())
+        cases.append(_case(entry, name))
+    path = folder / "manifest.json"
+    path.write_bytes(encode({"schema_version": 1, "dataset_version": entries[0]["versions"]["dataset"],
+                             "cases": cases}).encode())
+    return path
+
+
 @contextmanager
 def manifest_file(engine, actor, namespace_id):
-    """A manifest of the namespace with its inputs, in a folder that lasts for this block.
-
-    Gives None if this household has no such namespace. Files are named by position, so no text
-    from a bundle becomes a path. The same cases always make the same bytes.
-    """
+    """A manifest of the namespace in a folder that lasts for this block. None if this household has no such one."""
     with read_transaction(engine) as connection:
         entries = _entries(connection, actor, namespace_id)
     if not entries:
@@ -104,13 +117,8 @@ def manifest_file(engine, actor, namespace_id):
     except OSError as exc:
         raise _unprepared() from exc
     with folder as directory:
-        path = Path(directory) / "manifest.json"
-        cases = [_case(entry, f"{position}.input") for position, entry in enumerate(entries, 1)]
         try:
-            for case, entry in zip(cases, entries):
-                (path.parent / case["input_path"]).write_bytes(entry["input"]["text"].encode())
-            path.write_bytes(encode({"schema_version": 1, "dataset_version": entries[0]["versions"]["dataset"],
-                                     "cases": cases}).encode())
+            path = write_manifest(entries, Path(directory))
         except OSError as exc:
             raise _unprepared() from exc
         yield path

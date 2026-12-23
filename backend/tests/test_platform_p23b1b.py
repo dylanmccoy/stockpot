@@ -668,6 +668,19 @@ def test_the_folder_is_always_removed(platform, folders, monkeypatch, script, ou
     assert list(folders.iterdir()) == []
 
 
+def test_a_full_disk_leaves_no_run(platform, folders, monkeypatch):
+    alice = platform.register()
+    name = publish(alice).json()["namespace_id"]
+
+    def full(*_):
+        raise OSError("No space left on device")
+
+    monkeypatch.setattr(Path, "write_bytes", full)
+    response = alice.post(RUNS, json={"operation_id": "run", "manifest_id": name, "baseline": "platform_cards"})
+    assert (response.status_code, response.json()["detail"]["code"]) == (503, "unavailable")
+    assert list(folders.iterdir()) == [] and alice.get(RUNS).json()["runs"] == []
+
+
 def test_live_runs_refuse_a_namespace(tmp_path):
     with fixtures.installation(tmp_path / "platform.sqlite", Provider("http://127.0.0.1:9")) as instance:
         alice = instance.register()
