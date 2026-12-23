@@ -225,7 +225,7 @@ test("record dough, reload and finish by keyboard", async ({ page }) => {
   expect(repeated.status()).toBe(200);
   expect(await held(page, "Wheat flour")).toBe("300");
   expect(await held(page, "Pizza dough")).toBe("600");
-  await page.screenshot({ path: "shots/e09b/partial.png", fullPage: true });
+  await page.screenshot({ path: "shots/e09b/dough-recorded.png", fullPage: true });
 
   // Only the pizza is left. Its 400 g came fresh from the batch.
   await press(page, button(page, "Review and record the rest of this meal"));
@@ -328,7 +328,7 @@ test.describe("on a touch phone", () => {
     expect(await held(page, "Wheat flour")).toBe("300");
     await fits();
     await page.screenshot({
-      path: "shots/e09b/partial-touch.png",
+      path: "shots/e09b/dough-recorded-touch.png",
       fullPage: true,
     });
   });
