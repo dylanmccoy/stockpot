@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `ffb1653`, **57 of 90 tickets merged**. None is in progress, 27 tickets are planned and six are deferred. **[P23B1a](P23B1a.md) and [E05B](E05B.md) are ready.**
+At `origin/main` `e4b969f`, **58 of 90 tickets merged**. None is in progress, 26 tickets are planned and six are deferred. **[P23B1a](P23B1a.md), [E05C](E05C.md), [E06A](E06A.md) and [E07A](E07A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -139,7 +139,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E04B — Scale linked batches by yield](E04B.md) | E04A1, F04, F05 | Merged · #223 · `941db2f` |
 | [E04C — Allocate prepared stock before expansion](E04C.md) | E04B | Merged · #233 · `2544b3a` |
 | [E05A — Save named and temporary meals](E05A.md) | E04A1, P18, F04, F05 | Merged · #235 · `d6f2462` |
-| [E05B — Resolve meal quantities and choices](E05B.md) | E05A, E04C | Planned |
+| [E05B — Resolve meal quantities and choices](E05B.md) | E05A, E04C | Merged · #293 · `e4b969f` |
 | [E05C — Shop from a resolved meal](E05C.md) | E05B | Planned |
 | [E06A — Read grouped dishes and meal availability](E06A.md) | E02A2, E05B | Planned |
 | [E06B — Use kitchen and print views for meals](E06B.md) | E06A, E02A3, E02A4, E05C | Planned |
