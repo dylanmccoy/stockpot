@@ -1,4 +1,4 @@
-"""Queued evaluation runs on the local queue: create, advance, publish, cancel, resolve and view.
+"""Queued evaluation runs on the local queue: create, advance, publish, cancel, resubmit, fail and view.
 
 One case and repetition of a household's run is at the queue at a time. `owned_jobs` owns each job's
 state. This module owns the run, its frozen cases and its attempts, and writes nothing else: no import
@@ -276,23 +276,30 @@ def cancel(connection, actor, run_id):
     return {"run_id": run_id, "state": "cancelled"}
 
 
-def resolve(connection, actor, run_id, attempt_id, action):
+def _uncertain_job(connection, actor, run_id, attempt_id):
+    """The job of an attempt that waits for someone to say whether its request arrived."""
     run = _run_row(connection, actor, run_id)
     attempt = one(connection, "SELECT * FROM evaluation_attempts WHERE id = :id AND run_id = :run",
                   id=attempt_id, run=run_id)
     if not attempt:
         raise HTTPException(404, "Attempt not found in this run")
-    household = actor["household_id"]
-    job = attempt["job_id"] and owned_jobs.get(connection, household_id=household, job_id=attempt["job_id"])
+    job = attempt["job_id"] and owned_jobs.get(connection, household_id=actor["household_id"], job_id=attempt["job_id"])
     if run["state"] != "running" or attempt["state"] != "active" or not job or job["state"] != "uncertain":
         raise HTTPException(409, "This attempt is not waiting for a decision")
-    at = now()
-    if action == "resubmit":
-        owned_jobs.retry_uncertain(connection, household_id=household, job_id=job["id"], now=at)
-    else:
-        owned_jobs.cancel(connection, household_id=household, job_id=job["id"], now=at)
-        _settle(connection, attempt_id, "failed", at, code="uncertain_submission")
-    return {"run_id": run_id, "attempt_id": attempt_id, "action": action}
+    return job["id"]
+
+
+def resubmit(connection, actor, run_id, attempt_id):
+    job_id = _uncertain_job(connection, actor, run_id, attempt_id)
+    owned_jobs.retry_uncertain(connection, household_id=actor["household_id"], job_id=job_id, now=now())
+    return {"run_id": run_id, "attempt_id": attempt_id, "state": "active"}
+
+
+def fail(connection, actor, run_id, attempt_id):
+    job_id, at = _uncertain_job(connection, actor, run_id, attempt_id), now()
+    owned_jobs.cancel(connection, household_id=actor["household_id"], job_id=job_id, now=at)
+    _settle(connection, attempt_id, "failed", at, code="uncertain_submission")
+    return {"run_id": run_id, "attempt_id": attempt_id, "state": "failed"}
 
 
 # --- Reading --------------------------------------------------------------------

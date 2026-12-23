@@ -107,7 +107,20 @@ def measurement(client, food, operation="measure"):
 def stock(client, food_id="food:butter", amount="600", unit="g", operation="initial"):
     response = client.post("/api/stock/change", json={
         "operation_id": operation, "food_id": food_id, "action": "recalibrate",
-        "expected_version": 0, "amount": amount, "unit": unit, "reason": "Physical kitchen record"})
+        "version": 0, "amount": amount, "unit": unit, "reason": "Physical kitchen record"})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def unkeyed(body):
+    """A write's body as its preview takes it, without the key."""
+    return {name: value for name, value in body.items() if name != "operation_id"}
+
+
+def purge_preview(client, url, headers=None):
+    """What removing the recipe at `url` for good would touch, with the digest that confirms it."""
+    current = client.get(url, headers=headers).json()
+    response = client.post(url + "/purge/preview", headers=headers, json={"base_revision": current["revision_id"]})
     assert response.status_code == 200, response.text
     return response.json()
 

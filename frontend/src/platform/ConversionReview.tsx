@@ -745,10 +745,11 @@ export function ConversionReview({
 
   useEffect(() => {
     void run(async () => {
-      const items = await read<Conversion[]>(
+      const saved = await read<{ engineering_conversions: Conversion[] }>(
         "/recipes/" + recipe.id + "/conversions",
       );
-      if (!items) return;
+      if (!saved) return;
+      const items = saved.engineering_conversions;
       const unfinished = items.find((item) => item.state === "review") ?? null;
       setReviews(items);
       setEnded(unfinished ? "" : (items[0]?.state ?? ""));
@@ -827,9 +828,9 @@ export function ConversionReview({
     if (dirty && !window.confirm("Unsaved edits will be discarded. Continue?"))
       return;
     const next = await write<Conversion>(
-      "/conversions/" + review!.id + "/decision",
+      "/conversions/" + review!.id + "/" + decision,
       "POST",
-      { version: review!.version, decision },
+      { version: review!.version },
     );
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");

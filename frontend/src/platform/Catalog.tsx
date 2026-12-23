@@ -19,7 +19,7 @@ export type Food = {
   id: string;
   name: string;
   form: string;
-  status: string;
+  state: string;
   category_id: string | null;
   household_id: string | null;
   relationship?: Relation;
@@ -63,6 +63,7 @@ type Knowledge = {
     after_value: string;
     created_at: string;
   }>;
+  history_truncated: boolean;
 };
 type Detail = Food & {
   aliases: Array<{ id: string; name: string }>;
@@ -122,10 +123,21 @@ function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
           </li>
         ))}
       </ul>
+      {knowledge.history_truncated && (
+        <p>Showing the latest {knowledge.history.length} stock changes.</p>
+      )}
       {!knowledge.stock.length && !knowledge.history.length && (
         <p>No stock records.</p>
       )}
     </details>
+  );
+}
+export type FoodSearch = { foods: Food[]; foods_truncated: boolean };
+export function SearchCut({ shown }: { shown: number }) {
+  return (
+    <p>
+      Showing the closest {shown} foods. Type more of the name to find others.
+    </p>
   );
 }
 type Attention = {
@@ -157,6 +169,7 @@ export function FoodPicker({
   const { read, write, run, busy, error } = usePanelRequest();
   const [query, setQuery] = useState(initial);
   const [results, setResults] = useState<Food[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [form, setForm] = useState("");
   const [creating, setCreating] = useState(false);
@@ -174,11 +187,13 @@ export function FoodPicker({
     });
   }
   const search = () =>
-    run(async () =>
-      setResults(
-        await read<Food[]>("/catalog/search?q=" + encodeURIComponent(query)),
-      ),
-    );
+    run(async () => {
+      const found = await read<FoodSearch>(
+        "/catalog/search?q=" + encodeURIComponent(query),
+      );
+      setResults(found?.foods ?? null);
+      setTruncated(!!found?.foods_truncated);
+    });
   const create = () =>
     run(async () => {
       const food = await write<Food>("/catalog/foods", "POST", {
@@ -189,6 +204,7 @@ export function FoodPicker({
       if (!food) return;
       setCreating(false);
       setResults([food]);
+      setTruncated(false);
     });
   return (
     <section aria-label="Find catalog food" className="catalog-picker">
@@ -219,10 +235,11 @@ export function FoodPicker({
               ? "Choose a matching food explicitly."
               : "No match. Keep this ingredient unresolved or create a draft."}
           </p>
+          {truncated && <SearchCut shown={results.length} />}
           <ul>
             {results.map((food) => (
               <li key={food.id}>
-                {food.name} {food.form && "(" + food.form + ")"} · {food.status}
+                {food.name} {food.form && "(" + food.form + ")"} · {food.state}
                 {!food.relationships?.length && (
                   <button type="button" onClick={() => select(food)}>
                     Select {foodLabel(food)}
@@ -285,7 +302,7 @@ export function FoodPicker({
             {detail.name} {detail.form && "(" + detail.form + ")"}
           </h4>
           <p>
-            {detail.status} ·{" "}
+            {detail.state} ·{" "}
             {detail.aliases.map((a) => a.name).join(", ") || "No aliases"}
           </p>
           <ul>
@@ -343,7 +360,11 @@ export function FoodPicker({
             onClick={() =>
               void run(async () =>
                 setCategories(
-                  (await read<Category[]>("/catalog/categories")) ?? [],
+                  (
+                    await read<{ categories: Category[] }>(
+                      "/catalog/categories",
+                    )
+                  )?.categories ?? [],
                 ),
               )
             }
@@ -398,6 +419,7 @@ export function CatalogPanel({
   const { read, write, run, busy, error } = usePanelRequest();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Food[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [attention, setAttention] = useState<Attention[] | null>(null);
   const [categories, setCategories] = useState<Category[] | null>(null);
@@ -409,6 +431,10 @@ export function CatalogPanel({
   const [requestedUnit, setRequestedUnit] = useState("");
   const [substituteUnit, setSubstituteUnit] = useState("");
   const [note, setNote] = useState("");
+  async function readCategories() {
+    const found = await read<{ categories: Category[] }>("/catalog/categories");
+    return found?.categories ?? null;
+  }
   async function open(id: string) {
     const food = await read<Detail>("/catalog/foods/" + encodeURIComponent(id));
     if (!food) return;
@@ -443,17 +469,18 @@ export function CatalogPanel({
         type="button"
         disabled={busy || !query.trim()}
         onClick={() =>
-          void run(async () =>
-            setResults(
-              (await read<Food[]>(
-                "/catalog/search?q=" + encodeURIComponent(query),
-              )) ?? [],
-            ),
-          )
+          void run(async () => {
+            const found = await read<FoodSearch>(
+              "/catalog/search?q=" + encodeURIComponent(query),
+            );
+            setResults(found?.foods ?? []);
+            setTruncated(!!found?.foods_truncated);
+          })
         }
       >
         Search catalog
       </button>
+      {truncated && <SearchCut shown={results.length} />}
       <ul>
         {results.map((food) => (
           <li key={food.id}>
@@ -476,8 +503,8 @@ export function CatalogPanel({
           <h3>
             {detail.name} {detail.form && "(" + detail.form + ")"}
           </h3>
-          <p>Status · {detail.status}</p>
-          {detail.status === "draft" && (
+          <p>Status · {detail.state}</p>
+          {detail.state === "draft" && (
             <button
               type="button"
               disabled={busy}
@@ -598,9 +625,7 @@ export function CatalogPanel({
         type="button"
         disabled={busy}
         onClick={() =>
-          void run(async () =>
-            setCategories(await read<Category[]>("/catalog/categories")),
-          )
+          void run(async () => setCategories(await readCategories()))
         }
       >
         Show categories
@@ -629,7 +654,7 @@ export function CatalogPanel({
             });
             if (!created) return;
             setCategoryName("");
-            setCategories(await read<Category[]>("/catalog/categories"));
+            setCategories(await readCategories());
           })
         }
       >
@@ -641,7 +666,10 @@ export function CatalogPanel({
         disabled={busy}
         onClick={() =>
           void run(async () =>
-            setAttention(await read<Attention[]>("/catalog/attention")),
+            setAttention(
+              (await read<{ recipes: Attention[] }>("/catalog/attention"))
+                ?.recipes ?? null,
+            ),
           )
         }
       >

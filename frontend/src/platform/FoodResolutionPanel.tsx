@@ -261,7 +261,7 @@ export function FoodResolutionPanel({
 
   const create = (rank: boolean) =>
     write<FoodProposal>(base, "POST", {
-      revision_id: recipe.revision_id,
+      base_revision: recipe.revision_id,
       occurrence_id: line.id,
       choice: target
         ? { requirement: target.requirement, choice: target.choice }

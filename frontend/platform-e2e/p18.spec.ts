@@ -22,7 +22,7 @@ test("checked purchases are received once, leave the remainder outstanding and s
       operation_id: "flour-zero",
       food_id: "food:flour",
       action: "recalibrate",
-      expected_version: 0,
+      version: 0,
       unit: "g",
       amount: "0",
       reason: "Fixture count",
@@ -93,10 +93,10 @@ test("checked purchases are received once, leave the remainder outstanding and s
     draft.getByText("Purchases received. Outstanding items stay on the list."),
   ).toBeVisible();
   await expect(draft.getByText(/Still outstanding/)).toBeVisible();
-  const history = await (
+  const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();
-  expect(history[0].after_value).toBe("500");
+  expect(changes[0].after_value).toBe("500");
   await page.reload();
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
@@ -131,7 +131,7 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
       operation_id: "flour-zero",
       food_id: "food:flour",
       action: "recalibrate",
-      expected_version: 0,
+      version: 0,
       unit: "ml",
       amount: "0",
       reason: "Fixture count",
@@ -184,10 +184,10 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
     draft.getByRole("button", { name: "Receive checked purchases" }),
   );
   await expect(draft.getByText("Received in full")).toBeVisible();
-  const history = await (
+  const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();
-  expect(history[0].after_value).toBe("473176473/1000000");
+  expect(changes[0].after_value).toBe("473176473/1000000");
 });
 
 test("a pound reads as 454 g, plans without long fractions and can be removed", async ({
@@ -211,7 +211,7 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
       operation_id: "pound",
       food_id: "food:flour",
       action: "recalibrate",
-      expected_version: 0,
+      version: 0,
       unit: "lb",
       amount: "1",
       reason: "Fixture count",
@@ -290,8 +290,8 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   await stock.getByLabel("Quantity", { exact: true }).fill("454");
   await pressEnter(stock.getByRole("button", { name: "Save stock change" }));
   await expect(stock.getByText("Stock change saved.")).toBeVisible();
-  const history = await (
+  const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();
-  expect(history[0].after_value).toBe("0");
+  expect(changes[0].after_value).toBe("0");
 });

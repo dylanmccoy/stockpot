@@ -24,6 +24,6 @@ SCHEMA = Feature(ddl=(
     """CREATE TRIGGER immutable_stock_delete BEFORE DELETE ON stock_changes
         BEGIN SELECT RAISE(ABORT,'Stock history is immutable'); END""",
 ), seeds=(
-    ("""INSERT INTO foods(id,household_id,name,normalized,form,category_id,status)
+    ("""INSERT INTO foods(id,household_id,name,normalized,form,category_id,state)
         VALUES (?,NULL,?,?,'',NULL,'curated')""", ("food:tap-water", "Tap water", "tap water")),
 ))

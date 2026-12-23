@@ -25,7 +25,7 @@ type Format = "yaml" | "json";
 type Preview = {
   base_revision: string;
   redacted_prompt: string;
-  prompt_sha256: string;
+  preview_digest: string;
   prompt_version: string;
   redactions: Array<{ path: string; categories: string[]; count: number }>;
 };
@@ -140,11 +140,11 @@ export function PromptExchangePanel({
     });
 
   async function load() {
-    const items = await read<Exchange[]>(
+    const saved = await read<{ prompt_exchanges: Exchange[] }>(
       `/recipes/${recipe.id}/prompt-exchanges`,
     );
-    if (!items) return;
-    const found = items.find(unfinished) ?? null;
+    if (!saved) return;
+    const found = saved.prompt_exchanges.find(unfinished) ?? null;
     setExchange(found);
     if (found?.draft_response) {
       // Text typed here and not yet checked wins over the saved answer.
@@ -200,7 +200,7 @@ export function PromptExchangePanel({
         purpose: "engineering",
         instructions,
         base_revision: preview!.base_revision,
-        prompt_sha256: preview!.prompt_sha256,
+        preview_digest: preview!.preview_digest,
       },
     );
     if (!next) return;

@@ -37,7 +37,7 @@ def install(app, authenticate, engine):
                 recipe["family_id"] = root
                 recipe["family_title"] = read_recipe(connection, actor, root)["document"]["title"]
                 result.append(recipe)
-            return result
+            return {"recipes": result}
 
     @app.get("/api/recipes/{recipe_id}")
     def get_recipe(recipe_id: str, actor=Depends(authenticate)):
@@ -63,7 +63,7 @@ def install(app, authenticate, engine):
             read_recipe(connection, actor, recipe_id)
             a = lifecycle.revision(connection, recipe_id, before)
             b = lifecycle.revision(connection, recipe_id, after)
-            return lifecycle.compare(a["document"], b["document"])
+            return {"changes": lifecycle.compare(a["document"], b["document"])}
 
     @app.get("/api/recipes/{recipe_id}/dependencies")
     def recipe_dependencies(recipe_id: str, actor=Depends(authenticate)):
@@ -86,6 +86,11 @@ def install(app, authenticate, engine):
     def fork_revision(recipe_id: str, payload: lifecycle.Fork, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "fork", payload)
 
+    @app.post("/api/recipes/{recipe_id}/purge/preview")
+    def preview_purge(recipe_id: str, payload: lifecycle.PurgePreview, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return lifecycle.purge_preview(connection, actor, recipe_id, payload)
+
     @app.post("/api/recipes/{recipe_id}/purge")
     def purge_recipe(recipe_id: str, payload: lifecycle.Purge, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "purge", payload)
@@ -93,4 +98,4 @@ def install(app, authenticate, engine):
     @app.post("/api/components/review")
     def review_components(payload: components.Review, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return components.review(connection, actor["household_id"], payload.components)
+            return {"links": components.review(connection, actor["household_id"], payload.components)}
