@@ -34,6 +34,7 @@ The table below adds six later ones. The owner map covers the rest.
 | `purge_authorizations` | — | `history.py` | Temporary revision deletion gate |
 | `source_blobs` | — | `imports.py` | Compressed bytes per household and uncompressed digest |
 | `import_sources` | — | `imports.py` | Origin, method, media, capture date and blob reference |
+| `recipe_pictures` | — | `recipe_pictures_schema.py` | A recipe’s one photo or chosen drawing, with its own version |
 | `imports` | — | `imports.py` | Source, draft head, state and optional saved recipe |
 | `import_drafts` | — | `imports.py` | Immutable parented document and actor |
 | `import_runs` | — | `imports.py` | Versioned extraction evidence |
@@ -151,8 +152,8 @@ carry.
 [image_source_schema.py](../../backend/platform_app/image_source_schema.py).
 `image_sources` holds one upload: digest, size, origin, attribution, capture time,
 state and pin. `image_transcripts` holds its one text and `version`. The sanitized
-bytes stay in `source_blobs`, shared per household and digest by images and imports.
-[Release](../../backend/platform_app/imports.py) counts both reference tables and
+bytes stay in `source_blobs`, shared per household and digest by images, imports and recipe pictures.
+[Release](../../backend/platform_app/imports.py) counts all three reference tables and
 deletes bytes with the last reference. Identical uploads never share a transcript.
 PATCH and approve check the transcript `version`. Approval saves one recipe and
 pins `recipe_id`, `approved_revision`, `approved_version` and `reading_rules` in
@@ -165,6 +166,14 @@ reading. `image_reading_decisions` in
 [recognition_schema.py](../../backend/platform_app/recognition_schema.py) holds what
 a person decided when they accepted it. Accepting writes text through the same
 versioned update as PATCH. Removing the image deletes both.
+
+**Recipe pictures.** [H05](tickets/H05.md) adds `recipe_pictures` in
+[recipe_pictures_schema.py](../../backend/platform_app/recipe_pictures_schema.py), at most
+one row per recipe. A row holds either a photo (`digest`, `media_type`, `width`, `height`
+and a nullable `origin`) or a `drawing` as JSON. The database refuses both and neither.
+Its `version` is random, because clearing deletes the row. No revision, recipe read or
+export names it. A variant copies the row, and purge deletes it and releases its bytes.
+Routes and drawing fields are in the [ticket](tickets/H05.md#routes-and-drawing-fields).
 
 **Food proposals.** [P22A2](tickets/P22A2.md) adds `food_proposals` in
 [food_resolution_schema.py](../../backend/platform_app/food_resolution_schema.py).

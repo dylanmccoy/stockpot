@@ -120,10 +120,11 @@ def stored_bytes(connection, household, digest):
 
 
 def release_bytes(connection, household, digest):
-    """Delete evidence once neither a text source nor an image names it. Returns the remaining references."""
+    """Delete bytes once no text source, image or recipe picture names them. Returns the remaining references."""
     remaining = one(connection, """SELECT
         (SELECT count(*) FROM import_sources WHERE household_id = :household AND digest = :digest)
-        + (SELECT count(*) FROM image_sources WHERE household_id = :household AND digest = :digest) AS n""",
+        + (SELECT count(*) FROM image_sources WHERE household_id = :household AND digest = :digest)
+        + (SELECT count(*) FROM recipe_pictures WHERE household_id = :household AND digest = :digest) AS n""",
         household=household, digest=digest)["n"]
     if not remaining:
         execute(connection, "DELETE FROM source_blobs WHERE household_id = :household AND digest = :digest",
