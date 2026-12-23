@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { request, RequestError } from "./api";
+import { request, requestFile, RequestError } from "./api";
 
 /** Ends the session in this tab. `App` provides it. */
 export const SignOutContext = createContext<() => void>(() => undefined);
@@ -52,6 +52,7 @@ export const OTHER_CODES = [
   "invalid_credentials",
   "key_reused",
   "recipe_archived",
+  "review_required",
   "sign_in_required",
   "not_allowed",
   "not_found",
@@ -106,7 +107,7 @@ const sessionToken = () => sessionStorage.getItem("platform-token");
 /**
  * Requests for one open panel.
  *
- * - `read` and `write` return null when the panel closed or the sign-in changed
+ * - `read`, `download` and `write` return null when the panel closed or the sign-in changed
  *   before the reply. A 401 for the panel on screen signs out.
  * - `write` sends an idempotency key. An identical retry repeats the key until the
  *   server settles it. A body with its own `operation_id` keeps that one. `onSaved`
@@ -169,6 +170,12 @@ export function usePanelRequest() {
     [guarded],
   );
 
+  /** A file the server builds from the body. Like `read`, it saves nothing there. */
+  const download = useCallback(
+    (path: string, body: object) => guarded(() => requestFile(path, body)),
+    [guarded],
+  );
+
   const write = useCallback(
     <T>(
       path: string,
@@ -218,5 +225,5 @@ export function usePanelRequest() {
     [signOutOn401],
   );
 
-  return { read, write, run, busy, error, setError };
+  return { read, download, write, run, busy, error, setError };
 }

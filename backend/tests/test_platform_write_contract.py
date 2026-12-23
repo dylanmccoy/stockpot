@@ -50,6 +50,8 @@ UNKEYED = {
     "POST /api/engineering-conversions/{engineering_conversion_id}/availability": "read only, one question to the local queue",
     "POST /api/stock/settings/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
+    "POST /api/evaluation-bundles/preview": "read only",
+    "POST /api/evaluation-bundles/export": "read only, the reply is a file",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
     "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",

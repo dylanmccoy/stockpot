@@ -454,6 +454,21 @@ export async function requestImage(path: string): Promise<Blob> {
   return data as Blob;
 }
 
+/** The file a route answers with, byte for byte. `request` can only read JSON. */
+export async function requestFile(path: string, body: object): Promise<Blob> {
+  const { response, data } = await sessionFetch(
+    path,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    },
+    (response) => (response.ok ? response.blob() : response.json()),
+  );
+  if (!response.ok) throw refusal(response, data);
+  return data as Blob;
+}
+
 export function refusal(response: Response, data: { detail?: unknown }) {
   const detail = data.detail as { message?: unknown } | undefined;
   const message = detail?.message;

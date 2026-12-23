@@ -17,6 +17,7 @@ import {
   type Queued,
   type WorkflowChoice,
 } from "./QueuedRun";
+import { BundlePanel } from "./BundlePanel";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 
@@ -568,6 +569,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
         Offline replay of synthetic fixtures. The results are fixture
         measurements, not household accuracy.
       </p>
+      <BundlePanel />
       {error && <p role="alert">{error}</p>}
       {!listing ? (
         error ? (
