@@ -212,7 +212,7 @@ test("the serving point names each dish and invents nothing", () => {
   expect(within(serving).queryByRole("group")).toBeNull();
 });
 
-test("a plain dish keeps its prose and shows its planned amounts", () => {
+test("a plain dish keeps its prose and shows its scaled amounts", () => {
   read(
     planOf([
       dishOf("a", buttered("Steak", "10", "Sear")),

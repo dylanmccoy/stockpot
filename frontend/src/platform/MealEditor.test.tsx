@@ -1942,7 +1942,7 @@ test("a meal with every dish left out says so", async () => {
   expect(screen.queryByRole("region", { name: "Meal to read" })).toBeNull();
 });
 
-test("an unready, failed or outdated preview draws nothing and keeps the draft", async () => {
+test("an unready, refused or outdated preview draws nothing and keeps the draft", async () => {
   totals = drawnDinner;
   library[0].archived = true;
   const view = await openDinner();
