@@ -1048,10 +1048,89 @@ test("every line of a food is noted", async () => {
         });
       },
     ),
-  ).toEqual([
-    "salt in " + total("1 g salt and pepper", "4 g salt"),
-    "pepper in “1 g salt and pepper”: as written",
-  ]);
+  ).toEqual(["salt in " + total("1 g salt and pepper", "4 g salt")]);
+});
+
+test("a line without an amount says only what else it takes", async () => {
+  const salt = "Salt to taste, plus 1 tsp for the pasta water";
+  const taste =
+    (over: object, unresolved: string[] = []) =>
+    ({ requirements, document }: ReturnType<typeof dishOf>) => {
+      Object.assign(requirements[0], { display: "to taste" }, over);
+      document.ingredients[0].interpretation!.unresolved = unresolved;
+    };
+  const line = () => lines(written("dish 1: Mash"))[0];
+  const cases: Array<[text: string, Parameters<typeof taste>, said: string]> = [
+    [
+      salt,
+      [{ details: ["Additional 4 tsp for the pasta water"] }],
+      "to taste salt, plus 4 tsp for the pasta water",
+    ],
+    // The parser leaves out what it cannot read, so nobody scaled it.
+    [
+      salt,
+      [{}, ["plus 1 tsp for the pasta water"]],
+      "to taste salt, “plus 1 tsp for the pasta water” is not scaled",
+    ],
+    [
+      "10 g salt, plus 1 tbsp for the crust",
+      [{ display: "40 g" }, ["plus 1 tbsp for the crust"]],
+      "40 g salt, “plus 1 tbsp for the crust” is not scaled",
+    ],
+  ];
+  for (const [text, change, said] of cases) {
+    expect(
+      await notesOf("Add the salt.", [[text, "salt"]], taste(...change)),
+    ).toEqual([total(text, said)]);
+    expect(line()!.replace(" (partial interpretation)", "")).toBe(
+      text + "Plan: " + said,
+    );
+  }
+  expect(
+    await notesOf("Add the salt.", [["1 pinch of salt", "salt"]], taste({})),
+  ).toEqual([]);
+  expect(line()).toBe("1 pinch of salt");
+});
+
+test("a scaled recipe says that its steps are as written, whatever its lines", async () => {
+  const document = recipeOf(
+    "Lasagna",
+    {},
+    ["Layer"],
+    [{ id: "ragu", label: "Ragù", recipe_id: "ragu", into: "Layer" }],
+  );
+  document.steps[0].text = "Spread 300 g ragù in the dish.";
+  const assembled = (scale: string) => planOf([dishOf("b", document, scale)]);
+  let user = await read(assembled("2"), { b: "dish 1: Lasagna" });
+  expect(card("Layer (dish 1: Lasagna)")).toHaveTextContent(AS_WRITTEN);
+  await user.click(button("Traditional"));
+  expect(written("dish 1: Lasagna")).toHaveTextContent(AS_WRITTEN);
+  cleanup();
+  await read(assembled("1"), { b: "dish 1: Lasagna" });
+  expect(card("Layer (dish 1: Lasagna)")).not.toHaveTextContent(AS_WRITTEN);
+
+  // The author keeps the only line at one amount.
+  await notesOf("Melt the butter.", [["5 g butter", "butter"]], (dish) => {
+    Object.assign(dish.requirements[0], { display: "5 g", scale_factor: "1" });
+  });
+  expect(written("dish 1: Mash")).toHaveTextContent(AS_WRITTEN);
+
+  // Neither a batch made as written nor one that was not worked out says it.
+  for (const [scale, over] of [
+    ["1", {}],
+    ["2", { problem: "scale_conflict", requirements: undefined }],
+  ] as const) {
+    cleanup();
+    user = await read(
+      linking(linkOf(["sauce"], "b", { needed: "100", made: "100" }), [
+        batchOf("b", sauce(), [["sauce"]], "100", scale, over),
+      ]),
+    );
+    await user.click(button("Traditional"));
+    expect(written("Red sauce for dish 1: Steak")).not.toHaveTextContent(
+      AS_WRITTEN,
+    );
+  }
 });
 
 test("a step finds a food by its last word, singular or plural", async () => {
@@ -1076,6 +1155,7 @@ test("a step finds a food by its last word, singular or plural", async () => {
     ["Boil the water.", "oil"],
     ["Peel the eggplant.", "egg"],
     ["Grind the peppercorns.", "corn"],
+    ["Follow stage 1.", "spice 1"],
   ])
     expect(await notesOf(step, [["1 g x", food]])).toEqual([]);
 });
