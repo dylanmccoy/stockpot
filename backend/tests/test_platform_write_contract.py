@@ -102,6 +102,13 @@ STALE = {
     "POST /api/cook-sessions": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "PATCH /api/cook-sessions/{cook_session_id}": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/abandon": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/pause": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/resume": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/timers": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/pause": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/resume": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/cancel": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/acknowledge": {"version": "cook_session_changed"},
     "PUT /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
     "DELETE /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed"},
     "POST /api/recipes/{recipe_id}/cooking-plan/groceries": {"version": "cooking_plan_changed"},
@@ -503,6 +510,64 @@ def _(k):
 def _(k):
     started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
     return {"cook_session_id": started["id"]}, {"version": 1}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/pause")
+def _(k):
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    return {"cook_session_id": started["id"]}, {"version": 1}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/resume")
+def _(k):
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    k.send("POST", f"/api/cook-sessions/{started['id']}/pause", {"version": 1})
+    return {"cook_session_id": started["id"]}, {"version": 2}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/timers")
+def _(k):
+    recipe = k.recipe()
+    document = graph(recipe, "boil", "rest")
+    document["engineering"]["actions"][1]["inputs"] = []
+    recipe = k.send("PUT", f"/api/recipes/{recipe['id']}",
+                    {"document": document, "base_revision": recipe["revision_id"]})
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")])
+    action = {"scope_id": "dish", "action_id": "boil"}
+    return ({"cook_session_id": started["id"]},
+            {"version": 1, "label": "Boil", "duration_seconds": 600, "action": action},
+            {"action": {**action, "action_id": "rest"}})
+
+
+def timed(k):
+    """A cook session at version 2 with one timer."""
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    timer = k.send("POST", f"/api/cook-sessions/{started['id']}/timers",
+                   {"version": 1, "label": "Boil", "duration_seconds": 600})
+    return {"cook_session_id": started["id"], "timer_id": timer["timer_id"]}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/cancel")
+@sample("POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/pause")
+def _(k):
+    return timed(k), {"version": 2}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/resume")
+def _(k):
+    values = timed(k)
+    k.send("POST", "/api/cook-sessions/{cook_session_id}/timers/{timer_id}/pause".format(**values), {"version": 2})
+    return values, {"version": 3}, {}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/acknowledge")
+def _(k):
+    """Only an overdue timer can be acknowledged. Nobody waits here, so its deadline is moved."""
+    values = timed(k)
+    with write_transaction(k.client.app.state.engine) as connection:
+        connection.execute(text("UPDATE cook_session_timers SET deadline_at = started_at WHERE id = :id"),
+                           {"id": values["timer_id"]})
+    return values, {"version": 2}, {}
 
 
 # Plans, shopping and cooking

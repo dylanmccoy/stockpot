@@ -5,7 +5,7 @@ import type { CookPlanView } from "./RecipeFormat";
 
 /** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
 export function planNotes(
-  recipe: { document: Document },
+  { document }: { document: Document },
   plan: Omit<CookPlanView, "revision_id">,
 ) {
   const notes = new Map<string, PlanNote[]>();
@@ -40,8 +40,8 @@ export function planNotes(
       });
   }
   const scale = plan.scale ?? "1";
-  const totals = recipe.document.engineering?.totals ?? [];
-  for (const line of recipe.document.ingredients) {
+  const totals = document.engineering?.totals ?? [];
+  for (const line of document.ingredients) {
     if (!line.id || count(line.id)) continue;
     const total = totals.find((t) => t.ingredient_id === line.id);
     const parts = (plan.engineering_inputs ?? []).filter(

@@ -220,6 +220,18 @@ label:has(input[type="radio"]) {
   white-space: nowrap;
 }
 
+/* What a plan or stock adds to a recipe, in a diagram and beside it. */
+.reading-remark,
+.reading-stock {
+  display: block;
+  border-inline-start: 3px double currentColor;
+  padding-inline-start: 0.4rem;
+}
+
+.reading-stock {
+  font-weight: 600;
+}
+
 [hidden] {
   display: none !important;
 }

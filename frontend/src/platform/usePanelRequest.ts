@@ -7,7 +7,7 @@ import {
   useState,
 } from "react";
 import { request, requestFile, requestUpload, RequestError } from "./api";
-import type { Checked } from "./cookSessionApi";
+import type { Checked, Timer, TimerStatus } from "./cookSessionApi";
 
 /** Ends the session in this tab. `App` provides it. */
 export const SignOutContext = createContext<() => void>(() => undefined);
@@ -58,6 +58,7 @@ export const OTHER_CODES = [
   "key_reused",
   "recipe_archived",
   "review_required",
+  "wrong_state",
   "sign_in_required",
   "not_allowed",
   "not_found",
@@ -80,6 +81,12 @@ export type Refusal = {
   /** What the server has now. */
   version?: number;
   current_revision?: string;
+  /** The version that last changed a check, and what else a cook session has now. */
+  checks_version?: number;
+  paused_at?: string | null;
+  timers?: Timer[];
+  /** What a timer has come to, when that rules out the action. */
+  status?: TimerStatus;
   /** How a closed food proposal ended. */
   state?: "approved" | "cancelled" | "superseded";
   applied_revision?: string | null;

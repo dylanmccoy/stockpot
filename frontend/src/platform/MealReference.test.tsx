@@ -1,0 +1,786 @@
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { expect, test } from "vitest";
+import type { Totals } from "./mealApi";
+import {
+  batchOf,
+  dishOf,
+  lasagna,
+  needOf,
+  planOf,
+  previewOf,
+  recipeOf,
+  rowOf,
+  shareOf,
+  linkOf,
+} from "./mealGraph.fixture";
+import { MealReference } from "./MealReference";
+
+const names = { a: "dish 1: Steak", b: "dish 2: Mash", c: "dish 3: Sauce" };
+
+function read(plan: Totals, called: Record<string, string> = names) {
+  render(
+    <MealReference
+      result={previewOf(plan)}
+      names={called}
+      problems={[]}
+      error=""
+      onRetry={() => undefined}
+    />,
+  );
+  return userEvent.setup();
+}
+const row = (text: string | RegExp) =>
+  screen.getByRole("rowheader", { name: text });
+const card = (name: string) => screen.getByRole("article", { name });
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const showStock = (user: ReturnType<typeof userEvent.setup>) =>
+  user.click(button("Show availability"));
+
+const meal = { a: "dish 1: Lasagna" };
+
+test("a simple dish opens unified", () => {
+  read(
+    planOf([dishOf("a", recipeOf("Steak", { beef: "200 g beef" }, ["Sear"]))]),
+  );
+  expect(screen.getAllByRole("table")).toHaveLength(1);
+  expect(screen.queryByRole("group", { name: "Dishes" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Group/ })).toBeNull();
+});
+
+test("linked lasagna opens by component and collapses each one", async () => {
+  const user = read(planOf([lasagna()]), meal);
+  const groups = within(screen.getByRole("group", { name: "Linked recipes" }));
+  expect(groups.getAllByRole("button").map((b) => b.textContent)).toEqual([
+    "Ragù (1)",
+    "Béchamel (1)",
+    "Grated cheese (1)",
+    "Fresh pasta (1)",
+    "Lasagna (1)",
+  ]);
+  for (const name of ["Ragù (1)", "Béchamel (1)", "Fresh pasta (1)"]) {
+    await user.click(button(name));
+    expect(button(name)).toHaveAttribute("aria-expanded", "false");
+    expect(card("Layer (dish 1: Lasagna)")).toBeVisible();
+    expect(card("Bake (dish 1: Lasagna)")).toBeVisible();
+    await user.click(button(name));
+    expect(button(name)).toHaveAttribute("aria-expanded", "true");
+  }
+  await user.click(button("Ragù (1)"));
+  await user.click(button("Fresh pasta (1)"));
+  expect(button("Béchamel (1)")).toHaveAttribute("aria-expanded", "true");
+  expect(row(/Ragù \(1 ingredients\)/)).toBeVisible();
+  expect(card("Simmer (Ragù for dish 1: Lasagna)")).toBeVisible();
+});
+
+test("a shared batch shows each portion at the action that takes it", () => {
+  read(planOf([lasagna()]), meal);
+  const whisk = card("Whisk sauce (Béchamel for dish 1: Lasagna)");
+  expect(whisk).toHaveTextContent("· 60 g");
+  expect(card("Bake (dish 1: Lasagna)")).toHaveTextContent("· 40 g");
+  const grate = card("Grate (Grated cheese for dish 1: Lasagna)");
+  expect(within(grate).getAllByRole("button")).toHaveLength(2);
+});
+
+test("tracing cheese opens the collapsed béchamel", async () => {
+  const user = read(planOf([lasagna()]), meal);
+  const sauce = () => button("Béchamel (1)");
+  await user.click(sauce());
+  await user.click(button(/^Trace 50 g parmesan/));
+  expect(sauce()).toHaveAttribute("aria-expanded", "true");
+  expect(card("Whisk sauce (Béchamel for dish 1: Lasagna)")).toHaveTextContent(
+    "In trace",
+  );
+
+  await user.click(sauce());
+  await user.click(
+    button("[Grated cheese] to Whisk sauce (Béchamel for dish 1: Lasagna)"),
+  );
+  expect(sauce()).toHaveAttribute("aria-expanded", "true");
+  await waitFor(() =>
+    expect(
+      within(card("Whisk sauce (Béchamel for dish 1: Lasagna)")).getByRole(
+        "button",
+        { name: /^\[Grated cheese\] from Grate/ },
+      ),
+    ).toHaveFocus(),
+  );
+});
+
+/** Pasta that reserves 150 ml of its water. */
+function carbonara() {
+  const document = recipeOf("Carbonara", { pasta: "200 g pasta" }, [
+    "Boil",
+    "Emulsify",
+  ]);
+  const [boil, emulsify] = document.engineering!.actions;
+  boil.outputs.push({
+    id: "water",
+    label: "Pasta water",
+    quantity: "150",
+    unit: "ml",
+    reference: "A",
+  });
+  emulsify.inputs.push({
+    source: "output",
+    source_id: "water",
+    quantity: "150",
+    reference: "A",
+  });
+  document.steps.push({ id: "loose", text: "Warm the bowls." });
+  return document;
+}
+const twice = () => {
+  const second = dishOf("b", carbonara(), "2");
+  second.engineering_inputs!.push({
+    action_id: "a1",
+    source: "output",
+    source_id: "water",
+    resolved_quantity: "300",
+  });
+  return planOf([dishOf("a", carbonara()), second]);
+};
+const pair = { a: "dish 1: Carbonara", b: "dish 2: Carbonara" };
+
+test("two dishes with [A] keep their own endpoints and names", async () => {
+  const user = read(twice(), pair);
+  await user.click(button("[A] to Emulsify (dish 2: Carbonara)"));
+  const end = button("[A] from Boil (dish 2: Carbonara)");
+  await waitFor(() => expect(end).toHaveFocus());
+  expect(card("Emulsify (dish 2: Carbonara)")).toContainElement(end);
+  await user.click(button("[A] to Emulsify (dish 1: Carbonara)"));
+  await waitFor(() =>
+    expect(button("[A] from Boil (dish 1: Carbonara)")).toHaveFocus(),
+  );
+
+  await user.click(button(/^Trace 200 g pasta .*dish 2: Carbonara/));
+  expect(card("Boil (dish 2: Carbonara)")).toHaveTextContent("In trace");
+  expect(card("Boil (dish 1: Carbonara)")).not.toHaveTextContent("In trace");
+  expect(card("Emulsify (dish 1: Carbonara)")).not.toHaveTextContent(
+    "In trace",
+  );
+  expect(screen.getByText(/^Tracing 200 g pasta/)).toHaveTextContent(
+    "Tracing 200 g pasta (dish 2: Carbonara) · Boil (dish 2: Carbonara), Emulsify (dish 2: Carbonara), Serving point",
+  );
+
+  for (const layout of ["Table", "Vertical"]) {
+    await user.click(button(layout));
+    const found = screen
+      .getAllByRole("button")
+      .map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    expect(found.every(Boolean)).toBe(true);
+    expect(new Set(found).size).toBe(found.length);
+    const loose = screen.getAllByText("Warm the bowls.");
+    expect(loose.map((step) => step.textContent)).toEqual([
+      "Warm the bowls.dish 1: Carbonara",
+      "Warm the bowls.dish 2: Carbonara",
+    ]);
+  }
+});
+
+test("a divided line names its dish at every control", async () => {
+  const cheesy = () => {
+    const document = recipeOf("Bake", { parmesan: "50 g parmesan" }, [
+      "Whisk",
+      "Top",
+    ]);
+    const [whisk, top] = document.engineering!.actions;
+    const half = { ...whisk.inputs[0], quantity: "25", reference: "C" };
+    whisk.inputs = [half];
+    top.inputs.push({ ...half });
+    return document;
+  };
+  const user = read(planOf([dishOf("a", cheesy()), dishOf("b", cheesy())]), {
+    a: "dish 1: Bake",
+    b: "dish 2: Bake",
+  });
+  expect(
+    within(card("Top (dish 2: Bake)")).getByRole("button", {
+      name: "[C] from 50 g parmesan (dish 2: Bake)",
+    }),
+  ).toBeVisible();
+  for (const layout of ["Table", "Vertical"]) {
+    await user.click(button(layout));
+    const named = (dish: string) =>
+      [...document.querySelectorAll("button, summary")]
+        .map((c) => c.getAttribute("aria-label") ?? c.textContent!)
+        .filter((name) => !name.includes(dish));
+    // Without the controls that name dish 1, none is left that dish 2 repeats.
+    const rest = named("dish 1: Bake").filter((n) => !n.includes("dish 2"));
+    expect(new Set(rest).size).toBe(rest.length);
+    expect(rest.join()).not.toMatch(/parmesan|Full step/);
+  }
+});
+
+test("each reserve reads at its own scale", () => {
+  read(twice(), pair);
+  for (const [name, amount] of [
+    ["dish 1: Carbonara", "150 ml"],
+    ["dish 2: Carbonara", "300 ml"],
+  ]) {
+    expect(card(`Boil (${name})`)).toHaveTextContent("Pasta water · " + amount);
+    expect(card(`Emulsify (${name})`)).toHaveTextContent(
+      "Pasta water from Boil · " + amount,
+    );
+  }
+});
+
+const buttered = (title: string, value: string, step: string) =>
+  recipeOf(title, { butter: value + " g butter" }, [step]);
+const plain = (title: string, value: string) =>
+  recipeOf(title, { butter: value + " g butter" }, ["Melt", "Stir"], [], false);
+
+test("the serving point names each dish and invents nothing", () => {
+  read(
+    planOf([
+      dishOf("a", buttered("Steak", "10", "Sear")),
+      dishOf("b", plain("Mash", "10")),
+    ]),
+  );
+  const serving = card("Serving point");
+  expect(serving).toHaveTextContent("dish 1: Steak from Sear");
+  expect(serving).toHaveTextContent(
+    "dish 2: Mash from Follow the written method",
+  );
+  expect(serving).not.toHaveTextContent(/time|step|min/i);
+  expect(within(serving).queryByRole("group")).toBeNull();
+});
+
+test("a plain dish keeps its prose and shows its scaled amounts", () => {
+  read(
+    planOf([
+      dishOf("a", buttered("Steak", "10", "Sear")),
+      dishOf("b", plain("Mash", "10"), "4"),
+    ]),
+  );
+  const mash = card("Written recipe: dish 2: Mash");
+  expect(
+    within(mash)
+      .getAllByRole("listitem")
+      .map((l) => l.textContent),
+  ).toEqual([
+    "10 g butterPlan: 40 g butter",
+    "Melt with care.",
+    "Stir with care.",
+  ]);
+  expect(card("Sear (dish 1: Steak)")).toBeVisible();
+});
+
+test("groups and the continuous table switch both ways", async () => {
+  const user = read(
+    planOf([
+      dishOf("a", buttered("Steak", "10", "Sear")),
+      dishOf("b", buttered("Mash", "20", "Boil")),
+    ]),
+  );
+  const toggle = button("Group dishes");
+  expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await user.click(button("dish 1: Steak (1)"));
+  expect(row(/dish 1: Steak \(1 ingredients\)/)).toBeVisible();
+  await user.click(toggle);
+  expect(screen.queryByRole("group", { name: "Dishes" })).toBeNull();
+  expect(row(/^10 g butter/)).toHaveTextContent("dish 1: Steak");
+  expect(row(/^20 g butter/)).toHaveTextContent("dish 2: Mash");
+  await user.click(toggle);
+  expect(button("dish 1: Steak (1)")).toHaveAttribute("aria-expanded", "false");
+});
+
+/** 130 g butter against 100 g: the sauce goes without. */
+const dinner = () =>
+  planOf(
+    [
+      dishOf("a", buttered("Steak", "10", "Sear"), "4"),
+      dishOf("b", buttered("Mash", "10", "Boil"), "6"),
+      dishOf("c", buttered("Sauce", "30", "Whisk")),
+    ],
+    {
+      required: "short",
+      rows: [
+        rowOf("a", "butter", "sufficient"),
+        rowOf("b", "butter", "sufficient"),
+        rowOf("c", "butter", "short", { stock_detail: [{ value: "100" }] }),
+      ],
+      needs: [
+        needOf(
+          "Butter",
+          [
+            shareOf("a", "butter", "40"),
+            shareOf("b", "butter", "60"),
+            shareOf("c", "butter", "30", {
+              shortfall: "30",
+              shortfall_min: "30",
+              status: "short",
+            }),
+          ],
+          { status: "short", shortfall: "30", shortfall_min: "30" },
+        ),
+      ],
+    },
+  );
+const availability = () => screen.getByRole("region", { name: "Availability" });
+
+test("the butter shortfall is shared by its dishes", async () => {
+  const user = read(dinner());
+  await showStock(user);
+  expect(availability()).toHaveTextContent("Butter · Short 30 g");
+  expect(
+    within(availability())
+      .getAllByRole("listitem")
+      .slice(1)
+      .map((l) => l.textContent),
+  ).toEqual([
+    "dish 1: Steak · 40 g",
+    "dish 2: Mash · 60 g",
+    "dish 3: Sauce · 30 g · 30 g not covered",
+  ]);
+  const covered = row(/^10 g butter .*dish 1: Steak/);
+  expect(covered).toHaveTextContent("Sufficient");
+  expect(covered).toHaveTextContent("Butter for every dish: Short 30 g");
+  const sauce = row(/^30 g butter/);
+  expect(sauce).toHaveTextContent("Short · 30 g not covered");
+  expect(sauce).not.toHaveTextContent("Missing");
+});
+
+test("availability starts off and leaves nothing behind", async () => {
+  const user = read(dinner());
+  const before = document.body.innerHTML;
+  expect(document.body).not.toHaveTextContent(/Sufficient|Short|Missing/);
+  await showStock(user);
+  expect(document.body).toHaveTextContent("Sufficient");
+  await showStock(user);
+  expect(document.body.innerHTML).toBe(before);
+});
+
+const oneLine = (
+  status: string,
+  over: {
+    row?: Parameters<typeof rowOf>[3];
+    share?: Parameters<typeof shareOf>[3];
+    counted?: boolean;
+  } = {},
+) =>
+  planOf([dishOf("a", buttered("Steak", "10", "Sear"))], {
+    rows: [rowOf("a", "butter", status, over.row)],
+    needs:
+      over.counted === false
+        ? []
+        : [
+            needOf("Butter", [
+              shareOf("a", "butter", "10", { status, ...over.share }),
+            ]),
+          ],
+  });
+const gone = { shortfall: "10", shortfall_min: "10" };
+
+test.each([
+  ["sufficient", {}, /Sufficient$/],
+  [
+    "sufficient",
+    { row: { approximate: true } },
+    /Sufficient, going by an estimate$/,
+  ],
+  // The server marks a covered range as estimated too, though nothing is.
+  ["sufficient", { row: { estimated: true } }, /Sufficient$/],
+  ["always", {}, /Sufficient$/],
+  ["out", { share: gone }, /Missing · 10 g not covered$/],
+  ["short", { share: gone }, /Missing · 10 g not covered$/],
+  [
+    "short",
+    { share: gone, row: { stock_detail: [{ value: "0" }] } },
+    /Missing · 10 g not covered$/,
+  ],
+  [
+    "short",
+    { share: gone, row: { stock_detail: [{ value: "1/2" }] } },
+    /Short · 10 g not covered$/,
+  ],
+  ["available", {}, /Uncertain, amount not checked$/],
+  ["low", {}, /Uncertain, amount not checked$/],
+  [
+    "unknown",
+    { share: { shortfall: "10", shortfall_min: "0" } },
+    /Uncertain · up to 10 g not covered$/,
+  ],
+  ["unknown", { share: { shortfall: null } }, /Uncertain · stock unknown$/],
+  // A mention with no linked food.
+  ["unresolved", { share: { shortfall: null } }, /Uncertain · stock unknown$/],
+  // No total counts these, whatever stock says about them.
+  ["out", { counted: false }, /Unmeasured, out$/],
+  ["low", { counted: false }, /Unmeasured, running low$/],
+  ["available", { counted: false }, /Unmeasured, on hand$/],
+  ["always", { counted: false }, /Unmeasured, always on hand$/],
+  ["unknown", { counted: false }, /Unmeasured$/],
+  ["unresolved", { counted: false }, /Unmeasured$/],
+] as const)(
+  "each stock status has one word: %s %j",
+  async (status, over, said) => {
+    const user = read(oneLine(status, over as never));
+    await showStock(user);
+    const words = row(/^10 g butter/).querySelectorAll(".reading-stock");
+    expect([...words].map((w) => w.textContent)).toEqual([
+      expect.stringMatching(new RegExp("^" + said.source)),
+    ]);
+  },
+);
+
+const unsalted = {
+  food_id: "food:butter",
+  options: [
+    { choice_id: "c-butter", food_id: "food:butter" },
+    { choice_id: "c-butter", food_id: "food:unsalted" },
+  ],
+};
+test("a line whose satisfying food went to another dish is short, not missing", async () => {
+  const lost = { shortfall: "50", shortfall_min: "50", status: "short" };
+  const plan = (taken: object) =>
+    planOf(
+      [
+        dishOf("a", buttered("Steak", "50", "Sear")),
+        dishOf("b", buttered("Mash", "50", "Boil")),
+      ],
+      {
+        rows: [
+          rowOf("a", "butter", "sufficient", { ...unsalted, ...taken }),
+          rowOf("b", "butter", "short", unsalted),
+        ],
+        needs: [
+          needOf(
+            "Butter",
+            [shareOf("a", "butter", "50"), shareOf("b", "butter", "50", lost)],
+            { status: "short", shortfall: "50", shortfall_min: "50" },
+          ),
+        ],
+      },
+    );
+  const mash = () => row(/^50 g butter .*dish 2: Mash/);
+  let user = read(
+    plan({ food_id: "food:unsalted", stock_detail: [{ value: "50" }] }),
+  );
+  await showStock(user);
+  expect(mash()).toHaveTextContent("Short · 50 g not covered");
+  expect(mash()).not.toHaveTextContent("Missing");
+  cleanup();
+  // A food that would not do for this line makes no difference to it.
+  user = read(plan({ food_id: "food:oil", stock_detail: [{ value: "50" }] }));
+  await showStock(user);
+  expect(mash()).toHaveTextContent("Missing · 50 g not covered");
+});
+
+test("a line pinned to one food goes by that food alone", async () => {
+  const pinned = (over: object = {}) => {
+    const dish = dishOf("b", buttered("Mash", "50", "Boil"));
+    const [line] = dish.requirements!;
+    line.explicit = true;
+    line.selection.stock_food_id = "food:butter";
+    const lost = { shortfall: "50", shortfall_min: "50", status: "short" };
+    return planOf([dishOf("a", buttered("Steak", "50", "Sear")), dish], {
+      rows: [
+        rowOf("a", "butter", "sufficient", {
+          ...unsalted,
+          food_id: "food:unsalted",
+          stock_detail: [{ value: "50" }],
+        }),
+        rowOf("b", "butter", "short", { ...unsalted, ...over }),
+      ],
+      needs: [needOf("Butter", [shareOf("b", "butter", "50", lost)])],
+    });
+  };
+  const mash = () => row(/^50 g butter .*dish 2: Mash/);
+  let user = read(pinned());
+  await showStock(user);
+  expect(mash()).toHaveTextContent("Missing · 50 g not covered");
+  cleanup();
+  user = read(pinned({ stock_detail: [{ value: "50" }] }));
+  await showStock(user);
+  expect(mash()).toHaveTextContent("Short · 50 g not covered");
+});
+
+test("a line with alternatives names the food its state is about", async () => {
+  const plan = oneLine("short", {
+    share: { shortfall: "10", shortfall_min: "10" },
+  });
+  const [line] = plan.dishes[0].requirements!;
+  line.explicit = true;
+  line.choices.push({ id: "c-oil", food: "olive oil" });
+  const user = read(plan);
+  await showStock(user);
+  expect(row(/^10 g butter/)).toHaveTextContent("butter: Missing");
+});
+
+test("a line that was only partly read never reads as covered in full", async () => {
+  const plan = oneLine("sufficient");
+  plan.required = "uncertain";
+  plan.warnings = [
+    {
+      code: "unread_part",
+      dish_id: "a",
+      batch_id: null,
+      ingredient_id: "butter",
+      fragments: ["plus some for greasing"],
+      text: "10 g butter, plus some for greasing",
+    },
+  ];
+  const user = read(plan);
+  await showStock(user);
+  expect(row(/^10 g butter/)).toHaveTextContent(
+    "Sufficient for the part that was read",
+  );
+});
+
+test("a line left out has no state, and one nobody read is not counted", async () => {
+  const dish = dishOf("a", {
+    ...buttered("Steak", "10", "Sear"),
+  });
+  dish.requirements[0].included = false;
+  dish.document.ingredients.push({ id: "herbs", text: "Some herbs" });
+  const user = read(
+    planOf([dish], {
+      rows: [rowOf("a", "butter", "omitted", { included: false })],
+    }),
+  );
+  await showStock(user);
+  expect(row(/^10 g butter/).querySelector(".reading-stock")).toBeNull();
+  expect(row(/^Some herbs/)).toHaveTextContent("Uncertain, not counted");
+});
+
+test("a line in cups keeps cups beside stock in grams", async () => {
+  const document = recipeOf("Cake", { flour: "2 cups flour" }, ["Mix"]);
+  const user = read(
+    planOf([dishOf("a", document)], {
+      rows: [
+        rowOf("a", "flour", "short", { stock_detail: [{ value: "100" }] }),
+      ],
+      needs: [
+        needOf(
+          "Flour",
+          [
+            shareOf("a", "flour", "240", {
+              shortfall: "140",
+              shortfall_min: "140",
+              status: "short",
+            }),
+          ],
+          { status: "short", shortfall: "140", shortfall_min: "140" },
+        ),
+      ],
+    }),
+  );
+  await showStock(user);
+  const flour = row(/^2 cups flour/);
+  expect(flour).toHaveTextContent("2 cups · Mix");
+  expect(flour).toHaveTextContent("Short · 140 g not covered");
+});
+
+test("doubt never reads as a definite shortage", async () => {
+  const doubt = { shortfall: "30", shortfall_min: "0", status: "unknown" };
+  const user = read(
+    planOf(
+      [
+        dishOf("a", buttered("Steak", "40", "Sear")),
+        dishOf("b", buttered("Mash", "60", "Boil")),
+      ],
+      {
+        required: "short",
+        rows: [
+          rowOf("a", "butter", "unknown", { stock_detail: [{ value: "70" }] }),
+          rowOf("b", "butter", "unknown", { stock_detail: [{ value: "70" }] }),
+        ],
+        needs: [
+          needOf(
+            "Butter",
+            [
+              shareOf("a", "butter", "40", doubt),
+              shareOf("b", "butter", "60", doubt),
+            ],
+            { status: "unknown", shortfall: "30", shortfall_min: "0" },
+          ),
+        ],
+      },
+    ),
+  );
+  await showStock(user);
+  expect(availability()).toHaveTextContent(
+    "Short: some of what is needed is missing.",
+  );
+  expect(availability()).toHaveTextContent(
+    "Nobody can tell which needed line goes without.",
+  );
+  expect(availability()).toHaveTextContent("Butter · Uncertain, up to 30 g");
+  for (const header of screen.getAllByRole("rowheader"))
+    expect(header).not.toHaveTextContent(/Short|Missing/);
+});
+
+test("a need is missing only when every line of it is", async () => {
+  const plan = dinner();
+  plan.rows = plan.rows.map((r) => ({ ...r, status: "out", stock_detail: [] }));
+  plan.needs[0].shortfall = plan.needs[0].shortfall_min = "130";
+  const user = read(plan);
+  await showStock(user);
+  expect(availability()).toHaveTextContent("Butter · Missing 130 g");
+});
+
+test("a collapsed group keeps its stock states", async () => {
+  const user = read(dinner());
+  await showStock(user);
+  await user.click(button("dish 3: Sauce (1)"));
+  expect(row(/dish 3: Sauce \(1 ingredients\)/)).toHaveTextContent(
+    "Short · 30 g not covered",
+  );
+});
+
+test("a portion made here has no stock state", async () => {
+  const plan = planOf([lasagna()]);
+  plan.dishes[0].uses![4] = linkOf(
+    ["topping"],
+    null,
+    { needed: "40", bought: "40" },
+    { label: "Topping" },
+  );
+  const user = read(plan, meal);
+  expect(card("Bake (dish 1: Lasagna)")).toHaveTextContent(
+    /Topping: 40 g to buy(?! ·)/,
+  );
+  await showStock(user);
+  expect(card("Bake (dish 1: Lasagna)")).toHaveTextContent(
+    "Topping: 40 g to buy · Short",
+  );
+  expect(
+    card("Whisk sauce (Béchamel for dish 1: Lasagna)"),
+  ).not.toHaveTextContent(/Sufficient|Short|Missing|Uncertain/);
+});
+
+const linking = (
+  use: ReturnType<typeof linkOf>,
+  batches: Array<ReturnType<typeof batchOf>>,
+  over: Partial<Totals> = {},
+) =>
+  planOf(
+    [
+      dishOf(
+        "a",
+        recipeOf(
+          "Pasta",
+          { basil: "5 g basil" },
+          ["Toss"],
+          [{ id: "sauce", label: "Sauce", recipe_id: "sauce", into: "Toss" }],
+        ),
+        "1",
+        { uses: [use], batches },
+      ),
+    ],
+    over,
+  );
+const sauce = (graph = true) =>
+  recipeOf("Red sauce", { tomato: "200 g tomato" }, ["Stew"], [], graph);
+
+test("changed uses, batch problems, waiting lines and the use limit say so", async () => {
+  const lost = { needed: "50", unresolved: "50" };
+  const named = { label: "Sauce" };
+  const show = (plan: Totals) => {
+    cleanup();
+    return read(plan);
+  };
+  show(
+    linking(
+      linkOf(["sauce"], null, lost, { ...named, flags: ["changed"] }),
+      [],
+    ),
+  );
+  const toss = card("Toss (dish 1: Steak)");
+  expect(toss).toHaveTextContent(
+    "Sauce: not worked out. Changed since last review.",
+  );
+  expect(toss).not.toHaveTextContent("50 g");
+
+  show(
+    linking(linkOf(["sauce"], "b", lost, named), [
+      batchOf("b", sauce(), [["sauce"]], "50", "1", {
+        problem: "scale_conflict",
+      }),
+    ]),
+  );
+  expect(card("Toss (dish 1: Steak)")).toHaveTextContent(
+    "Sauce: not worked out. The recipe's fixed amounts exceed this batch size.",
+  );
+  expect(card("Written recipe: Red sauce for dish 1: Steak")).toHaveTextContent(
+    "Amounts are as the recipe writes them, not what to use here.",
+  );
+  expect(
+    screen.getByRole("list", { name: "Planned amounts" }),
+  ).toHaveTextContent("Red sauce for dish 1: Steak · amount not worked out");
+
+  const waiting = batchOf("b", sauce(), [["sauce"]], "100", "2", {
+    inputs: [{ requirement_id: "r-tomato", pending: "custom_scale" } as never],
+  });
+  show(
+    linking(linkOf(["sauce"], "b", { needed: "100", made: "100" }, named), [
+      waiting,
+    ]),
+  );
+  const tomato = row(/^200 g tomato/);
+  expect(tomato).toHaveTextContent("Plan: waits for you to confirm its amount");
+  expect(tomato).toHaveTextContent("amount unknown · Stew");
+  expect(tomato).not.toHaveTextContent("400 g");
+
+  show(
+    linking(linkOf(["sauce"], null, lost), [], {
+      expansion: { complete: false, problem: "too_many_paths" },
+    }),
+  );
+  expect(screen.getByText(/^Too many recipes/)).toHaveTextContent(
+    "no linked recipe is drawn",
+  );
+});
+
+test("a linked recipe without a graph keeps its prose", () => {
+  read(
+    linking(
+      linkOf(["sauce"], "b", { needed: "50", made: "50" }, { label: "Sauce" }),
+      [batchOf("b", sauce(false), [["sauce"]], "50")],
+    ),
+  );
+  expect(card("Written recipe: Red sauce for dish 1: Steak")).toHaveTextContent(
+    "Stew with care.",
+  );
+  expect(card("Toss (dish 1: Steak)")).toHaveTextContent(
+    "Red sauce from Follow the written method (Red sauce for dish 1: Steak) · 50 g",
+  );
+  expect(row(/^Ingredients with the written method/)).toHaveTextContent(
+    "Red sauce for dish 1: Steak",
+  );
+});
+
+test("nothing is drawn while a preview is missing, refused or not ready", () => {
+  const show = (props: Partial<Parameters<typeof MealReference>[0]>) => {
+    cleanup();
+    render(
+      <MealReference
+        result={null}
+        names={names}
+        problems={[]}
+        error=""
+        onRetry={() => undefined}
+        {...props}
+      />,
+    );
+    expect(screen.queryByRole("table")).toBeNull();
+  };
+  show({});
+  expect(screen.getByRole("status")).toHaveTextContent("Working out the meal");
+  show({ error: "No.", result: previewOf(dinner()) });
+  expect(screen.getByRole("alert")).toHaveTextContent("No.");
+  expect(button("Try again")).toBeVisible();
+  show({
+    result: previewOf(null),
+    problems: ["dish 1: Steak needs replacing"],
+  });
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "dish 1: Steak needs replacing",
+  );
+});

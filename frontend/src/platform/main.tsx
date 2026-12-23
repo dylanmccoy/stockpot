@@ -141,6 +141,8 @@ export function App() {
   }, [document, editFocus]);
   const running = useRef(false);
   const [kitchenView, setKitchenView] = useState(false);
+  // Until the page reloads, a refused or lost wake lock is not asked for again.
+  const [keepAwake, setKeepAwake] = useState(true);
 
   /** Names the screen to leave, so a late reply cannot close the one opened since. */
   function leave(at: Screen["at"]) {
@@ -390,6 +392,8 @@ export function App() {
               <CookSession
                 key={screen.id}
                 id={screen.id}
+                keepAwake={keepAwake}
+                onKeepAwake={setKeepAwake}
                 onList={() => setScreen({ at: "cooking", id: null })}
                 onClose={() => leave("cooking")}
               />
