@@ -328,7 +328,7 @@ export function useCookSession(id: string) {
       ].filter(Boolean);
       if (now.state === "active")
         setMessage(
-          `The ${moved.join(" and ")} changed, so it was not abandoned. Abandon it again if you still want to.`,
+          `The ${moved.join(" and ") || "progress"} changed, so it was not abandoned. Abandon it again if you still want to.`,
         );
       done();
     });

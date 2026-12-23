@@ -787,6 +787,19 @@ test("the pause changed elsewhere is shown, not changed again", async () => {
   expect(calls).toHaveLength(2);
 });
 
+test("a lost pause that did arrive stops asking for another press", async () => {
+  const { user } = await open({
+    [READ]: inTurn(session(), session({ version: 2, paused_at: at("12:03") })),
+    "POST /cook-sessions/k/pause": lost,
+  });
+  await user.click(button("Pause cooking"));
+  expect(await screen.findByText(/^Not confirmed/)).toBeVisible();
+  expect(screen.queryByText("Cooking is paused")).toBeNull();
+  show("visible");
+  expect(await screen.findByText("Cooking is paused")).toBeVisible();
+  expect(screen.queryByText(/^Not confirmed/)).toBeNull();
+});
+
 test("a timer action keeps a conflicting check pending", async () => {
   const theirs = step("s1", "two");
   const { calls, user } = await open({

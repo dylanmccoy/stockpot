@@ -57,6 +57,12 @@ export function CookSession({
     refocus.current = "";
   });
 
+  // Whatever went wrong was about the pause as it was.
+  const { setError: setGuidanceError } = guidance;
+  useEffect(() => {
+    setGuidanceError("");
+  }, [shown?.paused_at, setGuidanceError]);
+
   const active = shown?.state === "active";
   const wake = useWakeLock();
   const { status, request, withdraw } = wake;
