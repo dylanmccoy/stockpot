@@ -51,6 +51,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - `open(saved, proposed?)` restores this tab's copy or starts a draft. When it first has to settle an unconfirmed save, it resolves to whether the record holds only that save. `start(saved)` drops the draft and edits `saved` as it stands.
 - `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the draft holds changes made after the confirmed save was sent.
 - `review(latest)`, then `keep()` or `start(latest)`.
+- `spent(value)` drops this tab's copy if it still reads as the draft another request used, such as a receipt.
 - `discard()` drops this tab's copy. `close()` leaves it.
 - `value`, `record`, `revision`, `latest`, `changed`, `unconfirmed`, `stored`.
 
@@ -104,7 +105,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - `save` then gives null, so the screen does not learn that the server saved. The recipe editor and the import screen are disabled while a save is on its way, Cancel and “Back to library” included. The one way out is signing out of an open import, which ends the session. A screen that lets the cook leave during a save must reload what it shows by itself.
 - The cooking plan, an image and a conversion draft are read again whenever their screen is mounted.
 - A grocery list can be closed with the plan while it saves. The panel tells the plan about every list the server confirms, even after closing. The plan holds the newest by version, and opening it again starts from there.
-- A grocery list opened again before that reply still shows its edits as unsaved. Saving repeats the same save and confirms it. An open panel never takes a list from its parent.
+- A grocery list opened again before that reply still shows its edits as unsaved. Saving repeats the same save and confirms it. An open panel takes a list from its parent only when it is newer than its own, or when the server called its own out of date. Edits stay beside it for review.
 
 **Refusals**
 

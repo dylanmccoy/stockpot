@@ -4,6 +4,7 @@ import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
 import { CookReviewPanel } from "./CookReviewPanel";
 import {
   GroceryDraftPanel,
+  newest,
   type GroceryDraft,
   type GrocerySummary,
 } from "./GroceryDraftPanel";
@@ -164,7 +165,8 @@ type StockRow = {
   needed: string[] | null;
   allocated: string | null;
   shortfall: string | null;
-  estimated: boolean;
+  /** Stock or a conversion is an estimate. A covered range is not one. */
+  approximate: boolean;
   included: boolean;
   optional: boolean;
   quantity_unverified?: boolean;
@@ -244,9 +246,6 @@ type Work = {
   choices: ComponentChoice[];
   conflicts: DraftConflict[];
 };
-/** Replies can arrive out of order, so an older version never replaces a newer one. */
-const newest = (held: GroceryDraft | null, next: GroceryDraft) =>
-  held?.id === next.id && held.version > next.version ? held : next;
 const chosen = (plan: Plan): Work => ({
   plan,
   scale: plan.scale,
@@ -835,7 +834,7 @@ export function CookPlanPanel({
                         <li key={r.requirement_id}>
                           {r.food} · {r.status}
                           {r.optional && " · Optional"}
-                          {r.estimated && " · Estimated"}
+                          {r.approximate && " · Estimated"}
                           {r.quantity_unverified &&
                             " · Presence only, quantity unverified"}
                           {r.needed && (

@@ -65,6 +65,7 @@ const shares = (...items: Array<[string, string, string?]>) =>
     requirement_id: "r",
     original: amount + " g butter",
     optional: false,
+    unit: "g",
     needed: [amount, amount],
     shortfall,
     shortfall_min: shortfall,
@@ -172,6 +173,7 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
           title: r.title,
         })),
     };
+  if (path === "/groceries?kind=meal") return { grocery_lists: [] };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
   if (path === "/meals/preview") {
     const review = reviewed(body.multiplier, body.dishes);
@@ -555,10 +557,11 @@ test("a reply for another account is ignored and sign-out clears drafts", async 
     screen.getByRole("button", { name: "Move up dish 2: Mash" }),
   );
   expect(sessionStorage.length).toBeGreaterThan(1);
-  request.mockImplementation(async () => {
+  request.mockImplementation((async (path: string, method?: string) => {
+    if (method !== "PUT") return fake(path, method);
     sessionStorage.setItem("platform-token", "next");
     throw new RequestError("Sign in required", 401);
-  });
+  }) as typeof request);
   await act(() =>
     user.click(screen.getByRole("button", { name: "Save meal" })),
   );
@@ -1342,6 +1345,29 @@ test("stock is read only when the cook asks, and an edit marks the totals out of
   expect(previews()).toHaveLength(1);
   await click(view, "Update totals");
   await waitFor(() => expect(shown).not.toHaveTextContent(/Out of date/));
+});
+
+test("a covered range reads as covered", async () => {
+  totals = () =>
+    worked({
+      required: "ready",
+      needs: [
+        need({
+          needed: ["50", "100"],
+          shortfall: "0",
+          shortfall_min: "0",
+          status: "sufficient",
+          contributions: [{ ...shares(["a", "50"])[0], needed: ["50", "100"] }],
+        }),
+      ],
+    });
+  const view = await openDinner();
+  await click(view, "Show totals");
+  const shown = await region();
+  expect(shown).toHaveTextContent("Everything the dinner needs is on hand.");
+  expect(shown).toHaveTextContent("Butter \u00b7 50\u2013100 g needed");
+  expect(within(shown).getByText("Covered")).toBeVisible();
+  expect(shown).not.toHaveTextContent(/estimate|about/i);
 });
 
 test("a one-off asks with no meal, and an unready one shows no stock", async () => {

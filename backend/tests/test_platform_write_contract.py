@@ -63,7 +63,7 @@ UNKEYED = {
     "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
 }
 # Their replies name a recipe by id only, and still replay after it is removed.
-ID_ONLY = ("/api/imports", "/api/meals")
+ID_ONLY = ("/api/imports", "/api/meals", "/api/meals/{meal_id}")
 SAMPLES = {}
 # Fields that say what an edit started from.
 STARTING_POINTS = {"base_revision", "default_version", "draft_id", "job_id", "preview_digest",
@@ -93,6 +93,7 @@ STALE = {
     "POST /api/image-sources/{source_id}/recognize": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/recognize/accept": {"version": "transcript_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
+    "POST /api/meals/groceries": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "POST /api/cook-sessions": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "PATCH /api/cook-sessions/{cook_session_id}": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/abandon": {"version": "cook_session_changed"},
@@ -463,6 +464,16 @@ def _(k):
     return ({"meal_id": saved["id"]},
             {"version": 1, "name": "Dinner", "multiplier": "1", "dishes": [dish]},
             {"multiplier": "2", "dishes": [{**dish, "component_choices": []}]})
+
+
+@sample("POST /api/meals/groceries")
+def _(k):
+    """The meal's sauce is a linked recipe, which the list names too."""
+    saved = fixtures.meal(k.client, [linked_dish(k), fixtures.dish_of(k.recipe())], "setup-meal")
+    plan = {"multiplier": "1", "dishes": saved["dishes"], "meal_id": saved["id"], "version": 1}
+    shown = k.send("POST", "/api/meals/preview", plan, keyed=False)
+    return {}, {**plan, "name": "Dinner", "preview_digest": shown["preview_digest"]}, {
+        "multiplier": "2", "dishes": saved["dishes"][:1], "name": None}
 
 
 @sample("POST /api/cook-sessions")
@@ -1030,7 +1041,7 @@ def test_retryable_write_contract(installed, spec, route):
     saved = installed.dump()
     assert saved != start
     unlisted = installed.unlisted_recipes("key")
-    assert not unlisted or path.startswith(ID_ONLY), "List every recipe the reply names in `about`"
+    assert not unlisted or path in ID_ONLY or path.startswith("/api/imports/"), "List every recipe the reply names in `about`"
 
     retry = installed.alice.request(method, url, json=body)
     assert (retry.status_code, retry.json()) == (first.status_code, first.json())

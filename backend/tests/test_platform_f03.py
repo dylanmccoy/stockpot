@@ -241,7 +241,7 @@ def redefine(old, new):
 
 # Each file keeps the current identity unless the case is about the identity.
 REDEFINED = {
-    "column": ("plan_version INTEGER NOT NULL", "plan_version TEXT NOT NULL", "different table grocery_lists"),
+    "column": ("plan_version INTEGER,", "plan_version TEXT,", "different table grocery_lists"),
     "key": ("PRIMARY KEY(user_id, recipe_id)", "PRIMARY KEY(recipe_id, user_id)",
             "different table recipe_view_overrides"),
     "default": ("archived INTEGER NOT NULL DEFAULT 0", "archived INTEGER NOT NULL DEFAULT 1",
