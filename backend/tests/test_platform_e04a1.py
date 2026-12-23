@@ -78,7 +78,7 @@ def test_invalid_yield_and_foreign_identities_change_nothing(client):
     document["outputs"] = [{"id": "temp:a", "label": "One"}, {"id": "temp:a", "label": "Two"}]
     assert edit(client, alice, recipe, "duplicate", document).status_code == 422
     assert client.get(url(recipe), headers=alice).json() == recipe
-    assert [r["id"] for r in client.get("/api/recipes", headers=alice).json()] == [recipe["id"]]
+    assert [r["id"] for r in client.get("/api/recipes", headers=alice).json()["recipes"]] == [recipe["id"]]
 
 
 def use(child, identity="temp:use", **fields):
@@ -143,7 +143,7 @@ def test_foreign_and_mismatched_links_are_rejected(client):
             ("duplicate", 422, use(mine, identity="someone-elses-use"))):
         response = save(client, alice, key, made("Parent", link))
         assert response.status_code == expected, (key, response.text)
-    assert len(client.get("/api/recipes", headers=alice).json()) == 2
+    assert len(client.get("/api/recipes", headers=alice).json()["recipes"]) == 2
     # Editing an existing parent is refused the same way and writes no revision.
     document = {**mine["document"], "components": [use(theirs)]}
     assert edit(client, alice, mine, "foreign-edit", document).status_code == 404
@@ -275,7 +275,7 @@ def test_links_survive_a_staged_backup_restore(client, app, tmp_path):
 def review(client, auth, *components):
     response = client.post("/api/components/review", headers=auth, json={"components": list(components)})
     assert response.status_code == 200, response.text
-    return response.json()
+    return response.json()["links"]
 
 
 def test_review_shows_both_revisions_without_editing_the_parent(client):
@@ -395,13 +395,13 @@ def test_link_edits_are_revisions_and_retries_replay(client, app):
     assert edit(client, auth, parent, "amount", document).json() == second
     assert edit(client, auth, parent, "stale", document).status_code == 409
     changes = client.get(url(parent) + "/compare", headers=auth, params={
-        "before": parent["revision_id"], "after": second["revision_id"]}).json()
+        "before": parent["revision_id"], "after": second["revision_id"]}).json()["changes"]
     assert [(c["field"], c["kind"], c["after"]["amount"]) for c in changes] == [("components", "replaced", "150")]
     removed = deepcopy(second["document"])
     del removed["components"], removed["outputs"]
     third = edit(client, auth, second, "removed", removed).json()
     changes = client.get(url(parent) + "/compare", headers=auth, params={
-        "before": second["revision_id"], "after": third["revision_id"]}).json()
+        "before": second["revision_id"], "after": third["revision_id"]}).json()["changes"]
     assert sorted((c["field"], c["kind"]) for c in changes) == [("components", "removed"), ("outputs", "removed")]
 
 
@@ -436,7 +436,7 @@ def test_linking_adds_no_shopping_demand_or_stock_effect(client):
     parent = create(client, auth, "parent", {
         "title": "Lasagna", "ingredients": [{"text": "250 g pasta"}], "components": [use(child)]})
     plan = client.put(url(parent) + "/cook-plan", headers=auth, json={"operation_id": "plan",
-        "revision_id": parent["revision_id"], "version": 0, "scale": "1", "selections": {}})
+        "base_revision": parent["revision_id"], "version": 0, "scale": "1", "selections": {}})
     assert plan.status_code == 200, plan.text
     draft = client.post(url(parent) + "/cook-plan/groceries", headers=auth,
                         json={"operation_id": "shop", "version": plan.json()["version"]})
@@ -448,7 +448,7 @@ def test_linking_adds_no_shopping_demand_or_stock_effect(client):
     for text in (own, draft.text):
         assert "tomato" not in text and "Sauce" not in text
     stock = client.get("/api/stock", headers=auth)
-    assert stock.status_code == 200 and not stock.json(), stock.text
+    assert stock.status_code == 200 and stock.json() == {"foods": []}, stock.text
 
 
 def interchange_edit(client, auth, recipe, key, payload):
@@ -497,14 +497,14 @@ def test_outputs_and_links_added_during_import_review_reach_the_recipe(client):
     auth = register(client)
     child = create(client, auth, "child", made("Sauce"))
     draft = client.post("/api/imports", content=b"<h1>Lasagna</h1><h2>Ingredients</h2><ul><li>Pasta</li></ul>",
-                        headers={**auth, "Content-Type": "text/html", "X-Import-Key": "paste"}).json()
+                        headers={**auth, "Content-Type": "text/html", "X-Operation-Key": "paste"}).json()
     document = {**draft["document"], "components": [use(child)],
                 "outputs": [{"id": "temp:dish", "label": "Dish"}]}
     corrected = client.put(f"/api/imports/{draft['id']}", headers=auth, json={
-        "operation_id": "correct", "revision": draft["revision"], "document": document})
+        "operation_id": "correct", "draft_id": draft["draft_id"], "document": document})
     assert corrected.status_code == 200, corrected.text
     approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                           json={"operation_id": "approve", "revision": corrected.json()["revision"]})
+                           json={"operation_id": "approve", "draft_id": corrected.json()["draft_id"]})
     assert approved.status_code == 200, approved.text
     saved = client.get("/api/recipes/" + approved.json()["recipe_id"], headers=auth).json()["document"]
     assert saved["components"][0]["recipe_id"] == child["id"]

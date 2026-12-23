@@ -207,7 +207,7 @@ def acknowledged(app, client, auth):
 
 def approve(client, auth, draft):
     response = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                           json={"operation_id": "approve-" + draft["id"], "revision": draft["revision"]})
+                           json={"operation_id": "approve-" + draft["id"], "draft_id": draft["draft_id"]})
     assert response.status_code == 200, response.text
     return response.json()
 

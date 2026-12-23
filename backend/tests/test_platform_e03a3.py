@@ -104,8 +104,7 @@ class Bench:
         return response.json()
 
     def decide(self, review, decision="approve"):
-        return self.post(review, "decision", {
-            "operation_id": self.key(), "version": review["version"], "decision": decision})
+        return self.post(review, decision, {"operation_id": self.key(), "version": review["version"]})
 
     def worker(self, **provider):
         return Worker(self.engine, Provider(self.queue.url, **provider), clock=self.clock)
@@ -255,7 +254,7 @@ def test_url_recipe_progress(bench, monkeypatch):
     draft = bench.alice.post("/api/imports/url", json={"operation_id": "url", "url": "https://example.org/soup"})
     assert draft.status_code == 201, draft.text
     approved = bench.alice.post(f"/api/imports/{draft.json()['id']}/approve", json={
-        "operation_id": "approve", "revision": draft.json()["revision"]})
+        "operation_id": "approve", "draft_id": draft.json()["draft_id"]})
     assert approved.status_code == 200, approved.text
     recipe = bench.alice.get(f"/api/recipes/{approved.json()['recipe_id']}").json()
 

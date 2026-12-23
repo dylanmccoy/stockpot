@@ -1092,8 +1092,8 @@
             {
                 "code": "reportArgumentType",
                 "range": {
-                    "startColumn": 78,
-                    "endColumn": 82,
+                    "startColumn": 60,
+                    "endColumn": 64,
                     "lineCount": 1
                 }
             }

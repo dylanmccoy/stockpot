@@ -261,7 +261,7 @@ export function SpanReviewPanel({
   const start = () =>
     run(async () => {
       const next = await write<SpanReview>(base, "POST", {
-        revision_id: recipe.revision_id,
+        base_revision: recipe.revision_id,
         occurrence_id: line.id,
         task: TASK,
         choice: null,

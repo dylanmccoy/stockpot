@@ -75,7 +75,7 @@ def plan_url(meal):
 
 def preview(client, meal, version=0, scale="1", **body):
     response = client.post(plan_url(meal) + "/preview", json={
-        "revision_id": meal["revision_id"], "version": version, "scale": scale, "selections": {}, **body})
+        "base_revision": meal["revision_id"], "version": version, "scale": scale, "selections": {}, **body})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -155,7 +155,7 @@ def used(plan, path):
 
 def confirm(client, meal, version, choices=None, operation="confirm", scale="1", **body):
     extra = {} if choices is None else {"component_choices": choices}
-    return client.put(plan_url(meal), json={"operation_id": operation, "revision_id": meal["revision_id"],
+    return client.put(plan_url(meal), json={"operation_id": operation, "base_revision": meal["revision_id"],
                                             "version": version, "scale": scale, "selections": {},
                                             **extra, **body})
 
@@ -295,7 +295,7 @@ def test_a_cook_can_scale_a_line_the_recipe_fixes(platform):
 
     def leaf(selections):
         plan = client.post(f"/api/recipes/{red['id']}/cook-plan/preview", json={
-            "revision_id": red["revision_id"], "version": 0, "scale": "1/2", "selections": selections}).json()
+            "base_revision": red["revision_id"], "version": 0, "scale": "1/2", "selections": selections}).json()
         return next(r["amount"]["value"] for r in plan["requirements"] if r["food"] == "bay leaf")
 
     assert leaf({}) == "1"
@@ -636,7 +636,7 @@ def test_review_leaves_parent_and_cooks_unchanged(platform):
                                      "components": [use(red, "200")]})
     path = (meal["document"]["components"][0]["id"],)
     plan = saved(client, meal, 0, [], operation="plan")
-    body = {"version": plan["version"], "revision_id": plan["revision_id"],
+    body = {"version": plan["version"], "base_revision": plan["revision_id"],
             "choices": {r["requirement_id"]: [r["choice_id"], r["food_id"]] for r in plan["stock_check"]["rows"]}}
     reviews = [client.post(f"/api/recipes/{meal['id']}/cook-reviews", json={"operation_id": name, **body})
                for name in ("finished", "pending")]
@@ -660,7 +660,7 @@ def test_omitted_choices_keep_saved_ones_and_old_replies(platform):
     client = platform.register()
     red, tart, meal = dinner(client)
     left, _, filling = paths(meal, tart)
-    body = {"operation_id": "old", "revision_id": meal["revision_id"], "version": 0, "scale": "1",
+    body = {"operation_id": "old", "base_revision": meal["revision_id"], "version": 0, "scale": "1",
             "selections": {}, "checked": None}
     first = client.put(plan_url(meal), json=body)
     assert first.status_code == 200, first.text
@@ -761,7 +761,7 @@ def test_foreign_and_invalid_choices_change_nothing(platform):
     for status, cases in refused.items():
         for case in cases:
             for response in (confirm(client, meal, 0, case), client.post(plan_url(meal) + "/preview", json={
-                    "revision_id": meal["revision_id"], "version": 0, "component_choices": case})):
+                    "base_revision": meal["revision_id"], "version": 0, "component_choices": case})):
                 assert response.status_code == status, (case, response.text)
     assert other.get(plan_url(meal)).status_code == 404
     assert confirm(other, meal, 0, []).status_code == 404
@@ -958,7 +958,7 @@ def test_archived_child_is_readable_but_cannot_expand(platform):
         assert entry["flags"] == ["archived"] and entry["batch_id"] is None
         assert entry["reviewed"]["output"] == red["document"]["outputs"][0]
     review = client.post("/api/components/review", json={"components": [meal["document"]["components"][0]]})
-    assert review.json()[0]["reviewed"]["steps"] == ["Stir until smooth."]
+    assert review.json()["links"][0]["reviewed"]["steps"] == ["Stir until smooth."]
     assert batches(plan, red) == {} and batches(plan, tart) == {(baked,): ("1", "unit", "1", {"flour": "250"})}
 
     lifecycle(client, red, "unarchive")

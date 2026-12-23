@@ -48,7 +48,7 @@ def approved_recipe(client, auth, remote):
     draft = client.post("/api/imports/url", headers=auth,
                         json={"operation_id": "first", "url": URL}).json()
     approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                           json={"operation_id": "approve", "revision": draft["revision"]})
+                           json={"operation_id": "approve", "draft_id": draft["draft_id"]})
     assert approved.status_code == 200, approved.text
     return client.get(f"/api/recipes/{approved.json()['recipe_id']}", headers=auth).json()
 
@@ -76,7 +76,7 @@ def refresh(client, auth, recipe, key="refresh"):
 
 def merge(client, auth, proposal, choices=None, key="merge", base=None):
     return client.post(f"/api/imports/{proposal['import']['id']}/merge", headers=auth, json={
-        "operation_id": key, "revision": proposal["import"]["revision"],
+        "operation_id": key, "draft_id": proposal["import"]["draft_id"],
         "base_revision": base or proposal["preview"]["base_revision"], "choices": choices or {}})
 
 
@@ -139,10 +139,10 @@ def corrected_import(client, auth, remote):
     document = draft["document"]
     set_text("20 g sugar", "25 g sugar")(document)
     corrected = client.put(f"/api/imports/{draft['id']}", headers=auth, json={
-        "operation_id": "correct", "revision": draft["revision"], "document": document})
+        "operation_id": "correct", "draft_id": draft["draft_id"], "document": document})
     assert corrected.status_code == 200, corrected.text
     approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth, json={
-        "operation_id": "approve", "revision": corrected.json()["revision"]})
+        "operation_id": "approve", "draft_id": corrected.json()["draft_id"]})
     assert approved.status_code == 200, approved.text
     return client.get(f"/api/recipes/{approved.json()['recipe_id']}", headers=auth).json()
 
@@ -230,7 +230,7 @@ def test_cancel_keeps_saved_head(world):
     remote.body = page(minutes="40 minutes")
     proposal = refresh(client, alice, recipe).json()
     rejected = client.post(f"/api/imports/{proposal['import']['id']}/reject", headers=alice,
-                           json={"operation_id": "cancel", "revision": proposal["import"]["revision"]})
+                           json={"operation_id": "cancel", "draft_id": proposal["import"]["draft_id"]})
     assert rejected.status_code == 200
     assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json() == {"proposal": None}
     assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["revision_id"] == recipe["revision_id"]
@@ -240,9 +240,9 @@ def test_unchanged_response_creates_nothing(world):
     client, _, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    imports = len(client.get("/api/imports", headers=alice).json())
+    imports = len(client.get("/api/imports", headers=alice).json()["imports"])
     assert refresh(client, alice, recipe).json()["outcome"] == "unchanged"
-    assert len(client.get("/api/imports", headers=alice).json()) == imports
+    assert len(client.get("/api/imports", headers=alice).json()["imports"]) == imports
 
 
 def test_check_observation_recorded_once_per_request(world):
@@ -258,17 +258,17 @@ def test_no_upstream_change_stores_nothing(world):
     client, _, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    imports = len(client.get("/api/imports", headers=alice).json())
+    imports = len(client.get("/api/imports", headers=alice).json()["imports"])
     remote.body = page(extra="<!-- rotated ad slot -->")
     assert refresh(client, alice, recipe).json()["outcome"] == "no_source_change"
-    assert len(client.get("/api/imports", headers=alice).json()) == imports
+    assert len(client.get("/api/imports", headers=alice).json()["imports"]) == imports
 
 
 def test_refresh_queues_only_proposal_stages(world):
     client, _, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    origin = client.get("/api/imports", headers=alice).json()[0]["id"]
+    origin = client.get("/api/imports", headers=alice).json()["imports"][0]["id"]
     before = client.get(f"/api/imports/{origin}/check", headers=alice).json()
     remote.body = page(minutes="40 minutes")
     proposal = refresh(client, alice, recipe).json()
@@ -281,14 +281,14 @@ def test_upstream_failure_keeps_head(world):
     client, app, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    imports = len(client.get("/api/imports", headers=alice).json())
+    imports = len(client.get("/api/imports", headers=alice).json()["imports"])
     remote.error = "The page is blocked. Paste it instead."
     for _ in range(2):
         failed = refresh(client, alice, recipe, key="blocked")
         assert failed.status_code == 422
         assert failed.json()["detail"]["fallback"] == "paste"
     assert observations(app, "import.url_failed") == 1
-    assert len(client.get("/api/imports", headers=alice).json()) == imports
+    assert len(client.get("/api/imports", headers=alice).json()["imports"]) == imports
     assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["revision_id"] == recipe["revision_id"]
 
 

@@ -318,10 +318,11 @@ function ResolveAttempt({
   const { write } = usePanelRequest();
   const resolve = (action: "resubmit" | "fail") =>
     onResolve(() =>
-      write(`/evaluation-runs/${encodeURIComponent(runId)}/resolve`, "POST", {
-        attempt_id: attention.attempt_id,
-        action,
-      }),
+      write(
+        `/evaluation-runs/${encodeURIComponent(runId)}/attempts/${encodeURIComponent(attention.attempt_id)}/${action}`,
+        "POST",
+        {},
+      ),
     );
   return (
     <>

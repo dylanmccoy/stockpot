@@ -286,7 +286,7 @@ def test_reading_views_creates_no_effects(tmp_path):
         headers = register(client, "alice")
         recipe = create_recipe(client, headers)
         client.put("/api/recipes/" + recipe["id"] + "/cook-plan", headers=headers, json={
-            "operation_id": "plan", "revision_id": recipe["revision_id"], "version": 0, "scale": "2"})
+            "operation_id": "plan", "base_revision": recipe["revision_id"], "version": 0, "scale": "2"})
         def snapshot():
             with sqlite3.connect(path) as conn:
                 tables = [row[0] for row in conn.execute(

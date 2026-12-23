@@ -12,7 +12,7 @@ SCHEMA = Feature(ddl=(
         id TEXT PRIMARY KEY, household_id TEXT REFERENCES households(id),
         name TEXT NOT NULL, normalized TEXT NOT NULL, form TEXT NOT NULL,
         category_id TEXT REFERENCES food_categories(id),
-        status TEXT NOT NULL CHECK(status IN ('curated','draft','approved'))
+        state TEXT NOT NULL CHECK(state IN ('curated','draft','approved'))
     )""",
     """CREATE UNIQUE INDEX food_scope_name_form ON foods(COALESCE(household_id,''),normalized,form)""",
     """CREATE TABLE food_aliases (

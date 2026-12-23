@@ -35,7 +35,7 @@ def install(app, authenticate, engine):
     @app.get("/api/recipes/{recipe_id}/cook-reviews")
     def pending_cook_reviews(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return cook_records.pending(connection, actor, recipe_id)
+            return {"cook_reviews": cook_records.pending(connection, actor, recipe_id)}
 
     @app.delete("/api/cook-reviews/{review_id}")
     def cancel_cook_review(review_id: str, actor=Depends(authenticate)):
@@ -53,4 +53,4 @@ def install(app, authenticate, engine):
     @app.get("/api/recipes/{recipe_id}/cooks")
     def cook_history(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return cook_records.history(connection, actor, recipe_id)
+            return {"cook_records": cook_records.history(connection, actor, recipe_id)}

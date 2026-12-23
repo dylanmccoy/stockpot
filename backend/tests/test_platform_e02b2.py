@@ -79,7 +79,7 @@ class Reader:
 def body(recipe, operation="k1", version=0, rows=ROWS, widths=WIDTHS, **changes):
     lines = recipe["lines"]
     return {"operation_id": operation, "recipe_id": recipe["id"], "version": version,
-            "revision_id": recipe["revision_id"], "rows": [lines.get(row, row) for row in rows],
+            "base_revision": recipe["revision_id"], "rows": [lines.get(row, row) for row in rows],
             "widths": widths, **changes}
 
 

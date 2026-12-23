@@ -26,18 +26,18 @@ function stage(
   routes: Record<string, unknown>,
   name: Stage = "extraction",
   onRegenerated = vi.fn(),
-  revision: string | undefined = "r1",
+  draftId: string | undefined = "r1",
 ) {
   const element = (head: string | undefined) => (
     <RegenerateStage
       importId="imp"
-      revision={head}
+      draftId={head}
       stage={name}
       onRegenerated={onRegenerated}
     />
   );
   const calls = serve(routes);
-  const view = renderPanel(element(revision));
+  const view = renderPanel(element(draftId));
   return {
     ...view,
     calls,
@@ -99,7 +99,7 @@ test("says what is sent and confirms with what was previewed", async () => {
   expect(second).toEqual(first);
   expect(first.body).toEqual({
     operation_id: expect.any(String),
-    revision: "r1",
+    draft_id: "r1",
     stage: "source-selection",
     preview_digest: "shown",
   });
@@ -192,7 +192,7 @@ test("another import drops the open preview and its late reply", async () => {
   const element = (importId: string) => (
     <RegenerateStage
       importId={importId}
-      revision="r1"
+      draftId="r1"
       stage="extraction"
       onRegenerated={vi.fn()}
     />

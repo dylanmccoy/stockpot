@@ -42,7 +42,7 @@ class Request(StrictModel):
 
 class Merge(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
-    revision: str = Field(min_length=1, max_length=128)
+    draft_id: str = Field(min_length=1, max_length=128)
     base_revision: str = Field(min_length=1, max_length=128)
     choices: dict[str, Literal["incoming", "household"]] = Field(default_factory=dict, max_length=len(FIELDS))
 
@@ -175,7 +175,7 @@ def _proposal_view(connection, actor, recipe_id, import_id):
     else:
         baseline = _baseline_document(connection, actor, recipe_id)
     return {
-        "import": {"id": proposal["id"], "revision": proposal["revision"], "state": proposal["state"]},
+        "import": {"id": proposal["id"], "draft_id": proposal["draft_id"], "state": proposal["state"]},
         "preview": {"base_revision": recipe["revision_id"],
                     **compare(baseline, proposal["document"], recipe["document"])},
         **extra,
@@ -263,8 +263,8 @@ def merge(engine, actor, import_id, payload):
         recipe_id = proposal["evidence"].get("refresh_of")
         if not recipe_id or proposal["state"] != "review":
             raise HTTPException(409, "This refresh proposal is closed")
-        if proposal["revision"] != payload.revision:
-            raise stale_edit("import_changed", "Import changed", current_revision=proposal["revision"])
+        if proposal["draft_id"] != payload.draft_id:
+            raise stale_edit("import_changed", "Import changed", current_draft_id=proposal["draft_id"])
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe["revision_id"] != payload.base_revision:
             raise recipe_changed(recipe)

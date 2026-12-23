@@ -23,7 +23,7 @@ def test_catalog_scoping_relationships_and_retry(tmp_path):
         assert client.get("/api/catalog/search?q=garlic").status_code == 401
 
         def search(q, auth=a):
-            return client.get("/api/catalog/search", params={"q": q}, headers=auth).json()
+            return client.get("/api/catalog/search", params={"q": q}, headers=auth).json()["foods"]
 
         def post(path, data, auth=a):
             return client.post("/api/catalog/" + path, headers=auth, json=data)
@@ -44,7 +44,7 @@ def test_catalog_scoping_relationships_and_retry(tmp_path):
         assert client.get("/api/catalog/foods/" + food["id"], headers=b).status_code == 404
         assert all(f["id"] != food["id"] for f in search("Garden garlic", b))
         assert post("foods", {"operation_id": "foreign-category", "name": "Other", "category_id": category["id"]}, b).status_code == 404
-        assert post("foods/" + food["id"] + "/approve", {"operation_id": "approve"}).json()["status"] == "approved"
+        assert post("foods/" + food["id"] + "/approve", {"operation_id": "approve"}).json()["state"] == "approved"
         alias = post("foods/" + food["id"] + "/aliases", {"operation_id": "alias", "name": "My garlic"})
         assert alias.status_code == 201
         assert search("my garlic")[0]["id"] == food["id"]
@@ -81,8 +81,8 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
         create = client.post("/api/recipes", headers=a, json={"operation_id": "create", "document": doc})
         assert create.status_code == 201, create.text
         recipe = create.json()
-        assert client.get("/api/catalog/attention", headers=a).json()[0]["id"] == recipe["id"]
-        assert client.get("/api/catalog/attention", headers=b).json() == []
+        assert client.get("/api/catalog/attention", headers=a).json()["recipes"][0]["id"] == recipe["id"]
+        assert client.get("/api/catalog/attention", headers=b).json()["recipes"] == []
         saved_doc = recipe["document"]
         selected = saved_doc["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]
         selected["food_id"] = "food:garlic"
@@ -90,7 +90,7 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
         resolved = client.put("/api/recipes/" + recipe["id"], headers=a, json=edit)
         assert resolved.status_code == 200, resolved.text
         assert client.put("/api/recipes/" + recipe["id"], headers=a, json=edit).json() == resolved.json()
-        assert client.get("/api/catalog/attention", headers=a).json() == []
+        assert client.get("/api/catalog/attention", headers=a).json()["recipes"] == []
         assert client.get("/api/catalog/foods/food:garlic", headers=a).json()["recipes"][0]["id"] == recipe["id"]
         assert client.get("/api/catalog/foods/food:garlic", headers=b).json()["recipes"] == []
         selected["food"] = "Onion"
@@ -138,7 +138,7 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
 def test_fresh_file_has_curated_foods(tmp_path):
     engine = open_database(tmp_path / "fresh.sqlite")
     with engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM foods WHERE status='curated'")).scalar_one() >= 10
+        assert c.execute(text("SELECT count(*) FROM foods WHERE state='curated'")).scalar_one() >= 10
     engine.dispose()
 
 
@@ -222,7 +222,7 @@ def test_relationships_remain_distinct_and_foreign_ids_rejected(tmp_path):
             "operation_id": "sub", "target_id": "food:onion", "kind": "substitute",
             "quantity_factor": "1", "requested_unit": "g", "substitute_unit": "g", "note": "Fixture"})
         assert relation.status_code == 201
-        food = next(f for f in client.get("/api/catalog/search?q=onion", headers=a).json()
+        food = next(f for f in client.get("/api/catalog/search?q=onion", headers=a).json()["foods"]
                     if f["id"] == "food:yellow-onion")
         assert {r["kind"] for r in food["relationships"]} == {"satisfies", "substitute"}
         private = client.post("/api/catalog/foods", headers=a, json={

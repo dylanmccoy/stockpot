@@ -65,7 +65,7 @@ def test_historical_evidence_uses_captured_availability(tmp_path):
         # Current stock and defaults cannot fill in missing historical alternatives.
         response = client.post("/api/stock/change", headers=auth, json={
             "operation_id": op(), "food_id": "food:red-onion", "action": "recalibrate",
-            "expected_version": 0, "amount": "10", "unit": "unit", "reason": "Count"})
+            "version": 0, "amount": "10", "unit": "unit", "reason": "Count"})
         assert response.status_code == 200, response.text
         run = replay(client, auth)
         assert run["score"]["constrained"] == 1
@@ -306,14 +306,14 @@ def test_replay_does_not_change_household_records(tmp_path):
             response = client.post("/api/preferences/display", headers=auth, json={
                 "operation_id": op(), "mode": mode})
             assert response.status_code == 200, response.text
-        before = client.get("/api/stock?view=all", headers=auth).json()
+        before = client.get("/api/stock?view=all", headers=auth).json()["foods"]
         purchase = replay(client, auth, "purchase.size")
         assert purchase["preferences"][0]["value"] == "500"
         assert purchase["preferences"][0]["counts"]["deliberate"] == 3
         display = replay(client, auth, "display.personal_units")
         assert display["preferences"][0]["value"] == "metric"
         assert client.get("/api/preferences/display", headers=auth).json()["mode"] == "metric"
-        assert client.get("/api/stock?view=all", headers=auth).json() == before
+        assert client.get("/api/stock?view=all", headers=auth).json()["foods"] == before
         assert client.get("/api/recipes/" + recipe["id"], headers=auth).json()["revision_id"] == recipe["revision_id"]
 def test_optional_and_accounting_scopes_are_separate(tmp_path):
     with TestClient(create_app(tmp_path / "learning.sqlite", "fixture")) as client:
@@ -332,7 +332,7 @@ def test_optional_and_accounting_scopes_are_separate(tmp_path):
             selections = plan["selections"]
             selections[req].update(included=included, inclusion_explicit=True)
             response = client.put(url, headers=auth, json={"operation_id": op(),
-                "revision_id": recipe["revision_id"], "version": plan["version"], "scale": "1",
+                "base_revision": recipe["revision_id"], "version": plan["version"], "scale": "1",
                 "selections": selections})
             assert response.status_code == 200, response.text
             plan = response.json()
@@ -744,7 +744,7 @@ def test_optional_scope_survives_required_to_optional_revision(tmp_path):
         plan = client.get(url, headers=auth).json()
         req = next(iter(plan["selections"]))
         plan["selections"][req].update(included=False, inclusion_explicit=True)
-        response = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": updated["revision_id"],
+        response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": updated["revision_id"],
             "version": plan["version"], "scale": "1", "selections": plan["selections"]})
         assert response.status_code == 200, response.text
         preferences = client.get("/api/learning/preferences", headers=auth, params={"capability": "cook.optional"})

@@ -20,6 +20,7 @@ from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, UNITS, VERSION as PARSER_VERSION, WORDS,
                                             interpret)
+from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
     promote_group_labels, read_recipe, uid)
@@ -73,7 +74,7 @@ class Position(StrictModel):
 
 
 class Create(Write):
-    revision_id: str = Field(min_length=1, max_length=128)
+    base_revision: str = Field(min_length=1, max_length=128)
     occurrence_id: str = Field(min_length=1, max_length=128)
     choice: Position | None = None
     rank: bool = True
@@ -221,7 +222,7 @@ def _shortlist(connection, household, wanted, required_form):
         kind, relation = foods.classify(wanted, required_form, identity)
         food = {"food_id": identity, "name": found["name"], "form": found["form"]}
         if kind in ELIGIBLE:
-            candidates.append({**food, "status": found["status"], "match": kind,
+            candidates.append({**food, "state": found["state"], "match": kind,
                                "relation_id": relation["id"] if relation else None})
         elif kind == "substitutes":
             substitutes.append({**food, "relation_id": relation["id"], **{
@@ -480,8 +481,10 @@ def listing(engine, actor, recipe_id, provider, occurrence_id=None, task=TASK):
         foods = Foods(connection, actor["household_id"])
         rows = execute(connection, """SELECT * FROM food_proposals WHERE recipe_id = :id AND household_id = :household
             AND task = :task ORDER BY rowid DESC LIMIT :limit""", id=recipe_id, household=actor["household_id"],
-            task=task, limit=LIST_LIMIT).mappings().all()
-        return {"proposals": [_view(connection, actor, row, provider, foods) for row in rows], "line": line}
+            task=task, limit=LIST_LIMIT + 1).mappings().all()
+        listed = capped("proposals", rows, LIST_LIMIT)
+        return {**listed, "proposals": [_view(connection, actor, row, provider, foods) for row in listed["proposals"]],
+                "line": line}
 
 
 # --- Writes ------------------------------------------------------------------
@@ -589,9 +592,9 @@ def create(engine, actor, recipe_id, payload, provider):
     def mutate(connection):
         recipe = read_recipe(connection, actor, recipe_id)
         _editable(recipe)
-        if payload.revision_id != recipe["revision_id"]:
+        if payload.base_revision != recipe["revision_id"]:
             if one(connection, "SELECT id FROM revisions WHERE id = :id AND recipe_id = :recipe",
-                   id=payload.revision_id, recipe=recipe_id):
+                   id=payload.base_revision, recipe=recipe_id):
                 raise recipe_changed(recipe)
             raise HTTPException(404, "Revision not found")
         if payload.task == span_resolution.TASK:

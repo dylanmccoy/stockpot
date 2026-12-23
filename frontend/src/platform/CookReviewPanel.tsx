@@ -99,8 +99,12 @@ export function CookReviewPanel({
           if (latest()) setError(errorText(e));
         },
       );
-    void load("/cooks", setHistory);
-    void load("/cook-reviews", setPending);
+    void load<{ cook_records: Result[] }>("/cooks", (saved) =>
+      setHistory(saved.cook_records),
+    );
+    void load<{ cook_reviews: Review[] }>("/cook-reviews", (saved) =>
+      setPending(saved.cook_reviews),
+    );
     return () => {
       active = false;
     };
@@ -117,7 +121,7 @@ export function CookReviewPanel({
     const data = await write<Review>(
       "/recipes/" + recipeId + "/cook-reviews",
       "POST",
-      { revision_id: revision, version, choices },
+      { base_revision: revision, version, choices },
     );
     if (!data) return;
     changes.current++;

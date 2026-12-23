@@ -50,7 +50,7 @@ def set_tracking(client, auth, scope, target, mode):
 
 
 def tracking(client, auth, food):
-    rows = client.get("/api/stock?view=all", headers=auth).json()
+    rows = client.get("/api/stock?view=all", headers=auth).json()["foods"]
     return next(row for row in rows if row["id"] == food)
 
 
@@ -81,7 +81,7 @@ def test_optional_preferences_and_pinned_cooks(tmp_path):
         for included in (False, True, False):
             selections = plan["selections"]
             selections[key].update(included=included, inclusion_explicit=True)
-            response = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": r["revision_id"],
+            response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": r["revision_id"],
                 "version": plan["version"], "selections": selections})
             assert response.status_code == 200, response.text
             plan = response.json()
@@ -90,7 +90,7 @@ def test_optional_preferences_and_pinned_cooks(tmp_path):
         plan = client.get(url, headers=auth).json()
         assert plan["selections"][key]["included"] is False
         assert plan["requirements"][0]["optional_preference"]["origin"] == "learned"
-        response = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": r["revision_id"],
+        response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": r["revision_id"],
             "version": 0, "selections": plan["selections"]})
         assert response.status_code == 200, response.text
         pinned = response.json()
@@ -156,7 +156,7 @@ def test_personal_display_is_scoped(tmp_path):
         bob = client.post(url, headers=other, json={"mode": "personal"}).json()
         assert next(iter(alice["lines"].values()))[0]["text"] == "1/5 kg"
         assert next(iter(bob["lines"].values()))[0]["text"] == "200 g"
-        assert client.get("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth).json() == [pinned]
+        assert client.get("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth).json()["cook_reviews"] == [pinned]
         assert client.get("/api/recipes/" + r["id"], headers=other).json() == r
 
 
@@ -198,10 +198,10 @@ def test_syndicated_candidates_and_comparable_measurements(tmp_path):
         for _ in range(2):
             response = client.post("/api/recipes", headers=auth, json={"operation_id": op(), "document": document})
             assert response.status_code == 201
-        candidates = client.get("/api/measurements/candidates", headers=auth).json()
+        candidates = client.get("/api/measurements/candidates", headers=auth).json()["candidates"]
         assert len(candidates) == 1 and len(candidates[0]["sources"]) == 2
         assert candidates[0]["provenance"] == "candidate"
-        assert client.get("/api/measurements/candidates", headers=other).json() == []
+        assert client.get("/api/measurements/candidates", headers=other).json()["candidates"] == []
         evidence(client, auth)
         evidence(client, auth)
         evidence(client, auth, provenance="accepted_estimate", certainty="estimated")
@@ -217,7 +217,7 @@ def test_tracking_learning_transitions_require_a_new_count(tmp_path):
             set_tracking(client, auth, "category", "category:herbs", "quantity")
         set_tracking(client, auth, "category", "category:herbs", None)
         response = client.post("/api/stock/change", headers=auth, json={"operation_id": op(),
-            "food_id": "food:cumin", "action": "recalibrate", "expected_version": 0,
+            "food_id": "food:cumin", "action": "recalibrate", "version": 0,
             "amount": "100", "unit": "g", "reason": "Count"})
         assert response.status_code == 200
         for enabled in (False, True):
@@ -228,7 +228,7 @@ def test_tracking_learning_transitions_require_a_new_count(tmp_path):
         assert food["mode"] == "quantity"
         assert all(row["stale"] for row in food["balances"])
         assert any(row["action"] == "mode" for row in client.get(
-            "/api/stock/history/food:cumin", headers=auth).json())
+            "/api/stock/history/food:cumin", headers=auth).json()["changes"])
 
 def test_preferences_apply_with_explanations(tmp_path):
     from tests.test_platform_p18 import quantity

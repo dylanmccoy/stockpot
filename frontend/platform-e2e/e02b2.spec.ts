@@ -301,7 +301,7 @@ test("surviving placements stay when an action is removed or a revision restored
       operation_id: "layout",
       recipe_id: recipe.id,
       version: 0,
-      revision_id: (await read()).revision_id,
+      base_revision: (await read()).revision_id,
       rows: [
         "heat",
         lines.flour,
