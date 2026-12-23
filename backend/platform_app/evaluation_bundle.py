@@ -21,6 +21,7 @@ from platform_app.persistence import execute
 from platform_app.prompt_exchange import REDACTED, redact_text, refuse_leaks, refuse_split_keys, walk
 from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
+from platform_app.session_values import SessionValues
 from platform_app.stale import stale_edit
 
 FORMAT, VERSION = "stockpot-evaluation-bundle", 1
@@ -58,26 +59,6 @@ _MIXED = re.compile(r"[A-Za-z][0-9]|[0-9][A-Za-z]|[a-z][A-Z]")
 _JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*){0,3}\.[A-Za-z0-9_-]+")
 # Standard base64, whose `+`, `/` and `=` would cut a run in pieces.
 _BASE64 = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/]{24,}+(?![_-])={0,2}")
-
-# A cookie header, up to the end of its line or of the quotes around it.
-_COOKIES = re.compile(r"""(?<![\w-])((?:Set-)?Cookie(?:\\*["'])?\s*:\s*(?P<q>\\*["'])?)(?=[\w.-]++=)"""
-                      r"""(?(q)(?:(?!(?P=q))[^\r\n<])+|[^\r\n<]+)""", re.I)
-
-# The name of a session setting, such as `sid`, `connect.sid`, `PHPSESSID` or `laravel_session`.
-_QUOTE = r"""\\*["']"""
-_NAMED = r"(?<![\w.-])(?=[\w.-]*?sess(?:ion|id)|(?:[\w.-]*[._-])?s(?:id|ess)(?![\w.-]))[\w.-]++"
-_NAMED_ID = r"(?<![\w.-])(?=[\w.-]*?sess(?:ion[._-]?)?(?:id|token|key)(?![A-Za-z])|[\w.-]*[._-]sid(?![\w.-]))[\w.-]++"
-# "Session: knead for 45min" is a recipe, so after such a colon the value must look like a code.
-_CODE_LIKE = (rf"""(?:{_QUOTE}[^\s"'\\]+{_QUOTE}|(?!\d+[A-Za-z]{{0,4}}(?![\w.~%+/=-]))"""
-              r"[\w.~%+/=-]*?(?:[A-Za-z]\d|\d[A-Za-z]))")
-_SESSION = re.compile(
-    rf"""((?:{_NAMED}(?:{_QUOTE})?\s*=|{_NAMED}{_QUOTE}\s*:"""
-    # A pair such as `name="sid" value="…"`.
-    rf"""|{_NAMED}{_QUOTE}[^<>{{}}\r\n]{{0,100}}?\bvalue(?:{_QUOTE})?\s*[:=]"""
-    rf"""|{_NAMED_ID}\s*:|{_NAMED}\s*:(?=\s*{_CODE_LIKE}))\s*)"""
-    # A quoted value runs to its closing quote, and an object to its last bracket.
-    rf"""(?:(?P<q>{_QUOTE})(?:(?!(?P=q))(?:\\.|[^\r\n]))+(?=(?P=q))|\{{(?:[^{{}}]|\{{[^{{}}]*+\}})*+\}}"""
-    rf"""|(?P<open>{_QUOTE})?(?!\{{)[^\s;&"'<>,]+)""", re.I)
 
 
 def encode_bundle(value) -> bytes:
@@ -183,20 +164,21 @@ def _base64(match):
     run = match[0]
     # A web address has slashes too, but seldom a plus sign or an equals sign at its end.
     looks_encoded = "+" in run or "/" in run and run.endswith("=")
+    if all(re.fullmatch("[A-Z]?[a-z]*|[0-9]+", word) for word in re.split("[+/]", run)):
+        return run  # Words of a web address, as in `Easy+Chicken+Tacos`.
     return REDACTED if looks_encoded and all(re.search(kind, run) for kind in ("[a-z]", "[A-Z]", "[0-9]")) else run
 
 
 # Sessions and web tokens, which `redact_text` does not know.
-_SESSIONS = (
-    ("token", _COOKIES, lambda match: match[1] + REDACTED),
-    ("token", _SESSION, lambda match: match[1] + (match["q"] or match["open"] or "") + REDACTED),
-    ("token", _JWT, _mark), ("token", _BASE64, _base64))
+_NESTED_SESSIONS = (("token", SessionValues(plain=False), _mark),)
+_SESSIONS = (("token", SessionValues(plain=True), _mark), ("token", _JWT, _mark), ("token", _BASE64, _base64))
 
 
 def _redact(value: str, identifiers: Identifiers) -> tuple[str, int, list[str]]:
     """The text without credentials, contact details and household identifiers, and what was removed."""
     text, count, kinds = redact_text(value, (
-        *_SESSIONS, ("identifier", identifiers.ids, _mark), ("identifier", _UUID, _mark), ("token", _RUN, _token)))
+        *_SESSIONS, ("identifier", identifiers.ids, _mark), ("identifier", _UUID, _mark), ("token", _RUN, _token)),
+        first=_NESTED_SESSIONS)
     # Usernames go last, so that an address holding one is removed whole.
     named = 0
 
@@ -262,7 +244,7 @@ def _written_code(field, value, form, identifiers):
     _code(field, value, form.fullmatch)
     unnamed = _UUID.sub("", value)
     # Numbers in a name can look like a phone number, so that finding says nothing here.
-    if set(redact_text(value, _SESSIONS)[2]) - {"phone"} or _RUN.sub(_token, unnamed) != unnamed:
+    if set(redact_text(value, _SESSIONS, _NESTED_SESSIONS)[2]) - {"phone"} or _RUN.sub(_token, unnamed) != unnamed:
         raise _Unsupported(f"{field} looks like it holds a secret or an address")
     if identifiers.ids.search(value) or identifiers.names.search(value):
         raise _Unsupported(f"{field} holds a name or an ID of this household")

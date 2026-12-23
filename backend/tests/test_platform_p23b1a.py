@@ -2,6 +2,7 @@
 from contextlib import closing
 import hashlib
 import json
+import time
 from pathlib import Path
 import sqlite3
 
@@ -315,6 +316,38 @@ COOKIE = "9c1f0d2ab34cd56ef7890a1b2c3d4e5f"
     ("Session: 45min of kneading", "Session: 45min of kneading", None),
     ('<p class="session">Knead</p>', '<p class="session">Knead</p>', None),
     ("https://soup.example/2026/recipes/Tomato/soup1", "https://soup.example/2026/recipes/Tomato/soup1", None),
+    # A bracket runs to its match and a quote to its own kind, however deep they are.
+    ('"session": {"a": {"b": {"c": ["k9xyz"]}}}, "b": 1', '"session": [REDACTED], "b": 1', ["token"]),
+    ('{"session": ["k9xyz"], "sessions": [{"id": "k9xyz"}]}', '{"session": [REDACTED], "sessions": [REDACTED]}',
+     ["token"]),
+    ('"session": {"a": "}", "b": "k9\\"}"}, "b": 1', '"session": [REDACTED], "b": 1', ["token"]),
+    ('"session": {\n  "id": "k9xyz"\n}, "b": 1', '"session": [REDACTED], "b": 1', ["token"]),
+    (r'{\"session\":{\"id\":\"k}9\\\"\"},\"b\":1}', r'{\"session\":[REDACTED],\"b\":1}', ["token"]),
+    ("{session: {id: 'k9xyz'}, b: 1}", "{session: [REDACTED], b: 1}", ["token"]),
+    ("""session = JSON.parse('{"id":"k9xyz"}'); b = 1""", "session = [REDACTED]; b = 1", ["token"]),
+    ('"session_id": {"a": "k9xyz"}, "b": 1', '"session_id": [REDACTED], "b": 1', ["token"]),
+    # Without an end, a quote stops at its line and a bracket at the next closing tag or the end.
+    ("<p>var sid = '" + "\\" * 34, "<p>var sid = '[REDACTED]", ["token"]),
+    ("sid = 'k9 xyz\nServes 4", "sid = '[REDACTED]\nServes 4", ["token"]),
+    ("PHPSESSID={abc123", "PHPSESSID=[REDACTED]", ["token"]),
+    ('<p>"session": {"id": "k9xyz",\n "n": 1</p><p>Serves 4</p>',
+     '<p>"session": [REDACTED]</p><p>Serves 4</p>', ["token"]),
+    # Every separator, pair and escape that a label may have.
+    ("'session' => 'k9xyz', session == \"k9xyz\"", "'session' => '[REDACTED]', session == \"[REDACTED]\"", ["token"]),
+    ("session[id]=k9xyz&b=1 and Session ID: k9xyz", "session[id]=[REDACTED]&b=1 and Session ID: [REDACTED]", ["token"]),
+    (r'"https://soup.example/?a=1\u0026sid=k9xyz"', r'"https://soup.example/?a=1\u0026sid=[REDACTED]"', ["token"]),
+    ('<meta name="session" content="k9xyz">', '<meta name="session" content="[REDACTED]">', ["token"]),
+    ("<input name=sid value=k9xyz>", "<input name=sid value=[REDACTED]>", ["token"]),
+    ('{"name": "sid",\n "value": "k9xyz"}', '{"name": "sid",\n "value": "[REDACTED]"}', ["token"]),
+    (r'"Cookie": "a=\"x\"; b=k9xyz", "c": 1', '"Cookie": "[REDACTED]", "c": 1', ["token"]),
+    ("""localStorage.setItem("sid", "k9"); f(['session', 'title'])""",
+     """localStorage.setItem("sid", "[REDACTED]"); f(['session', 'title'])""", ["token"]),
+    # Recipe wording stays.
+    ("Session: 1h30min rest", "Session: 1h30min rest", None),
+    ("Session: gas4 oven", "Session: gas4 oven", None),
+    ("Session: (30 min) rest", "Session: (30 min) rest", None),
+    (".session-list:hover{color:red}", ".session-list:hover{color:red}", None),
+    ("?description=Easy+Chicken+Tacos+30+Minutes", "?description=Easy+Chicken+Tacos+30+Minutes", None),
     ("malice in 1 cup sugar", "malice in 1 cup sugar", None),
     ("Country-Bread-With-Roasted-Garlic-And-2-Tomatoes", "Country-Bread-With-Roasted-Garlic-And-2-Tomatoes", None),
     ("Bake at 350 degrees for 25 - 30 minutes", "Bake at 350 degrees for 25 - 30 minutes", None),
@@ -333,6 +366,18 @@ def test_redaction_table(platform, dataset, wording, expected, kinds):
     for secret in (TOKEN, COOKIE, "0b9f7a52", "short1", "hunter2", "abc.def", "home.example", "867-5309", "Hunter", "eyJ",
                    "c2ln", "k9", "hckk", "RM0", "HhlH", "horse", "s3cr3t", "smith", "MIIE", "VJTU", "Zm9v", "1234567890"):
         assert secret not in response.text and secret not in file.text
+
+
+@pytest.mark.parametrize("unit", [
+    "\\", '\\"', "'\"`", "{", "}", "session={\n", "session={</", "sid='</", "session:", "session=a:sid=", '"sid" value:',
+    "session[", "{'", "Cookie: a=(\n", "1.", 'f("sid",'])
+def test_hostile_text_is_read_in_one_pass(unit):
+    identifiers = evaluation_bundle.Identifiers("household", [{"id": "member", "username": "alice"}])
+    text = "session='" + unit * (2**17 // len(unit)) + "\n" + "session: " + unit * (2**17 // len(unit))
+    started = time.monotonic()
+    once = evaluation_bundle._redact(text, identifiers)[0]
+    assert evaluation_bundle._redact(once, identifiers)[:2] == (once, 0)
+    assert time.monotonic() - started < 10
 
 
 def test_removals_are_counted(platform, dataset):
