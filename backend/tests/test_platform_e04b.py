@@ -12,7 +12,7 @@ from platform_app import meal_plan
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import (fail_after_write, food, installation, platform, race_writes,  # noqa: F401
+from tests.platform_fixtures import (fail_after_write, food, installation, platform, race_writes,
                                      recipe, restore_backup, stock)
 from tests.test_platform_e04a2 import lasagna, promoted
 

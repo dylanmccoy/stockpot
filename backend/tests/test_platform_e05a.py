@@ -3,7 +3,7 @@ import sqlite3
 
 import pytest
 
-from tests.platform_fixtures import (dish_of, discard_success, fail_after_write, installation, meal, platform,  # noqa: F401
+from tests.platform_fixtures import (dish_of, discard_success, fail_after_write, installation, meal, platform,
                                      race_writes, recipe, restore_backup)
 from tests.platform_fixtures import purge_preview
 

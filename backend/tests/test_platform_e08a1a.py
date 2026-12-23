@@ -7,7 +7,7 @@ import pytest
 
 from platform_app import component_batches
 from platform_app.schedule import ScheduleError, solve
-from tests.platform_fixtures import cook_session, dish_of, platform, recipe  # noqa: F401
+from tests.platform_fixtures import cook_session, dish_of, platform, recipe
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, quantity_mode
 from tests.test_platform_e05a import everything

@@ -2,7 +2,7 @@
 import pytest
 
 from platform_app.refusals import STATUS_CODES
-from tests.platform_fixtures import platform, recipe  # noqa: F401
+from tests.platform_fixtures import platform, recipe
 
 
 def refused(response):
@@ -12,11 +12,11 @@ def refused(response):
 
 
 @pytest.fixture
-def alice(platform):  # noqa: F811
+def alice(platform):
     return platform.register("alice")
 
 
-def test_a_refusal_without_a_code_gets_one_for_its_status(platform, alice):  # noqa: F811
+def test_a_refusal_without_a_code_gets_one_for_its_status(platform, alice):
     assert refused(alice.get("/api/recipes/missing")) == (404, "not_found")
     assert refused(alice.get("/api/nowhere")) == (404, "not_found")
     assert refused(alice.delete("/api/recipes")) == (405, "method_not_allowed")
@@ -24,7 +24,7 @@ def test_a_refusal_without_a_code_gets_one_for_its_status(platform, alice):  # n
     assert all(status >= 400 and code == code.lower() for status, code in STATUS_CODES.items())
 
 
-def test_a_cause_the_client_can_act_on_has_its_own_code(platform, alice):  # noqa: F811
+def test_a_cause_the_client_can_act_on_has_its_own_code(platform, alice):
     credentials = {"username": "alice", "password": "wrong-password"}
     assert refused(platform.client().post("/api/login", json=credentials)) == (401, "invalid_credentials")
     soup = recipe(alice, "one")

@@ -14,7 +14,7 @@ from platform_app.database import read_transaction
 from platform_app.preference_subjects import subject_key
 from tests import test_platform_cook_prepared as cook_prepared, test_platform_e04c as prepared
 from tests.food_references import FOOD_ID
-from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, meal, measurement,  # noqa: F401
+from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, meal, measurement,
                                      platform, previewed, purge_preview, race_writes, restore_backup)
 from tests.test_platform_e07a import member
 from tests.test_platform_p13a1a import HERBS, only
@@ -93,12 +93,12 @@ class Kitchen(Reader):
 
 
 @pytest.fixture
-def kitchen(platform):  # noqa: F811
+def kitchen(platform):
     return Kitchen(platform)
 
 
 @pytest.fixture
-def mia(platform, kitchen):  # noqa: F811
+def mia(platform, kitchen):
     """Another member of the same household."""
     return kitchen.like(member(platform), "mia")
 
@@ -446,7 +446,7 @@ def test_a_chosen_category_moves_only_the_survivor(kitchen):
 # Relationships
 
 
-def test_a_retired_relationship_stops_here_only(platform):  # noqa: F811
+def test_a_retired_relationship_stops_here_only(platform):
     """Green onion can satisfy scallions out of the box, for every household."""
     alice, bob = Kitchen(platform), Kitchen(platform, "bob")
     shared = alice.query("SELECT id,source_id,target_id FROM food_relations WHERE household_id IS NULL AND kind='satisfies' ORDER BY id")
@@ -577,7 +577,7 @@ def test_saved_meals_keep_their_batches(kitchen, stocked):
 
 
 @pytest.mark.parametrize("curated_side", ["source", "survivor"])
-def test_curated_foods_stay_as_they_are(platform, curated_side):  # noqa: F811
+def test_curated_foods_stay_as_they_are(platform, curated_side):
     alice, bob = Kitchen(platform), Kitchen(platform, "bob")
     curated, mine = "food:green-onion", alice.food("Allotment onions")
     for kitchen in (alice, bob):
@@ -766,7 +766,7 @@ def test_a_changed_record_needs_a_new_review(kitchen, mia, stocked):
     kitchen.merge(a, c)
 
 
-def test_a_foreign_food_blocks_a_merge(platform):  # noqa: F811
+def test_a_foreign_food_blocks_a_merge(platform):
     alice, bob = Kitchen(platform), Kitchen(platform, "bob")
     a, c = alice.pair()
     foreign = bob.food("Secret truffle")

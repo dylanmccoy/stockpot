@@ -9,7 +9,7 @@ import os
 
 import pytest
 
-from tests.test_platform_f04 import (  # noqa: F401
+from tests.test_platform_f04 import (
     graph_tickets,
     lines_with,
     tracker,

@@ -3,12 +3,12 @@ import pytest
 from fastapi.routing import APIRoute
 
 from platform_app import catalog, evaluation_runs, food_resolution, imports
-from tests.platform_fixtures import food, measurement, platform, recipe, stock  # noqa: F401
+from tests.platform_fixtures import food, measurement, platform, recipe, stock
 
 RECIPE = "/api/recipes/{recipe_id}"
 
 
-def test_every_list_is_named(platform):  # noqa: F811
+def test_every_list_is_named(platform):
     alice = platform.register("alice")
     saved = recipe(alice)
     stock(alice)
@@ -32,7 +32,7 @@ def test_every_list_is_named(platform):  # noqa: F811
 
 
 @pytest.mark.parametrize("limit, truncated", [(1, True), (2, False)])
-def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):  # noqa: F811
+def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):
     monkeypatch.setattr(catalog, "SEARCH_LIMIT", limit)
     monkeypatch.setattr(catalog, "HISTORY_LIMIT", limit)
     monkeypatch.setattr(evaluation_runs, "LIST_LIMIT", limit)
@@ -67,7 +67,7 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):  # noqa
         assert (len(reply[name]), reply[f"{name}_truncated"]) == (limit, truncated), name
 
 
-def test_a_list_summarises_records_the_get_route_returns_whole(platform):  # noqa: F811
+def test_a_list_summarises_records_the_get_route_returns_whole(platform):
     alice = platform.register("alice")
     soup = recipe(alice, document={"title": "Soup", "ingredients": [{"text": "1 onion"}],
                                    "outputs": [{"label": "Soup", "yield": {"amount": "400", "unit": "g"}}]})
@@ -96,3 +96,34 @@ def test_a_list_summarises_records_the_get_route_returns_whole(platform):  # noq
         "id": fork["id"], "revision_id": fork["revision_id"], "number": 1, "title": "Soup (variant)", "archived": False,
         "outputs": fork["document"]["outputs"], "source_revision_id": soup["revision_id"], "family_id": soup["id"],
         "family_title": "Soup"}
+
+
+# What a `PUT` may leave out, because it is not part of the record.
+NOT_IN_THE_RECORD = {("/api/recipes/{recipe_id}", "reason")}  # A note about this edit, kept with the revision.
+
+
+def bodies(app, method):
+    """The schema of each JSON body the app takes for `method`, by path."""
+    spec = app.openapi()
+    found = {}
+    for path, methods in spec["paths"].items():
+        if method in methods and (body := methods[method].get("requestBody")):
+            schema = body["content"].get("application/json", {}).get("schema", {})
+            if "$ref" in schema:
+                schema = spec["components"]["schemas"][schema["$ref"].rpartition("/")[2]]
+            found[path] = schema
+    return found
+
+
+def test_a_replacement_requires_every_field(platform):
+    replacements = bodies(platform.app, "put")
+    assert "/api/meals/{meal_id}" in replacements and all("properties" in schema for schema in replacements.values())
+    optional = {(path, field) for path, schema in replacements.items()
+                for field in schema["properties"].keys() - set(schema.get("required", ()))}
+    assert optional == NOT_IN_THE_RECORD
+
+
+def test_a_preview_takes_no_retry_key(platform):
+    previews = {path: schema for path, schema in bodies(platform.app, "post").items() if path.endswith("/preview")}
+    assert len(previews) > 5
+    assert [path for path, schema in previews.items() if "operation_id" in schema.get("properties", {})] == []

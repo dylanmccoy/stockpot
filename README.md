@@ -23,7 +23,7 @@ A root `Makefile` wraps the everyday commands. `make help` lists them.
 
 ```bash
 make install        # backend `uv sync` + frontend `npm install`
-make lint           # Pylint (Google profile) + Google-style ESLint
+make lint           # Ruff + Google-style ESLint, as in CI
 make test           # backend pytest + frontend vitest
 make dev-backend    # backend dev server (separate terminal)
 make dev-frontend   # frontend dev server (separate terminal)
@@ -39,12 +39,13 @@ cd backend
 uv sync                                 # install deps into .venv
 uv run uvicorn app.main:app --reload    # http://localhost:8000  (interactive docs at /docs)
 uv run pytest -n auto --dist worksteal  # run tests in parallel
-uv run pylint app scripts tests         # Google Python Style lint
+uv run ruff check                       # lint for mistakes, as in CI
+uv run pylint app scripts tests         # optional: Google Python Style lint
 ```
 
 The Python profile is intentionally the canonical upstream Google configuration.
-It currently reports pre-existing style debt, so the backend lint is available
-locally but is not yet a required CI step.
+It currently reports pre-existing style debt, so Pylint is available locally but
+is not a CI step.
 
 Tables are auto-created on startup — there are no migrations. Config is read
 from environment variables prefixed with `RECIPE_` (see `backend/.env.example`

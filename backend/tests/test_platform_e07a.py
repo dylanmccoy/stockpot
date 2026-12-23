@@ -6,7 +6,7 @@ import pytest
 from platform_app.preference_subjects import subject_key
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import (cook_session, discard_success, dish_of, fail_after_write, installation, meal,
-                                     platform, previewed, race_writes, recipe, restore_backup)  # noqa: F401
+                                     platform, previewed, race_writes, recipe, restore_backup)
 from tests.test_platform_e04b import plan_url, sauce, use, view as plan_view
 from tests.test_platform_e04c import count, quantity_mode
 from tests.test_platform_e05a import archive, edit, everything, purge, put, removal, rows

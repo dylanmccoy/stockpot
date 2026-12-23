@@ -6,13 +6,13 @@ import sqlite3
 import pytest
 
 from tests.platform_fixtures import (cook_session, discard_success, dish_of, fail_after_write, installation, meal,
-                                     platform, race_writes, recipe, restore_backup)  # noqa: F401
+                                     platform, race_writes, recipe, restore_backup)
 from tests.test_platform_e04b import sauce as plain_sauce, use
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, stocked, track
 from tests.test_platform_e05a import archive, edit, everything, purge, removal, rows
 from tests.test_platform_e05b import BUTTER, OIL, butter, choice, competing, cook, either, line, linked, picked
 from tests.test_platform_e07a import abandon, as_checks, check, member, opened, step
-from tests.test_platform_e07b import kitchen, noon, on, start as start_timer, write  # noqa: F401
+from tests.test_platform_e07b import kitchen, noon, on, start as start_timer, write
 
 URL = "/api/cook-sessions"
 RECORDS = "/api/cook-records/meals"

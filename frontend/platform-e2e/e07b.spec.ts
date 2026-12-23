@@ -240,6 +240,7 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await press(page, button(page, "Refresh progress"));
   await expect(button(page, "Acknowledge Rest")).toBeVisible();
   // It can have been Pause until now, and a press within a second could be meant for that.
+  // eslint-disable-next-line no-restricted-syntax -- The wait is the rule under test.
   await page.waitForTimeout(1100);
   await press(page, button(page, "Acknowledge Rest"));
   await expect(timers(page)).toContainText("No timers.");
@@ -320,6 +321,7 @@ onEachDevice(() => {
     await button(page, "Resume " + name).tap();
     await button(page, "Cancel " + name).tap();
     // It can have been Pause until now, and a tap within a second could be meant for that.
+    // eslint-disable-next-line no-restricted-syntax -- The wait is the rule under test.
     await page.waitForTimeout(1100);
     await button(page, "Acknowledge Rest").tap();
     await button(page, "Resume cooking").tap();

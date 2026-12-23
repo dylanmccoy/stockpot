@@ -91,6 +91,7 @@ def test_reopen_link(platform):
 In browser tests press Enter with `pressEnter(control)` from
 [./keyboard](../../frontend/platform-e2e/keyboard.ts), never `control.press("Enter")`.
 A key press does not wait for a disabled button, so it is lost and the test fails later.
+ESLint refuses it, and `waitForTimeout`. If a wait is itself under test, disable that line with the reason.
 
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. The buttons come when the first replies are in, and a slower reply
@@ -100,6 +101,13 @@ To run one journey at the release sizes, loop over `SCREENS` from
 [./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).
 A cooking journey needs a tablet too, so wrap it in `onEachDevice` from the same file, as in [R01C2](../../frontend/platform-e2e/r01c2.spec.ts).
 The copies run at the same time, so take unique names from `register` or `randomUUID`, not from the clock.
+
+CI runs each browser test file that a PR adds or changes five times, with the copies at the same time.
+Try it first from `frontend/`:
+
+```sh
+npx playwright test --config playwright.platform.config.ts --repeat-each 5 platform-e2e/e01.spec.ts
+```
 
 In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)
 and request `{ signedInPage: page }`. To set a phone viewport before registration,

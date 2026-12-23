@@ -366,7 +366,7 @@ test("a plain recipe stays prose and a draft offers a repair", async ({
   page,
   request,
 }) => {
-  const token = await signUp(page, "e02a1_plain_" + Date.now());
+  const token = await signUp(page, "e02a1_plain_" + randomUUID());
   const headers = { Authorization: "Bearer " + token };
   for (const [operation_id, document] of [
     [
