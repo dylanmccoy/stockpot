@@ -64,7 +64,9 @@ test("a cook requests a local conversion, keeps a correction and approves", asyn
   await pressEnter(
     panel.getByRole("button", { name: "Test connection to the local queue" }),
   );
-  await expect(panel).toContainText("Available. The queue answered.");
+  await expect(panel).toContainText(
+    "The queue is paused. A request waits there",
+  );
 
   await pressEnter(
     panel.getByRole("button", { name: "Request a local conversion" }),

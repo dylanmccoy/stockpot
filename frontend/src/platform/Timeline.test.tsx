@@ -1,8 +1,15 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import type { Part, Schedule, ScheduledTask } from "./cookSessionApi";
-import { Timeline } from "./Timeline";
+import type {
+  EquipmentAnswer,
+  EquipmentConflict,
+  Part,
+  Schedule,
+  ScheduledTask,
+  ScheduleRequest,
+} from "./cookSessionApi";
+import { SessionSchedule } from "./Timeline";
 
 /** A New York time on 1 January 2027, or the UTC instant itself. */
 const at = (time: string) =>
@@ -24,6 +31,8 @@ const task = (
   line_id: scope_id && label,
   label,
   cue: null,
+  equipment: null,
+  temperature: null,
   optional: false,
   depends_on: [],
   active_minutes: active,
@@ -56,6 +65,9 @@ const dinner = (over: Partial<Schedule> = {}): Schedule => ({
   ready_by_at: at("18:30"),
   time_zone: "America/New_York",
   plating_minutes: "5",
+  equipment_answers: [],
+  conflicts: [],
+  unclear_task_ids: [],
   preview_digest: "digest",
   ...none,
   start_at: at("17:45"),
@@ -90,7 +102,10 @@ const parts = ["mash", "greens", "salad"].map((id, index) => ({
 function show(schedule: Schedule, recorded: string[] = []) {
   const onOpenRecipe = vi.fn();
   const { container } = render(
-    <Timeline
+    <SessionSchedule
+      behind={false}
+      save={vi.fn()}
+      onReload={vi.fn()}
       schedule={schedule}
       parts={parts}
       recorded={new Set(recorded)}
@@ -231,7 +246,10 @@ test("an untimed task leaves tomorrow only a latest start, and today a least del
     finish_at: null,
   }));
   const { container, unmount } = render(
-    <Timeline
+    <SessionSchedule
+      behind={false}
+      save={vi.fn()}
+      onReload={vi.fn()}
       schedule={dinner({
         ...none,
         outcome: "unproven",
@@ -333,7 +351,10 @@ test("the words stay true after the save", () => {
 test("another zone and a clock change show the right hours", () => {
   // Neither zone is this device's, whichever it is.
   const first = render(
-    <Timeline
+    <SessionSchedule
+      behind={false}
+      save={vi.fn()}
+      onReload={vi.fn()}
       schedule={dinner({ time_zone: "Asia/Calcutta" })}
       parts={parts}
       recorded={new Set()}
@@ -387,4 +408,277 @@ test("minutes that are fractions read as minutes and seconds", () => {
   expect(rows()).toEqual([
     "5:45 PM to 5:47:50 PM | Whisk · Dish 1: mash | 2 minutes 30 seconds hands-on, then 20 seconds unattended. Unattended from 5:47:30 PM",
   ]);
+});
+
+// Shared equipment
+
+const action = (id: string, equipment?: string, temperature?: string) => ({
+  id,
+  label: id[0].toUpperCase() + id.slice(1),
+  equipment,
+  temperature,
+});
+/** Mash and greens both bake in an oven, and the salad needs a pan. */
+const kitchen = [
+  [action("bake", "Oven", "180 °C")],
+  [action("roast", "Preheated oven", "220 °C"), action("char", "Oven")],
+  [action("toast", "Large pan"), action("fry", " large PAN")],
+].map((actions, index) => ({
+  ...parts[index],
+  plan: { title: "", scale: "1", document: { engineering: { actions } } },
+})) as unknown as Part[];
+const id = (scope: string, line: string) => `${scope}:action:${line}`;
+const [bake, roast, char] = [
+  id("mash", "bake"),
+  id("greens", "roast"),
+  id("greens", "char"),
+];
+const overlap = (over: Partial<EquipmentConflict> = {}): EquipmentConflict => ({
+  cause: "temperature",
+  task_ids: [bake, roast],
+  dish_ids: ["mash", "greens"],
+  start_at: at("17:50"),
+  finish_at: at("18:10"),
+  ...over,
+});
+const said = (over: Partial<EquipmentAnswer> = {}): EquipmentAnswer => ({
+  task_ids: [bake, roast],
+  tool: "Oven",
+  use: "exclusive",
+  temperature: null,
+  ...over,
+});
+function ask(over: Partial<Schedule>, recorded: string[] = []) {
+  const save = vi.fn(async (_: ScheduleRequest) => true);
+  const props = {
+    parts: kitchen,
+    recorded: new Set(recorded),
+    save,
+    onReload: vi.fn(),
+    onOpenRecipe: vi.fn(),
+  };
+  const view = render(
+    <SessionSchedule schedule={dinner(over)} behind={false} {...props} />,
+  );
+  const again = (next: Partial<Schedule> | null) =>
+    view.rerender(
+      <SessionSchedule
+        schedule={dinner(next ?? over)}
+        behind={!next}
+        {...props}
+      />,
+    );
+  return { save, again, user: userEvent.setup() };
+}
+const equipment = () =>
+  screen.getByRole("region", { name: "Shared equipment" });
+const saveAnswers = () =>
+  screen.getByRole("button", { name: "Save answers and plan again" });
+const answersSent = (save: { mock: { calls: ScheduleRequest[][] } }) =>
+  save.mock.calls.map(([asked]) => asked.equipment_answers);
+
+test("a conflict quotes both dishes, times and temperatures", () => {
+  ask({ conflicts: [overlap()], unclear_task_ids: [char] });
+  expect(equipment()).toHaveTextContent(
+    "These need an oven at different temperatures at once. Together from 5:50 PM to 6:10 PM.",
+  );
+  expect(
+    within(screen.getByRole("list", { name: "Overlaps" }))
+      .getAllByRole("listitem")
+      .slice(1)
+      .map((row) => row.textContent),
+  ).toEqual([
+    "Bake · Dish 1: mash · “Oven” · “180 °C”",
+    "Roast · Dish 2: greens · “Preheated oven” · “220 °C”",
+  ]);
+});
+
+test.each([
+  [
+    "unclear_temperature",
+    [bake, char],
+    /not every temperature is clear.*“Oven” · No temperature recorded/,
+  ],
+  ["capacity", [bake, roast], /These use an oven at once\./],
+  [
+    "same_tool",
+    [id("salad", "toast"), id("salad", "fry")],
+    /These use the same equipment at once.*“Large pan”.*“ large PAN”/,
+  ],
+] as const)("a conflict says why: %s", (cause, task_ids, text) => {
+  ask({
+    conflicts: [overlap({ cause, task_ids: [...task_ids] })],
+    unclear_task_ids: [char],
+  });
+  expect(equipment()).toHaveTextContent(text);
+});
+
+test("an unanswered overlap qualifies the start and finish", () => {
+  const { again } = ask({ conflicts: [overlap()] });
+  const open =
+    "One overlap is open. With the task times below, the start and finish hold only if these tasks can overlap. Planned again with your answer, tasks can move, and the start and finish may change or stay. You can cook without answering.";
+  expect(equipment()).toHaveTextContent(open);
+  // Also for a dinner that is late, and in words for one without a finish.
+  again({ conflicts: [overlap()], outcome: "impossible", late_minutes: "5" });
+  expect(equipment()).toHaveTextContent(open);
+  again({ ...none, conflicts: [overlap()] });
+  expect(equipment()).toHaveTextContent(
+    "The task times below hold only if these tasks can overlap.",
+  );
+  again({
+    ...none,
+    tasks: [task("mash", "Bake", ["0", "20"], null, null)],
+    conflicts: [overlap({ start_at: null, finish_at: null })],
+  });
+  expect(equipment()).toHaveTextContent(
+    "If these tasks cannot overlap, work may have to start earlier.",
+  );
+  expect(equipment()).toHaveTextContent("clock times are not known yet");
+  again({ equipment_answers: [said()] });
+  expect(equipment()).toHaveTextContent(
+    "No overlap is open among the tasks that were compared.",
+  );
+  expect(equipment()).not.toHaveTextContent("hold only if");
+});
+
+test("each task shows its equipment, and what was left out of the comparison", () => {
+  const uses = { equipment: "Oven", temperature: "180 °C" };
+  ask({
+    tasks: [
+      task("mash", "Bake", ["0", "20"], "17:45", "18:05", uses),
+      task("greens", "Char", ["0", null], "17:45", null, {
+        id: char,
+        equipment: "Oven",
+        reason: "no_time",
+      }),
+      task("salad", "Fry", ["5", "0"], "17:45", "17:50", {
+        id: id("salad", "fry"),
+        equipment: "Pan",
+        reason: "after_untimed_step",
+      }),
+      task("salad", "Toss", ["5", "0"], "17:50", "17:55"),
+    ],
+  });
+  expect(equipment()).toHaveTextContent(
+    "Equipment written in different words is not.",
+  );
+  // The summary cannot be read as an oven without clashes.
+  expect(equipment()).toHaveTextContent(
+    "No overlap is open among the tasks that were compared.Not compared: Char in Dish 2: greens (“Oven”), Fry in Dish 3: salad (“Pan”). Their times are not certain, so check the equipment yourself before you start.",
+  );
+  const text = rows();
+  expect(text[0]).toMatch(/Equipment: Oven · 180 °C$/);
+  expect(text[1]).toContain(
+    "Equipment: Oven. Not compared, because its time is not certain",
+  );
+  expect(text[2]).toContain("Equipment: Pan. Not compared, because its time");
+  expect(text[3]).not.toContain("Equipment");
+});
+
+test("a schedule without equipment asks nothing", () => {
+  ask({});
+  expect(screen.queryByRole("region", { name: "Shared equipment" })).toBeNull();
+});
+
+test("a conflict is answered, changed and removed", async () => {
+  const uses = "for Oven: Bake in Dish 1: mash, Char in Dish 2: greens";
+  const unclear = overlap({
+    cause: "unclear_temperature",
+    task_ids: [bake, char],
+  });
+  const { save, again, user } = ask({
+    conflicts: [unclear],
+    unclear_task_ids: [char],
+  });
+  const option = (name: string) =>
+    screen.getByRole("radio", { name: `${name} ${uses}` });
+  const heat = () =>
+    screen.queryByRole("textbox", {
+      name: `Temperature where the recipe is unclear, such as 180 °C ${uses}`,
+    });
+  expect(option("No answer")).toBeChecked();
+  await user.click(saveAnswers());
+  expect(equipment()).toHaveTextContent("Choose an answer first.");
+  expect(save).not.toHaveBeenCalled();
+
+  expect(heat()).toBeNull();
+  await user.click(option("Room for all at once"));
+  expect(equipment()).not.toHaveTextContent("Choose an answer first.");
+  await user.type(heat()!, " 180 °C ");
+  await user.click(saveAnswers());
+  const room = said({
+    task_ids: [bake, char],
+    use: "shared",
+    temperature: "180 °C",
+  });
+  expect(answersSent(save)).toEqual([[room]]);
+
+  again({ equipment_answers: [room], unclear_task_ids: [char] });
+  expect(screen.getByRole("list", { name: "Other answers" })).toHaveTextContent(
+    "Bake · Dish 1: mash · “Oven” · “180 °C”Char · Dish 2: greens · “Oven” · No temperature recordedSaved answer: room for all at once, at 180 °C where the recipe is unclear.",
+  );
+  expect(equipment()).toHaveTextContent(
+    "In an oven, tasks whose temperatures do not match still take turns.",
+  );
+  expect(option("Room for all at once")).toBeChecked();
+  await user.click(option("One at a time"));
+  expect(equipment()).toHaveTextContent("Your choice below is not saved yet.");
+  await user.click(saveAnswers());
+  const apart = said({ task_ids: [bake, char] });
+  expect(answersSent(save)[1]).toEqual([apart]);
+
+  again({ equipment_answers: [apart], unclear_task_ids: [char] });
+  expect(equipment()).not.toHaveTextContent("not saved yet");
+  await user.click(option("No answer"));
+  await user.click(saveAnswers());
+  expect(answersSent(save)[2]).toEqual([]);
+});
+
+test("a choice outlives a newer schedule, and a recorded dish is marked", async () => {
+  const { save, again, user } = ask({ conflicts: [overlap()] }, ["mash"]);
+  expect(equipment()).toHaveTextContent("“180 °C” · Recorded");
+  await user.click(screen.getByRole("radio", { name: /^One at a time/ }));
+  again(null);
+  expect(screen.queryByRole("region", { name: "Shared equipment" })).toBeNull();
+  const theirs = said({ task_ids: [bake, char], use: "shared" });
+  again({ equipment_answers: [theirs] });
+  expect(
+    screen.getAllByRole("radio", { name: /^One at a time/ })[1],
+  ).toBeChecked();
+  await user.click(saveAnswers());
+  const mine = said({ task_ids: [roast, bake], tool: "Preheated oven" });
+  expect(answersSent(save)).toEqual([[theirs, mine]]);
+});
+
+test("a choice set back is no choice", async () => {
+  const kept = said({ task_ids: [bake, char] });
+  const { save, again, user } = ask({
+    equipment_answers: [kept],
+    conflicts: [overlap()],
+  });
+  const option = (name: string, line: string) =>
+    screen.getByRole("radio", { name: new RegExp(`^${name}.*${line}`) });
+  await user.click(option("Room for all at once", "Char"));
+  await user.click(option("One at a time", "Char"));
+  // Another device changes that answer. Only what the cook chose here is sent with it.
+  const theirs = { ...kept, use: "shared" as const };
+  again({ equipment_answers: [theirs], conflicts: [overlap()] });
+  expect(equipment()).not.toHaveTextContent("not saved yet");
+  await user.click(option("One at a time", "Roast"));
+  await user.click(saveAnswers());
+  expect(answersSent(save)).toEqual([[said(), theirs]]);
+});
+
+test("saving without a choice plans nothing again", async () => {
+  const unclear = { task_ids: [bake, char], use: "shared" as const };
+  const { save, user } = ask({
+    equipment_answers: [said(), said(unclear)],
+    conflicts: [
+      overlap({ cause: "unclear_temperature", task_ids: unclear.task_ids }),
+    ],
+    unclear_task_ids: [char],
+  });
+  await user.click(saveAnswers());
+  expect(equipment()).toHaveTextContent("Choose an answer first.");
+  expect(save).not.toHaveBeenCalled();
 });

@@ -49,7 +49,8 @@ NO_FOOD_ID = {
     "cook_records": "id created_at",
     "cook_reviews": "id",
     "cook_session_checks": "scope_id kind line_id",
-    "cook_session_schedules": "saved_at from_at mode ready_by_at time_zone plating_minutes outcome solution",
+    "cook_session_schedules": (
+        "saved_at from_at mode ready_by_at time_zone plating_minutes equipment_answers outcome solution"),
     "cook_session_timers": "id label scope_id action_id started_at state deadline_at",
     "cook_sessions": "id started_at state paused_at",
     "evaluation_attempts": "id state result error_code error_detail finished_at",
