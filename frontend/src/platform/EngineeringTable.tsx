@@ -355,6 +355,8 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   ): string | null {
     const shown = amount(action, input, position);
     if (shown && shown !== unknown) return shown;
+    // The plan could not settle this line, so its authored amount would mislead.
+    if (scaled && input.source === "ingredient") return null;
     const unit =
       input.source === "ingredient"
         ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit

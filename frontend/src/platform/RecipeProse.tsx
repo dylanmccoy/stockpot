@@ -11,6 +11,10 @@ import {
 import { toNumber } from "./readableAmount";
 
 export type RecipeFormatName = "traditional" | "engineering";
+export const FORMAT_LABEL: Record<RecipeFormatName, string> = {
+  traditional: "Traditional",
+  engineering: "Engineering",
+};
 
 export type ProseProps = {
   document: Document;

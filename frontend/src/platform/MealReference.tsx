@@ -17,7 +17,7 @@ import {
 import { MealPrint } from "./MealPrintSheet";
 import { Amounts, PartProse, remarksOf } from "./MealProse";
 import { shareText } from "./MealTotals";
-import type { RecipeFormatName } from "./RecipeProse";
+import { FORMAT_LABEL, type RecipeFormatName } from "./RecipeProse";
 import { stockWords, type StockWords } from "./stockWords";
 import { usePanelRequest } from "./usePanelRequest";
 import { VerticalStages } from "./VerticalStages";
@@ -43,11 +43,6 @@ export function useMealReading(active: boolean) {
   };
 }
 export type MealReading = ReturnType<typeof useMealReading>;
-
-const FORMATS: Record<RecipeFormatName, string> = {
-  traditional: "Traditional",
-  engineering: "Engineering",
-};
 
 /** The format to read in: what the reader picked for now, otherwise their default. */
 function useFormat() {
@@ -105,7 +100,7 @@ export function MealReference({
             aria-pressed={format === name}
             onClick={() => pick(name)}
           >
-            {FORMATS[name]}
+            {FORMAT_LABEL[name]}
           </button>
         ))}
       </div>

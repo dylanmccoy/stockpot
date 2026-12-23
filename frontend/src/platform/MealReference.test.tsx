@@ -1056,3 +1056,24 @@ test("two dishes of one recipe share no control name in either format", async ()
     expect(new Set(found).size).toBe(found.length);
   }
 });
+
+test("a reserve of a line that waits shows no authored amount", async () => {
+  format = "traditional";
+  const document = recipeOf("Mash", { cream: "100 g cream" }, ["Warm", "Stir"]);
+  const [warm, stir] = document.engineering!.actions;
+  warm.inputs = [{ ...warm.inputs[0], quantity: "60", reference: "A" }];
+  stir.inputs = [
+    ...stir.inputs,
+    { ...warm.inputs[0], quantity: "40", reference: "A" },
+  ];
+  const mash = dishOf("a", document, "2");
+  mash.engineering_inputs = mash.engineering_inputs!.map((input) => ({
+    ...input,
+    resolved_quantity: null,
+  }));
+  const user = await read(planOf([mash]), { a: "dish 1: Mash" });
+  for (const name of ["Traditional", "Engineering"]) {
+    await user.click(button(name));
+    expect(screen.queryByText(/80 g|40 g|120 g/)).toBeNull();
+  }
+});
