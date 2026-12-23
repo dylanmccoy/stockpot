@@ -647,3 +647,25 @@ test("an ended session signs out", async () => {
   );
   await waitFor(() => expect(signOut).toHaveBeenCalled());
 });
+
+test("linked amounts come back as the decimals the author wrote", async () => {
+  const user = userEvent.setup();
+  const initial: Document = {
+    ...parentDocument,
+    outputs: [
+      { id: "tray", label: "Tray", yield: { amount: "59147/250", unit: "g" } },
+    ],
+    components: [{ ...use, amount: "5/2", unit: "kg" }],
+  };
+  renderPanel(<Editor initial={initial} />);
+  expect(screen.getByLabelText("Yield amount")).toHaveValue("236.588");
+  const amount = screen.getByLabelText("Required amount");
+  expect(amount).toHaveValue("2.5");
+  await user.type(screen.getByLabelText("Output label"), "!");
+  expect(saved.outputs![0].yield!.amount).toBe("59147/250");
+  expect(saved.components![0].amount).toBe("5/2");
+  await user.clear(amount);
+  await user.type(amount, "1/3");
+  expect(amount).toHaveValue("1/3");
+  expect(saved.components![0].amount).toBe("1/3");
+});

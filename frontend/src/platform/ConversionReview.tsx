@@ -20,6 +20,7 @@ import {
   type LocalQueue,
 } from "./LocalConversionPanel";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
+import { typedAmount } from "./readableAmount";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 import "./ConversionReview.css";
@@ -473,8 +474,10 @@ function conflictText(
     const { total, shares } = conflict.previous as Allocation;
     const amounts = (held: Allocation["total"], uses: Share[]) =>
       [
-        held && `Total ${held.quantity} ${held.unit}`,
-        ...uses.map((share) => share.label + " " + amountText(share)),
+        held && `Total ${typedAmount(held.quantity, held.unit)} ${held.unit}`,
+        ...uses.map(
+          (share) => share.label + " " + amountText(share, held?.unit),
+        ),
       ]
         .filter(Boolean)
         .join(", ") || "no amounts";
@@ -504,12 +507,7 @@ function conflictText(
       };
     }
     return {
-      previous: [
-        total && `Total ${total.quantity} ${total.unit}`,
-        ...shares.map((share) => share.label + " " + amountText(share)),
-      ]
-        .filter(Boolean)
-        .join(", "),
+      previous: amounts(total, shares),
       current:
         typeof conflict.current === "string" ? conflict.current : "removed",
     };
@@ -1456,7 +1454,8 @@ export function ConversionReview({
                       }
                       {": "}
                       {a.remainder ? "remainder " : ""}
-                      {a.quantity} {total(a.source_id)}
+                      {typedAmount(a.quantity!, total(a.source_id))}{" "}
+                      {total(a.source_id)}
                     </li>
                   ))}
               </ul>

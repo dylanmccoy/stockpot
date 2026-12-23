@@ -84,11 +84,18 @@ export function readableDetail(text: string): string {
   );
 }
 
-/** The exact decimal behind an amount someone typed, such as "59147/250". Fractions up to sixteenths stay. */
-export function typedAmount(raw: string): string {
-  const over = Number(raw.split("/")[1]);
-  const value = toNumber(raw);
-  return over > 16 && 1e6 % over === 0 && value < 1e9
-    ? String(Number(value.toFixed(6)))
-    : raw;
+/**
+ * The exact decimal behind an amount someone typed, such as "59147/250". Nobody can tell a
+ * typed 1/2 from a typed 0.5, so a simple part of one stays a fraction, except in a metric
+ * unit. A value with no finite decimal, such as 1/3, stays too.
+ */
+export function typedAmount(raw: string, unit = ""): string {
+  const [, n, d] = /^(\d+)\/([1-9]\d*)$/.exec(raw) ?? [];
+  const over = Number(d);
+  if (!d || 1e9 % over !== 0) return raw;
+  if (Number(n) < over && over <= 16 && !METRIC.test(unit)) return raw;
+  const digits = (BigInt(n) * (10n ** 9n / BigInt(d)))
+    .toString()
+    .padStart(10, "0");
+  return (digits.slice(0, -9) + "." + digits.slice(-9)).replace(/\.?0+$/, "");
 }
