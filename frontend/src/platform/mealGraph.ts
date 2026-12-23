@@ -47,8 +47,10 @@ const dishKey = (dish: PlannedDish) => dish.dish_id + "/" + dish.recipe_id;
 const partKey = (dish: PlannedDish, batch: PlannedBatch | null) =>
   dishKey(dish) + "/" + (batch?.batch_id ?? "dish");
 export const idIn = (key: string, id: string) => key + "/" + id;
+/** An ID for something no recipe wrote. No dish ID starts this way, so it matches none of theirs. */
+const added = (...ids: string[]) => ["+", ...ids].join("/");
 
-const SERVING = "serving";
+const SERVING = added("serving");
 const WAITING = "waits for you to confirm its amount";
 const amount = (value: string, unit: string) =>
   readable(value, unit) + (unit === "unit" ? "" : " " + unit);
@@ -272,15 +274,15 @@ export function combineMeal(
     if (part.drawn) ends.set(part.key, lastActions(part));
     else if (!part.problem)
       ends.set(part.key, [
-        point(idIn(part.key, "written"), "Follow the written method", part),
+        point(added(part.key, "written"), "Follow the written method", part),
       ]);
 
   /** Where a use without a consuming action goes. */
   function endOf(part: Part) {
-    const id = idIn(part.key, "end");
+    const id = added(part.key, "end");
     if (!actions.has(id)) {
       point(id, "End of " + part.title, part);
-      hand(ends.get(part.key)!, id, idIn(part.key, "ended"), part.title);
+      hand(ends.get(part.key)!, id, added(part.key, "ended"), part.title);
       ends.set(part.key, [id]);
     }
     return id;
@@ -344,9 +346,11 @@ export function combineMeal(
     const from = ends.get(batch.key);
     if (!to || !from) continue;
     const label = batch.batch.output_label;
-    const together = uses.filter((u) => u.batch === batch && u.to === to);
+    const together = uses.filter(
+      (u) => u.batch === batch && u.to === to && u.supply.made !== "0",
+    );
     const nth = together.findIndex((u) => u.use === use) + 1;
-    hand(from, to, idIn(batch.key, "to/" + use.path.join("/")), label, {
+    hand(from, to, added(batch.key, "to", ...use.path), label, {
       quantity: supply.made,
       unit: supply.unit === "unit" ? "" : supply.unit,
       reference: together.length > 1 ? `${label} ${nth}` : label,
@@ -365,7 +369,7 @@ export function combineMeal(
         hand(
           ends.get(part.key)!,
           SERVING,
-          idIn(part.key, "served"),
+          added(part.key, "served"),
           part.owner,
         );
   }

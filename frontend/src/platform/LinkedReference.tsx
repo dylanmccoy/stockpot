@@ -2,10 +2,45 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Recipe } from "./api";
 import type { MealPreview } from "./mealApi";
 import { MealDiagram, type MealReading } from "./MealReference";
+import type { ComponentChoice } from "./PlanBatches";
 import type { CookPlanView } from "./RecipeFormat";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
 const DISH = "temp:recipe";
+
+/**
+ * The plan's linked choices, with every line of its batches pinned. A meal lets stock pick
+ * among a batch's alternatives, and a cooking plan does not. A line that waits for its amount
+ * stays out, because naming it would confirm it.
+ */
+function linkedChoices(plan: CookPlanView): ComponentChoice[] {
+  const choices = new Map(
+    (plan.component_choices ?? []).map((c) => [JSON.stringify(c.path), c]),
+  );
+  for (const { paths, revision_id, output_id, inputs } of plan.batches ?? []) {
+    const pinned = Object.fromEntries(
+      inputs
+        .filter((input) => !input.pending)
+        .map((input) => [
+          input.requirement_id,
+          { ...input.selection, explicit: true },
+        ]),
+    );
+    for (const path of paths) {
+      const at = JSON.stringify(path);
+      const old = choices.get(at) ?? {
+        path,
+        revision_id,
+        output_id,
+        separate: false,
+        selections: {},
+        measurement_context: "",
+      };
+      choices.set(at, { ...old, selections: { ...old.selections, ...pinned } });
+    }
+  }
+  return [...choices.values()];
+}
 
 /**
  * A recipe and its cooking plan as a meal of one dish. The plan's choices are sent as the
@@ -38,7 +73,7 @@ function asMeal(recipe: Recipe, plan: CookPlanView | null) {
         included: true,
         factor: plan?.scale ?? "1",
         selections,
-        component_choices: plan?.component_choices ?? [],
+        component_choices: plan ? linkedChoices(plan) : [],
       },
     ],
   };

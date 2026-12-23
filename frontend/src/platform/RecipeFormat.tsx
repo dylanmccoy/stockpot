@@ -16,7 +16,7 @@ import {
 } from "./diagramReading";
 import { LinkedReference } from "./LinkedReference";
 import { useMealReading } from "./MealReference";
-import type { ComponentChoice, PlanSelection } from "./PlanBatches";
+import type { ComponentChoice, PlanBatch, PlanSelection } from "./PlanBatches";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./RecipeFormat.css";
 
@@ -35,6 +35,7 @@ export type CookPlanView = {
   /** Every choice of the plan, for a view that works its linked recipes out again. */
   selections?: Record<string, PlanSelection>;
   component_choices?: ComponentChoice[];
+  batches?: PlanBatch[];
   requirements?: Array<{
     id?: string;
     optional?: boolean;

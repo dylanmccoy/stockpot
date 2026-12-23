@@ -212,7 +212,11 @@ export function MealEditor({
 
   // The meal being read follows every edit.
   useEffect(() => {
-    if (reading && (totalsError || totals?.plan !== plan)) void showTotals();
+    if (!reading) return;
+    if (totalsError || totals?.plan !== plan) return void showTotals();
+    // An undone edit brings back the plan already drawn, so nothing is awaited.
+    asked.current++;
+    setWorking(false);
   }, [reading, plan, reviewRound, work?.base?.version]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Works out the dinner against stock. Nothing reads stock before the cook asks for this. */
@@ -865,7 +869,7 @@ export function MealEditor({
                 names={workedNames}
               />
             )}
-            {reading && (
+            {reading && !!draft.dishes.length && (
               <MealReference
                 key={openKey}
                 result={totals?.plan === plan ? totals.result : null}

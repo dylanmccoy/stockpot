@@ -26,24 +26,29 @@ const combine = (plan: Totals, serve = true) => {
       )!.key,
       id,
     );
+  /** What an action takes from other recipes: label, reference and amount. */
+  const takenBy = (id: string) =>
+    byId.get(id)!.inputs.flatMap((input) => {
+      const from = actions.find((a) =>
+        a.outputs.some((o) => o.id === input.source_id),
+      );
+      const output = from?.outputs.find((o) => o.id === input.source_id);
+      const given = meal.scaled.find((s) => s.source_id === input.source_id);
+      return output?.reference
+        ? [[from!.label, output.reference, given?.resolved_quantity]]
+        : [];
+    });
   return {
     ...meal,
     actions,
     action: (dish: string, batch: string | null, id: string) =>
       byId.get(at(dish, batch, id))!,
+    /** The point where a recipe ends, named after it. */
+    end: (title: string) => actions.find((a) => a.label === "End of " + title)!,
     at,
-    /** What an action takes from other recipes: label, amount and reference. */
     taken: (dish: string, batch: string | null, id: string) =>
-      byId.get(at(dish, batch, id))!.inputs.flatMap((input) => {
-        const from = actions.find((a) =>
-          a.outputs.some((o) => o.id === input.source_id),
-        );
-        const output = from?.outputs.find((o) => o.id === input.source_id);
-        const given = meal.scaled.find((s) => s.source_id === input.source_id);
-        return output?.reference
-          ? [[from!.label, output.reference, given?.resolved_quantity]]
-          : [];
-      }),
+      takenBy(at(dish, batch, id)),
+    takenBy,
   };
 };
 
@@ -230,18 +235,61 @@ test("a use without an action joins the end of its recipe", () => {
   const meal = saucy(
     linkOf(["sauce"], "b", { needed: "50", made: "50" }, { label: "Sauce" }),
   );
-  const end = meal.action("a", null, "end");
-  expect(end.label).toBe("End of Pasta");
+  const end = meal.end("Pasta");
   expect(meal.portions.get(end.id)).toEqual([
     { text: "The recipe names no step for Sauce." },
   ]);
-  expect(meal.taken("a", null, "end")).toEqual([["Stew", "Red sauce", "50"]]);
+  expect(meal.takenBy(end.id)).toEqual([["Stew", "Red sauce", "50"]]);
   // The recipe's own last step leads there, and only the end reaches the table.
   const outputs = meal.action("a", null, "a1").outputs.map((o) => o.id);
   expect(end.inputs.some((i) => outputs.includes(i.source_id))).toBe(true);
   const serving = meal.actions.find((a) => a.label === "Serving point")!;
   expect(serving.inputs).toHaveLength(1);
   expect(end.outputs.map((o) => o.id)).toContain(serving.inputs[0].source_id);
+});
+
+test("actions a recipe names like an added point stay its own", () => {
+  const steak = recipeOf("Steak", { beef: "200 g beef" }, ["Sear"]);
+  steak.engineering!.actions[0].id = "end";
+  const sauce = recipeOf("Sauce", { milk: "5 g milk" }, ["Stir"]);
+  steak.components = [
+    { id: "sauce", label: "Sauce", recipe_id: "s", amount: "5", unit: "g" },
+  ];
+  const meal = combine(
+    planOf([
+      dishOf("a", steak, "1", {
+        uses: [linkOf(["sauce"], "b", { needed: "5", made: "5" })],
+        batches: [batchOf("b", sauce, [["sauce"]], "5")],
+      }),
+    ]),
+  );
+  expect(meal.action("a", null, "end").label).toBe("Sear");
+  expect(meal.takenBy(meal.end("Steak").id)).toEqual([["Stir", "Sauce", "5"]]);
+});
+
+test("a use that stock covers takes no number from the batch beside it", () => {
+  const sauce = recipeOf("Sauce", { milk: "5 g milk" }, ["Stir"]);
+  const whole = recipeOf(
+    "Pie",
+    { flour: "5 g flour" },
+    ["Fill"],
+    [
+      { id: "x", recipe_id: "s", into: "Fill" },
+      { id: "y", recipe_id: "s", into: "Fill" },
+    ],
+  );
+  const meal = combine(
+    planOf([
+      dishOf("a", whole, "1", {
+        uses: [
+          linkOf(["x"], "b", { needed: "5", stored: "5" }),
+          linkOf(["y"], "b", { needed: "5", made: "5" }),
+        ],
+        batches: [batchOf("b", sauce, [["x"], ["y"]], "5")],
+      }),
+    ]),
+  );
+  expect(meal.taken("a", null, "a0")).toEqual([["Stir", "Sauce", "5"]]);
 });
 
 test("a changed link says why, and draws no amount or batch", () => {

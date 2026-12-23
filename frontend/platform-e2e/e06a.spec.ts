@@ -395,33 +395,34 @@ test("an alternative picked by stock still draws", async ({
   signedInPage: page,
 }) => {
   await count(page, "food:olive-oil", "100");
+  const either = (value: string) =>
+    line("fat", `${value} g butter or olive oil`, value, BUTTER, [
+      "olive oil",
+      "food:olive-oil",
+    ]);
   const sauce = await seed(
     page,
-    chain("Sauce", [butter("30")], ["Melt the butter"], { makes: "50" }),
+    chain("Sauce", [either("30")], ["Melt the butter"], { makes: "50" }),
   );
   await seed(
     page,
-    chain(
-      "Pasta",
-      [
-        line("fat", "10 g butter or olive oil", "10", BUTTER, [
-          "olive oil",
-          "food:olive-oil",
-        ]),
-      ],
-      ["Fry"],
-      { uses: [{ recipe: sauce, label: "Sauce", amount: "50", step: "Fry" }] },
-    ),
+    chain("Pasta", [either("10")], ["Fry"], {
+      uses: [{ recipe: sauce, label: "Sauce", amount: "50", step: "Fry" }],
+    }),
   );
   await openRecipe(page, "Pasta");
   await expect(action(page, "Melt the butter (Sauce for Pasta)")).toBeVisible();
   await expect(row(page, "10 g butter or olive oil", "Pasta")).toContainText(
-    "olive oil",
+    "Plan: 10 g olive oil",
   );
   await button(page, "Show availability").click();
-  await expect(row(page, "10 g butter or olive oil", "Pasta")).toContainText(
-    "Sufficient",
-  );
+  await expect(
+    row(page, "10 g butter or olive oil", "Pasta").first(),
+  ).toContainText("Sufficient");
+  // The cooking plan keeps butter in the sauce, so the diagram does too.
+  const sauceRow = row(page, "30 g butter or olive oil", "Sauce for Pasta");
+  await expect(sauceRow).not.toContainText("Plan:");
+  await expect(sauceRow).not.toContainText("Sufficient");
 });
 
 const dish = (recipe: Seeded, factor = "1") => ({

@@ -1213,7 +1213,16 @@ const chosen = (over: object = {}) => ({
 });
 
 test("the cooking plan previews as one dish", async () => {
-  const component_choices = [{ path: ["sauce"], separate: true }];
+  const component_choices = [
+    {
+      path: ["sauce"],
+      revision_id: "s1",
+      output_id: "o1",
+      separate: true,
+      selections: {},
+      measurement_context: "",
+    },
+  ];
   const asked = mockLinked(
     {
       plan: {
@@ -1228,6 +1237,22 @@ test("the cooking plan previews as one dish", async () => {
         requirements: [
           line("butter"),
           line("salt", { optional: true, choices: [{ id: "c-salt" }] }),
+        ],
+        // The plan never lets stock pick in a batch, so neither may the diagram.
+        batches: [
+          {
+            paths: [["sauce"], ["pie", "sauce"]],
+            revision_id: "s1",
+            output_id: "o1",
+            inputs: [
+              { requirement_id: "fat", selection: chosen(), pending: null },
+              {
+                requirement_id: "leaf",
+                selection: chosen(),
+                pending: "custom_scale",
+              },
+            ],
+          },
         ],
       } as unknown as CookPlanView,
     },
@@ -1245,7 +1270,18 @@ test("the cooking plan previews as one dish", async () => {
           revision_id: "rev1",
           included: true,
           factor: "2",
-          component_choices,
+          component_choices: [
+            {
+              ...component_choices[0],
+              selections: { fat: chosen({ explicit: true }) },
+            },
+            {
+              ...component_choices[0],
+              path: ["pie", "sauce"],
+              separate: false,
+              selections: { fat: chosen({ explicit: true }) },
+            },
+          ],
           selections: {
             "r-butter": chosen({ explicit: true }),
             "r-salt": chosen({

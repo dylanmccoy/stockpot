@@ -1912,6 +1912,36 @@ test("a late preview draws no earlier plan, other meal or other account", async 
   expect(view.signOut).not.toHaveBeenCalled();
 });
 
+test("undoing an edit before its preview returns keeps the diagram", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  await click(view, "Read the meal");
+  await screen.findByRole("table");
+  const release = holdNext("/meals/preview");
+  const sauce = screen.getByLabelText("Include dish 3: Sauce");
+  await view.user.click(sauce);
+  expect(screen.queryByRole("table")).toBeNull();
+  await view.user.click(sauce);
+  await release();
+  expect(card("Cook sauce (dish 3: Sauce)")).toBeVisible();
+  expect(within(reading()).queryByRole("alert")).toBeNull();
+});
+
+test("a meal with every dish left out says so", async () => {
+  totals = drawnDinner;
+  const view = await openDinner();
+  await click(view, "Read the meal");
+  await screen.findByRole("table");
+  for (const name of ["dish 1: Steak", "dish 2: Mash", "dish 3: Sauce"])
+    await view.user.click(screen.getByLabelText("Include " + name));
+  await waitFor(() =>
+    expect(reading()).toHaveTextContent("include at least one dish"),
+  );
+  for (const name of ["dish 3: Sauce", "dish 2: Mash", "dish 1: Steak"])
+    await click(view, "Remove " + name);
+  expect(screen.queryByRole("region", { name: "Meal to read" })).toBeNull();
+});
+
 test("an unready, failed or outdated preview draws nothing and keeps the draft", async () => {
   totals = drawnDinner;
   library[0].archived = true;
