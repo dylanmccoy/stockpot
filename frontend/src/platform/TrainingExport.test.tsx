@@ -306,7 +306,10 @@ test.each([
     "revoking",
     async (user: User) => {
       await user.click(button("Revoke training use of one"));
-      await waitFor(() => expect(shown()).toBeNull());
+      await screen.findByText(
+        "The preview was closed, because the decision about one changes it.",
+      );
+      expect(shown()).toBeNull();
     },
   ],
 ])("%s drops a download on its way", async (_, leave) => {
@@ -322,6 +325,38 @@ test.each([
   await leave(user);
   await act(async () => reply.resolve(file()));
   expect(saved).toHaveLength(0);
+});
+
+test("a decision about another case leaves a download on its way", async () => {
+  const reply = deferred<Response>();
+  const { user } = await readyToDownload({
+    [DOWNLOAD]: () => reply.promise,
+    [ALLOW]: { consent: consent() },
+  });
+  await user.click(button("Download training examples"));
+  await user.click(button("Allow new for training"));
+  await user.type(screen.getByRole("textbox"), "Mine");
+  await user.click(button("Save permission for new"));
+  await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+  await act(async () => reply.resolve(file()));
+  expect(saved).toHaveLength(1);
+  expect(box("I reviewed the example one")).toBeChecked();
+});
+
+test("a list without a previewed case closes the preview", async () => {
+  const { user } = await open({
+    [CHOICES]: inTurn(choices(), choices([listed("two")])),
+  });
+  await user.click(box(/^Use one/));
+  await user.click(box(/^Use two/));
+  await user.click(button("Preview training examples"));
+  await screen.findByRole("region", { name: "Training preview" });
+  await user.click(button("Refresh training cases"));
+  expect(
+    await screen.findByText("No longer available, so not selected: one."),
+  ).toBeVisible();
+  expect(shown()).toBeNull();
+  expect(box(/^Use two/)).toBeChecked();
 });
 
 test("a late preview never replaces a newer selection", async () => {

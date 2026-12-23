@@ -496,6 +496,22 @@ def test_a_repeat_returns_the_same_file(platform, dataset):
     assert json.loads(record["cases"])[0]["consent_version"] == 1
 
 
+@pytest.mark.parametrize("since", ["allowed", "gone"])
+def test_a_repeat_ignores_a_case_that_was_left_out(platform, dataset, since):
+    dataset(example(), example("two"))
+    alice = platform.register()
+    allow(alice)
+    shown = preview(alice, ["one", "two"]).json()
+    first = download(alice, shown, ["one", "two"])
+    if since == "allowed":
+        allow(alice, "two")
+    else:
+        dataset(example())
+    again = download(alice, shown, ["one", "two"])
+    assert again.status_code == 200 and again.content == first.content
+    assert len(rows(platform, "training_exports")) == 1
+
+
 def test_a_repeat_after_a_revocation(platform, dataset):
     dataset(example())
     alice = platform.register()

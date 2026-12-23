@@ -13,7 +13,7 @@ from fastapi import Depends, HTTPException, Response
 from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 
 from platform_app import evaluation, evaluation_bundle, operations
-from platform_app.database import read_transaction
+from platform_app.database import one, read_transaction
 from platform_app.lists import capped
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel
@@ -273,11 +273,10 @@ def _preview_changed():
     return stale_edit("preview_changed", "These examples changed after the preview. Preview them again.")
 
 
-def _refuse_not_allowed(standing, payload):
-    """The person marked these as reviewed, so they hear which ones may no longer leave."""
-    cases = {case_id: standing.case(payload.manifest_id, case_id) for case_id in payload.case_ids}
-    refused = [case_id for case_id in sorted(payload.reviewed_case_ids)
-               if set(standing.reasons(payload.manifest_id, cases[case_id])) & set(CONSENT)]
+def _refuse_not_allowed(standing, manifest_id, case_ids):
+    """Names the cases that were reviewed or saved before, and that may no longer leave."""
+    refused = [case_id for case_id in sorted(case_ids)
+               if set(standing.reasons(manifest_id, standing.case(manifest_id, case_id))) & set(CONSENT)]
     if refused:
         raise stale_edit("training_consent_changed", "Training use of a reviewed case is not allowed now. "
                          "Preview the examples again.", case_ids=refused)
@@ -291,10 +290,17 @@ def download(engine, actor, payload):
     """
     sent = operations.sent(payload)
     with read_transaction(engine) as connection:
-        operations.prior(connection, actor, payload.operation_id, DOWNLOAD, sent)
+        chosen, reviewed = payload.case_ids, payload.reviewed_case_ids
+        if saved := operations.prior(connection, actor, payload.operation_id, DOWNLOAD, sent):
+            # A repeat holds the cases of the first file, whatever happened since to one that was left out.
+            record = one(connection, "SELECT cases FROM training_exports WHERE id = :id", id=saved["training_export_id"])
+            assert record is not None
+            chosen = reviewed = [item["case_id"] for item in json.loads(record["cases"])]
         standing = Standing(connection, actor)
-    _refuse_not_allowed(standing, payload)
-    built = build(engine, actor, payload, standing)
+    for case_id in chosen:
+        standing.case(payload.manifest_id, case_id)
+    _refuse_not_allowed(standing, payload.manifest_id, reviewed)
+    built = build(engine, actor, CaseSelection(manifest_id=payload.manifest_id, case_ids=chosen), standing)
     if not built.lines or _sha256(built.data) != payload.preview_digest:
         raise _preview_changed()
     included = [line["case_id"] for line in built.lines]
@@ -322,7 +328,7 @@ def download(engine, actor, payload):
         A repeat sends the same preview digest, so `built` is the first file again.
         """
         now = Standing(connection, actor)
-        _refuse_not_allowed(now, payload)
+        _refuse_not_allowed(now, payload.manifest_id, included)
         if any(now.reasons(payload.manifest_id, now.case(payload.manifest_id, case_id))
                or digest(now, case_id) != digest(standing, case_id) for case_id in included):
             raise _preview_changed()

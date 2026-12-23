@@ -228,7 +228,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
   const { write, run, busy } = usePanelRequest();
   const [choices, setChoices] = useState<Choices | null>(null);
   const [picked, setPicked] = useState<Selection>({ manifest: "", cases: [] });
-  const [dropped, setDropped] = useState("");
+  const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [reviewed, setReviewed] = useState<string[]>([]);
@@ -241,24 +241,31 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
   const confirmed = useRef<string | null>(null);
   const shown = useRef(picked);
   shown.current = picked;
+  // A preview is on screen or on its way.
+  const pending = useRef(false);
+  pending.current = preview !== null || working !== null;
   const heading = useRef<HTMLHeadingElement>(null);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
   const decisions = useRef(new Map<string, HTMLParagraphElement>());
   const follow = useRef("");
 
-  /** Forget the preview, its review marks and any reply still on its way. */
-  function forget() {
+  /** Drops the preview, its review marks and any reply still on its way. An error on screen stays. */
+  const dropPreview = useCallback(() => {
     latest.current++;
     confirmed.current = null;
     setWorking(null);
     setPreview(null);
     setReviewed([]);
     setStatus("");
+  }, []);
+
+  function forget() {
+    dropPreview();
     setError("");
   }
 
-  /** Reads the choices. Whatever no longer exists leaves the selection. */
+  /** Reads the choices. Whatever no longer exists leaves the selection, and its preview with it. */
   const load = useCallback(
     async (context = "The cases could not be loaded.") => {
       const ticket = ++latestList.current;
@@ -277,17 +284,19 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
         const gone = now.cases.filter((id) => !cases.includes(id));
         setChoices(next);
         setPicked({ manifest: manifest?.manifest_id ?? "", cases });
-        if (gone.length > 0)
-          setDropped(
+        if (gone.length > 0) {
+          dropPreview();
+          setNotice(
             `No longer available, so not selected: ${gone.join("; ")}.`,
           );
+        }
       } catch (e) {
         // A refusal on screen says more than a list that then fails too.
         if (ticket === latestList.current && context)
           setError(context + " " + errorText(e));
       }
     },
-    [read, setError],
+    [read, setError, dropPreview],
   );
 
   useEffect(() => {
@@ -312,7 +321,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
 
   function pick(next: Selection) {
     forget();
-    setDropped("");
+    setNotice("");
     setPicked(next);
   }
 
@@ -327,11 +336,12 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
     setReviewed((now) => toggled(now, id));
   }
 
-  /** Saves one decision. It can change what may leave, so an open preview goes. */
+  /** Saves one decision. A preview goes only if the case is part of it. */
   const decide = (item: Case, reason?: string) =>
     run(async () => {
       const manifest_id = picked.manifest;
       setError("");
+      setNotice("");
       try {
         const saved = await write<{ consent: Consent }>(
           "/training-consents/" + (reason === undefined ? "revoke" : "allow"),
@@ -344,9 +354,17 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
           },
         );
         if (!saved) return;
-        forget();
-        if (shown.current.manifest === manifest_id)
+        const now = shown.current;
+        if (now.manifest === manifest_id) {
           follow.current = item.case_id;
+          if (now.cases.includes(item.case_id)) {
+            if (pending.current)
+              setNotice(
+                `The preview was closed, because the decision about ${item.case_id} changes it.`,
+              );
+            dropPreview();
+          }
+        }
         setDraft((now) =>
           now?.id === item.case_id && now.manifest === manifest_id ? null : now,
         );
@@ -482,7 +500,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
         download it.
       </p>
       {error && <p role="alert">{error}</p>}
-      {dropped && <p role="status">{dropped}</p>}
+      {notice && <p role="status">{notice}</p>}
       {!choices && !error && <p>Loading cases…</p>}
       {(choices || error) && (
         <button
