@@ -25,7 +25,8 @@ from platform_app.owner_work import HANDLERS, Handler, Invalid, Refused, Superse
 from platform_app.persistence import encode
 from platform_app.queue_client import Provider
 from platform_app.schema import Feature
-from platform_app.worker import ALREADY_RUNNING, INCOMPATIBLE, Worker, supervise
+from platform_app.worker import ALREADY_RUNNING, INCOMPATIBLE, supervise
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures, test_platform_p18 as p18
 from tests.platform_fixtures import clock, queue
 from tests.test_platform_p20 import ANSWER, PAGE, check

@@ -201,7 +201,7 @@ def _wait_health(timeout: float = 30.0, port: str = PORT) -> bool:
                 if r.status == 200:
                     return True
         except (urllib.error.URLError, ConnectionError, OSError):
-            time.sleep(0.3)
+            time.sleep(0.05)
     return False
 
 
@@ -430,7 +430,7 @@ def test_deployment_is_stopped_when_its_test_process_is_killed(deploy_env):
         owner.kill()
     deadline = time.time() + 20
     while _port_open(PORT) and time.time() < deadline:
-        time.sleep(0.2)
+        time.sleep(0.05)
     assert not _port_open(PORT)
 
 
@@ -1428,7 +1428,7 @@ def _pid_alive(pid: int) -> bool:
     return True
 
 
-def _wait_for(predicate, timeout: float = 30.0, interval: float = 0.3) -> bool:
+def _wait_for(predicate, timeout: float = 30.0, interval: float = 0.05) -> bool:
     """Poll `predicate` until it returns truthy or `timeout` elapses. A
     predicate that raises (e.g. reads a file the supervisor has not created
     yet) counts as not-ready, not as a test error."""

@@ -25,7 +25,7 @@ from platform_app import evaluation_queue
 from platform_app.database import write_transaction
 from platform_app.main import create_app
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.fake_queue import FakeQueue
 from tests.test_platform_p07 import URL, Remote, page

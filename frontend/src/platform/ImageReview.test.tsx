@@ -113,6 +113,12 @@ function show(initialId: string | null = "s") {
   };
 }
 const box = () => screen.findByLabelText("Transcription");
+/** The file input is off while the saved images load, and a file given to it then is ignored. */
+const photo = async () => {
+  const input = await screen.findByLabelText(/^Photo/);
+  await waitFor(() => expect(input).toBeEnabled());
+  return input;
+};
 const button = (name: string) => screen.getByRole("button", { name });
 
 beforeEach(() => {
@@ -159,7 +165,7 @@ afterEach(() => {
 test("cancelling sends nothing", async () => {
   const user = userEvent.setup();
   show(null);
-  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.upload(await photo(), file("card.png"));
   expect(
     await screen.findByRole("img", { name: "Preview of the chosen image" }),
   ).toHaveAttribute("src", "blob:1");
@@ -180,10 +186,7 @@ test("a refused file never gets a preview and leads to manual entry", async () =
     [wide, "20 megapixels"],
     [[0x25, 0x50, 0x44, 0x46], "PDF files are not supported"],
   ] as const) {
-    await user.upload(
-      await screen.findByLabelText(/^Photo/),
-      file("x", [...bytes]),
-    );
+    await user.upload(await photo(), file("x", [...bytes]));
     expect(await screen.findByRole("alert")).toHaveTextContent(reason);
   }
   expect(shown).toEqual([]);
@@ -203,7 +206,7 @@ test("a file only the server refuses also leads to manual entry", async () => {
   });
   const user = userEvent.setup();
   const { onManual } = show(null);
-  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.upload(await photo(), file("card.png"));
   await user.click(await screen.findByRole("button", { name: "Upload image" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "This image is damaged.",
@@ -215,7 +218,7 @@ test("a file only the server refuses also leads to manual entry", async () => {
 test("a picture the browser cannot decode is refused", async () => {
   const user = userEvent.setup();
   show(null);
-  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.upload(await photo(), file("card.png"));
   fireEvent.error(await screen.findByRole("img"));
   expect(screen.getByRole("alert")).toHaveTextContent("damaged");
   expect(screen.queryByRole("button", { name: "Upload image" })).toBeNull();
@@ -228,7 +231,7 @@ test("a slow first file never replaces the second", async () => {
   });
   const user = userEvent.setup();
   show(null);
-  const input = await screen.findByLabelText(/^Photo/);
+  const input = await photo();
   await user.upload(input, file("first.png", PNG, slow));
   await user.upload(input, file("second.png"));
   await screen.findByRole("img");
@@ -252,10 +255,7 @@ test("an upload without a reply is retried with the same key and never names the
   });
   const user = userEvent.setup();
   show(null);
-  await user.upload(
-    await screen.findByLabelText(/^Photo/),
-    file("secret-name.png"),
-  );
+  await user.upload(await photo(), file("secret-name.png"));
   await user.type(
     await screen.findByLabelText("Attribution (optional)"),
     "Nan’s ½ card",
@@ -274,7 +274,7 @@ test("an upload without a reply is retried with the same key and never names the
     "secret-name",
   );
   // The review shows the stored copy, not the chosen file.
-  expect(shown[shown.length - 1]).toBe("stored");
+  await waitFor(() => expect(shown[shown.length - 1]).toBe("stored"));
   expect(screen.getByText("Attribution · Nan’s card")).toBeVisible();
 });
 
@@ -287,7 +287,7 @@ test("an origin in any script is sent as a plain address", async () => {
   });
   const user = userEvent.setup();
   show(null);
-  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.upload(await photo(), file("card.png"));
   await user.type(
     await screen.findByLabelText("Origin URL (optional)"),
     " https://例え.jp/寿司’s?x=1 ",
@@ -320,7 +320,7 @@ test("a retry whose draft was rejected elsewhere starts over with a new key", as
   });
   const user = userEvent.setup();
   show(null);
-  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.upload(await photo(), file("card.png"));
   await user.click(await screen.findByRole("button", { name: "Upload image" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "already rejected",
@@ -773,7 +773,7 @@ test("a late upload reply opens nothing for another account", async () => {
   });
   const user = userEvent.setup();
   show(null);
-  await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+  await user.upload(await photo(), file("card.png"));
   await user.click(await screen.findByRole("button", { name: "Upload image" }));
   await waitFor(() => expect(sent("POST")).toHaveLength(1));
   sessionStorage.setItem("platform-token", "bob");
@@ -816,7 +816,7 @@ test("a file read that ends after the review closed shows nothing", async () => 
   const user = userEvent.setup();
   const { unmount } = show(null);
   await user.upload(
-    await screen.findByLabelText(/^Photo/),
+    await photo(),
     file(
       "a.png",
       PNG,
@@ -849,7 +849,7 @@ test.each([
   const { signOut } = show(how === "s" ? "s" : null);
   if (how === "upload") {
     const user = userEvent.setup();
-    await user.upload(await screen.findByLabelText(/^Photo/), file("card.png"));
+    await user.upload(await photo(), file("card.png"));
     await user.click(
       await screen.findByRole("button", { name: "Upload image" }),
     );

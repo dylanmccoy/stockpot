@@ -19,7 +19,7 @@ from sqlalchemy import text
 from platform_app import food_resolution, food_resolution_benchmark, owned_jobs
 from platform_app.database import read_transaction, write_transaction
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, purge_preview, queue
 from tests.test_platform_p20 import PAGE as IMPORT_PAGE
@@ -1205,7 +1205,7 @@ def test_ownership(bench):
 
 
 def test_registration(bench):
-    code = ("from platform_app import owner_work, worker; "
+    code = ("from platform_app import owner_work, worker_ticks; "
             "print({kind: sorted(h.tasks) for kind, h in owner_work.HANDLERS.items()})")
     run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).parents[1])

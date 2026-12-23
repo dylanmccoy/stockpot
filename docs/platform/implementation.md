@@ -328,7 +328,7 @@ account or revision. Scope private drafts and clear them on sign-out.
 
 ### Queued inference
 
-[Worker.tick](../../backend/platform_app/worker.py) alternates between import stages
+[Worker.tick](../../backend/platform_app/worker_ticks.py) alternates between import stages
 and jobs tied to a proposal, evaluation run or conversion. For a new task, enqueue
 through [owned_jobs](../../backend/platform_app/owned_jobs.py) and register a `Handler`
 in `HANDLERS` of [owner_work](../../backend/platform_app/owner_work.py). Copy the

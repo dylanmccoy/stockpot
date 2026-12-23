@@ -11,40 +11,61 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Slow suites are split into shards. Each test runs in exactly one of them.
   backend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-          enable-cache: true
-      - run: uv sync --frozen
+          backend: "true"
+      - run: uv run pytest -n auto --dist worksteal --shard ${{ matrix.shard }}
+        working-directory: backend
+
+  backend-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          backend: "true"
       - run: uv run ruff check
+        working-directory: backend
       - run: uv run basedpyright
+        working-directory: backend
       - run: uv run python -m scripts.platform_tickets
-      - run: uv run pytest -n 4 --dist worksteal
+        working-directory: backend
 
   frontend:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: frontend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/setup
         with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-      - run: npm run lint
-      - run: npm run format:check
+          frontend: "true"
+          node: "24" # The fast Vitest pool crashes on Node 20. Every build stays on 20.
       - run: npm run test:run
+        working-directory: frontend
+
+  frontend-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          frontend: "true"
+      - run: npm run lint
+        working-directory: frontend
+      - run: npm run format:check
+        working-directory: frontend
       - run: npm run build
+        working-directory: frontend
+      - run: npx vite build --config vite.platform.config.ts
+        working-directory: frontend
 
   integration:
     # Deployment ticket 01c: the existing real-backend Playwright integration
@@ -55,29 +76,23 @@ jobs:
     # dev-proxy suite passing must not stand in for that coverage. Needs both
     # uv (backend) and node (Vite + Playwright), so it's its own job.
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-          enable-cache: true
-      - run: uv sync --frozen
-        working-directory: backend
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-        working-directory: frontend
-      - run: npx playwright install --with-deps chromium
-        working-directory: frontend
-      - run: npm run test:integration
+          backend: "true"
+          frontend: "true"
+          browser: "true"
+      - run: npm run test:integration -- --shard ${{ matrix.shard }}
         working-directory: frontend
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-integration-report
+          name: playwright-integration-report-${{ strategy.job-index }}
           path: |
             frontend/playwright-report/
             frontend/test-results/
@@ -93,21 +108,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-          enable-cache: true
-      - run: uv sync --frozen
-        working-directory: backend
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-        working-directory: frontend
-      - run: npx playwright install --with-deps chromium
-        working-directory: frontend
+          backend: "true"
+          frontend: "true"
+          browser: "true"
       - run: npm run build
         working-directory: frontend
       - run: npm run test:e2e:production
@@ -127,21 +132,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-          enable-cache: true
-      - run: uv sync --frozen
-        working-directory: backend
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
-        working-directory: frontend
-      - run: npx playwright install --with-deps chromium
-        working-directory: frontend
+          backend: "true"
+          frontend: "true"
+          browser: "true"
       - run: npm run build
         working-directory: frontend
       - run: npm run test:e2e:deployment
@@ -160,31 +155,26 @@ jobs:
 
   platform-browser:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/5, 2/5, 3/5, 4/5, 5/5]
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: ./.github/actions/setup
         with:
-          python-version: "3.12"
-          enable-cache: true
-      - run: uv sync --frozen
-        working-directory: backend
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - run: npm ci
+          backend: "true"
+          frontend: "true"
+          browser: "true"
+      - run: npx playwright test --config playwright.platform.config.ts --shard ${{ matrix.shard }}
         working-directory: frontend
-      - run: npx playwright install --with-deps chromium
-        working-directory: frontend
-      - run: npx vite build --config vite.platform.config.ts
-        working-directory: frontend
-      - run: npx playwright test --config playwright.platform.config.ts
-        working-directory: frontend
+        env:
+          # Tests per shard, so slow files do not land together. Sizes are relative and only affect speed.
+          PWTEST_SHARD_WEIGHTS: "34:19:18:35:34"
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: platform-browser-traces
+          name: platform-browser-traces-${{ strategy.job-index }}
           path: frontend/test-results/
           retention-days: 7
           if-no-files-found: ignore

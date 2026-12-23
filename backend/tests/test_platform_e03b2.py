@@ -22,7 +22,7 @@ from platform_app.evaluation import _block_network
 from platform_app.ingredient_parser import interpret
 from platform_app.owner_work import HANDLERS, Invalid, OwnerWork
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, queue
 from tests.disputed_page import ACCEPTED, DECISIONS, EDGES, PAGE, box, page, span

@@ -19,7 +19,7 @@ from sqlalchemy import event
 from platform_app import owner_work, span_resolution, span_resolution_benchmark
 from platform_app.learning import ACTIONS
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, queue  # noqa: F401  (fixtures)
 from tests.test_platform_p22a2 import Bench, choice_of, drain, edit, events, held_call

@@ -72,6 +72,26 @@ test("cancel keeps completed cases", async ({
   await workflow(page).selectOption({ label: "Validated generation" });
   await startLive(page).click();
   await expect(opened(page).getByText("2 of 5 done")).toBeVisible(SLOW);
+  const headers = { Authorization: "Bearer " + (await token(page)) };
+  const get = async (path: string) =>
+    (
+      await page.request.get(apiUrl + "/api/evaluation-runs" + path, {
+        headers,
+      })
+    ).json();
+  const [{ run_id }] = (await get("")).runs;
+  // The queue can confirm a cancellation only once it holds the third case.
+  await expect
+    .poll(async () => {
+      const { attempts } = (await get("/" + run_id)).queued;
+      return attempts.some(
+        (attempt: {
+          state: string;
+          job: { remote_id: string | null } | null;
+        }) => attempt.state === "active" && !!attempt.job?.remote_id,
+      );
+    }, SLOW)
+    .toBe(true);
 
   await cancel(page).click();
   await expect(
@@ -88,12 +108,6 @@ test("cancel keeps completed cases", async ({
   );
 
   // A second household can neither open nor cancel the run.
-  const headers = { Authorization: "Bearer " + (await token(page)) };
-  const [{ run_id }] = (
-    await (
-      await page.request.get(apiUrl + "/api/evaluation-runs", { headers })
-    ).json()
-  ).runs;
   const context = await browser.newContext();
   const other = await context.newPage();
   await register(other);
