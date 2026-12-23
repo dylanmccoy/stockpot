@@ -8,6 +8,7 @@ import tracemalloc
 
 import pytest
 
+from platform_app import meal_plan
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode
 from tests import platform_fixtures as fixtures
@@ -881,6 +882,7 @@ def test_the_cooks_factor_wins_in_a_meal_and_its_steps(platform):
     # Otherwise "normal" is the batch scale, which is the cook's choice.
     ({"scale_mode": "fixed"}, True, (False, True, "1"), (False, False, "1/2")),
     ({"scale_mode": "fixed"}, False, (False, True, "1"), (False, False, "1/2")),
+    ({"scale_mode": "fixed", "quantity": "1"}, False, (False, True, "1"), (False, False, "1/2")),
 ])
 def test_a_batch_says_whether_the_recipe_or_the_cook_scales_a_line(platform, leaf, complete, default, normal):
     client = platform.register()
@@ -898,6 +900,41 @@ def test_a_batch_says_whether_the_recipe_or_the_cook_scales_a_line(platform, lea
     assert shown() == shown("fixed") == default
     assert shown("normal") == normal
     assert shown("custom", custom_factor="5") == (default[0], False, "5")
+
+
+@pytest.mark.parametrize("shares, complete, recipes", [
+    (({"quantity": "1", "scale_mode": "fixed"}, {"quantity": "2", **TRIPLE}), False, True),
+    (({"quantity": "1", "scale_mode": "fixed"}, {"quantity": "2", **TRIPLE}), True, True),
+    (({"quantity": "1", "scale_mode": "custom", "custom_factor": "2"}, {"quantity": "2", **TRIPLE}), False, True),
+    # A remainder does not say how much it takes, so the line follows the batch.
+    (({"quantity": "1", "scale_mode": "fixed"}, {"remainder": True, **TRIPLE}), True, False),
+    # A share on the batch scale moves the line with it.
+    (({"quantity": "1", "scale_mode": "proportional"}, {"quantity": "2", **TRIPLE}), True, False),
+])
+def test_only_steps_that_hold_a_line_make_it_the_recipes(platform, shares, complete, recipes):
+    """`recipe_scaling` means that a batch of any size gives the line the same amount."""
+    client = platform.register()
+    red = recipe(client, "sauce", fixed_leaves(*shares, complete=complete))
+    found = []
+    for scale in ("1/2", "2"):
+        meal = recipe(client, "dinner-" + scale, {"title": "Dinner", "components": [
+            use(red, str(400 * Fraction(scale)), identity="temp:left")]})
+        left = (meal["document"]["components"][0]["id"],)
+        plan = preview(client, meal, component_choices=[choice(left, red, selections=scaled(red, "3 bay leaves", "normal"))])
+        found.append(bay(plan))
+    assert (found[0]["amount"] == found[1]["amount"]) is recipes
+    assert all((each["recipe_scaling"], each["set_by_recipe"]) == (recipes, recipes) for each in found)
+
+
+def test_what_the_panel_says_about_a_line_is_not_part_of_a_dinners_fingerprint(platform):
+    """E05C-D2. A list made before these fields existed is still found by its fingerprint."""
+    client = platform.register()
+    red, meal, _ = custom_dinner(client, "3", None, True)
+    dish = {**fixtures.dish_of(meal), "id": "temp:0"}
+    dinner_ = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": [dish]}).json()["plan"]
+    told = ("recipe_scaling", "changed_results", "yield_scale")
+    assert all(name in json.dumps(dinner_) for name in told)
+    assert not any(name in json.dumps(meal_plan._facts(dinner_)) for name in told)
 
 
 def primes_below(limit):

@@ -238,7 +238,7 @@ test("a changed sauce is approved, saved and reopened by keyboard, and archiving
   await openPlan(page, press);
   await expect(shared(page)).toContainText("200 g tomatoes");
 
-  // The cook's own factor replaces the recipe's, here and after a return to the recipe's scaling.
+  // The cook's own factor replaces the recipe's, until they return to the recipe's scaling.
   const leaf = shared(page)
     .getByRole("listitem")
     .filter({ hasText: "bay leaf" });
@@ -252,6 +252,10 @@ test("a changed sauce is approved, saved and reopened by keyboard, and archiving
   await expect(leaf).toContainText("5 unit bay leaf");
   await expect(leaf).not.toContainText("Set by the recipe");
   expect(await phoneWidth(page)).toBeLessThanOrEqual(390);
+  await press(page.getByRole("button", { name: "Save cooking plan" }));
+  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await openPlan(page, press);
+  await expect(leaf).toContainText("5 unit bay leaf");
   await scaling.selectOption("normal");
   await press(page.getByRole("button", { name: "Preview plan" }));
   await expect(leaf).toContainText("1 unit bay leaf · Set by the recipe");

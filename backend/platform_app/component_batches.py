@@ -19,7 +19,7 @@ from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode
-from platform_app.plan_lines import Selection, factor, held_scale, recipe_inputs, resolve_plan, states_shares
+from platform_app.plan_lines import Selection, factor, held_by_steps, held_scale, recipe_inputs, resolve_plan
 from platform_app.stale import stale_edit
 
 MAX_PATHS = 1000
@@ -174,12 +174,6 @@ class _Household:
         return Fraction(result["amount"]["value"])
 
 
-def _fixed_without_amount(inputs):
-    return bool(inputs) and all(
-        item.get("scale_mode") == "fixed" and item.get("quantity") is None and item.get("fraction") is None
-        and not item.get("remainder") for item in inputs)
-
-
 def _digest(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
 
@@ -284,18 +278,14 @@ def _writable(*values):
 def batch_inputs(batch, planned):
     """The batch's ingredients as the cook reviews them, from its planned lines."""
     lines = recipe_inputs(batch.document)
-    graph = batch.document.get("engineering") or {}
+    held = {requirement["id"]: held_by_steps(batch.document, line, lines.get(line["id"], []))
+            for line, requirement in requirements(batch.document)}
     result = []
     for requirement in planned["requirements"]:
-        used = lines.get(requirement["ingredient_id"], [])
         pending = requirement["id"] in batch.pending
-        held, mode = held_scale(used), requirement["selection"]["scale_mode"]
-        # Whether the steps set the amount of the whole line, unless the cook gives it a factor.
-        stepped = isinstance(held, Fraction) or (
-            bool(used) and all(i.get("scale_mode") in ("fixed", "custom") for i in used)
-            and bool(graph.get("complete") or _fixed_without_amount(used)))
-        # Whether "normal" then keeps what the steps set. For a fixed line without amounts it is the batch scale.
-        recipe_scaling = stepped and (held != "fixed" or states_shares(graph, used))
+        # Under "normal" the steps set the amount if they hold the line. A line they fix arrives as "fixed".
+        mode, recipe_scaling = requirement["selection"]["scale_mode"], held[requirement["id"]]
+        fixed = held_scale(lines.get(requirement["ingredient_id"], [])) == "fixed"
         shown = {name: requirement[name] for name in ("amount", "display", "estimated", "scale_factor")}
         result.append({
             "requirement_id": requirement["id"], "ingredient_id": requirement["ingredient_id"],
@@ -303,7 +293,7 @@ def batch_inputs(batch, planned):
             "food_id": requirement["choice"].get("food_id"), "included": requirement["included"],
             "optional": requirement["optional"], "selection": requirement["selection"],
             "recipe_scaling": recipe_scaling,
-            "set_by_recipe": recipe_scaling if mode == "normal" else stepped and mode == held,
+            "set_by_recipe": recipe_scaling if mode == "normal" else fixed and mode == "fixed",
             "pending": "custom_scale" if pending else None,
             "proposed": shown if pending else None,
             **({name: None for name in shown} if pending else shown)})
