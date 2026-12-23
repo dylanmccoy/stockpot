@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import cook_plan, draw_down, operations, stock_check
 from platform_app.database import one, write_transaction
+from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.measurements import trusted_estimates
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -167,3 +168,15 @@ def pending(c, actor, recipe_id):
         recipe=recipe_id, actor=actor["id"], h=actor["household_id"]).mappings()
     return [json.loads(row["snapshot"])["review"] for row in rows]
 
+
+def naming(c, household, wanted):
+    """Every cook review and cook record that names a wanted food. Until it is recorded, a review is its author's alone."""
+    rows = execute(c, """SELECT r.id,r.actor_id,r.snapshot,k.id AS record_id,k.result,json_extract(v.document,'$.title') AS title
+        FROM cook_reviews r JOIN revisions v ON v.id=r.revision_id LEFT JOIN cook_records k ON k.review_id=r.id
+        WHERE r.household_id=:h ORDER BY r.rowid DESC""", h=household).mappings().all()
+    for row, uses in reading(rows, wanted, "snapshot"):
+        recorded = row["record_id"] is not None
+        yield Use("cook_review", IMMUTABLE if recorded else PINNED, row["id"], row["title"], content=row["snapshot"],
+                  uses=uses, owner=None if recorded else row["actor_id"])
+    for row, uses in reading(rows, wanted, "result"):
+        yield Use("cook_record", IMMUTABLE, row["record_id"], row["title"], content=row["result"], uses=uses)

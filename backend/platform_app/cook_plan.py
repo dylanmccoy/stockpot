@@ -14,6 +14,7 @@ from sqlalchemy.engine import Connection
 from platform_app import component_batches, operations, preferences, prepared_stock, stock_check
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
+from platform_app.food_uses import EDITABLE, Use, reading
 from platform_app.ingredient_models import requirements
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
@@ -360,3 +361,12 @@ def delete_plan(engine, actor, recipe_id, payload):
     return operations.run(engine, actor, payload.operation_id, "cook_plan.delete",
                           operations.sent(payload, recipe_id=recipe_id), change, about=[recipe_id])
 
+
+def naming(connection, household, wanted):
+    """Every saved plan that names a wanted food. Each belongs to one cook."""
+    rows = execute(connection, """SELECT p.*, json_extract(v.document, '$.title') AS title FROM cook_plans p
+        JOIN recipes r ON r.id = p.recipe_id JOIN revisions v ON v.id = p.revision_id
+        WHERE r.household_id = :household ORDER BY title, p.recipe_id, p.actor_id""", household=household).mappings()
+    for row, uses in reading(rows, wanted, "data"):
+        yield Use("cooking_plan", EDITABLE, {"recipe_id": row["recipe_id"]}, row["title"], version=row["version"],
+                  uses=uses, owner=row["actor_id"])

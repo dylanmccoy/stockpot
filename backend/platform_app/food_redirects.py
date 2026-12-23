@@ -4,6 +4,11 @@ from collections.abc import Mapping
 from fastapi import HTTPException
 
 
+def saved(connection, household: str) -> dict[str, str]:
+    """The household's redirects. None is stored until P13A2a adds the table."""
+    return {}
+
+
 def resolve(redirects: Mapping[str, str], food_id: str) -> str:
     """The food an ID stands for now. `redirects` maps each retired food to its successor."""
     seen = {food_id}
