@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `8a919d9`, **64 of 90 tickets merged**. None is in progress, 20 tickets are planned and six are deferred. **[P23B2](P23B2.md), [E06B](E06B.md) and [E07B](E07B.md) are ready.**
+At `origin/main` `72addf3`, **65 of 90 tickets merged**. None is in progress, 19 tickets are planned and six are deferred. **[P23B2](P23B2.md), [E06B](E06B.md), [E08A1a](E08A1a.md) and [E09A](E09A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -144,7 +144,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [E06A — Read grouped dishes and meal availability](E06A.md) | E02A2, E05B | Merged · #305 · `8a919d9` |
 | [E06B — Use kitchen and print views for meals](E06B.md) | E06A, E02A3, E02A4, E05C | Planned |
 | [E07A — Start and resume a pinned cook session](E07A.md) | E05B, E02A2 | Merged · #304 · `2e6c4e7` |
-| [E07B — Manage timers and pause cooking](E07B.md) | E07A, E02A3 | Planned |
+| [E07B — Manage timers and pause cooking](E07B.md) | E07A, E02A3 | Merged · #310 · `72addf3` |
 | [E08A1a — Solve a one-cook schedule](E08A1a.md) | E07B | Planned |
 | [E08A1b — Save and display dated schedules](E08A1b.md) | E08A1a | Planned |
 | [E08A2 — Explain equipment and timing conflicts](E08A2.md) | E08A1b | Planned |

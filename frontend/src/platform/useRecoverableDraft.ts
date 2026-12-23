@@ -23,8 +23,11 @@ export type DraftKind<Saved, Value> = {
   revision: (saved: Saved) => string;
   /** The editable part of the record. */
   value: (saved: Saved) => Value;
-  /** The draft as it will be sent. Gives each new part a `temp:` name, once. */
-  prepare: (value: Value) => Value;
+  /**
+   * The draft as it will be sent, for edits made against `revision`. Gives each new part a
+   * `temp:` name, once.
+   */
+  prepare: (value: Value, revision: string) => Value;
   /** The draft with the names the server gave to what `sent` added. */
   adopt: (draft: Value, sent: Value, saved: Value) => Value;
   /** The draft moved onto `latest`. `base` is what the edits started from. */
@@ -145,6 +148,8 @@ export function useRecoverableDraft<Saved, Value>(
         throw e;
       }
     }
+    const prepared = ({ value, revision }: Open) =>
+      of().prepare(value, revision);
     /** The draft moved onto what a confirmed save of `sent` saved. */
     const adopted = (saved: Saved, sent: Value) =>
       of().adopt(now.current!.value, sent, of().value(saved));
@@ -160,7 +165,7 @@ export function useRecoverableDraft<Saved, Value>(
     }
     /** Whether the draft still differs from a confirmed save of `sent`. */
     const editedSince = (saved: Saved, sent: Value) =>
-      !sameValue(of().prepare(now.current!.value), sent) &&
+      !sameValue(prepared(now.current!), sent) &&
       !sameValue(adopted(saved, sent), of().value(saved));
 
     /** Whether the draft already reads as `record` does, so there is nothing to choose. */
@@ -235,7 +240,7 @@ export function useRecoverableDraft<Saved, Value>(
         throw new Error(
           "Compare the latest saved version before saving your edits.",
         );
-      const value = of().prepare(draft.value);
+      const value = prepared(draft);
       const pending = draft.pending ?? {
         id: crypto.randomUUID(),
         revision: draft.revision,
@@ -251,7 +256,7 @@ export function useRecoverableDraft<Saved, Value>(
           draft.pending &&
           isFinal(e) &&
           mine?.opened === draft.opened &&
-          !sameValue(of().prepare(mine.value), pending.value)
+          !sameValue(prepared(mine), pending.value)
         )
           return save();
         throw e;

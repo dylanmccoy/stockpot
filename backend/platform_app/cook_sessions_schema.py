@@ -1,4 +1,4 @@
-"""Cook sessions: one immutable snapshot each, the recipes it pins and the lines checked so far."""
+"""Cook sessions: one immutable snapshot each, the recipes it pins, the lines checked so far and the timers."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -9,6 +9,8 @@ SCHEMA = Feature(ddl=(
         started_at TEXT NOT NULL,
         state TEXT NOT NULL CHECK(state IN ('active','abandoned')),
         version INTEGER NOT NULL CHECK(version >= 1),
+        checks_version INTEGER NOT NULL CHECK(checks_version BETWEEN 1 AND version),
+        paused_at TEXT,
         snapshot TEXT NOT NULL
     )""",
     "CREATE INDEX cook_sessions_household ON cook_sessions(household_id, state)",
@@ -29,4 +31,22 @@ SCHEMA = Feature(ddl=(
         line_id TEXT NOT NULL,
         PRIMARY KEY(cook_session_id, scope_id, kind, line_id)
     )""",
+    # The deadline while it runs or the seconds left while it is paused. An ended timer keeps the one it had.
+    """CREATE TABLE cook_session_timers (
+        id TEXT PRIMARY KEY NOT NULL,
+        cook_session_id TEXT NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
+        label TEXT NOT NULL,
+        scope_id TEXT,
+        action_id TEXT,
+        duration_seconds INTEGER NOT NULL CHECK(duration_seconds >= 1),
+        started_at TEXT NOT NULL,
+        state TEXT NOT NULL CHECK(state IN ('running','paused','cancelled','acknowledged')),
+        deadline_at TEXT,
+        remaining_seconds INTEGER CHECK(remaining_seconds >= 1),
+        CHECK((scope_id IS NULL) = (action_id IS NULL)),
+        CHECK((deadline_at IS NULL) != (remaining_seconds IS NULL)),
+        CHECK(state != 'running' OR deadline_at IS NOT NULL),
+        CHECK(state != 'paused' OR remaining_seconds IS NOT NULL)
+    )""",
+    "CREATE INDEX cook_session_timers_session ON cook_session_timers(cook_session_id)",
 ))
