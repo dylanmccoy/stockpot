@@ -74,7 +74,7 @@ def test_batch_identity_across_session_schedule_completion():
     assert schedule["version"] == pin["version"]
     assert completion["version"] == schedule["version"] + 1
     assert schedule["batch_id"] == resolved["batch_id"]
-    assert completion["completion_id"] and completion["recorded_batch_ids"] == [resolved["batch_id"]]
+    assert completion["operation_id"] and completion["recorded_batch_ids"] == [resolved["batch_id"]]
     assert completion["used_g"] == sum(int(u.amount) for u in linked_uses(batch)[0])
     assert completion["retained_g"] == completion["discarded_g"] == 0
     effect, = completion["effects"]

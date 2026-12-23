@@ -63,7 +63,7 @@ still be met.
 After [both queues](tickets/README.md#foundation) merge, use F01's shared
 examples, F02's isolated fixtures and F03's current schema for each applicable
 ticket. Follow F05's saved reply and registration pattern where the operation
-has the same semantics. Keep specialized completion keys and owner checks.
+has the same semantics. Keep specialized owner checks.
 Use F04 to check dependencies and evidence. Reviewers still judge the results.
 
 ## Before editing
@@ -109,7 +109,7 @@ same IDs. Change the title under that key and expect 409 with no second recipe.
   references, 422 for invalid input and 409 for stale state or key reuse with
   changed input. Keep the user's edits available after a conflict.
 - A preview is read-only unless the ticket explicitly persists a review.
-  Use `operation_id` for retries (`completion_id` on meal completion).
+  Use `operation_id` for retries.
   Supply the expected version of each existing target. Use `base_revision` for recipe edits. Return the saved ID
   and new version or revision. Recompute preview digests over canonical server
   values, including IDs and mutable versions, before applying changes.
