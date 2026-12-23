@@ -313,6 +313,13 @@ test("abandoning asks first, then offers no checks", async () => {
     screen.getByRole("button", { name: "Abandon cook session" }),
   );
   expect(sent(calls, ABANDON)).toEqual([]);
+  expect(
+    screen.getByRole("group", { name: "Abandon this cook session?" }),
+  ).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Keep cooking" }));
+  const again = screen.getByRole("button", { name: "Abandon cook session" });
+  expect(again).toHaveFocus();
+  await user.click(again);
   await user.click(screen.getByRole("button", { name: "Confirm abandon" }));
   expect(await screen.findByText("Abandoned.")).toBeVisible();
   expect(sent(calls, ABANDON)[0].body).toMatchObject({ version: 2 });
@@ -524,6 +531,9 @@ test("one dish shows at a time, and a trace stays inside it", async () => {
   expect(diagram).toHaveLength(1);
   await user.click(diagram[0]);
   expect(screen.getByText(/^Tracing 50 g butter · Melt/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Clear trace" }));
+  expect(diagram[0]).toHaveFocus();
+  await user.click(diagram[0]);
   await user.click(screen.getByRole("button", { name: /^Dish 2/ }));
   expect(screen.queryByText(/^Tracing/)).toBeNull();
   expect(document.querySelectorAll("[data-ingredient-control]")).toHaveLength(

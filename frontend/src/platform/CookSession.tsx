@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Line } from "./api";
 import { CookingPart } from "./CookingPart";
 import {
@@ -72,6 +73,12 @@ export function CookSession({
   const [engineering, setEngineering] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
+  // Asking about abandoning, or not, replaces the button that had focus.
+  const abandoning = useRef<HTMLElement | null>(null);
+  const ask = (asking: boolean) => {
+    flushSync(() => setConfirming(asking));
+    abandoning.current?.focus();
+  };
   // The line to focus once it can be checked again.
   const refocus = useRef("");
   useEffect(() => {
@@ -373,7 +380,12 @@ export function CookSession({
                 Refresh progress
               </button>
               {confirming ? (
-                <div role="group" aria-label="Abandon this cook session?">
+                <div
+                  ref={(node) => void (abandoning.current = node)}
+                  tabIndex={-1}
+                  role="group"
+                  aria-label="Abandon this cook session?"
+                >
                   <p>
                     Abandon this cook session? It cannot be resumed. Nothing is
                     taken from stock and no cook is recorded.
@@ -385,12 +397,16 @@ export function CookSession({
                   >
                     Confirm abandon
                   </button>
-                  <button type="button" onClick={() => setConfirming(false)}>
+                  <button type="button" onClick={() => ask(false)}>
                     Keep cooking
                   </button>
                 </div>
               ) : (
-                <button type="button" onClick={() => setConfirming(true)}>
+                <button
+                  ref={(node) => void (abandoning.current = node)}
+                  type="button"
+                  onClick={() => ask(true)}
+                >
                   Abandon cook session
                 </button>
               )}

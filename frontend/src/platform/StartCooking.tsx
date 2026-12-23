@@ -9,7 +9,7 @@ import {
 } from "./mealApi";
 import { MealTotals } from "./MealTotals";
 import { pathNames, type ComponentChoice } from "./PlanBatches";
-import { readableText } from "./readableAmount";
+import { readable, readableText } from "./readableAmount";
 import {
   isFinal,
   usePanelRequest,
@@ -61,24 +61,30 @@ export function StartCooking({
 }) {
   const { write, run, busy, error } = usePanelRequest();
   const [refused, setRefused] = useState("");
-  const [unanswered, setUnanswered] = useState(false);
+  // Starts the server never confirmed. Only the very same request finds one again.
+  const [unanswered, setUnanswered] = useState<string[]>([]);
   const reason = useId();
   const digest = reviewed?.result.preview_digest;
   const why =
     blocked ??
     (digest ? null : "The plan is not ready. Settle what it names first.");
+  const body = why ? null : { ...reviewed!.body, preview_digest: digest };
+  const sent = JSON.stringify(body);
   const start = () =>
     run(async () => {
       setRefused("");
       try {
-        const started = await write<{ id: string }>("/cook-sessions", "POST", {
-          ...reviewed!.body,
-          preview_digest: digest,
-        });
+        const started = await write<{ id: string }>(
+          "/cook-sessions",
+          "POST",
+          body!,
+        );
         if (started) onStarted(started.id);
       } catch (e) {
+        const others = unanswered.filter((other) => other !== sent);
+        setUnanswered(isFinal(e) ? others : [...others, sent]);
+        if (!isFinal(e)) return;
         const refusal = whyRefused(e);
-        setUnanswered(!isFinal(e));
         if (!refusal?.stale) throw e;
         setRefused(explain(refusal, reviewed!, names));
         onStale();
@@ -86,14 +92,15 @@ export function StartCooking({
     });
   return (
     <section aria-label="Start cooking">
-      {error && (
+      {!!unanswered.length && (
         <p role="alert">
-          {unanswered
-            ? "No answer came, so cooking may have started. Start this plan again to find out. It will not start twice."
-            : "Cooking did not start."}{" "}
-          {error}
+          The server did not confirm the start, so cooking may have started.{" "}
+          {unanswered.every((other) => other === sent)
+            ? "Start again to find out. It will not start twice."
+            : "The plan or its stock changed since, so starting now can start another. Look under Resume cooking first."}
         </p>
       )}
+      {error && <p role="alert">Cooking did not start. {error}</p>}
       {refused && (
         <p role="alert">
           Cooking did not start. {refused} Check the plan above, then start
@@ -246,7 +253,7 @@ export function StartFromPlan({
       )}
       {dish && (
         <>
-          <h5>Amounts at {dish.scale}×</h5>
+          <h5>Amounts at {readable(dish.scale ?? "1")}×</h5>
           <Amounts part={dish} />
           {dish.batches?.map((batch) => (
             <div key={batch.batch_id}>

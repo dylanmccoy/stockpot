@@ -126,6 +126,20 @@ export function CookingPart({
           .join(", ")
       : null;
 
+  /** Clearing removes the button that had focus, so the diagram takes it back. */
+  function clearTrace() {
+    const controls = [
+      ...window.document.querySelectorAll<HTMLElement>(
+        "[data-ingredient-control]",
+      ),
+    ];
+    const from = controls.find(
+      (control) => control.dataset.ingredientControl === selection?.id,
+    );
+    setSelection(null);
+    (from ?? controls[0])?.focus();
+  }
+
   /** The lines of one field under their group titles, numbered as in the recipe. */
   const lines = (kind: CheckKind) => {
     const all = kind === "step" ? document.steps : document.ingredients;
@@ -221,7 +235,7 @@ export function CookingPart({
           {selection && (
             <>
               {traced && <p role="status">Tracing {traced}</p>}
-              <button type="button" onClick={() => setSelection(null)}>
+              <button type="button" onClick={clearTrace}>
                 Clear trace
               </button>
             </>

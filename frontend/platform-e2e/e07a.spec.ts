@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { expect, type Browser, type Page } from "@playwright/test";
+import {
+  expect,
+  type Browser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
@@ -141,19 +146,32 @@ const button = (page: Page, name: string | RegExp) =>
 const box = (page: Page, name: string) => page.getByRole("checkbox", { name });
 const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
 const rest = "Step 2 of Dish 1: Mash: Let it rest.";
+const focusShows = (page: Page) =>
+  page.evaluate(
+    () => getComputedStyle(document.activeElement!).outlineStyle !== "none",
+  );
+/** Reaches a control with Tab alone, checks that its focus shows and presses Enter. */
+async function press(page: Page, control: Locator) {
+  await expect(control).toBeEnabled();
+  for (let i = 0; i < 300; i++) {
+    if (await control.evaluate((node) => node === document.activeElement)) {
+      expect(await focusShows(page)).toBe(true);
+      await page.keyboard.press("Enter");
+      return;
+    }
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("Tab never reached " + control.toString());
+}
 const resume = async (page: Page) => {
-  await button(page, "Resume cooking").click();
-  await button(page, /^Resume Dinner: Mash, Mash, Pasta/).click();
+  await press(page, button(page, "Resume cooking"));
+  await press(page, button(page, /^Resume Dinner: Mash, Mash, Pasta/));
   await expect(page.getByRole("heading", { level: 3 })).toBeVisible();
 };
 const changes = async (page: Page) => ({
   stock: await call<object>(page, "GET", "/stock"),
   recipes: await call<object>(page, "GET", "/recipes"),
 });
-const focusShows = (page: Page) =>
-  page.evaluate(
-    () => getComputedStyle(document.activeElement!).outlineStyle !== "none",
-  );
 
 test("two devices cook one dinner by keyboard, and the losing check is applied again after a reload", async ({
   browser,
@@ -170,14 +188,14 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
           new URL(request.url()).pathname.replace(/[0-9a-f-]{36}/, ":id"),
         );
     });
-  await pressEnter(page.getByRole("button", { name: "Meals", exact: true }));
-  await pressEnter(button(page, "Dinner (3 dishes)"));
+  await press(page, page.getByRole("button", { name: "Meals", exact: true }));
+  await press(page, button(page, "Dinner (3 dishes)"));
   await expect(button(page, "Start cooking")).toBeDisabled();
   await expect(
     page.getByText("Show the totals before you start."),
   ).toBeVisible();
-  await pressEnter(button(page, "Show totals"));
-  await pressEnter(button(page, "Start cooking"));
+  await press(page, button(page, "Show totals"));
+  await press(page, button(page, "Start cooking"));
   await expect(
     page.getByRole("heading", { name: "Cooking Dinner" }),
   ).toBeVisible();
@@ -213,7 +231,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await other.reload();
   await resume(other);
   await expect(conflict).toContainText("Check “Let it rest.” in Dish 1: Mash");
-  await pressEnter(button(other, "Apply my changes again"));
+  await press(other, button(other, "Apply my changes again"));
   await expect(button(other, "Dish 1: Mash · 2 of 3 checked")).toBeVisible();
   await expect(box(other, rest)).toBeFocused();
   expect(await focusShows(other)).toBe(true);
@@ -224,26 +242,26 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await page.reload();
   await resume(page);
   await expect(box(page, rest)).not.toBeChecked();
-  await pressEnter(button(page, "Engineering"));
+  await press(page, button(page, "Engineering"));
   await expect(page.getByText("Small pan").first()).toBeVisible();
   await expect(box(page, melt)).toBeChecked();
   await expect(page.getByText("Plan: 100 g butter").last()).toBeVisible();
   await page.screenshot({ path: "shots/e07a/engineering.png", fullPage: true });
-  await pressEnter(button(page, "Dish 2: Mash · 0 of 3 checked"));
+  await press(page, button(page, "Dish 2: Mash · 0 of 3 checked"));
   await expect(
     box(page, "Step 1 of Dish 2: Mash: Melt the butter."),
   ).not.toBeChecked();
-  await pressEnter(button(page, /^Sauce batch for Sauce in Dish 3: Pasta/));
+  await press(page, button(page, /^Sauce batch for Sauce in Dish 3: Pasta/));
   await expect(page.getByText("Stir until smooth.")).toBeVisible();
 
-  await pressEnter(button(page, "Abandon cook session"));
-  await pressEnter(button(page, "Confirm abandon"));
+  await press(page, button(page, "Abandon cook session"));
+  await press(page, button(page, "Confirm abandon"));
   await expect(page.getByText("Abandoned.", { exact: true })).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await box(other, rest).focus();
   await other.keyboard.press("Space");
   await expect(other.getByText(/was already abandoned/)).toBeVisible();
-  await pressEnter(button(other, "All cook sessions"));
+  await press(other, button(other, "All cook sessions"));
   await expect(other.getByText(/Nothing is being cooked/)).toBeVisible();
 
   const after = await changes(page);

@@ -37,6 +37,8 @@ let loseReply: boolean;
 /** What the server works out for a ready meal. */
 let totals: (body: any) => any;
 let startCooking: (body: any) => any;
+/** Changes when a balance the plan could use is counted again. */
+let digest: string;
 /** A newer sauce revision keeps the requirement's ID. */
 let keepsIds: boolean;
 
@@ -176,7 +178,7 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
     return {
       ...review,
       plan: review.ready ? totals(body) : null,
-      preview_digest: review.ready ? "digest" : null,
+      preview_digest: review.ready ? digest : null,
     };
   }
   if (path === "/meals" && method === "GET")
@@ -290,6 +292,7 @@ beforeEach(() => {
   keepsIds = false;
   totals = () => worked();
   startCooking = () => ({ id: "cooking" });
+  digest = "digest";
   request.mockImplementation(fake);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -2002,3 +2005,35 @@ test("a linked use that was not worked out still shows its scaled amount", async
     }),
   ).toHaveTextContent("Pesto in dish 2: Mash · Needs 200 g");
 });
+
+test.each(["the plan", "its stock"])(
+  "after an unconfirmed start, a change to %s no longer promises one start",
+  async (what) => {
+    const { user, props } = await openDinner();
+    await showTotals(user);
+    startCooking = () => {
+      throw new TypeError("Failed to fetch");
+    };
+    await user.click(startButton());
+    expect(await screen.findByText(/It will not start twice/)).toBeVisible();
+    if (what === "the plan")
+      await user.type(screen.getByLabelText("Meal multiplier"), "0");
+    else digest = "recounted";
+    await user.click(
+      screen.getByRole("button", { name: /^(Show|Update) totals$/ }),
+    );
+    expect(await screen.findByText(/can start another/)).toHaveTextContent(
+      "Look under Resume cooking first.",
+    );
+    expect(screen.queryByText(/It will not start twice/)).toBeNull();
+    await waitFor(() => expect(startButton()).toBeEnabled());
+    startCooking = () => {
+      throw new RequestError("Include at least one dish", 422);
+    };
+    await user.click(startButton());
+    // This refusal says nothing about the first start.
+    expect(await screen.findByText(/^Cooking did not start/)).toBeVisible();
+    expect(screen.getByText(/can start another/)).toBeVisible();
+    expect(props.onCook).not.toHaveBeenCalled();
+  },
+);
