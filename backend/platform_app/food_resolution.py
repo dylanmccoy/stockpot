@@ -400,17 +400,27 @@ def _term_retry_refusal(provider, job, terms):
     return None
 
 
-def _view(connection, actor, row, provider, foods=None):
+def _summary(row, recipe):
+    return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
+            "occurrence_id": row["occurrence_id"], "choice": _position(row), "task": row["task"], "state": row["state"],
+            "stale": recipe["revision_id"] != row["revision_id"]}
+
+
+def _position(row):
+    return None if _spans(row) else {"requirement": row["requirement"], "choice": row["choice"]}
+
+
+def _view(connection, actor, row, provider):
     recipe = read_recipe(connection, actor, row["recipe_id"])
     frozen = json.loads(row["frozen"])
     stale = recipe["revision_id"] != row["revision_id"]
     open_at_head = row["state"] == "open" and not stale and not recipe.get("archived")
     spans = _spans(row)
-    foods = foods or Foods(connection, actor["household_id"])
+    foods = Foods(connection, actor["household_id"])
     ranking = _ranking(connection, row, frozen, provider, open_at_head)
     view = {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "occurrence_id": row["occurrence_id"],
-            "choice": None if spans else {"requirement": row["requirement"], "choice": row["choice"]},
+            "choice": _position(row),
             "task": row["task"], "state": row["state"], "current_revision": recipe["revision_id"], "stale": stale,
             "input_digest": row["digest"], "versions": frozen["versions"],
             "frozen": {name: frozen[name] for name in (span_resolution.SHOWN if spans else SHOWN)},
@@ -478,13 +488,11 @@ def listing(engine, actor, recipe_id, provider, occurrence_id=None, task=TASK):
             found = _line(recipe, occurrence_id)
             line = (_review_line(found, provider) if task == span_resolution.TASK
                     else _open_choices(connection, actor["household_id"], found, provider))
-        foods = Foods(connection, actor["household_id"])
         rows = execute(connection, """SELECT * FROM food_proposals WHERE recipe_id = :id AND household_id = :household
             AND task = :task ORDER BY rowid DESC LIMIT :limit""", id=recipe_id, household=actor["household_id"],
             task=task, limit=LIST_LIMIT + 1).mappings().all()
         listed = capped("proposals", rows, LIST_LIMIT)
-        return {**listed, "proposals": [_view(connection, actor, row, provider, foods) for row in listed["proposals"]],
-                "line": line}
+        return {**listed, "proposals": [_summary(row, recipe) for row in listed["proposals"]], "line": line}
 
 
 # --- Writes ------------------------------------------------------------------
@@ -912,8 +920,7 @@ def install(app, authenticate, engine, provider, worker_status):
     @app.get("/api/recipes/{recipe_id}/food-proposals")
     def list_food_proposals(recipe_id: str, occurrence_id: str | None = None,
                             task: Literal["food-rank", "measurement-spans"] = TASK, actor=Depends(authenticate)):
-        listed = listing(engine, actor, recipe_id, provider, occurrence_id, task)
-        return {**listed, "proposals": [live(view) for view in listed["proposals"]]}
+        return listing(engine, actor, recipe_id, provider, occurrence_id, task)
 
     @app.get("/api/food-proposals/{proposal_id}")
     def read_food_proposal(proposal_id: str, actor=Depends(authenticate)):

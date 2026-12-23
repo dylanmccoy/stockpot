@@ -68,6 +68,9 @@ export type SpanReview = {
   };
   challenge: { id: string } | null;
 };
+
+/** A review as its recipe lists it. */
+type ReviewSummary = Pick<SpanReview, "id" | "state" | "occurrence_id">;
 type LineReview = { blocked: string | null; problem: string | null };
 
 const TASK = "measurement-spans";
@@ -227,16 +230,19 @@ export function SpanReviewPanel({
     });
 
   async function load() {
-    const listed = await read<{ proposals: SpanReview[]; line: LineReview }>(
+    const found = await read<{ proposals: ReviewSummary[]; line: LineReview }>(
       base + "?task=" + TASK + "&occurrence_id=" + encodeURIComponent(line.id!),
     );
-    if (!listed) return;
-    setFound(listed.line);
-    setView(
-      listed.proposals.find(
-        (p) => p.state === "open" && p.occurrence_id === line.id,
-      ) ?? null,
+    if (!found) return;
+    const listed = found.proposals.find(
+      (p) => p.state === "open" && p.occurrence_id === line.id,
     );
+    const shown = listed
+      ? await read<SpanReview>("/food-proposals/" + listed.id)
+      : null;
+    if (listed && !shown) return;
+    setFound(found.line);
+    setView(shown);
   }
 
   async function reload(afterSave: boolean) {

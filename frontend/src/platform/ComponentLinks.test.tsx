@@ -9,6 +9,7 @@ import {
 } from "./ComponentLinks";
 import { RequestError, type Document, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
+import { listed } from "./recipes.fixture";
 
 const request = scripted();
 
@@ -95,18 +96,18 @@ beforeEach(() => {
     if (path === "/recipes")
       return {
         recipes: [
-          sauce,
-          {
+          listed(sauce),
+          listed({
             ...sauce,
             id: "parent",
             document: { ...sauce.document, title: "Lasagna" },
-          },
-          {
+          }),
+          listed({
             ...sauce,
             id: "old",
             archived: true,
             document: { ...sauce.document, title: "Old sauce" },
-          },
+          }),
         ],
       };
     if (path === "/recipes/parent/dependencies")
@@ -429,7 +430,7 @@ test.each([
     leave();
     await act(async () => {
       answers["/components/review"]({ links: [changed] });
-      answers["/recipes"]({ recipes: [sauce] });
+      answers["/recipes"]({ recipes: [listed(sauce)] });
       answers["/recipes/parent/dependencies"]({
         dependent_recipes: [{ title: "Sunday lasagna", current: true }],
       });

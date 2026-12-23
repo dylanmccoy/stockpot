@@ -65,3 +65,34 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):  # noqa
                ("matches", alice.post("/api/imports/url", json={"operation_id": "again", **url}).json()["detail"]))
     for name, reply in replies:
         assert (len(reply[name]), reply[f"{name}_truncated"]) == (limit, truncated), name
+
+
+def test_a_list_summarises_records_the_get_route_returns_whole(platform):  # noqa: F811
+    alice = platform.register("alice")
+    soup = recipe(alice, document={"title": "Soup", "ingredients": [{"text": "1 onion"}],
+                                   "outputs": [{"label": "Soup", "yield": {"amount": "400", "unit": "g"}}]})
+    base = f"/api/recipes/{soup['id']}"
+    pinned = {"operation_id": "one", "base_revision": soup["revision_id"], "purpose": "engineering"}
+    shown = alice.post(base + "/prompt-exchanges/preview", json={"purpose": "engineering"}).json()
+    line = soup["document"]["ingredients"][0]["id"]
+    records = {
+        "conversions": ("engineering_conversions", {"operation_id": "two", "base_revision": soup["revision_id"],
+                                                    "document": soup["document"]}),
+        "prompt-exchanges": ("prompt_exchanges", {**pinned, "prompt_sha256": shown["prompt_sha256"]}),
+        "food-proposals": ("proposals", {"operation_id": "three", "revision_id": soup["revision_id"],
+                                         "occurrence_id": line, "rank": False}),
+    }
+    for path, (name, body) in records.items():
+        saved = alice.post(f"{base}/{path}", json=body)
+        assert saved.status_code == 201, saved.text
+        [listed] = alice.get(f"{base}/{path}").json()[name]
+        whole = alice.get(f"/api/{path}/{listed['id']}").json()
+        assert listed.items() <= whole.items() and len(listed) <= 9 < len(whole), name
+
+    fork = alice.post(base + "/fork", json={"operation_id": "fork", "base_revision": soup["revision_id"],
+                                            "revision_id": soup["revision_id"]}).json()
+    listed = {entry["id"]: entry for entry in alice.get("/api/recipes").json()["recipes"]}
+    assert listed[fork["id"]] == {
+        "id": fork["id"], "revision_id": fork["revision_id"], "number": 1, "title": "Soup", "archived": False,
+        "outputs": fork["document"]["outputs"], "source_revision_id": soup["revision_id"], "family_id": soup["id"],
+        "family_title": "Soup"}

@@ -11,6 +11,7 @@ import {
   SessionChangedError,
   type Document,
   type Recipe,
+  type RecipeSummary,
 } from "./api";
 import { CatalogPanel } from "./Catalog";
 import { ConversionReview } from "./ConversionReview";
@@ -83,7 +84,7 @@ export function App() {
     key: string;
     plan: CookPlanView;
   } | null>(null);
-  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState<Recipe | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
@@ -219,7 +220,7 @@ export function App() {
   async function list() {
     setRecipes(
       (
-        await request<{ recipes: Recipe[] }>(
+        await request<{ recipes: RecipeSummary[] }>(
           "/recipes" + (includeArchived ? "?include_archived=true" : ""),
         )
       ).recipes,
@@ -419,7 +420,7 @@ export function App() {
     void run(async () => {
       setRecipes(
         (
-          await request<{ recipes: Recipe[] }>(
+          await request<{ recipes: RecipeSummary[] }>(
             "/recipes" + (include ? "?include_archived=true" : ""),
           )
         ).recipes,

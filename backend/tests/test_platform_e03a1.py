@@ -912,7 +912,8 @@ def test_reviewer_chooses_between_identical_names(client):
         "steps": [{"text": "Grease with 20 g butter."}, {"text": "Use the rest."}]})
     reasons = _split_reasons(client, auth, recipe, "100 g butter", "20")
     assert any("20 is not stated" in reason for reason in reasons)      # neither line owns it
-    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"][0]
+    [listed] = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"]
+    conversion = client.get("/api/conversions/" + listed["id"], headers=auth).json()
     words = "20 g butter"
     other = marked(client, auth, conversion, conversion["document"], [passage(conversion, words, ingredient=1)]).json()
     assert other["blockers"]
@@ -1161,7 +1162,8 @@ def test_an_ingredient_line_speaks_only_for_itself(client):
         "ingredients": [{"text": "100 g butter"}, {"text": "60 g butter"}],
         "steps": [{"text": "Add some butter."}, {"text": "Then add the rest."}]})
     _split_reasons(client, auth, recipe, "100 g butter", "60")
-    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"][0]
+    [listed] = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"]
+    conversion = client.get("/api/conversions/" + listed["id"], headers=auth).json()
     other = passage(conversion, "60 g butter", line="ingredient")
     saved = marked(client, auth, conversion, conversion["document"], [other]).json()
     assert any("60 is not stated" in reason for reason in saved["blockers"])

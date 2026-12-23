@@ -252,7 +252,8 @@ def test_export_matches_reviewed_prompt(client, app):
     assert exchange["purpose"] == "engineering"
     assert export(client, auth, recipe, instructions="Call 555-123-4567.") == exchange
     [listed] = client.get(url, headers=auth).json()["prompt_exchanges"]
-    assert listed["id"] == exchange["id"] and listed["draft_response"] is None
+    assert listed["id"] == exchange["id"] and "draft_response" not in listed
+    assert client.get("/api/prompt-exchanges/" + listed["id"], headers=auth).json()["draft_response"] is None
 
     unpinned = client.post(url, headers=auth, json={"operation_id": "bare", "purpose": "engineering"})
     assert unpinned.status_code == 422
@@ -1234,10 +1235,10 @@ def test_restart_and_restore(tmp_path):
         assert read_exchange(client, {}, linked)["applied_revision"] == approved["applied_revision"]
         pages = ["/api/recipes/" + recipe["id"], f"/api/recipes/{recipe['id']}/conversions",
                  f"/api/recipes/{recipe['id']}/prompt-exchanges", "/api/recipes/" + cake["id"],
-                 "/api/conversions/" + approving["id"], "/api/prompt-exchanges/" + linked["id"]]
+                 "/api/conversions/" + approving["id"], "/api/prompt-exchanges/" + linked["id"],
+                 "/api/prompt-exchanges/" + pending["id"]]
         before = [client.get(url).json() for url in pages]
-        waiting = before[2]["prompt_exchanges"][0]
-        assert waiting["id"] == pending["id"] and waiting["draft_response"]
+        assert before[2]["prompt_exchanges"][0]["id"] == pending["id"] and before[-1]["draft_response"]
     with fixtures.installation(path) as instance:
         assert [instance.login().get(url).json() for url in pages] == before
     manifest, result = fixtures.restore_backup(path, tmp_path / "restored.sqlite")
