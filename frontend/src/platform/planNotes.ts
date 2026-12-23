@@ -1,10 +1,13 @@
 import { readableText, toNumber } from "./readableAmount";
-import type { Recipe } from "./api";
+import type { Document } from "./api";
 import { formatAmount, sumAmounts, type PlanNote } from "./EngineeringTable";
 import type { CookPlanView } from "./RecipeFormat";
 
 /** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
-export function planNotes(recipe: Recipe, plan: CookPlanView) {
+export function planNotes(
+  recipe: { document: Document },
+  plan: Omit<CookPlanView, "revision_id">,
+) {
   const notes = new Map<string, PlanNote[]>();
   const add = (line: string, note: PlanNote) =>
     notes.set(line, [...(notes.get(line) ?? []), note]);

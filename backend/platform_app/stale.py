@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import HTTPException
 
 Code = Literal[
+    "cook_session_changed",
     "cooking_plan_changed",
     "engineering_conversion_changed",
     "evidence_changed",
@@ -26,6 +27,7 @@ Code = Literal[
     "recognition_changed",
     "response_changed",
     "stock_changed",
+    "training_consent_changed",
     "transcript_changed",
     "view_preferences_changed",
 ]

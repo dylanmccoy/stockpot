@@ -848,3 +848,183 @@ test.each(["blocked", "recipe_archived"])(
     }
   },
 );
+
+const start = () => screen.getByRole("button", { name: "Start cooking" });
+const previewOf = (
+  body: { dishes: Array<{ id: string }> },
+  digest: string,
+) => ({
+  multiplier: "1",
+  ready: true,
+  preview_digest: digest,
+  dishes: [{ ...body.dishes[0], flags: [] }],
+  plan: {
+    required: "ready",
+    optional: "ready",
+    search_limited: false,
+    expansion: { complete: true, problem: null },
+    needs: [],
+    suggestions: [],
+    prepared_stock: [],
+    warnings: [],
+    dishes: [
+      {
+        dish_id: body.dishes[0].id,
+        scale: "2",
+        adjustments: [],
+        requirements: [
+          { ...plan.requirements[0], display: "2 tsp" },
+          {
+            ...plan.requirements[0],
+            id: "salt",
+            food: "salt",
+            included: false,
+          },
+        ],
+        uses: [],
+        batches: [
+          {
+            batch_id: "b",
+            title: "Sauce",
+            requirements: [
+              {
+                ...plan.requirements[0],
+                food: "tomatoes",
+                display: "200 g",
+                choices: [{ id: "t", food: "tomatoes" }],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+});
+
+test("a saved cooking plan shows its amounts first, then starts as one dish", async () => {
+  const user = userEvent.setup();
+  const onCook = vi.fn();
+  const saved = {
+    ...plan,
+    version: 3,
+    scale: "2",
+    selections: { herb: { ...selection, included: false }, fixed: selection },
+    component_choices: [{ path: ["u"], revision_id: "s", output_id: "o" }],
+  };
+  const writes: Array<[string, unknown]> = [];
+  let digest = "first";
+  request.mockImplementation((path, method, body) => {
+    if (!body) return saved;
+    if (path === "/meals/preview") return previewOf(body as never, digest);
+    writes.push([method + " " + path, body]);
+    if (digest === "first") {
+      digest = "second";
+      throw new RequestError("The plan or its stock changed.", 409, {
+        code: "preview_changed",
+      });
+    }
+    return { id: "cooking" };
+  });
+  renderPanel(<CookPlanPanel recipe={recipe} onCook={onCook} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  await screen.findByText("Saved plan");
+  expect(start()).toBeDisabled();
+  expect(start()).toHaveAccessibleDescription(
+    "Review the amounts before you start.",
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Review before cooking" }),
+  );
+  const review = await screen.findByRole("region", { name: "Cook this plan" });
+  expect(await within(review).findByText("Amounts at 2×")).toBeVisible();
+  expect(review).toHaveTextContent(
+    "2 tsp fresh oregano · Picked automatically",
+  );
+  expect(review).toHaveTextContent("Leave out salt");
+  expect(review).toHaveTextContent("For its Sauce batch200 g tomatoes");
+  expect(writes).toEqual([]);
+
+  await user.click(start());
+  expect(await screen.findByText(/^Cooking did not start/)).toHaveTextContent(
+    "The plan or its stock changed.",
+  );
+  expect(screen.getByLabelText("Cooking scale")).toHaveValue("2");
+  await waitFor(() => expect(start()).toBeEnabled());
+  await user.click(start());
+  await waitFor(() => expect(onCook).toHaveBeenCalledWith("cooking"));
+  expect(writes[1]).toEqual([
+    "POST /cook-sessions",
+    {
+      operation_id: expect.any(String),
+      multiplier: "1",
+      preview_digest: "second",
+      dishes: [
+        {
+          id: expect.stringMatching(/^temp:/),
+          recipe_id: "recipe",
+          revision_id: "rev",
+          included: true,
+          factor: "2",
+          selections: {
+            herb: { ...selection, included: false, inclusion_explicit: true },
+            fixed: selection,
+          },
+          component_choices: saved.component_choices,
+        },
+      ],
+    },
+  ]);
+});
+
+test("cooking cannot start from unsaved plan changes or an older revision", async () => {
+  const user = userEvent.setup();
+  request.mockResolvedValueOnce({ ...plan, version: 1 });
+  const view = renderPanel(<CookPlanPanel recipe={recipe} onCook={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  await screen.findByText("Saved plan");
+  await user.type(screen.getByLabelText("Cooking scale"), "2");
+  expect(start()).toHaveAccessibleDescription(/unsaved changes/);
+  expect(
+    screen.getByRole("button", { name: "Review before cooking" }),
+  ).toBeDisabled();
+  view.unmount();
+  clearPrivateDrafts();
+  request.mockResolvedValueOnce({
+    ...plan,
+    version: 1,
+    current_revision: "new",
+  });
+  renderPanel(<CookPlanPanel recipe={recipe} onCook={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  await screen.findByText("Saved plan");
+  expect(start()).toHaveAccessibleDescription(/earlier recipe revision/);
+});
+
+test("a start with no answer is repeated, even after another review", async () => {
+  const user = userEvent.setup();
+  const onCook = vi.fn();
+  const writes: unknown[] = [];
+  request.mockImplementation((path, _method, body) => {
+    if (!body) return { ...plan, version: 1 };
+    if (path === "/meals/preview") return previewOf(body as never, "same");
+    writes.push(body);
+    if (writes.length === 1) throw new TypeError("Failed to fetch");
+    return { id: "cooking" };
+  });
+  renderPanel(<CookPlanPanel recipe={recipe} onCook={onCook} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  await screen.findByText("Saved plan");
+  await user.click(
+    screen.getByRole("button", { name: "Review before cooking" }),
+  );
+  await waitFor(() => expect(start()).toBeEnabled());
+  await user.click(start());
+  expect(await screen.findByText(/cooking may have started/)).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Review the amounts again" }),
+  );
+  await waitFor(() => expect(start()).toBeEnabled());
+  await user.click(start());
+  await waitFor(() => expect(onCook).toHaveBeenCalledTimes(1));
+  expect(writes[1]).toEqual(writes[0]);
+});

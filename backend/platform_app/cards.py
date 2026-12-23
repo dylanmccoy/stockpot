@@ -180,8 +180,6 @@ def extract_cards(raw, media_type, origin=None):
                 metadata.append(doc)
                 structured_sources.append({"adapter": "recipe-scrapers", "origin": origin,
                                            "fields": {"ingredients": "ingredients", "steps": "instructions"}})
-        except MemoryError:
-            raise  # The process ran out, which says nothing about the page.
         except Exception:
             # Unsupported or incomplete metadata falls back to visible source.
             pass

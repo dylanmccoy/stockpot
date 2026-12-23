@@ -35,7 +35,7 @@ type Choices = {
   case_limit: number;
   import_limit: number;
 };
-type Line = { text: string; group: string | null };
+export type Line = { text: string; group: string | null };
 export type Entry = {
   case_id: string;
   split: string;
@@ -61,7 +61,7 @@ export type Entry = {
 };
 export type Attachment = { media_type: string; text: string; sha256: string };
 type Kind = "case" | "import";
-type Removal = {
+export type Removal = {
   kind: Kind;
   id: string;
   path: string;
@@ -114,7 +114,7 @@ function place(path: string) {
   );
 }
 
-function Removals({ items }: { items: Removal[] }) {
+export function Removals({ items }: { items: Removal[] }) {
   return (
     <>
       <p>
@@ -505,7 +505,7 @@ function BundleForm({ onClose }: { onClose: () => void }) {
     preview?.removals.filter((r) => r.kind === kind && r.id === id) ?? [];
 
   return (
-    <section aria-label="Evaluation bundle" className="evaluation-bundle">
+    <section aria-label="Evaluation bundle" className="export-review">
       <h3 ref={heading} tabIndex={-1}>
         Export cases
       </h3>

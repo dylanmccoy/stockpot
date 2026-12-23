@@ -55,6 +55,7 @@ UNKEYED = {
     "POST /api/stock/settings/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/evaluation-bundles/preview": "read only",
+    "POST /api/training-exports/preview": "read only",
     "POST /api/evaluation-bundles/export": "read only, the reply is a file",
     "POST /api/evaluation-bundles/import/preview": "read only",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
@@ -95,6 +96,9 @@ STALE = {
     "POST /api/image-sources/{source_id}/recognize": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/recognize/accept": {"version": "transcript_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
+    "POST /api/cook-sessions": {"version": "meal_changed", "preview_digest": "preview_changed"},
+    "PATCH /api/cook-sessions/{cook_session_id}": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/abandon": {"version": "cook_session_changed"},
     "PUT /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
     "DELETE /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed"},
     "POST /api/recipes/{recipe_id}/cooking-plan/groceries": {"version": "cooking_plan_changed"},
@@ -113,6 +117,9 @@ STALE = {
     "POST /api/engineering-conversions/{engineering_conversion_id}/transfer": {
         "version": "engineering_conversion_changed", "preview_digest": "preview_changed"},
     "POST /api/stock/change": {"version": "stock_changed"},
+    "POST /api/training-consents/allow": {"version": "training_consent_changed"},
+    "POST /api/training-consents/revoke": {"version": "training_consent_changed"},
+    "POST /api/training-exports/download": {"preview_digest": "preview_changed"},
     "POST /api/stock/recalibrate-package": {"version": "stock_changed"},
     "POST /api/stock/settings": {"preview_digest": "preview_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"job_id": "proposal_changed"},
@@ -459,6 +466,27 @@ def _(k):
     return ({"meal_id": saved["id"]},
             {"version": 1, "name": "Dinner", "multiplier": "1", "dishes": [dish]},
             {"multiplier": "2", "dishes": [{**dish, "component_choices": []}]})
+
+
+@sample("POST /api/cook-sessions")
+def _(k):
+    saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
+    body = fixtures.previewed(k.client, saved["dishes"], saved["multiplier"], meal_id=saved["id"], version=1)
+    return {}, body, {"multiplier": "3", "dishes": [{**saved["dishes"][0], "component_choices": []}], "meal_id": "other"}
+
+
+@sample("PATCH /api/cook-sessions/{cook_session_id}")
+def _(k):
+    recipe = k.recipe()
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")])
+    check = {"scope_id": "dish", "kind": "step", "line_id": recipe["document"]["steps"][0]["id"], "checked": True}
+    return {"cook_session_id": started["id"]}, {"version": 1, "checks": [check]}, {"checks": [{**check, "checked": False}]}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/abandon")
+def _(k):
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    return {"cook_session_id": started["id"]}, {"version": 1}, {}
 
 
 # Plans, shopping and cooking
@@ -867,6 +895,30 @@ def _(k):
     return {}, {"variable": "model", "baseline_run_ids": runs[:1], "candidate_run_ids": runs[1:]}, {
         "baseline_run_ids": runs[1:], "candidate_run_ids": runs[:1],
         "findings": [{"kind": "unsafe_merge", "reason": "Two salts became one."}]}
+
+
+BREAD = {"manifest_id": "p09", "case_id": "rep_grouped_bread"}
+
+
+@sample("POST /api/training-consents/allow")
+def _(k):
+    return {}, {**BREAD, "version": 0, "reason": "Synthetic"}, {}
+
+
+@sample("POST /api/training-consents/revoke")
+def _(k):
+    k.send("POST", "/api/training-consents/allow", {**BREAD, "version": 0, "reason": "Synthetic"})
+    return {}, {**BREAD, "version": 1}, {}
+
+
+@sample("POST /api/training-exports/download")
+def _(k):
+    """One example is one line, which also reads as JSON."""
+    k.send("POST", "/api/training-consents/allow", {**BREAD, "version": 0, "reason": "Synthetic"})
+    chosen = {"manifest_id": "p09", "case_ids": ["rep_grouped_bread"]}
+    shown = k.send("POST", "/api/training-exports/preview", chosen, keyed=False)
+    return {}, {**chosen, "preview_digest": shown["preview_digest"], "reviewed_case_ids": ["rep_grouped_bread"]}, {
+        "case_ids": ["rep_grouped_bread", "rep_jsonld_soup"], "reviewed_case_ids": []}
 
 
 @pytest.fixture(scope="module")

@@ -21,6 +21,7 @@ import {
 import { BundleImport } from "./BundleImport";
 import { BundlePanel } from "./BundlePanel";
 import { datasetName, namespaceName, useNamespaces } from "./namespaces";
+import { TrainingExport } from "./TrainingExport";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 
@@ -591,6 +592,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
       </p>
       <BundlePanel />
       <BundleImport imported={imported} />
+      <TrainingExport />
       {error && <p role="alert">{error}</p>}
       {!listing ? (
         error ? (

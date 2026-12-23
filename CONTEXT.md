@@ -219,6 +219,11 @@ A saved judgment of whether repeated runs support reviewing one model against an
 It is advice and changes no model.
 _Avoid_: promotion, approval
 
+**Training consent**:
+A household's decision that one evaluation case may leave as a training example. It covers that
+case in that dataset as it was then, and it can be revoked.
+_Avoid_: permission claim (what a file says about itself), license, approval
+
 ### Signing in and saving
 
 **Session**:

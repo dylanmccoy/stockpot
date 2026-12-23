@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { request, requestFile, requestUpload, RequestError } from "./api";
+import type { Checked } from "./cookSessionApi";
 
 /** Ends the session in this tab. `App` provides it. */
 export const SignOutContext = createContext<() => void>(() => undefined);
@@ -23,6 +24,7 @@ export const isFinal = (e: unknown) =>
 
 /** The edit started from something no longer current. `stale.py` on the server lists them. */
 export const STALE_CODES = [
+  "cook_session_changed",
   "cooking_plan_changed",
   "engineering_conversion_changed",
   "evidence_changed",
@@ -41,6 +43,7 @@ export const STALE_CODES = [
   "recognition_changed",
   "response_changed",
   "stock_changed",
+  "training_consent_changed",
   "transcript_changed",
   "view_preferences_changed",
 ] as const;
@@ -81,6 +84,10 @@ export type Refusal = {
   applied_revision?: string | null;
   /** The dish of a meal that cannot be worked out. */
   dish_id?: string;
+  /** The linked uses that need review, each by its path. */
+  paths?: string[][];
+  /** Every checked line a cook session has now. */
+  checks?: Checked[];
   /** The food proposal that is already open. */
   proposal_id?: string;
   /** Earlier imports of the same source. */
@@ -174,7 +181,7 @@ export function usePanelRequest() {
     [guarded],
   );
 
-  /** A file the server builds from the body. Like `read`, it saves nothing there. */
+  /** A file the server builds from the body. It adds no key, so a body that saves something brings one. */
   const download = useCallback(
     (path: string, body: object) => guarded(() => requestFile(path, body)),
     [guarded],

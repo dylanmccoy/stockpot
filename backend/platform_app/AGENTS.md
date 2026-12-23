@@ -28,6 +28,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Queued evaluation runs](../../docs/platform/tickets/P23A2.md#build-plan) | [`evaluation_queue`](evaluation_queue.py) (states, handler, view), [`evaluation_workflows`](evaluation_workflows.py) (adapters, recorded-answer replay), [`evaluation_runs`](evaluation_runs.py) (routes, comparison) | [P23A2](../tests/test_platform_p23a2.py) |
 | [Evaluation bundles](../../docs/platform/tickets/P23B1a.md#ready-check-details) | [`evaluation_bundle`](evaluation_bundle.py) (case reader, sealed families, redaction, preview, export), [`session_values`](session_values.py) (session and cookie values in page text) | [P23B1a](../tests/test_platform_p23b1a.py) |
 | [Imported evaluation cases](../../docs/platform/tickets/P23B1b.md#ready-check-details) | [`evaluation_import`](evaluation_import.py) (checks a whole bundle, preview, import), [`evaluation_namespaces`](evaluation_namespaces.py) (storage, the folder a replay reads), [`evaluation_runs`](evaluation_runs.py) (offline replay) | [P23B1b](../tests/test_platform_p23b1b.py) |
+| [Training examples](../../docs/platform/tickets/P23B3.md#eligibility-table) | [`training_export`](training_export.py) (consent, eligibility, lines, download), [`evaluation_bundle`](evaluation_bundle.py) (reader, sealed families, redaction) | [P23B3](../tests/test_platform_p23b3.py) |
 | [Model qualification](../../docs/platform/tickets/P23B4.md#ready-check) | [`qualification`](qualification.py) (`judge` holds every rule and is pure, then the routes), [`evaluation_queue`](evaluation_queue.py) (identity, evidence) | [P23B4](../tests/test_platform_p23b4.py) |
 | [Interchange and manual prompts](../../docs/platform/measurements.md#interchange-v1) | [`interchange_routes`](interchange_routes.py), [`interchange`](interchange.py), [`prompt_exchange_routes`](prompt_exchange_routes.py), [`prompt_exchange`](prompt_exchange.py) | [P08](../tests/test_platform_p08.py), [P28](../tests/test_platform_p28.py), [E03A2](../tests/test_platform_e03a2.py) |
 | [Ingredient choices](../../docs/platform/measurements.md#required-examples) | [`recipe_routes`](recipe_routes.py), [`ingredient_models`](ingredient_models.py), [`ingredient_parser`](ingredient_parser.py) | [P10](../tests/test_platform_p10.py) |
@@ -48,6 +49,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Prepared stock for linked uses](../../docs/platform/tickets/E04C.md) | [`prepared_stock`](prepared_stock.py), [`component_batches`](component_batches.py), [`stock_check`](stock_check.py) | [E04C](../tests/test_platform_e04c.py) |
 | [Quantities and stock for a meal](../../docs/platform/tickets/E05B.md) | [`meal_plan`](meal_plan.py) (preview, combined needs, digest), [`component_batches`](component_batches.py), [`stock_check`](stock_check.py) (`check_parts`) | [E05B](../tests/test_platform_e05b.py) |
 | [Named and one-off meals](../../docs/platform/tickets/E05A.md) | [`meals`](meals.py), [`meals_routes`](meals_routes.py), [`meals_schema`](meals_schema.py) | [E05A](../tests/test_platform_e05a.py) |
+| [Cook sessions](../../docs/platform/tickets/E07A.md) | [`cook_sessions`](cook_sessions.py) (start, frozen snapshot, checks, abandon), [`cook_sessions_routes`](cook_sessions_routes.py), [`cook_sessions_schema`](cook_sessions_schema.py), [`meal_plan`](meal_plan.py) (the reviewed plan), [`history`](history.py) (removal) | [E07A](../tests/test_platform_e07a.py) |
 | [Reading a preference](../../.scratch/preferences/spec.md) | [`preferences`](preferences.py) (value, origin and reason for every setting), [`preference_subjects`](preference_subjects.py) (owners and subject names), [`learning_evidence`](learning_evidence.py) (what was learned) | [Preferences](../tests/test_platform_preferences.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py) (routes and writes), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
@@ -67,11 +69,13 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
 | [`cook_plan`](cook_plan.py), [`cook_records`](cook_records.py) | [`cook_plan_schema`](cook_plan_schema.py), [`cook_records_schema`](cook_records_schema.py) |
 | [`meals`](meals.py) | [`meals_schema`](meals_schema.py) |
+| [`cook_sessions`](cook_sessions.py) | [`cook_sessions_schema`](cook_sessions_schema.py) |
 | [`food_resolution`](food_resolution.py), [`span_resolution`](span_resolution.py) | [`food_resolution_schema`](food_resolution_schema.py), [`span_resolution_schema`](span_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
 | [`evaluation_runs`](evaluation_runs.py), [`evaluation_queue`](evaluation_queue.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |
 | [`evaluation_namespaces`](evaluation_namespaces.py) | [`evaluation_namespaces_schema`](evaluation_namespaces_schema.py) |
 | [`qualification`](qualification.py) | [`qualification_schema`](qualification_schema.py) |
+| [`training_export`](training_export.py) | [`training_export_schema`](training_export_schema.py) |
 
 ## Boundaries
 

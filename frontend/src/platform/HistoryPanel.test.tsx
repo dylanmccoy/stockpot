@@ -376,3 +376,29 @@ it("repeats an unanswered change and signs out when the session has ended", asyn
   expect(second.body).toEqual(first.body);
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it.each([
+  [{ dependent_cook_session_count: 2 }, "Abandon them", "block removal (2)"],
+  [{ abandoned_cook_session_count: 1 }, undefined, "are removed with it (1)"],
+])("says what removal does to cook sessions: %o", async (counts, why, text) => {
+  serve(routes(counts, why));
+  renderPanel(
+    <HistoryPanel
+      recipe={{ ...recipe, archived: true }}
+      onChange={vi.fn()}
+      onRemoved={vi.fn()}
+      onOpen={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Preview permanent removal" }),
+  );
+  expect(await screen.findByText(/cook sessions/i)).toHaveTextContent(text);
+  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", {
+      name: "Remove permanently",
+    }).disabled,
+  ).toBe(!!why);
+});

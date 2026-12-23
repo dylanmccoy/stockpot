@@ -681,8 +681,6 @@ def replay_manifest(
             started = time.perf_counter()
             try:
                 actual = runner(raw, case.get("media_type", "text/html"), case.get("origin"))
-            except MemoryError:
-                raise  # The process ran out, which says nothing about the page.
             except Exception as exc:  # noqa: BLE001 - baseline failures are scored per-case
                 actual = {
                     "title": "",
