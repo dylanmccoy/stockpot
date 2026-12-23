@@ -29,6 +29,7 @@ from platform_app import (
     preference_routes,
     promotion,
     prompt_exchange_routes,
+    qualification,
     queue_client,
     recipe_routes,
     recognition_routes,
@@ -141,6 +142,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     groceries.install(app, authenticate, engine)
     learning.install(app, authenticate, engine)
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
+    qualification.install(app, authenticate, engine)
 
     if frontend_dist is not None:
         if not (frontend_dist / "platform.html").is_file():

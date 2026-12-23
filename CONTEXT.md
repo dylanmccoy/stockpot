@@ -202,6 +202,13 @@ A value worked out from comparable past choices. It applies only while learning 
 setting. Some learned values are only suggested and wait for a person to confirm them.
 _Avoid_: Prediction, automatic setting
 
+### Evaluation
+
+**Qualification**:
+A saved judgment of whether repeated runs support reviewing one model against another.
+It is advice and changes no model.
+_Avoid_: promotion, approval
+
 ### Signing in and saving
 
 **Session**:

@@ -1,6 +1,7 @@
 """Disposable loopback server for Playwright. Never uses a household database."""
 
 import base64
+import hashlib
 import io
 import json
 import os
@@ -92,10 +93,19 @@ def answer_evaluation(queue, job):
 
     Validated generation leaves Roast Squash queued, so a cancel has finished cases to keep. The first
     hybrid request for Country Bread loses its acknowledgement, so there is something to resolve.
+    An exact run gets every answer, with the model it names. `model-b` leaves out the soup's last ingredient.
     """
     spans = json.loads(job["body"]["payload"]["messages"][1]["content"])
     text = [span["text"] for span in spans]
     task, key = job["body"]["task"], job["body"]["idempotency_key"]
+    model, extra = job["body"]["model_policy"].get("model"), {}
+    if model:
+        # The broker's own shape for a finished job.
+        sha256 = hashlib.sha256(model.encode()).hexdigest()
+        extra = {"resolved_model": model, "provenance": {
+            "model_alias": model, "model_revision": f"{model}:{sha256[:12]}",
+            "artifact_fingerprint": {"size": 100, "mtime_ns": 1, "sha256": sha256},
+            "runtime_build": "llama.cpp-build-13581"}}
     if task == "hybrid-verification" and text[0] == "Country Bread" and key not in LOST:
         LOST.add(key)
         queue.lose_acknowledgement = True
@@ -103,12 +113,15 @@ def answer_evaluation(queue, job):
     start = text.index("Ingredients")
     middle = text.index("Steps" if "Steps" in text else "Directions")
     ingredients, steps = range(start + 1, middle), range(middle + 1, len(text))
+    if model == "model-b" and text[0] == "Simple Lentil Soup":
+        ingredients = ingredients[:-1]
     if task != "structured-generation":
-        complete(queue, job, {"recipes": [{"title": 0, "ingredients": list(ingredients), "steps": list(steps)}]})
-    elif text[0] != "Roast Squash":
+        complete(queue, job, {"recipes": [{"title": 0, "ingredients": list(ingredients), "steps": list(steps)}]},
+                 **extra)
+    elif model or text[0] != "Roast Squash":
         complete(queue, job, {"title": text[0],
                               "ingredients": [{"text": text[i], "group": None} for i in ingredients],
-                              "steps": [{"text": text[i], "group": None} for i in steps]})
+                              "steps": [{"text": text[i], "group": None} for i in steps]}, **extra)
 
 
 def term(field, start, end, kind, value=None, reason=None):
