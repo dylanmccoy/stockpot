@@ -1,14 +1,14 @@
-import type { Recipe } from "./api";
+import type { RecipeSummary } from "./api";
 
 export type LibraryPanel =
   "meals" | "catalog" | "stock" | "preferences" | "evaluations";
 
-function groupRecipes(recipes: Recipe[]) {
-  const groups = new Map<string, { title: string; recipes: Recipe[] }>();
+function groupRecipes(recipes: RecipeSummary[]) {
+  const groups = new Map<string, { title: string; recipes: RecipeSummary[] }>();
   for (const recipe of recipes) {
-    const id = recipe.family_id ?? recipe.id;
+    const id = recipe.family_id;
     const group = groups.get(id) ?? {
-      title: recipe.family_title ?? recipe.document.title,
+      title: recipe.family_title,
       recipes: [],
     };
     group.recipes.push(recipe);
@@ -18,7 +18,7 @@ function groupRecipes(recipes: Recipe[]) {
 }
 
 type Props = {
-  recipes: Recipe[];
+  recipes: RecipeSummary[];
   includeArchived: boolean;
   onArchived: (include: boolean) => void;
   onPanel: (panel: LibraryPanel) => void;
@@ -85,7 +85,7 @@ export function RecipeLibrary({
             {group.recipes.map((r) => (
               <li key={r.id}>
                 <button onClick={() => onOpen(r.id)}>
-                  {r.document.title}
+                  {r.title}
                   {r.archived ? " (archived)" : ""}
                 </button>
               </li>

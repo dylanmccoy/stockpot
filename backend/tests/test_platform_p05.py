@@ -259,8 +259,9 @@ def test_backup_status_staged_restore_and_never_overwrites_live(tmp_path):
             # P03 groups and P08 revision 2 survive restore
             grouped = next(r for r in recipes if r["id"] == state["app1"]["recipe_id"])
             assert grouped["number"] == 2
-            assert grouped["document"]["title"] == "Shared Bread (v2)"
-            assert [g["title"] for g in grouped["document"]["ingredient_groups"]] == ["Dough"]
+            assert grouped["title"] == "Shared Bread (v2)"
+            document = client.get("/api/recipes/" + grouped["id"], headers=fresh_auth).json()["document"]
+            assert [g["title"] for g in document["ingredient_groups"]] == ["Dough"]
             assert any(r["id"] == state["app2"]["recipe_id"] for r in recipes)
             # Shared artifact survives deletion of imp1
             assert client.get(f"/api/imports/{state['imp2']['id']}/source", headers=fresh_auth).content == SHARED_HTML

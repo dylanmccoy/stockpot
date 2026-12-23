@@ -9,7 +9,7 @@ import { typedAmount } from "./readableAmount";
 import {
   type ComponentUse,
   type Document,
-  type Recipe,
+  type RecipeSummary,
   type RecipeOutput,
 } from "./api";
 import { SearchCut, type FoodSearch } from "./Catalog";
@@ -194,15 +194,15 @@ function LinkPicker({
 }: {
   recipeId?: string;
   submit: string;
-  onPick: (child: Recipe, output: RecipeOutput) => void;
+  onPick: (child: RecipeSummary, output: RecipeOutput) => void;
 }) {
-  const [recipes, setRecipes] = useState<Recipe[] | null>(null);
+  const [recipes, setRecipes] = useState<RecipeSummary[] | null>(null);
   const [childId, setChildId] = useState("");
   const [outputId, setOutputId] = useState("");
   const { read, error, setError } = usePanelRequest();
   useEffect(() => {
     let active = true;
-    read<{ recipes: Recipe[] }>("/recipes").then(
+    read<{ recipes: RecipeSummary[] }>("/recipes").then(
       (saved) => {
         if (active) setRecipes(saved?.recipes ?? null);
       },
@@ -215,10 +215,10 @@ function LinkPicker({
     };
   }, [read, setError]);
   const offered = (recipes ?? []).filter(
-    (r) => r.id !== recipeId && !r.archived && r.document.outputs?.length,
+    (r) => r.id !== recipeId && !r.archived && r.outputs.length,
   );
   const child = offered.find((r) => r.id === childId);
-  const output = child?.document.outputs?.find((o) => o.id === outputId);
+  const output = child?.outputs.find((o) => o.id === outputId);
   return (
     <div>
       {error && <p role="alert">{error}</p>}
@@ -237,7 +237,7 @@ function LinkPicker({
           <option value="">Select recipe</option>
           {offered.map((r) => (
             <option key={r.id} value={r.id}>
-              {r.document.title}
+              {r.title}
             </option>
           ))}
         </select>
@@ -246,7 +246,7 @@ function LinkPicker({
         Output to use{" "}
         <select value={outputId} onChange={(e) => setOutputId(e.target.value)}>
           <option value="">Select output</option>
-          {child?.document.outputs?.map((o) => (
+          {child?.outputs.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label} — {yieldText(o)}
             </option>
@@ -445,13 +445,13 @@ export function ComponentLinks({
       uses.map((u) => (u.id === id ? { ...u, ...patch } : u)),
     );
   function linkTo(
-    child: Recipe,
+    child: RecipeSummary,
     output: RecipeOutput,
     existing?: ComponentUse,
   ): ComponentUse {
     return {
       id: existing?.id ?? temp(),
-      label: (child.document.title + " · " + output.label).slice(0, 300),
+      label: (child.title + " · " + output.label).slice(0, 300),
       recipe_id: child.id,
       revision_id: child.revision_id,
       output_id: output.id,

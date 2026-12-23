@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { RequestError, type Recipe } from "./api";
+import { RequestError, type RecipeSummary } from "./api";
 import {
   newDishId,
   type MealDish,
@@ -42,7 +42,7 @@ export function MealEditor({
   onOpenRecipe: (id: string) => void;
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
-  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
   const { works, stored, saves } = useSyncExternalStore(
     drafts.subscribe,
     drafts.mealDrafts,
@@ -88,7 +88,7 @@ export function MealEditor({
   async function load() {
     const [saved, library] = await Promise.all([
       read<{ meals: MealSummary[] }>("/meals"),
-      read<{ recipes: Recipe[] }>("/recipes"),
+      read<{ recipes: RecipeSummary[] }>("/recipes"),
     ]);
     if (!saved || !library) return;
     setMeals(saved.meals);
@@ -296,9 +296,7 @@ export function MealEditor({
     const state = known[dish.id];
     if (state?.recipe_id === dish.recipe_id)
       return (state.current ?? state.reviewed)?.title ?? "Missing recipe";
-    return (
-      recipes.find((r) => r.id === dish.recipe_id)?.document.title ?? "Recipe"
-    );
+    return recipes.find((r) => r.id === dish.recipe_id)?.title ?? "Recipe";
   };
   const fresh = review?.plan === plan ? review.result : null;
   const problems =
@@ -332,7 +330,7 @@ export function MealEditor({
         <option value="">Choose a recipe</option>
         {recipes.map((r) => (
           <option key={r.id} value={r.id}>
-            {r.document.title}
+            {r.title}
           </option>
         ))}
       </select>

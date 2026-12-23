@@ -61,7 +61,13 @@ function place(path: string) {
   return path === "title" ? "Title" : path;
 }
 
-const unfinished = (item: Exchange) =>
+/** An exchange as its recipe lists it. */
+type ExchangeSummary = Pick<
+  Exchange,
+  "id" | "purpose" | "state" | "conversion_id"
+>;
+
+const unfinished = (item: ExchangeSummary) =>
   item.purpose === "engineering" &&
   !item.conversion_id &&
   (item.state === "exported" || item.state === "validated");
@@ -140,11 +146,15 @@ export function PromptExchangePanel({
     });
 
   async function load() {
-    const saved = await read<{ prompt_exchanges: Exchange[] }>(
+    const saved = await read<{ prompt_exchanges: ExchangeSummary[] }>(
       `/recipes/${recipe.id}/prompt-exchanges`,
     );
     if (!saved) return;
-    const found = saved.prompt_exchanges.find(unfinished) ?? null;
+    const listed = saved.prompt_exchanges.find(unfinished);
+    const found = listed
+      ? await read<Exchange>("/prompt-exchanges/" + listed.id)
+      : null;
+    if (listed && !found) return;
     setExchange(found);
     if (found?.draft_response) {
       // Text typed here and not yet checked wins over the saved answer.

@@ -310,10 +310,21 @@ export type Recipe = {
   source_image_id?: string;
   archived?: boolean;
   source_revision_id?: string;
-  family_id?: string;
-  family_title?: string;
   number: number;
   document: Document;
+};
+
+/** A recipe as `GET /recipes` lists it. */
+export type RecipeSummary = {
+  id: string;
+  revision_id: string;
+  number: number;
+  title: string;
+  outputs: RecipeOutput[];
+  archived: boolean;
+  source_revision_id: string | null;
+  family_id: string;
+  family_title: string;
 };
 
 export class RequestError extends Error {

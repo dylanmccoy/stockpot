@@ -562,6 +562,7 @@ test("an approval that answers after the review closed updates nothing", async (
   expect(onApproved).not.toHaveBeenCalled();
   expect(calls("GET").map((call) => call.path)).toEqual([
     "/recipes/r/conversions",
+    "/conversions/c",
   ]);
   expect(
     screen.queryByRole("region", { name: "Prompt exchange" }),

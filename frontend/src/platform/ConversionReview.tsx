@@ -93,6 +93,12 @@ export type Conversion = {
   local?: LocalQueue;
 };
 
+/** A draft as its recipe lists it. */
+type ConversionSummary = Pick<
+  Conversion,
+  "id" | "state" | "provenance" | "origin_conversion_id"
+>;
+
 /** Marks a disagreement between the reviewer's draft and a local answer. */
 const GENERATED = /^generated:/;
 /** A conflict's subject. A generated one also names its value, so a choice cannot settle a different value. */
@@ -613,7 +619,7 @@ export function ConversionReview({
   const [taken, setTaken] = useState<Record<string, Held>>({});
   // The saved version these edits started from, once the cook has kept them over a newer one.
   const [draftedFrom, setDraftedFrom] = useState<number | null>(null);
-  const [reviews, setReviews] = useState<Conversion[]>([]);
+  const [reviews, setReviews] = useState<ConversionSummary[]>([]);
   const [comparing, setComparing] = useState(false);
   const [ended, setEnded] = useState("");
   const [elsewhere, setElsewhere] = useState<Conversion | null>(null);
@@ -745,12 +751,16 @@ export function ConversionReview({
 
   useEffect(() => {
     void run(async () => {
-      const saved = await read<{ engineering_conversions: Conversion[] }>(
-        "/recipes/" + recipe.id + "/conversions",
-      );
+      const saved = await read<{
+        engineering_conversions: ConversionSummary[];
+      }>("/recipes/" + recipe.id + "/conversions");
       if (!saved) return;
       const items = saved.engineering_conversions;
-      const unfinished = items.find((item) => item.state === "review") ?? null;
+      const listed = items.find((item) => item.state === "review");
+      const unfinished = listed
+        ? await read<Conversion>("/conversions/" + listed.id)
+        : null;
+      if (listed && !unfinished) return;
       setReviews(items);
       setEnded(unfinished ? "" : (items[0]?.state ?? ""));
       open(unfinished);
@@ -899,9 +909,9 @@ export function ConversionReview({
   const total = (id: string) =>
     document?.engineering?.totals.find((t) => t.ingredient_id === id)?.unit ??
     "";
-  const originOf = (item: Conversion) =>
+  const originOf = (item: ConversionSummary) =>
     reviews.find((other) => other.id === item.origin_conversion_id);
-  const reviewName = (item: Conversion) =>
+  const reviewName = (item: ConversionSummary) =>
     `Revision ${item.provenance.revision_number} · ${item.state === "review" ? "draft" : item.state}` +
     (item.provenance.exchange_id ? " · from a pasted response" : "") +
     (item.origin_conversion_id

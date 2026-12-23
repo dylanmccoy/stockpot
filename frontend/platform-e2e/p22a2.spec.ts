@@ -107,7 +107,11 @@ test("late ranking", async ({ signedInPage: page }) => {
     `/api/recipes/${recipe.id}/food-proposals`,
     { headers },
   );
-  const [proposal] = (await list.json()).proposals;
+  const [listed] = (await list.json()).proposals;
+  const saved = await page.request.get("/api/food-proposals/" + listed.id, {
+    headers,
+  });
+  const proposal = await saved.json();
   expect(proposal).toMatchObject({
     state: "approved",
     decision: { food_id: "food:red-onion", origin: "manual" },

@@ -38,13 +38,23 @@ export function inTurn(...replies: unknown[]): Handler {
   };
 }
 
+/** Lists that return summaries, with the route that reads one record. */
+const RECORD_ROUTES: Record<string, string> = {
+  engineering_conversions: "GET /conversions/",
+  prompt_exchanges: "GET /prompt-exchanges/",
+  proposals: "GET /food-proposals/",
+};
+
 /**
  * Answers `fetch`, so a test runs the real `api.ts`. Routes are keyed like
  * "GET /recipes/r". A route is a reply, or a function of the request body.
+ * The first read of a record a list returned answers with that record. Later reads use
+ * the test's own route for it, if there is one.
  * Returns the calls received, in order.
  */
 export function serve(routes: Record<string, unknown>) {
   const calls: Call[] = [];
+  const listed: Record<string, unknown> = {};
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init: RequestInit = {}) => {
@@ -54,11 +64,18 @@ export function serve(routes: Record<string, unknown>) {
         typeof init.body === "string" ? (JSON.parse(init.body) as Body) : {};
       calls.push({ method, path, body });
       const key = method + " " + path;
-      if (!(key in routes)) return refuse(500, "Unexpected request " + key);
-      const route = routes[key];
+      if (!(key in routes) && !(key in listed))
+        return refuse(500, "Unexpected request " + key);
+      const route = listed[key] ?? routes[key];
+      if (key in routes) delete listed[key];
       const reply = await (typeof route === "function"
         ? (route as Handler)(body)
         : route);
+      for (const [list, record] of Object.entries(RECORD_ROUTES))
+        for (const item of (reply as Record<string, Array<{ id: string }>>)?.[
+          list
+        ] ?? [])
+          listed[record + item.id] = item;
       // A copy, because a body can be read once and a route may answer again.
       return reply instanceof Response
         ? reply.clone()

@@ -292,7 +292,8 @@ def test_failure_after_child_rolls_back_promotion(platform):
         promote(client, parent, preview_digest=digest)
 
     assert everything(platform.app) == before
-    [only] = client.get("/api/recipes").json()["recipes"]
+    [listed] = client.get("/api/recipes").json()["recipes"]
+    only = client.get("/api/recipes/" + listed["id"]).json()
     assert only["revision_id"] == parent["revision_id"]
     assert len(only["document"]["ingredients"]) == 3
     assert len(only["document"]["engineering"]["actions"]) == 3

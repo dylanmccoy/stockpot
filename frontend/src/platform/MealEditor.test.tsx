@@ -108,7 +108,7 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
         .map((r) => ({
           id: r.id,
           revision_id: r.revision_id,
-          document: { title: r.title },
+          title: r.title,
         })),
     };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);

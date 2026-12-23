@@ -131,6 +131,5 @@ Revisit the version rule before anything outside this repository calls the API.
 
 | Where | Now | Rule |
 | --- | --- | --- |
-| Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |
-| Lists of recipes, engineering conversions, food proposals and prompt exchanges | Every record in full | [Lists](#lists) |
 | Routes and fields named `fork`, `cook-plan`, `cooks`, `conversions`, `occurrence_id`, `stage` or `receipts` | Names the glossary avoids | [Names](#names) |
+| Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |

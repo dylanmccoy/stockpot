@@ -389,10 +389,12 @@ def read(connection, actor, conversion_id):
 
 
 def listing(connection, actor, recipe_id):
-    read_recipe(connection, actor, recipe_id)
-    ids = execute(connection, """SELECT id FROM conversions WHERE recipe_id = :id AND household_id = :household
-        ORDER BY rowid DESC""", id=recipe_id, household=actor["household_id"]).scalars().all()
-    return [read(connection, actor, identity) for identity in ids]
+    current = read_recipe(connection, actor, recipe_id)
+    rows = execute(connection, """SELECT id, recipe_id, state, version, base_revision, provenance, origin_conversion_id
+        FROM conversions WHERE recipe_id = :id AND household_id = :household ORDER BY rowid DESC""",
+        id=recipe_id, household=actor["household_id"]).mappings().all()
+    return [{**row, "stale": row["base_revision"] != current["revision_id"],
+             "provenance": json.loads(row["provenance"])} for row in rows]
 
 
 def _observe(connection, actor, operation_id, name, conversion_id, revision):

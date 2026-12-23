@@ -64,6 +64,12 @@ export type FoodProposal = {
   configured: boolean;
   worker: { alive: boolean };
 };
+
+/** A comparison as its recipe lists it. */
+type ProposalSummary = Pick<
+  FoodProposal,
+  "id" | "state" | "occurrence_id" | "choice"
+>;
 type Selected = { food_id: string; name: string; form: string; how: string };
 
 const DISCLOSURE =
@@ -225,9 +231,10 @@ export function FoodResolutionPanel({
 
   /** Reads the line's open choices and their comparisons. Without `at`, shows the newest one. */
   async function load(at?: Position) {
-    const found = await read<{ proposals: FoodProposal[]; line: LineChoices }>(
-      base + "?occurrence_id=" + encodeURIComponent(line.id!),
-    );
+    const found = await read<{
+      proposals: ProposalSummary[];
+      line: LineChoices;
+    }>(base + "?occurrence_id=" + encodeURIComponent(line.id!));
     if (!found) return;
     const proposals = found.proposals.filter(
       (p) => p.state === "open" && p.occurrence_id === line.id,
@@ -243,14 +250,16 @@ export function FoodResolutionPanel({
         ? choices.findIndex((c) => samePosition(c, wantedChoice))
         : 0,
     );
+    const listed =
+      choices[index] &&
+      proposals.find((p) => samePosition(p.choice, choices[index]));
+    const shown = listed
+      ? await read<FoodProposal>("/food-proposals/" + listed.id)
+      : null;
+    if (listed && !shown) return;
     setCompared(found.line);
     setPosition(index);
-    setView(
-      choices[index]
-        ? (proposals.find((p) => samePosition(p.choice, choices[index])) ??
-            null)
-        : null,
-    );
+    setView(shown);
   }
 
   function toggle() {
