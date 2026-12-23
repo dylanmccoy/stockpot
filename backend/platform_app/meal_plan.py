@@ -19,6 +19,7 @@ from platform_app.catalog_values import key
 from platform_app.measurement_evidence import choice_conversion, food_scope, list_evidence
 from platform_app.persistence import encode, execute
 from platform_app.plan_lines import resolve_plan
+from platform_app.units import unit_info
 
 
 class Preview(meals.Plan):
@@ -227,6 +228,10 @@ def _warnings(dish, groups):
     return found
 
 
+def _convention(document):
+    return document.get("convention") or "us_customary"
+
+
 @dataclass(eq=False)
 class _Share:
     """What one line, or one bought portion, adds to the dinner."""
@@ -247,6 +252,7 @@ class _Share:
     estimated: bool
     # The stock row's own identity, which shopping groups by.
     row: dict
+    convention: str
 
 
 class _Counted:
@@ -262,7 +268,7 @@ class _Counted:
 
     def add_lines(self, group):
         lines = {line["id"]: line for line in group.plan["requirements"]}
-        convention = group.document.get("convention") or "us_customary"
+        convention = _convention(group.document)
         for row in group.rows:
             line = lines[row["requirement_id"]]
             if not line["included"]:
@@ -281,7 +287,7 @@ class _Counted:
                 asked.get("food_id"), asked["food"], unit, asked.get("state") or "", asked.get("size") or "",
                 asked.get("basis") == "usable", needed,
                 None if row["allocated"] is None else Fraction(row["allocated"]),
-                least, most, row["status"], estimated, row))
+                least, most, row["status"], estimated, row, convention))
 
     def add_bought(self, dish, purchases):
         """Prepared portions the cook chose to buy, one share per linked use."""
@@ -296,11 +302,12 @@ class _Counted:
                 {"dish_id": dish.asked.id, "batch_id": None, "paths": [use["path"]], "recipe_id": use["recipe_id"],
                  "revision_id": use["revision_id"], "requirement_id": None, "original": use["label"], "optional": False},
                 supply["food"]["id"], supply["food"]["name"], supply["unit"], "", "", False, (amount, amount), None,
-                amount if row["status"] == "short" else Fraction(), amount, row["status"], row["estimated"], row))
+                amount if row["status"] == "short" else Fraction(), amount, row["status"], row["estimated"], row,
+                _convention(dish.document)))
 
     def _add(self, share):
         share.view = {**share.view, "needed": None if share.needed is None else [str(v) for v in share.needed],
-                      "shortfall": None if share.most is None else str(share.most)}
+                      "shortfall": None if share.most is None else str(share.most), "status": share.status}
         self.shares.append(share)
 
     def needs(self):
@@ -321,41 +328,48 @@ class _Counted:
         most = None if any(s.most is None for s in shares) else sum((s.most for s in shares), Fraction())
         least = sum((share.least for share in shares), Fraction())
         taken = [share.allocated for share in shares if share.allocated is not None]
-        covered = most == 0 and all(share.status in ("sufficient", "always") for share in shares)
+        states = {share.status for share in shares}
         need = {"food_id": first.food_id, "food": self.names.get(first.food_id, first.food), "unit": first.unit,
                 "state": first.state, "basis": first.basis, "usable": first.usable,
                 "needed": None if needed is None else [str(value) for value in needed],
                 "allocated": str(sum(taken, Fraction())) if taken else None,
                 "shortfall": None if most is None else str(most), "shortfall_min": str(least),
-                "status": "short" if least or any(s.status in ("short", "out") for s in shares)
-                          else "sufficient" if covered else "unknown",
+                "status": "short" if least or states & {"short", "out"} else
+                          "sufficient" if states <= {"sufficient", "always"} else
+                          "available" if states <= {"sufficient", "always", "available"} else "unknown",
                 "estimated": any(share.estimated for share in shares)}
-        return {**need, "accounting": self._accounting(first, needed, least, most),
+        return {**need, "accounting": self._accounting(shares, needed, sum(taken, Fraction()) if taken else None, least, most),
                 "contributions": [share.view for share in shares]}
 
-    def _accounting(self, share, needed, least, most):
+    def _accounting(self, shares, needed, taken, least, most):
         """The same totals in the unit this household counts the food in, when that can be worked out."""
+        share = shares[0]
         unit = self.units.get((food_scope({"food": share.food, "food_id": share.food_id}), key(share.state)))
-        if not unit or needed is None:
+        # A cup is not one size everywhere, so recipes that disagree on it have no common total in cups.
+        sizes = {unit_info(unit, line.convention) for line in shares} if unit else ()
+        if needed is None or len(sizes) != 1:
             return None
 
         def told(low, high):
             amount = {"unit": share.unit, **({"value": str(low)} if low == high else {"min": str(low), "max": str(high)})}
             result = choice_conversion({"food": share.food, "food_id": share.food_id, "state": share.state,
                                         "basis": "usable" if share.usable else None, "amount": amount},
-                                       unit, "metric", self.evidence)
+                                       unit, share.convention, self.evidence)
             values = stock_check.bounds(result["amount"]) if result["status"] in ("exact", "estimated") else None
             return values, result["status"] == "estimated"
 
         total, estimated = told(*needed)
         if not total:
             return None
-        # A shortage of nothing converts to nothing, whatever the evidence.
-        lowest = told(least, least)[0] if least else (Fraction(), Fraction())
-        highest = None if most is None else told(most, most)[0] if most else (Fraction(), Fraction())
-        return {"unit": unit, "needed": [str(value) for value in total],
-                "shortfall": str(highest[1]) if highest else None,
-                "shortfall_min": str(lowest[0]) if lowest else None, "estimated": estimated}
+
+        def one_end(value, end):
+            if not value:
+                return None if value is None else "0"  # Nothing converts to nothing.
+            values, _ = told(value, value)
+            return str(values[end]) if values else None
+
+        return {"unit": unit, "needed": [str(value) for value in total], "allocated": one_end(taken, 0),
+                "shortfall": one_end(most, 1), "shortfall_min": one_end(least, 0), "estimated": estimated}
 
     def behind(self, entry, by_scope):
         """Every line that uses the food of one shopping suggestion, also those stock covers."""

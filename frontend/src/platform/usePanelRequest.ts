@@ -77,6 +77,8 @@ export type Refusal = {
   /** How a closed food proposal ended. */
   state?: "approved" | "cancelled" | "superseded";
   applied_revision?: string | null;
+  /** The dish of a meal that cannot be worked out. */
+  dish_id?: string;
   /** The food proposal that is already open. */
   proposal_id?: string;
   /** Earlier imports of the same source. */

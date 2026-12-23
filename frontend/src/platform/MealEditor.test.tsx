@@ -16,6 +16,7 @@ const sauceChoices = [
     id: "r-sauce",
     original: "30 g butter or oil",
     optional: false,
+    included: true,
     choices: [
       { id: "butter", food: "butter" },
       { id: "oil", food: "oil" },
@@ -33,6 +34,8 @@ let meals: SavedMeal[];
 let sent: Array<{ path: string; method: string; body: any }>;
 let receipts: Record<string, SavedMeal>;
 let loseReply: boolean;
+/** What the server works out for a ready meal. */
+let totals: (body: any) => any;
 /** A newer sauce revision keeps the requirement's ID. */
 let keepsIds: boolean;
 
@@ -48,6 +51,51 @@ const dish = (
   included: true,
   factor,
   selections: {},
+  component_choices: [],
+  ...over,
+});
+
+const shares = (...items: Array<[string, string, string?]>) =>
+  items.map(([dish_id, amount, shortfall = "0"]) => ({
+    dish_id,
+    batch_id: null,
+    requirement_id: "r",
+    original: amount + " g butter",
+    optional: false,
+    needed: [amount, amount],
+    shortfall,
+  }));
+const need = (over: object = {}) => ({
+  food_id: "food:butter",
+  food: "Butter",
+  unit: "g",
+  state: "",
+  basis: "",
+  needed: ["130", "130"],
+  allocated: "100",
+  shortfall: "30",
+  shortfall_min: "30",
+  status: "short",
+  estimated: false,
+  accounting: null,
+  contributions: shares(["a", "40"], ["b", "60"], ["c", "30", "30"]),
+  ...over,
+});
+/** The dinner's plan: 130 g butter against 100 g, unless a test says otherwise. */
+const worked = (over: object = {}) => ({
+  required: "short",
+  optional: "ready",
+  search_limited: false,
+  expansion: { complete: true, problem: null },
+  dishes: [
+    { dish_id: "a", recipe_id: "steak", revision_id: "steak-1" },
+    { dish_id: "b", recipe_id: "mash", revision_id: "mash-1" },
+    { dish_id: "c", recipe_id: "sauce", revision_id: "sauce-1" },
+  ].map((d) => ({ ...d, adjustments: [], requirements: [] })),
+  needs: [need()],
+  suggestions: [],
+  prepared_stock: [],
+  warnings: [],
   ...over,
 });
 
@@ -87,6 +135,9 @@ function reviewed(multiplier: string, dishes: MealDish[]) {
       incompatible: Object.keys(d.selections).filter(
         (id) => !requirements.some((r) => r.id === id),
       ),
+      incompatible_components: d.component_choices
+        .filter((c) => c.path[0] === "gone")
+        .map((c) => c.path),
     };
   });
   const included = rows.filter((r) => r.included);
@@ -95,7 +146,12 @@ function reviewed(multiplier: string, dishes: MealDish[]) {
     dishes: rows,
     ready:
       included.length > 0 &&
-      included.every((r) => !r.flags.length && !r.incompatible.length),
+      included.every(
+        (r) =>
+          !r.flags.length &&
+          !r.incompatible.length &&
+          !r.incompatible_components.length,
+      ),
   };
 }
 
@@ -112,6 +168,14 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
         })),
     };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
+  if (path === "/meals/preview") {
+    const review = reviewed(body.multiplier, body.dishes);
+    return {
+      ...review,
+      plan: review.ready ? totals(body) : null,
+      preview_digest: review.ready ? "digest" : null,
+    };
+  }
   if (path === "/meals" && method === "GET")
     return {
       meals: meals.map((m) => ({
@@ -220,6 +284,7 @@ beforeEach(() => {
   receipts = {};
   loseReply = false;
   keepsIds = false;
+  totals = () => worked();
   request.mockImplementation(fake);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -244,7 +309,9 @@ async function openDinner() {
   return view;
 }
 const writes = () =>
-  sent.filter((s) => s.method !== "GET" && s.path !== "/meals/review");
+  sent.filter(
+    (s) => s.method !== "GET" && !/^\/meals\/(review|preview)$/.test(s.path),
+  );
 const titles = () =>
   screen.getAllByRole("heading", { level: 4 }).map((h) => h.textContent);
 
@@ -322,7 +389,7 @@ test("replacing a dish clears its choices and keeps its place and factor", async
     await screen.findByLabelText(
       "Choice for 30 g butter or oil in dish 3: Other",
     ),
-  ).toHaveValue("butter");
+  ).toHaveValue("");
   await user.click(screen.getByRole("button", { name: "Save meal" }));
   await screen.findByText("Meal saved.");
   expect(writes()[0].body.dishes[2]).toMatchObject({
@@ -1124,3 +1191,570 @@ test.each(["opening the list", "saving"])(
     await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
   },
 );
+
+/** Dish B links a stock whose batch uses butter. */
+const revision = (id: string, number: number) => ({
+  revision_id: id,
+  number,
+  title: "Broth",
+  output: { id: "o", label: "Broth", yield: { amount: "400", unit: "ml" } },
+});
+const linkedMash = (over: object = {}) => ({
+  dish_id: "b",
+  recipe_id: "mash",
+  revision_id: "mash-1",
+  adjustments: ["Use butter \u00b7 50 g"],
+  requirements: [],
+  uses: [
+    {
+      path: ["u"],
+      label: "Broth",
+      title: "Broth",
+      revision_id: "broth-1",
+      output_id: "o",
+      amount: "200",
+      unit: "ml",
+      demand: "200",
+      demand_unit: "ml",
+      separate: false,
+      flags: [],
+      reviewed: revision("broth-1", 1),
+      current: revision("broth-1", 1),
+      batch_id: "batch",
+      ...over,
+    },
+  ],
+  batches: [
+    {
+      batch_id: "batch",
+      revision_id: "broth-1",
+      output_id: "o",
+      title: "Broth",
+      output_label: "Broth",
+      paths: [["u"]],
+      total: "200",
+      unit: "ml",
+      yield: { amount: "400", unit: "ml" },
+      scale: "1/2",
+      problem: null,
+      unresolved: [],
+      inputs: [
+        {
+          requirement_id: "leaf",
+          food: "bay leaf",
+          included: true,
+          optional: false,
+          display: "1/2",
+          estimated: false,
+          selection: {
+            choice_id: "leaf-a",
+            included: true,
+            inclusion_explicit: false,
+            explicit: false,
+            substitute: null,
+            substitution_factor: "1",
+            scale_mode: "normal",
+            custom_factor: "1",
+          },
+          set_by_recipe: false,
+          pending: null,
+          proposed: null,
+        },
+      ],
+    },
+  ],
+  expansion: { complete: true, problem: null },
+});
+const region = () => screen.findByRole("region", { name: "Meal totals" });
+const previews = () => sent.filter((s) => s.path === "/meals/preview");
+/** Holds the next answer to one request until released. */
+function holdNext(at: string) {
+  let release = () => {};
+  let held = false;
+  request.mockImplementation((async (
+    path: string,
+    method?: string,
+    body?: unknown,
+  ) => {
+    const result = await fake(path, method, body);
+    if (held || path !== at || (at === "/meals" && method === "POST"))
+      return result;
+    held = true;
+    await new Promise<void>((done) => {
+      release = done;
+    });
+    return result;
+  }) as typeof request);
+  return () =>
+    act(async () => {
+      release();
+      await new Promise((done) => setTimeout(done, 20));
+    });
+}
+
+test("stock is read only when the cook asks, and an edit marks the totals out of date", async () => {
+  const view = await openDinner();
+  await view.user.type(screen.getByLabelText("Meal multiplier"), "0");
+  await wait();
+  expect(previews()).toEqual([]);
+  expect(screen.queryByText(/stock/i)).toBeNull();
+  await view.user.type(
+    screen.getByLabelText("Meal multiplier"),
+    "{Backspace}{Backspace}2",
+  );
+  await click(view, "Show totals");
+  const shown = await region();
+  expect(previews().map((p) => p.body)).toEqual([
+    {
+      multiplier: "2",
+      dishes: meals[0].dishes,
+      meal_id: "dinner",
+      version: 1,
+    },
+  ]);
+  expect(shown).toHaveTextContent(
+    "Butter \u00b7 130 g needed \u00b7 100 g from stock",
+  );
+  expect(shown).toHaveTextContent("Short 30 g");
+  const [each] = within(shown).getAllByRole("listitem");
+  expect(
+    within(each)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual([
+    "dish 1: Steak \u00b7 40 g",
+    "dish 2: Mash \u00b7 60 g",
+    "dish 3: Sauce \u00b7 30 g \u00b7 30 g not covered",
+  ]);
+  expect(shown).toHaveTextContent(/Nothing is reserved or taken/);
+  expect(shown).not.toHaveTextContent(/Out of date/);
+  await view.user.click(screen.getByLabelText("Include dish 3: Sauce"));
+  expect(shown).toHaveTextContent(/Out of date/);
+  expect(previews()).toHaveLength(1);
+  await click(view, "Update totals");
+  await waitFor(() => expect(shown).not.toHaveTextContent(/Out of date/));
+});
+
+test("a one-off asks with no meal, and an unready one shows no stock", async () => {
+  const view = await supper("steak");
+  await click(view, "Show totals");
+  await region();
+  expect(Object.keys(previews()[0].body).sort()).toEqual([
+    "dishes",
+    "multiplier",
+  ]);
+  library[0].archived = true;
+  await click(view, "Show totals");
+  expect(await screen.findByText(/Stock was not checked/)).toBeVisible();
+  expect(screen.getByText(/dish 1: Steak needs unarchiving/)).toBeVisible();
+  expect(screen.queryByText(/Combined needs/)).toBeNull();
+});
+
+test("uncertain, estimated and unmeasured needs never read as definite", async () => {
+  const thyme = { ...shares(["b", "0"])[0], needed: null, shortfall: null };
+  totals = () =>
+    worked({
+      required: "uncertain",
+      optional: "short",
+      search_limited: true,
+      expansion: { complete: false, problem: "too_many_paths" },
+      needs: [
+        need({ status: "unknown", shortfall_min: "0", allocated: "0" }),
+        need({ status: "unknown", shortfall_min: "0", shortfall: null }),
+        need({ shortfall_min: "10" }),
+        need({ shortfall_min: "10", shortfall: null }),
+        need({ shortfall_min: "0", shortfall: null }),
+        need({ status: "sufficient", estimated: true }),
+        need({ status: "available" }),
+        need({
+          needed: ["130", "150"],
+          accounting: {
+            unit: "kg",
+            needed: ["13/100", "3/20"],
+            allocated: "1/10",
+            shortfall: "3/100",
+            shortfall_min: "3/100",
+            estimated: true,
+          },
+        }),
+        need({ food_id: null, status: "unknown", shortfall: null }),
+      ],
+      suggestions: [
+        {
+          food: "thyme",
+          original: "thyme, to taste",
+          requirements: ["t"],
+          contributions: [thyme],
+        },
+      ],
+      warnings: [
+        { code: "unresolved_line", dish_id: "a", text: "a good glug" },
+        { code: "unverified_substitute", dish_id: "b", text: "suet" },
+        { code: "pending_scale", dish_id: "b", text: "1 bay leaf" },
+        { code: "not_expanded", dish_id: "c", path: ["u"] },
+      ],
+    });
+  const view = await openDinner();
+  await click(view, "Show totals");
+  const shown = await region();
+  const rows = [...shown.querySelectorAll(".meal-needs > li")].map((li) =>
+    [...li.querySelectorAll(":scope > p")].map((p) => p.textContent),
+  );
+  expect(rows.map((row) => row[1])).toEqual([
+    "Stock uncertain \u00b7 up to 30 g short",
+    "Stock unknown",
+    "Short 10 g to 30 g",
+    "Short at least 10 g",
+    "Short, amount unknown",
+    "Covered, going by an estimate",
+    "On hand, amount not checked",
+    "Short 0.03 kg",
+    "Stock unknown \u00b7 No food is linked",
+  ]);
+  expect(rows[7][0]).toBe(
+    "Butter \u00b7 about 0.13\u20130.15 kg needed \u00b7 0.1 kg from stock",
+  );
+  for (const text of [
+    /^Uncertain: stock cannot settle/,
+    /Some optional ingredients are missing/,
+    /Too many lines compete/,
+    /more than 1,000 recipe uses/,
+    /“a good glug” is not read as an ingredient.*dish 1: Steak/,
+    /suet: check this substitute yourself.*dish 2: Mash/,
+    /“1 bay leaf” is not counted until you confirm/,
+    /A linked recipe is not worked out.*dish 3: Sauce/,
+    /thyme, to taste \(dish 2: Mash\) · Stock unknown/,
+  ])
+    expect(within(shown).getByText(text)).toBeVisible();
+});
+
+test("a dish's linked recipes are edited there, saved with it and reopened", async () => {
+  totals = (body) => {
+    const made = body.dishes.find((d: MealDish) => d.id === "b");
+    return worked({
+      dishes: [
+        linkedMash({ separate: !!made?.component_choices[0]?.separate }),
+      ],
+      needs: [
+        need({
+          contributions: [{ ...shares(["b", "50"])[0], batch_id: "batch" }],
+        }),
+      ],
+    });
+  };
+  const view = await openDinner();
+  expect(screen.queryByText("Linked recipes")).toBeNull();
+  await click(view, "Show totals");
+  expect(await region()).toHaveTextContent(
+    "dish 2: Mash, for its Broth \u00b7 50 g",
+  );
+  const linked = screen.getByRole("region", {
+    name: "Linked recipes in dish 2: Mash",
+  });
+  expect(linked).toHaveTextContent(/part of the meal totals/);
+  // Every control names its dish.
+  for (const control of linked.querySelectorAll<HTMLElement>(
+    "input, select, button",
+  ))
+    expect(control).toHaveAccessibleName(/dish 2: Mash/);
+  await view.user.selectOptions(
+    within(linked).getByLabelText(
+      "Scaling for bay leaf for Broth in dish 2: Mash",
+    ),
+    "fixed",
+  );
+  expect(previews()).toHaveLength(1);
+  expect(await region()).toHaveTextContent(/Out of date/);
+  await view.user.click(
+    screen.getByLabelText("Make a separate batch for Broth in dish 2: Mash"),
+  );
+  await waitFor(() => expect(previews()).toHaveLength(2));
+  const [choice] = previews()[1].body.dishes[1].component_choices;
+  expect(choice).toMatchObject({
+    path: ["u"],
+    revision_id: "broth-1",
+    output_id: "o",
+    separate: true,
+    selections: { leaf: { scale_mode: "fixed" } },
+  });
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  expect(writes()[0].body.dishes[1].component_choices).toEqual([choice]);
+  view.unmount();
+  forgetMealDrafts();
+  const again = await openDinner();
+  await click(again, "Show totals");
+  expect(
+    await screen.findByLabelText(
+      "Make a separate batch for Broth in dish 2: Mash",
+    ),
+  ).toBeChecked();
+  expect(
+    screen.getByLabelText("Scaling for bay leaf for Broth in dish 2: Mash"),
+  ).toHaveValue("fixed");
+});
+
+const linkedChoice = (path: string) => ({
+  path: [path],
+  revision_id: "broth-1",
+  output_id: "o",
+  separate: true,
+  selections: {},
+  measurement_context: "",
+});
+
+test("a linked choice that no longer fits is named, then cleared", async () => {
+  meals[0].dishes[0].component_choices = [
+    linkedChoice("gone"),
+    linkedChoice("kept"),
+  ];
+  const view = await openDinner();
+  expect(
+    screen.getByText(/dish 1: Steak needs its linked recipe choices cleared/),
+  ).toBeVisible();
+  await click(view, "Clear the choices that do not fit in dish 1: Steak");
+  await screen.findByText("Ready to use.");
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  expect(writes()[0].body.dishes[0].component_choices).toEqual([
+    linkedChoice("kept"),
+  ]);
+});
+
+test("replacing a dish or accepting its revision clears only the linked choices that cannot fit", async () => {
+  meals[0].dishes[0].component_choices = [linkedChoice("kept")];
+  meals[0].dishes[1].component_choices = [
+    linkedChoice("gone"),
+    linkedChoice("kept"),
+  ];
+  Object.assign(library[1], { revision_id: "mash-2", number: 2 });
+  const view = await openDinner();
+  await click(view, "Review changes to dish 2: Mash");
+  await click(view, "Use current revision for dish 2: Mash");
+  expect(
+    await screen.findByText(
+      "Cleared choices that no longer fit: 1 linked recipe",
+    ),
+  ).toBeVisible();
+  await click(view, "Replace dish 1: Steak");
+  await view.user.selectOptions(
+    screen.getByLabelText(/Replace dish 1: Steak with|Replacement for dish 1/),
+    "other",
+  );
+  await screen.findByText("Ready to use.");
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  expect(
+    writes()[0].body.dishes.map((d: MealDish) => d.component_choices),
+  ).toEqual([[], [linkedChoice("kept")], []]);
+});
+
+test("a line left open says what stock picked, and its own choice comes back off", async () => {
+  totals = () =>
+    worked({
+      dishes: [
+        {
+          dish_id: "c",
+          recipe_id: "sauce",
+          revision_id: "sauce-1",
+          adjustments: [],
+          requirements: [
+            {
+              id: "r-sauce",
+              food: "oil",
+              explicit: false,
+              choices: sauceChoices[0].choices,
+              choice: { id: "oil" },
+            },
+          ],
+        },
+      ],
+    });
+  const view = await openDinner();
+  const picker = screen.getByLabelText(
+    "Choice for 30 g butter or oil in dish 3: Sauce",
+  );
+  await view.user.selectOptions(picker, "Choose automatically");
+  expect(screen.getByText(/Stock decides when/)).toBeVisible();
+  await click(view, "Show totals");
+  expect(
+    await screen.findByText("Planned with oil, going by stock."),
+  ).toBeVisible();
+  expect(picker).toHaveValue("");
+  expect(previews()[0].body.dishes[2].selections["r-sauce"]).toMatchObject({
+    explicit: false,
+  });
+});
+
+test("an optional line follows the usual choice until the cook makes one", async () => {
+  sauceChoices[0].optional = true;
+  sauceChoices[0].included = false;
+  try {
+    const view = await openDinner();
+    const box = screen.getByLabelText(
+      /Include optional .*in dish 3: Sauce|Include 30 g butter or oil in dish 3/,
+    );
+    expect(box).not.toBeChecked();
+    await view.user.click(box);
+    expect(box).toBeChecked();
+    await click(view, "Show totals");
+    await region();
+    expect(previews()[0].body.dishes[2].selections["r-sauce"]).toMatchObject({
+      included: true,
+      inclusion_explicit: true,
+    });
+  } finally {
+    sauceChoices[0].optional = false;
+    sauceChoices[0].included = true;
+  }
+});
+
+test("totals refused for a newer meal keep the draft beside the saved version", async () => {
+  const view = await openDinner();
+  await view.user.type(screen.getByLabelText("Meal name"), "!");
+  meals = meals.map((m) => ({ ...m, version: 2, name: "Sunday" }));
+  request.mockImplementation((async (
+    path: string,
+    method?: string,
+    body?: unknown,
+  ) => {
+    if (path === "/meals/preview")
+      throw new RequestError("This meal changed.", 409, {
+        code: "meal_changed",
+        version: 2,
+      });
+    return fake(path, method, body);
+  }) as typeof request);
+  await click(view, "Show totals");
+  expect(
+    await screen.findByRole("region", { name: "Saved version" }),
+  ).toHaveTextContent("Sunday");
+  expect(screen.getByLabelText("Meal name")).toHaveValue("Steak dinner!");
+  expect(screen.queryByRole("region", { name: "Meal totals" })).toBeNull();
+});
+
+test("a dish that cannot be worked out is named", async () => {
+  const view = await openDinner();
+  request.mockImplementation((async (
+    path: string,
+    method?: string,
+    body?: unknown,
+  ) => {
+    if (path === "/meals/preview")
+      throw new RequestError("Scaled allocations exceed the total", 422, {
+        code: "invalid_request",
+        dish_id: "b",
+      });
+    return fake(path, method, body);
+  }) as typeof request);
+  await click(view, "Show totals");
+  expect(
+    await screen.findByText(
+      "Totals not worked out. dish 2: Mash: Scaled allocations exceed the total",
+    ),
+  ).toBeVisible();
+});
+
+test("late totals reach no edited plan, other meal or other account", async () => {
+  const view = await openDinner();
+  let release = holdNext("/meals/preview");
+  await click(view, "Show totals");
+  await view.user.click(screen.getByLabelText("Include dish 3: Sauce"));
+  await release();
+  expect(screen.getByText(/The plan changed while/)).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Meal totals" })).toBeNull();
+
+  release = holdNext("/meals/preview");
+  await click(view, "Show totals");
+  await click(view, "All meals");
+  await click(view, "New meal");
+  await release();
+  expect(screen.queryByRole("region", { name: "Meal totals" })).toBeNull();
+  expect(screen.queryByText(/Working out/)).toBeNull();
+
+  await pick(view, "steak");
+  release = holdNext("/meals/preview");
+  await click(view, "Show totals");
+  sessionStorage.setItem("platform-token", "bob");
+  await release();
+  expect(screen.queryByRole("region", { name: "Meal totals" })).toBeNull();
+  expect(view.signOut).not.toHaveBeenCalled();
+});
+
+test("signing out clears linked choices and totals from the tab", async () => {
+  meals[0].dishes[0].component_choices = [linkedChoice("kept")];
+  const view = await openDinner();
+  await view.user.type(screen.getByLabelText("Meal name"), "!");
+  await click(view, "Show totals");
+  await region();
+  expect(JSON.stringify(sessionStorage)).toContain("broth-1");
+  await act(async () => {
+    sessionStorage.removeItem("platform-token");
+    clearPrivateDrafts();
+    forgetMealDrafts();
+  });
+  expect(JSON.stringify(sessionStorage)).not.toContain("broth-1");
+  view.unmount();
+  sessionStorage.setItem("platform-token", "bob");
+  mount();
+  await screen.findByRole("button", { name: /Steak dinner/ });
+  expect(screen.queryByRole("region", { name: "Meal totals" })).toBeNull();
+  expect(screen.queryByText(/Steak dinner!/)).toBeNull();
+});
+
+test("signing out after a save sends no request for the list", async () => {
+  const view = await openDinner();
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  await wait();
+  const before = sent.length;
+  await act(async () => {
+    sessionStorage.removeItem("platform-token");
+    clearPrivateDrafts();
+    forgetMealDrafts();
+  });
+  await wait();
+  expect(sent.slice(before)).toEqual([]);
+});
+
+test("a list asked for before a save cannot hide the meal it made", async () => {
+  const view = await supper();
+  const gates: Record<string, () => void> = {};
+  request.mockImplementation((async (
+    path: string,
+    method = "GET",
+    body?: unknown,
+  ) => {
+    const key = `${method} ${path}`;
+    // The list is read before the save, and both answers wait.
+    const result = key === "GET /meals" && (await fake(path));
+    if (/^(GET|POST) \/meals$/.test(key) && !gates[key])
+      await new Promise<void>((done) => {
+        gates[key] = done;
+      });
+    return result || fake(path, method, body);
+  }) as typeof request);
+  await click(view, "Save meal");
+  await click(view, "All meals");
+  await wait();
+  await act(async () => gates["POST /meals"]());
+  await wait();
+  expect(screen.getByRole("button", { name: /^Supper/ })).toBeVisible();
+  await act(async () => gates["GET /meals"]());
+  await wait();
+  expect(screen.getByRole("button", { name: /^Supper/ })).toBeVisible();
+});
+
+test("a draft stored without linked choices opens with none", async () => {
+  const view = await supper();
+  view.unmount();
+  const key = Object.keys(sessionStorage).find((k) => k.includes("draft"))!;
+  const old = JSON.parse(sessionStorage.getItem(key)!);
+  for (const work of old.value)
+    for (const d of work.draft.dishes) delete d.component_choices;
+  sessionStorage.setItem(key, JSON.stringify(old));
+  const again = reload();
+  await click(again, "Show totals");
+  await region();
+  expect(previews()[0].body.dishes[0].component_choices).toEqual([]);
+});

@@ -1,3 +1,6 @@
+import type { ComponentChoice, PlanExpansion } from "./PlanBatches";
+import type { PreparedBalance } from "./PreparedStock";
+
 export type MealSelection = {
   choice_id: string;
   explicit?: boolean;
@@ -13,6 +16,8 @@ export type MealDish = {
   included: boolean;
   factor: string;
   selections: Record<string, MealSelection>;
+  /** What the cook chose for the recipes this dish links to. */
+  component_choices: ComponentChoice[];
 };
 export type MealPlan = { name: string; multiplier: string; dishes: MealDish[] };
 export type SavedMeal = MealPlan & { id: string; version: number };
@@ -27,6 +32,8 @@ export type Requirement = {
   id: string;
   original: string;
   optional: boolean;
+  /** What applies now: this meal's choice, or what the reader usually does. */
+  included: boolean;
   choices: Array<{ id: string; food: string }>;
 };
 export type ReviewedDish = MealDish & {
@@ -36,11 +43,87 @@ export type ReviewedDish = MealDish & {
   current: Revision | null;
   requirements: Requirement[];
   incompatible: string[];
+  /** The paths whose linked choice no longer fits this revision. */
+  incompatible_components: string[][];
 };
 export type Review = {
   multiplier: string;
   ready: boolean;
   dishes: ReviewedDish[];
+};
+/** What one line, or one portion to buy, adds to the dinner. */
+export type Contribution = {
+  dish_id: string;
+  batch_id: string | null;
+  requirement_id: string | null;
+  original: string;
+  optional: boolean;
+  /** The lowest and highest amount, or null without a measured one. */
+  needed: [string, string] | null;
+  shortfall: string | null;
+};
+type Amounts = {
+  unit: string | null;
+  needed: [string, string] | null;
+  allocated: string | null;
+  /** All that might be missing, or null when nobody can tell. */
+  shortfall: string | null;
+  /** What is certainly missing. */
+  shortfall_min: string | null;
+  estimated: boolean;
+};
+export type Need = Amounts & {
+  food_id: string | null;
+  food: string;
+  state: string;
+  basis: string;
+  status: "sufficient" | "available" | "short" | "unknown";
+  accounting: Amounts | null;
+  contributions: Contribution[];
+};
+export type MealWarning = {
+  code:
+    | "unresolved_line"
+    | "unverified_substitute"
+    | "pending_scale"
+    | "not_expanded";
+  dish_id: string;
+  text?: string;
+  path?: string[];
+};
+export type PlannedDish = PlanExpansion & {
+  dish_id: string;
+  recipe_id: string;
+  revision_id: string;
+  adjustments: string[];
+  requirements: Array<{
+    id: string;
+    food: string;
+    explicit: boolean;
+    choices: Array<{ id: string; food: string }>;
+    choice: { id: string };
+  }>;
+};
+export type Totals = {
+  required: "ready" | "short" | "uncertain";
+  optional: "ready" | "short" | "uncertain";
+  search_limited: boolean;
+  expansion: { complete: boolean; problem: "too_many_paths" | null };
+  dishes: PlannedDish[];
+  needs: Need[];
+  suggestions: Array<{
+    food: string;
+    original: string;
+    requirements: string[];
+    contributions: Contribution[];
+  }>;
+  prepared_stock: PreparedBalance[];
+  warnings: MealWarning[];
+};
+export type MealPreview = Review & {
+  /** Null until the plan is ready. */
+  plan: Totals | null;
+  preview_digest: string | null;
 };
 export type StoredMeal = Review & { id: string; version: number; name: string };
 
@@ -50,13 +133,22 @@ export const planOf = ({ name, multiplier, dishes }: MealPlan): MealPlan => ({
   name,
   multiplier,
   dishes: dishes.map(
-    ({ id, recipe_id, revision_id, included, factor, selections }) => ({
+    ({
       id,
       recipe_id,
       revision_id,
       included,
       factor,
       selections,
+      component_choices,
+    }) => ({
+      id,
+      recipe_id,
+      revision_id,
+      included,
+      factor,
+      selections,
+      component_choices,
     }),
   ),
 });

@@ -494,8 +494,8 @@ def test_totals_in_accounting_and_opaque_units(platform):
         assert response.status_code == 200, response.text
     prefer("butter", BUTTER, "kg")
     total = need(plan(client, dishes), "butter")
-    assert total["accounting"] == {"unit": "kg", "needed": ["13/100", "13/100"], "shortfall": "3/100",
-                                   "shortfall_min": "3/100", "estimated": False}
+    assert total["accounting"] == {"unit": "kg", "needed": ["13/100", "13/100"], "allocated": "1/10",
+                                   "shortfall": "3/100", "shortfall_min": "3/100", "estimated": False}
     assert (total["unit"], total["needed"]) == ("g", ["130", "130"])
     # Without evidence a cup of butter cannot be told, so grams stay.
     prefer("butter", BUTTER, "cup")

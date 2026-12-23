@@ -1,0 +1,225 @@
+import type { ReactNode } from "react";
+import type { Contribution, MealPreview, Need, Totals } from "./mealApi";
+import { pathNames } from "./PlanBatches";
+import { PreparedBalances } from "./PreparedStock";
+import { readable, readableAdjustment } from "./readableAmount";
+import "./MealTotals.css";
+
+const REQUIRED = {
+  ready: "Everything the dinner needs is on hand.",
+  short: "Short: some of what the dinner needs is missing.",
+  uncertain: "Uncertain: stock cannot settle everything the dinner needs.",
+};
+const OPTIONAL = {
+  short: "Some optional ingredients are missing.",
+  uncertain: "Stock cannot settle every optional ingredient.",
+};
+
+/** Household units such as kg read as decimals too. */
+const rounded = (value: string, unit: string | null) =>
+  readable(value, unit && /^([km]?g|m?l)$/.test(unit) ? "g" : unit);
+const amount = (value: string, unit: string | null) =>
+  rounded(value, unit) + (unit && unit !== "unit" ? " " + unit : "");
+const range = ([low, high]: [string, string], unit: string | null) =>
+  low === high
+    ? amount(low, unit)
+    : rounded(low, unit) + "–" + amount(high, unit);
+
+/** What a need lacks. Only what is certainly missing reads as short. */
+function missing(need: Need): string {
+  const told = need.accounting ?? need;
+  const say = (value: string) => amount(value, told.unit);
+  const least = told.shortfall_min ?? "0";
+  if (need.status === "sufficient")
+    return need.estimated ? "Covered, going by an estimate" : "Covered";
+  if (need.status === "available") return "On hand, amount not checked";
+  if (need.status === "unknown")
+    return told.shortfall && told.shortfall !== "0"
+      ? `Stock uncertain · up to ${say(told.shortfall)} short`
+      : "Stock unknown";
+  if (least === "0") return "Short, amount unknown";
+  if (told.shortfall === null) return `Short at least ${say(least)}`;
+  return told.shortfall === least
+    ? `Short ${say(least)}`
+    : `Short ${say(least)} to ${say(told.shortfall)}`;
+}
+
+/** The dinner's needs as of one request. Read only: the editor owns the plan. */
+export function MealTotals({
+  result,
+  names,
+  current,
+}: {
+  result: MealPreview;
+  /** Each dish as the editor calls it, by its ID when the totals were worked out. */
+  names: Record<string, string>;
+  /** Whether the plan is still the one these totals are for. */
+  current: boolean;
+}) {
+  return (
+    <section aria-label="Meal totals" className="meal-totals">
+      <h3>Meal totals</h3>
+      {!current && (
+        <p className="meal-flag" role="status">
+          Out of date: the plan was changed or saved after these totals were
+          worked out.
+        </p>
+      )}
+      {result.plan ? (
+        <Worked plan={result.plan} names={names} />
+      ) : (
+        <p>
+          Stock was not checked, because the meal is not ready. Repair or omit
+          the dishes it names first.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function Worked({
+  plan,
+  names,
+}: {
+  plan: Totals;
+  names: Record<string, string>;
+}) {
+  const dishes = new Map(plan.dishes.map((dish) => [dish.dish_id, dish]));
+  const from = (share: { dish_id: string; batch_id?: string | null }) => {
+    const batch = dishes
+      .get(share.dish_id)
+      ?.batches?.find((b) => b.batch_id === share.batch_id);
+    return names[share.dish_id] + (batch ? `, for its ${batch.title}` : "");
+  };
+  const warning = (found: Totals["warnings"][number]): ReactNode => {
+    if (found.code === "unresolved_line")
+      return `“${found.text}” is not read as an ingredient, so it is not counted.`;
+    if (found.code === "unverified_substitute")
+      return `${found.text}: check this substitute yourself. Stock cannot confirm it.`;
+    if (found.code === "pending_scale")
+      return `“${found.text}” is not counted until you confirm its amount.`;
+    const uses = dishes.get(found.dish_id)?.uses ?? [];
+    const name = pathNames(uses).get(JSON.stringify(found.path));
+    return `${name ?? "A linked recipe"} is not worked out, so its ingredients are not counted.`;
+  };
+  // Lines with no amount to add up, which no total shows.
+  const unmeasured = plan.suggestions.filter(
+    (entry) =>
+      entry.requirements.length &&
+      entry.contributions.every((share) => !share.needed),
+  );
+  const adjusted = plan.dishes.filter((dish) => dish.adjustments.length);
+  return (
+    <>
+      <p role="status">{REQUIRED[plan.required]}</p>
+      {plan.optional !== "ready" && <p>{OPTIONAL[plan.optional]}</p>}
+      <p>Planned only. Nothing is reserved or taken from stock.</p>
+      {plan.expansion.problem && (
+        <p className="meal-flag">
+          This meal links more than 1,000 recipe uses, so no linked recipe is
+          counted. The totals are incomplete.
+        </p>
+      )}
+      {plan.search_limited && (
+        <p className="meal-flag">
+          Too many lines compete for the same stock to settle who gets it. Those
+          read as uncertain.
+        </p>
+      )}
+      {!!plan.warnings.length && (
+        <>
+          <h4>Needs your review</h4>
+          <ul>
+            {plan.warnings.map((found, i) => (
+              <li key={i}>
+                {warning(found)} ({from(found)})
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h4>Combined needs</h4>
+      {plan.needs.length ? (
+        <ul className="meal-needs">
+          {plan.needs.map((need, i) => (
+            <NeedRow key={i} need={need} from={from} />
+          ))}
+        </ul>
+      ) : (
+        <p>No measured ingredients.</p>
+      )}
+      {!!unmeasured.length && (
+        <>
+          <h4>No amount to add up</h4>
+          <ul>
+            {unmeasured.map((entry, i) => (
+              <li key={i}>
+                {entry.original} ({from(entry.contributions[0])}) · Stock
+                unknown
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {!!plan.prepared_stock.length && (
+        <PreparedBalances balances={plan.prepared_stock} />
+      )}
+      {adjusted.map((dish) => (
+        <details key={dish.dish_id}>
+          <summary>Amounts to use for {names[dish.dish_id]}</summary>
+          <ul>
+            {dish.adjustments.map((text, i) => (
+              <li key={i}>{readableAdjustment(text)}</li>
+            ))}
+          </ul>
+        </details>
+      ))}
+    </>
+  );
+}
+
+function NeedRow({
+  need,
+  from,
+}: {
+  need: Need;
+  from: (share: Contribution) => string;
+}) {
+  const told = need.accounting ?? need;
+  const detail = [need.state, need.basis].filter(Boolean).join(", ");
+  return (
+    <li>
+      <p>
+        <strong>
+          {need.food}
+          {detail && ` (${detail})`}
+        </strong>{" "}
+        ·{" "}
+        {told.needed
+          ? (told.estimated ? "about " : "") +
+            range(told.needed, told.unit) +
+            " needed"
+          : "amounts that cannot be added up"}
+        {told.allocated && told.allocated !== "0" && (
+          <> · {amount(told.allocated, told.unit)} from stock</>
+        )}
+      </p>
+      <p className={need.status === "sufficient" ? undefined : "meal-flag"}>
+        {missing(need)}
+        {!need.food_id && " · No food is linked"}
+      </p>
+      <ul>
+        {need.contributions.map((share, i) => (
+          <li key={i}>
+            {from(share)} ·{" "}
+            {share.needed ? range(share.needed, need.unit) : share.original}
+            {share.optional && " · Optional"}
+            {share.shortfall &&
+              share.shortfall !== "0" &&
+              ` · ${amount(share.shortfall, need.unit)} not covered`}
+          </li>
+        ))}
+      </ul>
+    </li>
+  );
+}
