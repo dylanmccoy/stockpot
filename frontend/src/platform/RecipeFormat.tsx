@@ -46,7 +46,7 @@ const LABEL: Record<Format, string> = {
 };
 type LayoutChoice = "auto" | "table" | "vertical";
 
-function useNarrowLayout() {
+export function useNarrowLayout() {
   const [narrow, setNarrow] = useState(
     () =>
       typeof window.matchMedia === "function" &&

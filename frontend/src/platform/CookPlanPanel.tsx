@@ -22,6 +22,7 @@ import {
   readableFraction,
   readableText,
 } from "./readableAmount";
+import { StartFromPlan } from "./StartCooking";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 
@@ -312,10 +313,12 @@ export function CookPlanPanel({
   recipe,
   onPropose,
   onPlan,
+  onCook,
 }: {
   recipe: Recipe;
   onPropose?: (document: Document, reason: string) => void;
   onPlan?: (plan: Plan | null) => void;
+  onCook?: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const { read, write, run, busy, error } = usePanelRequest();
@@ -798,6 +801,14 @@ export function CookPlanPanel({
                 <p role="status">
                   {plan.version ? "Saved plan" : "Provisional plan"}
                 </p>
+              )}
+              {onCook && (
+                <StartFromPlan
+                  recipe={recipe}
+                  plan={plan}
+                  unsaved={dirty || stale || !!work.conflicts.length}
+                  onStarted={onCook}
+                />
               )}
               {plan.stock_check && (
                 <section aria-label="Stock readiness">

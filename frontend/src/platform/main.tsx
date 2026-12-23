@@ -15,6 +15,8 @@ import {
 } from "./api";
 import { CatalogPanel } from "./Catalog";
 import { ConversionReview } from "./ConversionReview";
+import { CookSession } from "./CookSession";
+import { CookSessionList } from "./CookSessionList";
 import { clearPrivateDrafts } from "./draftStorage";
 import { EvaluationPanel } from "./EvaluationPanel";
 import { HistoryPanel } from "./HistoryPanel";
@@ -41,6 +43,8 @@ type Screen =
   | { at: "import"; id: string | null }
   // An image source to open, or null for the list.
   | { at: "images"; id: string | null }
+  // The cook session on screen, or null for those that can be resumed.
+  | { at: "cooking"; id: string | null }
   | {
       at: "interchange";
       mode: "import" | "edit" | "export";
@@ -380,6 +384,19 @@ export function App() {
                   leave("meals");
                   openRecipe(id);
                 }}
+                onCook={(id) => setScreen({ at: "cooking", id })}
+              />
+            ) : screen.at === "cooking" && screen.id ? (
+              <CookSession
+                key={screen.id}
+                id={screen.id}
+                onList={() => setScreen({ at: "cooking", id: null })}
+                onClose={() => leave("cooking")}
+              />
+            ) : screen.at === "cooking" ? (
+              <CookSessionList
+                onOpen={(id) => setScreen({ at: "cooking", id })}
+                onClose={() => leave("cooking")}
               />
             ) : screen.at === "catalog" ? (
               <CatalogPanel
@@ -512,6 +529,7 @@ export function App() {
                 kitchen={kitchen}
                 plan={livePlan?.key === planKey ? livePlan.plan : null}
                 onPlan={(plan) => setLivePlan(plan && { key: planKey, plan })}
+                onCook={(id) => setScreen({ at: "cooking", id })}
                 onChange={setCurrent}
                 onReload={() => openRecipe(current.id)}
                 onOpen={openRecipe}
@@ -557,6 +575,7 @@ export function App() {
                 includeArchived={includeArchived}
                 onArchived={showArchived}
                 onPanel={(at) => setScreen({ at })}
+                onResume={() => setScreen({ at: "cooking", id: null })}
                 onOpen={openRecipe}
                 onNew={() => openEditor(null)}
                 onImport={() => {

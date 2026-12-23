@@ -22,6 +22,7 @@ type Props = {
   includeArchived: boolean;
   onArchived: (include: boolean) => void;
   onPanel: (panel: LibraryPanel) => void;
+  onResume: () => void;
   onOpen: (recipeId: string) => void;
   onNew: () => void;
   onImport: () => void;
@@ -34,6 +35,7 @@ export function RecipeLibrary({
   includeArchived,
   onArchived,
   onPanel,
+  onResume,
   onOpen,
   onNew,
   onImport,
@@ -45,6 +47,9 @@ export function RecipeLibrary({
       <h2>Recipe library</h2>
       <button type="button" onClick={() => onPanel("meals")}>
         Meals
+      </button>
+      <button type="button" onClick={onResume}>
+        Resume cooking
       </button>
       <button type="button" onClick={() => onPanel("catalog")}>
         Food catalog

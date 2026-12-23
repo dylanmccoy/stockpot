@@ -24,6 +24,8 @@ type Props = {
   /** The plan the cook panel last showed for this revision. */
   plan: CookPlanView | null;
   onPlan: (plan: CookPlanView | null) => void;
+  /** Opens the cook session that was just started. */
+  onCook: (id: string) => void;
   onChange: (recipe: Recipe) => void;
   onReload: () => void;
   onOpen: (recipeId: string) => void;
@@ -41,6 +43,7 @@ export function RecipePage({
   kitchen,
   plan,
   onPlan,
+  onCook,
   onChange,
   onReload,
   onOpen,
@@ -252,6 +255,7 @@ export function RecipePage({
           key={"plan:" + recipe.id + ":" + recipe.revision_id}
           recipe={recipe}
           onPlan={onPlan}
+          onCook={onCook}
           onPropose={(draft, reason) => onEdit({ draft, reason })}
         />
         <MeasurementPanel
