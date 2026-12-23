@@ -548,7 +548,7 @@ def test_candidate_recorded_once(bench, tmp_path):
     with fixtures.installation(target, inference=Provider(bench.queue.url)) as restored:
         assert restored.login().get(f"/api/food-proposals/{view['id']}").json()["challenge"] == after["challenge"]
     with closing(sqlite3.connect(target)) as database:
-        assert database.execute("SELECT id, status FROM challenge_candidates").fetchall() == [
+        assert database.execute("SELECT id, state FROM challenge_candidates").fetchall() == [
             (kept["id"], "unverified")]
         assert database.execute("SELECT count(*) FROM food_proposals").fetchone()[0] == 1
         assert database.execute("SELECT count(*) FROM owned_jobs").fetchone()[0] == 2

@@ -35,6 +35,8 @@ ALLOWED_REVIEW_LEVELS = ("unreviewed", "accepted", "verified")
 ALLOWED_CORRECTION_ORIGINS = ("source_correction", "household_preference")
 # Names the rules of `score_case`. A change to them needs a new name.
 SCORER = "recipe-lines/1"
+# What a case asks for. A case without a task is a whole recipe page.
+RECIPE, LINE = "recipe", "measurement_spans"
 # What the scorer cannot say. It compares numbers only, and nothing reports page locations.
 CHECKS = {
     "units": {"status": "unscorable", "reason": "units_not_compared"},
@@ -222,6 +224,29 @@ def case_input(manifest_path: pathlib.Path, case: dict[str, Any]) -> bytes:
     return _safe_fixture_path(manifest_path.parent, case["input_path"]).read_bytes()
 
 
+def _check_line_case(case, content):
+    from platform_app.span_resolution_benchmark import line_problem
+
+    try:
+        problem = line_problem(content.decode("utf-8"), case.get("expected"), case.get("recorded_answer"))
+    except UnicodeDecodeError:
+        problem = "The line is not UTF-8 text."
+    if problem:
+        raise ValueError(f"Case {case['id']!r} is not a valid line case. {problem}")
+
+
+def _score_lines(dataset_version, cases):
+    """The recorded answers of the line cases, read by today's validator. Apart from the pages, whose scores differ."""
+    from platform_app.span_resolution_benchmark import replay
+
+    report = replay({"version": dataset_version, "cases": [
+        {"id": case["id"], "group": case["split"], "text": text, "answer": json.dumps(case["recorded_answer"]),
+         **case["expected"], "expected": case["expected"]["terms"]} for case, text in cases]})
+    for scored, (case, _) in zip(report["cases"], cases):
+        scored.update({name: case[name] for name in ("split", "source_family", "input_sha256")})
+    return report
+
+
 def load_manifest(
     manifest_path: pathlib.Path,
     *,
@@ -271,6 +296,9 @@ def load_manifest(
             )
         family_split[family_key] = split
 
+        if case.get("task", RECIPE) not in (RECIPE, LINE):
+            raise ValueError(f"Case {case_id!r} has an unknown task {case['task']!r}.")
+
         review_level = case.get("review_level")
         if review_level not in ALLOWED_REVIEW_LEVELS:
             raise ValueError(f"Case {case_id!r} has invalid review_level {review_level!r}")
@@ -290,11 +318,14 @@ def load_manifest(
         if not isinstance(rel_path, str) or not rel_path.strip():
             raise ValueError(f"Case {case_id!r} requires a non-empty string input_path.")
         fixture_path = _safe_fixture_path(base_dir, rel_path)
-        actual_hash = _sha256(fixture_path.read_bytes())
+        content = fixture_path.read_bytes()
+        actual_hash = _sha256(content)
         if expected_hash != actual_hash:
             raise ValueError(
                 f"Fixture hash mismatch for case {case_id!r}: expected {expected_hash!r}, got {actual_hash!r}"
             )
+        if case.get("task") == LINE:
+            _check_line_case(case, content)
 
     return {
         **manifest,
@@ -665,6 +696,7 @@ def replay_manifest(
     base_dir = manifest_path.parent
     cases_out: list[dict[str, Any]] = []
     excluded: list[dict[str, str]] = []
+    lines: list[tuple[dict[str, Any], str]] = []
 
     with _block_network():
         for case in manifest["cases"]:
@@ -678,6 +710,9 @@ def replay_manifest(
 
             fixture_path = _safe_fixture_path(base_dir, case["input_path"])
             raw = fixture_path.read_bytes()
+            if case.get("task") == LINE:
+                lines.append((case, raw.decode("utf-8")))
+                continue
             started = time.perf_counter()
             try:
                 actual = runner(raw, case.get("media_type", "text/html"), case.get("origin"))
@@ -702,6 +737,7 @@ def replay_manifest(
                     "checks": CHECKS,
                 }
             )
+        scored_lines = _score_lines(manifest["dataset_version"], lines) if lines else None
 
     splits_summary = {
         split: aggregate_split([c for c in cases_out if c["split"] == split])
@@ -723,7 +759,15 @@ def replay_manifest(
         "cases": cases_out,
         "excluded": excluded,
         "splits": splits_summary,
+        **({"lines": scored_lines} if scored_lines else {}),
     }
+
+
+def _line_scores(report):
+    """The score of each line case, and the rules it was scored by."""
+    lines = report.get("lines") or {}
+    return ({case["id"]: case for case in lines.get("cases", [])},
+            {name: lines.get(name) for name in ("scorer_version", "versions")})
 
 
 def compare_runs(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any]:
@@ -755,8 +799,16 @@ def compare_runs(before: dict[str, Any], after: dict[str, Any]) -> dict[str, Any
                 }
             )
 
+    (before_lines, before_rules), (after_lines, after_rules) = _line_scores(before), _line_scores(after)
+    for case_id in sorted(set(before_lines) | set(after_lines)):
+        first, second = before_lines.get(case_id), after_lines.get(case_id)
+        if first != second:
+            changed.append(case_id)
+            details.append({"id": case_id, "task": LINE, "before": first, "after": second})
+
     same_meta = (
-        before.get("baseline") == after.get("baseline")
+        before_rules == after_rules
+        and before.get("baseline") == after.get("baseline")
         and before.get("baseline_version") == after.get("baseline_version")
         and before.get("dataset_version") == after.get("dataset_version")
         and before.get("manifest_sha256") == after.get("manifest_sha256")

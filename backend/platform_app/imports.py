@@ -13,7 +13,7 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.lists import capped
-from platform_app import components as component_links, operations
+from platform_app import challenge_decisions, components as component_links, operations
 from platform_app.observations import Observation, record
 from platform_app.refusals import refuse
 from platform_app.stages import queue_new_import, stop_import
@@ -323,6 +323,7 @@ def delete_import(engine, actor, import_id, key):
         source_id = row["source_id"]
         digest = row["digest"]
         stop_import(connection, actor, import_id, erase=True)
+        challenge_decisions.forget(connection, actor["household_id"], "import", [import_id])
         execute(connection, "UPDATE imports SET head_id = NULL WHERE id = :id", id=import_id)
         execute(connection, "DELETE FROM import_runs WHERE import_id = :id", id=import_id)
         execute(connection, "DELETE FROM import_drafts WHERE import_id = :id", id=import_id)
