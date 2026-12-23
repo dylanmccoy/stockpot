@@ -264,17 +264,26 @@ def request(conn, *, household_id, token, now, requested):
     return json.loads(row["requested"])
 
 
+def prompt_hash(messages):
+    """The name of these exact messages. Equal messages have equal hashes, whatever job sends them."""
+    return hashlib.sha256(json.dumps(messages, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def bounded(answer):
+    """The part of an answer to store, and 1 if more came, else 0."""
+    return storable(answer[:RAW_LIMIT]), int(len(answer) > RAW_LIMIT)
+
+
 def record_prompt(conn, *, household_id, token, now, messages):
-    """Name the exact messages about to be sent. Equal messages have equal hashes, whatever job sends them.
+    """Name the exact messages about to be sent.
 
     It commits with the claim: written after the call, it could come back to a job forgotten meanwhile.
     """
     row = _live(conn, token, now, household_id)
     if row["state"] != "sending":
         raise StaleClaim("Only a submission in flight carries a prompt.")
-    content = json.dumps(messages, sort_keys=True, separators=(",", ":")).encode()
     conn.execute(text("UPDATE owned_jobs SET prompt_sha256 = :sha256, updated_at = :now WHERE id = :id"),
-                 {"sha256": hashlib.sha256(content).hexdigest(), "now": now, "id": row["id"]})
+                 {"sha256": prompt_hash(messages), "now": now, "id": row["id"]})
 
 
 def acknowledge(conn, *, household_id, token, remote_id, now, next_due=None):
@@ -393,9 +402,9 @@ def keep_answer(conn, *, household_id, token, now, answer):
     row = _live(conn, token, now, household_id)
     if row["state"] != "submitted" or row["cancel_requested"]:
         raise StaleClaim("Only a job that still waits for its answer keeps it.")
+    stored, cut = bounded(answer)
     conn.execute(text("""UPDATE owned_jobs SET answer = :answer, answer_cut = :cut, updated_at = :now
-        WHERE id = :id"""), {"answer": storable(answer[:RAW_LIMIT]), "cut": int(len(answer) > RAW_LIMIT),
-                             "now": now, "id": row["id"]})
+        WHERE id = :id"""), {"answer": stored, "cut": cut, "now": now, "id": row["id"]})
 
 
 def complete(conn, *, household_id, token, owner_version, result, now):

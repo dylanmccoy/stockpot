@@ -37,7 +37,7 @@ The table below adds six later ones. The owner map covers the rest.
 | `imports` | — | `imports.py` | Source, draft head, state and optional saved recipe |
 | `import_drafts` | — | `imports.py` | Immutable parented document and actor |
 | `import_runs` | — | `imports.py` | Versioned extraction evidence |
-| `import_stages` | `import_stages_due`, `import_stages_import`, `import_stages_budget` | `stage_schema.py` | Selection and notes attempts, lease, external_id, frozen scope, decisions and active time |
+| `import_stages` | `import_stages_due`, `import_stages_import`, `import_stages_budget` | `stage_schema.py` | Selection and notes attempts, lease, external_id, frozen scope, prompt hash, the model’s answer, decisions and active time |
 | `import_stage_grants` | — | `stage_schema.py` | One row per confirmed extension. Raises one limit for one original import and task |
 | `prompt_exchanges` | — | `prompt_exchange.py` | Actor, base, prompt digest, draft and applied revision |
 | `owned_jobs` | `owned_jobs_due`, `owned_jobs_owner` | `owned_jobs.py` | Owner attempts, provider acknowledgement, prompt hash and the model’s answer |
@@ -236,6 +236,13 @@ owner version on return. Superseded work cannot publish.
 characters of what the model said, also when it was refused, and `answer_cut` says
 that more came. No job reply, log or export holds them. `forget` clears all three,
 and an answer that arrives after a removal is not stored. [P23A3](tickets/P23A3.md#ready-check)
+
+`import_stages` keeps the same facts as `prompt_sha256`, `raw_output` and
+`raw_output_cut`, also for a substituted model. Deleting the import clears them. A
+retry reads `raw_output` only after `invalid_result`, so it never builds on an answer
+that failed as `model_substituted`.
+
+After `uncertain_submission` a hash names messages that may never have arrived.
 
 ## Proposed relationships
 

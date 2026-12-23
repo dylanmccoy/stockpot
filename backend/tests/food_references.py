@@ -86,7 +86,7 @@ NO_FOOD_ID = {
     "import_stage_grants": "id budget_import_id import_id task budget operation_id after payload_hash created_at",
     "import_stages": (
         "id import_id task request_key request_after client_key input_digest input_revision output_kind versions "
-        "requested state problem detail external_id provider_status execution result raw_output remote_cancel "
+        "requested state problem detail external_id provider_status execution result raw_output prompt_sha256 remote_cancel "
         "lease_token created_at updated_at budget_import_id lineage_id stage_digest scope decisions"),
     "imports": "id state",
     "kitchen_view_preferences": "density theme",

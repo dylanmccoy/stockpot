@@ -358,8 +358,8 @@ def stop_import(connection, actor, import_id, *, erase=False):
         if stage["state"] in owned_jobs.RUNNING:
             _cancel(connection, stage, "automatic", actor["id"])
     if erase:
-        execute(connection, """UPDATE import_stages SET result = NULL, raw_output = NULL, detail = NULL,
-            scope = NULL, decisions = NULL WHERE import_id = :import AND household_id = :household""",
+        execute(connection, """UPDATE import_stages SET result = NULL, raw_output = NULL, raw_output_cut = 0,
+            prompt_sha256 = NULL, detail = NULL, scope = NULL, decisions = NULL WHERE import_id = :import AND household_id = :household""",
                 **{"import": import_id}, household=actor["household_id"])
 
 
