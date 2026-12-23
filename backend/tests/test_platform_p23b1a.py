@@ -344,6 +344,7 @@ COOKIE = "9c1f0d2ab34cd56ef7890a1b2c3d4e5f"
      """localStorage.setItem("sid", "[REDACTED]"); f(['session', 'title'])""", ["token"]),
     ("""setItem('sid' , 'k9'); {sid:(window.s||"k9xyz")}""", "setItem('sid' , '[REDACTED]'); {sid:[REDACTED]}",
      ["token"]),
+    ("setItem(\n" + " " * 24 + "'sid',\n 'k9')", "setItem(\n" + " " * 24 + "'sid',\n '[REDACTED]')", ["token"]),
     ("session: 4815162s, sid: step4815162", "session: [REDACTED], sid: [REDACTED]", ["token"]),
     (r"a=1\x26sid=k9xyz", r"a=1\x26sid=[REDACTED]", ["token"]),
     # A tag ends an unquoted cookie header, and its closing form a quote that never closes.

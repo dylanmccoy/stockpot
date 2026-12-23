@@ -107,7 +107,7 @@ class SessionValues:
         while label := _LABEL.search(text, at):
             at = label.end()
             # Only a call such as `setItem("sid", "…")` has its value after a comma.
-            comma = label["comma"] and not _CALLED.search(text, max(0, label.start() - 20), label.start())
+            comma = label["comma"] and not _CALLED.search(text, max(0, label.start() - 200), label.start())
             if label["name"] and (label["value"] is None or comma):
                 named = at if text[label.start() - 1:label.start()] in ("'", '"', "`", "=") else named
                 continue
