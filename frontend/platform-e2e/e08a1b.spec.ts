@@ -76,7 +76,7 @@ test("a reload and a second device in another zone show the same schedule", asyn
   await other.getByLabel(/^Ready by/).fill("2099-01-01T15:30");
   await button(other, "Save a new schedule").click();
   await expect(plan(other)).toContainText(
-    /in America\/Los_Angeles time\.Start at 2:45\sPM to be ready at 3:30\sPM/,
+    /in America\/Los_Angeles time\.You asked for it to be ready by 3:30\sPM\.Start at 2:45\sPM to be ready at 3:30\sPM/,
   );
   await page
     .getByRole("checkbox", { name: "Step 1 of Dish 1: Potatoes: Boil it." })

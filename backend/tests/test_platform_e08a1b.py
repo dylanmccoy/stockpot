@@ -121,7 +121,8 @@ def test_preheat_rest_hold_and_assembly_are_dated(kitchen):
         ("mash", "bake"): (utc("18:05"), utc("18:36")), ("mash", "rest"): (utc("18:36"), utc("18:46")),
         ("mash", "assemble"): (utc("18:46"), utc("18:50")), ("asparagus", "toss"): (utc("17:56"), utc("18:01")),
         (None, None): (utc("18:50"), utc("18:55"))}
-    assert shown["dishes"][1] == {"dish_id": "asparagus", "ready_at": utc("18:01"), "hold_minutes": "49"}
+    assert shown["dishes"][1] == {"dish_id": "asparagus", "ready_at": utc("18:01"), "hold_minutes": "49",
+                                   "behind_minutes": "0"}
 
 
 def test_a_target_dates_the_start(kitchen, dusk):
@@ -269,7 +270,8 @@ def test_scheduling_leaves_progress_alone(kitchen, dusk):
     saved(check(client, identity, 6, ("mash", "step", step(made[0], 1))), 7)
     saved(write(client, identity, "resume", 7), 8)
     saved(write(client, identity, f"timers/{timer[0]['id']}/pause", 8), 9)
-    assert opened(client, identity)["schedule"] == reply["schedule"]
+    # Resuming plans again from now, which moves nothing here.
+    assert opened(client, identity)["schedule"] == {**reply["schedule"], "version": 8}
 
 
 def test_a_schedule_writes_nothing_else(kitchen):

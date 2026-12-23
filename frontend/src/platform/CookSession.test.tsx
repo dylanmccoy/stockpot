@@ -9,7 +9,9 @@ import type {
   Progress,
   RecordedParts,
   Schedule,
+  ScheduledTask,
   StoredCookSession,
+  TaskProgress,
   Timer,
 } from "./cookSessionApi";
 import { clearPrivateDrafts } from "./draftStorage";
@@ -112,6 +114,8 @@ const session = (
   cook_records: [] as RecordedParts[],
   schedule_version: over.schedule?.version ?? null,
   schedule: null,
+  guidance: "self_paced",
+  task_progress: [],
   snapshot: {
     meal: null,
     scopes: [scope("one"), scope("two")],
@@ -140,6 +144,8 @@ const progress = (version: number, ...checks: Checked[]): Progress => ({
   timers: [] as Timer[],
   cook_records: [],
   schedule_version: null,
+  guidance: "self_paced",
+  task_progress: [],
 });
 /** A refusal after someone changed the checks, or what `over` says. */
 const changed = (version: number, ...checks: Checked[]) =>
@@ -1709,7 +1715,7 @@ test("another device's schedule is shown before the cook replaces it", async () 
   await user.type(plating(), "9");
   await user.click(button("Save schedule"));
   await screen.findByText(
-    /A schedule was saved in the meantime, from here or another device/,
+    /The schedule changed in the meantime, from here or another device/,
   );
   await planText("to be ready at 12:30 PM");
   expect(plating()).toHaveValue("9");
@@ -1782,6 +1788,9 @@ test("a part recorded since the save is marked in the schedule", async () => {
     passive_minutes: "0",
     start_at: at("12:00"),
     finish_at: at("12:05"),
+    started_at: null,
+    completed_at: null,
+    behind_minutes: "0",
     reason: null,
   };
   await open({
@@ -1891,7 +1900,7 @@ test("a refused answer stays, and cooking goes on", async () => {
   await waitFor(() => expect(sent(calls, CHECK)).toHaveLength(1));
   // Another device saved a schedule meanwhile. It is shown, and the cook decides.
   await user.click(saveAnswers());
-  await screen.findByText(/A schedule was saved in the meantime/);
+  await screen.findByText(/The schedule changed in the meantime/);
   await waitFor(() => expect(plan()).toHaveTextContent("Your other answers"));
   expect(sent(calls, SCHEDULE)).toHaveLength(2);
   expect(
@@ -1983,5 +1992,333 @@ test("late replies and closed cook sessions show no schedule form", async () => 
     );
     expect(screen.getByText(/already (recorded|abandoned)/)).toBeVisible();
     view.unmount();
+  }
+});
+
+// Guided cooking
+
+const BOIL = "one:action:boil";
+const TASKS = `POST /cook-sessions/k/tasks/${encodeURIComponent(BOIL)}`;
+const boil = (over: Partial<ScheduledTask> = {}): ScheduledTask => ({
+  id: BOIL,
+  scope_id: "one",
+  kind: "action",
+  line_id: "boil",
+  label: "Boil",
+  cue: null,
+  equipment: null,
+  temperature: null,
+  optional: false,
+  depends_on: [],
+  active_minutes: "5",
+  passive_minutes: "0",
+  start_at: at("12:00"),
+  finish_at: at("12:05"),
+  started_at: null,
+  completed_at: null,
+  behind_minutes: "0",
+  reason: null,
+  ...over,
+});
+const said = (over: Partial<TaskProgress> = {}): TaskProgress => ({
+  task_id: BOIL,
+  started_at: null,
+  completed_at: null,
+  delay_minutes: "0",
+  added_active_minutes: "0",
+  added_passive_minutes: "0",
+  ...over,
+});
+const started = { started_at: at("12:00") };
+/** The reply to a task action, or a read when given to `session`. */
+const guided = (
+  version: number,
+  task: Partial<ScheduledTask> = {},
+  report: Partial<TaskProgress> | null = task,
+) => ({
+  version,
+  checks_version: 1,
+  guidance: "guided" as const,
+  schedule_version: version,
+  schedule: planned(version, { tasks: [boil(task)] }),
+  task_progress: report ? [said(report)] : [],
+});
+const reply = (...given: Parameters<typeof guided>) => ({
+  ...progress(given[0]),
+  ...guided(...given),
+});
+/** A refusal names the newest plan without returning it. */
+const refused = (...given: Parameters<typeof guided>) => {
+  const { schedule, ...now } = reply(...given);
+  expect(schedule).toBeTruthy();
+  return moved(now);
+};
+const taskButton = (text: string) => button(`${text} Boil, Dish 1: Mash`);
+const guidedSwitch = () => button("Guided cooking");
+
+test("a press meant for Pause acknowledges nothing", async () => {
+  const ACKNOWLEDGE = TIMERS + "/t1/acknowledge";
+  const { calls, user } = await open({
+    [READ]: withTimer("12:03"),
+    [ACKNOWLEDGE]: timed(2, []),
+  });
+  const pause = button("Pause Boil");
+  // It finishes at the moment the cook presses Pause, which is one element with Acknowledge.
+  setClock("12:10");
+  await screen.findByText(/^Finished/, undefined, { timeout: 3000 });
+  expect(button("Acknowledge Boil")).toBe(pause);
+  await user.click(pause);
+  expect(sent(calls, ACKNOWLEDGE)).toEqual([]);
+  expect(button("Acknowledge Boil")).toBeVisible();
+  setClock("12:11");
+  await user.click(pause);
+  expect(await screen.findByText("No timers.")).toBeVisible();
+  expect(sent(calls, ACKNOWLEDGE)).toHaveLength(1);
+});
+
+test("a double press starts a task once", async () => {
+  setClock("12:00");
+  const over = { ...started, completed_at: at("12:04") };
+  const { calls, user } = await open({
+    [READ]: session(guided(2, {}, null)),
+    [TASKS + "/start"]: reply(3, started),
+    [TASKS + "/complete"]: reply(4, over),
+  });
+  await user.click(taskButton("Start"));
+  const done = await screen.findByRole("button", { name: /^Done Boil/ });
+  expect(done).toHaveFocus();
+  await user.click(done);
+  expect(sent(calls, TASKS + "/complete")).toEqual([]);
+  setClock("12:04");
+  await user.click(done);
+  await planText("12:00 PM to 12:05 PM · Done");
+  // The same button takes it back, so a double press must not do that either.
+  expect(done).toHaveFocus();
+  expect(done).toHaveAccessibleName("Undo done Boil, Dish 1: Mash");
+  await user.click(done);
+  expect(calls.filter((call) => call.path.includes("/tasks/"))).toHaveLength(2);
+  expect(versions(calls, TASKS + "/complete")).toEqual([3]);
+});
+
+test("a guidance switch keeps the wake lock and focus", async () => {
+  const wake = wakeLock();
+  const plannedAt = { schedule: planned(2, { tasks: [boil()] }) };
+  const { calls, user } = await cookInTab({
+    [READ]: session({ version: 2, checks: [step("s1")], ...plannedAt }),
+    [CHECK]: inTurn(
+      { ...scheduled(3, 2), checks: [step("s1")], guidance: "guided" },
+      { ...scheduled(4, 2), checks: [step("s1")] },
+    ),
+  });
+  await screen.findByText("The screen is staying awake.");
+  expect(screen.queryByRole("button", { name: /^Start Boil/ })).toBeNull();
+  await user.click(guidedSwitch());
+  await screen.findByRole("button", { name: /^Start Boil/ });
+  expect(guidedSwitch()).toHaveAttribute("aria-pressed", "true");
+  expect(guidedSwitch()).toHaveFocus();
+  expect(box(melt)).toBeChecked();
+  await user.click(guidedSwitch());
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /^Start Boil/ })).toBeNull(),
+  );
+  expect(guidedSwitch()).toHaveFocus();
+  expect(plan()).toHaveTextContent("Boil · Dish 1: Mash");
+  expect([wake.request.mock.calls.length, wake.held()]).toEqual([1, 1]);
+  expect(
+    sent(calls, CHECK).map(({ body }) => [body.version, body.guidance]),
+  ).toEqual([
+    [2, "guided"],
+    [3, "self_paced"],
+  ]);
+});
+
+test("a refused task action is sent or offered again", async () => {
+  setClock("12:00");
+  const START = TASKS + "/start";
+  // Another device reported another task, so this start still holds.
+  const { calls, user, unmount } = await open({
+    [READ]: inTurn(session(guided(2, {}, null)), session(guided(4, started))),
+    [START]: inTurn(refused(3, {}, null), reply(4, started)),
+  });
+  await user.click(taskButton("Start"));
+  await planText("12:00 PM to 12:05 PM · Running");
+  expect(versions(calls, START)).toEqual([2, 3]);
+  unmount();
+  // Here it had started this very task.
+  const theirs = { started_at: at("11:58"), start_at: at("11:58") };
+  const again = await open({
+    [READ]: inTurn(session(guided(2, {}, null)), session(guided(3, theirs))),
+    [START]: refused(3, theirs),
+  });
+  await again.user.click(taskButton("Start"));
+  await screen.findByText(/^“Boil” had changed in the meantime/);
+  await planText("11:58 AM to 12:05 PM · Running");
+  expect(versions(again.calls, START)).toEqual([2]);
+});
+
+test("a delay counts from the plan on screen, and once", async () => {
+  setClock("12:00");
+  const DELAY = TASKS + "/delay";
+  const longer = { delay_minutes: "10" };
+  const newer = { start_at: at("12:20"), finish_at: at("12:25") };
+  const { calls, user } = await open({
+    [READ]: inTurn(
+      session(guided(2, {}, null)),
+      session(guided(3, newer, null)),
+      session(guided(4, newer, longer)),
+    ),
+    [DELAY]: inTurn(refused(3, newer, null), lost, reply(4, newer, longer)),
+  });
+  await user.click(taskButton("Delay"));
+  const field = () => screen.queryByLabelText("Start later by (min)");
+  await user.type(field()!, "10");
+  await user.click(taskButton("Save delay of"));
+  // The minutes wait beside the newer plan for the cook.
+  await planText("12:20 PM to 12:25 PM");
+  expect(screen.getByRole("heading", { name: "Schedule" })).toHaveFocus();
+  expect(field()).toHaveValue("10");
+  expect(plan()).toHaveTextContent(
+    "This delay is not in the plan, which has changed.",
+  );
+  expect(plan()).not.toHaveTextContent("Delay you reported");
+  expect(sent(calls, DELAY)).toHaveLength(1);
+  // The next one gets no answer, and is never shown as saved until it is.
+  await user.click(taskButton("Save delay of"));
+  await planText("No answer came, so it may or may not have been done.");
+  expect(plan()).not.toHaveTextContent("Delay you reported");
+  await user.click(taskButton("Save delay of"));
+  await planText("Delay you reported: 10 minutes later start.");
+  await screen.findByText("The delay of “Boil” is saved. It counts once.");
+  expect(field()).toBeNull();
+  const [first, second, third] = sent(calls, DELAY).map((call) => call.body);
+  expect([first.version, second.version]).toEqual([2, 3]);
+  expect(third).toEqual(second);
+});
+
+test("a delay that did arrive is not added again from a newer screen", async () => {
+  setClock("12:00");
+  const DELAY = TASKS + "/delay";
+  const longer = { delay_minutes: "10" };
+  const { calls, user } = await open({
+    [READ]: inTurn(
+      session(guided(2, {}, null)),
+      session(guided(3, {}, longer)),
+    ),
+    [DELAY]: inTurn(lost, reply(3, {}, longer)),
+  });
+  await user.click(taskButton("Delay"));
+  await user.type(screen.getByLabelText("Start later by (min)"), "10");
+  await user.click(taskButton("Save delay of"));
+  await planText("No answer came");
+  await user.click(button("Refresh progress"));
+  await planText("Delay you reported: 10 minutes later start.");
+  await user.click(taskButton("Save delay of"));
+  await screen.findByText("The delay of “Boil” is saved. It counts once.");
+  const [first, second] = sent(calls, DELAY).map((call) => call.body);
+  expect(second).toEqual(first);
+});
+
+test("a repeated action that was taken back since says so", async () => {
+  setClock("12:00");
+  const DELAY = TASKS + "/delay";
+  const longer = { delay_minutes: "10" };
+  const { calls, user, unmount } = await open({
+    [READ]: inTurn(
+      session(guided(2, {}, null)),
+      session(guided(3, {}, longer)),
+      session(guided(4, {}, null)),
+    ),
+    [DELAY]: inTurn(lost, reply(3, {}, longer), reply(5, {}, longer)),
+    [TASKS + "/undo"]: reply(4, {}, null),
+  });
+  await user.click(taskButton("Delay"));
+  await user.type(screen.getByLabelText("Start later by (min)"), "10");
+  await user.click(taskButton("Save delay of"));
+  await planText("No answer came");
+  await user.click(button("Refresh progress"));
+  await planText("Delay you reported");
+  setClock("12:01");
+  await user.click(taskButton("Undo delay"));
+  await waitFor(() => expect(plan()).not.toHaveTextContent("Delay you"));
+  // The first request is repeated, and its reply is older than the undo.
+  await user.click(taskButton("Save delay of"));
+  await screen.findByText(/had been saved, and was changed again since/);
+  expect(screen.queryByText(/It counts once/)).toBeNull();
+  expect(screen.getByLabelText("Start later by (min)")).toHaveValue("10");
+  await user.click(taskButton("Save delay of"));
+  await planText("Delay you reported: 10 minutes later start.");
+  expect(versions(calls, DELAY)).toEqual([2, 2, 4]);
+  expect(keys(calls, DELAY)).toBe(2);
+  unmount();
+
+  setClock("12:00");
+  const START = TASKS + "/start";
+  const again = await open({
+    [READ]: inTurn(
+      session(guided(2, {}, null)),
+      session(guided(3, started)),
+      session(guided(4, {}, null)),
+    ),
+    [START]: inTurn(lost, reply(3, started), reply(5, started)),
+    [TASKS + "/undo"]: reply(4, {}, null),
+  });
+  await again.user.click(taskButton("Start"));
+  await planText("No answer came");
+  await again.user.click(button("Refresh progress"));
+  await planText("Running");
+  setClock("12:01");
+  await again.user.click(taskButton("Undo start"));
+  await waitFor(() => expect(plan()).not.toHaveTextContent("Running"));
+  setClock("12:02");
+  await again.user.click(taskButton("Start"));
+  await screen.findByText(/had been saved, and was changed again since/);
+  expect(plan()).not.toHaveTextContent("Running");
+  await again.user.click(taskButton("Start"));
+  await planText("Running");
+  expect(versions(again.calls, START)).toEqual([2, 2, 4]);
+});
+
+test("a late reply shows no task progress elsewhere", async () => {
+  let answer!: (reply: object) => void;
+  const { user, unmount, props } = await open({
+    [READ]: session(guided(2, {}, null)),
+    [TASKS + "/start"]: () => new Promise((resolve) => (answer = resolve)),
+  });
+  await user.click(taskButton("Start"));
+  await planText("Sending…");
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => answer(reply(3, started)));
+  expect(plan()).not.toHaveTextContent("Running");
+  unmount();
+  serve({
+    "GET /cook-sessions/other": session({
+      id: "other",
+      ...guided(2, {}, null),
+    }),
+  });
+  renderPanel(<CookSession id="other" {...props} />);
+  await planText("12:00 PM to 12:05 PM");
+  expect(plan()).not.toHaveTextContent("Running");
+});
+
+test("closed cook sessions offer no guidance and no task actions", async () => {
+  for (const state of ["abandoned", "completed"] as const) {
+    const { user, unmount } = await open({
+      [READ]: inTurn(
+        session(guided(2, {}, null)),
+        session({ ...guided(3, {}, null), state }),
+      ),
+      [TASKS + "/start"]: refuse(409, {
+        code: "already_closed",
+        message: "Closed",
+        state,
+      }),
+    });
+    await user.click(taskButton("Start"));
+    await screen.findByText(/^(Recorded|Abandoned)\.$/);
+    expect(
+      screen.queryByRole("button", { name: /Boil|Guided cooking/ }),
+    ).toBeNull();
+    unmount();
   }
 });

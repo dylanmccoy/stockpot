@@ -231,7 +231,14 @@ for (const screen of [
         "Plan: 250 g flour",
         "Plan: Omitted",
       ])
-        await expect(page.getByText(note)).toBeVisible();
+        await expect(page.getByText(note).first()).toBeVisible();
+      // The actions below the prose say the same as the ingredients.
+      const actions = page.getByRole("region", { name: "Engineering actions" });
+      for (const note of [
+        "Plan: 400 ml oat milk (substitute)",
+        "Plan: Omitted",
+      ])
+        await expect(actions.getByText(note)).toBeVisible();
       await press(button("Engineering"));
       if (screen.touch) await press(button("Table"));
       await expect(table).toContainText("Plan: 250 g flour");

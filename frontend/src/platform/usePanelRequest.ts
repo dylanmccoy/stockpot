@@ -9,7 +9,9 @@ import {
 import { request, requestFile, requestUpload, RequestError } from "./api";
 import type {
   Checked,
+  Guidance,
   RecordedParts,
+  TaskProgress,
   Timer,
   TimerStatus,
 } from "./cookSessionApi";
@@ -92,6 +94,8 @@ export type Refusal = {
   paused_at?: string | null;
   timers?: Timer[];
   schedule_version?: number | null;
+  guidance?: Guidance;
+  task_progress?: TaskProgress[];
   /** What a timer has come to, when that rules out the action. */
   status?: TimerStatus;
   /** How a closed food proposal or cook session ended. */

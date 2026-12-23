@@ -2,7 +2,7 @@ import { pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Document, EngineeringAction } from "./api";
-import { EngineeringTable } from "./EngineeringTable";
+import { EngineeringTable, type PlanNote } from "./EngineeringTable";
 
 function action(
   id: string,
@@ -139,6 +139,38 @@ test("shows the plan's scale, substitution and omission on its rows", () => {
   expect(rows[3]).toHaveTextContent("Omitted");
   expect(screen.getByRole("table")).toHaveTextContent("Wait 5 min");
   expect(screen.getByRole("table")).toHaveTextContent("180 C");
+});
+
+test("a swapped food takes no share that was written for another amount", () => {
+  const document = doc();
+  const milk = document.ingredients.find((l) => l.id === "milk")!;
+  const shown = (note: Partial<PlanNote>) => {
+    const { unmount } = render(
+      <EngineeringTable
+        document={document}
+        scaled={[
+          {
+            action_id: "mix",
+            source: "ingredient",
+            source_id: "milk",
+            resolved_quantity: "400",
+          },
+        ]}
+        notes={new Map([["milk", [{ text: "Swapped", factor: "1", ...note }]]])}
+      />,
+    );
+    const row = screen.getAllByRole("rowheader")[1].textContent;
+    unmount();
+    return row;
+  };
+  expect(shown({})).toContain("400 ml");
+  // The plan's own amount stands in the note, and the share of the other food does not apply.
+  expect(shown({ uncompared: true })).toContain("amount unknown");
+  expect(shown({ factor: "2" })).toContain("800 ml");
+  // A line of two foods has no one factor.
+  milk.interpretation = { requirements: [{}, {}], unresolved: [] } as never;
+  expect(shown({ factor: "2" })).toContain("amount unknown");
+  expect(shown({})).toContain("400 ml");
 });
 
 test("a rest with a recorded interval shows it, and a plain gap never rests", () => {

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { ComponentUse, Document, Line, Recipe } from "./api";
+import type { Document, Line, Recipe } from "./api";
 import { ComponentSummary } from "./ComponentLinks";
 import { CookPlanPanel } from "./CookPlanPanel";
 import { EngineeringSummary } from "./EngineeringEditor";
@@ -7,7 +7,7 @@ import { FoodResolutionPanel } from "./FoodResolutionPanel";
 import { ImageOrigin } from "./ImageReview";
 import type { InterchangeFormat } from "./InterchangePanel";
 import { MeasurementPanel } from "./MeasurementPanel";
-import { linkNote } from "./planNotes";
+import { inputNote, linkNote, planNotes, yieldNote } from "./planNotes";
 import { QuickQuantity } from "./QuickQuantity";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 import { RefreshPanel } from "./RefreshPanel";
@@ -58,11 +58,11 @@ export function RecipePage({
   onLibrary,
 }: Props) {
   const [planShown, setPlanShown] = useState<CookPlanView | null>(null);
-  const linkPlanNote = (use: ComponentUse) => {
-    const note =
-      planShown?.revision_id === recipe.revision_id && linkNote(use, planShown);
-    return note && <span className="plan-note">{"Plan: " + note}</span>;
-  };
+  const applied =
+    planShown?.revision_id === recipe.revision_id ? planShown : null;
+  const notes = applied && planNotes(recipe, applied);
+  const beside = (note: string | null) =>
+    note && <span className="plan-note">{"Plan: " + note}</span>;
   return (
     <article>
       <h2>{recipe.document.title}</h2>
@@ -251,12 +251,21 @@ export function RecipePage({
           </>
         )}
       </RecipeFormat>
-      <EngineeringSummary document={recipe.document} />
+      <EngineeringSummary
+        document={recipe.document}
+        planNote={(action, position) =>
+          notes &&
+          beside(inputNote(recipe.document, applied, notes, action, position))
+        }
+      />
       <div className="linked-recipes">
         <ComponentSummary
           key={"links:" + recipe.id + ":" + recipe.revision_id}
           document={recipe.document}
-          planNote={linkPlanNote}
+          planNote={(use) => applied && beside(linkNote(use, applied))}
+          yieldNote={(output) =>
+            applied && beside(yieldNote(output, recipe.document, applied))
+          }
           onOpen={onOpen}
         />
       </div>

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type {
   Document,
   Engineering,
@@ -7,6 +7,7 @@ import type {
 } from "./api";
 import { AmountBox } from "./AmountBox";
 import { canMark } from "./connections";
+import { unitIn } from "./EngineeringTable";
 import { typedAmount } from "./readableAmount";
 
 function ReferenceField({
@@ -36,13 +37,6 @@ function ReferenceField({
     </label>
   );
 }
-
-/** The unit a share is measured in: its total's, or its result's. */
-const unitIn = (graph: Engineering, { source, source_id }: EngineeringInput) =>
-  source === "ingredient"
-    ? graph.totals.find((t) => t.ingredient_id === source_id)?.unit
-    : graph.actions.flatMap((a) => a.outputs).find((o) => o.id === source_id)
-        ?.unit;
 
 const temp = () => "temp:" + crypto.randomUUID();
 const emptyGraph = (): Engineering => ({
@@ -830,7 +824,14 @@ export function EngineeringEditor({
   );
 }
 
-export function EngineeringSummary({ document: doc }: { document: Document }) {
+export function EngineeringSummary({
+  document: doc,
+  planNote,
+}: {
+  document: Document;
+  /** What the cook's plan makes of one input's amount. */
+  planNote?: (action: EngineeringAction, position: number) => ReactNode;
+}) {
   const graph = doc.engineering;
   if (!graph) return null;
   const label = (source: string, id: string) =>
@@ -873,6 +874,7 @@ export function EngineeringSummary({ document: doc }: { document: Document }) {
                     : input.fraction
                       ? typedAmount(input.fraction) + " of total"
                       : typedAmount(input.quantity ?? "", unitIn(graph, input))}
+                  {planNote?.(a, i)}
                 </li>
               ))}
               {a.outputs.map((o) => (

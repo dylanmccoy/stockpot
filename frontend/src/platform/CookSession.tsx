@@ -44,7 +44,8 @@ export function CookSession({
   const cook = useCookSession(id);
   const { session: shown, checks, busy, error, message } = cook;
   const { saved, changes, pending, conflict } = checks;
-  const guidance = usePanelRequest();
+  const pause = usePanelRequest();
+  const mode = usePanelRequest();
   const [scopeId, setScopeId] = useState<string | null>(null);
   const [engineering, setEngineering] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -64,12 +65,17 @@ export function CookSession({
   });
 
   // Whatever went wrong was about the pause as it was.
-  const { setError: setGuidanceError } = guidance;
+  const { setError: setPauseError } = pause;
   useEffect(() => {
-    setGuidanceError("");
-  }, [shown?.paused_at, setGuidanceError]);
+    setPauseError("");
+  }, [shown?.paused_at, setPauseError]);
+  const { setError: setModeError } = mode;
+  useEffect(() => {
+    setModeError("");
+  }, [shown?.guidance, setModeError]);
 
   const active = shown?.state === "active";
+  const guided = shown?.guidance === "guided";
   const wake = useWakeLock();
   const { supported, status, request, withdraw } = wake;
   useEffect(() => {
@@ -193,15 +199,34 @@ export function CookSession({
               )}
               <button
                 type="button"
-                aria-disabled={guidance.busy}
+                aria-disabled={pause.busy}
                 onClick={() =>
-                  void guidance.run(() => cook.setPaused(!shown.paused_at))
+                  void pause.run(() => cook.setPaused(!shown.paused_at))
                 }
               >
                 {shown.paused_at ? "Resume cooking" : "Pause cooking"}
               </button>
-              {guidance.busy && <p role="status">Sending…</p>}
-              {guidance.error && <p role="alert">{guidance.error}</p>}
+              {pause.busy && <p role="status">Sending…</p>}
+              {pause.error && <p role="alert">{pause.error}</p>}
+              <button
+                type="button"
+                aria-pressed={guided}
+                aria-disabled={mode.busy}
+                onClick={() =>
+                  void mode.run(() =>
+                    cook.setGuidance(guided ? "self_paced" : "guided"),
+                  )
+                }
+              >
+                Guided cooking
+              </button>
+              <p>
+                {guided
+                  ? "Guided cooking is on. Mark each task of the schedule as you start and finish it, and the rest is planned again."
+                  : "Guided cooking is off. You cook at your own pace. Turn it on to mark the tasks of the schedule."}
+              </p>
+              {mode.busy && <p role="status">Switching…</p>}
+              {mode.error && <p role="alert">{mode.error}</p>}
               <button
                 type="button"
                 aria-pressed={wake.requested}
@@ -239,6 +264,11 @@ export function CookSession({
               behind={cook.scheduleBehind}
               parts={parts}
               recorded={recorded}
+              guidance={shown.guidance}
+              paused={!!shown.paused_at}
+              offset={cook.offset}
+              progress={shown.task_progress}
+              changeTask={cook.changeTask}
               save={cook.saveSchedule}
               onReload={() => void cook.refresh()}
               onOpenRecipe={onOpenRecipe}
