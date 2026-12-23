@@ -110,6 +110,21 @@ export function CookSession({
     return `${changes[key] ? "Check" : "Uncheck"} “${text}” in ${at?.name}`;
   };
 
+  // Below the guidance while anyone still cooks.
+  const history = records.map(({ id: made }, index) => (
+    <MealRecord
+      key={made}
+      id={made}
+      saved={cook.records[made]}
+      names={names}
+      title={
+        records.length > 1
+          ? `Cook record ${index + 1} of ${records.length}`
+          : undefined
+      }
+    />
+  ));
+
   return (
     <section aria-label="Cook session" className="cook-session">
       <h2 ref={heading} tabIndex={-1}>
@@ -163,19 +178,7 @@ export function CookSession({
                 " What was recorded stays recorded, with its stock changes. The rest was not recorded."}
             </p>
           )}
-          {records.map(({ id: made }, index) => (
-            <MealRecord
-              key={made}
-              id={made}
-              saved={cook.records[made]}
-              names={names}
-              title={
-                records.length > 1
-                  ? `Cook record ${index + 1} of ${records.length}`
-                  : undefined
-              }
-            />
-          ))}
+          {!active && history}
           {active && (
             <div role="group" aria-label="While cooking">
               {shown.paused_at && (
@@ -377,6 +380,7 @@ export function CookSession({
               >
                 Refresh progress
               </button>
+              {history}
               <MealCompletion
                 cook={cook}
                 names={names}
