@@ -36,7 +36,10 @@ type Dependencies = {
   preserved_imports: string[];
   preserved_images?: string[];
   dependent_prompt_exchanges: Array<{ id: string; state: string }>;
-  confirmation: string;
+};
+type Removal = Dependencies & {
+  blocked_reason: string | null;
+  preview_digest: string;
 };
 
 /** The number in an amount, or undefined for wording such as "to taste". */
@@ -74,7 +77,7 @@ export function HistoryPanel({
   const [archivePreview, setArchivePreview] = useState<Dependencies | null>(
     null,
   );
-  const [deps, setDeps] = useState<Dependencies | null>(null);
+  const [deps, setDeps] = useState<Removal | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const { read, write, run, busy, error, setError } = usePanelRequest();
   const base = "/recipes/" + recipe.id;
@@ -293,13 +296,15 @@ export function HistoryPanel({
               onClick={() =>
                 void run(async () =>
                   setChanges(
-                    await read<Change[]>(
-                      base +
-                        "/compare?before=" +
-                        encodeURIComponent(before) +
-                        "&after=" +
-                        encodeURIComponent(after),
-                    ),
+                    (
+                      await read<{ changes: Change[] }>(
+                        base +
+                          "/compare?before=" +
+                          encodeURIComponent(before) +
+                          "&after=" +
+                          encodeURIComponent(after),
+                      )
+                    )?.changes ?? null,
                   ),
                 )
               }
@@ -427,7 +432,11 @@ export function HistoryPanel({
             <button
               onClick={() =>
                 void run(async () => {
-                  setDeps(await read<Dependencies>(base + "/dependencies"));
+                  setDeps(
+                    await read<Removal>(base + "/purge/preview", {
+                      base_revision: recipe.revision_id,
+                    }),
+                  );
                   setConfirmed(false);
                 })
               }
@@ -505,6 +514,7 @@ export function HistoryPanel({
                     {deps.dependent_prompt_exchanges.length}).
                   </p>
                 )}
+                {deps.blocked_reason && <p>{deps.blocked_reason}.</p>}
                 <label>
                   <input
                     type="checkbox"
@@ -514,19 +524,10 @@ export function HistoryPanel({
                   Confirm permanent removal
                 </label>
                 <button
-                  disabled={
-                    !confirmed ||
-                    !!deps.dependent_conversions ||
-                    !!deps.dependent_recipes ||
-                    !!deps.dependent_meals ||
-                    !!deps.dependent_cook_plans ||
-                    !!deps.dependent_grocery_drafts ||
-                    !!deps.variants.length ||
-                    !!deps.dependent_prompt_exchanges.length
-                  }
+                  disabled={!confirmed || !!deps.blocked_reason}
                   onClick={() =>
                     void run(() =>
-                      act("purge", { confirmation: deps.confirmation }),
+                      act("purge", { preview_digest: deps.preview_digest }),
                     )
                   }
                 >

@@ -4,6 +4,7 @@ import {
   removePrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
+import type { Job } from "./api";
 import { RegenerateStage } from "./RegenerateStage";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
@@ -17,13 +18,8 @@ type Sides = {
   model_only: number[];
   baseline_only: number[];
 };
-type Stage = {
-  id: string;
-  state: string;
-  problem: string | null;
-  detail: string | null;
+type Stage = Job & {
   provider_status: string | null;
-  remote_cancel: string | null;
   stale: boolean;
   input_changed?: boolean;
   card?: number | null;
@@ -61,13 +57,14 @@ type Check = {
 };
 type Extension = {
   operation_id: string;
-  after: string | null;
+  job_id: string | null;
   task: Task;
   budget: Budget;
 };
 
-const ACTIVE = ["pending", "running", "waiting", "submitted"];
 const RETRYABLE = ["failed", "cancelled", "needs_attention"];
+/** Asking again would fail the same way. */
+const UNSENDABLE = ["not_sendable", "unknown_task"];
 const LABELS: Record<Task, string> = {
   "source-selection": "core check",
   "supplemental-notes": "notes",
@@ -83,14 +80,17 @@ const SKIPPED: Record<string, string> = {
   regenerated: "No automatic check runs on a regenerated draft.",
 };
 
+const unsendable = (stage: Stage | Notes) =>
+  !!stage.problem && UNSENDABLE.includes(stage.problem);
+
 function statusText(stage: Stage | Notes) {
   switch (stage.state) {
-    case "pending":
-      return "Queued to send.";
-    case "running":
+    case "queued":
+      return stage.problem === "queue_unreachable"
+        ? "Waiting for the local queue to be reachable."
+        : "Queued to send.";
+    case "sending":
       return "Sending to the local queue.";
-    case "waiting":
-      return "Waiting for the local queue to be reachable.";
     case "submitted":
       if (stage.problem === "poll_failed")
         return "Cannot reach the local queue. Still waiting.";
@@ -104,7 +104,7 @@ function statusText(stage: Stage | Notes) {
         ? "No recipe selected. The check abstained."
         : "Check complete.";
     case "cancelled":
-      return stage.remote_cancel === "unconfirmed"
+      return stage.problem === "remote_unconfirmed"
         ? "Cancelled. The queue may still run it."
         : "Cancelled.";
     case "needs_attention":
@@ -112,11 +112,14 @@ function statusText(stage: Stage | Notes) {
         return "Needs attention. The queue may or may not have this check. Retrying may run it twice.";
       if (stage.problem === "unknown_job")
         return "Needs attention. The queue no longer knows this job.";
-      return `Stopped. ${stage.detail ?? ""}`.trim();
+      return `Stopped. ${stage.reason ?? ""}`.trim();
     default:
-      return `${stage.state === "skipped" ? "Skipped" : "Failed"}. ${stage.detail ?? ""}`.trim();
+      return `${unsendable(stage) ? "Skipped" : "Failed"}. ${stage.reason ?? ""}`.trim();
   }
 }
+
+/** Under way. A cancelled check is not, though the queue may still have to answer. */
+const running = (stage: Stage | Notes) => !stage.done && !stage.cancelling;
 
 const minutes = (seconds: number) => Math.round((seconds / 60) * 10) / 10;
 
@@ -219,11 +222,11 @@ function Comparison({ stage }: { stage: Stage }) {
 
 export function LocalCheckPanel({
   importId,
-  revision,
+  draftId,
   importState,
 }: {
   importId: string;
-  revision: string;
+  draftId: string;
   importState: string;
 }) {
   const stored = `check-extension:${importId}`;
@@ -242,7 +245,7 @@ export function LocalCheckPanel({
   );
   const path = `/imports/${importId}/check`;
   // A reply for an earlier version of the review changes nothing on screen.
-  const version = JSON.stringify([importId, revision, importState]);
+  const version = JSON.stringify([importId, draftId, importState]);
   const shown = useRef(version);
   shown.current = version;
 
@@ -256,11 +259,7 @@ export function LocalCheckPanel({
     show: (value) => {
       setCheck(value);
       setLoadError("");
-      return [value.stage, value.notes].some(
-        (stage) =>
-          !!stage &&
-          (ACTIVE.includes(stage.state) || stage.remote_cancel === "requested"),
-      );
+      return [value.stage, value.notes].some((stage) => stage?.done === false);
     },
     fail: (e) => setLoadError(errorText(e)),
   });
@@ -288,20 +287,20 @@ export function LocalCheckPanel({
   function start(task: Task) {
     const stage = task === "source-selection" ? check?.stage : check?.notes;
     void act(path, {
-      after: stage?.id ?? null,
+      job_id: stage?.job_id ?? null,
       ...(task === "source-selection" ? {} : { task }),
     });
   }
 
   // This route takes no key. Cancelling twice is harmless.
-  const cancel = ({ id }: { id: string }) =>
-    act(path + "/cancel", { operation_id: undefined, stage_id: id });
+  const cancel = ({ job_id }: Job) =>
+    act(path + "/cancel", { operation_id: undefined, job_id });
 
   function propose(task: Task, budget: Budget) {
     const stage = task === "source-selection" ? check?.stage : check?.notes;
     setExtension({
       operation_id: crypto.randomUUID(),
-      after: stage?.id ?? null,
+      job_id: stage?.job_id ?? null,
       task,
       budget,
     });
@@ -325,8 +324,8 @@ export function LocalCheckPanel({
 
   const stage = check?.stage ?? null;
   const notes = check?.notes ?? null;
-  const owed = !!stage && ACTIVE.includes(stage.state);
-  const notesOwed = !!notes && ACTIVE.includes(notes.state);
+  const owed = !!stage && running(stage);
+  const notesOwed = !!notes && running(notes);
   const open = importState !== "rejected";
   const off = check?.verification === "disabled";
   const decisions = stage?.decisions;
@@ -335,7 +334,7 @@ export function LocalCheckPanel({
     const guards =
       task === "source-selection" ? check?.guards : check?.notes_guards;
     const reason = stopped(guards, current);
-    const running = !!current && ACTIVE.includes(current.state);
+    const underway = !!current && running(current);
     const pending = extension?.task === task ? extension : null;
     const first =
       task === "source-selection"
@@ -350,7 +349,8 @@ export function LocalCheckPanel({
         {guards && <Limits guards={guards} task={task} />}
         {check?.configured && open && (
           <>
-            {(!current || RETRYABLE.includes(current.state)) && (
+            {(!current ||
+              (RETRYABLE.includes(current.state) && !unsendable(current))) && (
               <>
                 <button
                   type="button"
@@ -362,7 +362,7 @@ export function LocalCheckPanel({
                 {reason && <p>{reason}</p>}
               </>
             )}
-            {!running &&
+            {!underway &&
               !pending &&
               guards?.exhausted.map((budget) => (
                 <button
@@ -460,7 +460,7 @@ export function LocalCheckPanel({
       {stage && !owed && open && (
         <RegenerateStage
           importId={importId}
-          revision={revision}
+          draftId={draftId}
           stage="source-selection"
           onRegenerated={() => setTick((value) => value + 1)}
         />
@@ -526,7 +526,7 @@ export function LocalCheckPanel({
           {notes && !notesOwed && open && (
             <RegenerateStage
               importId={importId}
-              revision={revision}
+              draftId={draftId}
               stage="supplemental-notes"
               onRegenerated={() => setTick((value) => value + 1)}
             />

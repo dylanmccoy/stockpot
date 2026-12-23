@@ -4,13 +4,13 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
-from platform_app import components, operations
+from platform_app import operations
 from platform_app.database import read_transaction
 from platform_app.interchange import (
     InterchangeError, broken_links, export_document, parse_interchange, remap_for_import,
     summarize_import, validate_for_edit,
 )
-from platform_app.recipes import StrictModel, persist_document, read_recipe, uid
+from platform_app.recipes import StrictModel, persist_document, read_recipe, save_errors, uid
 from platform_app.stale import recipe_changed
 
 
@@ -60,6 +60,10 @@ def install(app, authenticate, engine):
             return {"valid": False, "errors": exc.errors}
         if payload.mode == "import":
             normalized, id_map = remap_for_import(doc)
+            with read_transaction(engine) as connection:
+                errors = save_errors(connection, actor, None, normalized)
+            if errors:
+                return {"valid": False, "mode": "import", "errors": errors, "conflict": False}
             return {
                 "valid": True,
                 "errors": [],
@@ -84,11 +88,13 @@ def install(app, authenticate, engine):
         try:
             normalized, summary = validate_for_edit(doc, current["document"])
             with read_transaction(engine) as connection:
-                components.validate_links(connection, actor, payload.recipe_id, normalized)
-        except (InterchangeError, HTTPException) as exc:
+                errors = save_errors(connection, actor, payload.recipe_id, normalized)
+            if errors:
+                raise InterchangeError(errors)
+        except InterchangeError as exc:
             return {
                 "valid": False,
-                "errors": exc.errors if isinstance(exc, InterchangeError) else [components.preview_error(exc)],
+                "errors": exc.errors,
                 "broken_links": broken,
                 "mode": "edit",
                 "conflict": conflict,

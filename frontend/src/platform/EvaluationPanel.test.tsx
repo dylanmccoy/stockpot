@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { EvaluationPanel } from "./EvaluationPanel";
 import { RequestError } from "./api";
-import { renderPanel, scripted } from "./fakeServer";
+import { job, renderPanel, scripted } from "./fakeServer";
 
 const request = scripted();
 
@@ -50,6 +50,7 @@ const listing = (...runs: Array<ReturnType<typeof summary>>) => ({
   manifest_ids: ["p09"],
   baselines: ["library_recipe_scrapers", "platform_cards"],
   runs,
+  runs_truncated: false,
   workflows,
   model_policies: [
     { id: "default", available: true, reasons: [] },
@@ -465,6 +466,16 @@ test("offers only runs that started earlier", async () => {
   expect(screen.getByRole("button", { name: /^Compare runs/ })).toBeDisabled();
 });
 
+test("says when older runs are left out", async () => {
+  request.mockResolvedValue({
+    ...listing(summary("after000")),
+    runs_truncated: true,
+  });
+  mount();
+
+  expect(await screen.findByText("Showing the latest 1 runs.")).toBeVisible();
+});
+
 test("clears the load error after a successful retry", async () => {
   const user = userEvent.setup();
   request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
@@ -573,7 +584,7 @@ const attempt = (case_id: string, repetition: number, extra: object = {}) => ({
   score: { passed: true, ingredient_recall: 1, step_recall: 1 },
   error: null,
   cached_from: null,
-  job: { state: "complete", problem: null, remote_id: "job-1", calls: 1 },
+  job: { ...job("complete"), remote_id: "job-1", calls: 1 },
   active_seconds: 12,
   queue_seconds: 300,
   ...extra,
@@ -879,14 +890,10 @@ test("resolves an uncertain request with a key kept until it is answered", async
   );
   expect(lost).toEqual(again);
   expect(lost).toEqual([
-    "/evaluation-runs/live0000/resolve",
-    {
-      operation_id: expect.any(String),
-      attempt_id: "eggs-1",
-      action: "resubmit",
-    },
+    "/evaluation-runs/live0000/attempts/eggs-1/resubmit",
+    { operation_id: expect.any(String) },
   ]);
-  expect(failed[1]).toMatchObject({ action: "fail" });
+  expect(failed[0]).toBe("/evaluation-runs/live0000/attempts/eggs-1/fail");
 });
 
 test("names each control by run and case", async () => {
@@ -909,12 +916,19 @@ test("cancels and says what the queue did", async () => {
   const served = serveLive("running");
   mount();
   await openLive(user);
-  const cancelled = (problem: string | null, state = "cancelled") =>
+  const cancelled = (
+    problem: string | null,
+    state: "cancelled" | "submitted" = "cancelled",
+  ) =>
     liveRun("live0000", "cancelled", {
       attempts: [
         attempt("eggs", 1, {
           state: "cancelled",
-          job: { state, problem, remote_id: "job-1", calls: 1 },
+          job: {
+            ...job(state, { problem, cancelling: state === "submitted" }),
+            remote_id: "job-1",
+            calls: 1,
+          },
         }),
       ],
     });
@@ -1119,8 +1133,7 @@ test("sends a new decision when the same request is uncertain again", async () =
         score: null,
         raw: null,
         job: {
-          state: "uncertain",
-          problem: null,
+          ...job("uncertain"),
           remote_id: null,
           calls: 2,
         },

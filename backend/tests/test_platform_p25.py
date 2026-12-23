@@ -6,6 +6,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 from platform_app.main import create_app
+from tests.platform_fixtures import unkeyed
 
 
 def op():
@@ -64,7 +65,7 @@ def test_historical_evidence_uses_captured_availability(tmp_path):
         # Current stock and defaults cannot fill in missing historical alternatives.
         response = client.post("/api/stock/change", headers=auth, json={
             "operation_id": op(), "food_id": "food:red-onion", "action": "recalibrate",
-            "expected_version": 0, "amount": "10", "unit": "unit", "reason": "Count"})
+            "version": 0, "amount": "10", "unit": "unit", "reason": "Count"})
         assert response.status_code == 200, response.text
         run = replay(client, auth)
         assert run["score"]["constrained"] == 1
@@ -213,9 +214,9 @@ def test_explicit_choices_and_category_overrides_win(tmp_path):
         for scope, target, mode in [("category", "category:produce", "presence"),
                                     ("food", "food:onion", "quantity")]:
             body = {"operation_id": op(), "scope": scope, "target": target, "mode": mode}
-            preview = client.post("/api/stock/settings/preview", headers=auth, json=body).json()
+            preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body)).json()
             response = client.post("/api/stock/settings", headers=auth,
-                                   json={**body, "preview_token": preview["token"]})
+                                   json={**body, "preview_digest": preview["preview_digest"]})
             assert response.status_code == 200, response.text
         tracking = explain(client, auth, "stock.tracking", "food:onion")
         assert (tracking["value"], tracking["origin"]) == ("quantity", "explicit_food")
@@ -282,7 +283,7 @@ def test_export_delete_and_retry_are_scoped(tmp_path):
         payload = {"operation_id": op(), "capability": "food.choice", "subject": "food:onion"}
         first = client.post("/api/learning/delete", headers=alice, json=payload)
         assert first.status_code == 200, first.text
-        assert first.json()["deleted"] == 1
+        assert first.json()["deleted_count"] == 1
         assert client.post("/api/learning/delete", headers=alice, json=payload).json() == first.json()
         assert client.post("/api/learning/delete", headers=alice,
                            json={**payload, "subject": "food:butter"}).status_code == 409
@@ -305,14 +306,14 @@ def test_replay_does_not_change_household_records(tmp_path):
             response = client.post("/api/preferences/display", headers=auth, json={
                 "operation_id": op(), "mode": mode})
             assert response.status_code == 200, response.text
-        before = client.get("/api/stock?view=all", headers=auth).json()
+        before = client.get("/api/stock?view=all", headers=auth).json()["foods"]
         purchase = replay(client, auth, "purchase.size")
         assert purchase["preferences"][0]["value"] == "500"
         assert purchase["preferences"][0]["counts"]["deliberate"] == 3
         display = replay(client, auth, "display.personal_units")
         assert display["preferences"][0]["value"] == "metric"
         assert client.get("/api/preferences/display", headers=auth).json()["mode"] == "metric"
-        assert client.get("/api/stock?view=all", headers=auth).json() == before
+        assert client.get("/api/stock?view=all", headers=auth).json()["foods"] == before
         assert client.get("/api/recipes/" + recipe["id"], headers=auth).json()["revision_id"] == recipe["revision_id"]
 def test_optional_and_accounting_scopes_are_separate(tmp_path):
     with TestClient(create_app(tmp_path / "learning.sqlite", "fixture")) as client:
@@ -458,8 +459,8 @@ def test_category_learning_remains_visible_after_inheriting(tmp_path):
         auth = register(client)
         for mode in ("presence", "presence", None):
             body = {"operation_id": op(), "scope": "category", "target": "category:produce", "mode": mode}
-            preview = client.post("/api/stock/settings/preview", headers=auth, json=body).json()
-            response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_token": preview["token"]})
+            preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body)).json()
+            response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_digest": preview["preview_digest"]})
             assert response.status_code == 200, response.text
         tracking = explain(client, auth, "stock.tracking", "food:red-onion")
         assert (tracking["value"], tracking["origin"]) == ("presence", "learned_category")
@@ -651,7 +652,7 @@ def test_deleted_evidence_cannot_be_restored_by_retries(tmp_path):
         assert client.post("/api/learning/replay", headers=auth, json=run_request).status_code == 200
         deletion = {"operation_id": op(), "capability": "food.choice", "subject": "food:onion"}
         deleted = client.post("/api/learning/delete", headers=auth, json=deletion).json()
-        assert deleted["deleted"] == 2
+        assert deleted["deleted_count"] == 2
         assert client.post("/api/learning/rules", headers=auth, json=rule).json() == saved_rule
         assert client.post("/api/learning/override", headers=auth, json=override).status_code == 410
         assert client.post("/api/learning/replay", headers=auth, json=run_request).status_code == 410

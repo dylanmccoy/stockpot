@@ -218,7 +218,7 @@ test.describe("household measurements", () => {
           operation_id: "stock",
           food_id: "food:butter",
           action: "recalibrate",
-          expected_version: 0,
+          version: 0,
           amount: "600",
           unit: "g",
           reason: "Fixture",
@@ -284,7 +284,7 @@ test.describe("household measurements", () => {
       else await accounting.press("Space");
       await activate(page.getByRole("button", { name: "Update measurements" }));
       await expect(page.getByText("120 g", { exact: true })).toBeVisible();
-      expect(await get("/measurements/accounting")).toEqual([
+      expect((await get("/measurements/accounting")).preferences).toEqual([
         {
           food_key: "name:flour",
           state: "sifted",

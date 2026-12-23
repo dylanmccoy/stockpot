@@ -139,8 +139,8 @@ test("failed stock writes never appear confirmed and stale entries require revie
   };
   let writes = 0;
   request.mockImplementation(async (path) => {
-    if (path.startsWith("/stock?")) return [food];
-    if (path.includes("/history/")) return [];
+    if (path.startsWith("/stock?")) return { foods: [food] };
+    if (path.includes("/history/")) return { changes: [] };
     if (path === "/stock/change") {
       writes++;
       if (writes === 1) throw new Error("Connection lost");

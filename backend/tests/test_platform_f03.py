@@ -28,7 +28,7 @@ NOTES = Feature(
         "CREATE TABLE test_notes (id TEXT PRIMARY KEY NOT NULL, household_id TEXT NOT NULL REFERENCES households(id))",
         "CREATE INDEX test_notes_household ON test_notes(household_id)",
     ),
-    seeds=(("INSERT INTO foods(id,name,normalized,form,status) VALUES (?,?,?,?,?)",
+    seeds=(("INSERT INTO foods(id,name,normalized,form,state) VALUES (?,?,?,?,?)",
             ("food:test-note", "Test note", "test note", "", "curated")),),
 )
 
