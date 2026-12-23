@@ -601,7 +601,8 @@ test("availability on phone and desktop", async ({ signedInPage: page }) => {
   const asked: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (/\/(stock|preview|groceries)/.test(path)) asked.push(path);
+    // The meals screen itself lists the saved grocery lists.
+    if (/\/(stock|preview|groceries\/)/.test(path)) asked.push(path);
   });
   for (const size of [
     { width: 1280, height: 900 },
