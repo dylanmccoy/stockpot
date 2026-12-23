@@ -8,7 +8,6 @@ import {
 } from "./draftStorage";
 import { REMOVED } from "./redactionText";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
-import "./PromptExchangePanel.css";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
 const MAX_BYTES = 256_000;
@@ -362,7 +361,7 @@ export function PromptExchangePanel({
               </p>
             )}
             <h4>Exact prompt</h4>
-            <pre className="prompt-text" tabIndex={0} aria-label="Exact prompt">
+            <pre className="exact-text" tabIndex={0} aria-label="Exact prompt">
               {preview.redacted_prompt}
             </pre>
             {released === null ? (

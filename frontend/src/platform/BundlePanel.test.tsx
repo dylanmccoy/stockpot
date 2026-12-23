@@ -386,6 +386,31 @@ test("a refused download keeps what still exists selected", async () => {
   expect(button("Preview bundle")).toHaveFocus();
 });
 
+test("a refusal names the source as the list does", async () => {
+  const { user } = await open({
+    [CHOICES + "?import_id=import-a"]: choices(),
+    [PREVIEW]: refuse(422, "A private key starts in source import-a.text."),
+  });
+  await user.click(box(/^one/));
+  await user.click(box(/^Attach Soup/));
+  await user.click(button("Preview bundle"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /starts in source Soup, saved .+\.text\./,
+  );
+});
+
+test("an export that cannot be built clears the review", async () => {
+  const { user } = await readyToDownload({
+    [CHOICES + "?import_id=import-a"]: choices(),
+    [EXPORT]: refuse(503, "The registered manifest cannot be read"),
+  });
+  await user.click(button("Download bundle"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The registered manifest cannot be read",
+  );
+  expect(shown()).toBeNull();
+});
+
 test("a changed preview asks for another review", async () => {
   const { user } = await readyToDownload({
     [CHOICES + "?import_id=import-a"]: choices(),

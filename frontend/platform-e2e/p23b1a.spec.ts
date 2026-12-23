@@ -24,7 +24,7 @@ async function api(page: Page, path: string, method = "GET", data?: unknown) {
   );
   return page.request.fetch(apiUrl + "/api" + path, {
     method,
-    data: data as string,
+    data: data as string | object | undefined,
     headers: {
       Authorization: "Bearer " + token,
       ...(typeof data === "string"

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { RequestError } from "./api";
 import { REMOVED } from "./redactionText";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import "./BundlePanel.css";
@@ -114,25 +115,23 @@ function place(path: string) {
 }
 
 function Removals({ items }: { items: Removal[] }) {
-  if (items.length === 0)
-    return (
-      <p>
-        Nothing matched the removal patterns. Names and private notes are not
-        detected.
-      </p>
-    );
   return (
     <>
-      <p>Removed:</p>
-      <ul>
-        {items.map((item) => (
-          <li key={item.path}>
-            {place(item.path)}:{" "}
-            {item.categories.map((name) => REMOVED[name] ?? name).join(", ")} (
-            {item.count})
-          </li>
-        ))}
-      </ul>
+      <p>
+        {items.length ? "Removed:" : "Nothing matched the removal patterns."}
+      </p>
+      {items.length > 0 && (
+        <ul>
+          {items.map((item) => (
+            <li key={item.path}>
+              {place(item.path)}:{" "}
+              {item.categories.map((name) => REMOVED[name] ?? name).join(", ")}{" "}
+              ({item.count})
+            </li>
+          ))}
+        </ul>
+      )}
+      <p>Names and private notes are not detected.</p>
     </>
   );
 }
@@ -225,7 +224,7 @@ function EntryView({
       />
       <h6>Input</h6>
       <pre
-        className="bundle-text"
+        className="exact-text"
         tabIndex={0}
         role="region"
         aria-label={"Input of " + entry.case_id}
@@ -266,7 +265,7 @@ function SourceView({
         ]}
       />
       <pre
-        className="bundle-text"
+        className="exact-text"
         tabIndex={0}
         role="region"
         aria-label={"Text of the source " + name}
@@ -435,12 +434,15 @@ function BundleForm({ onClose }: { onClose: () => void }) {
       if (ticket !== latest.current) return;
       setWorking(null);
       // Without an answer nothing is known to have changed, so the review stays for another try.
-      if (isFinal(e)) {
+      if (isFinal(e) || (e instanceof RequestError && e.status === 503)) {
         forget();
         previewButton.current?.focus();
         void load();
       }
-      setError(context + " " + errorText(e));
+      let reason = errorText(e);
+      for (const id of picked.imports)
+        reason = reason.split(id).join(names.get(id) ?? id);
+      setError(context + " " + reason);
     }
   }
 
@@ -606,7 +608,7 @@ function BundleForm({ onClose }: { onClose: () => void }) {
               </div>
             ))}
             {choices.imports_truncated && (
-              <p>Showing the latest {choices.imports.length} sources.</p>
+              <p>Only the latest sources are listed.</p>
             )}
           </fieldset>
           {/* Not `disabled`, which would drop the focus when a request starts or is refused. */}

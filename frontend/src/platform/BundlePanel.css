@@ -32,12 +32,3 @@
 .evaluation-bundle dd {
   margin: 0;
 }
-
-.bundle-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 20rem;
-  overflow: auto;
-  border: 1px solid #8884;
-  padding: 0.5rem;
-}

@@ -53,11 +53,31 @@ _MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
 _RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
-# A signed web token. Its middle part can be short, and holds what it says about a person.
-_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?")
 _MIXED = re.compile(r"[A-Za-z][0-9]|[0-9][A-Za-z]|[a-z][A-Z]")
-_SESSION = re.compile(r"""(?<![\w.-])((?:(?:[\w.-]*(?:\.sid|sessid))["']?\s*[:=]|sid\s*=)\s*["']?)([^\s;&"'<>,]+)""",
-                      re.I)
+# A signed or encrypted web token. Its parts can be short, and hold what it says about a person.
+_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*){0,3}\.[A-Za-z0-9_-]+")
+# Standard base64, whose `+`, `/` and `=` would cut a run in pieces.
+_BASE64 = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/]{24,}+(?![_-])={0,2}")
+
+# A cookie header, up to the end of its line or of the quotes around it.
+_COOKIES = re.compile(r"""(?<![\w-])((?:Set-)?Cookie(?:\\*["'])?\s*:\s*(?P<q>\\*["'])?)(?=[\w.-]++=)"""
+                      r"""(?(q)(?:(?!(?P=q))[^\r\n<])+|[^\r\n<]+)""", re.I)
+
+# The name of a session setting, such as `sid`, `connect.sid`, `PHPSESSID` or `laravel_session`.
+_QUOTE = r"""\\*["']"""
+_NAMED = r"(?<![\w.-])(?=[\w.-]*?sess(?:ion|id)|(?:[\w.-]*[._-])?s(?:id|ess)(?![\w.-]))[\w.-]++"
+_NAMED_ID = r"(?<![\w.-])(?=[\w.-]*?sess(?:ion[._-]?)?(?:id|token|key)(?![A-Za-z])|[\w.-]*[._-]sid(?![\w.-]))[\w.-]++"
+# "Session: knead for 45min" is a recipe, so after such a colon the value must look like a code.
+_CODE_LIKE = (rf"""(?:{_QUOTE}[^\s"'\\]+{_QUOTE}|(?!\d+[A-Za-z]{{0,4}}(?![\w.~%+/=-]))"""
+              r"[\w.~%+/=-]*?(?:[A-Za-z]\d|\d[A-Za-z]))")
+_SESSION = re.compile(
+    rf"""((?:{_NAMED}(?:{_QUOTE})?\s*=|{_NAMED}{_QUOTE}\s*:"""
+    # A pair such as `name="sid" value="…"`.
+    rf"""|{_NAMED}{_QUOTE}[^<>{{}}\r\n]{{0,100}}?\bvalue(?:{_QUOTE})?\s*[:=]"""
+    rf"""|{_NAMED_ID}\s*:|{_NAMED}\s*:(?=\s*{_CODE_LIKE}))\s*)"""
+    # A quoted value runs to its closing quote, and an object to its last bracket.
+    rf"""(?:(?P<q>{_QUOTE})(?:(?!(?P=q))(?:\\.|[^\r\n]))+(?=(?P=q))|\{{(?:[^{{}}]|\{{[^{{}}]*+\}})*+\}}"""
+    rf"""|(?P<open>{_QUOTE})?(?!\{{)[^\s;&"'<>,]+)""", re.I)
 
 
 def encode_bundle(value) -> bytes:
@@ -155,25 +175,39 @@ def _token(match):
     return run
 
 
+def _mark(match):
+    return REDACTED
+
+
+def _base64(match):
+    run = match[0]
+    # A web address has slashes too, but seldom a plus sign or an equals sign at its end.
+    looks_encoded = "+" in run or "/" in run and run.endswith("=")
+    return REDACTED if looks_encoded and all(re.search(kind, run) for kind in ("[a-z]", "[A-Z]", "[0-9]")) else run
+
+
+# Sessions and web tokens, which `redact_text` does not know.
+_SESSIONS = (
+    ("token", _COOKIES, lambda match: match[1] + REDACTED),
+    ("token", _SESSION, lambda match: match[1] + (match["q"] or match["open"] or "") + REDACTED),
+    ("token", _JWT, _mark), ("token", _BASE64, _base64))
+
+
 def _redact(value: str, identifiers: Identifiers) -> tuple[str, int, list[str]]:
     """The text without credentials, contact details and household identifiers, and what was removed."""
-    def mark(match):
-        return REDACTED
-
     text, count, kinds = redact_text(value, (
-        ("token", _SESSION, lambda match: match[1] + REDACTED), ("token", _JWT, mark),
-        ("identifier", identifiers.ids, mark), ("identifier", _UUID, mark), ("token", _RUN, _token)))
+        *_SESSIONS, ("identifier", identifiers.ids, _mark), ("identifier", _UUID, _mark), ("token", _RUN, _token)))
     # Usernames go last, so that an address holding one is removed whole.
     named = 0
 
-    def name(match):
+    def unnamed(match):
         nonlocal named
         if match[0].startswith("["):
             return match[0]
         named += 1
         return REDACTED
 
-    text = identifiers.names_or_mark.sub(name, text)
+    text = identifiers.names_or_mark.sub(unnamed, text)
     return text, count + named, sorted({*kinds, "username"} if named else kinds)
 
 
@@ -223,12 +257,12 @@ def _code(field, value, allowed):
     return value
 
 
-def _name(field, value, form, identifiers):
+def _written_code(field, value, form, identifiers):
     """A code that someone wrote. It leaves unchanged, so one that would need redaction is refused."""
     _code(field, value, form.fullmatch)
     unnamed = _UUID.sub("", value)
     # Numbers in a name can look like a phone number, so that finding says nothing here.
-    if set(redact_text(value)[2]) - {"phone"} or _RUN.sub(_token, unnamed) != unnamed:
+    if set(redact_text(value, _SESSIONS)[2]) - {"phone"} or _RUN.sub(_token, unnamed) != unnamed:
         raise _Unsupported(f"{field} looks like it holds a secret or an address")
     if identifiers.ids.search(value) or identifiers.names.search(value):
         raise _Unsupported(f"{field} holds a name or an ID of this household")
@@ -278,9 +312,9 @@ def _entry(case, page, dataset_version, identifiers):
     except UnicodeDecodeError as exc:
         raise _Unsupported("input is not UTF-8 text") from exc
     return {
-        "case_id": _name("case_id", case["id"], _NAME, identifiers),
+        "case_id": _written_code("case_id", case["id"], _NAME, identifiers),
         "split": case["split"],
-        "source_family": _name("source_family", case["source_family"], _FAMILY, identifiers),
+        "source_family": _written_code("source_family", case["source_family"], _FAMILY, identifiers),
         "input": {
             "media_type": _code("input.media_type", case.get("media_type", "text/html"),
                                 ("text/html", "text/plain").__contains__),
@@ -304,7 +338,7 @@ def _entry(case, page, dataset_version, identifiers):
         "provenance": _text("provenance", case.get("provenance"), optional=True),
         "license": _text("license", case.get("license"), optional=True),
         "versions": {
-            "dataset": _name("versions.dataset", dataset_version, _NAME, identifiers),
+            "dataset": _written_code("versions.dataset", dataset_version, _NAME, identifiers),
             "scorer": evaluation.SCORER, "redaction": REDACTION,
         },
     }
@@ -326,11 +360,11 @@ def _different(values, limit, what):
     return values
 
 
-Id = Field(min_length=1, max_length=128)
+_ID_LENGTH = Field(min_length=1, max_length=128)
 
 
 class Selection(StrictModel):
-    manifest_id: str = Id
+    manifest_id: str = _ID_LENGTH
     case_ids: list[str] = Field(min_length=1)
     import_ids: list[str] = Field(default=[])
 
@@ -340,11 +374,13 @@ class Selection(StrictModel):
         cases = info.field_name == "case_ids"
         if any(not 1 <= len(value) <= 128 for value in values):
             raise ValueError("An ID has 1 to 128 characters.")
+        if any(_printable(value) != value for value in values):
+            raise ValueError("An ID is plain text.")
         return _different(values, CASE_LIMIT if cases else IMPORT_LIMIT, "cases" if cases else "sources")
 
 
 class ExportRequest(Selection):
-    preview_digest: str = Id
+    preview_digest: str = _ID_LENGTH
     reviewed_case_ids: list[str]
     reviewed_import_ids: list[str] = Field(default=[])
 
@@ -358,7 +394,7 @@ class ExportRequest(Selection):
 
 
 def _too_large(message, **values):
-    return HTTPException(413, {"code": "too_large", "message": message, "byte_limit": BYTE_LIMIT, **values})
+    return HTTPException(413, {"message": message, "byte_limit": BYTE_LIMIT, **values})
 
 
 def _exclusion(kind, record_id, code, message=None):

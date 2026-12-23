@@ -159,6 +159,9 @@ def test_left_out_cases_have_a_reason(platform):
     ({"id": "token:abcdef"}, "case_id"),
     ({"source_family": "x0EDSm_wGKPwU5oS7b6SU7n0LtniQ_Tunv9lqmcZwR8"}, "source_family"),
     ({"source_family": "cakes-by-alice"}, "source_family"),
+    ({"id": "connect.sid:s3cr3tSess10n"}, "case_id"),
+    ({"source_family": "PHPSESSID:9c1f0d2ab34cd56ef"}, "source_family"),
+    ({"source_family": "eyJhbGciOiJub25lIn0.eyJwaW4iOjQyfQ.c2ln"}, "source_family"),
     ({"media_type": "image/png"}, "input.media_type"),
     ({"correction_origin": "someone"}, "verification.correction_origin"),
     ({"origin": 5}, "origin"),
@@ -198,6 +201,16 @@ def test_a_page_that_is_not_text_is_left_out(platform, dataset, monkeypatch):
     (folder / "manifest.json").write_text(json.dumps({"schema_version": 1, "dataset_version": "1", "cases": [one]}))
     [left_out] = preview(platform.register(), ["one"], "one").json()["exclusions"]
     assert left_out["code"] == "unsupported_case"
+
+
+def test_a_source_that_is_not_text_is_left_out(platform, monkeypatch):
+    alice = platform.register()
+    saved = capture(alice, "<h1>Soup</h1><p>1 cup oats</p>")
+    monkeypatch.setattr(evaluation_bundle.imports, "stored_bytes", lambda *_: b"\xff\xfe1 cup")
+    shown = preview(alice, import_ids=[saved["id"]]).json()
+    assert len(shown["bundle"]["entries"]) == 2 and shown["bundle"]["attachments"] == []
+    assert [(item["kind"], item["id"], item["code"]) for item in shown["exclusions"]] == [
+        ("import", saved["id"], "not_text")]
 
 
 # --- Sealed families --------------------------------------------------------------
@@ -281,6 +294,27 @@ COOKIE = "9c1f0d2ab34cd56ef7890a1b2c3d4e5f"
     ("sid=0b9f7a52-3c1d-4e8a-9f60-7d2c41a5e913.Zm9vYmFyc2ln", "sid=[REDACTED]", ["token"]),
     ("Mail 0b9f7a52-3c1d-4e8a-9f60-7d2c41a5e913@home.example", "Mail [REDACTED]", ["email"]),
     ("Visit x0EDSm_1234567890-abcDEF12345678", "Visit [REDACTED]", ["token"]),
+    # A named session loses its whole value, however short or oddly written it is.
+    ("Set-Cookie: session=k9xyz; path=/", "Set-Cookie: [REDACTED]", ["token"]),
+    ("Cookie: auth=k9xyz; theme=dark\nServes 4", "Cookie: [REDACTED]\nServes 4", ["token"]),
+    ('{"sid": "k9", "b": 1}', '{"sid": "[REDACTED]", "b": 1}', ["token"]),
+    ("ASPSESSIONIDQQ=k9xyz", "ASPSESSIONIDQQ=[REDACTED]", ["token"]),
+    ("session=hckkw1lxZMSmBYoAWBoisi3lBHJDPS5E/ti2uDV+RM0=", "session=[REDACTED]", ["token"]),
+    ("var laravel_session = 'k9 x,y;z';", "var laravel_session = '[REDACTED]';", ["token"]),
+    (r'{\"session\":\"k9xyz\",\"b\":1}', r'{\"session\":\"[REDACTED]\",\"b\":1}', ["token"]),
+    ('"session": {"id": "k9xyz", "user": {"n": 1}}, "b": 1', '"session": [REDACTED], "b": 1', ["token"]),
+    ('{"name": "connect.sid", "value": "k9xyz"}', '{"name": "connect.sid", "value": "[REDACTED]"}', ["token"]),
+    ('<input name="session" type="hidden" value="k9xyz">', '<input name="session" type="hidden" value="[REDACTED]">',
+     ["token"]),
+    ("PHPSESSID: k9, session: k9xyz and sid: 'k9'", "PHPSESSID: [REDACTED], session: [REDACTED] and sid: '[REDACTED]'",
+     ["token"]),
+    ("session_token: A6+OBwfrfO/bjePwDHhlHw==", "session_token: [REDACTED]", ["secret_assignment", "token"]),
+    ("key hckkw1lxZMSmBYoA/WBoisi3lBHJDPS5E+ti2uDVRM0= end", "key [REDACTED] end", ["token"]),
+    ("Session: knead 45min, then rest. Possessions: 2 bowls", "Session: knead 45min, then rest. Possessions: 2 bowls",
+     None),
+    ("Session: 45min of kneading", "Session: 45min of kneading", None),
+    ('<p class="session">Knead</p>', '<p class="session">Knead</p>', None),
+    ("https://soup.example/2026/recipes/Tomato/soup1", "https://soup.example/2026/recipes/Tomato/soup1", None),
     ("malice in 1 cup sugar", "malice in 1 cup sugar", None),
     ("Country-Bread-With-Roasted-Garlic-And-2-Tomatoes", "Country-Bread-With-Roasted-Garlic-And-2-Tomatoes", None),
     ("Bake at 350 degrees for 25 - 30 minutes", "Bake at 350 degrees for 25 - 30 minutes", None),
@@ -297,7 +331,7 @@ def test_redaction_table(platform, dataset, wording, expected, kinds):
     file = export(alice, shown, manifest_id="one", case_ids=["one"])
     assert file.json() == shown["bundle"]
     for secret in (TOKEN, COOKIE, "0b9f7a52", "short1", "hunter2", "abc.def", "home.example", "867-5309", "Hunter", "eyJ",
-                   "c2ln", "horse", "s3cr3t", "smith", "MIIE", "VJTU", "Zm9v", "1234567890"):
+                   "c2ln", "k9", "hckk", "RM0", "HhlH", "horse", "s3cr3t", "smith", "MIIE", "VJTU", "Zm9v", "1234567890"):
         assert secret not in response.text and secret not in file.text
 
 
@@ -621,6 +655,12 @@ def test_unknown_and_foreign_ids_look_the_same(platform):
     assert {answer.status_code for answer in answers} == {404}
     assert len({answer.text for answer in answers}) == 1 and "Bob" not in answers[0].text
     assert alice.get(BUNDLES + "/choices").json()["imports"] == []
+
+
+def test_an_id_that_is_not_text_is_refused(platform):
+    body = r'{"manifest_id": "p09", "case_ids": ["rep_grouped_bread"], "import_ids": ["\ud800"]}'
+    refused = platform.register().post(BUNDLES + "/preview", content=body, headers={"Content-Type": "application/json"})
+    assert refusal(refused) == (422, "invalid_request")
 
 
 def test_signed_out(platform):
