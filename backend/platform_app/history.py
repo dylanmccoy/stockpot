@@ -9,7 +9,7 @@ import re
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import components, conversion_jobs, food_resolution, meals, operations
+from platform_app import components, conversion_jobs, cook_sessions, food_resolution, meals, operations
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
@@ -211,10 +211,13 @@ def dependencies(connection, actor, recipe_id):
         JOIN food_proposals p ON p.id = c.proposal_id WHERE p.recipe_id=:id""", id=recipe_id)["count"]
     parents = components.dependents(connection, actor["household_id"], recipe_id)
     used_in = meals.uses(connection, actor["household_id"], recipe_id)
+    cooking, abandoned = cook_sessions.uses(connection, recipe_id)
     return {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
             **({"dependent_engineering_conversion_count": conversions} if conversions else {}),
             **({"dependent_recipes": parents} if parents else {}),
             **({"dependent_meals": used_in} if used_in else {}),
+            **({"dependent_cook_session_count": cooking} if cooking else {}),
+            **({"abandoned_cook_session_count": abandoned} if abandoned else {}),
             **({"dependent_cooking_plan_count": plans} if plans else {}), **({"dependent_cook_record_count": cooks} if cooks else {}),
             **({"dependent_cook_review_count": reviews} if reviews else {}),
             **({"dependent_grocery_list_count": drafts} if drafts else {}),
@@ -229,6 +232,7 @@ REMOVAL_BLOCKS = (
     ("variants", "Variants still depend on this recipe"),
     ("dependent_recipes", "Other recipes link to this recipe"),
     ("dependent_meals", "Replace or remove this recipe in its meals before permanent removal"),
+    ("dependent_cook_session_count", "Abandon the cook sessions that use this recipe before permanent removal"),
     ("dependent_cook_record_count", "Cook records retain this recipe and its revision"),
     ("dependent_cook_review_count", "Discard dependent cook reviews before permanent removal"),
     ("dependent_cooking_plan_count", "Discard dependent cooking plans before permanent removal"),
@@ -292,6 +296,7 @@ def operation(engine, actor, recipe_id, action, payload):
             conversion_jobs.forget_recipe(connection, actor["household_id"], recipe_id)
             execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
             food_resolution.forget_recipe(connection, actor["household_id"], recipe_id)
+            cook_sessions.forget_recipe(connection, recipe_id)
             execute(connection, "DELETE FROM revisions WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM purge_authorizations WHERE recipe_id = :id", id=recipe_id)
             execute(connection, "DELETE FROM recipes WHERE id = :id", id=recipe_id)

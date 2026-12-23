@@ -209,3 +209,19 @@ def meal(client, dishes, operation="meal", name="Steak dinner", multiplier="2"):
 def dish_of(recipe, factor="1", **changes):
     return {"id": None, "recipe_id": recipe["id"], "revision_id": recipe["revision_id"], "included": True,
             "factor": factor, "selections": {}, "component_choices": [], **changes}
+
+
+def previewed(client, dishes, multiplier="1", **changes):
+    """The body that starts cooking this plan, with the digest of its preview. Every dish needs an ID."""
+    body = {"multiplier": multiplier, "dishes": dishes, **changes}
+    response = client.post("/api/meals/preview", json=body)
+    assert response.status_code == 200, response.text
+    assert response.json()["ready"], response.text
+    return {**body, "preview_digest": response.json()["preview_digest"]}
+
+
+def cook_session(client, dishes, operation="cook", **changes):
+    """Start cooking a plan as it is now."""
+    response = client.post("/api/cook-sessions", json={"operation_id": operation, **previewed(client, dishes, **changes)})
+    assert response.status_code == 201, response.text
+    return response.json()
