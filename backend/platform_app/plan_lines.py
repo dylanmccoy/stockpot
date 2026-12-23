@@ -53,6 +53,12 @@ def held_scale(inputs):
     return "fixed" if mode == "fixed" else None
 
 
+def states_shares(graph, inputs):
+    """Whether a graph says how much each input of a line takes. A complete one then keeps those amounts."""
+    return bool(graph.get("complete")) and all(
+        item.get("remainder") or allocated(item, Fraction(1)) is not None for item in inputs)
+
+
 def _states_line(total, line, convention):
     """Whether a graph's total is still the amount that the line's foods add up to."""
     def measured(value, unit):
@@ -132,10 +138,8 @@ def package_details(package, convention):
     return " × ".join(parts)
 
 
-def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, recipe_factors=None):
+def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, batch=False):
     multiplier = factor(scale)
-    # A batch applies its recipe's fixed lines to the selections first. Its factors are worked out again below.
-    batch = recipe_factors is not None
     selections = selections or {}
     convention = document.get("convention") or "us_customary"
 
@@ -168,9 +172,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
         usual = recipe_factor(line, inputs, totals.get(identity), multiplier, convention)
         if held == "fixed" and batch:
             # The recipe's own fixed lines reach a batch as "fixed" selections, so "normal" is the cook's.
-            # A complete graph keeps the amounts it states.
-            if not (graph["complete"] and all(
-                    item.get("remainder") or allocated(item, Fraction(1)) is not None for item in inputs)):
+            if not states_shares(graph, inputs):
                 usual = multiplier
                 own = [usual if value is None else value for value in own]
         elif held == "fixed":

@@ -237,6 +237,24 @@ test("a changed sauce is approved, saved and reopened by keyboard, and archiving
   });
   await openPlan(page, press);
   await expect(shared(page)).toContainText("200 g tomatoes");
+
+  // The cook's own factor replaces the recipe's, here and after a return to the recipe's scaling.
+  const leaf = shared(page)
+    .getByRole("listitem")
+    .filter({ hasText: "bay leaf" });
+  const scaling = leaf.getByLabel("Scaling for bay leaf");
+  await tabTo(page, scaling);
+  await scaling.selectOption("custom");
+  await tabTo(page, leaf.getByLabel("Custom multiplier for bay leaf"));
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("5");
+  await press(page.getByRole("button", { name: "Preview plan" }));
+  await expect(leaf).toContainText("5 unit bay leaf");
+  await expect(leaf).not.toContainText("Set by the recipe");
+  expect(await phoneWidth(page)).toBeLessThanOrEqual(390);
+  await scaling.selectOption("normal");
+  await press(page.getByRole("button", { name: "Preview plan" }));
+  await expect(leaf).toContainText("1 unit bay leaf · Set by the recipe");
 });
 
 test.describe("on a touch phone", () => {

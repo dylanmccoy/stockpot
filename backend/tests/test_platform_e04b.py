@@ -681,16 +681,72 @@ def test_custom_scale_waits_for_review(platform, quantity, complete, factor, cou
     assert batches(view(client, meal), red)[together][3]["bay leaf"] == counted
 
 
+def bay(plan):
+    return next(i for b in plan["batches"] for i in b["inputs"] if "bay" in i["original"])
+
+
 @pytest.mark.parametrize("complete", [True, False])
-@pytest.mark.parametrize("mode, changes", [("normal", {}), ("fixed", {}), ("custom", {"custom_factor": "5"})])
-def test_naming_a_custom_line_keeps_the_recipes_factor(platform, complete, mode, changes):
+@pytest.mark.parametrize("mode, changes, counted", [
+    ("normal", {}, "3"), ("fixed", {}, "1"), ("custom", {"custom_factor": "5"}, "5")])
+def test_the_cooks_factor_wins_over_the_recipes_in_a_batch(platform, complete, mode, changes, counted):
+    """E04B-D5. As in the recipe's own plan."""
     client = platform.register()
     red, meal, both = custom_dinner(client, "3", None, complete)
+    chosen = scaled(red, "1 bay leaf", mode, **changes)
+    alone = preview(client, red, selections=chosen)
+    assert next(r["amount"]["value"] for r in alone["requirements"] if r["food"] == "bay leaf") == counted
 
+    plan = saved(client, meal, 0, [choice(p, red, selections=chosen) for p in both])
+
+    for shown in (plan, view(client, meal)):
+        assert batches(shown, red)[tuple(sorted(both))][3] == {"tomatoes": "100", "bay leaf": counted}
+        assert shown["expansion"]["complete"]
+        assert (bay(shown)["recipe_scaling"], bay(shown)["set_by_recipe"]) == (True, mode == "normal")
+
+
+def test_uses_with_different_factors_make_their_own_batches(platform):
+    client = platform.register()
+    red, meal, (left, filling) = custom_dinner(client, "3", None, True)
     plan = preview(client, meal, component_choices=[
-        choice(p, red, selections=scaled(red, "1 bay leaf", mode, **changes)) for p in both])
+        choice(left, red, selections=scaled(red, "1 bay leaf", "custom", custom_factor="5")),
+        choice(filling, red, selections=scaled(red, "1 bay leaf", "normal"))])
+    assert [batches(plan, red)[(path,)][3]["bay leaf"] for path in (left, filling)] == ["5", "3"]
 
-    assert batches(plan, red)[tuple(sorted(both))][3]["bay leaf"] == "3"
+
+def test_the_cooks_factor_wins_in_a_meal_and_its_steps(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", stocked(client, fixed_leaves({"quantity": "3", **TRIPLE}, complete=True)))
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "400", identity="temp:left")]})
+    left = (meal["document"]["components"][0]["id"],)
+    five = choice(left, red, selections=scaled(red, "3 bay leaves", "custom", custom_factor="5"))
+    dish = {**fixtures.dish_of(meal, component_choices=[five]), "id": "temp:0"}
+    dinner_ = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": [dish]}).json()["plan"]
+    assert leaves(dinner_["dishes"][0]["batches"][0]) == (["15"], ["15"])
+
+
+@pytest.mark.parametrize("leaf, complete, default, normal", [
+    # A complete graph keeps the amount it states, so "normal" is the recipe's own amount.
+    ({"scale_mode": "fixed", "quantity": "1"}, True, (True, True, "1"), (True, True, "1")),
+    # Otherwise "normal" is the batch scale, which is the cook's choice.
+    ({"scale_mode": "fixed"}, True, (False, True, "1"), (False, False, "1/2")),
+    ({"scale_mode": "fixed"}, False, (False, True, "1"), (False, False, "1/2")),
+])
+def test_a_batch_says_whether_the_recipe_or_the_cook_scales_a_line(platform, leaf, complete, default, normal):
+    client = platform.register()
+    document = sauce(leaf)
+    document["engineering"]["complete"] = complete
+    red = recipe(client, "sauce", document)
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200", identity="temp:left")]})
+    left = (meal["document"]["components"][0]["id"],)
+
+    def shown(mode=None, **changes):
+        selections = scaled(red, "1 bay leaf", mode, **changes) if mode else {}
+        found = bay(preview(client, meal, component_choices=[choice(left, red, selections=selections)]))
+        return found["recipe_scaling"], found["set_by_recipe"], found["amount"]["value"]
+
+    assert shown() == shown("fixed") == default
+    assert shown("normal") == normal
+    assert shown("custom", custom_factor="5") == (default[0], False, "5")
 
 
 def primes_below(limit):
