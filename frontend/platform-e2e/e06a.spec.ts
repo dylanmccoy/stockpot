@@ -391,9 +391,8 @@ test("a reviewed linked method survives reload", async ({
   await expect(page.getByText(/^Tracing/)).toHaveCount(0);
 });
 
-test("an alternative picked by stock still draws", async ({
-  signedInPage: page,
-}) => {
+/** Pasta and its linked sauce, each with butter or olive oil. Only the oil is on hand. */
+async function pasta(page: Page) {
   await count(page, "food:olive-oil", "100");
   const either = (value: string) =>
     line("fat", `${value} g butter or olive oil`, value, BUTTER, [
@@ -404,12 +403,18 @@ test("an alternative picked by stock still draws", async ({
     page,
     chain("Sauce", [either("30")], ["Melt the butter"], { makes: "50" }),
   );
-  await seed(
+  return seed(
     page,
     chain("Pasta", [either("10")], ["Fry"], {
       uses: [{ recipe: sauce, label: "Sauce", amount: "50", step: "Fry" }],
     }),
   );
+}
+
+test("an alternative picked by stock still draws", async ({
+  signedInPage: page,
+}) => {
+  await pasta(page);
   await openRecipe(page, "Pasta");
   await expect(action(page, "Melt the butter (Sauce for Pasta)")).toBeVisible();
   await expect(row(page, "10 g butter or olive oil", "Pasta")).toContainText(
@@ -423,6 +428,49 @@ test("an alternative picked by stock still draws", async ({
   const sauceRow = row(page, "30 g butter or olive oil", "Sauce for Pasta");
   await expect(sauceRow).not.toContainText("Plan:");
   await expect(sauceRow).not.toContainText("Sufficient");
+});
+
+test("a plan for an earlier revision draws the recipe as written", async ({
+  signedInPage: page,
+}) => {
+  const recipe = await pasta(page);
+  await twice(page, recipe);
+  await call(page, "PUT", "/recipes/" + recipe.id, {
+    base_revision: recipe.revision_id,
+    document: { ...recipe.document, title: "Better pasta" },
+  });
+  await openRecipe(page, "Better pasta");
+  await expect(
+    action(page, "Melt the butter (Sauce for Better pasta)"),
+  ).toBeVisible();
+  await button(page, "Show availability").click();
+  // Stock picks olive oil in neither recipe, and the earlier scale is not used.
+  for (const [text, owner] of [
+    ["10 g butter or olive oil", "Better pasta"],
+    ["30 g butter or olive oil", "Sauce for Better pasta"],
+  ]) {
+    await expect(row(page, text, owner).first()).toContainText("Missing");
+    await expect(row(page, text, owner).first()).not.toContainText("Plan:");
+  }
+});
+
+test("a satisfying food that another dish takes leaves the line short", async ({
+  signedInPage: page,
+}) => {
+  await count(page, "food:unsalted-butter", "50");
+  const steak = await seed(page, chain("Steak", [butter("50")], ["Sear"]));
+  const mash = await seed(page, chain("Mash", [butter("50")], ["Boil"]));
+  await call(page, "POST", "/meals", {
+    name: "Pair",
+    multiplier: "1",
+    dishes: [dish(steak), dish(mash)],
+  });
+  await openMeal(page, "Pair (2 dishes)");
+  await button(page, "Show availability").click();
+  const words = page.getByRole("rowheader").locator(".reading-stock");
+  await expect(words.filter({ hasText: /^Sufficient/ })).toHaveCount(1);
+  await expect(words.filter({ hasText: /^Short · 50 g/ })).toHaveCount(1);
+  await expect(words.filter({ hasText: "Missing" })).toHaveCount(0);
 });
 
 const dish = (recipe: Seeded, factor = "1") => ({
