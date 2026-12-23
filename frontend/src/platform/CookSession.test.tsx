@@ -1484,7 +1484,7 @@ test("review waits for an unsaved check", async () => {
   await waitFor(() => expect(review).toHaveAttribute("aria-disabled", "false"));
 });
 
-test("abandoning after a partial record keeps it on screen", async () => {
+test("abandoning keeps a recorded part on screen", async () => {
   const cook_records = [{ id: "record", scope_ids: ["one"] }];
   const { calls, user } = await open({
     [READ]: session({ version: 2, cook_records }),

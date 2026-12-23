@@ -793,7 +793,7 @@ test("a batch offers what is left and marks what is recorded", async () => {
   );
 });
 
-test("an unanswered partial record that arrived is shown as recorded", async () => {
+test("an unanswered request that arrived is shown as recorded", async () => {
   const { calls, user } = await doughReviewed({
     [COMPLETE]: inTurn(lost, partial),
     [READ]: inTurn(pizza(), pizza({ version: 2, cook_records: doughRecorded })),
@@ -813,7 +813,7 @@ test("an unanswered partial record that arrived is shown as recorded", async () 
   expect(document.body).not.toHaveTextContent(/Nothing was recorded/);
 });
 
-test("a repeated partial record shows what happened since", async () => {
+test("a repeated request shows what happened since", async () => {
   const { calls, user } = await doughReviewed({
     [COMPLETE]: inTurn(lost, partial),
     [READ]: inTurn(
@@ -866,7 +866,7 @@ test("two batches that cannot share a new food both lose that credit", async () 
     expect(box).toHaveDisplayValue("Do not add it to stock");
 });
 
-test("changing an unanswered partial record never claims that nothing was recorded", async () => {
+test("a changed retry says that the part was already recorded", async () => {
   const { calls, user } = await doughReviewed(
     {
       [COMPLETE]: inTurn(lost, refusedAsRecorded),
@@ -902,7 +902,7 @@ test("changing an unanswered partial record never claims that nothing was record
   expect(sent(calls, COMPLETE)).toHaveLength(2);
 });
 
-test("a refused or unanswered partial record says what was saved", async () => {
+test("a refused or unanswered request for one part says what was saved", async () => {
   const waits = "Dough waits for a count. Count it on the Stock screen first.";
   const { calls, user } = await doughReviewed(
     {
@@ -986,7 +986,7 @@ test("a refused or unanswered partial record says what was saved", async () => {
   expect(amount("Butter", PIZZA)).toHaveValue("80");
 });
 
-test("a late partial reply reaches no other account or cook session", async () => {
+test("a late reply about one part reaches no other account or cook session", async () => {
   let answer!: (reply: unknown) => void;
   const view = await doughReviewed({
     [COMPLETE]: () => new Promise((resolve) => (answer = resolve)),
