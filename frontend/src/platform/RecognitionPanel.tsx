@@ -17,7 +17,7 @@ import {
   type Decisions,
   type Span,
 } from "./pageReading";
-import { PictureRegion, usePictureUrl } from "./StoredPicture";
+import { PictureStrip, usePictureUrl } from "./StoredPicture";
 import { usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 import { useRecoverableDraft } from "./useRecoverableDraft";
@@ -85,7 +85,7 @@ const ACTIONS: Record<Action, string> = {
 
 const whole = (value: number) => Math.round(value * 100);
 const place = ({ left, right, top, bottom }: Span["region"]) =>
-  `${whole(left)}–${whole(right)}% across, ${whole(top)}–${whole(bottom)}% down`;
+  `about ${whole(left)}–${whole(right)}% across, ${whole(top)}–${whole(bottom)}% down`;
 
 /** One part of the page with its own decision. */
 function Part({
@@ -100,7 +100,7 @@ function Part({
   span: Span;
   number: number;
   page: RecognizedPage;
-  /** The URL of the stored page. */
+  /** The URL of the stored page. Missing when an earlier part shows the same line. */
   picture: string | undefined;
   decision: Decision | undefined;
   /** Missing when nothing can be decided any more. */
@@ -135,11 +135,11 @@ function Part({
           Part {number} · {KINDS[span.kind]}
         </legend>
         {picture && (
-          <PictureRegion
+          <PictureStrip
             url={picture}
             size={page}
             region={span.region}
-            alt={`The page at ${name}`}
+            alt={`The page around ${name}`}
           />
         )}
         <p>
@@ -323,6 +323,12 @@ function Reading({
         the page.
         {choosing && " Nothing is saved until you accept it."}
       </p>
+      <p>
+        The model often places its boxes a few lines away from the words. Each
+        picture below therefore shows several lines, and you may need to scroll
+        it sideways. Find the words in it before you decide. If they are not
+        there, enlarge the whole page.
+      </p>
       {!choosing && (
         <p>
           {accepted
@@ -337,7 +343,11 @@ function Reading({
             span={span}
             number={i + 1}
             page={page}
-            picture={picture}
+            picture={
+              span.needs_decision || span.line !== spans[i - 1]?.line
+                ? picture
+                : undefined
+            }
             decision={decisions[span.id]}
             disabled={busy || draft.unconfirmed}
             onDecide={
