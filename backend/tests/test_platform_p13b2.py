@@ -10,7 +10,7 @@ import sqlite3
 import pytest
 
 from platform_app.preference_subjects import subject_key
-from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, meal, measurement,  # noqa: F401
+from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, meal, measurement,
                                      platform, previewed, purge_preview, race_writes, restore_backup)
 from tests.test_platform_e04b import use
 from tests.test_platform_e07a import member
@@ -85,12 +85,12 @@ class Kitchen(Parting):
 
 
 @pytest.fixture
-def kitchen(platform):  # noqa: F811
+def kitchen(platform):
     return Kitchen(platform)
 
 
 @pytest.fixture
-def mia(platform, kitchen):  # noqa: F811
+def mia(platform, kitchen):
     """Another member of the same household."""
     return kitchen.like(member(platform), "mia")
 
@@ -1343,7 +1343,7 @@ def test_answers_that_do_not_fit_are_refused(kitchen, stocked, changed):
     kitchen.split(changed, kitchen.shares(changed))
 
 
-def test_a_foreign_merge_or_food_is_not_found(platform, kitchen, stocked, changed):  # noqa: F811
+def test_a_foreign_merge_or_food_is_not_found(platform, kitchen, stocked, changed):
     a, b = stocked
     bob = Kitchen(platform, "bob")
     theirs = bob.food("Bob's secret leek")
