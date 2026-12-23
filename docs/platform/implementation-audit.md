@@ -26,7 +26,7 @@ Each ticket has approved acceptance criteria and gets its [Ready check](implemen
 
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
-| [E05B](tickets/E05B.md) · Meal resolution | Expert | 33 | Joint choices and recursive expansion share one stock pool. Derive expected results for competing dishes before optimizing. |
+| [E05B](tickets/E05B.md) · Meal resolution | Expert | 49 | Joint choices and recursive expansion share one stock pool. Derive expected results for competing dishes before optimizing. |
 | [E07A](tickets/E07A.md) · Pinned cooks | Guided | 26 | Specify the frozen snapshot fields and digest. Test two devices starting and editing the same cook session, then abandoning without deductions. |
 | [E07B](tickets/E07B.md) · Timers | Guided | 22 | Write a clock-driven transition table for guidance pause, timer pause, expiry, acknowledgement and cross-device reload. |
 | [E09A](tickets/E09A.md) · Meal completion | Expert | 29 | Design the transaction around replay before version checks and one effect per batch across actors. Race different keys and inject failure. |
