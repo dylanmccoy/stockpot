@@ -95,9 +95,6 @@ const REASONS: Record<NoTime, string> = {
 /** What a change to the recipe would settle. The other reasons follow from these. */
 const lacksTime = (task: ScheduledTask) =>
   !!task.reason && !["waits", "after_untimed_step"].includes(task.reason);
-/** Nobody can say how long it holds its tool. */
-const endless = (task: ScheduledTask) =>
-  !!task.reason && task.reason !== "after_untimed_step";
 
 /** What the schedule promises, and nothing that a missing time leaves open. */
 function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
@@ -254,8 +251,7 @@ export function Timeline({
           <p>
             Equipment: {task.equipment}
             {task.temperature && ` · ${task.temperature}`}
-            {endless(task) &&
-              ". Not compared with other tasks, because it has no finish"}
+            {task.reason && ". Not compared, because its time is not certain"}
           </p>
         )}
         {task.reason && (

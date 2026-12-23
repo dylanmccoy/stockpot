@@ -516,14 +516,14 @@ test.each([
 test("an unanswered overlap qualifies the start and finish", () => {
   const { again } = ask({ conflicts: [overlap()] });
   const open =
-    "One overlap is open. The start and finish hold only if these tasks can overlap. You can cook without answering.";
+    "One overlap is open. With the task times below, the start and finish hold only if these tasks can overlap. Planned again with your answer, tasks can move, and the start and finish may change or stay. You can cook without answering.";
   expect(equipment()).toHaveTextContent(open);
   // Also for a dinner that is late, and in words for one without a finish.
   again({ conflicts: [overlap()], outcome: "impossible", late_minutes: "5" });
   expect(equipment()).toHaveTextContent(open);
   again({ ...none, conflicts: [overlap()] });
   expect(equipment()).toHaveTextContent(
-    "The clock times hold only if these tasks can overlap.",
+    "The task times below hold only if these tasks can overlap.",
   );
   again({
     ...none,
@@ -531,11 +531,13 @@ test("an unanswered overlap qualifies the start and finish", () => {
     conflicts: [overlap({ start_at: null, finish_at: null })],
   });
   expect(equipment()).toHaveTextContent(
-    "If these tasks cannot overlap, the plan has to change.",
+    "If these tasks cannot overlap, work may have to start earlier.",
   );
   expect(equipment()).toHaveTextContent("clock times are not known yet");
   again({ equipment_answers: [said()] });
-  expect(equipment()).toHaveTextContent("No overlap is open.");
+  expect(equipment()).toHaveTextContent(
+    "No overlap is open among the tasks that were compared.",
+  );
   expect(equipment()).not.toHaveTextContent("hold only if");
 });
 
@@ -545,10 +547,12 @@ test("each task shows its equipment, and what was left out of the comparison", (
     tasks: [
       task("mash", "Bake", ["0", "20"], "17:45", "18:05", uses),
       task("greens", "Char", ["0", null], "17:45", null, {
+        id: char,
         equipment: "Oven",
         reason: "no_time",
       }),
       task("salad", "Fry", ["5", "0"], "17:45", "17:50", {
+        id: id("salad", "fry"),
         equipment: "Pan",
         reason: "after_untimed_step",
       }),
@@ -558,12 +562,16 @@ test("each task shows its equipment, and what was left out of the comparison", (
   expect(equipment()).toHaveTextContent(
     "Equipment written in different words is not.",
   );
+  // The summary cannot be read as an oven without clashes.
+  expect(equipment()).toHaveTextContent(
+    "No overlap is open among the tasks that were compared.Not compared: Char in Dish 2: greens (“Oven”), Fry in Dish 3: salad (“Pan”). Their times are not certain, so check the equipment yourself before you start.",
+  );
   const text = rows();
   expect(text[0]).toMatch(/Equipment: Oven · 180 °C$/);
   expect(text[1]).toContain(
-    "Equipment: Oven. Not compared with other tasks, because it has no finish",
+    "Equipment: Oven. Not compared, because its time is not certain",
   );
-  expect(text[2]).toContain("Equipment: Pan | It comes after a step");
+  expect(text[2]).toContain("Equipment: Pan. Not compared, because its time");
   expect(text[3]).not.toContain("Equipment");
 });
 
@@ -595,6 +603,7 @@ test("a conflict is answered, changed and removed", async () => {
 
   expect(heat()).toBeNull();
   await user.click(option("Room for all at once"));
+  expect(equipment()).not.toHaveTextContent("Choose an answer first.");
   await user.type(heat()!, " 180 °C ");
   await user.click(saveAnswers());
   const room = said({
@@ -607,6 +616,9 @@ test("a conflict is answered, changed and removed", async () => {
   again({ equipment_answers: [room], unclear_task_ids: [char] });
   expect(screen.getByRole("list", { name: "Other answers" })).toHaveTextContent(
     "Bake · Dish 1: mash · “Oven” · “180 °C”Char · Dish 2: greens · “Oven” · No temperature recordedSaved answer: room for all at once, at 180 °C where the recipe is unclear.",
+  );
+  expect(equipment()).toHaveTextContent(
+    "Tasks at different oven temperatures still take turns.",
   );
   expect(option("Room for all at once")).toBeChecked();
   await user.click(option("One at a time"));

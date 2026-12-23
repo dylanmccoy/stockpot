@@ -73,8 +73,11 @@ export function useEquipmentAnswers(
           ),
       ),
     );
-  const choose = (key: string, choice: Choice) =>
+  function choose(key: string, choice: Choice) {
     setChosen((all) => unsaved({ ...all, [key]: choice }));
+    // It was about what was chosen before.
+    setError("");
+  }
   // A choice made while a save was on its way stays.
   useEffect(() => setChosen(unsaved), [schedule]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -160,6 +163,9 @@ export function Equipment({
   const conflicts = questions.filter((each) => each.conflict);
   const others = questions.filter((each) => !each.conflict);
   const compared = schedule.tasks.some((task) => task.equipment);
+  const uncertain = schedule.tasks.filter(
+    (task) => task.equipment && task.reason,
+  );
 
   const row = ({ key, task_ids, conflict, saved: answer }: Question) => {
     const tasks = task_ids.map(about);
@@ -215,11 +221,8 @@ export function Equipment({
           {option("exclusive", "One at a time")}
           {option("shared", "Room for all at once")}
           {option("", "No answer")}
-          {choice.use === "shared" && conflict?.cause === "temperature" && (
-            <p>
-              Tasks at different temperatures still take turns. The others can
-              share.
-            </p>
+          {choice.use === "shared" && tasks.some((t) => t.temperature) && (
+            <p>Tasks at different oven temperatures still take turns.</p>
           )}
           {asksHeat && (
             <label>
@@ -244,7 +247,7 @@ export function Equipment({
   return (
     <section aria-label="Shared equipment">
       <h4>Shared equipment</h4>
-      {!!conflicts.length && (
+      {conflicts.length ? (
         <p className="cook-flag">
           <strong>
             {conflicts.length === 1
@@ -252,14 +255,28 @@ export function Equipment({
               : `${conflicts.length} overlaps are open.`}
           </strong>{" "}
           {schedule.finish_at
-            ? "The start and finish hold only if these tasks can overlap."
+            ? "With the task times below, the start and finish hold only if these tasks can overlap. Planned again with your answer, tasks can move, and the start and finish may change or stay."
             : schedule.tasks.some((task) => task.start_at)
-              ? "The clock times hold only if these tasks can overlap."
-              : "If these tasks cannot overlap, the plan has to change."}{" "}
+              ? "The task times below hold only if these tasks can overlap."
+              : "If these tasks cannot overlap, work may have to start earlier."}{" "}
           You can cook without answering.
         </p>
+      ) : (
+        <p>No overlap is open among the tasks that were compared.</p>
       )}
-      {!conflicts.length && <p>No overlap is open.</p>}
+      {!!uncertain.length && (
+        <p className="cook-flag">
+          <strong>Not compared:</strong>{" "}
+          {uncertain
+            .map(({ id, equipment }) => {
+              const { label, dish } = about(id);
+              return `${label} in ${dish} (“${equipment}”)`;
+            })
+            .join(", ")}
+          . {uncertain.length === 1 ? "Its time is" : "Their times are"} not
+          certain, so check the equipment yourself before you start.
+        </p>
+      )}
       {compared && (
         <p>
           Only the same wording, or two ovens, are compared. Equipment written

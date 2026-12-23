@@ -52,8 +52,8 @@ class Use:
     temperature: str | None
 
     @property
-    def tool(self):
-        """Equal for two uses that are compared."""
+    def tool_key(self):
+        """Equal for two uses that are compared. The words themselves are `equipment`."""
         return OVEN if names_oven(self.equipment) else self.equipment.strip().casefold()
 
 
@@ -68,13 +68,13 @@ def uses(snapshot):
 
 def unclear(found):
     """The oven tasks whose temperature only the cook can tell."""
-    return sorted(name for name, each in found.items() if each.tool is OVEN and heat(each.temperature) is None)
+    return sorted(name for name, each in found.items() if each.tool_key is OVEN and heat(each.temperature) is None)
 
 
 def check(answers, found):
     """Refuse an answer that these uses cannot have. Raises `ValueError` with what to tell the cook."""
     for answer in answers:
-        tools = {found[name].tool if name in found else None for name in answer["task_ids"]}
+        tools = {found[name].tool_key if name in found else None for name in answer["task_ids"]}
         if None in tools:
             raise ValueError("Answer only for actions of this cook session that name their equipment")
         if len(tools) > 1:
@@ -95,7 +95,7 @@ def kept_apart(answers, found):
         names = answer["task_ids"]
         if answer["use"] == "exclusive":
             groups.add(frozenset(names))
-        elif found[names[0]].tool is OVEN:
+        elif found[names[0]].tool_key is OVEN:
             heats = _heats(names, found, heat(answer["temperature"]))
             groups |= {frozenset((one, other)) for (one, hot), (other, cold) in combinations(zip(names, heats), 2)
                        if _clash(hot, cold)}
@@ -105,12 +105,12 @@ def kept_apart(answers, found):
 def _confirmed(names, answers, found):
     """Whether the cook said that there is room for all of these at once, at temperatures that are all clear."""
     return any(answer["use"] == "shared" and names <= set(answer["task_ids"]) and (
-        found[min(names)].tool is not OVEN or None not in _heats(names, found, heat(answer["temperature"])))
+        found[min(names)].tool_key is not OVEN or None not in _heats(names, found, heat(answer["temperature"])))
         for answer in answers)
 
 
 def _cause(names, found):
-    if found[names[0]].tool is not OVEN:
+    if found[names[0]].tool_key is not OVEN:
         return "same_tool"
     heats = _heats(names, found)
     if any(_clash(one, other) for one, other in combinations(heats, 2)):
@@ -121,16 +121,17 @@ def _cause(names, found):
 def conflicts(answers, found, tasks):
     """Each largest set of `tasks` that need one tool at one moment, unless the cook confirmed it.
 
-    `tasks` are the solver's. One without a finish is not compared. A tool is held from the start of a task
+    `tasks` are the solver's. One with a `reason` has no finish or only an earliest one, so it is not compared.
+    A tool is held from the start of a task
     until just before its finish, so one that starts at that moment does not overlap.
     """
     times = {task["id"]: (Fraction(task["start"]), Fraction(task["finish"]))
-             for task in tasks if task["id"] in found and task["finish"] is not None}
+             for task in tasks if task["id"] in found and task["reason"] is None}
     moments = {}
     for name, (start, finish) in times.items():
         if start < finish:
             # At one moment, what finishes comes first.
-            moments.setdefault(found[name].tool, []).extend(((finish, 0, name), (start, 1, name)))
+            moments.setdefault(found[name].tool_key, []).extend(((finish, 0, name), (start, 1, name)))
     listed = []
     for events in moments.values():
         using, grown = set(), False

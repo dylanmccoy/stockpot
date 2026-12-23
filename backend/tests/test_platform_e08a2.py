@@ -129,6 +129,8 @@ def test_a_missing_time_never_proves_too_much():
             plan = solved(dish("d", *partly), apart=ids(groups), node_limit=limit)
             assert plan["finish"] is None and Fraction(plan["proven_minutes"]) <= best, (partly, groups)
             timed = [a for a in partly if times(plan)["d", a["id"]][1] is not None]
+            unlinked = solved(dish("d", *actions, steps=["extra"]), apart=ids(groups), node_limit=limit)
+            assert Fraction(unlinked["proven_minutes"]) <= best
             held = [[each for each in group if each in {a["id"] for a in timed}] for group in groups]
             at = {line: found for (_, line), found in times(plan).items()}
             assert all(at[prior][1] is not None for a in timed for prior in a["prerequisites"])
@@ -405,6 +407,30 @@ def test_missing_times_claim_nothing_about_tools(kitchen):
                             ("sauce", "bake"): (None, None), ("steak", "bake"): (None, None)}
     # The three recorded waits take 60 minutes one after the other.
     assert told(turns) == {"earliest_finish_at": utc("18:45")} and turns["conflicts"] == []
+
+
+def test_an_earliest_time_is_no_turn_at_a_tool(kitchen):
+    client = kitchen.register()
+    # The bake waits for a filling that has no time, so it starts at 17:45 at the earliest.
+    pie = method(action("bake", "0", "20", equipment="Oven", temperature="220 °C"),
+                 action("glaze", "5", after=["bake"], equipment="Brush"))
+    pie["steps"].insert(0, {"id": "temp:filling", "text": "Make the filling."})
+    rested = method(action("rest", "0", "20"), action("bake", "0", "20", after=["rest"], equipment="Oven", temperature="180 °C"))
+    identity, _ = cooking(client, pie, baked(), rested)
+
+    def told_of(shown):
+        return {(t["scope_id"], t["line_id"]): (t["start_at"], t["finish_at"], t["reason"]) for t in shown["tasks"]}
+    late = "after_untimed_step"
+    asked = planned(client, identity, plating_minutes="0")
+    assert told_of(asked)["mash", "bake"] == (utc("17:45"), utc("18:05"), late) and overlaps(asked) == []
+    turns = planned(client, identity, 2, plating_minutes="0", equipment_answers=[answer("mash", "asparagus", "sauce")])
+    found = told_of(turns)
+    # Nobody can say when its turn is. The two with times keep them, and never wait for it.
+    assert found["mash", "bake"] == found["mash", "glaze"] == (None, None, late)
+    assert found["asparagus", "bake"] == (utc("17:45"), utc("18:05"), None)
+    assert found["sauce", "bake"] == (utc("18:05"), utc("18:25"), None)
+    # The three bakes still take an hour between them, and the glaze follows one of them.
+    assert told(turns)["earliest_finish_at"] >= utc("18:45")
 
 
 def test_no_answers_change_no_schedule(kitchen):

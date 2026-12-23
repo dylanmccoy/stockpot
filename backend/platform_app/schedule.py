@@ -482,7 +482,8 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
 
     `plating_minutes` and `target` are texts such as "5", "1/2" or "-30". Times count from the
     earliest moment work can start, and `target` is when plating should be over. At most
-    `node_limit` tasks are placed while looking for a better order than the first. `recorded` holds
+    `node_limit` tasks are placed while looking for a better order than the first, and as many again for the
+    least that any order takes when a task in `apart` has no firm finish. `recorded` holds
     the scope IDs of the dishes and batches that are done. They get no tasks. `apart` holds groups of
     task IDs, and no two tasks of one group ever overlap. An ID that is no task here holds nothing.
     """
@@ -493,23 +494,24 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     firm = _find_times(tasks)
     unit = _unit([minutes for task in tasks for minutes in (task.active, task.passive) if minutes]
                  + ([aim] if aim else []))
-    # One without a finish would hold its tool for nobody knows how long, so it gets no turn and no start.
-    # Its recorded minutes still take the cook's hands, which this first search counts.
-    endless, taken = {task for group in groups for task in group if task.starts and not task.finishes}, 0
-    if endless:
-        trial = _Kitchen(tasks, unit, [group - endless for group in groups])
+    # Without a firm finish nobody knows until when a task holds its tool, so it gets no turn, and no start.
+    # What its recorded minutes take is certain all the same. A first search counts that.
+    turnless, with_turnless = {task for group in groups for task in group if task.starts and task.reason}, 0
+    if turnless:
+        trial = _Kitchen(tasks, unit, [{task for task in group if task.finishes} for group in groups])
         _, stopped = trial.arrange(node_limit)
-        taken = 0 if stopped else trial.reach
-        for task in endless:
-            task.starts = False
+        with_turnless = 0 if stopped else trial.reach
+        for task in tasks:
+            if task in turnless or not all(prior.finishes or prior.loose for prior in task.waits_for):
+                task.starts = False
     kitchen = _Kitchen(tasks, unit, groups)
     nodes, stopped = kitchen.arrange(node_limit)
     starts, least, total = kitchen.start, max(kitchen.path), kitchen.reach if firm else None
     # No order is over sooner, whatever the missing minutes are. The cook has one pair of hands for all of them,
     # and each group has one tool.
-    span = dict(zip(tasks, kitchen.span))
-    in_turn = max((sum(span[task] for task in group) for group in groups), default=0)
-    proven = (max(least, in_turn, taken, sum(kitchen.active), 0 if stopped else kitchen.reach) if total is None else
+    spans = dict(zip(tasks, kitchen.span))
+    in_turn = max((sum(spans[task] for task in group) for group in groups), default=0)
+    proven = (max(least, in_turn, with_turnless, sum(kitchen.active), 0 if stopped else kitchen.reach) if total is None else
               max(least, in_turn) if stopped else total)
     begin, outcome = 0, None
     if aim is not None:
@@ -520,7 +522,7 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     def told(value):
         return None if value is None else str(Fraction(value, unit))
 
-    ends = [start + span if task.finishes else None for (task, span), start in zip(span.items(), starts)]
+    ends = [start + span if task.finishes else None for (task, span), start in zip(spans.items(), starts)]
     # Ready is when the dish itself is done. A batch that is only a planned extra still delays serving.
     late = {task.dish_id for task in tasks if not task.finishes}
     ready = {dish["dish_id"]: None if dish["dish_id"] in late else

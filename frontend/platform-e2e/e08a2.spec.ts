@@ -62,7 +62,7 @@ test("an oven conflict answered by keyboard", async ({ page }) => {
   expect(await focusShows(page)).toBe(true);
   await press(page, save(page));
   await expect(plan(page)).toContainText(/Start at 5:50\sPM to be ready at/);
-  await expect(shared(page)).toContainText("No overlap is open.");
+  await expect(shared(page)).toContainText("No overlap is open among");
   await expect(shared(page)).toContainText("Saved answer: one at a time.");
   await page.screenshot({ path: "shots/e08a2/answered.png", fullPage: true });
 
