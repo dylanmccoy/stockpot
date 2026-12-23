@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { test } from "./fixtures";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
@@ -171,4 +171,93 @@ test("a cooking plan and a grocery list saved without a reply reopen as saved", 
   await page.getByRole("button", { name: "Save cooking plan" }).click();
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await expect(page.getByLabel("Cooking scale")).toHaveValue("3");
+});
+
+/** Lets the server make the next write to `path`, and loses its reply. Returns the keys sent. */
+async function loseNextReply(page: Page, path: RegExp) {
+  const operations: string[] = [];
+  await page.route(path, async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    operations.push(route.request().postDataJSON().operation_id);
+    if (operations.length > 1) return route.fallback();
+    expect((await route.fetch()).ok()).toBe(true);
+    await route.abort("failed");
+  });
+  return operations;
+}
+
+test("a conversion saved without a reply keeps later edits and reopens as saved", async ({
+  signedInPage: page,
+}) => {
+  await page.getByRole("button", { name: "New recipe" }).click();
+  await page.getByLabel("Title").fill("Butter sauce");
+  await page.getByRole("button", { name: "Add ingredient" }).click();
+  await page.getByLabel("Ingredient 1", { exact: true }).fill("100 g butter");
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page.getByLabel("Step 1", { exact: true }).fill("Melt the butter.");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByText("Revision 1")).toBeVisible();
+  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await page.getByRole("button", { name: "Start conversion draft" }).click();
+  await page.getByRole("button", { name: "Add action" }).click();
+  const label = page.getByLabel("label", { exact: true });
+  const save = page.getByRole("button", { name: "Save draft" });
+  const elsewhere = page.getByRole("group", {
+    name: "Draft changed elsewhere",
+  });
+  await label.fill("Melt");
+  await page.getByLabel("Add input").selectOption("0");
+
+  // Later edits follow the confirmed save in one press.
+  const first = await loseNextReply(page, /\/engineering-conversions\/[^/]+$/);
+  await save.click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await label.fill("Melt gently");
+  await save.click();
+  await expect(page.getByText("Draft saved.")).toBeVisible();
+  await expect(elsewhere).toHaveCount(0);
+  await expect(page.getByText("Draft · saved version 3")).toBeVisible();
+  expect(first).toHaveLength(3);
+  expect(first[1]).toBe(first[0]);
+
+  // A reload finds the save the server made.
+  await page.unrouteAll();
+  const second = await loseNextReply(page, /\/engineering-conversions\/[^/]+$/);
+  await label.fill("Melt slowly");
+  await save.click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await page.reload();
+  await page.getByRole("button", { name: "Load library" }).click();
+  await page.getByRole("button", { name: "Butter sauce" }).click();
+  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  await expect(page.getByText("Draft · saved version 4")).toBeVisible();
+  await expect(label).toHaveValue("Melt slowly");
+  await expect(elsewhere).toHaveCount(0);
+  await expect(save).toBeDisabled();
+  expect(second).toHaveLength(2);
+  expect(second[1]).toBe(second[0]);
+});
+
+test("image text saved without a reply keeps what was typed since", async ({
+  signedInPage: page,
+}) => {
+  await page.getByRole("button", { name: "Recipe from an image" }).click();
+  await page
+    .getByLabel(/^Photo, screenshot/)
+    .setInputFiles("platform-e2e/images/rotated-photo.jpg");
+  await page.getByRole("button", { name: "Upload image" }).click();
+  const box = page.getByLabel("Transcription");
+  await box.fill("Pancakes");
+  const operations = await loseNextReply(page, /\/transcript$/);
+  await page.getByRole("button", { name: "Save text" }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await box.fill("Pancakes for two");
+  await page.getByRole("button", { name: "Save text" }).click();
+  await expect(page.getByText("Text saved.")).toBeVisible();
+  await expect(
+    page.getByText("Saved version 3", { exact: true }),
+  ).toBeVisible();
+  await expect(box).toHaveValue("Pancakes for two");
+  expect(operations).toHaveLength(3);
+  expect(operations[1]).toBe(operations[0]);
 });

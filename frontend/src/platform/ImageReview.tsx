@@ -6,13 +6,9 @@ import {
   RequestError,
   sessionFetch,
 } from "./api";
-import {
-  readPrivateDraft,
-  removePrivateDraft,
-  writePrivateDraft,
-} from "./draftStorage";
 import { ImageRefusal, readImageFile, type ImageFile } from "./imageFile";
 import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
+import { useRecoverableDraft } from "./useRecoverableDraft";
 import "./ImageReview.css";
 
 type Item = {
@@ -44,7 +40,8 @@ export type Transcript = {
   } | null;
 };
 type Chosen = ImageFile & { file: File };
-type Cached = { text: string };
+/** An image with the text saved for it. */
+type Saved = { source: ImageSource; transcript: Transcript };
 
 const MAX_TEXT = 100_000;
 
@@ -171,12 +168,7 @@ export function ImageReview({
   const [attribution, setAttribution] = useState("");
   const [origin, setOrigin] = useState("");
   const [refused, setRefused] = useState(false);
-  const [source, setSource] = useState<ImageSource | null>(null);
   const [image, setImage] = useState<Blob | null>(null);
-  const [saved, setSaved] = useState<Transcript | null>(null);
-  const [text, setText] = useState("");
-  // Saved text from another device, waiting for the user to choose.
-  const [elsewhere, setElsewhere] = useState<Transcript | null>(null);
   const [gone, setGone] = useState(false);
   const [status, setStatus] = useState("");
   const {
@@ -187,13 +179,42 @@ export function ImageReview({
     error,
     setError,
   } = usePanelRequest();
-  const [token] = useState(() => sessionStorage.getItem("platform-token"));
   const reading = useRef(0);
   const uploadKey = useRef<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
+  const draft = useRecoverableDraft<Saved, string>({
+    scope: ({ source }) => "image:" + source.id,
+    // Approval closes the text without giving it a new version.
+    revision: ({ source, transcript }) =>
+      transcript.version + (source.state === "review" ? "" : ":approved"),
+    value: ({ transcript }) => transcript.text,
+    prepare: (text) => text,
+    adopt: (text) => text,
+    merge: (text) => text,
+    send: async ({ id, revision, value }, { source }) => {
+      const next = await write<{ version: number }>(
+        "/image-sources/" + source.id + "/transcript",
+        "PATCH",
+        { operation_id: id, version: Number(revision), text: value },
+      );
+      return (
+        next && {
+          source: { ...source, state: "review" },
+          transcript: { version: next.version, text: value, reading: null },
+        }
+      );
+    },
+  });
+  const { open: openDraft, keep: keepDraft, record } = draft;
+  const text = draft.value ?? "";
+  const saved = record?.transcript;
+  // A newer saved text, waiting for the user to choose.
+  const elsewhere = draft.latest?.transcript;
+  const source = (draft.latest ?? record)?.source ?? null;
   const editing = source?.state === "review" && !gone;
-  const dirty = !!saved && text !== saved.text;
+  // After a lost reply the server may hold either text.
+  const dirty = draft.changed || draft.unconfirmed;
   const length = [...text].length;
 
   const run = useCallback(
@@ -219,44 +240,18 @@ export function ImageReview({
         requestImage(path + "/image"),
       ]);
       if (!next || !transcript) return;
-      const scope = "image:" + id;
-      const cached = readPrivateDraft<Cached>(
-        scope,
-        String(transcript.version),
-        token,
-      );
-      const mine =
-        cached && cached.value.text !== transcript.text ? cached : null;
-      if (cached && !mine) removePrivateDraft(scope, cached.revision);
-      // Unsaved text keeps the version it started from until the user chooses, so a reload asks again.
-      const behind =
-        !!mine &&
-        (mine.revision !== String(transcript.version) ||
-          next.state !== "review");
-      setSource(next);
       setImage(picture);
       setGone(false);
       setChosen(null);
-      setText(mine?.value.text ?? transcript.text);
-      setSaved(
-        behind ? { ...transcript, version: Number(mine.revision) } : transcript,
-      );
-      setElsewhere(behind ? transcript : null);
+      // The cook's own earlier save leaves nothing to choose.
+      if (await openDraft({ source: next, transcript })) keepDraft();
     },
-    [read, token],
+    [read, openDraft, keepDraft],
   );
 
   useEffect(() => {
     void run(initialId ? () => open(initialId) : list);
   }, [initialId, list, open, run]);
-
-  useEffect(() => {
-    if (!source || !saved || source.state !== "review") return;
-    const scope = "image:" + source.id;
-    if (dirty || elsewhere)
-      writePrivateDraft<Cached>(scope, String(saved.version), token, { text });
-    else removePrivateDraft(scope, String(saved.version));
-  }, [source, saved, text, dirty, elsewhere, token]);
 
   function clearFile() {
     reading.current += 1;
@@ -344,36 +339,35 @@ export function ImageReview({
         read<ImageSource>(path),
         read<Transcript>(path + "/transcript"),
       ]);
-      if (latest) setSource(latest);
-      if (transcript?.text === text) setSaved(transcript);
-      else setElsewhere(transcript);
+      if (latest && transcript) {
+        const next = { source: latest, transcript };
+        if (transcript.text === text) draft.start(next);
+        else draft.review(next);
+      }
     }
     throw e;
   }
 
   async function save() {
-    const next = await write<{ version: number }>(
-      "/image-sources/" + source!.id + "/transcript",
-      "PATCH",
-      { version: saved!.version, text },
-    ).catch(settle);
-    if (!next) return;
-    removePrivateDraft("image:" + source!.id, String(saved!.version));
-    setSaved({ version: next.version, text, reading: null });
-    await preview("Text saved.");
+    let outcome = await draft.save().catch(settle);
+    if (outcome?.edited) {
+      // Only an earlier save of this same text came first, so the rest can follow it.
+      draft.keep();
+      outcome = await draft.save().catch(settle);
+    }
+    if (outcome) await preview("Text saved.", outcome.saved.source);
   }
 
-  async function preview(done: string) {
+  async function preview(done: string, of = source!) {
     const latest = await read<Transcript>(
-      "/image-sources/" + source!.id + "/transcript",
+      "/image-sources/" + of.id + "/transcript",
     ).catch(() => {
       throw new Error(
         (done + " The recipe preview could not be loaded.").trim(),
       );
     });
     if (!latest) return;
-    setSaved(latest);
-    setText(latest.text);
+    draft.start({ source: of, transcript: latest });
     setStatus(done);
   }
 
@@ -384,7 +378,10 @@ export function ImageReview({
       version: saved!.version,
     }).catch(settle);
     if (!done) return;
-    setSource({ ...source!, ...done, approved_version: done.version });
+    draft.start({
+      source: { ...source!, ...done, approved_version: done.version },
+      transcript: saved!,
+    });
     setStatus("Approved and saved as a recipe.");
   }
 
@@ -399,10 +396,11 @@ export function ImageReview({
     )
       return;
     const done = await write("/image-sources/" + source!.id, "DELETE", {
-      version: saved!.version,
+      // The version the text on screen came from, so a newer one is never removed unseen.
+      version: parseInt(draft.revision!),
     }).catch(settle);
     if (!done) return;
-    removePrivateDraft("image:" + source!.id, String(saved!.version));
+    draft.discard();
     leave();
     setStatus(
       rejecting
@@ -413,21 +411,9 @@ export function ImageReview({
   }
 
   function leave() {
-    setSource(null);
+    draft.close();
     setImage(null);
-    setSaved(null);
-    setText("");
-    setElsewhere(null);
     setGone(false);
-  }
-
-  function resolve(keepMine: boolean) {
-    if (!elsewhere || !source || !saved) return;
-    removePrivateDraft("image:" + source.id, String(saved.version));
-    setSaved(elsewhere);
-    if (!keepMine) setText(elsewhere.text);
-    setElsewhere(null);
-    setError("");
   }
 
   const waiting = elsewhere
@@ -557,18 +543,30 @@ export function ImageReview({
           {elsewhere && (
             <div role="group" aria-label="Text changed elsewhere">
               <p>
-                Another device{" "}
-                {source.state === "review" ? "saved" : "approved"} this text as
-                version {elsewhere.version}. Your own text is still in the box
-                below.
+                {source.state === "review"
+                  ? `This text was saved as version ${elsewhere.version} after you started yours.`
+                  : `Another device approved this text as version ${elsewhere.version}.`}{" "}
+                Your own text is still in the box below.
               </p>
               <pre>{elsewhere.text || "(empty)"}</pre>
               {source.state === "review" && (
-                <button type="button" onClick={() => resolve(true)}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    draft.keep();
+                    setError("");
+                  }}
+                >
                   Keep my text
                 </button>
               )}
-              <button type="button" onClick={() => resolve(false)}>
+              <button
+                type="button"
+                onClick={() => {
+                  draft.start(draft.latest!);
+                  setError("");
+                }}
+              >
                 Use the saved text
               </button>
             </div>
@@ -589,7 +587,7 @@ export function ImageReview({
                   value={text}
                   readOnly={!editing}
                   aria-describedby="transcript-state"
-                  onChange={(e) => setText(e.target.value)}
+                  onChange={(e) => draft.change(e.target.value)}
                 />
               </label>
               <p id="transcript-state">

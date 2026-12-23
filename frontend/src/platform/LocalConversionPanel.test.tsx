@@ -884,6 +884,39 @@ test("keeping my edits twice still names the version they started from", async (
   expect(calls("PATCH")[1].body).toMatchObject({ version: 3, drafted_from: 1 });
 });
 
+test("polling after a lost save reply does not offer the cook's own save", async () => {
+  let server: Conversion = {
+    ...conversion,
+    generation: generation({ state: "submitted" }),
+  };
+  serve({
+    ...opening(server),
+    "GET /engineering-conversions/c": () => server,
+    "PATCH /engineering-conversions/c": (body) => {
+      const first = server.version === 1;
+      if (first)
+        server = {
+          ...server,
+          version: 2,
+          document: (body as { document: Document }).document,
+        };
+      return first ? fake.lost() : server;
+    },
+  });
+  const user = fakeClock();
+  show();
+  await user.click(await screen.findByRole("button", { name: "Add action" }));
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByRole("alert");
+  await poll();
+  expect(
+    screen.queryByRole("group", { name: "Draft changed elsewhere" }),
+  ).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  expect(await screen.findByText("Draft saved.")).toBeVisible();
+  expect(calls("PATCH")[1].body).toEqual(calls("PATCH")[0].body);
+});
+
 test("a reload after keeping my edits still names the version they started from", async () => {
   const running = {
     ...conversion,

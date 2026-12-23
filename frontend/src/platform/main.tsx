@@ -234,7 +234,7 @@ export function App() {
         ? { document: proposed ?? recipe?.document ?? empty(), reason }
         : undefined,
     );
-    if (confirming) void run(() => confirming);
+    if (confirming) void run(async () => void (await confirming));
   }
   function discardEditor() {
     draft.discard();

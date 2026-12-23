@@ -60,10 +60,13 @@ type Draft<Saved, Value> = Kept<Value> & {
  *
  * - `open` restores this tab's copy of the draft. Without one it starts from `saved`, or
  *   from `proposed` edits to it. It returns a promise when an unconfirmed save must be
- *   sent again first. Until that settles there is no draft to show. It rejects only when
- *   the save is still unconfirmed.
+ *   sent again first. Until that settles there is no draft to show. It resolves to whether
+ *   `latest` is only that save, so nobody else changed anything. It rejects only when the
+ *   save is still unconfirmed. A copy that already reads as a newer `saved` does is
+ *   dropped, since there is nothing to choose.
  * - `start` drops the open draft and edits `saved` as it stands.
- * - `save` sends the draft. After a lost reply it first repeats that save unchanged.
+ * - `save` sends the draft. After a lost reply it first repeats that save unchanged. If
+ *   that is refused it was never made, so any later edits are sent instead.
  *   `edited` means the draft holds changes made after the confirmed save was sent. They
  *   need a review before they can be saved. Null means there is nothing to report.
  * - `review` offers a newer record. Nothing can be saved until `keep` moves the draft
@@ -158,25 +161,38 @@ export function useRecoverableDraft<Saved, Value>(
       !sameValue(of().prepare(now.current!.value), sent) &&
       !sameValue(adopted(saved, sent), of().value(saved));
 
+    /** Whether the draft already reads as `record` does, so there is nothing to choose. */
+    const says = (record: Saved) =>
+      sameValue(now.current?.value, of().value(record));
+
     /** Settles a save whose reply was lost, when the record has moved since. */
     async function confirm(draft: Open, pending: PendingSave<Value>) {
       try {
         const reply = await deliver(draft, pending);
-        if (!reply) return;
+        if (!reply) return false;
         const same = of().revision(reply.saved) === of().revision(draft.record);
-        if (same && !editedSince(reply.saved, pending.value))
+        if (
+          (same && !editedSince(reply.saved, pending.value)) ||
+          says(draft.record)
+        )
           start(draft.record);
-        else carryOn(reply.saved, pending.value, draft.record);
+        else {
+          carryOn(reply.saved, pending.value, draft.record);
+          return same;
+        }
       } catch (e) {
         // The latest record is on screen to compare, so a refusal needs no report.
         if (!isFinal(e)) throw e;
+        if (now.current?.opened === draft.opened && says(draft.record))
+          start(draft.record);
       } finally {
         if (now.current?.opened === draft.opened && now.current.confirming)
           set({ ...now.current, confirming: false });
       }
+      return false;
     }
 
-    function open(saved: Saved, proposed?: Value): Promise<void> | null {
+    function open(saved: Saved, proposed?: Value): Promise<boolean> | null {
       const draft = fresh(saved);
       const kept = readPrivateDraft<Partial<Kept<Value>>>(
         draft.scope,
@@ -184,12 +200,16 @@ export function useRecoverableDraft<Saved, Value>(
         draft.owner,
       );
       const { value, base, pending = null } = kept?.value ?? {};
-      if (!kept || value === undefined || base === undefined) {
+      const known = kept && value !== undefined && base !== undefined;
+      const moved = !!kept && kept.revision !== draft.revision;
+      // The record caught up with the copy, so there is nothing left to choose.
+      const done = moved && !pending && sameValue(value, draft.value);
+      if (!known || done) {
+        if (done) removePrivateDraft(draft.scope, kept.revision);
         set(draft);
         if (proposed !== undefined) update({ value: proposed });
         return null;
       }
-      const moved = kept.revision !== draft.revision;
       const restored = {
         ...draft,
         value,
@@ -220,7 +240,20 @@ export function useRecoverableDraft<Saved, Value>(
         value,
       };
       update({ value, pending });
-      const reply = await deliver(draft, pending);
+      let reply: Awaited<ReturnType<typeof deliver>>;
+      try {
+        reply = await deliver(draft, pending);
+      } catch (e) {
+        const mine = now.current;
+        if (
+          draft.pending &&
+          isFinal(e) &&
+          mine?.opened === draft.opened &&
+          !sameValue(of().prepare(mine.value), pending.value)
+        )
+          return save();
+        throw e;
+      }
       if (!reply) return null;
       const edited = editedSince(reply.saved, pending.value);
       if (edited) carryOn(reply.saved, pending.value, reply.saved);

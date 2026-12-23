@@ -13,7 +13,7 @@ import {
   type ImageSource,
   type Transcript,
 } from "./ImageReview";
-import { clearPrivateDrafts, writePrivateDraft } from "./draftStorage";
+import { clearPrivateDrafts } from "./draftStorage";
 import { renderPanel } from "./fakeServer";
 
 type Call = {
@@ -532,8 +532,114 @@ test("a lost save reply is retried with the same key", async () => {
   expect(sent("PATCH")[0].body).toEqual(sent("PATCH")[1].body);
 });
 
+/** A server that keeps each text once, and loses the reply to the first save. */
+function losesFirstSave() {
+  let latest = read("Pancakes", 2);
+  const replies = new Map<string, number>();
+  serve({
+    "GET /image-sources/s/transcript": () => ({ body: latest }),
+    "PATCH /image-sources/s/transcript": (call) => {
+      const { operation_id, version, text } = call.body as {
+        operation_id: string;
+        version: number;
+        text: string;
+      };
+      const before = replies.get(operation_id);
+      if (before) return { body: { version: before } };
+      if (version !== latest.version)
+        return {
+          status: 409,
+          body: {
+            detail: { code: "transcript_changed", message: "Changed." },
+          },
+        };
+      latest = read(text, version + 1);
+      replies.set(operation_id, latest.version);
+      if (replies.size === 1) throw new TypeError("offline");
+      return { body: { version: latest.version } };
+    },
+  });
+  return () => latest;
+}
+
+test("text typed after a lost save reply is saved after that save is confirmed", async () => {
+  const latest = losesFirstSave();
+  const user = userEvent.setup();
+  show();
+  await user.type(await box(), " one");
+  await user.click(button("Save text"));
+  await screen.findByRole("alert");
+  await user.type(await box(), " two");
+  await user.click(button("Save text"));
+  expect(await screen.findByText("Text saved.")).toBeVisible();
+  expect(
+    screen.queryByRole("group", { name: "Text changed elsewhere" }),
+  ).toBeNull();
+  expect(latest()).toMatchObject({ version: 4, text: "Pancakes one two" });
+  const [first, second] = sent("PATCH");
+  expect(second.body).toEqual(first.body);
+});
+
+test("text typed after a lost save reply is still unsaved after a reload, with nothing to choose", async () => {
+  const latest = losesFirstSave();
+  const user = userEvent.setup();
+  const first = show();
+  await user.type(await box(), " one");
+  await user.click(button("Save text"));
+  await screen.findByRole("alert");
+  await user.type(await box(), " two");
+  first.unmount();
+  show();
+  expect(
+    await screen.findByText("Saved version 3 · unsaved text"),
+  ).toBeVisible();
+  expect(await box()).toHaveValue("Pancakes one two");
+  expect(
+    screen.queryByRole("group", { name: "Text changed elsewhere" }),
+  ).toBeNull();
+  await user.click(button("Save text"));
+  await screen.findByText("Text saved.");
+  expect(latest()).toMatchObject({ version: 4, text: "Pancakes one two" });
+});
+
+test("text saved without a reply and then approved elsewhere opens as approved", async () => {
+  losesFirstSave();
+  const user = userEvent.setup();
+  const first = show();
+  await user.type(await box(), "!");
+  await user.click(button("Save text"));
+  await screen.findByRole("alert");
+  first.unmount();
+  routes["GET /image-sources/s"] = () => ({
+    body: { ...source, state: "approved", recipe_id: "r", approved_version: 3 },
+  });
+  show();
+  expect(await screen.findByText("Approved text · version 3")).toBeVisible();
+  expect(await box()).toHaveValue("Pancakes!");
+  expect(
+    screen.queryByRole("group", { name: "Text changed elsewhere" }),
+  ).toBeNull();
+});
+
+test("going back to the old text after a lost save reply can still be saved", async () => {
+  const latest = losesFirstSave();
+  const user = userEvent.setup();
+  show();
+  await user.type(await box(), "!");
+  await user.click(button("Save text"));
+  await screen.findByRole("alert");
+  await user.type(await box(), "{Backspace}");
+  await user.click(button("Save text"));
+  expect(await screen.findByText("Text saved.")).toBeVisible();
+  expect(latest()).toMatchObject({ version: 4, text: "Pancakes" });
+});
+
 test("reload keeps unsaved text and asks again when the saved text moved on", async () => {
-  writePrivateDraft("image:s", "2", "alice", { text: "Mine" });
+  const user = userEvent.setup();
+  const started = show();
+  await user.clear(await box());
+  await user.type(await box(), "Mine");
+  started.unmount();
   const first = show();
   expect(await box()).toHaveValue("Mine");
   expect(
