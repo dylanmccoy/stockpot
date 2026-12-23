@@ -16,6 +16,7 @@ import {
   type SavedMeal,
   type StoredMeal,
 } from "./mealApi";
+import { tabToken } from "./signIn";
 
 /** A save without an answer yet. Its body never changes, so sending it again is safe. */
 type Sent = {
@@ -83,7 +84,6 @@ export const isUnsaved = (work: Work) =>
 
 let state: State | null = null;
 const listeners = new Set<() => void>();
-const tokenNow = () => sessionStorage.getItem("platform-token");
 
 /** Forgets the copy in memory: on sign-out, and in tests to stand in for a reload. */
 export function forgetMealDrafts() {
@@ -97,7 +97,7 @@ export function subscribe(tell: () => void) {
   };
 }
 export function mealDrafts(): State {
-  const owner = tokenNow();
+  const owner = tabToken();
   if (state?.owner !== owner)
     state = {
       owner,

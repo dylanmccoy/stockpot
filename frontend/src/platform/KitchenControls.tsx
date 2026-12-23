@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { tabToken } from "./signIn";
 import { useKitchenSettings, type KitchenSettings } from "./useKitchenSettings";
 import { useWakeLock } from "./useWakeLock";
 import "./KitchenControls.css";
 
-const session = () => sessionStorage.getItem("platform-token");
 const fullscreenSupported = () =>
   !!document.documentElement.requestFullscreen &&
   document.fullscreenEnabled !== false;
@@ -93,11 +93,11 @@ export function KitchenControls({
 
   async function enterFullscreen() {
     const mine = view.current;
-    const token = session();
+    const token = tabToken();
     setRefused(false);
     try {
       await document.documentElement.requestFullscreen();
-      if (mine !== view.current || token !== session()) exitFullscreen();
+      if (mine !== view.current || token !== tabToken()) exitFullscreen();
     } catch {
       if (mine === view.current) setRefused(true);
     }

@@ -3,7 +3,8 @@ import { useState } from "react";
 export type SignInInput = {
   username: string;
   password: string;
-  /** Given only to register. */ code?: string;
+  /** Given only to register. A join code stands in for the registration code. */
+  register?: { joinCode?: string; registrationCode?: string };
 };
 
 export function SignIn({
@@ -15,7 +16,14 @@ export function SignIn({
 }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [registrationCode, setRegistrationCode] = useState("");
+  const register = () =>
+    onSignIn({
+      username,
+      password,
+      register: joinCode.trim() ? { joinCode } : { registrationCode },
+    });
   return (
     <form
       onSubmit={(e) => {
@@ -28,6 +36,8 @@ export function SignIn({
         Username
         <input
           required
+          autoComplete="username"
+          autoCapitalize="none"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
         />
@@ -37,26 +47,49 @@ export function SignIn({
         <input
           required
           type="password"
+          autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
       </label>
-      <label>
-        Registration code
-        <input
-          type="password"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        />
-      </label>
       <button disabled={busy}>Sign in</button>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => onSignIn({ username, password, code })}
+      <fieldset
+        // Enter in a code would otherwise sign in.
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement))
+            return;
+          e.preventDefault();
+          if (!busy) register();
+        }}
       >
-        Register
-      </button>
+        <legend>New here</legend>
+        <p>
+          Someone in the household can make a join code under Account. Without
+          one, the registration code starts a household of your own.
+        </p>
+        <label>
+          Join code
+          <input
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value)}
+          />
+        </label>
+        <label>
+          Registration code
+          <input
+            type="password"
+            autoComplete="off"
+            value={registrationCode}
+            onChange={(e) => setRegistrationCode(e.target.value)}
+          />
+        </label>
+        <button type="button" disabled={busy} onClick={register}>
+          Register
+        </button>
+      </fieldset>
     </form>
   );
 }

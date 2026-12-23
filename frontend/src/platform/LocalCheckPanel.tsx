@@ -6,6 +6,7 @@ import {
 } from "./draftStorage";
 import type { Job } from "./api";
 import { RegenerateStage } from "./RegenerateStage";
+import { tabToken } from "./signIn";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 import "./LocalCheckPanel.css";
@@ -237,11 +238,7 @@ export function LocalCheckPanel({
   const [tick, setTick] = useState(0);
   const [extension, setExtension] = useState<Extension | null>(
     () =>
-      readPrivateDraft<Extension>(
-        stored,
-        "pending",
-        sessionStorage.getItem("platform-token"),
-      )?.value ?? null,
+      readPrivateDraft<Extension>(stored, "pending", tabToken())?.value ?? null,
   );
   const path = `/imports/${importId}/check`;
   // A reply for an earlier version of the review changes nothing on screen.
@@ -313,12 +310,7 @@ export function LocalCheckPanel({
 
   async function extend(chosen: Extension) {
     // Kept until answered, so a reload repeats the same request.
-    writePrivateDraft(
-      stored,
-      "pending",
-      sessionStorage.getItem("platform-token"),
-      chosen,
-    );
+    writePrivateDraft(stored, "pending", tabToken(), chosen);
     if (await act(path, { ...chosen, continue: true })) keepStopped();
   }
 

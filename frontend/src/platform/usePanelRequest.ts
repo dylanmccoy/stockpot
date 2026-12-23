@@ -15,6 +15,7 @@ import type {
   Timer,
   TimerStatus,
 } from "./cookSessionApi";
+import { tabToken } from "./signIn";
 
 /** Ends the session in this tab. `App` provides it. */
 export const SignOutContext = createContext<() => void>(() => undefined);
@@ -60,12 +61,15 @@ export const STALE_CODES = [
 export const OTHER_CODES = [
   "already_closed",
   "already_exists",
+  "busy",
   "imported_before",
   "invalid_credentials",
+  "invalid_join_code",
   "key_reused",
   "other_unit",
   "recipe_archived",
   "review_required",
+  "wrong_password",
   "wrong_state",
   "sign_in_required",
   "not_allowed",
@@ -98,8 +102,15 @@ export type Refusal = {
   task_progress?: TaskProgress[];
   /** What a timer has come to, when that rules out the action. */
   status?: TimerStatus;
-  /** How a closed food proposal or cook session ended. */
-  state?: "approved" | "cancelled" | "superseded" | "abandoned" | "completed";
+  /** How a closed food proposal, cook session or join code ended. */
+  state?:
+    | "approved"
+    | "cancelled"
+    | "superseded"
+    | "abandoned"
+    | "completed"
+    | "used"
+    | "expired";
   applied_revision?: string | null;
   /** The dish of a meal that cannot be worked out. */
   dish_id?: string;
@@ -136,8 +147,6 @@ export function whyRefused(e: unknown): Refusal | null {
   return { ...detail, code, message: e.message, stale };
 }
 
-const sessionToken = () => sessionStorage.getItem("platform-token");
-
 /**
  * Requests for one open panel.
  *
@@ -158,6 +167,8 @@ export function usePanelRequest() {
   const signOut = useContext(SignOutContext);
   const latestSignOut = useRef(signOut);
   latestSignOut.current = signOut;
+  /** Who opened this panel. It never sends anything as someone else. */
+  const owner = useRef(tabToken()).current;
   const mounted = useRef(false);
   const running = useRef(false);
   const keys = useRef(new Map<string, string>());
@@ -183,8 +194,9 @@ export function usePanelRequest() {
 
   const guarded = useCallback(
     async <T>(send: () => Promise<T>): Promise<T | null> => {
-      const owner = sessionToken();
-      const current = () => mounted.current && owner === sessionToken();
+      // A panel can still be reading a file when the person changes.
+      if (owner !== tabToken()) return null;
+      const current = () => mounted.current && owner === tabToken();
       try {
         const result = await send();
         return current() ? result : null;
@@ -194,7 +206,7 @@ export function usePanelRequest() {
         throw e;
       }
     },
-    [signOutOn401],
+    [owner, signOutOn401],
   );
 
   /** A body asks the server for a preview. Nothing is saved either way. */
@@ -248,13 +260,12 @@ export function usePanelRequest() {
     async (action: () => Promise<void>) => {
       if (running.current) return;
       running.current = true;
-      const owner = sessionToken();
       setBusy(true);
       setError("");
       try {
         await action();
       } catch (e) {
-        if (mounted.current && owner === sessionToken()) {
+        if (mounted.current && owner === tabToken()) {
           setError(errorText(e));
           signOutOn401(e);
         }
@@ -263,7 +274,7 @@ export function usePanelRequest() {
         setBusy(false);
       }
     },
-    [signOutOn401],
+    [owner, signOutOn401],
   );
 
   return { read, download, upload, write, run, busy, error, setError };
