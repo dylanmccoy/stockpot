@@ -247,9 +247,9 @@ class Worker:
 
     def _complete(self, connection, stage, view, execution):
         values = {"provider_status": "completed", "execution": execution}
-        if queue_client.substituted(view, json.loads(stage["requested"])["model_policy"]):
+        if queue_client.substituted(view, json.loads(stage["requested"])):
             return self._finish(connection, stage, "failed", problem="model_substituted",
-                                detail="The queue ran a different model than it selected.", **values)
+                                detail="The queue ran a different model than the one selected.", **values)
         try:
             content = queue_client.answer(view)
         except ValueError as error:

@@ -25,8 +25,6 @@ from platform_app.recipes import one
 log = logging.getLogger("stockpot.worker")
 
 OWNER = "evaluation_run"
-# The queue can report an identity, but nothing here can select a model or check the report.
-SELECTION_ENFORCED, FINGERPRINT_VERIFIED = False, False
 # A job in one of these still has its own way to finish.
 OPEN = ("queued", "sending", "submitted", "uncertain")
 FINAL = ("complete", "failed", "cancelled")
@@ -35,6 +33,8 @@ ATTEMPT_ERRORS = {
     "uncertain_submission": UNCERTAIN + " It was marked as failed.",
     "remote_failed": "The queue reported that this job failed.",
 }
+# What the queue must report beside the model name before a model counts as verified.
+IDENTITY = {"model_revision": "model revision", "sha256": "file hash"}
 RUN_ERRORS = {
     "no_results": "No attempt produced a result.",
     "limit_reached": "The run reached a queue limit.",
@@ -65,20 +65,9 @@ def _digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
-def exact_refusals(*, enforced, verified):
-    """Why an exact-model run cannot be promised. Empty only when both facts hold."""
-    missing = []
-    if not enforced:
-        missing.append({"code": "selection_not_enforced",
-                        "message": "The local queue cannot be made to run one chosen model."})
-    if not verified:
-        missing.append({"code": "fingerprint_unverified",
-                        "message": "No model fingerprint can be verified."})
-    return missing
-
-
-def refusals():
-    return exact_refusals(enforced=SELECTION_ENFORCED, verified=FINGERPRINT_VERIFIED)
+def _policy(settings):
+    """The model policy as asked for. Only `exact` names a model."""
+    return {name: settings[name] for name in ("model_policy", "model") if name in settings}
 
 
 # --- Creating -----------------------------------------------------------------
@@ -99,7 +88,7 @@ def create(connection, actor, *, manifest, cases, settings):
             "source_family": case["source_family"], "input_sha256": input_sha,
             **{name: value for name, value in prepared.items() if name != "blocked"}})
         request = encode({
-            "input_sha256": input_sha, "model_policy": settings["model_policy"],
+            "input_sha256": input_sha, **_policy(settings),
             **{name: prepared.get(name) for name in ("messages", "expected", "draft", "versions")}})
         execute(connection, """INSERT INTO evaluation_cases (run_id, case_id, frozen, digest, request_digest, blocked)
             VALUES (:run, :case, :frozen, :digest, :request, :blocked)""", run=run_id, case=case["id"],
@@ -190,7 +179,7 @@ def _step(connection, run, at):
             connection, household_id=household, owner_kind=OWNER, owner_id=run_id,
             input_version=attempt["position"], input_digest=attempt["digest"], task=settings["workflow"],
             frozen_input=attempt["frozen"], now=at,
-            requested={"model_policy": settings["model_policy"], "priority": settings["priority"]})
+            requested={**_policy(settings), "priority": settings["priority"]})
         execute(connection, "UPDATE evaluation_attempts SET state = 'active', job_id = :job WHERE id = :id",
                 job=job["id"], id=attempt["id"])
         return
@@ -341,7 +330,7 @@ def _attempt_view(row):
                "remote_id": row["remote_id"], "calls": row["calls"]}
         claimed = {"requested": json.loads(row["requested"]) if row["requested"] else None,
                     **{name: execution.get(name) for name in
-                       ("reported_model", "fingerprint", "executed_model")}}
+                       ("reported_model", "fingerprint", "model_revision", "sha256", "executed_model")}}
     return {
         "id": row["id"], "case_id": row["case_id"], "repetition": row["repetition"], "state": row["state"],
         **{name: result and result[name] for name in ("outcome", "raw", "output", "review", "score")},
@@ -353,14 +342,14 @@ def _attempt_view(row):
     }
 
 
-def _consistency(results):
+def consistency(results):
     if len(results) < 2:
         return "not_measured"
     said = {encode({name: result[name] for name in ("outcome", "output", "review")}) for result in results}
     return "same" if len(said) == 1 else "changed"
 
 
-def _spread(values):
+def spread(values):
     """Median and nearest-rank p95 of the known values, with how many are missing."""
     known = sorted(value for value in values if value is not None)
     return {"known": len(known), "unknown": len(values) - len(known),
@@ -375,25 +364,52 @@ def _measurements(attempts):
         "independent": len(independent),
         "calls": sum(row["calls"] or 0 for row in attempts),
         "failures": sum(row["state"] == "failed" for row in attempts),
-        "active": _spread([execution.get("compute_seconds") for execution in timed]),
-        "queue": _spread([execution.get("queue_seconds") for execution in timed]),
+        "active": spread([execution.get("compute_seconds") for execution in timed]),
+        "queue": spread([execution.get("queue_seconds") for execution in timed]),
     }
 
 
 def identity(settings, attempts):
-    """What was asked for beside what the queue claims. The model that ran stays unknown."""
-    executions = [_execution(row) for row in attempts]
-    models, fingerprints = (sorted({execution[name] for execution in executions if execution.get(name)})
-                            for name in ("reported_model", "fingerprint"))
-    reasons = refusals()
-    if any(row["job_problem"] == "model_substituted" for row in attempts):
-        reasons.append({"code": "model_substituted",
-                        "message": "The queue ran a different model than it selected."})
-    if len(models) > 1:
-        reasons.append({"code": "mixed_models", "message": "The queue reported more than one model."})
-    return {"requested": {name: settings[name] for name in ("model_policy", "priority")},
-            "reported_models": models, "fingerprints": fingerprints, "executed_model": None,
-            "exact": {"supported": False, "reasons": reasons}}
+    """What was asked for beside what the queue reports.
+
+    The model is verified when an exact run names it and every request reports that name, one revision
+    and one file hash. This is the queue's own report. A saved answer and a page without text sent nothing.
+    """
+    sent = [_execution(row) for row in attempts if row["job_id"]]
+    reported = {name: sorted({execution[name] for execution in sent if execution.get(name)})
+                for name in ("reported_model", "fingerprint", *IDENTITY)}
+    asked, aliases = settings.get("model"), reported["reported_model"]
+    missing = [words for name, words in (("reported_model", "model name"), *IDENTITY.items())
+               if not all(execution.get(name) for execution in sent)]
+    reasons = []
+
+    def refuse(code, message):
+        reasons.append({"code": code, "message": message})
+
+    if settings["model_policy"] != "exact":
+        refuse("not_exact", "This run did not ask for one exact model.")
+    if (any(row["job_problem"] == "model_substituted" for row in attempts)
+            or asked and any(alias != asked for alias in aliases)):
+        refuse("model_substituted", "The queue ran a different model than the one selected.")
+    if not sent:
+        refuse("identity_missing", "This run sent no request that could report a model.")
+    elif missing:
+        refuse("identity_missing", f"At least one request reported no {_either(missing)}.")
+    for name, code, words in (("reported_model", "mixed_models", "model"),
+                              ("model_revision", "revision_changed", "model revision"),
+                              ("sha256", "fingerprint_changed", "model file")):
+        if len(reported[name]) > 1:
+            refuse(code, f"The queue reported more than one {words}.")
+    verified = not reasons
+    return {"requested": {**_policy(settings), "priority": settings["priority"]},
+            "reported_models": aliases, "fingerprints": reported["fingerprint"],
+            "executed_model": asked if verified else None,
+            **{name: reported[name][0] if verified else None for name in IDENTITY},
+            "exact": {"supported": verified, "reasons": reasons}}
+
+
+def _either(words):
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " or " + words[-1]
 
 
 def passes(connection, run_id, repetitions):
@@ -430,7 +446,7 @@ def view(connection, row):
                    if a["case_id"] == case["case_id"] and a["result"]]
         cases.append({
             "id": case["case_id"], "blocked": case["blocked"], "independent": len(answers),
-            "consistency": _consistency(answers),
+            "consistency": consistency(answers),
             **{name: frozen[name] for name in
                ("split", "input_sha256", "versions", "messages", "candidates")},
         })
