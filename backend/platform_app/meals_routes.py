@@ -37,3 +37,7 @@ def install(app, authenticate, engine):
     @app.put("/api/meals/{meal_id}")
     def replace_meal(meal_id: str, payload: meals.Replace, actor=Depends(authenticate)):
         return meals.replace(engine, actor, meal_id, payload)
+
+    @app.delete("/api/meals/{meal_id}")
+    def delete_meal(meal_id: str, payload: meals.Delete, actor=Depends(authenticate)):
+        return meals.delete(engine, actor, meal_id, payload)

@@ -43,7 +43,7 @@ type State = {
   owner: string | null;
   works: Work[];
   stored: boolean;
-  /** Counts acknowledged saves, so whichever list is showing can reload. */
+  /** Counts acknowledged saves and deletions, so whichever list is showing can reload. */
   saves: number;
 };
 
@@ -143,6 +143,13 @@ function add(base: SavedMeal | null) {
 }
 export const drop = (key: string) =>
   set(mealDrafts().works.filter((w) => w.key !== key));
+
+/** Forgets a meal the server no longer has, and any draft of it. */
+export function deleted(id: string) {
+  const { works, saves } = mealDrafts();
+  state = { ...mealDrafts(), saves: saves + 1 };
+  set(works.filter((w) => w.base?.id !== id));
+}
 
 export const oneOff = () => mealDrafts().works.find((w) => !w.base);
 export const startOneOff = () => oneOff()?.key ?? add(null);
