@@ -36,11 +36,11 @@ test("records an estimate with provenance and permits an explicit correction", a
     provenance: "derived",
   };
   request
-    .mockResolvedValueOnce([row])
-    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({ evidence: [row] })
+    .mockResolvedValueOnce({ candidates: [] })
     .mockResolvedValueOnce(row)
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([]);
+    .mockResolvedValueOnce({ evidence: [] })
+    .mockResolvedValueOnce({ candidates: [] });
   renderPanel(<MeasurementEvidencePanel />);
   await user.click(
     screen.getByRole("button", { name: "Food measurement evidence" }),
@@ -68,8 +68,8 @@ test("records an estimate with provenance and permits an explicit correction", a
 test("accounting preferences are saved only after an explicit action", async () => {
   const user = userEvent.setup();
   request
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({ evidence: [] })
+    .mockResolvedValueOnce({ candidates: [] })
     .mockResolvedValueOnce({});
   renderPanel(<MeasurementEvidencePanel />);
   await user.click(
@@ -113,7 +113,9 @@ test("changes the household estimate policy only on explicit save", async () => 
 
 async function openForms() {
   const user = userEvent.setup();
-  request.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+  request
+    .mockResolvedValueOnce({ evidence: [] })
+    .mockResolvedValueOnce({ candidates: [] });
   const view = renderPanel(<MeasurementEvidencePanel />);
   await user.click(
     screen.getByRole("button", { name: "Food measurement evidence" }),
@@ -159,8 +161,8 @@ test("measurement saves reuse their own operation ID after a lost response", asy
     .mockRejectedValueOnce(new Error("Evidence reply lost"))
     .mockRejectedValueOnce(new Error("Accounting reply lost"))
     .mockResolvedValueOnce({})
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({ evidence: [] })
+    .mockResolvedValueOnce({ candidates: [] })
     .mockResolvedValueOnce({});
   await user.click(evidence);
   expect(await screen.findByText("Evidence reply lost")).toBeVisible();
@@ -212,7 +214,7 @@ test("a successful evidence save survives failed refresh", async () => {
   request
     .mockResolvedValueOnce({})
     .mockRejectedValueOnce(new Error("Offline"))
-    .mockResolvedValueOnce([]);
+    .mockResolvedValueOnce({ candidates: [] });
   await user.click(evidence);
   expect(await screen.findByRole("status")).toHaveTextContent(
     "Evidence saved. Could not refresh",
@@ -249,8 +251,8 @@ test("measurement forms clear drafts and pending keys on sign-out", async () => 
   view.unmount();
   sessionStorage.setItem("platform-token", "new session");
   request
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce({ evidence: [] })
+    .mockResolvedValueOnce({ candidates: [] })
     .mockResolvedValue({});
   renderPanel(<MeasurementEvidencePanel />);
   await user.click(

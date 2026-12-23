@@ -31,7 +31,7 @@ class Fork(Restore):
 
 
 class Purge(Action):
-    confirmation: str
+    preview_digest: str = Field(min_length=1, max_length=128)
 
 
 def revision(connection, recipe_id, revision_id):
@@ -217,7 +217,7 @@ def dependencies(connection, actor, recipe_id):
             **({"food_proposals": proposals} if proposals else {}),
             **({"challenge_candidates": examples} if examples else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
-    data["confirmation"] = hashlib.sha256(encode(data).encode()).hexdigest()
+    data["preview_digest"] = hashlib.sha256(encode(data).encode()).hexdigest()
     return data
 
 
@@ -248,7 +248,7 @@ def operation(engine, actor, recipe_id, action, payload):
             result = read_recipe(connection, actor, result["id"])
         elif action == "purge":
             preview = dependencies(connection, actor, recipe_id)
-            if payload.confirmation != preview["confirmation"]:
+            if payload.preview_digest != preview["preview_digest"]:
                 raise stale_edit("preview_changed", "Dependencies changed. Review removal again.")
             if preview["variants"]:
                 raise HTTPException(409, "Variants still depend on this recipe")

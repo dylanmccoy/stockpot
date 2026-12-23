@@ -255,7 +255,7 @@ def test_url_recipe_progress(bench, monkeypatch):
     draft = bench.alice.post("/api/imports/url", json={"operation_id": "url", "url": "https://example.org/soup"})
     assert draft.status_code == 201, draft.text
     approved = bench.alice.post(f"/api/imports/{draft.json()['id']}/approve", json={
-        "operation_id": "approve", "revision": draft.json()["revision"]})
+        "operation_id": "approve", "draft_id": draft.json()["draft_id"]})
     assert approved.status_code == 200, approved.text
     recipe = bench.alice.get(f"/api/recipes/{approved.json()['recipe_id']}").json()
 
@@ -1269,7 +1269,7 @@ def test_purge(bench):
         preview = bench.alice.get(f"/api/recipes/{recipe['id']}/dependencies").json()
         return bench.alice.post(f"/api/recipes/{recipe['id']}/purge", json={
             "operation_id": bench.key(), "base_revision": current["revision_id"],
-            "confirmation": preview["confirmation"]})
+            "preview_digest": preview["preview_digest"]})
 
     archived = bench.alice.post(f"/api/recipes/{recipe['id']}/archive", json={
         "operation_id": bench.key(), "base_revision": recipe["revision_id"]})

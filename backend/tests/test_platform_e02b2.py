@@ -307,7 +307,7 @@ def test_permanent_removal_deletes_layouts_and_retires_their_replies(alice, reci
                              json={"operation_id": "a", **change}).status_code == 200
     preview = alice.client.get(url + "/dependencies", headers=alice.headers).json()
     removed = alice.client.post(url + "/purge", headers=alice.headers, json={
-        "operation_id": "p", "confirmation": preview["confirmation"], **change})
+        "operation_id": "p", "preview_digest": preview["preview_digest"], **change})
     assert removed.status_code == 200, removed.text
     assert snapshot(path)["recipe_diagram_layouts"] == []
     assert alice.save(recipe).status_code == 410

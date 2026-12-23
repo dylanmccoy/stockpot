@@ -32,12 +32,12 @@ def client(app):
 
 def capture(client, auth, key="capture", body=HTML, media="text/html", **headers):
     return client.post("/api/imports", content=body, headers={
-        **auth, "Content-Type": media, "X-Import-Key": key, **headers})
+        **auth, "Content-Type": media, "X-Operation-Key": key, **headers})
 
 
 def decision(client, auth, draft, kind, key):
     return client.post(f"/api/imports/{draft['id']}/{kind}", headers=auth,
-                       json={"operation_id": key, "revision": draft["revision"]})
+                       json={"operation_id": key, "draft_id": draft["draft_id"]})
 
 
 def test_capture_review_approve_and_replay(client, app):
@@ -52,11 +52,11 @@ def test_capture_review_approve_and_replay(client, app):
     assert [l["text"] for l in draft["document"]["steps"]] == ["Simmer", "Serve"]
     spans = str(draft["evidence"]["spans"])
     assert "window.evil" not in spans and "Menu" not in spans and "bad" not in spans
-    assert client.get("/api/recipes", headers=auth).json() == []
+    assert client.get("/api/recipes", headers=auth).json()["recipes"] == []
     assert client.get(f"/api/imports/{draft['id']}/source", headers=auth).content == HTML
     doc = draft["document"]
     doc["ingredients"][0]["text"] = "Sea salt"
-    body = {"operation_id": "correct", "revision": draft["revision"], "document": doc}
+    body = {"operation_id": "correct", "draft_id": draft["draft_id"], "document": doc}
     corrected = client.put(f"/api/imports/{draft['id']}", json=body, headers=auth).json()
     assert corrected["original_document"]["ingredients"][0]["text"] == "Salt"
     assert corrected["document"]["ingredients"][0]["text"] == "Sea salt"
@@ -66,7 +66,7 @@ def test_capture_review_approve_and_replay(client, app):
     assert approved["state"] == "approved"
     assert decision(client, auth, corrected, "approve", "approve").json() == approved
     assert decision(client, auth, corrected, "approve", "double-click").json() == approved
-    assert len(client.get("/api/recipes", headers=auth).json()) == 1
+    assert len(client.get("/api/recipes", headers=auth).json()["recipes"]) == 1
     with app.state.engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM source_blobs")).scalar_one() == 1
         assert c.execute(text("SELECT count(*) FROM import_drafts")).scalar_one() == 2
@@ -91,7 +91,7 @@ def test_reject_privacy_and_restart(tmp_path):
     with TestClient(reopened) as client:
         assert client.get(f"/api/imports/{draft['id']}", headers=alice).json() == rejected
         assert client.get(f"/api/imports/{draft['id']}/source", headers=alice).status_code == 200
-        assert client.get("/api/recipes", headers=alice).json() == []
+        assert client.get("/api/recipes", headers=alice).json()["recipes"] == []
     reopened.state.engine.dispose()
 
 
@@ -118,7 +118,7 @@ def test_approval_rollback_and_concurrent_requests(client, app):
             WHEN NEW.event_key = 'import.approved' BEGIN SELECT RAISE(ABORT, 'fixture'); END""")
     with pytest.raises(IntegrityError):
         decision(client, auth, draft, "approve", "failed")
-    assert client.get("/api/recipes", headers=auth).json() == []
+    assert client.get("/api/recipes", headers=auth).json()["recipes"] == []
     assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["state"] == "review"
     with write_transaction(app.state.engine) as c:
         c.exec_driver_sql("DROP TRIGGER fail_approval")
@@ -128,7 +128,7 @@ def test_approval_rollback_and_concurrent_requests(client, app):
     with ThreadPoolExecutor(max_workers=2) as pool:
         ids = list(pool.map(approve, range(2)))
     assert ids[0] == ids[1]
-    assert len(client.get("/api/recipes", headers=auth).json()) == 1
+    assert len(client.get("/api/recipes", headers=auth).json()["recipes"]) == 1
 
 
 def test_credentials_and_invalid_upload_never_persist(client, app):
@@ -166,7 +166,7 @@ def test_concurrent_corrections_conflict(client, app):
         with TestClient(app) as other:
             document = {**first["document"], "title": f"Soup {i}"}
             return other.put("/api/imports/" + first["id"], headers=auth, json={
-                "operation_id": f"edit-{i}", "revision": first["revision"],
+                "operation_id": f"edit-{i}", "draft_id": first["draft_id"],
                 "document": document}).status_code
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(edit, range(2))) == [200, 409]

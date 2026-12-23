@@ -81,8 +81,8 @@ class Kitchen:
         if name not in self.foods:
             identity = SEEDED.get(name) or self.post("/api/catalog/foods", name=name, form="")["id"]
             setting = {"operation_id": self.key(), "scope": "food", "target": identity, "mode": "quantity"}
-            token = self.post("/api/stock/settings/preview", **setting)["token"]
-            self.post("/api/stock/settings", **setting, preview_token=token)
+            token = self.post("/api/stock/settings/preview", **setting)["preview_digest"]
+            self.post("/api/stock/settings", **setting, preview_digest=token)
             self.foods[name] = identity
         return self.foods[name]
 

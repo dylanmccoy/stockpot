@@ -195,12 +195,12 @@ def test_pinned_revision_archive_and_purge_dependency(tmp_path):
             "base_revision": pinned["revision_id"], "version": saved["version"], "scale": "3"}).status_code == 409
         deps = client.get(base + "/dependencies", headers=auth).json()
         assert deps["dependent_cook_plans"] == 1
-        purge = {"operation_id": "purge", "base_revision": archived["revision_id"], "confirmation": deps["confirmation"]}
+        purge = {"operation_id": "purge", "base_revision": archived["revision_id"], "preview_digest": deps["preview_digest"]}
         assert client.post(base + "/purge", headers=auth, json=purge).status_code == 409
         assert client.request("DELETE", base + "/cook-plan", headers=auth,
             json={"operation_id": "discard", "version": saved["version"]}).status_code == 200
         deps = client.get(base + "/dependencies", headers=auth).json()
-        assert client.post(base + "/purge", headers=auth, json={**purge, "confirmation": deps["confirmation"]}).status_code == 200
+        assert client.post(base + "/purge", headers=auth, json={**purge, "preview_digest": deps["preview_digest"]}).status_code == 200
 
 
 def test_optional_inclusion_keeps_food_provisional_and_estimates_visible():

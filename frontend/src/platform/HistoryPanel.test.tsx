@@ -30,7 +30,7 @@ const nothing = {
   variants: [],
   preserved_imports: [],
   dependent_prompt_exchanges: [],
-  confirmation: "c",
+  preview_digest: "c",
 };
 const routes = (dependencies: object = {}) => ({
   "GET /recipes/r/history": history,
