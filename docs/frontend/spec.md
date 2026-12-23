@@ -257,8 +257,21 @@ and exact prompt with a preview token. `POST /{id}/local-ai` accepts `revision`,
 It updates the review draft through the shared import logic. Failures leave
 the draft unchanged and manual editing available. Approval remains explicit.
 
+Providers with `queued: true` support `POST /{id}/local-ai/queue` with the
+same request fields. `GET /{id}/local-ai/queue` returns the owned draft's
+queue status or null. `POST /{id}/local-ai/queue/apply` accepts a revision
+and explicitly retrieves a completed result for review.
+`POST /{id}/local-ai/queue/discard` removes the reference and returns whether
+the provider cancelled the job. The host PC may retain prompts and results.
+A saved draft or provider change makes the request stale.
+
 ```ts
-interface LocalAIProvider { name: string; endpoint: string; model: string; }
+interface LocalAIProvider { name: string; endpoint: string; model: string; queued?: boolean; }
+interface LocalQueueStatus {
+  provider: string;
+  status: "queued" | "paused" | "running" | "failed" | "cancelled" |
+    "completed" | "stale" | "unknown" | "unavailable";
+}
 interface HostedAIPreview { endpoint: string; payload: Record<string, unknown>; token: string; }
 interface HostedAIRequest extends LocalAIRequest { consent: true; }
 interface LocalAIPreview { endpoint: string; model: string; prompt: string; token: string; }
