@@ -281,7 +281,7 @@ def request_check(engine, actor, import_id, payload, provider):
         recorded = import_limits.granted(connection, actor["id"], payload.operation_id)
         if recorded:
             if recorded != fingerprint:
-                raise HTTPException(409, "Operation key was used for different input")
+                raise HTTPException(409, "Idempotency key was used for different input")
             return
         prior = one(connection, """SELECT import_id, request_after, task, requested FROM import_stages
             WHERE actor_id = :actor AND request_key = :key""", actor=actor["id"], key=payload.operation_id)
@@ -291,7 +291,7 @@ def request_check(engine, actor, import_id, payload, provider):
                 import_id, payload.after, payload.task, payload.continue_)
             # An extension records its own fingerprint, so a request without one never named a budget.
             if not same or payload.budget:
-                raise HTTPException(409, "Operation key was used for different input")
+                raise HTTPException(409, "Idempotency key was used for different input")
             return
         if provider is None:
             raise HTTPException(409, "Local AI is not configured")

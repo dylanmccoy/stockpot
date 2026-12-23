@@ -234,7 +234,7 @@ def install(app, authenticate, engine):
         except ImageRefused as exc:
             raise refused(exc.status, str(exc)) from exc
         if not 1 <= len(x_operation_key) <= 128 or x_operation_key.startswith("internal:"):
-            raise refused(422, "A valid operation key is required.")
+            raise refused(422, "A valid idempotency key is required.")
         attribution, origin = _attribution(x_source_attribution), _origin(x_source_origin)
         data = bytearray()
         async for chunk in request.stream():

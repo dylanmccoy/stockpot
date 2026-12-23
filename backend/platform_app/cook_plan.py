@@ -257,7 +257,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
             for additional in choice.get("additional") or []:
                 details.append("Additional " + amount_label(scale_amount(additional, effective), convention) + " for " + additional["purpose"])
         else:
-            details.append("Personal substitution. Verify package, yield and conversion evidence for this food.")
+            details.append("Personal substitution. Verify package, yield and unit conversion evidence for this food.")
             for additional in choice.get("additional") or []:
                 details.append("Original additional use, verify: " +
                     amount_label(scale_amount(additional, effective), convention) + " for " + additional["purpose"])
@@ -456,7 +456,7 @@ def save_plan(engine, actor, recipe_id, payload):
     def change(connection):
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
-            raise HTTPException(409, "Restore the recipe before changing its plan")
+            raise HTTPException(409, "Unarchive the recipe before changing its plan")
         row = one(connection, "SELECT * FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                   actor=actor["id"], recipe=recipe_id)
         if (row["version"] if row else 0) != payload.version:

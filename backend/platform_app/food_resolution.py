@@ -521,7 +521,7 @@ def _enqueue(connection, row, attempt, frozen_input=None, version=1):
 
 def _editable(recipe):
     if recipe.get("archived"):
-        raise HTTPException(409, "Restore the archived recipe before choosing a food")
+        raise HTTPException(409, "Unarchive the recipe before choosing a food")
 
 
 def _open(connection, actor, proposal_id, *, archived_too=False, task=None):
