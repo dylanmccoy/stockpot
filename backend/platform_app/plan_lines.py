@@ -132,6 +132,43 @@ def package_details(package, convention):
     return " × ".join(parts)
 
 
+def _changed_lines(document, lines, multiplier):
+    """The ingredient lines a plan does more to than scale with the recipe. A line nobody read
+    counts too, except at the recipe's own size."""
+    changed = {line["ingredient_id"] for line in lines
+               if not line["included"] or line["selection"]["substitute"]
+               or line["selection"]["choice_id"] != line["choices"][0]["id"]
+               or Fraction(line["scale_factor"]) != multiplier}
+    if multiplier != 1:
+        read = {line["ingredient_id"] for line in lines}
+        changed |= {line.get("id") for line in document.get("ingredients", [])
+                    if line.get("id") not in read or (line.get("interpretation") or {}).get("unresolved")}
+    return changed
+
+
+def _changed_results(graph, lines, multiplier):
+    """The action results whose amounts nobody can tell, given the lines a plan changes.
+
+    A change reaches every result made from it. A share with a factor of its own changes its source
+    too. In a draft, or for a line no action takes, nobody knows what the change reaches.
+    """
+    actions = graph["actions"]
+    outputs = [output["id"] for action in actions for output in action["outputs"]]
+    inputs = [item for action in actions for item in action["inputs"]]
+    held = [item for item in inputs if share_factor(item, multiplier) != multiplier]
+    taken = {item["source_id"] for item in inputs if item["source"] == "ingredient"}
+    if lines - taken or (not graph["complete"] and (lines or held)):
+        return outputs
+    changed = {("ingredient", line) for line in lines} | {(item["source"], item["source_id"]) for item in held}
+    size = None
+    while size != len(changed):
+        size = len(changed)
+        for action in actions:
+            if any((item["source"], item["source_id"]) in changed for item in action["inputs"]):
+                changed |= {("output", output["id"]) for output in action["outputs"]}
+    return [output for output in outputs if ("output", output) in changed]
+
+
 def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, recipe_factors=None):
     multiplier = factor(scale)
     # A batch applies its recipe's fixed lines to the selections first. Its factors are worked out again below.
@@ -300,6 +337,13 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                   or not (line.get("interpretation") or {}).get("requirements")
                   or ((line.get("interpretation") or {}).get("source_text") and
                       line["interpretation"]["source_text"] != line["text"])]
-    return {**({"engineering_inputs": graph_inputs} if graph else {}),
-            "scale": scale, "selections": normalized, "requirements": resolved, "steps": steps,
+    # Nobody knows how much a changed recipe makes, so its results and yields have no planned amount.
+    changed_lines = _changed_lines(document, resolved, multiplier)
+    changed_results = _changed_results(graph, changed_lines, multiplier) if graph else []
+    graph_inputs = [{**i, "resolved_quantity": None} if i["source"] == "output" and i["source_id"] in changed_results
+                    else i for i in graph_inputs]
+    held_shares = any(share_factor(i, multiplier) != multiplier for i in graph_inputs)
+    return {**({"engineering_inputs": graph_inputs, "changed_results": changed_results} if graph else {}),
+            "scale": scale, "yield_scale": None if changed_lines or held_shares else scale,
+            "selections": normalized, "requirements": resolved, "steps": steps,
             "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}

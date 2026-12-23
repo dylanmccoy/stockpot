@@ -3,6 +3,7 @@ import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Document, EngineeringAction } from "./api";
 import { EngineeringTable, type PlanNote } from "./EngineeringTable";
+import { VerticalStages } from "./VerticalStages";
 
 function action(
   id: string,
@@ -507,6 +508,55 @@ test("shows a scaled reserve at both ends and names every prior result", () => {
   );
   expect(emulsify).toHaveTextContent("Sauce from Whisk sauce");
   expect(emulsify).toHaveTextContent("Tossed spaghetti from Toss spaghetti");
+});
+
+test("a changed plan keeps results as written and says why", () => {
+  const d = carbonara();
+  const said =
+    "Plan: Not worked out, because the plan does not simply scale the whole recipe";
+  const emulsify = d.engineering!.actions.find((a) => a.id === "emulsify")!;
+  const cell = (label: string) =>
+    screen
+      .getByRole("heading", { name: new RegExp("^" + label) })
+      .closest("article")!;
+  const water = "Pasta water from Boil spaghetti";
+  const shares = [
+    [{ quantity: "150" }, " · 150 ml"],
+    [{ fraction: "1/2" }, " · 1/2 of total"],
+    [{ remainder: true }, " · remainder"],
+    // All of a measured result.
+    [{}, " · 150 ml"],
+  ] as const;
+  const unresolved = scaled2.map((i) =>
+    i.source === "output" ? { ...i, resolved_quantity: null } : i,
+  );
+  const { rerender } = render(<EngineeringTable document={d} />);
+  for (const [share, shown] of shares) {
+    emulsify.inputs[2] = { source: "output", source_id: "water", ...share };
+    for (const Diagram of [EngineeringTable, VerticalStages])
+      for (const print of [false, true]) {
+        rerender(
+          <Diagram
+            document={{ ...d }}
+            scaled={unresolved}
+            scale="2"
+            changedResults={["water"]}
+            print={print}
+          />,
+        );
+        expect(cell("Boil spaghetti")).toHaveTextContent(
+          "Pasta water · 150 ml" + said,
+        );
+        expect(cell("Emulsify sauce")).toHaveTextContent(water + shown + said);
+        // Another result keeps its planned amount, and one nobody measured has none to explain.
+        expect(cell("Crisp pancetta")).toHaveTextContent(
+          /Pancetta fat · 60 g(?!Plan)/,
+        );
+        expect(cell("Emulsify sauce")).toHaveTextContent(
+          /Sauce from Whisk sauce(?!Plan)/,
+        );
+      }
+  }
 });
 
 test("activating [A] emphasises both ends without emphasising [B]", () => {

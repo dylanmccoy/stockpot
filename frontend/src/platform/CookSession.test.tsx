@@ -555,6 +555,40 @@ test("a plan with too many linked recipes says their methods are missing", async
   expect(screen.getByText(/links too many recipes/)).toBeVisible();
 });
 
+test("a changed dish keeps its results as written while it cooks", async () => {
+  const [melting, rest] = graph.actions;
+  const measured = [{ ...melting.outputs[0], quantity: "50", unit: "g" }];
+  const drawn = {
+    ...mash,
+    document: {
+      ...mash.document,
+      engineering: {
+        ...graph,
+        actions: [{ ...melting, outputs: measured }, rest],
+      },
+    },
+    engineering_inputs: [],
+    scale: "2",
+  };
+  const dishes = [
+    dish("one", drawn, { changed_results: ["melted"] }),
+    dish("two", drawn),
+  ];
+  const { user } = await open({ [READ]: session({}, { dishes }) });
+  await user.click(screen.getByRole("button", { name: "Engineering" }));
+  expect(
+    screen.getAllByText(/^Melted butter/).map((line) => line.textContent),
+  ).toEqual(
+    ["Melted butter · 50 g", "Melted butter from Melt · 50 g"].map(
+      (text) =>
+        text +
+        "Plan: Not worked out, because the plan does not simply scale the whole recipe",
+    ),
+  );
+  await user.click(screen.getByRole("button", { name: /^Dish 2/ }));
+  expect(screen.getAllByText(/^Melted butter · 100 g$/)).toHaveLength(1);
+});
+
 test("one dish shows at a time, and a trace stays inside it", async () => {
   const drawn = {
     ...mash,

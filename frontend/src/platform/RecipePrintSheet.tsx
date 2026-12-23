@@ -196,6 +196,7 @@ function PrintSheet({
     notes,
     scaled: notes ? (plan!.engineering_inputs ?? null) : null,
     scale: (applies && plan?.scale) || "1",
+    changedResults: plan?.changed_results,
   };
   return (
     <PrintPage stages={format === "engineering" ? stagesOf(doc) : 0}>

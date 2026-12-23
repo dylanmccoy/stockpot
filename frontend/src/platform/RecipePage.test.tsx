@@ -302,23 +302,32 @@ type Row = NonNullable<CookPlanView["requirements"]>[number];
 type Change = Partial<Omit<Row, "selection">> & {
   selection?: Partial<Row["selection"]>;
 };
-/** The server's plan for a porridge. `amounts` are its five inputs in order. */
+/**
+ * The server's plan for a porridge. `amounts` are its five inputs in order. `results` is null
+ * when it leaves the shares of a result unresolved.
+ */
 function porridgePlan(
   recipe: Recipe,
   scale: string,
   amounts: Array<string | null | "omitted">,
   changes: Record<string, Change> = {},
+  results: string | null = scale,
 ): CookPlanView {
   const { ingredients, engineering } = recipe.document;
   return {
     revision_id: "rev1",
     scale,
+    yield_scale: results,
+    changed_results: results ? [] : ["o-soak"],
     uses: [],
     engineering_inputs: engineering!.actions
       .flatMap((a) => a.inputs.map((input) => ({ action_id: a.id, ...input })))
       .map((input, i) => ({
         ...input,
-        resolved_quantity: amounts[i] === "omitted" ? null : amounts[i],
+        resolved_quantity:
+          amounts[i] === "omitted" || (!results && input.source === "output")
+            ? null
+            : amounts[i],
         omitted: amounts[i] === "omitted",
       })),
     requirements: ingredients.flatMap((line) =>
@@ -532,7 +541,8 @@ test.each(Object.entries(cases))(
   "a plan %s reads true at every action and yield",
   async (_, { graph, scale, amounts, changes, notes, made }) => {
     const recipe = porridge(graph === "complete");
-    saved = porridgePlan(recipe, scale, amounts, changes);
+    const results = made === UNSCALED ? null : scale;
+    saved = porridgePlan(recipe, scale, amounts, changes, results);
     renderPanel(page({ recipe }));
     await loaded();
     expect(inputs()).toEqual(
@@ -547,7 +557,8 @@ test.each(["1", "2"])("part of a line is unread at scale %s", async (scale) => {
   recipe.document.ingredients[0].interpretation!.unresolved = [
     "plus 1 tbsp for greasing",
   ];
-  saved = porridgePlan(recipe, scale, scale === "1" ? SAME : DOUBLED);
+  const [amounts, results] = scale === "1" ? [SAME, "1"] : [DOUBLED, null];
+  saved = porridgePlan(recipe, scale, amounts, {}, results);
   renderPanel(page({ recipe }));
   await loaded();
   const said = scale === "1" ? "" : UNSCALED;
@@ -557,7 +568,7 @@ test.each(["1", "2"])("part of a line is unread at scale %s", async (scale) => {
 
 test("a line nobody read keeps the yield from scaling", async () => {
   const recipe = porridge(false);
-  saved = porridgePlan(recipe, "2", DOUBLED);
+  saved = porridgePlan(recipe, "2", DOUBLED, {}, null);
   // Added after the plan, since the server leaves a line it cannot read out of it.
   recipe.document.ingredients.push({ id: "x", text: "a little of this" });
   renderPanel(page({ recipe }));
@@ -659,7 +670,7 @@ test.each(Object.entries(holding))(
     const lines = written(recipe);
     const all = recipe.document.engineering!.actions.flatMap((a) => a.inputs);
     Object.assign(all[position], share);
-    saved = porridgePlan(recipe, scale, [...amounts, null]);
+    saved = porridgePlan(recipe, scale, [...amounts, null], {}, null);
     renderPanel(page({ recipe }));
     await loaded();
     expect(inputs().slice(0, 4)).toEqual(

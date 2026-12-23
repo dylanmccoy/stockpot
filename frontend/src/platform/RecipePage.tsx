@@ -263,9 +263,7 @@ export function RecipePage({
           key={"links:" + recipe.id + ":" + recipe.revision_id}
           document={recipe.document}
           planNote={(use) => applied && beside(linkNote(use, applied))}
-          yieldNote={(output) =>
-            applied && beside(yieldNote(output, recipe.document, applied))
-          }
+          yieldNote={(output) => applied && beside(yieldNote(output, applied))}
           onOpen={onOpen}
         />
       </div>
