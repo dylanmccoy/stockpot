@@ -347,7 +347,7 @@ to 2 even though a firm finish remains unknown. The cook can finish manually.
 | Producer | Fields and meaning |
 | --- | --- |
 | E07A | `pin` object with `session_id`, initial `version`, `parent_revision_id`, child `recipe_id` and `revision_id`. Copy one `batch`, `step` and `action` object using the expansion shapes |
-| E08A1b | `schedule` object with `session_id`, expected `version`, `batch_id`, `action_id`, ISO 8601 `start_at` with offset and IANA `zone`. Minute fields `active_minutes` and `passive_minutes` are nullable. Null active time prevents a firm `finish_at` (nullable offset timestamp). Passive "0" is explicit |
+| E08A1b | `schedule` object with `session_id`, expected `version`, `batch_id`, `action_id`, ISO 8601 `start_at` in UTC and IANA `time_zone`. Minute fields `active_minutes` and `passive_minutes` are nullable. Null active time prevents a firm `finish_at` (nullable UTC timestamp). Passive "0" is explicit |
 | E09A | `completion` object with `session_id`, expected `version`, retry key `completion_id`, `recorded_batch_ids` array and `effects` array. Each illustrated deduction records `batch_id`, canonical `food_id`, `unit`, `before`, `actual` and `after` (g). This combines the effect and its single balance change for readability |
 | E09B | One recorded batch here. `used_g`, `retained_g`, `discarded_g` are nonnegative integer grams summing to 200. All 200 g go directly to the plates. No retained credit or second deduction |
 
