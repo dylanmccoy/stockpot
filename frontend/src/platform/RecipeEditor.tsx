@@ -335,11 +335,17 @@ export function RecipeEditor({
         Revision reason (optional)
         <input value={reason} onChange={(e) => onReason(e.target.value)} />
       </label>
-      {stored && (
+      {(latest || stored) && (
         <p role="status">
           {latest
             ? "Unsynced draft needs revision review."
             : "Draft changes are stored in this tab until saved."}
+        </p>
+      )}
+      {!stored && (
+        <p role="alert">
+          This tab cannot keep a copy. Unsaved changes will be lost if you
+          reload or close this page.
         </p>
       )}
       <button disabled={busy || !!latest}>Save recipe</button>

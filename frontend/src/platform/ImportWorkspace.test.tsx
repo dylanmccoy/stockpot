@@ -162,6 +162,82 @@ test("grouped import conflict merge clears removed groups and trims duplicate te
   });
 });
 
+test("lines saved by a correction whose reply was lost keep their identity", async () => {
+  const start = {
+    ...review,
+    document: { ...soup, steps: [{ id: "s1", text: "Simmer", group: null }] },
+  };
+  type Sent = { document: { ingredients: Array<{ id: string | null }> } };
+  const saved = {
+    ...start,
+    draft_id: "two",
+    document: {
+      ...start.document,
+      ingredients: [{ id: "stored", text: "Salt", group: null }],
+    },
+  };
+  const calls = serve({
+    [LOAD]: start,
+    [SAVE]: inTurn(lost, saved, ({ document }: Sent) => ({
+      ...saved,
+      draft_id: "three",
+      document,
+    })),
+  });
+  const user = userEvent.setup();
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  const save = await screen.findByRole("button", {
+    name: "Save review corrections",
+  });
+  await user.click(screen.getAllByRole("button", { name: "Add line" })[0]);
+  await user.type(screen.getByLabelText("Ingredient 1"), "Salt");
+  await user.click(save);
+  await screen.findByText("Failed to fetch");
+  await user.type(screen.getByLabelText("Ingredient 1"), "y");
+  await user.click(save);
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Keep my edits against latest review",
+    }),
+  );
+  await user.click(save);
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(3));
+  expect(sent(calls, SAVE)[2].body).toMatchObject({
+    draft_id: "two",
+    document: { ingredients: [{ id: "stored", text: "Salty" }] },
+  });
+});
+
+test("keeping edits takes an output food the reader never changed from the latest review", async () => {
+  const jar = (food_id: string) => ({
+    ...soup,
+    outputs: [{ id: "o", label: "Jar", food_id }],
+  });
+  const calls = serve({
+    [LOAD]: inTurn(
+      { ...review, document: jar("food:garlic") },
+      { ...review, draft_id: "two", document: jar("food:onion") },
+    ),
+    [SAVE]: inTurn(refuse(409, "Conflict"), { ...review, draft_id: "three" }),
+  });
+  const user = userEvent.setup();
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  await user.type(await screen.findByLabelText("Reviewed title"), " verde");
+  const save = screen.getByRole("button", { name: "Save review corrections" });
+  await user.click(save);
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Keep my edits against latest review",
+    }),
+  );
+  await user.click(save);
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
+  expect(sent(calls, SAVE)[1].body.document).toMatchObject({
+    title: "Soup verde",
+    ...{ outputs: [{ id: "o", label: "Jar", food_id: "food:onion" }] },
+  });
+});
+
 const soup = { version: 1, title: "Soup", ingredients: [], steps: [] };
 const review = {
   id: "import",

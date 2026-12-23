@@ -8,6 +8,9 @@ const canonical = (value: unknown) =>
       : part,
   );
 
+export const sameValue = (a: unknown, b: unknown) =>
+  canonical(a) === canonical(b);
+
 export function mergeValue<T>(
   base: T,
   local: T,
@@ -16,9 +19,8 @@ export function mergeValue<T>(
   conflicts: DraftConflict[],
   describe: (value: T) => string = (value) => String(value),
 ): T {
-  const equal = (a: T, b: T) => canonical(a) === canonical(b);
-  if (equal(local, base)) return remote;
-  if (equal(remote, base) || equal(local, remote)) return local;
+  if (sameValue(local, base)) return remote;
+  if (sameValue(remote, base) || sameValue(local, remote)) return local;
   conflicts.push({ label, local: describe(local), remote: describe(remote) });
   return local;
 }

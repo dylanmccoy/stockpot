@@ -1,4 +1,5 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
+import { test } from "./fixtures";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
   page,
@@ -52,4 +53,48 @@ test("a committed recipe with a lost response is recovered after reload", async 
       (r: { title: string }) => r.title === "Recovered soup",
     ),
   ).toHaveLength(1);
+});
+
+test("lines saved by a request whose reply was lost are not saved twice", async ({
+  signedInPage: page,
+}) => {
+  await page.getByRole("button", { name: "New recipe" }).click();
+  await page.getByLabel("Title").fill("Broth");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await page.getByRole("button", { name: "Add ingredient" }).click();
+  await page.getByLabel("Ingredient 1").fill("Salt");
+  await page.getByRole("button", { name: "Add step" }).click();
+  await page.getByLabel("Step 1").fill("Stir");
+  type Doc = Record<"ingredients" | "steps", Array<{ id: string }>>;
+  let first: Doc | undefined;
+  await page.route(
+    "**/api/recipes/*",
+    async (route) => {
+      const committed = await route.fetch();
+      first = ((await committed.json()) as { document: Doc }).document;
+      await route.abort("failed");
+    },
+    { times: 1 },
+  );
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByRole("button", { name: "Add ingredient" }).click();
+  await page.getByLabel("Ingredient 2").fill("Pepper");
+  await page.getByRole("button", { name: "Move up" }).nth(1).click();
+  await page.reload();
+  await page.getByRole("button", { name: "Load library" }).click();
+  await page.getByRole("button", { name: "Broth" }).click();
+  await page.getByRole("button", { name: "Edit recipe" }).click();
+  await page
+    .getByRole("button", { name: "Keep my draft against this revision" })
+    .click();
+  const saving = page.waitForResponse((r) => r.request().method() === "PUT");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  const saved = ((await (await saving).json()) as { document: Doc }).document;
+  expect(saved.ingredients).toMatchObject([
+    { text: "Pepper" },
+    { text: "Salt", id: first!.ingredients[0].id },
+  ]);
+  expect(saved.steps).toMatchObject([{ text: "Stir", id: first!.steps[0].id }]);
 });

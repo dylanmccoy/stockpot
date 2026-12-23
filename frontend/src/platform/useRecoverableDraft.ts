@@ -1,0 +1,257 @@
+import { useRef, useState } from "react";
+import { sameValue } from "./draftMerge";
+import {
+  readPrivateDraft,
+  removePrivateDraft,
+  writePrivateDraft,
+} from "./draftStorage";
+import { isFinal } from "./usePanelRequest";
+
+/** A save the server has not confirmed. Every retry sends exactly this. */
+export type PendingSave<Value> = {
+  /** The idempotency key. */
+  id: string;
+  /** The revision the edits were made against. */
+  revision: string;
+  value: Value;
+};
+
+/** What a screen knows about its own kind of draft. The module does the rest. */
+export type DraftKind<Saved, Value> = {
+  /** Names the record in tab storage. One record has one draft. */
+  scope: (saved: Saved) => string;
+  revision: (saved: Saved) => string;
+  /** The editable part of the record. */
+  value: (saved: Saved) => Value;
+  /** The draft as it will be sent. Gives each new part a `temp:` name, once. */
+  prepare: (value: Value) => Value;
+  /** The draft with the names the server gave to what `sent` added. */
+  adopt: (draft: Value, sent: Value, saved: Value) => Value;
+  /** The draft moved onto `latest`. `base` is what the edits started from. */
+  merge: (draft: Value, latest: Value, base: Value) => Value;
+  /** Sends the save. Null when the reply is no longer this screen's to report. */
+  send: (save: PendingSave<Value>, saved: Saved) => Promise<Saved | null>;
+};
+
+/** What tab storage holds. */
+type Kept<Value> = {
+  value: Value;
+  base: Value;
+  pending: PendingSave<Value> | null;
+};
+type Draft<Saved, Value> = Kept<Value> & {
+  /** One per opened draft, so a late reply cannot change the one opened since. */
+  opened: symbol;
+  owner: string | null;
+  scope: string;
+  revision: string;
+  record: Saved;
+  latest: { record: Saved } | null;
+  confirming: boolean;
+  stored: boolean;
+};
+
+/**
+ * One draft, from the first edit to the confirmed save.
+ *
+ * - `open` restores this tab's copy of the draft, or starts one from `saved`. It returns
+ *   a promise when an unconfirmed save must be sent again first. `latest` stays null
+ *   until that settles. It rejects only when the save is still unconfirmed.
+ * - `start` drops the open draft and edits `saved` as it stands.
+ * - `save` sends the draft. After a lost reply it first repeats that save unchanged.
+ *   `edited` means the reply confirmed that earlier save and the draft holds later edits.
+ *   They need a review before they can be saved. Null means there is nothing to report.
+ * - `review` offers a newer record. Nothing can be saved until `keep` moves the draft
+ *   onto it or `start` takes it.
+ * - `discard` drops the draft and this tab's copy. `close` only leaves it.
+ * - `stored` is false when this tab could not keep the unsaved changes.
+ *
+ * What a refusal means is the screen's business: `save` rethrows it.
+ */
+export function useRecoverableDraft<Saved, Value>(
+  kind: DraftKind<Saved, Value>,
+) {
+  const [shown, show] = useState<Draft<Saved, Value> | null>(null);
+  // Ahead of `shown` between a change and its render.
+  const now = useRef(shown);
+  const latestKind = useRef(kind);
+  latestKind.current = kind;
+
+  const [actions] = useState(() => {
+    type Open = Draft<Saved, Value>;
+    const of = () => latestKind.current;
+    const set = (draft: Open | null) => {
+      now.current = draft;
+      show(draft);
+    };
+    const drop = ({ scope, revision }: Open) =>
+      removePrivateDraft(scope, revision);
+
+    /** The only way an open draft changes, so its copy in this tab always follows. */
+    function update(change: Partial<Open>) {
+      const before = now.current;
+      if (!before) return;
+      const next = { ...before, ...change };
+      if (next.scope !== before.scope || next.revision !== before.revision)
+        drop(before);
+      const { value, base, pending } = next;
+      if (!pending && sameValue(value, base)) {
+        drop(next);
+        next.stored = true;
+      } else
+        next.stored = writePrivateDraft<Kept<Value>>(
+          next.scope,
+          next.revision,
+          next.owner,
+          { value, base, pending },
+        );
+      set(next);
+    }
+    /** The part of a draft that changes when it moves to another saved record. */
+    const at = (record: Saved) => ({
+      record,
+      scope: of().scope(record),
+      revision: of().revision(record),
+      base: of().value(record),
+      pending: null,
+      latest: null,
+    });
+    const fresh = (record: Saved): Open => ({
+      ...at(record),
+      value: of().value(record),
+      opened: Symbol("draft"),
+      owner: sessionStorage.getItem("platform-token"),
+      confirming: false,
+      stored: true,
+    });
+
+    /** Sends the save. Returns null if the reply came too late to use. */
+    async function deliver(draft: Open, pending: PendingSave<Value>) {
+      const current = () => now.current?.opened === draft.opened;
+      try {
+        const saved = await of().send(pending, draft.record);
+        return saved !== null && current() ? { saved } : null;
+      } catch (e) {
+        if (isFinal(e) && current()) update({ pending: null });
+        throw e;
+      }
+    }
+    /** Moves the later edits of a confirmed save onto what it saved. */
+    function carryOn(saved: Saved, sent: Value, latest: Saved) {
+      const base = of().value(saved);
+      update({
+        ...at(saved),
+        value: of().adopt(now.current!.value, sent, base),
+        record: latest,
+        latest: { record: latest },
+        confirming: false,
+      });
+    }
+    const editedSince = (sent: Value) =>
+      !sameValue(of().prepare(now.current!.value), sent);
+
+    /** Settles a save whose reply was lost, when the record has moved since. */
+    async function confirm(draft: Open, pending: PendingSave<Value>) {
+      try {
+        const reply = await deliver(draft, pending);
+        if (!reply) return;
+        const same = of().revision(reply.saved) === of().revision(draft.record);
+        if (same && !editedSince(pending.value)) start(draft.record);
+        else carryOn(reply.saved, pending.value, draft.record);
+      } catch (e) {
+        // The latest record is on screen to compare, so a refusal needs no report.
+        if (!isFinal(e)) throw e;
+      } finally {
+        if (now.current?.opened === draft.opened && now.current.confirming)
+          set({ ...now.current, confirming: false });
+      }
+    }
+
+    function open(saved: Saved, proposed?: Value): Promise<void> | null {
+      const draft = fresh(saved);
+      const kept = readPrivateDraft<Partial<Kept<Value>>>(
+        draft.scope,
+        draft.revision,
+        draft.owner,
+      );
+      const { value, base, pending = null } = kept?.value ?? {};
+      if (!kept || value === undefined || base === undefined) {
+        set(draft);
+        if (proposed !== undefined) update({ value: proposed });
+        return null;
+      }
+      const moved = kept.revision !== draft.revision;
+      const restored = {
+        ...draft,
+        value,
+        base,
+        pending,
+        revision: kept.revision,
+        latest: moved ? { record: saved } : null,
+        confirming: moved && !!pending,
+      };
+      set(restored);
+      return moved && pending ? confirm(restored, pending) : null;
+    }
+    function start(saved: Saved) {
+      if (now.current) drop(now.current);
+      set(fresh(saved));
+    }
+    async function save(): Promise<{ saved: Saved; edited: boolean } | null> {
+      const draft = now.current;
+      if (!draft) throw new Error("No draft");
+      if (draft.latest)
+        throw new Error("Review the latest revision before saving your edits.");
+      const value = of().prepare(draft.value);
+      const pending = draft.pending ?? {
+        id: crypto.randomUUID(),
+        revision: draft.revision,
+        value,
+      };
+      update({ value, pending });
+      const reply = await deliver(draft, pending);
+      if (!reply) return null;
+      const edited = editedSince(pending.value);
+      if (edited) carryOn(reply.saved, pending.value, reply.saved);
+      else start(reply.saved);
+      return { saved: reply.saved, edited };
+    }
+    /** Returns the record the draft now edits. */
+    function keep(): Saved | null {
+      const draft = now.current;
+      if (!draft?.latest) return null;
+      const { record } = draft.latest;
+      update({
+        ...at(record),
+        value: of().merge(draft.value, of().value(record), draft.base),
+      });
+      return record;
+    }
+    return {
+      open,
+      start,
+      save,
+      keep,
+      change: (value: Value) => update({ value }),
+      review: (record: Saved) => update({ latest: { record } }),
+      discard: () => {
+        if (now.current) drop(now.current);
+        set(null);
+      },
+      close: () => set(null),
+    };
+  });
+
+  return {
+    ...actions,
+    record: shown?.record ?? null,
+    /** The revision the edits were made against. */
+    revision: shown?.revision ?? null,
+    value: shown?.value ?? null,
+    latest: (!shown?.confirming && shown?.latest?.record) || null,
+    changed: !!shown && !sameValue(shown.value, shown.base),
+    /** A save was sent and its outcome is not known yet. */
+    unconfirmed: !!shown?.pending,
+    stored: !shown || shown.stored,
+  };
+}

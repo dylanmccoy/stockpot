@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  readPrivateDraft,
-  removePrivateDraft,
-  writePrivateDraft,
-} from "./draftStorage";
 import { IngredientReview } from "./IngredientReview";
 import { LocalCheckPanel } from "./LocalCheckPanel";
 import {
-  canonicalizeDraftGroups,
+  adoptIdentities,
   groupTitle,
   originHeader,
+  prepareDraft,
   reconcileDraftWithLatest,
   refusal,
   RequestError,
@@ -18,9 +14,7 @@ import {
   type Document,
 } from "./api";
 import { isFinal, usePanelRequest } from "./usePanelRequest";
-
-type PendingCorrection = { id: string; draft_id: string; document: Document };
-type CachedImport = { document: Document; pending: PendingCorrection | null };
+import { useRecoverableDraft } from "./useRecoverableDraft";
 
 type ImportItem = {
   id: string;
@@ -64,8 +58,24 @@ export function ImportWorkspace({
 }) {
   const { read, write, run, busy, error, setError } = usePanelRequest();
   const [items, setItems] = useState<ImportItem[] | null>(null);
-  const [draft, setDraft] = useState<ImportDraft | null>(null);
-  const [document, setDocument] = useState<Document | null>(null);
+  const edit = useRecoverableDraft<ImportDraft, Document>({
+    scope: (item) => "import:" + item.id,
+    revision: (item) => item.draft_id,
+    value: (item) => item.document,
+    prepare: prepareDraft,
+    adopt: adoptIdentities,
+    merge: reconcileDraftWithLatest,
+    send: ({ id, revision, value }, item) =>
+      write<ImportDraft>("/imports/" + item.id, "PUT", {
+        operation_id: id,
+        draft_id: revision,
+        document: value,
+      }),
+  });
+  const { open: openDraft, start: startDraft, change: setDocument } = edit;
+  const { value: document, latest } = edit;
+  // Decisions name the review the edits were made against, so a newer one refuses them.
+  const draft = edit.record && { ...edit.record, draft_id: edit.revision! };
   const [source, setSource] = useState("");
   const [format, setFormat] = useState<"text/plain" | "text/html">(
     "text/plain",
@@ -76,79 +86,20 @@ export function ImportWorkspace({
   const [matches, setMatches] = useState<ImportItem[]>([]);
   const [matchesTruncated, setMatchesTruncated] = useState(false);
   const [reviewedConflicts, setReviewedConflicts] = useState(false);
-  // Captures and corrections send their own keys; see the request module.
+  // Captures send their own keys; see the request module.
   const keys = useRef(new Map<string, string>());
-  const pending = useRef<PendingCorrection | null>(null);
   const [previous, setPrevious] = useState<ImportDraft | null>(null);
-  const [latest, setLatest] = useState<ImportDraft | null>(null);
-  const [token] = useState(() => sessionStorage.getItem("platform-token"));
   const adopt = useCallback(
     async (value: ImportDraft) => {
-      const scope = "import:" + value.id;
-      const cached =
-        value.state === "review"
-          ? readPrivateDraft<CachedImport>(scope, value.draft_id, token)
-          : null;
-      pending.current = cached?.value.pending ?? null;
-      if (cached && cached.revision !== value.draft_id && pending.current) {
-        const sent = pending.current;
-        try {
-          const receipt = await write<ImportDraft>(
-            "/imports/" + value.id,
-            "PUT",
-            {
-              operation_id: sent.id,
-              draft_id: sent.draft_id,
-              document: sent.document,
-            },
-          );
-          if (!receipt) return;
-          if (
-            receipt.draft_id === value.draft_id &&
-            JSON.stringify(canonicalizeDraftGroups(cached.value.document)) ===
-              JSON.stringify(sent.document)
-          ) {
-            removePrivateDraft(scope, cached.revision);
-            pending.current = null;
-            setDraft(value);
-            setDocument(value.document);
-            setLatest(null);
-            return;
-          }
-        } catch {
-          /* The latest review still needs an explicit comparison. */
-        }
-        pending.current = null;
+      if (value.state !== "review") return startDraft(value);
+      try {
+        await openDraft(value);
+      } catch {
+        /* The latest review still needs an explicit comparison. */
       }
-      if (token !== sessionStorage.getItem("platform-token")) return;
-      setDraft(cached ? { ...value, draft_id: cached.revision } : value);
-      setDocument(cached?.value.document ?? value.document);
-      setLatest(cached && cached.revision !== value.draft_id ? value : null);
     },
-    [token, write],
+    [openDraft, startDraft],
   );
-  useEffect(() => {
-    if (
-      !token ||
-      token !== sessionStorage.getItem("platform-token") ||
-      !draft ||
-      !document ||
-      draft.state !== "review"
-    )
-      return;
-    const scope = "import:" + draft.id;
-    if (
-      JSON.stringify(document) === JSON.stringify(draft.document) &&
-      !latest &&
-      !pending.current
-    )
-      removePrivateDraft(scope, draft.draft_id);
-    else
-      writePrivateDraft(scope, draft.draft_id, token, {
-        document,
-        pending: pending.current,
-      });
-  }, [draft, document, latest, token]);
 
   function key(signature: string) {
     let value = keys.current.get(signature);
@@ -159,14 +110,11 @@ export function ImportWorkspace({
     return value;
   }
   async function list() {
-    pending.current = null;
     setReviewedConflicts(false);
     const found = await read<{ imports: ImportItem[] }>("/imports");
     if (!found) return;
     setItems(found.imports);
-    setDraft(null);
-    setDocument(null);
-    setLatest(null);
+    edit.close();
   }
   async function open(id: string) {
     const value = await read<ImportDraft>("/imports/" + id);
@@ -237,10 +185,8 @@ export function ImportWorkspace({
     });
     if (!response.ok) throw refusal(response, result);
     keys.current.delete(signature);
-    pending.current = null;
-    setDraft(result);
+    edit.start(result);
     setReviewedConflicts(false);
-    setDocument(result.document);
     setSource("");
     setFile(null);
     setOrigin("");
@@ -275,16 +221,16 @@ export function ImportWorkspace({
     }
     keys.current.delete(signature);
     setMatches([]);
-    pending.current = null;
-    setDraft(result);
-    setDocument(result.document);
+    edit.start(result);
     setReviewedConflicts(false);
     setUrl("");
   }
   /** After a conflict, shows what the server has beside the reader's edits. */
   async function showLatest(e: unknown, id: string) {
-    if (e instanceof RequestError && e.status === 409)
-      setLatest(await read<ImportDraft>("/imports/" + id));
+    if (e instanceof RequestError && e.status === 409) {
+      const found = await read<ImportDraft>("/imports/" + id);
+      if (found) edit.review(found);
+    }
   }
   async function persist() {
     if (window.document.querySelector("[data-ingredient-review-open]")) {
@@ -292,64 +238,20 @@ export function ImportWorkspace({
         "Apply or cancel the open ingredient review before saving.",
       );
     }
-    if (!draft || !document) throw new Error("No draft");
-    if (latest)
-      throw new Error("Review the latest revision before saving your edits.");
-    const normalizedDocument = canonicalizeDraftGroups(document);
-    if (
-      !pending.current &&
-      JSON.stringify(normalizedDocument) === JSON.stringify(draft.document)
-    )
-      return draft;
-    if (!pending.current || pending.current.draft_id !== draft.draft_id) {
-      const signature = JSON.stringify([
-        "edit",
-        draft.id,
-        draft.draft_id,
-        normalizedDocument,
-      ]);
-      pending.current = {
-        id: key(signature),
-        draft_id: draft.draft_id,
-        document: normalizedDocument,
-      };
-    }
-    const sent = pending.current;
-    writePrivateDraft("import:" + draft.id, draft.draft_id, token, {
-      document,
-      pending: sent,
-    });
+    if (edit.record && !edit.changed && !edit.unconfirmed && !edit.latest)
+      return edit.record;
+    let outcome: Awaited<ReturnType<typeof edit.save>>;
     try {
-      const result = await write<ImportDraft>("/imports/" + draft.id, "PUT", {
-        operation_id: sent.id,
-        draft_id: sent.draft_id,
-        document: sent.document,
-      });
-      if (!result) return null;
-      removePrivateDraft("import:" + draft.id, draft.draft_id);
-      pending.current = null;
-      setDraft(result);
-      if (
-        JSON.stringify(normalizedDocument) !== JSON.stringify(sent.document)
-      ) {
-        setLatest(result);
-        throw new Error(
-          "The previous correction was saved. Review the latest revision before saving further edits.",
-        );
-      }
-      setDocument(result.document);
-      return result;
+      outcome = await edit.save();
     } catch (e) {
-      if (isFinal(e)) {
-        pending.current = null;
-        writePrivateDraft("import:" + draft.id, draft.draft_id, token, {
-          document,
-          pending: null,
-        });
-        await showLatest(e, draft.id);
-      }
+      if (isFinal(e) && draft) await showLatest(e, draft.id);
       throw e;
     }
+    if (outcome?.edited)
+      throw new Error(
+        "The previous correction was saved. Review the latest revision before saving further edits.",
+      );
+    return outcome?.saved ?? null;
   }
   async function decide(kind: "approve" | "reject") {
     const current = kind === "approve" ? await persist() : draft;
@@ -371,9 +273,7 @@ export function ImportWorkspace({
       throw e;
     }
     if (!result) return;
-    removePrivateDraft("import:" + current.id, current.draft_id);
-    setDraft(result);
-    setDocument(result.document);
+    edit.start(result);
   }
   function changeLine(
     field: "ingredients" | "steps",
@@ -565,11 +465,8 @@ export function ImportWorkspace({
                         throw e;
                       });
                       if (!selected) return;
-                      pending.current = null;
-                      setDraft(selected);
-                      setDocument(selected.document);
+                      edit.start(selected);
                       setReviewedConflicts(false);
-                      setLatest(null);
                     })
                   }
                 >
@@ -855,11 +752,7 @@ export function ImportWorkspace({
                   <button
                     type="button"
                     onClick={() => {
-                      removePrivateDraft("import:" + draft.id, draft.draft_id);
-                      pending.current = null;
-                      setDraft(latest);
-                      setDocument(latest.document);
-                      setLatest(null);
+                      edit.start(latest);
                       setError("");
                     }}
                   >
@@ -871,28 +764,17 @@ export function ImportWorkspace({
                       the latest review.
                     </p>
                   )}
-                  {latest.state === "review" &&
-                    JSON.stringify(document) !==
-                      JSON.stringify(draft.document) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          removePrivateDraft(
-                            "import:" + draft.id,
-                            draft.draft_id,
-                          );
-                          pending.current = null;
-                          setDraft(latest);
-                          setDocument(
-                            reconcileDraftWithLatest(document, latest.document),
-                          );
-                          setLatest(null);
-                          setError("");
-                        }}
-                      >
-                        Keep my edits against latest review
-                      </button>
-                    )}
+                  {latest.state === "review" && edit.changed && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        edit.keep();
+                        setError("");
+                      }}
+                    >
+                      Keep my edits against latest review
+                    </button>
+                  )}
                 </section>
               )}
               <button

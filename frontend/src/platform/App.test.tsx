@@ -8,6 +8,7 @@ import type { Document } from "./api";
 import { listed } from "./recipes.fixture";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   sessionStorage.clear();
   vi.unstubAllGlobals();
 });
@@ -446,6 +447,188 @@ test("an output saved by a request whose reply was lost keeps its identity on th
   await waitFor(() => expect(sent).toHaveLength(3));
   expect(sent[2].document.title).toBe("Sauce verde");
   expect(sent[2].document.outputs.map((o) => o.id)).toEqual(["stored"]);
+});
+
+/** A recipe server that saves the first edit, names its new lines and loses the reply. */
+function losesFirstReply() {
+  type Line = { id: string | null; text: string; group?: string | null };
+  type Doc = {
+    title: string;
+    ingredients: Line[];
+    steps: Line[];
+    ingredient_groups?: Array<{ id: string; title: string }>;
+  };
+  let head = {
+    id: "r",
+    revision_id: "rev1",
+    number: 1,
+    document: {
+      version: 1,
+      title: "Soup",
+      ingredients: [],
+      steps: [],
+    } as unknown as Doc,
+  };
+  const sent: Array<{
+    operation_id: string;
+    base_revision: string;
+    document: Doc;
+  }> = [];
+  const replies = new Map<string, typeof head>();
+  let named = 0;
+  const name = (id: string | null) =>
+    id && !id.startsWith("temp:") ? id : "stored" + ++named;
+  stubFetch(async (url: string, init: RequestInit) => {
+    const reply = (body: unknown) => ({ ok: true, json: async () => body });
+    if (init.method === "PUT") {
+      const body = JSON.parse(String(init.body)) as (typeof sent)[number];
+      sent.push(body);
+      const before = replies.get(body.operation_id);
+      if (before) return reply(before);
+      if (body.base_revision !== head.revision_id)
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ detail: { code: "recipe_changed" } }),
+        };
+      const groups = (body.document.ingredient_groups ?? []).map((g) => ({
+        ...g,
+        was: g.id,
+        id: name(g.id),
+      }));
+      const line = (l: Line) => ({
+        ...l,
+        id: name(l.id),
+        group: groups.find((g) => g.was === l.group)?.id ?? null,
+      });
+      head = {
+        ...head,
+        revision_id: "rev" + (head.number + 1),
+        number: head.number + 1,
+        document: {
+          ...body.document,
+          ingredient_groups: groups.map(({ id, title }) => ({ id, title })),
+          ingredients: body.document.ingredients.map(line),
+          steps: body.document.steps.map(line),
+        },
+      };
+      replies.set(body.operation_id, head);
+      if (sent.length === 1) throw new TypeError("Connection lost");
+      return reply(head);
+    }
+    if (url.endsWith("/preferences/display"))
+      return reply({ mode: "original" });
+    if (url.endsWith("/dependencies")) return reply({});
+    if (url.endsWith("/recipes")) return reply({ recipes: [listed(head)] });
+    if (url.endsWith("/recipes/r")) return reply(head);
+    return reply([]);
+  });
+  return { sent, head: () => head };
+}
+
+async function openForEditing(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Soup" }));
+  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+}
+
+test.each([
+  ["on the same screen", false],
+  ["after a reload", true],
+])(
+  "lines saved by a request whose reply was lost keep their identity %s",
+  async (_, reload) => {
+    sessionStorage.setItem("platform-token", "alice");
+    const { sent, head } = losesFirstReply();
+    const user = userEvent.setup();
+    const page = render(<App />);
+    await openForEditing(user);
+    const addIngredient = screen.getByRole("button", {
+      name: "Add ingredient",
+    });
+    const addStep = screen.getByRole("button", { name: "Add step" });
+    await user.click(addIngredient);
+    await user.type(screen.getByLabelText("Ingredient 1"), "Salt");
+    await user.type(screen.getAllByLabelText("Group (optional)")[0], "Base");
+    await user.click(addStep);
+    await user.type(screen.getByLabelText("Step 1"), "Stir");
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    await screen.findByRole("alert");
+    const stored = head().document;
+    expect(stored.ingredients[0].id).toMatch(/^stored/);
+    // Edits after the lost save, including a line above the one it named.
+    await user.click(addIngredient);
+    await user.type(screen.getByLabelText("Ingredient 2"), "Pepper");
+    await user.click(screen.getAllByRole("button", { name: "Move up" })[1]);
+    if (reload) {
+      page.unmount();
+      render(<App />);
+      await openForEditing(user);
+    } else
+      await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Keep my draft against this revision",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    await screen.findByText("Revision 3");
+    const last = sent[sent.length - 1];
+    expect(last.base_revision).toBe("rev2");
+    expect(last.document.ingredients.map((l) => l.text)).toEqual([
+      "Pepper",
+      "Salt",
+    ]);
+    expect(last.document.ingredients[1]).toMatchObject({
+      id: stored.ingredients[0].id,
+      group: stored.ingredient_groups![0].id,
+    });
+    expect(last.document.steps[0].id).toBe(stored.steps[0].id);
+    expect(last.document.ingredient_groups).toEqual(stored.ingredient_groups);
+  },
+);
+
+test("a save whose reply was lost needs no review after a reload when nothing changed since", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const { sent } = losesFirstReply();
+  const user = userEvent.setup();
+  const page = render(<App />);
+  await openForEditing(user);
+  await user.type(screen.getByLabelText("Title"), " verde");
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  await screen.findByRole("alert");
+  page.unmount();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Soup verde" }));
+  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  expect(await screen.findByLabelText("Title")).toHaveValue("Soup verde");
+  expect(screen.queryByRole("button", { name: /Keep my draft/ })).toBeNull();
+  expect(new Set(sent.map((body) => body.operation_id)).size).toBe(1);
+});
+
+test("the editor says when this tab could not store the draft", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  losesFirstReply();
+  const user = userEvent.setup();
+  render(<App />);
+  await openForEditing(user);
+  const promise = "Draft changes are stored in this tab until saved.";
+  await user.type(screen.getByLabelText("Title"), "!");
+  expect(screen.getByText(promise)).toBeVisible();
+  const setItem = vi
+    .spyOn(Storage.prototype, "setItem")
+    .mockImplementation(() => {
+      throw new DOMException("Full", "QuotaExceededError");
+    });
+  await user.type(screen.getByLabelText("Title"), "!");
+  expect(screen.queryByText(promise)).toBeNull();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "This tab cannot keep a copy",
+  );
+  setItem.mockRestore();
+  await user.type(screen.getByLabelText("Title"), "!");
+  expect(screen.getByText(promise)).toBeVisible();
 });
 
 test("an ended session leaves the stock panel for sign-in", async () => {

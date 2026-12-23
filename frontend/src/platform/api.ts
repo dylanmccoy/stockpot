@@ -1,3 +1,4 @@
+import { sameValue } from "./draftMerge";
 import type { Interpretation } from "./IngredientReview";
 export type Group = { id: string | null; title: string };
 export type Line = {
@@ -150,6 +151,44 @@ export function canonicalizeDraftGroups(doc: Document): Document {
   return result;
 }
 
+/** Points a graph at lines that have new identities. */
+function renameLines(
+  graph: Engineering,
+  names: Map<string, string>,
+): Engineering {
+  const name = (id: string) => names.get(id) ?? id;
+  return {
+    ...graph,
+    totals: graph.totals.map((t) => ({
+      ...t,
+      ingredient_id: name(t.ingredient_id),
+    })),
+    actions: graph.actions.map((a) => ({
+      ...a,
+      step_id: name(a.step_id),
+      inputs: a.inputs.map((i) =>
+        i.source === "ingredient" ? { ...i, source_id: name(i.source_id) } : i,
+      ),
+    })),
+  };
+}
+
+/**
+ * A draft as it will be sent. A new line gets a `temp:` name, so it can be found again
+ * among the lines the server saved, whatever is edited or moved meanwhile.
+ */
+export function prepareDraft(doc: Document): Document {
+  const named = (lines: Line[]) =>
+    lines.map((line) =>
+      line.id ? line : { ...line, id: `temp:${crypto.randomUUID()}` },
+    );
+  return canonicalizeDraftGroups({
+    ...doc,
+    ingredients: named(doc.ingredients),
+    steps: named(doc.steps),
+  });
+}
+
 export function reconcileDraftWithLatest(
   draft: Document,
   latest: Document,
@@ -218,7 +257,6 @@ export function reconcileDraftWithLatest(
       if (line.id && after[i].id) remap.set(line.id, after[i].id!);
     });
   }
-  const graph = draft.engineering;
   // A food the draft never changed follows the latest revision, so saving chooses nothing.
   const outputs = draft.outputs?.map((output) => {
     const before = base?.outputs?.find((o) => o.id === output.id);
@@ -243,25 +281,8 @@ export function reconcileDraftWithLatest(
     ...(draft.components
       ? { components: identities(draft.components, latest.components) }
       : {}),
-    ...(graph
-      ? {
-          engineering: {
-            ...graph,
-            totals: graph.totals.map((t) => ({
-              ...t,
-              ingredient_id: remap.get(t.ingredient_id) ?? t.ingredient_id,
-            })),
-            actions: graph.actions.map((a) => ({
-              ...a,
-              step_id: remap.get(a.step_id) ?? a.step_id,
-              inputs: a.inputs.map((i) =>
-                i.source === "ingredient"
-                  ? { ...i, source_id: remap.get(i.source_id) ?? i.source_id }
-                  : i,
-              ),
-            })),
-          },
-        }
+    ...(draft.engineering
+      ? { engineering: renameLines(draft.engineering, remap) }
       : {}),
     ingredient_groups: ingredients.groups,
     instruction_groups: steps.groups,
@@ -269,36 +290,63 @@ export function reconcileDraftWithLatest(
     steps: steps.lines,
   });
 }
-/** Gives a draft's new outputs and uses the identities an earlier send of it was saved under. */
+/**
+ * Gives what a draft added the identities an earlier send of it was saved under.
+ * The server keeps the order of every list it is sent.
+ */
 export function adoptIdentities(
   draft: Document,
   sent: Document,
   saved: Document,
 ): Document {
-  const adopt = <T extends { id: string }>(
-    entries: T[],
-    asked: T[] = [],
-    stored: T[] = [],
-  ) => {
-    const names = new Map(asked.map((entry, i) => [entry.id, stored[i]?.id]));
-    return entries.map((entry) => ({
-      ...entry,
-      id: names.get(entry.id) ?? entry.id,
-    }));
-  };
+  const names = new Map<string, string>();
+  const learn = (
+    asked: Array<{ id?: string | null }> = [],
+    stored: Array<{ id?: string | null }> = [],
+  ) =>
+    asked.forEach(({ id }, i) => {
+      const given = stored[i]?.id;
+      if (id && given) names.set(id, given);
+    });
+  learn(sent.ingredient_groups, saved.ingredient_groups);
+  learn(sent.instruction_groups, saved.instruction_groups);
+  learn(sent.ingredients, saved.ingredients);
+  learn(sent.steps, saved.steps);
+  learn(sent.outputs, saved.outputs);
+  learn(sent.components, saved.components);
+  const name = <T extends string | null | undefined>(id: T) =>
+    ((id && names.get(id)) ?? id) as T;
+  const rename = <T extends { id?: string | null }>(entries: T[]) =>
+    entries.map((entry) => ({ ...entry, id: name(entry.id) }));
+  const lines = (field: "ingredients" | "steps") =>
+    rename(draft[field]).map((line, at) => {
+      const before = sent[field].findIndex((l) => l.id === draft[field][at].id);
+      const review = line.interpretation;
+      // The server also names the parts of a reading. Take them while it is unchanged.
+      const named =
+        review && sameValue(review, sent[field][before]?.interpretation)
+          ? saved[field][before]?.interpretation
+          : null;
+      return {
+        ...line,
+        group: name(line.group),
+        ...(named ? { interpretation: named } : {}),
+      };
+    });
   return {
     ...draft,
-    ...(draft.outputs
-      ? { outputs: adopt(draft.outputs, sent.outputs, saved.outputs) }
+    ingredients: lines("ingredients"),
+    steps: lines("steps"),
+    ...(draft.ingredient_groups
+      ? { ingredient_groups: rename(draft.ingredient_groups) }
       : {}),
-    ...(draft.components
-      ? {
-          components: adopt(
-            draft.components,
-            sent.components,
-            saved.components,
-          ),
-        }
+    ...(draft.instruction_groups
+      ? { instruction_groups: rename(draft.instruction_groups) }
+      : {}),
+    ...(draft.outputs ? { outputs: rename(draft.outputs) } : {}),
+    ...(draft.components ? { components: rename(draft.components) } : {}),
+    ...(draft.engineering
+      ? { engineering: renameLines(draft.engineering, names) }
       : {}),
   };
 }
