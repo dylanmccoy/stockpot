@@ -727,6 +727,34 @@ test("kitchen view opens and closes while another request is unanswered", async 
   expect(screen.getByRole("button", { name: "Kitchen view" })).toHaveFocus();
 });
 
+test("a recipe that was never imported says nothing about a saved source", async () => {
+  sessionStorage.setItem("platform-token", "alice");
+  const typed = {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: {
+      version: 1,
+      title: "Typed soup",
+      ingredients: [],
+      steps: [{ id: "s", text: "Simmer." }],
+    },
+  };
+  serve({
+    "GET /recipes": { recipes: [listed(typed)] },
+    "GET /recipes/r1": typed,
+  });
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await user.click(await screen.findByRole("button", { name: "Typed soup" }));
+  expect(await screen.findByText("Simmer.")).toBeInTheDocument();
+  expect(screen.queryByText(/No saved source/)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: /regeneration/ }),
+  ).not.toBeInTheDocument();
+});
+
 test("a panel that replaces the recipe ends kitchen view", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const recipe = {

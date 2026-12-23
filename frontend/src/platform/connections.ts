@@ -1,6 +1,7 @@
 /** One connection edit, shared by drag and by the keyboard selectors, and its checks. */
 import type { Document, EngineeringAction, EngineeringInput } from "./api";
 import { formatAmount } from "./EngineeringTable";
+import { typedAmount } from "./readableAmount";
 
 export type ConnectionEdit = {
   source: "ingredient" | "output";
@@ -73,7 +74,7 @@ export const exists = (doc: Document, source: Source) =>
     : !!producerOf(doc, source.source_id);
 
 /** The server's amount syntax. Anything else is unreadable. */
-function read(raw: string | undefined): Exact | null {
+export function read(raw: string | undefined): Exact | null {
   if (raw === undefined || raw.length > 32 || !/^\d+(\.\d+|\/\d+)?$/.test(raw))
     return null;
   const [value, over] = raw.split("/");
@@ -97,10 +98,11 @@ function totalOf(doc: Document, source: Source) {
 
 export function amountText(doc: Document, input: EngineeringInput): string {
   if (input.remainder) return "remainder";
-  if (input.fraction) return input.fraction + " of total";
+  if (input.fraction) return typedAmount(input.fraction) + " of total";
   if (!input.quantity) return "";
   const unit = totalOf(doc, input)?.unit;
-  return unit ? input.quantity + " " + unit : input.quantity;
+  const quantity = typedAmount(input.quantity, unit);
+  return unit ? quantity + " " + unit : quantity;
 }
 
 const uses = (doc: Document, source: Source) =>

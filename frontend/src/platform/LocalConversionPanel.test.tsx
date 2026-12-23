@@ -793,13 +793,32 @@ test("choices about the same amount are undone newest first, giving the draft ba
   ).toEqual(graph);
 });
 
+/** The generated value of `conflicted`, as a save returns it. */
+const kept: EngineeringAction = {
+  ...melt,
+  label: "Melt slowly",
+  optional: false,
+  inputs: [
+    {
+      ...melt.inputs[0],
+      quantity: "120/2",
+      remainder: false,
+      scale_mode: "proportional",
+    },
+  ],
+};
+/** `conflicted` with “Use generated” saved, while the draft holds `action`. */
+const savedAs = (action: EngineeringAction): Conversion => ({
+  ...conflicted,
+  document: {
+    ...saved,
+    engineering: { complete: true, totals: [], actions: [action] },
+  },
+  conflicts: [{ ...conflicted.conflicts![0], resolution: "repaired" }],
+});
+
 test("a saved generated value is not called discarded", async () => {
-  serve(
-    opening({
-      ...conflicted,
-      conflicts: [{ ...conflicted.conflicts![0], resolution: "repaired" }],
-    }),
-  );
+  serve(opening(savedAs(kept)));
   show();
   expect(
     await screen.findByRole("button", { name: "Keep mine for Melt slowly" }),
@@ -811,6 +830,102 @@ test("a saved generated value is not called discarded", async () => {
     "The generated value is saved.",
   );
 });
+
+test.each([
+  ["Keep mine", "Brown", "discarded"],
+  ["Use generated", "Melt slowly", "repaired"],
+])(
+  "a saved “Use generated” the draft does not hold offers both choices again: %s",
+  async (button, label, resolution) => {
+    const view = savedAs({ ...melt, label: "Brown" });
+    serve({
+      ...opening(view),
+      "PATCH /engineering-conversions/c": () => ({ ...view, version: 3 }),
+    });
+    const user = userEvent.setup();
+    show();
+    const conflicts = await screen.findByRole("region", { name: "Conflicts" });
+    expect(conflicts).not.toHaveTextContent("The generated value is saved.");
+    expect(conflicts).not.toHaveTextContent("Marked repaired.");
+    expect(conflicts).toHaveTextContent(
+      "“Use generated” was saved, but this draft holds something else.",
+    );
+    await user.click(
+      within(conflicts).getByRole("button", {
+        name: button + " for Melt slowly",
+      }),
+    );
+    expect(conflicts).toHaveTextContent("Marked " + resolution);
+    await user.click(screen.getByRole("button", { name: "Save draft" }));
+    await waitFor(() => expect(calls("PATCH")).toHaveLength(1));
+    expect(calls("PATCH")[0].body).toMatchObject({
+      resolutions: { "generated:action:a#0000aaaa": resolution },
+      document: { engineering: { actions: [{ label }] } },
+    });
+  },
+);
+
+test("editing a saved generated value by hand offers both choices again", async () => {
+  serve(opening(savedAs(kept)));
+  const user = userEvent.setup();
+  show();
+  const mine = await screen.findByRole("button", {
+    name: "Keep mine for Melt slowly",
+  });
+  expect(mine).toBeDisabled();
+  const label = screen.getByLabelText("label");
+  await user.type(label, "!");
+  expect(mine).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Use generated for Melt slowly" }),
+  ).toBeEnabled();
+  await user.type(label, "{Backspace}");
+  expect(mine).toBeDisabled();
+});
+
+test.each([
+  ["held", "60", { quantity: "120", unit: "g" }, true],
+  ["another share", "70", { quantity: "120", unit: "g" }, false],
+  ["another total", "60", { quantity: "110", unit: "g" }, false],
+  ["no total", "60", null, false],
+])(
+  "a saved generated amount counts only while the draft holds it: %s",
+  async (_, quantity, total, holds) => {
+    const input = { ...melt.inputs[0], quantity };
+    serve(
+      opening({
+        ...applied,
+        document: {
+          ...saved,
+          engineering: {
+            complete: false,
+            totals: total ? [{ ingredient_id: "butter", ...total }] : [],
+            actions: [{ ...melt, inputs: [input] }],
+          },
+        },
+        conflicts: [
+          {
+            id: "generated:allocation:butter#1111aaaa",
+            kind: "allocation",
+            label: "100 g butter",
+            reason: "You changed this and the new answer differs.",
+            resolution: "repaired",
+            current: "100 g butter",
+            previous: {
+              total: { ingredient_id: "butter", quantity: "240/2", unit: "g" },
+              shares: [{ action_id: "a", label: "Melt", quantity: "60" }],
+            },
+          },
+        ],
+      }),
+    );
+    show();
+    const mine = await screen.findByRole("button", {
+      name: "Keep mine for 100 g butter",
+    });
+    expect((mine as HTMLButtonElement).disabled).toBe(holds);
+  },
+);
 
 test.each([true, false])(
   "saving my own draft over a newer one names the version it started from: %s",

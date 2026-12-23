@@ -361,9 +361,8 @@ export function PromoteGroup({
             <AmountInput
               {...detached}
               value={draft.yielded.amount}
-              onChange={(e) =>
-                change(setMade)({ ...draft.yielded, amount: e.target.value })
-              }
+              unit={draft.yielded.unit}
+              onEdit={(amount) => change(setMade)({ ...draft.yielded, amount })}
             />
           </label>
           <label>
@@ -384,8 +383,9 @@ export function PromoteGroup({
                 <AmountInput
                   {...detached}
                   value={draft.needs.amount}
-                  onChange={(e) =>
-                    change(setTaken)({ ...draft.needs, amount: e.target.value })
+                  unit={draft.needs.unit}
+                  onEdit={(amount) =>
+                    change(setTaken)({ ...draft.needs, amount })
                   }
                 />
               </label>
@@ -463,13 +463,11 @@ export function PromoteGroup({
                               <AmountInput
                                 {...detached}
                                 value={measure.amount}
-                                onChange={(e) =>
+                                unit={measure.unit}
+                                onEdit={(amount) =>
                                   setEdits({
                                     ...edits,
-                                    [id]: {
-                                      ...measure,
-                                      amount: e.target.value,
-                                    },
+                                    [id]: { ...measure, amount },
                                   })
                                 }
                               />

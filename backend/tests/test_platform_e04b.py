@@ -348,6 +348,78 @@ def test_steps_and_total_agree_on_a_fixed_line(platform, shares, complete):
     assert leaf["details"][0] == "The recipe keeps this amount at every cooking scale"
 
 
+def fixed_leaves(*shares, complete=False, text="3 bay leaves", **changes):
+    """Three bay leaves shared between steps, none of which scales unless `changes` says so."""
+    document = sauce()
+    document["ingredients"][1] = line(text, "temp:leaf", **({"unit": "unit"} if text == "3 bay leaves" else {}))
+    graph = document["engineering"]
+    graph["complete"], graph["totals"][0]["quantity"] = complete, "3"
+    source = {"source": "ingredient", "source_id": "temp:leaf", "scale_mode": "fixed", **changes}
+    graph["actions"][0]["inputs"][1:] = [{**source, **share} for share in shares]
+    return document
+
+
+def leaves(plan, line_text="3 bay leaves"):
+    """What the plan, and then each step, takes of the line."""
+    needed = [r["amount"]["value"] for r in plan["requirements"] if r["original"] == line_text]
+    steps = [i["resolved_quantity"] for i in plan["engineering_inputs"] if i["source_label"] == line_text]
+    return needed, steps
+
+
+@pytest.mark.parametrize("shares, steps", [
+    (({"quantity": "3"},), ["9"]),
+    (({"fraction": "1"},), ["9"]),
+    (({"remainder": True},), ["9"]),
+    (({"quantity": "1"}, {"fraction": "1/3"}, {"remainder": True}), ["3", "3", "3"]),
+    (({"quantity": "1"}, {"quantity": "2", "scale_mode": "proportional"}), ["3", "6"]),
+    (({"quantity": "1"}, {"quantity": "2", "scale_mode": "custom", "custom_factor": "2"}), ["3", "6"]),
+])
+@pytest.mark.parametrize("scale", ["1", "2", "1/2"])
+def test_a_draft_step_follows_the_cooks_own_factor(platform, shares, steps, scale):
+    """E04B-G4. The factor replaces the recipe's scale for the whole line, once."""
+    client = platform.register()
+    red = recipe(client, "sauce", fixed_leaves(*shares))
+
+    plan = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "custom", custom_factor="3"))
+    assert leaves(plan) == (["9"], steps)
+    held = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "fixed"))
+    assert leaves(held)[0] == ["3"] and sum(map(Fraction, leaves(held)[1])) == 3
+
+
+def test_a_complete_recipe_keeps_the_amounts_it_fixes(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", fixed_leaves({"quantity": "1"}, {"remainder": True}, complete=True))
+    plan = preview(client, red, scale="2", selections=scaled(red, "3 bay leaves", "custom", custom_factor="3"))
+    assert leaves(plan) == (["9"], ["1", "8"])
+
+
+@pytest.mark.parametrize("mode, changes, needed", [
+    ("custom", {"custom_factor": "3"}, "9"), ("normal", {}, "3/2"), ("fixed", {}, "3")])
+def test_a_draft_batch_step_follows_the_cooks_own_factor(platform, mode, changes, needed):
+    client = platform.register()
+    red = recipe(client, "sauce", fixed_leaves({"quantity": "3"}))
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200", identity="temp:left")]})
+    left = (meal["document"]["components"][0]["id"],)
+    chosen = choice(left, red, selections=scaled(red, "3 bay leaves", mode, **changes))
+    dish = {**fixtures.dish_of(meal, component_choices=[chosen]), "id": "temp:0"}
+    shown = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": [dish]}).json()
+    (batch,) = shown["plan"]["dishes"][0]["batches"]
+    assert leaves(batch) == ([needed], [needed])
+
+
+def test_a_draft_step_is_unknown_when_its_foods_scale_apart(platform):
+    client = platform.register()
+    text = "1 tsp each cumin and coriander"
+    red = recipe(client, "sauce", fixed_leaves({"quantity": "1"}, text=text))
+    both = [r["id"] for r in red["document"]["ingredients"][1]["interpretation"]["requirements"]]
+    chosen = {r["id"]: {"choice_id": r["choices"][0]["id"], "scale_mode": "custom", "custom_factor": "3"}
+              for r in red["document"]["ingredients"][1]["interpretation"]["requirements"]}
+
+    assert leaves(preview(client, red, scale="2", selections={both[0]: chosen[both[0]]}), text) == (["3", "1"], [None])
+    assert leaves(preview(client, red, scale="2", selections=chosen), text) == (["3", "3"], ["3"])
+    assert leaves(preview(client, red, scale="2"), text) == (["1", "1"], ["1"])
+
+
 def test_a_fixed_choice_on_one_path_splits_the_batch(platform):
     client = platform.register()
     document = sauce({})

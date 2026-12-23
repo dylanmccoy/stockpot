@@ -59,6 +59,8 @@ export type CookPlanView = {
 };
 type PendingWrite = { operation_id: string; body: Record<string, unknown> };
 
+const PLAN_FAILED = "Your cooking plan could not load.";
+
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 
@@ -144,7 +146,6 @@ export function RecipeFormat({
   }, [recipe.id]);
 
   useEffect(() => {
-    // Loaded for every recipe: print needs the plan even where the page shows none.
     setSavedPlan(null);
     setPlanFailed(false);
     let current = true;
@@ -157,7 +158,7 @@ export function RecipeFormat({
       () => {
         if (!current) return;
         setPlanFailed(true);
-        if (graph) setMessage("Your cooking plan could not load.");
+        if (graph) setMessage(PLAN_FAILED);
       },
     );
     return () => {
@@ -176,14 +177,6 @@ export function RecipeFormat({
       rowOrder={arrangement.rows}
     />
   );
-  if (!graph)
-    return (
-      <>
-        {print}
-        {children(() => null)}
-      </>
-    );
-
   const applies = current?.revision_id === recipe.revision_id;
   const notes = current && applies ? planNotes(recipe, current) : undefined;
   const planNote = (lineId: string) =>
@@ -198,6 +191,16 @@ export function RecipeFormat({
       written.
     </p>
   );
+
+  if (!graph)
+    return (
+      <>
+        {planFailed && !current && <p role="status">{PLAN_FAILED}</p>}
+        {stale}
+        {print}
+        {children(planNote)}
+      </>
+    );
 
   if (!graph.complete) {
     return (

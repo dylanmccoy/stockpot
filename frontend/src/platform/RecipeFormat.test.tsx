@@ -153,6 +153,46 @@ test("a plain recipe renders its prose without a format switch", () => {
   expect(screen.queryByRole("group", { name: "Recipe format" })).toBeNull();
 });
 
+/** A recipe nobody has added engineering actions to. */
+function plainRecipe() {
+  const plain = recipe();
+  plain.document.engineering = null;
+  return plain;
+}
+
+test.each([false, true])(
+  "a plain recipe shows the plan's scaled amount, in kitchen view too: %s",
+  async (kitchen) => {
+    mockServer({ plan: { ...plan(), engineering_inputs: undefined } });
+    show({ recipe: plainRecipe(), kitchen });
+    expect(await screen.findByText("Plan: 250 g flour")).toBeInTheDocument();
+  },
+);
+
+test("a plain recipe says its plan is for an earlier revision", async () => {
+  mockServer({ plan: plan("rev0") });
+  show({ recipe: plainRecipe(), kitchen: true });
+  expect(
+    await screen.findByText(
+      "Your saved plan is for an earlier revision, so amounts show the recipe as written.",
+    ),
+  ).toBeInTheDocument();
+  expect(screen.queryByText(/^Plan:/)).toBeNull();
+});
+
+test("a plain recipe says when its plan could not load", async () => {
+  mockServer();
+  const answer = request.getMockImplementation()!;
+  request.mockImplementation(async (path, ...rest) => {
+    if (path.endsWith("/cooking-plan")) throw new Error("offline");
+    return answer(path, ...rest);
+  });
+  show({ recipe: plainRecipe(), kitchen: true });
+  expect(
+    await screen.findByText("Your cooking plan could not load."),
+  ).toBeInTheDocument();
+});
+
 test("a draft graph keeps prose and links to a repair", async () => {
   mockServer();
   const onRepair = vi.fn();

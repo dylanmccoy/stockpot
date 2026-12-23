@@ -269,3 +269,92 @@ test("removing an action that uses a linked recipe keeps the link for repair", a
   ]);
   confirm.mockRestore();
 });
+
+const measured: Document = {
+  version: 1,
+  title: "Sauce",
+  ingredients: [
+    { id: "milk", text: "236.588 g milk" },
+    { id: "thirds", text: "1/3 cup cream" },
+  ],
+  steps: [{ id: "s", text: "Warm the milk." }],
+  engineering: {
+    complete: false,
+    totals: [
+      { ingredient_id: "milk", quantity: "59147/250", unit: "g" },
+      { ingredient_id: "thirds", quantity: "1/3", unit: "cup" },
+    ],
+    actions: [
+      {
+        id: "warm",
+        step_id: "s",
+        label: "Warm",
+        prerequisites: [],
+        active_minutes: "5/2",
+        inputs: [
+          { source: "ingredient", source_id: "milk", quantity: "59147/250" },
+          {
+            source: "ingredient",
+            source_id: "thirds",
+            fraction: "1/40",
+            scale_mode: "custom",
+            custom_factor: "3/2",
+          },
+        ],
+        outputs: [{ id: "o", label: "Warm milk", quantity: "1/2", unit: "g" }],
+      },
+    ],
+  },
+};
+
+test("an author's decimals come back as decimals and stay exact until edited", async () => {
+  const onChange = vi.fn();
+  function Editor() {
+    const [doc, setDoc] = useState(measured);
+    return (
+      <>
+        <EngineeringEditor
+          document={doc}
+          onChange={(next) => {
+            onChange(next);
+            setDoc(next);
+          }}
+        />
+        <EngineeringSummary document={doc} />
+      </>
+    );
+  }
+  const user = userEvent.setup();
+  render(<Editor />);
+  const boxes = (name: string) =>
+    screen
+      .getAllByLabelText<HTMLInputElement>(name)
+      .map((control) => control.value);
+  expect(boxes("quantity")).toEqual(["236.588", "1/3", "0.5"]);
+  expect(boxes("Quantity")).toEqual(["236.588", ""]);
+  expect(boxes("Fraction of total")).toEqual(["", "0.025"]);
+  expect(boxes("Factor")).toEqual(["1.5"]);
+  expect(boxes("active minutes")).toEqual(["2.5"]);
+  const summary = screen.getByRole("region", { name: "Engineering actions" });
+  expect(summary).toHaveTextContent("236.588 g milk 236.588");
+  expect(summary).toHaveTextContent("0.025 of total");
+  expect(summary).toHaveTextContent("Active 2.5 min");
+
+  // An edit elsewhere keeps every exact amount.
+  await user.type(
+    screen.getByLabelText("label", { selector: "input[value='Warm']" }),
+    "!",
+  );
+  const graph = () => (onChange.mock.lastCall![0] as Document).engineering!;
+  expect(graph().totals).toEqual(measured.engineering!.totals);
+  expect(graph().actions[0].inputs).toEqual(
+    measured.engineering!.actions[0].inputs,
+  );
+
+  // A fraction is left alone while it is typed, though 1/25 is a decimal on the way to 1/256.
+  const amount = screen.getAllByLabelText("Quantity")[0];
+  await user.clear(amount);
+  await user.type(amount, "1/256");
+  expect(amount).toHaveValue("1/256");
+  expect(graph().actions[0].inputs[0].quantity).toBe("1/256");
+});
