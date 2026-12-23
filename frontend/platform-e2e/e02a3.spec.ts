@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import {
   expect,
   test,
   type APIRequestContext,
   type Page,
+  type PlaywrightTestArgs,
 } from "@playwright/test";
 import { onEachDevice } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
@@ -52,7 +54,7 @@ const visibility = (page: Page, state: "visible" | "hidden") =>
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
 
-/** Every control and step on screen whose words have less than 4.5:1 contrast. */
+/** Every text on screen with less than 4.5:1 contrast, by the element that holds it. */
 const faint = (page: Page) =>
   page.evaluate(() => {
     const context = document.createElement("canvas").getContext("2d")!;
@@ -79,9 +81,17 @@ const faint = (page: Page) =>
       }
       return [255, 255, 255, 255];
     };
-    return [...document.querySelectorAll<HTMLElement>("button, summary, p")]
-      .filter((node) => node.checkVisibility() && node.innerText.trim())
-      .filter((node) => !(node as HTMLButtonElement).disabled)
+    return [...document.body.querySelectorAll<HTMLElement>("*")]
+      .filter(
+        (node) =>
+          node.checkVisibility() &&
+          !node.matches(":disabled, option") &&
+          (node.matches("input, select") ||
+            [...node.childNodes].some(
+              (child) =>
+                child.nodeType === Node.TEXT_NODE && child.textContent!.trim(),
+            )),
+      )
       .flatMap((node) => {
         const [a, b] = [
           light(rgba(getComputedStyle(node).color)),
@@ -89,7 +99,9 @@ const faint = (page: Page) =>
         ].sort((x, y) => y - x);
         const contrast = (a + 0.05) / (b + 0.05);
         return contrast < 4.5
-          ? [`${node.innerText.slice(0, 40)} ${contrast.toFixed(2)}`]
+          ? [
+              `${node.tagName} ${node.innerText.slice(0, 40)} ${contrast.toFixed(2)}`,
+            ]
           : [];
       });
   });
@@ -143,7 +155,7 @@ const graphed = {
 };
 
 async function setUp(page: Page, request: APIRequestContext, document: object) {
-  const name = "e02a3_" + Date.now() + "_" + Math.round(Math.random() * 1e6);
+  const name = "e02a3_" + randomUUID();
   await page.goto("/platform.html");
   await page.getByLabel("Username").fill(name);
   await page.getByLabel("Password").fill("password123");
@@ -521,8 +533,15 @@ onEachDevice(() => {
     await button(page, "Kitchen view").tap();
     await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
-    for (const theme of ["Light", "Dark"]) {
+    for (const [theme, background] of [
+      ["Light", "rgb(249, 250, 246)"],
+      ["Dark", "rgb(18, 22, 18)"],
+    ]) {
       await button(page, theme).tap();
+      await expect(page.locator("body")).toHaveCSS(
+        "background-color",
+        background,
+      );
       await button(page, "Comfortable").focus();
       await page.keyboard.press("Tab");
       const focus = await button(page, "Compact").evaluate(
@@ -674,10 +693,7 @@ const grouped = {
   ingredients: [{ ...graphed.ingredients[0], group: "temp:dry" }],
 };
 
-test("reading state, Escape order and the lock survive kitchen view and a new revision, by keyboard", async ({
-  page,
-  request,
-}) => {
+const byKeyboard = async ({ page, request }: PlaywrightTestArgs) => {
   await controlledWakeLock(page);
   const { title, headers } = await setUp(page, request, grouped);
   await openRecipe(page, title);
@@ -755,7 +771,13 @@ test("reading state, Escape order and the lock survive kitchen view and a new re
   expect(await wake(page)).toEqual({ requests: 1, held: 1 });
   await press("Exit kitchen view");
   expect((await wake(page)).held).toBe(0);
-});
+};
+onEachDevice(() =>
+  test(
+    "reading state, Escape order and the lock survive kitchen view and a new revision, by keyboard",
+    byKeyboard,
+  ),
+);
 
 test("leaving kitchen view keeps format, layout, trace and collapsed groups", async ({
   page,

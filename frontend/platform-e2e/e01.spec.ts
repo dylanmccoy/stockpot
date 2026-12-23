@@ -8,7 +8,10 @@ const remainder = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await page.getByLabel("Title").fill("Pancakes");
   await pressEnter(page.getByRole("button", { name: "Add ingredient" }));
   await page.getByLabel("Ingredient 1", { exact: true }).fill("100 g flour");
-  for (const [i, text] of ["Mix 60 g flour.", "Dust the pan."].entries()) {
+  for (const [i, text] of [
+    "Mix most of the flour.",
+    "Dust the pan.",
+  ].entries()) {
     await pressEnter(page.getByRole("button", { name: "Add step" }));
     await page.getByLabel(`Step ${i + 1}`, { exact: true }).fill(text);
   }
@@ -44,7 +47,8 @@ const remainder = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await pressEnter(page.getByRole("button", { name: "Pancakes" }));
   await recipeLoaded(page);
   const actions = page.getByLabel("Engineering actions");
-  await expect(actions).toContainText("Mix 60 g flour. [A]");
+  await expect(actions).toContainText("Mix most of the flour. [A]");
+  await expect(actions).toContainText("100 g flour");
   await expect(actions).toContainText("Dust the pan. [A]");
   // 60 g of the 100 g are taken, so 40 g remain.
   await pressEnter(

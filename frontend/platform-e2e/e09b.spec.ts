@@ -1,5 +1,5 @@
 import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
-import { call, make, press, twoDevices } from "./cooking";
+import { call, make, press, twoDevices, fits } from "./cooking";
 import { onEachDevice, register, test } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
@@ -303,12 +303,8 @@ onEachDevice(() => {
     await cook(page);
     await button(page, "Resume cooking").tap();
     await button(page, /^Resume Pizza/).tap();
-    const fits = async () =>
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-      ).toBeLessThanOrEqual(page.viewportSize()!.width);
     await part(page, PIZZA).tap();
-    await fits();
+    await fits(page);
     await page.screenshot({
       path: `shots/e09b/select-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
@@ -327,7 +323,7 @@ onEachDevice(() => {
     await expect(panel(page)).toContainText(
       "Adds 550 g to Spare dough in stock.",
     );
-    await fits();
+    await fits(page);
     await page.screenshot({
       path: `shots/e09b/split-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
@@ -337,7 +333,7 @@ onEachDevice(() => {
       "Added to stock: Spare dough (new food) 0 g → 550 g",
     );
     expect(await held(page, "Wheat flour")).toBe("300");
-    await fits();
+    await fits(page);
     await page.screenshot({
       path: `shots/e09b/dough-recorded-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,

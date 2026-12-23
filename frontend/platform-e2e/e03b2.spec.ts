@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { recipeLoaded } from "./loaded";
 import { apiUrl } from "./api-url";
 import { register, test } from "./fixtures";
 
@@ -127,6 +128,7 @@ test.describe("with the local queue", () => {
     await page.screenshot({ path: shot("approved"), fullPage: true });
     await button(page, "Open recipe").click();
     await expect(page.getByText("[unreadable] cup milk")).toBeVisible();
+    await recipeLoaded(page);
 
     // A conversion starts from what was decided, and keeps where it came from.
     await button(page, "Convert to engineering").click();

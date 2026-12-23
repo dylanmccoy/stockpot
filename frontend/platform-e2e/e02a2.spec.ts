@@ -347,6 +347,14 @@ test.describe("phone", () => {
       })
       .tap();
     await expect(page.getByText(/Tracing 50 g parmesan/)).toBeVisible();
+    const bothEnds = async () => {
+      await expect(
+        page.getByRole("article", { name: "Boil spaghetti" }),
+      ).toContainText("Pasta water · 300 ml");
+      await expect(
+        page.getByRole("article", { name: "Emulsify sauce" }),
+      ).toContainText("Pasta water from Boil spaghetti · 300 ml");
+    };
     await page.setViewportSize({ width: 768, height: 900 });
     await expect(page.getByRole("table")).toBeVisible();
     if (shots)
@@ -355,11 +363,10 @@ test.describe("phone", () => {
         fullPage: true,
       });
     await expect(page.getByText(/Tracing 50 g parmesan/)).toBeVisible();
-    await expect(
-      page.getByRole("article", { name: "Emulsify sauce" }),
-    ).toContainText("Pasta water from Boil spaghetti · 300 ml");
+    await bothEnds();
     await page.setViewportSize({ width: 1280, height: 900 });
     await expect(page.getByRole("table")).toBeVisible();
+    await bothEnds();
     if (shots)
       await page.screenshot({
         path: `${shots}/layout-auto-1280.png`,

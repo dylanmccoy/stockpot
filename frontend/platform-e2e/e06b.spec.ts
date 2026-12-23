@@ -15,6 +15,7 @@ import {
   seed,
   steakDinner,
   type Seeded,
+  refuseWakeLock,
 } from "./dinners";
 import { onEachDevice, test } from "./fixtures";
 import { settingsLoaded } from "./loaded";
@@ -304,15 +305,7 @@ test("a refused wake lock leaves the whole dinner readable", async ({
   signedInPage: page,
 }) => {
   await steakDinner(page);
-  await page.addInitScript(() =>
-    Object.defineProperty(navigator, "wakeLock", {
-      configurable: true,
-      value: {
-        request: () =>
-          Promise.reject(new DOMException("No.", "NotAllowedError")),
-      },
-    }),
-  );
+  await refuseWakeLock(page);
   await openMeal(page, DINNER);
   await button(page, "Kitchen view").click();
   await button(page, "Keep screen awake").click();

@@ -11,6 +11,7 @@ import {
   press,
   seed,
   type Seeded,
+  refuseWakeLock,
 } from "./dinners";
 import { onEachDevice, register, test } from "./fixtures";
 import { recipeLoaded } from "./loaded";
@@ -246,15 +247,7 @@ type Progress = {
 };
 
 const guidedCook = async (page: Page, other: Page) => {
-  await page.addInitScript(() =>
-    Object.defineProperty(navigator, "wakeLock", {
-      configurable: true,
-      value: {
-        request: () =>
-          Promise.reject(new DOMException("No.", "NotAllowedError")),
-      },
-    }),
-  );
+  await refuseWakeLock(page);
   await page.reload();
   const now = await cooking.cook(page, [mash], "2");
   const progress = async () => {

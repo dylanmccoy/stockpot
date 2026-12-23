@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
@@ -166,7 +167,7 @@ for (const screen of [
       page,
       request,
     }) => {
-      const token = await signUp(page, `e02a1_${screen.name}_${Date.now()}`);
+      const token = await signUp(page, `e02a1_${screen.name}_${randomUUID()}`);
       const headers = { Authorization: "Bearer " + token };
       const created = await request.post(apiUrl + "/api/recipes", {
         headers,
@@ -175,7 +176,7 @@ for (const screen of [
       expect(created.status()).toBe(201);
       const recipe = await created.json();
       const press = (locator: Locator) =>
-        screen.touch ? locator.tap() : locator.press("Enter");
+        screen.touch ? locator.tap() : pressEnter(locator);
       const button = (name: string) =>
         page.getByRole("button", { name, exact: true });
       const table = page.getByRole("table");
@@ -343,11 +344,7 @@ for (const screen of [
       await expect(table.locator("tbody tr").first()).toContainText(
         "Sift flour",
       );
-      // Both branches still end in one mix, at 2×. The new revision starts a new plan.
-      const mix = table.getByRole("article", { name: "Combine", exact: true });
-      await expect(mix).toHaveCount(1);
-      await expect(mix).toContainText("Whisk milk");
-      await expect(mix).toContainText("Sift flour");
+      // The new revision starts a new plan. At 2×, both branches still end in one mix.
       await press(button("Open cooking plan"));
       await press(button("Discard saved plan"));
       await press(button("Confirm discard plan"));
@@ -356,6 +353,10 @@ for (const screen of [
       await press(button("Preview plan"));
       await expect(table).toContainText("Plan: 250 g flour");
       await expect(table).toContainText("Plan: 400 ml milk");
+      const mix = table.getByRole("article", { name: "Combine", exact: true });
+      await expect(mix).toHaveCount(1);
+      await expect(mix).toContainText("Whisk milk");
+      await expect(mix).toContainText("Sift flour");
       await expect(table).toContainText("Rest 5 min");
     });
   });

@@ -43,9 +43,11 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await expect(shared(page)).toContainText(
     /different temperatures at once\. Together from 6:10\sPM to 6:30\sPM/,
   );
-  await expect(shared(page)).toContainText(
+  for (const task of [
+    "Bake · Dish 1: Pie · “Oven” · “180 °C”",
     "Bake · Dish 2: Roast · “Preheated oven” · “220 °C”",
-  );
+  ])
+    await expect(shared(page)).toContainText(task);
   await expect(plan(page)).toContainText(/Start at 6:10\sPM to be ready/);
   await expect(shared(page)).toContainText("hold only if these tasks can");
   await page.screenshot({
