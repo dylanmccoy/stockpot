@@ -222,7 +222,15 @@ export function FoodPicker({
       setTruncated(false);
     });
   return (
-    <section aria-label="Find catalog food" className="catalog-picker">
+    <section
+      aria-label="Find catalog food"
+      className="catalog-picker"
+      onKeyDown={(e) => {
+        // The picker can sit in a form that Enter would save.
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement)
+          e.preventDefault();
+      }}
+    >
       <label>
         Search foods
         <input
@@ -231,6 +239,9 @@ export function FoodPicker({
           onChange={(e) => {
             setQuery(e.target.value);
             setResults(null);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && query.trim()) void search();
           }}
         />
       </label>

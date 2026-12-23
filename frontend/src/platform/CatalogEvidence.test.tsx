@@ -1,4 +1,6 @@
 import { fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { FormEvent } from "react";
 import { expect, test, vi } from "vitest";
 import { renderPanel, serve } from "./fakeServer";
 import { IngredientReview } from "./IngredientReview";
@@ -183,4 +185,58 @@ test("restores the requested form from portable relationship evidence", () => {
       ],
     }),
   );
+});
+
+test("Enter in an ingredient's food search asks once and does not save the recipe", async () => {
+  const user = userEvent.setup();
+  const calls = serve({ "GET /catalog/search?q=mint": { foods: [] } });
+  const save = vi.fn((e: FormEvent) => e.preventDefault());
+  renderPanel(
+    <form onSubmit={save}>
+      <IngredientReview
+        line={{
+          id: "line",
+          text: "mint",
+          interpretation: {
+            unresolved: [],
+            requirements: [
+              {
+                optional: false,
+                divided: false,
+                choices: [
+                  {
+                    food: "mint",
+                    amount: {
+                      kind: "unspecified",
+                      value: null,
+                      min: null,
+                      max: null,
+                      unit: "",
+                      approximate: false,
+                    },
+                    package: null,
+                    size: null,
+                    preparation: [],
+                    form_constraint: null,
+                    purpose: null,
+                    notes: null,
+                  },
+                ],
+              },
+            ],
+          },
+        }}
+        onApply={vi.fn()}
+      />
+      <button>Save recipe</button>
+    </form>,
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Review interpretation" }),
+  );
+  await user.click(screen.getByText("Resolve with catalog"));
+  await user.type(screen.getByLabelText("Search foods"), "{Enter}");
+  expect(await screen.findByText(/^No match/)).toBeVisible();
+  expect(calls).toHaveLength(1);
+  expect(save).not.toHaveBeenCalled();
 });

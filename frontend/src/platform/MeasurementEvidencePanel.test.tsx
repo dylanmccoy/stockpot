@@ -298,3 +298,66 @@ test("measurement forms clear drafts and pending keys on sign-out", async () => 
   const keys = submissions("accounting").map((body) => body.operation_id);
   expect(new Set(keys).size).toBe(3);
 });
+
+test("Enter in a food search finds the food and saves nothing until asked", async () => {
+  const user = userEvent.setup();
+  const amount = (value: string, unit: string) => ({
+    kind: "measured",
+    value,
+    unit,
+  });
+  const row = {
+    id: "e",
+    food: "Flour",
+    state: "",
+    form: "",
+    convention: "metric",
+    basis: "consumption",
+    context: "level",
+    source: "scale",
+    from_amount: amount("1", "cup"),
+    to_amount: amount("120", "g"),
+    certainty: "exact",
+    provenance: "measured",
+  };
+  const bread = { id: "bread", name: "Bread flour", form: "", state: "draft" };
+  request.mockImplementation((path) => {
+    if (path === "/measurements/candidates") return { candidates: [] };
+    if (path === "/catalog/search?q=bread%20flour") return { foods: [bread] };
+    return { evidence: [row] };
+  });
+  renderPanel(<MeasurementEvidencePanel />);
+  await user.click(
+    screen.getByRole("button", { name: "Food measurement evidence" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Correct evidence" }),
+  );
+  for (const [group, details] of [
+    ["Correct evidence", "Choose catalog identity"],
+    ["Food accounting preference", "Choose accounting food identity"],
+  ]) {
+    const form = within(screen.getByRole("group", { name: group }));
+    await user.click(form.getByText(details));
+    const search = form.getByLabelText("Search foods");
+    await user.clear(search);
+    await user.type(search, "bread flour{Enter}");
+    expect(submissions("evidence")).toEqual([]);
+    expect(submissions("accounting")).toEqual([]);
+    await user.click(
+      await form.findByRole("button", { name: "Select Bread flour" }),
+    );
+  }
+  expect(screen.getByLabelText("Accounting food")).toHaveValue("Bread flour");
+
+  // Enter in the form's own boxes still saves.
+  await user.type(screen.getByLabelText("Context"), "{Enter}");
+  expect(await screen.findByText("Evidence saved.")).toBeVisible();
+  expect(submissions("evidence")).toEqual([
+    expect.objectContaining({
+      supersedes: "e",
+      food: "Bread flour",
+      food_id: "bread",
+    }),
+  ]);
+});

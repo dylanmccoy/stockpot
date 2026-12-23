@@ -1,4 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { FormEvent } from "react";
 import { expect, test, vi } from "vitest";
 import { CatalogPanel, FoodPicker } from "./Catalog";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
@@ -238,4 +240,55 @@ test("a search cut short says how many foods it shows", async () => {
   expect(await screen.findByText(cut)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
   await waitFor(() => expect(screen.queryByText(cut)).toBeNull());
+});
+
+test("Enter in the picker searches once and never submits the form around it", async () => {
+  const user = userEvent.setup();
+  let answer!: (found: object) => void;
+  const calls = serve({
+    "GET /catalog/search?q=bread%20flour": inTurn(
+      () => new Promise((resolve) => (answer = resolve)),
+      { foods: [] },
+    ),
+    "GET /catalog/categories": { categories: [{ id: "c", name: "Baking" }] },
+  });
+  const submit = vi.fn((e: FormEvent) => e.preventDefault());
+  renderPanel(
+    <form onSubmit={submit}>
+      <FoodPicker initial="" onSelect={vi.fn()} />
+      <button>Save</button>
+    </form>,
+  );
+  const search = screen.getByLabelText("Search foods");
+  await user.type(search, "{Enter}");
+  await user.type(search, "  {Enter}");
+  expect(submit).not.toHaveBeenCalled();
+  expect(calls).toHaveLength(0);
+
+  await user.clear(search);
+  await user.type(search, "bread flour{Enter}");
+  await user.type(search, "{Enter}");
+  expect(calls).toHaveLength(1);
+  answer({ foods: [mint] });
+  expect(
+    await screen.findByRole("button", { name: "Select Mint" }),
+  ).toBeVisible();
+  expect(calls).toHaveLength(1);
+
+  // The buttons and the list keep their own keys.
+  screen.getByRole("button", { name: "Find foods" }).focus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText(/^No match/)).toBeVisible();
+  expect(calls).toHaveLength(2);
+  screen.getByRole("button", { name: "Create draft food" }).focus();
+  await user.keyboard("{Enter}");
+  await user.type(screen.getByLabelText("Name"), " mix{Enter}");
+  await user.type(screen.getByLabelText("Form"), "sifted{Enter}");
+  await user.click(screen.getByRole("button", { name: "Load categories" }));
+  await user.selectOptions(await screen.findByLabelText("Category"), "Baking");
+  await user.keyboard("{Enter}");
+  expect(screen.getByLabelText("Name")).toHaveValue("bread flour mix");
+  expect(screen.getByLabelText("Form")).toHaveValue("sifted");
+  expect(calls.map((call) => call.method)).toEqual(["GET", "GET", "GET"]);
+  expect(submit).not.toHaveBeenCalled();
 });
