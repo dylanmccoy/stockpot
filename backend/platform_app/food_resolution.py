@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, HTTPException
 from pydantic import Field, field_validator
 
-from platform_app import (catalog, challenge_decisions, operations, owned_jobs, owner_work, source_families,
+from platform_app import (catalog, challenge_decisions, food_redirects, operations, owned_jobs, owner_work, source_families,
                           span_resolution)
 from platform_app.catalog_values import counted, key, same_but_for_number
 from platform_app.database import one, read_transaction
@@ -123,19 +123,29 @@ def _named(name, wording):
 
 
 class Foods:
-    """The household's visible foods, their names and their direct relations."""
+    """The household's visible foods, their names and their direct relations.
+
+    A food merged into another is not listed. Its names belong to that one, and `live` finds it.
+    """
 
     def __init__(self, connection, household):
         visible = "WHERE household_id IS NULL OR household_id = :h"
-        self.foods = {row["id"]: dict(row) for row in execute(
+        self.redirects = food_redirects.saved(connection, household)
+        everything = {row["id"]: dict(row) for row in execute(
             connection, f"SELECT * FROM foods {visible}", h=household).mappings()}
-        self.names = {identity: {food["normalized"]} for identity, food in self.foods.items()}
+        self.foods = {identity: food for identity, food in everything.items() if identity not in self.redirects}
+        self.names = {identity: set() for identity in self.foods}
+        for identity, food in everything.items():
+            self.names[self.live(identity)].add(food["normalized"])
         for row in execute(connection, f"SELECT food_id, normalized FROM food_aliases {visible}",
                            h=household).mappings():
-            if row["food_id"] in self.names:
-                self.names[row["food_id"]].add(row["normalized"])
-        self.relations = [dict(row) for row in execute(
-            connection, f"SELECT * FROM food_relations {visible} ORDER BY id", h=household).mappings()]
+            if row["food_id"] in everything:
+                self.names[self.live(row["food_id"])].add(row["normalized"])
+        self.relations = catalog.live_relations(connection, household, self.redirects)
+
+    def live(self, identity):
+        """The food that an ID, such as one a proposal froze, stands for now."""
+        return food_redirects.resolve(self.redirects, identity)
 
     def relation(self, kind, source, targets):
         """The first direct relation of this kind from `source` into `targets`, by ID."""
@@ -222,13 +232,13 @@ class Foods:
         """Offered foods that can no longer be approved, with why."""
         result = {}
         for candidate in frozen["candidates"]:
-            identity = candidate["food_id"]
+            offered, identity = candidate["food_id"], self.live(candidate["food_id"])
             if identity not in self.foods:
-                result[identity] = GONE
+                result[offered] = GONE
                 continue
             kind, _ = self.classify(frozen["wanted"], frozen["required_form"], identity)
             if kind not in ELIGIBLE:
-                result[identity] = self.refusal(kind, identity, frozen["required_form"])
+                result[offered] = self.refusal(kind, identity, frozen["required_form"])
         return result
 
 
@@ -462,7 +472,7 @@ def _view(connection, actor, row, provider):
         provider, _latest_job(connection, row), terms) is None
     offered = {"knowledge": None, "tracking": None}
     if terms and row["state"] == "open":
-        document = recipe["document"]
+        document = food_redirects.live_document(foods.redirects, recipe["document"])
         line = next((x for x in document["ingredients"] if x["id"] == row["occurrence_id"]), None)
         offered = span_resolution.suggestions(connection, actor["household_id"], frozen["text"], terms, document,
                                               None if stale else line, foods.foods, foods.names)
@@ -720,8 +730,9 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
     unavailable = foods.unavailable(frozen)
     choice["selection_evidence"] = {
         "suggestion": ranked[0] if ranked and ranked[0] in foods.foods else None,
-        "alternatives": [c["food_id"] for c in frozen["candidates"]
-                         if c["food_id"] != food_id and c["food_id"] not in unavailable]}
+        "alternatives": list(dict.fromkeys(
+            foods.live(c["food_id"]) for c in frozen["candidates"]
+            if foods.live(c["food_id"]) != food_id and c["food_id"] not in unavailable))}
     return document
 
 
@@ -732,8 +743,8 @@ def approve(engine, actor, proposal_id, payload, provider):
             raise recipe_changed(recipe)
         frozen = json.loads(row["frozen"])
         foods = Foods(connection, actor["household_id"])
-        food_id = payload.food_id
-        was_offered = any(c["food_id"] == food_id for c in frozen["candidates"])
+        food_id = foods.live(payload.food_id)
+        was_offered = any(foods.live(c["food_id"]) == food_id for c in frozen["candidates"])
         if food_id not in foods.foods:
             raise HTTPException(409, GONE) if was_offered else HTTPException(404, "Catalog item not found")
         kind, relation = foods.classify(frozen["wanted"], frozen["required_form"], food_id)
@@ -745,7 +756,8 @@ def approve(engine, actor, proposal_id, payload, provider):
 
         job = _latest_job(connection, row)
         result = json.loads(job["result"]) if job and job["result"] else {}
-        ranked = result.get("food_ids", [])
+        # Two ranked foods can be the same one by now. The better rank counts.
+        ranked = list(dict.fromkeys(map(foods.live, result.get("food_ids", []))))
         origin = "ranked" if food_id in ranked else "manual"
         name = foods.foods[food_id]["name"]
         document = _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked)

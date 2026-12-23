@@ -32,6 +32,8 @@ TABLES = {
     "cook_record": "cook_records", "meal_cook_record": "meal_cook_records", "leftover_credit": "meal_cook_scopes",
     "stock_change": "stock_changes"}
 COPIES = {"operations", "observations", "learning_runs", "owned_jobs"}
+# Which food stands for which is not a record of either. The preview follows it.
+IDENTITY = {"food_redirects"}
 
 
 class Kitchen(Foods):
@@ -379,7 +381,7 @@ def test_every_reference_is_listed_and_covered(everything, tmp_path):
     assert kinds(result) == list(merge_preview.KINDS)
     assert set(TABLES) | {"learned_preference"} == set(merge_preview.KINDS)
     # Every table that the persistence contract knows to hold a food ID is one of them.
-    assert FOOD_ID.keys() - COPIES == set(TABLES.values()) - {"food_categories", "meal_cook_scopes"}
+    assert FOOD_ID.keys() - COPIES - IDENTITY == set(TABLES.values()) - {"food_categories", "meal_cook_scopes"}
     for each in result["categories"]:
         for row in each["rows"]:
             assert ("id" in row) != ("key" in row) and ("version" in row) != ("hash" in row), row

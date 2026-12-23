@@ -360,6 +360,7 @@ function treatmentText(row: Row, source: string, survivor: string) {
         ? "Not used by " + survivor
         : "Not used after the merge";
     case "outranked":
+      if (row.private) return "Another choice of theirs is used instead";
       if (row.kind === "setting")
         return `Does not decide, because ${survivor} would have its own setting`;
       return `The saved ${row.record?.capability === "purchase.size" ? "package size" : "accounting unit"} is used instead`;

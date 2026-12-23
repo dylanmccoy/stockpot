@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, model_validator
 
-from platform_app import component_batches, operations, preferences
+from platform_app import component_batches, food_redirects, operations, preferences
 from platform_app.catalog import visible
 from platform_app.components import identify
 from platform_app.cook_plan import ComponentChoice, optional_default, optional_lines
@@ -169,14 +169,16 @@ def review(connection, actor, plan):
     """Link state for a saved or unsaved plan. Writes nothing."""
     factor(plan.multiplier)
     inclusion = preferences.read(connection, actor, "cook.optional")
+    redirects = food_redirects.saved(connection, actor["household_id"])
     dishes = [review_dish(connection, actor, plan.multiplier, dish, inclusion) for dish in plan.dishes]
     included = [dish for dish in dishes if dish["included"]]
-    return {"multiplier": plan.multiplier, "dishes": dishes,
+    return {"multiplier": plan.multiplier, "dishes": food_redirects.live_picks(redirects, dishes),
             "ready": bool(included) and not any(
                 d["flags"] or d["incompatible"] or d["incompatible_components"] for d in included)}
 
 
 def stored(connection, actor, identity):
+    """The meal as it was saved. A cook's pick can name a food that was merged into another since."""
     meal = one(connection, "SELECT id, version, name, multiplier FROM meals WHERE id=:id AND household_id=:household",
                id=identity, household=actor["household_id"])
     if not meal:
@@ -217,10 +219,16 @@ def uses(connection, household, recipe_id):
 
 
 def _write(connection, actor, operation_id, meal, previous):
-    """Store a new meal, or replace `previous` when the plan differs from it."""
-    if meal == previous:
-        return previous
-    meal = {**meal, "version": previous["version"] + 1 if previous else 1}
+    """Store a new meal, or replace `previous` when the plan differs from it. Answers with the foods in use.
+
+    A new pick names the food in use. One that stays keeps its ID as saved, and so do the batches hashed from it.
+    """
+    redirects = food_redirects.saved(connection, actor["household_id"])
+    shown = food_redirects.live_picks(redirects, meal)
+    if previous and shown == food_redirects.live_picks(redirects, previous):
+        return shown
+    shown = {**shown, "version": previous["version"] + 1 if previous else 1}
+    meal = food_redirects.picks_as_saved(redirects, shown, previous)
     execute(connection, """INSERT INTO meals VALUES (:id, :household, :name, :multiplier, :version)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name, multiplier=excluded.multiplier, version=excluded.version""",
         id=meal["id"], household=actor["household_id"], name=meal["name"], multiplier=meal["multiplier"],
@@ -236,7 +244,7 @@ def _write(connection, actor, operation_id, meal, previous):
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
         action="meal.saved", source=meal["id"], revision=None, result="edited" if previous else "created",
         choice="deliberate"))
-    return meal
+    return shown
 
 
 def _planned(payload, identity, previous):

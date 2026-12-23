@@ -776,6 +776,33 @@ test("a row says where it goes, and only the stock section what stock is worth",
   }
 });
 
+test("says when another choice of theirs is used", async () => {
+  const theirs = (ref: string, treatment: Row["treatment"]) =>
+    row("manual_preference", ref, { private: true, name: null, treatment });
+  await open(
+    reply({
+      categories: [
+        foods,
+        category([theirs("own", "retire"), theirs("older", "outranked")]),
+      ],
+    }),
+  );
+  const said = (ref: string) =>
+    within(records())
+      .getByText(
+        (_, node) =>
+          node?.tagName === "SMALL" &&
+          !!node.textContent?.startsWith(`Reference ${ref} ·`),
+      )
+      .closest("li")!;
+  expect(said("own")).toHaveTextContent(
+    "Their choice for the surviving food stays",
+  );
+  expect(said("older")).toHaveTextContent(
+    "Another choice of theirs is used instead",
+  );
+});
+
 /** An open conflict over these rows. */
 const asks = (
   kind: string,

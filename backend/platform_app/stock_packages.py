@@ -5,9 +5,8 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import stock
+from platform_app import food_redirects, groceries, stock
 from platform_app.catalog import visible
-from platform_app.database import one
 from platform_app.measurements import number_text
 from platform_app.stale import stale_edit
 
@@ -26,9 +25,8 @@ def package_check(c, actor, payload):
     """Set a balance to a fraction of its remembered package size. Runs inside stock.mutate."""
     visible(c, "foods", payload.food_id, actor["household_id"])
     unit = stock.canonical("1", payload.unit)[1]
-    default = one(c, """SELECT size, version FROM purchase_defaults WHERE household_id=:h AND food_id=:f
-        AND unit=:u AND state=:s AND basis=:b""", h=actor["household_id"], f=payload.food_id,
-        u=unit, s=payload.state, b=payload.basis)
+    food = food_redirects.resolve(food_redirects.saved(c, actor["household_id"]), payload.food_id)
+    default = groceries.defaults(c, actor["household_id"]).get((food, unit, payload.state, payload.basis))
     if payload.default_version is not None and (not default or default["version"] != payload.default_version):
         raise stale_edit("package_size_changed", "Remembered package size changed. Refresh and review the package.",
                          version=default["version"] if default else 0)

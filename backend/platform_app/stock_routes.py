@@ -4,9 +4,9 @@ from typing import Literal
 
 from fastapi import Depends, Query
 
-from platform_app import stock, stock_packages, stock_settings
+from platform_app import food_redirects, groceries, stock, stock_packages, stock_settings
 from platform_app.database import read_transaction
-from platform_app.persistence import execute
+from platform_app.persistence import encode, execute
 
 
 def install(app, authenticate, engine):
@@ -16,14 +16,21 @@ def install(app, authenticate, engine):
                   actor=Depends(authenticate)):
         h = actor["household_id"]
         with read_transaction(engine) as c:
-            foods = execute(c, """SELECT * FROM foods WHERE (household_id IS NULL OR household_id=:h)
-                AND instr(lower(name),lower(:q))>0 ORDER BY name,id""", h=h, q=q).mappings()
-            result = []
             tracking = stock.tracking_preferences(c, h)
+            named = execute(c, """SELECT id FROM foods WHERE (household_id IS NULL OR household_id=:h)
+                AND instr(lower(name),lower(:q))>0""", h=h, q=q).scalars()
+            # The name of a retired food finds the one it stands for now.
+            foods = execute(c, """SELECT * FROM foods WHERE id IN (SELECT value FROM json_each(:ids)) ORDER BY name,id""",
+                            ids=encode([food_redirects.resolve(tracking.redirects, food) for food in named])).mappings()
+            held, sizes = {}, {}
+            for row in stock.balances(c, h, redirects=tracking.redirects):
+                held.setdefault(row["food_id"], []).append(row)
+            for (food, *_), row in sorted(groceries.defaults(c, h).items()):
+                sizes.setdefault(food, []).append({name: row[name] for name in ("unit", "state", "basis", "size", "version")})
+            result = []
             for food in foods:
                 mode, origin, _ = stock.setting(c, h, food["id"], tracking)
-                rows = [dict(r) for r in execute(c, """SELECT * FROM stock_balances
-                    WHERE household_id=:h AND food_id=:f ORDER BY unit,state,basis""", h=h, f=food["id"]).mappings()]
+                rows = held.get(food["id"], [])
                 active = [r for r in rows if (r["unit"] == "presence") == (mode == "presence")]
                 if mode not in ("quantity", "presence"):
                     active = []
@@ -38,11 +45,9 @@ def install(app, authenticate, engine):
                     states.add("unknown")
                 visible = view == "all" or (view == "available" and bool(states & {"available", "low"})) or view in states
                 if visible:
-                    package_sizes = [dict(r) for r in execute(c, """SELECT unit,state,basis,size,version FROM purchase_defaults
-                        WHERE household_id=:h AND food_id=:f ORDER BY unit,state,basis""", h=h, f=food["id"]).mappings()]
                     result.append(dict(id=food["id"], name=food["name"], form=food["form"], category_id=food["category_id"],
                                        mode=mode, origin=origin, balances=active, states=sorted(states),
-                                       package_sizes=package_sizes))
+                                       package_sizes=sizes.get(food["id"], [])))
             return {"foods": result}
 
     @app.get("/api/stock/history/{food_id}")
@@ -50,10 +55,14 @@ def install(app, authenticate, engine):
         h = actor["household_id"]
         with read_transaction(engine) as c:
             stock.setting(c, h, food_id)
-            return {"changes": [dict(r) for r in execute(c, """SELECT sc.*,u.username AS actor,
+            foods = food_redirects.alike(food_redirects.saved(c, h), food_id)
+            # `first_id` only joins the entries of one change for an undo.
+            return {"changes": [{name: value for name, value in r.items() if name != "first_id"}
+                                for r in execute(c, """SELECT sc.*,u.username AS actor,
                 (SELECT id FROM stock_changes rev WHERE rev.reverses_id=sc.id) AS reversed_by
                 FROM stock_changes sc JOIN users u ON u.id=sc.actor_id
-                WHERE sc.household_id=:h AND sc.food_id=:f ORDER BY sc.sequence DESC""", h=h, f=food_id).mappings()]}
+                WHERE sc.household_id=:h AND sc.food_id IN (SELECT value FROM json_each(:foods))
+                ORDER BY sc.sequence DESC""", h=h, foods=encode(foods)).mappings()]}
 
     @app.post("/api/stock/change")
     def change(payload: stock.Change, actor=Depends(authenticate)):

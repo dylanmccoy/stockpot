@@ -1008,16 +1008,6 @@
                 }
             }
         ],
-        "./platform_app/stock_packages.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 60,
-                    "endColumn": 64,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./platform_app/worker_supervisor.py": [
             {
                 "code": "reportPossiblyUnboundVariable",

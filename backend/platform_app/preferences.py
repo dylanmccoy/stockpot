@@ -11,6 +11,9 @@ answer: `explain` returns what `choose` returns, with the evidence behind it.
 
 For each subject, a saved setting wins over a manual preference, which wins over what was
 learned. A food with none of these asks its category, and the setting's default comes last.
+
+A subject about a food that was merged into another is about the survivor. What was saved or set by
+hand for a merged food counts while the survivor has neither, and what it taught is counted there.
 """
 from copy import copy
 from functools import cached_property
@@ -18,13 +21,14 @@ from typing import NamedTuple
 
 from fastapi import HTTPException
 
-from platform_app import learning_evidence
-from platform_app.catalog import visible
+from platform_app import food_redirects, learning_evidence
+from platform_app.catalog import live_relations, visible
 from platform_app.catalog_values import default_tracking
 from platform_app.database import one
 from platform_app.persistence import execute
 from platform_app.preference_subjects import (
-    PERSONAL_UNITS, display_subjects, parse_subject, scope, split_subject, subject_key, validate_subject,
+    PERSONAL_UNITS, display_subjects, live, parse_subject, scope, split_subject, subject_key,
+    validate_subject, with_food,
 )
 
 NOTHING = {"value": None, "origin": "insufficient", "reason": "Insufficient comparable evidence"}
@@ -84,13 +88,54 @@ class Preferences:
         self.household, self.owner = scope(actor, capability)
 
     @cached_property
-    def saved(self):
-        """What a settings screen stored, as {subject: (value, version)}."""
+    def redirects(self):
+        return food_redirects.saved(self.connection, self.household)
+
+    @cached_property
+    def stored(self):
+        """What a settings screen stored, as {subject: (value, version)}, also for a food that was merged away."""
         return {}
 
     @cached_property
+    def saved(self):
+        """The stored values by the food they count for now.
+
+        One from a retired food is left out when a nearer food has a manual value. A version is the sum
+        of those behind the value, so a change to any of them, or a redirect, makes an earlier one old.
+        """
+        found = self._carried(self.stored)
+        if not self.redirects:
+            return found
+        versions = {}
+        for subject, (_, version) in self.stored.items():
+            versions[self._live(subject)] = versions.get(self._live(subject), 0) + version
+        return {subject: (value, versions[subject]) for subject, (value, _) in found.items()
+                if subject not in self._set_aside}
+
+    @cached_property
     def manual(self):
+        return self._carried(self._by_hand)
+
+    @cached_property
+    def _by_hand(self):
         return overrides(self.connection, self.household, self.owner, self.capability)
+
+    def _food(self, subject):
+        return split_subject(self.capability, subject)[0]
+
+    def _carried(self, values):
+        return food_redirects.carried(self.redirects, values, self._food,
+                                      lambda subject, food: with_food(self.capability, subject, food))
+
+    @cached_property
+    def _set_aside(self):
+        """The subjects whose saved value comes from a food merged away earlier than the one with a manual value."""
+        either = self._carried({**dict.fromkeys(self.stored, "saved"), **{
+            subject: "manual" for subject in self._by_hand if subject not in self.stored}})
+        return frozenset(subject for subject, kind in either.items() if kind == "manual")
+
+    def _live(self, subject):
+        return live(self.redirects, self.capability, subject)
 
     @cached_property
     def learned(self):
@@ -126,6 +171,7 @@ class Preferences:
 
     def choose(self, subject):
         """The value to use for one subject, with its origin and reason."""
+        subject = self._live(subject)
         for place in self._chain(subject):
             value = self.saved_value(place)
             if value is not None:
@@ -146,7 +192,7 @@ class Preferences:
             return {}
         own = {s for s, (value, _) in self.saved.items() if value is not None} | set(self.manual)
         own |= {s for s, entry in self.learned.items() if entry["value"] is not None and self._learns(s)}
-        return {subject: self.choose(subject) for subject in sorted(own)}
+        return {subject: self.choose(subject) for subject in sorted(own) if self._live(subject) == subject}
 
     def saved_value(self, subject):
         """What the setting's own screen stored, or None."""
@@ -168,6 +214,7 @@ class Preferences:
         For a food, `available` names what is on hand and `explicit` a choice made for this cook.
         """
         validate_subject(self.connection, self.household, self.capability, subject)
+        subject = self._live(subject)
         found = self._explained(subject, available, explicit)
         if found["origin"] in ("insufficient", "curated", "unknown") and subject in self.learned:
             # Show evidence that was not enough to decide.
@@ -185,14 +232,22 @@ class FoodChoice(Preferences):
     manual_reason = "Saved personal preference"
     learned_reason = "Previous comparable personal choices"
 
+    @cached_property
+    def manual(self):
+        """Both sides are foods, and either can have been merged into another."""
+        return {subject: food_redirects.resolve(self.redirects, value) for subject, value in super().manual.items()}
+
     def default(self, subject):
         return {"value": subject, "origin": "curated", "reason": "Requested food"}
 
     def _explained(self, subject, available, explicit):
         """A manual choice stays when it is not on hand, and says so."""
+        available = None if available is None else list(dict.fromkeys(
+            food_redirects.resolve(self.redirects, food) for food in available))
         if explicit is not None:
             if not permitted_food(self.connection, self.household, subject, explicit):
                 raise HTTPException(422, "The selected food does not satisfy this requirement")
+            explicit = food_redirects.resolve(self.redirects, explicit)
             return {"value": explicit, "origin": "explicit", "reason": "Explicit choice",
                     "available": available is None or explicit in available}
         found = self.choose(subject)
@@ -229,6 +284,11 @@ class Tracking(Preferences):
 
     @cached_property
     def saved(self):
+        """The stored modes. That of a merged food is here to be listed, but it never decides."""
+        return self.stored
+
+    @cached_property
+    def stored(self):
         # Food and category IDs never coincide.
         return {row["target"]: (row["mode"], row["version"]) for row in execute(self.connection,
             "SELECT target,mode,version FROM stock_settings WHERE household_id=:h", h=self.household).mappings()}
@@ -269,7 +329,7 @@ class Display(Preferences):
         return False
 
     @cached_property
-    def saved(self):
+    def stored(self):
         row = one(self.connection, "SELECT mode FROM personal_display_preferences WHERE user_id=:a", a=self.owner)
         return {PERSONAL_UNITS: (row["mode"], 0)} if row else {}
 
@@ -294,6 +354,7 @@ class Display(Preferences):
 
     def subjects(self, activity, choice):
         """The subjects one ingredient choice can have units for."""
+        choice = food_redirects.live_choice(self.redirects, choice)
         return display_subjects(activity, choice, self._categories.get(choice.get("food_id")))
 
 
@@ -301,7 +362,7 @@ class PurchaseSize(Preferences):
     saved_reason = "Saved household purchase size"
 
     @cached_property
-    def saved(self):
+    def stored(self):
         return {subject_key("purchase", row["food_id"], row["unit"], row["state"], row["basis"]):
                 (row["size"], row["version"]) for row in execute(self.connection,
                     "SELECT * FROM purchase_defaults WHERE household_id=:h", h=self.household).mappings()}
@@ -311,7 +372,7 @@ class Accounting(Preferences):
     saved_reason = "Saved household accounting unit"
 
     @cached_property
-    def saved(self):
+    def stored(self):
         return {subject_key("accounting", row["food_key"], row["state"], row["basis"]): (row["unit"], 0)
                 for row in execute(self.connection, """SELECT food_key,state,basis,unit
                     FROM measurement_preferences WHERE household_id=:h""", h=self.household).mappings()}
@@ -356,6 +417,8 @@ def permitted_food(connection, household, requested, actual):
     """Whether one food may stand in for the food a recipe asks for."""
     visible(connection, "foods", requested, household)
     visible(connection, "foods", actual, household)
-    return requested == actual or one(connection, """SELECT id FROM food_relations
-        WHERE source_id=:a AND target_id=:r AND kind='satisfies'
-        AND (household_id IS NULL OR household_id=:h)""", a=actual, r=requested, h=household) is not None
+    redirects = food_redirects.saved(connection, household)
+    requested, actual = (food_redirects.resolve(redirects, food) for food in (requested, actual))
+    return requested == actual or any(
+        (relation["source_id"], relation["target_id"], relation["kind"]) == (actual, requested, "satisfies")
+        for relation in live_relations(connection, household, redirects))
