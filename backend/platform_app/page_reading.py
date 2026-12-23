@@ -133,6 +133,18 @@ def read(answer):
 
 # --- The accepted text --------------------------------------------------------
 
+# Punctuation that belongs to the word before it. ".5 cup" is an amount and keeps its space.
+_ATTACHED = re.compile(r"[,.;:!?)](?!\d)")
+
+
+def _join(words):
+    """One line from its spans. A model often gives the comma after a time its own span."""
+    line = words[0]
+    for word in words[1:]:
+        line += word if line.endswith("(") or _ATTACHED.match(word) else " " + word
+    return line
+
+
 def assemble(spans, decisions):
     """The text of a decided page. `decisions` maps a span ID to its action and text."""
     lines = {}
@@ -141,7 +153,7 @@ def assemble(spans, decisions):
         written = {"keep": span["reading"], "correct": text, "unreadable": UNREADABLE, "leave_out": None}[action]
         if written:
             lines.setdefault(span["line"], []).append(written)
-    return "\n".join(" ".join(lines[line]) for line in sorted(lines))
+    return "\n".join(_join(lines[line]) for line in sorted(lines))
 
 
 # --- For the replay score -----------------------------------------------------
