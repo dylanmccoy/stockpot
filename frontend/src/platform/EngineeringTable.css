@@ -1,4 +1,6 @@
 .engineering-table-scroll {
+  /* Holds the hidden words inside it, which would otherwise widen the page. */
+  position: relative;
   overflow: auto;
   max-width: 100%;
   max-height: 70vh;

@@ -26,6 +26,12 @@
     margin: 0;
   }
 
+  /* A margin that alone crosses a page end would repeat the name over nothing. */
+  .print-sheet .print-section > tbody > tr > td > :last-child,
+  .print-sheet .print-section :is(ol, ul, li):last-child {
+    margin-bottom: 0;
+  }
+
   /* What a plan adds reads apart from the author's words without colour. */
   .print-sheet :is(.reading-remark, .reading-owner) {
     display: block;

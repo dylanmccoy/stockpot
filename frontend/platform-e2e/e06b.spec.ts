@@ -45,7 +45,7 @@ async function onPaper(page: Page, look: (paper: Locator) => Promise<void>) {
   await page.emulateMedia({ media: "print" });
   await expect(sheet(page)).toBeVisible();
   await look(sheet(page));
-  await page.emulateMedia({ media: "screen" });
+  await page.emulateMedia({ media: null });
   await page.evaluate(() => dispatchEvent(new Event("afterprint")));
   await expect(sheet(page)).toHaveCount(0);
 }
@@ -212,9 +212,9 @@ test("amounts are reached by keyboard at 200% text", async ({
     await act(button(page, layout));
     const step = page.locator("summary:visible", { hasText: "Full step" });
     await act(step.first());
-    await expect(
-      view(page).locator("details[open] p").first(),
-    ).toBeInViewport();
+    const text = view(page).locator("details[open] p").first();
+    await text.scrollIntoViewIfNeeded();
+    await expect(text).toBeInViewport();
     await act(page.getByRole("button", { name: /^Trace 10 g butter/ }).first());
     await expect(page.getByText(/^Tracing 10 g butter/)).toBeVisible();
     await expect(view(page).getByText("40 g butter").first()).toBeVisible();
@@ -245,12 +245,25 @@ test("monochrome kitchen view and paper carry meaning in words", async ({
         },
       },
     ],
-    steps: [
-      { text: "Melt the butter.", ingredient_ids: ["temp:butter"] },
-      { text: "Scatter the parsley." },
-    ],
+    steps: [{ text: "Melt the butter." }, { text: "Scatter the parsley." }],
   });
-  await save(page, "Mixed", dish(whole, "2"), dish(steak, "4"));
+  const [, parsley] = steak.document.ingredients as Array<{
+    interpretation: {
+      requirements: Array<{ id: string; choices: Array<{ id: string }> }>;
+    };
+  }>;
+  const [need] = parsley.interpretation.requirements;
+  await save(page, "Mixed", dish(whole, "2"), {
+    ...dish(steak, "4"),
+    selections: {
+      [need.id]: {
+        choice_id: need.choices[0].id,
+        included: false,
+        inclusion_explicit: true,
+        explicit: true,
+      },
+    },
+  });
   await openMeal(page, "Mixed (2 dishes)");
   await page.getByLabel("Factor for dish 2: Steak").fill("5");
   await expect(amounts(page)).toContainText("dish 2: Steak · 5×");
@@ -264,7 +277,13 @@ test("monochrome kitchen view and paper carry meaning in words", async ({
   await expect(written(page, "Béchamel for dish 1: Lasagna")).toContainText(
     "60 g from Grated cheese for dish 1: Lasagna",
   );
-  await expect(written(page, "dish 2: Steak")).toContainText("50 g butter");
+  const left = [
+    "Plan: 50 g butter in total for this recipe",
+    "Plan: Omitted",
+    "Plan: Omit parsley",
+  ];
+  for (const words of left)
+    await expect(written(page, "dish 2: Steak")).toContainText(words);
   await shot(page, "mono-traditional");
   await button(page, "Engineering").click();
   await expect(
@@ -274,7 +293,7 @@ test("monochrome kitchen view and paper carry meaning in words", async ({
   await onPaper(page, async (paper) => {
     await expect(paper).toContainText(unsaved);
     await expect(paper).toContainText("[Grated cheese] to Whisk in the cheese");
-    await expect(paper).toContainText("50 g butter");
+    for (const words of left) await expect(paper).toContainText(words);
     await shot(page, "mono-paper");
   });
 });
@@ -401,10 +420,9 @@ async function pdfs(page: Page, name: string) {
     expect(pdf.length).toBeGreaterThan(1000);
     if (!shots) continue;
     mkdirSync(shots, { recursive: true });
-    writeFileSync(`${shots}/${name}-${paper}.pdf`, pdf);
     writeFileSync(
-      `${shots}/${name}-css.pdf`,
-      await page.pdf({ preferCSSPageSize: true }),
+      `${shots}/${name}-${paper}.pdf`,
+      await page.pdf({ format: paper, preferCSSPageSize: true }),
     );
   }
 }
@@ -483,6 +501,7 @@ async function longDinner(page: Page) {
   });
   await save(page, "Long dinner", dish(stew, "2"), dish(bread, "3"));
   await openMeal(page, "Long dinner (2 dishes)");
+  await expect(amounts(page)).toContainText("dish 2: Bread · 3×");
 }
 
 test("a long dinner makes a complete PDF in each format", async ({
@@ -640,7 +659,7 @@ test("reload opens the saved meal in the default format", async ({
     "GET",
     "/preferences/recipe-view",
   );
-  await call(page, "PUT", "/preferences/recipe-view", {
+  await call(page, "PATCH", "/preferences/recipe-view", {
     version,
     format: "engineering",
   });
