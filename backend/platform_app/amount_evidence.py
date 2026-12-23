@@ -42,7 +42,7 @@ UNIT = rf"(?:(?P<unit>{UNIT_WORDS})\b\.?)?"
 HANDLING = "remaining|reserved|melted|softened|cold|chilled"
 FILLERS = rf"(?:(?:of|the|your|large|medium|small|{HANDLING})\s+)*"
 DESCRIBED = (rf"(?:(?:of|the|your|this|large|medium|small|good|soft|warm|hot|fresh|unsalted|salted|"
-             rf"chopped|sliced|grated|finely|extra|diced|cubed|firm|room[- ]temperature|{HANDLING})\s+)*")
+             rf"chopped|sliced|grated|finely|extra|diced|cubed|firm|(?:(?:firmly|lightly)\s+)?packed|room[- ]temperature|{HANDLING})\s+)*")
 # "60 g (2 oz) butter": the same amount again in another unit.
 SECOND_MEASURE = (rf"(?:\(\s*(?:about\s+)?(?:\d+\s+)?[\d./¼½¾⅓⅔⅛⅜⅝⅞]+\s*(?:{UNIT_WORDS})\b\.?\s*\)\s*)?")
 # A food name ends its phrase: "butter cookies" is not butter.
@@ -73,16 +73,17 @@ ITEM = (rf"(?:{NUM}\s*(?:{UNIT_WORDS})\b\.?\s+(?:[a-z]+\s+){{0,2}}?[a-z]+|"
 JOIN = r"(?:,\s*(?:(?:and|then)\s+)?|\s+(?:and|then|into|with)\s+)"
 LISTED_BEFORE = re.compile(rf"(?<!\bfor )(?<!\bper )(?<![\w./]){ITEM}(?:{JOIN})", re.I)
 LISTED_AFTER = re.compile(rf"{JOIN}{ITEM}(?=\s*(?:$|[).,;!?]|and\b))", re.I)
-# What may open a sentence before the amount: a place or a moment, one verb, an article.
+# What may open a sentence before the amount: a place or a moment, one verb, an article. Not "for":
+# "For a larger cake, use 60 g" is about another cake.
 BOUND = (r"(?:over|under|above|below|than|within|beyond|past|exceed\w*|maximum|minimum|up|about|around|"
          r"nearly|almost|roughly|approx\w*)")
 OPENING = re.compile(
-    r"\W*(?:(?:in|on|for|meanwhile)\b[^,;:\d]*,\s*)?(?:(?:then|and|now|next|first|finally)\s+)*"
+    r"\W*(?:(?:in|on|meanwhile)\b[^,;:\d]*,\s*)?(?:(?:then|and|now|next|first|finally)\s+)*"
     r"(?:(?:(?:pour|spoon|drizzle|sprinkle|brush|scatter|grate|ladle)\s+(?:over|on)|"
     rf"(?!{BOUND}\b)[a-z]+(?:\s+(?:in|out|on|together|through|with))?)\s+)?"
     r"(?:(?:the|another|a further)\s+)?", re.I)
 DENY = re.compile(
-    r"\b(?:each|every|per|apiece|a time|both|twice|thrice|times|doubl\w*|tripl\w*|lots?|batch(?:es)?|"
+    r"\b(?:each|every|all|per|apiece|a time|both|twice|thrice|times|doubl\w*|tripl\w*|lots?|batch(?:es)?|"
     r"additions?|portions?|halv\w*|divid\w*|split\w*|repeat\w*|again|more|less|fewer|about|around|"
     r"roughly|approx\w*|nearly|almost|maybe|perhaps|or|even|up to|at (?:least|most)|give or take|"
     r"generous\w*|scant\w*|heap\w*|odd|some|little|bit|optional\w*|taste|needed|required|necessary|desired|"
@@ -92,7 +93,14 @@ DENY = re.compile(
 REPEATED = re.compile(
     r"\b(?:each|every|per|apiece|a time|twice|thrice|times|repeat\w*|again|batch(?:es)?|intervals?|"
     r"do the same|(?:the )?same (?:for|with|to|in|on|into)|do (?:this|that|it) (?:again|too|for|with|to|in|on)|"
-    r"from time to time|now and then|as you go|likewise|similarly|ditto)\b", re.I)
+    r"from time to time|now and then|as you go|likewise|similarly|ditto|"
+    # A place that is only named repeats it too: "Then the second tin." Not "another 60 g" or "the next 5 minutes".
+    r"(?:(?:the|a)\s+(?:others?|next|second|third|fourth|fifth|sixth)|another)"
+    rf"(?!\s+{NUM}\s*(?:{UNIT_WORDS}|seconds?|secs?|minutes?|mins?|hours?|hrs?)\b))\b", re.I)
+# An amount that names no food can be more of the same: "and 20 g to finish", "the remaining 60 g".
+UNNAMED = re.compile(
+    rf"(?<![\w./]){NUM}\s*(?:{UNIT_WORDS})\b\.?(?=\s*$|\s*[,.;:!?]|\s+(?:of\s+(?:it|them|this|that|these)|to|for|at|as|"
+    r"now|later|more|in|into|on|over|and|or|then|with|from|aside|back)\b)", re.I)
 
 
 def _whole_sentence(text, start, phrase_start, end):
@@ -101,7 +109,7 @@ def _whole_sentence(text, start, phrase_start, end):
     stop = SENTENCE_END.search(text, start)
     prefix = MEASURES.sub(" ", text[stops[-1] if stops else 0:phrase_start])
     suffix = MEASURES.sub(" ", text[end:max(end, stop.start() if stop else len(text))])
-    if DENY.search(prefix + " " + suffix) or REPEATED.search(text):
+    if DENY.search(prefix + " " + suffix) or REPEATED.search(text) or UNNAMED.search(text):
         return False
     prefix, suffix = LISTED_BEFORE.sub("", prefix), LISTED_AFTER.sub("", suffix)
     return bool(OPENING.fullmatch(prefix)) and not re.search(NUM, prefix + " " + suffix)
@@ -147,20 +155,32 @@ STARTS_WITH_NUMBER = re.compile(rf"\s*{NUM}")
 LEAVES_IT_OPEN = re.compile(
     r"\s*[,(]?\s*(?:to|as|according to)\s+(?:(?:your|you|per|much as)\s+)*"
     r"(?:taste|liking|like|wish\w*|needed?|required?|necessary|desired|preference)\b", re.I)
+ONE_AT_A_TIME = re.compile(r"\s*1 at a time\s*", re.I)
 SECOND_MEASURE_AFTER = re.compile(rf"\s*\(\s*(?:about\s+)?{NUM}\s*(?:{UNIT_WORDS})\b\.?\s*\)", re.I)
 
 
-def _plain_beside(text, match, unit_end):
-    """Whether a marked amount is one plain number, whatever the rest of its sentence says."""
+def _plain_beside(text, match, unit_end, others=()):
+    """Whether a marked amount is one plain number, whatever the rest of its sentence says.
+
+    `others` are the foods of the other lines. Naming one proves that a number after it is not
+    the end of a range: "60 g butter to 200 g flour".
+    """
     start = match.start("amount")
     stop = SENTENCE_END.search(text, match.end())
     tail = text[match.end():stop.start() if stop else len(text)]
     tail = MEASURES.sub(" ", SECOND_MEASURE_AFTER.sub(" ", tail, count=1))
     nearest = [clause for clause in CLAUSE.split(tail) if clause.strip()][:2]
+    other = "|".join(_name(food).replace("?P<name>", "?:") for food in others) or r"(?!)"
+    # "60 g butter, then the eggs, 1 at a time": the eggs go in one by one.
+    if len(nearest) == 2 and ONE_AT_A_TIME.fullmatch(nearest[1]) and re.search(rf"\b(?:{other})\s*$", nearest[0], re.I):
+        nearest.pop()
     # A range or an alternative right after the name: "60 g butter to 80 g", "or up to 80 g".
     ranged = rf"\s*[,;(/]?\s*{JOINER}\s*(?:(?:up to|even|maybe|perhaps|about|around|roughly|approximately)\s+)?{NUM}"
+    onto = rf"\s+to\s+{NUM}\s*(?:{UNIT_WORDS})\b\.?\s+(?:of\s+)?(?:the\s+)?(?:{other}){END}"
     return not (BEFORE.search(text[:start]) or HEDGED_BEFORE.search(text[:start])
-                or AFTER_AMOUNT.match(text, unit_end) or re.compile(ranged, re.I).match(text, match.end())
+                or AFTER_AMOUNT.match(text, unit_end)
+                or (re.compile(ranged, re.I).match(text, match.end())
+                    and not re.compile(onto, re.I).match(text, match.end()))
                 or LEAVES_IT_OPEN.match(tail)
                 or MORE_OF_IT.search(" ".join(nearest))
                 or any(HEDGE.search(clause) or STARTS_WITH_NUMBER.match(clause) or ENDS_SHORT_OR_OVER.search(clause)
@@ -256,6 +276,8 @@ def _passage_shapes(food):
     return (
         # "twenty grams of the good butter"
         rf"{amount}\s*{SECOND_MEASURE}{DESCRIBED}{name}{END}",
+        # "60 g from the butter"
+        rf"{amount}\s+from\s+(?:the|your|this|that)\s+(?:(?:{HANDLING})\s+)*{name}{END}",
         # "butter: 20 g", "the butter (20 g)", "butter, 20 g now"
         rf"(?<![\w-]){name}\s*[,:(—–-]\s*{amount}(?=\s*(?:$|[).;,!?:]|(?:now|first|later|and|then|for)\b))",
         # "cut the butter and use 20 g of it"
@@ -306,6 +328,10 @@ def _marked(line, passage, identity, foods):
                 begin, end = match.span("name")
                 if not any(left <= begin and end <= right for left, right in own):
                     return []
+    # A food with the same last word can be this one: "60 g butter to 80 g salted butter" is a range.
+    heads = {food.split()[-1] for food in foods[identity]}
+    others = sorted({food for names in foods.values() for food in names if not any(
+        re.fullmatch(_name(one), two, re.I) for head in heads for one, two in ((head, food.split()[-1]), (food.split()[-1], head)))})
     found = {}
     for food in foods[identity]:
         for number, shape in enumerate(_passage_shapes(food)):
@@ -313,7 +339,7 @@ def _marked(line, passage, identity, foods):
                 if number and re.search(rf"{NUM}\s*(?:{UNIT_WORDS})?\b\.?\s*{SECOND_MEASURE}{DESCRIBED}$", text[:match.start()], re.I):
                     continue  # the name already has its amount: "60 g butter, 80 g now"
                 unit_end = match.end("unit") if match["unit"] else match.end("amount")
-                if _plain_beside(text, match, unit_end):
+                if _plain_beside(text, match, unit_end, others):
                     found[match.start("amount")] = (match["amount"], match["unit"])
     return list(found.values())
 
