@@ -67,7 +67,10 @@ class _Part:
             task.reason = task.reason or "no_consuming_action"
 
     def ends(self):
-        """The tasks after which this part is done. Nothing else in it waits for them."""
+        """The tasks after which this part can be used: its last actions, which nothing else in it waits for.
+
+        A step without an action holds back no recorded action, here or in the recipe that uses this one.
+        """
         found, seen, ahead = [], [], [self]
         while ahead:
             part = ahead.pop()
@@ -76,7 +79,7 @@ class _Part:
             seen.append(part)
             ahead += part.joined
             waited_for = set().union(*(task.waits_for for task in part.tasks))
-            found += [task for task in part.tasks if task not in waited_for]
+            found += [task for task in part.actions.values() or part.tasks if task not in waited_for]
         return found
 
 
@@ -389,12 +392,12 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000):
         return None if value is None else str(Fraction(value, unit))
 
     ends = [start + span if task.finishes else None for task, start, span in zip(tasks, starts, kitchen.span)]
-    ready = {}
-    for dish in snapshot["dishes"]:
-        own = [end for task, end in zip(tasks, ends) if task.dish_id == dish["dish_id"]]
-        done = [end for end in own if end is not None]
-        ready[dish["dish_id"]] = max(done) if len(done) == len(own) else None
-    serving = max(done for done in ready.values() if done is not None) if firm else None
+    # Ready is when the dish itself is done. A batch that is only a planned extra still delays serving.
+    late = {task.dish_id for task in tasks if not task.finishes}
+    ready = {dish["dish_id"]: None if dish["dish_id"] in late else
+             max(end for task, end in zip(tasks, ends) if task.scope_id == dish["dish_id"] and end is not None)
+             for dish in snapshot["dishes"]}
+    serving = max(end for task, end in zip(tasks, ends) if task.dish_id and end is not None) if firm else None
     return {"schema_version": 1, "preview_digest": snapshot["preview_digest"], "plating_minutes": str(plating),
             "target": None if aim is None else str(aim), "node_limit": node_limit, "start": told(begin),
             "finish": None if total is None or begin is None else told(begin + total), "total_minutes": told(total),

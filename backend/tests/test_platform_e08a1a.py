@@ -311,6 +311,17 @@ def test_an_unknown_time_leaves_no_firm_finish():
     assert remark["finish"] is None
 
 
+def test_an_unlinked_step_of_a_batch_moves_no_action(platform):
+    client = platform.register()
+    red = child(client, action("simmer", "10", "20"), steps=["temp:strain"])
+    pasta = recipe(client, "pasta", method(action("mix", "5"), components=[use(red, "200", action_id="mix")]))
+    plan = solve(frozen(client, pasta), plating_minutes="5")
+    assert by_label(plan) == {"Simmer": ("0", "30"), "Mix": ("30", "35"), "Temp:strain.": (None, None),
+                              "Plating": (None, None)}
+    # The dish is not ready while a step of its sauce has no time.
+    assert plan["finish"] is None and plan["dishes"] == [{"dish_id": "d1", "ready": None, "hold_minutes": None}]
+
+
 def test_a_target_with_missing_times():
     dishes = [dish("stew", action("chop", "10", "20")), dish("rice", action("cook", None))]
     plan, late, never = (planned(*dishes, target=target) for target in (None, "40", "20"))
@@ -427,6 +438,8 @@ def test_uses_that_need_no_making_add_no_wait(platform):
     extra = solve(frozen(client, linked(own, red, client, extra_amount="100"), operation="extra"), plating_minutes="5")
     assert told(extra, "pasta", "mix")["depends_on"] == []
     assert by_label(extra) == {"Simmer": ("0", "30"), "Mix": ("10", "15"), "Plating": ("30", "35")}
+    # The pasta waits on the table for the extra sauce, which is no part of it.
+    assert extra["dishes"] == [{"dish_id": "pasta", "ready": "15", "hold_minutes": "15"}]
 
     # Nothing of this use is needed.
     listed = {"path": ["x"], "batch_id": None, "supply": {"made": "0", "unresolved": "0"}}
