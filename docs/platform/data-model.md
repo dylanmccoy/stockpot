@@ -240,7 +240,9 @@ and an answer that arrives after a removal is not stored. [P23A3](tickets/P23A3.
 `import_stages` keeps the same facts as `prompt_sha256`, `raw_output` and
 `raw_output_cut`, also for a substituted model. Deleting the import clears them. A
 retry reads `raw_output` only after `invalid_result`, so it never builds on an answer
-from another model.
+that failed as `model_substituted`.
+
+After `uncertain_submission` a hash names messages that may never have arrived.
 
 ## Proposed relationships
 

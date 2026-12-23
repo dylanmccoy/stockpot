@@ -247,7 +247,7 @@ class Worker:
         except ValueError as error:
             content, missing = None, str(error)
         if content is not None:
-            values["raw_output"], values["raw_output_cut"] = owned_jobs.kept(content)
+            values["raw_output"], values["raw_output_cut"] = owned_jobs.bounded(content)
         if queue_client.substituted(view, json.loads(stage["requested"])):
             return self._finish(connection, stage, "failed", problem="model_substituted",
                                 detail="The queue ran a different model than the one selected.", **values)

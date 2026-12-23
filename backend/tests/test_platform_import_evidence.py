@@ -12,7 +12,7 @@ from platform_app.main import create_app
 from platform_app.persistence import execute
 from platform_app.queue_client import Provider
 from platform_app.worker_ticks import Worker
-from tests import platform_fixtures as fixtures
+from tests import platform_fixtures as fixtures, test_platform_p07 as p07, test_platform_p07b as p07b
 from tests.platform_fixtures import clock, queue
 from tests.test_platform_p20 import (ANSWER, app, ask, auth, cancel, capture, client, drain, finish, rows, stage_of,
                                      worker)
@@ -174,6 +174,37 @@ def test_a_late_answer_is_not_kept(app, client, auth, queue, clock, worker, monk
     drain(worker, clock, 3)
     assert rows(app, "SELECT state FROM import_stages") == [{"state": "cancelled"}]
     assert rows(app, KEPT) == [{**NOTHING, "prompt_sha256": None if removed else sent_hash(queue)}]
+
+
+@pytest.mark.parametrize("newer", ["refresh", "regeneration"])
+def test_a_superseded_proposal_keeps_no_late_answer(app, client, auth, queue, clock, worker, monkeypatch, newer):
+    remote = p07.Remote()
+    monkeypatch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
+    if newer == "refresh":
+        recipe = p07.approved_recipe(client, auth, remote)
+    else:
+        glaze = p07b.approve(client, auth, p07b.card(client, auth))
+        p07b.newer_extractor(monkeypatch)
+    drain(worker, clock, 2)  # The checks of what was imported first.
+
+    def propose(key):
+        if newer == "refresh":
+            remote.body = p07.page(minutes=key)
+            return {"id": p07.refresh(client, auth, recipe, key=key).json()["import"]["id"]}
+        return {"id": p07b.regenerate(client, auth, glaze, key=key)["proposal_import_id"]}
+
+    first = propose("40 minutes")
+    if newer == "regeneration":
+        assert ask(client, auth, first, None).status_code == 200  # It gets no check of its own.
+    while stage_of(client, auth, first)["state"] != "submitted":
+        drain(worker, clock)
+    queue.complete(ANSWER)
+    during(monkeypatch, "poll", lambda: propose("45 minutes"))
+    while rows(app, "SELECT state FROM imports WHERE id = :id", id=first["id"])[0]["state"] != "rejected":
+        drain(worker, clock)
+    drain(worker, clock, 4)
+    assert rows(app, "SELECT state, raw_output, raw_output_cut FROM import_stages WHERE import_id = :id",
+                id=first["id"]) == [{"state": "cancelled", "raw_output": None, "raw_output_cut": 0}]
 
 
 def test_an_import_deleted_while_a_send_fails_gets_no_hash_back(app, client, auth, clock, monkeypatch):

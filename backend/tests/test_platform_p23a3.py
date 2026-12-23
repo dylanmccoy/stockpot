@@ -32,7 +32,7 @@ from tests.test_platform_p23b1a import dataset
 bench = p22a1b.bench
 LIMIT = 20_000
 SECRET = "grandmother plum cake"  # No quote, which SQL would double.
-HASH = "5ec7e7" * 10 + "5ec7"  # Of the messages of an import check.
+HASH = "5ec7e7" * 10 + "5ec7"  # Stands in for that of an import check.
 
 
 def kept(bench, job_id):

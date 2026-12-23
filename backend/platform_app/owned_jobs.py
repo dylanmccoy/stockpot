@@ -269,7 +269,7 @@ def prompt_hash(messages):
     return hashlib.sha256(json.dumps(messages, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def kept(answer):
+def bounded(answer):
     """The part of an answer to store, and 1 if more came, else 0."""
     return storable(answer[:RAW_LIMIT]), int(len(answer) > RAW_LIMIT)
 
@@ -402,7 +402,7 @@ def keep_answer(conn, *, household_id, token, now, answer):
     row = _live(conn, token, now, household_id)
     if row["state"] != "submitted" or row["cancel_requested"]:
         raise StaleClaim("Only a job that still waits for its answer keeps it.")
-    stored, cut = kept(answer)
+    stored, cut = bounded(answer)
     conn.execute(text("""UPDATE owned_jobs SET answer = :answer, answer_cut = :cut, updated_at = :now
         WHERE id = :id"""), {"answer": stored, "cut": cut, "now": now, "id": row["id"]})
 
