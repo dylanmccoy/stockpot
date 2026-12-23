@@ -36,6 +36,7 @@ Raise it with `stale_edit` or `recipe_changed` from [stale.py](../../backend/pla
 | Started from | Request field | Returned on 409 |
 | --- | --- | --- |
 | A recipe revision | `base_revision` | `current_revision` |
+| The revision a saved cooking plan uses | `base_revision` | The plan’s `version` and `revision_id` |
 | An import draft | `draft_id` | `current_draft_id` |
 | Any other versioned record | `version` | `version` |
 | A preview the user confirmed | `preview_digest` | None. The user previews again |
