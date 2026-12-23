@@ -70,7 +70,7 @@ def test_cook_clamps_and_retries_and_proposes_without_editing(tmp_path):
         later = finish(client, auth, second, "complete2")
         assert later.status_code == 201, later.text
         assert later.json()["effects"][0]["actual"] == "200"
-        assert client.get("/api/stock/history/food:flour", headers=auth).json()[0]["after_value"] == "0"
+        assert client.get("/api/stock/history/food:flour", headers=auth).json()["changes"][0]["after_value"] == "0"
         proposal = client.get("/api/cooks/" + response.json()["id"] + "/proposal", headers=auth)
         assert proposal.status_code == 200
         assert proposal.json()["document"]["ingredients"][0]["text"] == "750 g flour"
@@ -135,8 +135,8 @@ def test_failed_second_write_rolls_back_stock_and_completion(tmp_path):
                 BEGIN SELECT RAISE(ABORT,'fixture failure'); END""")
         assert finish(client, auth, current, "complete").status_code == 500
         for food in ("butter", "flour"):
-            assert client.get("/api/stock/history/food:" + food, headers=auth).json()[0]["after_value"] == "100"
-        assert client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json() == []
+            assert client.get("/api/stock/history/food:" + food, headers=auth).json()["changes"][0]["after_value"] == "100"
+        assert client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()["cook_records"] == []
         with sqlite3.connect(db) as c:
             c.execute("DROP TRIGGER fail_cook")
         result = finish(client, auth, current, "complete")
@@ -189,7 +189,7 @@ def test_pinned_measurement_evidence_survives_correction_and_backup(tmp_path):
     with TestClient(create_app(restored, "fixture")) as client:
         auth = {"Authorization": "Bearer " + client.post("/api/login", json={
             "username": "alice", "password": "password123"}).json()["token"]}
-        history = client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()
+        history = client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()["cook_records"]
         assert history[0]["feedback"] == "Measured before correction"
         assert history[0]["plan"]["revision_id"] == r["revision_id"]
         assert history[0]["effects"][0]["changes"][0]["conversion"]["evidence"]
@@ -231,7 +231,7 @@ def test_estimate_requires_approval_and_marks_stock_uncertain(tmp_path):
         approved = finish(client, auth, second, "approve", edits=[{
             "requirement_id": second["rows"][0]["requirement_id"], "accept_estimate": True}])
         assert approved.status_code == 201, approved.text
-        change = client.get("/api/stock/history/food:flour", headers=auth).json()[0]
+        change = client.get("/api/stock/history/food:flour", headers=auth).json()["changes"][0]
         assert change["after_value"] == "900" and change["estimated"]
 
 
@@ -253,7 +253,7 @@ def test_stock_becoming_estimated_requires_approval_and_records_certainty(tmp_pa
             "requirement_id": second["rows"][0]["requirement_id"], "accept_estimate": True}])
         assert accepted.status_code == 201, accepted.text
         assert accepted.json()["effects"][0]["changes"][0]["estimated"]
-        assert client.get("/api/stock/history/food:flour", headers=auth).json()[0]["estimated"]
+        assert client.get("/api/stock/history/food:flour", headers=auth).json()["changes"][0]["estimated"]
 
 
 def test_pending_reviews_resume_only_for_owner_and_disappear_after_completion(tmp_path):
@@ -266,10 +266,10 @@ def test_pending_reviews_resume_only_for_owner_and_disappear_after_completion(tm
         r = recipe(client, auth, [("flour", "100")])
         current = review(client, auth, r, "review")
         path = "/api/recipes/" + r["id"] + "/cook-reviews"
-        assert client.get(path, headers=auth).json() == [current]
+        assert client.get(path, headers=auth).json()["cook_reviews"] == [current]
         assert client.get(path, headers=other_auth).status_code == 404
         assert finish(client, auth, current, "complete").status_code == 201
-        assert client.get(path, headers=auth).json() == []
+        assert client.get(path, headers=auth).json()["cook_reviews"] == []
 
 
 def test_cancelled_review_replay_returns_review_specific_410(tmp_path):

@@ -51,7 +51,7 @@ and the [testing guide](testing.md) to choose fixtures, run checks and record ev
 | First import with providers off | Paste or submit a public page with two recipes and extra prose. Review one grouped recipe, correct a field and reopen it with attribution and ordered steps. No graph or food setup required |
 | Busy PC | Save while inference waits. Edit sugar, restart, receive a late comparison. Preserve the household edit and distinguish it from the verified source |
 | Shopping through cooking | Plan optional garnish and an alternative, net shared stock once, buy package sizes, record actual use and recalibrate. A retry cannot duplicate effects or undo the latest physical check |
-| Revision and learning | Compare, restore and fork while an earlier session remains reproducible. Change a learning rule and replay. Verify override and reset behavior and isolation between users |
+| Revision and learning | Compare, restore and create a variant while an earlier cook session remains reproducible. Change a learning rule and replay. Verify override and reset behavior and isolation between users |
 | Parser evaluation | Export reviewed challenge examples, measure deterministic coverage, reject an invented conversion and reproduce the baseline without the dedicated Codex workflow |
 | Coordinated dinner | Complete all eight [engineering examples](engineering.md#acceptance-ownership), including partial yields, cross-device conflicts, time shifts and printable views |
 | Recovery | Restore a populated new-baseline backup with shared artifacts, observations, outstanding work and history. Reject a damaged copy before touching the live installation |

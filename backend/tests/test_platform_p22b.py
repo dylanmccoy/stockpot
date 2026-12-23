@@ -577,7 +577,7 @@ def test_candidate_provenance(bench):
     page = ('<html><script type="application/ld+json">{"@type":"Recipe","name":"Glugs","recipeIngredient":'
             f'["{GLUGS}"],"recipeInstructions":["Stir."]}}</script></html>')
     imported = bench.alice.post("/api/imports", content=page.encode(), headers={
-        "Content-Type": "text/html", "X-Import-Key": "glugs", "X-Source-Origin": "https://example.test/glugs"})
+        "Content-Type": "text/html", "X-Operation-Key": "glugs", "X-Source-Origin": "https://example.test/glugs"})
     assert imported.status_code == 201, imported.text
     [source] = bench.rows("SELECT id, origin, digest FROM import_sources")
     draft = imported.json()

@@ -82,7 +82,7 @@ def test_named_dinner_reopens_on_another_device(platform):
     saved = meal(a, dishes)
     assert saved["version"] == 1
     b = platform.login()
-    assert b.get("/api/meals").json() == [{"id": saved["id"], "version": 1, "name": "Steak dinner", "dish_count": 4}]
+    assert b.get("/api/meals").json()["meals"] == [{"id": saved["id"], "version": 1, "name": "Steak dinner", "dish_count": 4}]
     seen = view(b, saved["id"])
     assert [d["current"]["title"] for d in seen["dishes"]] == ["Steak", "Mash", "Asparagus", "Sauce"]
     assert [d["effective_factor"] for d in seen["dishes"]] == ["2", "3", "2", "2"]
@@ -116,7 +116,7 @@ def test_lost_save_replays_one_meal(platform):
     assert first.status_code == 201
     assert put(a, first.json(), "rename", name="Later").status_code == 200
     assert a.post("/api/meals", json=body).json() == first.json()
-    assert len(a.get("/api/meals").json()) == 1
+    assert len(a.get("/api/meals").json()["meals"]) == 1
     assert a.post("/api/meals", json={**body, "multiplier": "3"}).status_code == 409
 
 
@@ -136,7 +136,7 @@ def test_save_as_creates_a_second_meal(platform):
     first = meal(a, [(mash,)])
     second = meal(a, [{**first["dishes"][0], "id": None}], "copy", name="Copy")
     assert second["id"] != first["id"] and second["dishes"][0]["id"] != first["dishes"][0]["id"]
-    assert [m["name"] for m in a.get("/api/meals").json()] == ["Copy", "Steak dinner"]
+    assert [m["name"] for m in a.get("/api/meals").json()["meals"]] == ["Copy", "Steak dinner"]
     # A new meal cannot claim an existing dish.
     refused = a.post("/api/meals", json={"operation_id": "claim", "name": "x", "dishes": first["dishes"]})
     assert refused.status_code == 422
@@ -182,7 +182,7 @@ def test_meals_stay_in_their_household(platform):
     a, b = platform.register(), platform.register("bob")
     dishes, sauce = dinner(a)
     saved = meal(a, dishes)
-    assert b.get("/api/meals").json() == []
+    assert b.get("/api/meals").json()["meals"] == []
     assert b.get(f"/api/meals/{saved['id']}").status_code == 404
     assert put(b, saved, "take").status_code == 404
     mine = cook(b, "mine", "Mine")
@@ -245,7 +245,7 @@ def test_save_checks_the_version(platform):
     assert stale.status_code == 409 and stale.json()["detail"]["version"] == 2
     assert view(a, saved["id"])["name"] == "Steak dinner"
     assert put(a, updated.json(), "same").json()["version"] == 2
-    assert len(a.get("/api/meals").json()) == 1
+    assert len(a.get("/api/meals").json()["meals"]) == 1
 
 
 def test_changed_dish_is_flagged_until_reviewed(platform):
@@ -372,7 +372,7 @@ def test_two_devices_save_once(platform):
     body = {"operation_id": "same", "name": "Steak dinner", "dishes": dishes}
     left, right = race_writes(platform.app.state.engine, lambda: a.post("/api/meals", json=body),
                               lambda: b.post("/api/meals", json=body))
-    assert left.json() == right.json() and len(a.get("/api/meals").json()) == 1
+    assert left.json() == right.json() and len(a.get("/api/meals").json()["meals"]) == 1
     assert len(rows(platform, "SELECT 1 FROM meal_dishes")) == 4
 
 
@@ -404,4 +404,4 @@ def test_meals_survive_restart_and_staged_restore(tmp_path):
     with installation(restored) as after:
         client = after.login()
         assert view(client, saved["id"]) == seen
-        assert len(client.get("/api/meals").json()) == 1
+        assert len(client.get("/api/meals").json()["meals"]) == 1

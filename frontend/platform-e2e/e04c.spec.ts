@@ -219,10 +219,14 @@ test("stored sauce is shared, then bought, saved and listed by keyboard on a pho
     page.getByRole("button", { name: "Create or open grocery list" }),
   );
   await expect(page.getByText("Grocery list ready.")).toBeVisible();
-  const draft = await call<Array<{ id: string }>>(page, "GET", "/groceries");
+  const saved = await call<{ grocery_lists: Array<{ id: string }> }>(
+    page,
+    "GET",
+    "/groceries",
+  );
   const { lines } = await call<{
     lines: Array<{ food: string; shortfall: string }>;
-  }>(page, "GET", "/groceries/" + draft[0].id);
+  }>(page, "GET", "/groceries/" + saved.grocery_lists[0].id);
   expect(lines.map((l) => [l.food, l.shortfall])).toEqual([
     ["Red sauce", "50"],
   ]);

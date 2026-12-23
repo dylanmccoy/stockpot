@@ -218,9 +218,11 @@ export function App() {
   }
   async function list() {
     setRecipes(
-      await request<Recipe[]>(
-        "/recipes" + (includeArchived ? "?include_archived=true" : ""),
-      ),
+      (
+        await request<{ recipes: Recipe[] }>(
+          "/recipes" + (includeArchived ? "?include_archived=true" : ""),
+        )
+      ).recipes,
     );
     setLoaded(true);
   }
@@ -416,9 +418,11 @@ export function App() {
     setIncludeArchived(include);
     void run(async () => {
       setRecipes(
-        await request<Recipe[]>(
-          "/recipes" + (include ? "?include_archived=true" : ""),
-        ),
+        (
+          await request<{ recipes: Recipe[] }>(
+            "/recipes" + (include ? "?include_archived=true" : ""),
+          )
+        ).recipes,
       );
     });
   }

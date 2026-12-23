@@ -104,7 +104,7 @@ def test_shortfall_rounds_packages_and_edits_persist_without_stock_mutation(tmp_
         assert edited.json()["lines"][0]["purchase_amount"] == "1000"
         assert client.get(draft_url, headers=auth).json() == edited.json()
         assert client.put(draft_url, headers=auth, json={**edit, "operation_id": "stale"}).status_code == 409
-        assert client.get("/api/stock/history/food:flour", headers=auth).json()[0]["after_value"] == "0"
+        assert client.get("/api/stock/history/food:flour", headers=auth).json()["changes"][0]["after_value"] == "0"
 
 
 def test_specific_food_presence_unresolved_and_distinct_units(tmp_path):

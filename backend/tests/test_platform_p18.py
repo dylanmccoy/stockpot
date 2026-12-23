@@ -37,7 +37,7 @@ def latest_version(client, auth, food, unit="g"):
 
 
 def latest(client, auth, food, unit="g"):
-    for row in client.get("/api/stock/history/" + food, headers=auth).json():
+    for row in client.get("/api/stock/history/" + food, headers=auth).json()["changes"]:
         if row["unit"] == unit:
             return row
     return None
@@ -171,10 +171,10 @@ def test_two_500g_packs_credit_once_as_1000g(tmp_path):
         r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
         current = mark(client, auth, draft(client, auth, r))
         line = line_for(current, "food:flour")
-        before = len(client.get("/api/stock/history/food:flour", headers=auth).json())
+        before = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         response = receive(client, auth, current, [{"id": line["id"], "packages": 2}])
         assert response.status_code == 200, response.text
-        history = client.get("/api/stock/history/food:flour", headers=auth).json()
+        history = client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]
         assert len(history) == before + 1
         assert history[0]["after_value"] == "1000"
         assert history[0]["action"] == "add"
@@ -238,7 +238,7 @@ def test_presence_receipt_sets_available_without_quantity(tmp_path):
         current = mark(client, auth, current)
         response = receive(client, auth, current, [{"id": line["id"]}])
         assert response.status_code == 200, response.text
-        salt = next(f for f in client.get("/api/stock?view=all", headers=auth).json() if f["id"] == "food:salt")
+        salt = next(f for f in client.get("/api/stock?view=all", headers=auth).json()["foods"] if f["id"] == "food:salt")
         assert salt["states"] == ["available"]
         assert latest(client, auth, "food:salt", "presence")["after_value"] == "available"
         assert latest(client, auth, "food:salt", "presence")["reason"].startswith("Received purchase")
@@ -288,7 +288,7 @@ def test_failed_second_credit_rolls_back_everything(tmp_path, monkeypatch):
         ])
         current = mark(client, auth, draft(client, auth, r))
         flour, butter = line_for(current, "food:flour"), line_for(current, "food:butter")
-        stock_before = len(client.get("/api/stock/history/food:flour", headers=auth).json())
+        stock_before = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         original = stock_module.change
         calls = []
 
@@ -304,7 +304,7 @@ def test_failed_second_credit_rolls_back_everything(tmp_path, monkeypatch):
                                                  {"id": butter["id"], "packages": 1}], operation=operation)
         monkeypatch.setattr(stock_module, "change", original)
         assert failed.status_code == 409
-        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()) == stock_before
+        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]) == stock_before
         assert balance(client, auth, "food:flour") == "0"
         assert balance(client, auth, "food:butter") == "0"
         unchanged = client.get("/api/groceries/" + current["id"], headers=auth).json()
@@ -431,10 +431,10 @@ def test_repeated_receipt_returns_original_outcome_once(tmp_path):
         line = line_for(current, "food:flour")
         key = op()
         first = receive(client, auth, current, [{"id": line["id"], "packages": 2}], operation=key)
-        history_count = len(client.get("/api/stock/history/food:flour", headers=auth).json())
+        history_count = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         again = receive(client, auth, current, [{"id": line["id"], "packages": 2}], operation=key)
         assert again.status_code == 200 and again.json() == first.json()
-        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()) == history_count
+        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]) == history_count
         assert len(observations(db, "purchase.receive")) == 1
 
 
@@ -463,7 +463,7 @@ def test_simultaneous_receipts_credit_once(tmp_path):
             thread.join()
         assert sorted(results) == [200, 409]
         assert balance(first, auth, "food:flour") == "1000"
-        assert len([row for row in first.get("/api/stock/history/food:flour", headers=auth).json()
+        assert len([row for row in first.get("/api/stock/history/food:flour", headers=auth).json()["changes"]
                     if row["reason"].startswith("Received purchase")]) == 1
 
 
@@ -602,10 +602,10 @@ def test_fraction_recalibration_retry_records_once(tmp_path):
         body = {"operation_id": key, "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
                 "fraction": "1/4", "version": latest_version(client, auth, "food:flour")}
         first = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
-        count = len(client.get("/api/stock/history/food:flour", headers=auth).json())
+        count = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         again = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
         assert again.json() == first.json()
-        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()) == count
+        assert len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"]) == count
         assert balance(client, auth, "food:flour") == "125"
 
 
@@ -614,7 +614,7 @@ def test_stock_lists_remembered_package_sizes_for_fraction_checks(tmp_path):
         auth = register(client, "alice")
         quantity(client, auth, "food:flour", "500")
         purchase_size(client, auth, "food:flour", "g", "500")
-        flour = next(f for f in client.get("/api/stock?view=all", headers=auth).json() if f["id"] == "food:flour")
+        flour = next(f for f in client.get("/api/stock?view=all", headers=auth).json()["foods"] if f["id"] == "food:flour")
         assert [(p["unit"], p["size"]) for p in flour["package_sizes"]] == [("g", "500")]
 
 
@@ -656,7 +656,7 @@ def test_received_draft_survives_staged_restore(tmp_path):
     with TestClient(create_app(restored, "fixture")) as client:
         auth = {"Authorization": "Bearer " + client.post("/api/login", json={
             "username": "alice", "password": "password123"}).json()["token"]}
-        drafts = client.get("/api/groceries", headers=auth).json()
+        drafts = client.get("/api/groceries", headers=auth).json()["grocery_lists"]
         restored_draft = client.get("/api/groceries/" + drafts[0]["id"], headers=auth).json()
         flour = line_for(restored_draft, "food:flour")
         assert flour["received_packages"] == 1 and len(flour["receipts"]) == 1
@@ -762,7 +762,7 @@ def test_line_needing_a_stock_count_is_skipped_while_others_credit(tmp_path):
         assert kept["selected"] is True and kept["receipts"] == []
 
         # A tracking change moves the balance version without adding history, so read the live balance.
-        stock = client.get("/api/stock?view=all", headers=auth).json()
+        stock = client.get("/api/stock?view=all", headers=auth).json()["foods"]
         item = next(food for food in stock if food["id"] == "food:flour")
         version = next(b["version"] for b in item["balances"] if b["unit"] == "g")
         counted = client.post("/api/stock/change", headers=auth, json={

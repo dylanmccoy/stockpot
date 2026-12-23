@@ -81,7 +81,7 @@ const read = (
 
 function serve(more: typeof routes = {}) {
   routes = {
-    "GET /image-sources": () => ({ body: [source] }),
+    "GET /image-sources": () => ({ body: { image_sources: [source] } }),
     "GET /image-sources/s": () => ({ body: source }),
     "GET /image-sources/s/transcript": () => ({ body: read("Pancakes", 2) }),
     "GET /image-sources/s/image": () => ({ body: new Blob(["stored"]) }),

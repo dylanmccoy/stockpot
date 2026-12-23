@@ -181,7 +181,7 @@ def test_changed_redacted_value_names_its_path(client):
     assert checked["exchange"]["state"] == "exported"
     refused = open_review(client, auth, recipe, exchange["id"], checked["exchange"]["response_digest"])
     assert refused.status_code == 409
-    assert client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json() == []
+    assert client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"] == []
 
 
 @pytest.mark.parametrize("note", ["Wifi password:\thunter2", "Wifi password: \nhunter2", 'Set "password": "hunter2"'])
@@ -244,14 +244,14 @@ def test_export_matches_reviewed_prompt(client, app):
     assert "555-123-4567" not in json.dumps(shown)
     assert "Secret stew" not in shown["redacted_prompt"] and "heron" not in shown["redacted_prompt"]
     url = f"/api/recipes/{recipe['id']}/prompt-exchanges"
-    assert client.get(url, headers=auth).json() == []
+    assert client.get(url, headers=auth).json() == {"prompt_exchanges": []}
 
     exchange = export(client, auth, recipe, instructions="Call 555-123-4567.")
     assert exchange["redacted_prompt"] == shown["redacted_prompt"]
     assert exchange["prompt_sha256"] == shown["prompt_sha256"]
     assert exchange["purpose"] == "engineering"
     assert export(client, auth, recipe, instructions="Call 555-123-4567.") == exchange
-    [listed] = client.get(url, headers=auth).json()
+    [listed] = client.get(url, headers=auth).json()["prompt_exchanges"]
     assert listed["id"] == exchange["id"] and listed["draft_response"] is None
 
     unpinned = client.post(url, headers=auth, json={"operation_id": "bare", "purpose": "engineering"})
@@ -273,7 +273,7 @@ def test_export_matches_reviewed_prompt(client, app):
     assert stale.json()["detail"]["code"] == "recipe_changed"
     assert stale.json()["detail"]["current_revision"] == edited.json()["revision_id"]
     assert "redacted_prompt" not in stale.text and "butter" not in stale.text.lower()
-    assert [item["id"] for item in client.get(url, headers=auth).json()] == [exchange["id"]]
+    assert [item["id"] for item in client.get(url, headers=auth).json()["prompt_exchanges"]] == [exchange["id"]]
 
 
 def split(first="60", second=None, total="100", complete=True):
@@ -511,7 +511,7 @@ def test_changed_response_cannot_open(client):
     assert replaced["valid"] is True
     refused = open_review(client, auth, recipe, exchange["id"], digest)
     assert refused.status_code == 409 and refused.json()["detail"]["code"] == "response_changed"
-    assert client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json() == []
+    assert client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"] == []
 
 
 def test_stale_approval_keeps_proposal(client, app):
@@ -791,7 +791,7 @@ def test_transfer_carries_unchanged_corrections(client, app):
     original = client.get("/api/conversions/" + review["id"], headers=auth).json()
     assert {k: original[k] for k in ("source", "document", "passages", "state", "version")} == {
         k: review[k] for k in ("source", "document", "passages", "state", "version")}
-    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 2
+    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"]) == 2
 
 
 def less_butter(document):
@@ -1014,7 +1014,7 @@ def test_transfer_rechecks_both_versions(client, app):
     detail = refused.json()["detail"]
     assert refused.status_code == 409 and detail["code"] == "recipe_changed"
     assert detail["current_revision"] == newest["revision_id"]
-    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 1
+    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"]) == 1
 
     shown = compare(client, auth, review, newest).json()
     changed = copy.deepcopy(review["document"])
@@ -1026,7 +1026,7 @@ def test_transfer_rechecks_both_versions(client, app):
     shown, made = transferred(client, auth, edited, newest)
     assert carry(client, auth, edited, newest, shown["preview_digest"]).json() == made
     assert carry(client, auth, edited, latest, shown["preview_digest"]).status_code == 409, "same key, other target"
-    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 2
+    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"]) == 2
     late = copy.deepcopy(edited["document"])
     action(late, "melt")["label"] = "Late result"
     assert edit_review(client, auth, edited, late, "late-edit").status_code == 200
@@ -1182,7 +1182,7 @@ def test_concurrent_writes(client, app):
     made = race_writes(app.state.engine, lambda: carry(client, auth, review, latest, preview_),
                        lambda: carry(client, second, review, latest, preview_))
     assert made[0].json() == made[1].json()
-    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()) == 2
+    assert len(client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"]) == 2
     draft = made[0].json()
     complete = copy.deepcopy(draft["document"])
     complete["engineering"]["complete"] = True
@@ -1215,7 +1215,7 @@ def test_restart_and_restore(tmp_path):
         draft = client.post("/api/imports", content=(
             b"<html><h1>Soup</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
             b"<h2>Directions</h2><ol><li>Melt 60 g butter.</li><li>Stir in the rest.</li></ol></html>"),
-            headers={"Content-Type": "text/html", "X-Import-Key": "paste",
+            headers={"Content-Type": "text/html", "X-Operation-Key": "paste",
                      "X-Source-Origin": "https://example.org/soup"}).json()
         saved = client.post(f"/api/imports/{draft['id']}/approve", json={
             "operation_id": "approve-import", "revision": draft["revision"]}).json()
@@ -1236,7 +1236,8 @@ def test_restart_and_restore(tmp_path):
                  f"/api/recipes/{recipe['id']}/prompt-exchanges", "/api/recipes/" + cake["id"],
                  "/api/conversions/" + approving["id"], "/api/prompt-exchanges/" + linked["id"]]
         before = [client.get(url).json() for url in pages]
-        assert before[2][0]["id"] == pending["id"] and before[2][0]["draft_response"]
+        waiting = before[2]["prompt_exchanges"][0]
+        assert waiting["id"] == pending["id"] and waiting["draft_response"]
     with fixtures.installation(path) as instance:
         assert [instance.login().get(url).json() for url in pages] == before
     manifest, result = fixtures.restore_backup(path, tmp_path / "restored.sqlite")

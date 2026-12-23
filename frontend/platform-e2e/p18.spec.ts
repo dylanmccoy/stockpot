@@ -93,10 +93,10 @@ test("checked purchases are received once, leave the remainder outstanding and s
     draft.getByText("Purchases received. Outstanding items stay on the list."),
   ).toBeVisible();
   await expect(draft.getByText(/Still outstanding/)).toBeVisible();
-  const history = await (
+  const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();
-  expect(history[0].after_value).toBe("500");
+  expect(changes[0].after_value).toBe("500");
   await page.reload();
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
@@ -184,10 +184,10 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
     draft.getByRole("button", { name: "Receive checked purchases" }),
   );
   await expect(draft.getByText("Received in full")).toBeVisible();
-  const history = await (
+  const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();
-  expect(history[0].after_value).toBe("473176473/1000000");
+  expect(changes[0].after_value).toBe("473176473/1000000");
 });
 
 test("a pound reads as 454 g, plans without long fractions and can be removed", async ({
@@ -290,8 +290,8 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   await stock.getByLabel("Quantity", { exact: true }).fill("454");
   await pressEnter(stock.getByRole("button", { name: "Save stock change" }));
   await expect(stock.getByText("Stock change saved.")).toBeVisible();
-  const history = await (
+  const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();
-  expect(history[0].after_value).toBe("0");
+  expect(changes[0].after_value).toBe("0");
 });

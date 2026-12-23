@@ -34,6 +34,7 @@ type Listing = {
   manifest_ids: string[];
   baselines: string[];
   runs: Summary[];
+  runs_truncated: boolean;
   workflows: WorkflowChoice[];
   model_policies: PolicyChoice[];
   eligible_cases: Record<string, number | null>;
@@ -651,6 +652,9 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
             Refresh runs
           </button>
           {listing.runs.length === 0 && <p>No runs saved.</p>}
+          {listing.runs_truncated && (
+            <p>Showing the latest {listing.runs.length} runs.</p>
+          )}
           <ul>
             {listing.runs.map((item) => (
               <li key={item.run_id}>

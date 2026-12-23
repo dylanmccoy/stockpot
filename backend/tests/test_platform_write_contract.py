@@ -51,9 +51,8 @@ UNKEYED = {
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
     "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",
-    "POST /api/imports": "the key is the X-Import-Key header, covered by P02",
+    "POST /api/imports": "the key is the X-Operation-Key header, covered by P02",
     "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
-    "DELETE /api/imports/{import_id}": "the key is the X-Operation-Key header, covered by P02",
 }
 # Their replies name a recipe by id only, and still replay after it is removed.
 ID_ONLY = ("/api/imports", "/api/meals")
@@ -328,6 +327,11 @@ def _(k):
 def _(k):
     draft = k.capture()
     return {"import_id": draft["id"]}, {"revision": draft["revision"]}, {}
+
+
+@sample("DELETE /api/imports/{import_id}")
+def _(k):
+    return {"import_id": k.capture()["id"]}, {}, {}
 
 
 @sample("POST /api/imports/{import_id}/candidate")
