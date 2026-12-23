@@ -37,6 +37,7 @@ Raise it with `stale_edit` or `recipe_changed` from [stale.py](../../backend/pla
 | An import draft | `draft_id` | `current_draft_id` |
 | Any other versioned record | `version` | `version` |
 | A preview the user confirmed | `preview_digest` | None. The user previews again |
+| A record's latest background job, or none yet | `job_id`, or `null` | `current_job_id` |
 
 When one request covers a second record, prefix its field with that record's name, as in `default_version`.
 
@@ -94,6 +95,8 @@ Every record that has such work shows its latest job in the same shape, or `null
 | `problem` | A fixed code for what went wrong, or `null` |
 | `reason` | The same in words, or `null` |
 
+Build it with `owned_jobs.describe`. Put what is asked about the next job, such as `can_rank`, on the record beside it.
+
 ### Times and quantities
 
 Based on [AIP-142](https://google.aip.dev/142) and [AIP-141](https://google.aip.dev/141).
@@ -129,7 +132,7 @@ Revisit the version rule before anything outside this repository calls the API.
 | Where | Now | Rule |
 | --- | --- | --- |
 | Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |
-| Import task checks and food proposals | A stale edit returns no current attempt | [Stale edits](#stale-edits) |
+| Import task checks | A stale edit returns no current job | [Stale edits](#stale-edits) |
 | Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
 | Stock changes and package counts | `expected_version`, `expected_default_version` | [Stale edits](#stale-edits) |
 | Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |
@@ -148,8 +151,5 @@ Revisit the version rule before anything outside this repository calls the API.
 | `/recipes/{id}/cook-plan/preview` | Accepts an archived recipe, which the save refuses | [Previews](#previews) |
 | Permanent removal | Previewed by `GET /recipes/{id}/dependencies` | [Previews](#previews) |
 | `/stock/settings/preview` | Requires `operation_id` | [Previews](#previews) |
-| Import task checks | Own `state` values, `detail` for `reason`, `remote_cancel` for `cancelling` and `stage_id` for `job_id` | [Background jobs](#background-jobs) |
-| Food proposals | No `job_id` or `cancelling`, and `not_sent` before the first job | [Background jobs](#background-jobs) |
-| Evaluation attempts | No `job_id`, `cancelling` or `reason` | [Background jobs](#background-jobs) |
-| Every job | No `done`, so four panels each keep a list of running states | [Background jobs](#background-jobs) |
+| Import task checks | Own `state` values, no `done`, `detail` for `reason`, `remote_cancel` for `cancelling` and `stage_id` for `job_id` | [Background jobs](#background-jobs) |
 | Stock settings preview and learning removal | Counts called `balances` and `deleted` | [Times and quantities](#times-and-quantities) |
