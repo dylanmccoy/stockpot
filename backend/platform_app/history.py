@@ -9,7 +9,7 @@ import re
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import components, conversion_jobs, cook_sessions, food_resolution, meals, operations
+from platform_app import components, conversion_jobs, cook_sessions, food_resolution, grocery_meals, meals, operations
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
@@ -203,6 +203,7 @@ def dependencies(connection, actor, recipe_id):
         JOIN revisions v ON v.id = json_extract(choice.value, '$.revision_id') WHERE v.recipe_id=:id)""",
         id=recipe_id)["count"]
     drafts = one(connection, "SELECT COUNT(*) AS count FROM grocery_lists WHERE recipe_id=:id", id=recipe_id)["count"]
+    drafts += grocery_meals.count_using(connection, recipe_id)
     conversions = one(connection, "SELECT COUNT(*) AS count FROM conversions WHERE recipe_id=:id AND state='review'",
                       id=recipe_id)["count"]
     proposals = one(connection, "SELECT COUNT(*) AS count FROM food_proposals WHERE recipe_id=:id",

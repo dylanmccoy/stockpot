@@ -79,6 +79,14 @@ def package_size(choice, convention, target):
     return None
 
 
+def unread_package(choice, convention):
+    """Whether the recipe describes a package whose contents cannot be worked out."""
+    if not choice.get("package"):
+        return False
+    unit = preferred_unit(choice, convention)
+    return unit is None or package_size(choice, convention, unit) is None
+
+
 def converted(choice, target, convention, evidence, context=""):
     if not target:
         return None, False, {}
@@ -530,10 +538,11 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
             options_for_choice = candidates(scaled, scaled.get("food_id"), foods, relations, balances, modes,
                                             convention, evidence, c, actor["household_id"],
                                             selected.get("measurement_context", ""), tracking)
+            unread = unread_package(scaled, convention)
             for option in options_for_choice:
                 for resource in option.get("resources", []):
                     resource["capacity"] -= min(resource["capacity"], reserved.get(resource["key"], F(0)))
-                option = {**option, "choice_id": ch["id"]}
+                option = {**option, "choice_id": ch["id"], "unread_package": unread}
                 if not req["included"]:
                     option = {**option, "status": "omitted"}
                 all_options.append(option)
@@ -615,6 +624,8 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
                "allocated": str(available) if available is not None else None,
                "shortfall": str(short) if short is not None else None,
                "shortfall_min": str(low_short) if low_short is not None else None,
+               # Taking a range from stock needs approval. Only the first is an estimate of the amount itself.
+               "approximate": bool(option.get("estimated")),
                "estimated": bool(option.get("estimated") or (need and need[0] != need[1])),
                "stock_detail": option.get("stock_detail", []),
                "quantity_unverified": status == "available" and
@@ -626,12 +637,14 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
         row["deduction_resources"] = draw_down.stored_sources(option.get("resources") or [], resource_order)
         if option.get("package_size"):
             row["package_size"] = str(option["package_size"])
+        if option.get("unread_package"):
+            row["unread_package"] = True
         rows[i] = row
     ordered_rows = [rows[i] for i in range(len(items))]
     unresolved = [{**line, **part.scope} for part in parts for line in unsettled(part.plan)]
     suggestions = grocery_suggestions([*ordered_rows, *purchases], unresolved, purchase_defaults)
     def readiness_status(row):
-        if row.get("quantity_unverified") or (row.get("estimated") and row["status"] == "sufficient"):
+        if row.get("quantity_unverified") or (row["approximate"] and row["status"] == "sufficient"):
             return "unknown"
         return row["status"]
     required = [readiness_status(r) for r in ordered_rows if r["included"] and not r["optional"]]
@@ -693,6 +706,8 @@ def grocery_suggestions(rows, unresolved, defaults):
         if group["package_size"] != size:
             group["package_size"] = None
             group["package_conflict"] = True
+        if row.get("unread_package"):
+            group["unread_package"] = True
         optional = row["optional"] or row["status"] == "low"
         group["optional"] &= optional
         if short is not None:

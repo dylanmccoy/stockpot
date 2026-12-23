@@ -2,7 +2,7 @@
 
 Linked uses of every dish take prepared stock first. Then the dishes' own lines and the
 ingredients of each batch compete together for what is left. Reads only: nothing here saves a
-choice, reserves stock or starts a grocery list.
+choice, reserves stock or starts a grocery list. `groceries.create_for_meal` shops for the result.
 """
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -281,7 +281,7 @@ class _Counted:
                 continue
             substitute = line["selection"]["substitute"]
             asked = {"food": substitute} if substitute else line["source_choice"]
-            unit, needed, estimated = row["unit"], row["needed"], row["estimated"]
+            unit, needed, estimated = row["unit"], row["needed"], row["approximate"]
             if needed:
                 needed = tuple(Fraction(value) for value in needed)
             else:
@@ -312,7 +312,7 @@ class _Counted:
                 _convention(dish.document)))
 
     def _add(self, share):
-        share.view = {**share.view, "needed": None if share.needed is None else [str(v) for v in share.needed],
+        share.view = {**share.view, "unit": share.unit, "needed": None if share.needed is None else [str(v) for v in share.needed],
                       "shortfall": None if share.most is None else str(share.most),
                       "shortfall_min": str(share.least), "status": share.status}
         self.shares.append(share)
@@ -386,7 +386,7 @@ class _Counted:
             scope = {name: entry[name] for name in ("dish_id", "batch_id")}
             if not entry["requirements"]:
                 return [{**by_scope[tuple(scope.values())].source, "requirement_id": None, "original": entry["original"],
-                         "optional": entry["optional"], "needed": None, "shortfall": None,
+                         "optional": entry["optional"], "unit": None, "needed": None, "shortfall": None,
                          "shortfall_min": "0", "status": "unknown"}]
             return [share.view for share in self.shares if share.row["requirement_id"] in entry["requirements"]
                     and scope.items() <= share.row.items()]
@@ -412,11 +412,23 @@ def _missing(row, needed):
     return Fraction(row["shortfall_min"]) if row["status"] == "short" else Fraction(), Fraction(row["shortfall"])
 
 
+# Why one cook's preferences chose something, the unit a total is also told in, and which packages to
+# suggest. None of them says what the dinner needs or lacks.
+_TOLD = {"food_preference", "optional_preference", "accounting", "suggestions"}
+
+
+def _facts(value):
+    """A plan without `_TOLD`, so the same dinner reads the same for every member and package size."""
+    if isinstance(value, dict):
+        return {name: _facts(each) for name, each in value.items() if name not in _TOLD}
+    return [_facts(each) for each in value] if isinstance(value, (list, tuple)) else value
+
+
 def _digest(connection, actor, plan):
-    """A fingerprint of the resolved dinner and of every balance it could draw on."""
+    """A fingerprint of the resolved dinner and of every balance it could draw on, whoever asks."""
     foods = {option["food_id"] for row in plan["rows"] for option in row["options"]}
     foods |= {use["supply"]["food"]["id"] for dish in plan["dishes"] for use in dish["uses"] if use["supply"]["food"]}
     balances = [list(row) for row in execute(connection, """SELECT food_id,unit,state,basis,version,stale
         FROM stock_balances WHERE household_id=:h ORDER BY food_id,unit,state,basis""", h=actor["household_id"])
         if row[0] in foods]
-    return hashlib.sha256(encode([plan, balances]).encode()).hexdigest()
+    return hashlib.sha256(encode([_facts(plan), balances]).encode()).hexdigest()

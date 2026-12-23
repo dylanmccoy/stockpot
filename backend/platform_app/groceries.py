@@ -1,4 +1,6 @@
-"""Editable grocery drafts and household purchase-size defaults.
+"""Editable grocery lists and household purchase-size defaults.
+
+A list belongs to one recipe's plan, private to the cook who made it, or to a meal, shared by the household.
 
 Drafts retain the checked need separately from the proposed purchase. They do not
 credit stock except through checked purchases, which credit stock once and leave the rest outstanding.
@@ -7,11 +9,12 @@ from datetime import datetime, timezone
 from fractions import Fraction as F
 import json
 import math
+from typing import Annotated, Literal
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from platform_app import cook_plan, operations, stock
+from platform_app import cook_plan, grocery_meals, meal_plan, operations, stock
 from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
 from platform_app.observations import Observation, record
@@ -20,6 +23,7 @@ from platform_app.stale import stale_edit
 
 
 NEEDS_COUNT = "Count this stock before receiving it"
+TRACKING_CHANGED = "Tracking changed; reload the grocery list"
 
 
 class Model(BaseModel):
@@ -32,6 +36,14 @@ class Operation(Model):
 
 class Create(Operation):
     version: int = Field(ge=1)
+
+
+class CreateForMeal(meal_plan.Preview):
+    """The plan whose totals were shown, with their digest. A blank name is none."""
+
+    operation_id: str = Field(min_length=1, max_length=128)
+    preview_digest: str = Field(min_length=1, max_length=128)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = None
 
 
 class LineEdit(Model):
@@ -58,6 +70,9 @@ class ReceiveLine(Model):
     id: str = Field(min_length=1, max_length=128)
     packages: int | None = Field(default=None, ge=1, le=1000000)
     amount: str | None = Field(default=None, max_length=60)
+    # What the cook's copy of the list said about this food. Left out, it is not checked.
+    default_version: int | None = Field(default=None, ge=0)
+    tracking: str | None = Field(default=None, max_length=20)
 
 
 class Receive(Operation):
@@ -87,13 +102,20 @@ def positive(value):
     return n
 
 
-def write(engine, actor, payload, action, change, *, about=lambda reply: [reply["id"], reply["recipe_id"]], **target):
+def named_in(reply):
+    """The list and every recipe it names, whose removal must erase the saved reply."""
+    recipes = [recipe["recipe_id"] for recipe in reply["meal"]["recipes"]] if reply["meal"] else [reply["recipe_id"]]
+    return [reply["id"], *dict.fromkeys(recipes)]
+
+
+def write(engine, actor, payload, action, change, *, about=named_in, **target):
     return operations.run(engine, actor, payload.operation_id, "grocery." + action,
                           operations.sent(payload, **target), change, about=about)
 
 
 def read(c, actor, identity):
-    row = one(c, """SELECT * FROM grocery_lists WHERE id=:id AND household_id=:h AND actor_id=:a""",
+    row = one(c, """SELECT * FROM grocery_lists WHERE id=:id AND household_id=:h
+        AND (actor_id=:a OR grocery_meal_id IS NOT NULL)""",
               id=identity, h=actor["household_id"], a=actor["id"])
     if not row:
         raise HTTPException(404, "Grocery list not found")
@@ -113,6 +135,7 @@ def read(c, actor, identity):
         line["tracking"] = stock.setting(c, actor["household_id"], line["food_id"], tracking)[0] if line.get("food_id") else None
     return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "plan_version": row["plan_version"], "version": row["version"], "created_at": row["created_at"],
+            "meal": grocery_meals.view(c, row["grocery_meal_id"]) if row["grocery_meal_id"] else None,
             "lines": lines}
 
 
@@ -151,15 +174,36 @@ def create(engine, actor, recipe_id, payload):
             AND plan_version=:v""", a=actor["id"], r=recipe_id, v=payload.version)
         if existing:
             return read(c, actor, existing["id"])
-        identity = uid()
-        lines = [{**s, "id": uid(), "selected": False} for s in plan.show()["stock_check"]["suggestions"]]
-        now = datetime.now(timezone.utc).isoformat()
-        execute(c, """INSERT INTO grocery_lists(id,household_id,actor_id,recipe_id,revision_id,plan_version,version,created_at,data)
-            VALUES (:id,:h,:a,:r,:rev,:pv,1,:time,:data)""", id=identity, h=actor["household_id"],
-            a=actor["id"], r=recipe_id, rev=plan.revision_id, pv=payload.version, time=now, data=encode(lines))
-        return read(c, actor, identity)
+        return _start(c, actor, plan.show()["stock_check"]["suggestions"],
+                      recipe=recipe_id, revision=plan.revision_id, plan=payload.version)
 
     return write(engine, actor, payload, "create", change, recipe_id=recipe_id)
+
+
+def _start(c, actor, suggestions, *, recipe=None, revision=None, plan=None, meal=None):
+    """A new list of `suggestions` for one owner: a recipe's saved plan or a frozen dinner."""
+    identity = uid()
+    lines = [{**s, "id": uid(), "selected": False} for s in suggestions]
+    execute(c, """INSERT INTO grocery_lists(id,household_id,actor_id,recipe_id,revision_id,plan_version,grocery_meal_id,
+            version,created_at,data) VALUES (:id,:h,:a,:recipe,:revision,:plan,:meal,1,:time,:data)""",
+        id=identity, h=actor["household_id"], a=actor["id"], recipe=recipe, revision=revision, plan=plan, meal=meal,
+        time=datetime.now(timezone.utc).isoformat(), data=encode(lines))
+    return read(c, actor, identity)
+
+
+def create_for_meal(engine, actor, payload):
+    """Shop for the totals the cook was shown, or open the list the household already made from them."""
+    def change(c):
+        shown = meal_plan.preview(c, actor, payload)
+        # A meal that is no longer ready has no digest, so it is refused here too.
+        if shown["preview_digest"] != payload.preview_digest:
+            raise stale_edit("preview_changed", "This meal's totals changed. Check the new totals first.")
+        existing = grocery_meals.list_for(c, actor["household_id"], payload.preview_digest)
+        if existing:
+            return read(c, actor, existing)
+        return _start(c, actor, shown["plan"]["suggestions"], meal=grocery_meals.freeze(c, actor, payload, shown))
+
+    return write(engine, actor, payload, "create_for_meal", change)
 
 
 def update(engine, actor, identity, payload):
@@ -298,9 +342,11 @@ def receive_line(c, actor, operation_id, line, entry, purchase, now):
     if not food:
         return None, "Resolve the line before receiving it"
     mode = stock.setting(c, actor["household_id"], food)[0]
+    if entry.tracking not in (None, mode):
+        return None, TRACKING_CHANGED
     if mode == "presence":
         if line.get("unit") or line.get("package_size") or line.get("purchase_amount"):
-            return None, "Tracking changed; reload the grocery list"
+            return None, TRACKING_CHANGED
         if needs_count(c, actor["household_id"], food):
             return None, NEEDS_COUNT
         if entry.packages is not None or entry.amount is not None:
@@ -369,6 +415,9 @@ def receive(engine, actor, identity, payload):
         skipped, credited = [], 0
         for entry in payload.lines:
             line = lines[entry.id]
+            if entry.default_version not in (None, line["default_version"]):
+                raise stale_edit("package_size_changed", "The usual package size of " + line["food"] +
+                                 " changed. Compare the latest list before receiving.", version=line["default_version"])
             purchase_entry, reason = receive_line(c, actor, payload.operation_id, line, entry, purchase, now)
             if reason:
                 skipped.append({"id": line["id"], "food": line["food"], "reason": reason})
@@ -394,7 +443,6 @@ def receive(engine, actor, identity, payload):
     return write(engine, actor, payload, "receive", change, list_id=identity)
 
 
-
 def remove(engine, actor, identity, payload):
     def change(c):
         draft = read(c, actor, identity)
@@ -402,20 +450,36 @@ def remove(engine, actor, identity, payload):
             raise stale_edit("grocery_list_changed", "Grocery list changed. Reload before removing.", version=draft["version"])
         if any(line.get("received_purchases") for line in draft["lines"]):
             raise HTTPException(409, "Received purchases are part of stock history. Keep this grocery list.")
+        meal = one(c, "SELECT grocery_meal_id AS id FROM grocery_lists WHERE id=:id", id=identity)["id"]
         execute(c, "DELETE FROM grocery_lists WHERE id=:id", id=identity)
+        if meal:
+            grocery_meals.release(c, meal)
         operations.forget(c, identity, "This grocery list was removed")
         return {"id": identity, "deleted": True}
 
     return write(engine, actor, payload, "delete", change, list_id=identity, about=[])
 
 
+def summaries(c, actor, recipe_id=None, kind=None):
+    """The actor's recipe lists and the household's meal lists, newest first."""
+    rows = execute(c, """SELECT id,recipe_id,revision_id,plan_version,grocery_meal_id,version,created_at
+        FROM grocery_lists WHERE household_id=:h AND (actor_id=:a OR grocery_meal_id IS NOT NULL)
+        AND (:r IS NULL OR recipe_id=:r) AND (:kind IS NULL OR (grocery_meal_id IS NOT NULL) = (:kind = 'meal'))
+        ORDER BY created_at DESC,id""", h=actor["household_id"], a=actor["id"], r=recipe_id, kind=kind).mappings()
+    found = []
+    for row in rows.all():
+        meal = row["grocery_meal_id"]
+        found.append({**{name: value for name, value in row.items() if name != "grocery_meal_id"},
+                      "meal": grocery_meals.summary(c, meal) if meal else None})
+    return found
+
+
 def install(app, authenticate, engine):
     @app.get("/api/groceries")
-    def lists(recipe_id: str | None = None, actor=Depends(authenticate)):
+    def lists(recipe_id: str | None = None, kind: Literal["recipe", "meal"] | None = None,
+              actor=Depends(authenticate)):
         with read_transaction(engine) as c:
-            return {"grocery_lists": [dict(r) for r in execute(c, """SELECT id,recipe_id,revision_id,plan_version,version,created_at
-                FROM grocery_lists WHERE household_id=:h AND actor_id=:a AND (:r IS NULL OR recipe_id=:r)
-                ORDER BY created_at DESC,id""", h=actor["household_id"], a=actor["id"], r=recipe_id).mappings()]}
+            return {"grocery_lists": summaries(c, actor, recipe_id, kind)}
 
     @app.get("/api/groceries/{identity}")
     def get(identity: str, actor=Depends(authenticate)):
