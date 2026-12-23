@@ -1,6 +1,6 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
 import { call, make, press, twoDevices } from "./cooking";
-import { register, test } from "./fixtures";
+import { onEachDevice, register, test } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -146,7 +146,7 @@ async function open(page: Page) {
   await expect(panel(page)).toBeVisible();
 }
 
-test("record dough, reload and finish by keyboard", async ({ page }) => {
+const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await register(page);
   await cook(page);
   await open(page);
@@ -177,7 +177,10 @@ test("record dough, reload and finish by keyboard", async ({ page }) => {
   await expect(panel(page)).toContainText(
     "is 1001 g, which is more than the 1000 g made.",
   );
-  await page.screenshot({ path: "shots/e09b/split-wrong.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e09b/split-wrong-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
   await press(page, button(page, /^Keep the other 600 g/));
   await expect(entry(page, "Kept")).toHaveValue("600");
   await page.keyboard.press("Tab");
@@ -191,7 +194,10 @@ test("record dough, reload and finish by keyboard", async ({ page }) => {
   await expect(panel(page)).toContainText(
     "Adds 600 g to Pizza dough in stock.",
   );
-  await page.screenshot({ path: "shots/e09b/split.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e09b/split-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
 
   // The reply is lost, and the page is reloaded before anyone tries again.
   let sent: { url: string; data: string | null; key: string } | undefined;
@@ -226,7 +232,7 @@ test("record dough, reload and finish by keyboard", async ({ page }) => {
   expect(await held(page, "Wheat flour")).toBe("300");
   expect(await held(page, "Pizza dough")).toBe("600");
   await page.screenshot({
-    path: "shots/e09b/dough-recorded.png",
+    path: `shots/e09b/dough-recorded-${page.viewportSize()!.width}.png`,
     fullPage: true,
   });
 
@@ -238,7 +244,10 @@ test("record dough, reload and finish by keyboard", async ({ page }) => {
   await expect(record(page, "Cook record 1 of 2")).toContainText("Kept 600 g");
   expect(await held(page, "Wheat flour")).toBe("300");
   expect(await held(page, "Pizza dough")).toBe("600");
-  await page.screenshot({ path: "shots/e09b/finished.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e09b/finished-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
 
   // The Stock screen shows the same balance and what added it.
   await press(page, button(page, "All cook sessions"));
@@ -252,7 +261,7 @@ test("record dough, reload and finish by keyboard", async ({ page }) => {
   await expect(
     page.getByRole("listitem").filter({ hasText: "Kept from cook" }),
   ).toHaveText(/add · 0 → 600 g/);
-});
+};
 
 test("signing out leaves no split behind", async ({ browser, page }) => {
   const other = await twoDevices(browser, page);
@@ -286,14 +295,10 @@ test("signing out leaves no split behind", async ({ browser, page }) => {
   await other.context().close();
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
+onEachDevice(() => {
+  test("record dough, reload and finish by keyboard", byKeyboard);
 
-  test("record a batch by touch at 390 px", async ({ page }) => {
+  test("record a batch by touch", async ({ page }) => {
     await register(page);
     await cook(page);
     await button(page, "Resume cooking").tap();
@@ -301,11 +306,11 @@ test.describe("on a touch phone", () => {
     const fits = async () =>
       expect(
         await page.evaluate(() => document.documentElement.scrollWidth),
-      ).toBeLessThanOrEqual(390);
+      ).toBeLessThanOrEqual(page.viewportSize()!.width);
     await part(page, PIZZA).tap();
     await fits();
     await page.screenshot({
-      path: "shots/e09b/select-touch.png",
+      path: `shots/e09b/select-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, "Review and record what is selected").tap();
@@ -324,7 +329,7 @@ test.describe("on a touch phone", () => {
     );
     await fits();
     await page.screenshot({
-      path: "shots/e09b/split-touch.png",
+      path: `shots/e09b/split-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, "Record what was reviewed").tap();
@@ -334,7 +339,7 @@ test.describe("on a touch phone", () => {
     expect(await held(page, "Wheat flour")).toBe("300");
     await fits();
     await page.screenshot({
-      path: "shots/e09b/dough-recorded-touch.png",
+      path: `shots/e09b/dough-recorded-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
   });

@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
 import {
   action,
   button,
@@ -10,7 +10,7 @@ import {
   press,
   recipe,
 } from "./cooking";
-import { register, test } from "./fixtures";
+import { onEachDevice, register, test } from "./fixtures";
 
 // The server runs on the real clock, so targets are in 2099 and worked times never depend on now.
 test.use({ timezoneId: "America/New_York" });
@@ -35,7 +35,7 @@ async function readyBy(page: Page) {
   await button(page, "Save schedule").click();
 }
 
-test("an oven conflict answered by keyboard", async ({ page }) => {
+const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await register(page);
   const now = await cook(page, ovens);
   await open(page, "Pie");
@@ -48,7 +48,10 @@ test("an oven conflict answered by keyboard", async ({ page }) => {
   );
   await expect(plan(page)).toContainText(/Start at 6:10\sPM to be ready/);
   await expect(shared(page)).toContainText("hold only if these tasks can");
-  await page.screenshot({ path: "shots/e08a2/conflict.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e08a2/conflict-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
 
   // Cooking goes on with the question open.
   const step = page.getByRole("checkbox", { name: /Pie: Bake it\.$/ });
@@ -64,7 +67,10 @@ test("an oven conflict answered by keyboard", async ({ page }) => {
   await expect(plan(page)).toContainText(/Start at 5:50\sPM to be ready at/);
   await expect(shared(page)).toContainText("No overlap is open among");
   await expect(shared(page)).toContainText("Saved answer: one at a time.");
-  await page.screenshot({ path: "shots/e08a2/answered.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e08a2/answered-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
 
   // Back to no answer, which is how one is removed.
   await option(page, "One at a time").focus();
@@ -74,7 +80,7 @@ test("an oven conflict answered by keyboard", async ({ page }) => {
   await expect(plan(page)).toContainText(/Start at 6:10\sPM to be ready at/);
   await expect(shared(page)).toContainText("No answer is saved.");
   expect((await now()).schedule).toMatchObject({ equipment_answers: [] });
-});
+};
 
 test("a reload keeps the answers and signing out clears them", async ({
   page,
@@ -104,14 +110,10 @@ test("a reload keeps the answers and signing out clears them", async ({
   ).toBe("[{},{}]");
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
+onEachDevice(() => {
+  test("an oven conflict answered by keyboard", byKeyboard);
 
-  test("a conflict answered by touch at 390 px", async ({ page }) => {
+  test("a conflict answered by touch", async ({ page }) => {
     await register(page);
     await cook(page, [ovens[0], bake("Bread", "Oven", "hot")]);
     await button(page, "Resume cooking").tap();
@@ -126,7 +128,7 @@ test.describe("on a touch phone", () => {
     await page.getByLabel(/^Temperature where/).fill("180 °C");
     await fits(page);
     await page.screenshot({
-      path: "shots/e08a2/unclear-390.png",
+      path: `shots/e08a2/unclear-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await save(page).tap();
@@ -136,7 +138,7 @@ test.describe("on a touch phone", () => {
     await expect(plan(page)).toContainText(/Start at 6:10\sPM to be ready at/);
     await fits(page);
     await page.screenshot({
-      path: "shots/e08a2/shared-390.png",
+      path: `shots/e08a2/shared-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await option(page, "No answer").tap();

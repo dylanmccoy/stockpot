@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test } from "./fixtures";
+import { onEachDevice, register, test } from "./fixtures";
 
 type Seeded = {
   id: string;
@@ -182,9 +182,7 @@ async function press(page: Page, target: Locator) {
   await page.keyboard.press("Enter");
 }
 
-test("the steak dinner is totalled, doubled and saved by keyboard", async ({
-  signedInPage: page,
-}) => {
+const byKeyboard = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await count(page, "food:butter", "100");
   const potatoes = line("225 g potatoes", ["potatoes", null, "225"]);
   const steak = await cook(page, "Steak", { ingredients: [butter("10")] });
@@ -234,7 +232,9 @@ test("the steak dinner is totalled, doubled and saved by keyboard", async ({
   await expect(totals(page)).toContainText(
     "Planned only. Nothing is reserved or taken from stock.",
   );
-  await totals(page).screenshot({ path: "shots/e05b-desktop.png" });
+  await totals(page).screenshot({
+    path: `shots/e05b-${page.viewportSize()!.width}.png`,
+  });
 
   const multiplier = page.getByLabel("Meal multiplier");
   await multiplier.focus();
@@ -256,7 +256,7 @@ test("the steak dinner is totalled, doubled and saved by keyboard", async ({
     "/groceries",
   );
   expect(lists.grocery_lists).toEqual([]);
-});
+};
 
 test("a dish's sauce is bought instead by keyboard", async ({
   signedInPage: page,
@@ -276,12 +276,11 @@ test("a dish's sauce is bought instead by keyboard", async ({
   await expect(page.getByText("Meal saved.")).toBeVisible();
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
+onEachDevice(() => {
+  test(
+    "the steak dinner is totalled, doubled and saved by keyboard",
+    byKeyboard,
+  );
 
   test("dishes share stored sauce, and buying it for one is saved with the dinner", async ({
     page,
@@ -316,8 +315,11 @@ test.describe("on a touch phone", () => {
     await expect(
       totals(page).getByRole("region", { name: "Prepared stock" }),
     ).toContainText("150 g recorded · 150 g planned here · 0 g left");
-    expect(await width(page)).toBeLessThanOrEqual(390);
-    await page.screenshot({ path: "shots/e05b-touch.png", fullPage: true });
+    expect(await width(page)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await page.screenshot({
+      path: `shots/e05b-touch-${page.viewportSize()!.width}.png`,
+      fullPage: true,
+    });
 
     const source = pizzaSource(page);
     await source.tap();
@@ -334,8 +336,10 @@ test.describe("on a touch phone", () => {
     expect(await stockValues(page)).toEqual(
       ["100", "100", "150", "80"].map((v) => `"value":"${v}"`),
     );
-    expect(await width(page)).toBeLessThanOrEqual(390);
-    await totals(page).screenshot({ path: "shots/e05b-touch-bought.png" });
+    expect(await width(page)).toBeLessThanOrEqual(page.viewportSize()!.width);
+    await totals(page).screenshot({
+      path: `shots/e05b-touch-bought-${page.viewportSize()!.width}.png`,
+    });
 
     // Signing out leaves nothing of the dinner in the tab.
     await page.getByLabel("Meal name").fill("Sunday lunch");

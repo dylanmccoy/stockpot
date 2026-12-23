@@ -98,6 +98,7 @@ The comment on the function lists the few loads that it cannot see.
 
 To run one journey at the release sizes, loop over `SCREENS` from
 [./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).
+A cooking journey needs a tablet too, so wrap it in `onEachDevice` from the same file, as in [R01C2](../../frontend/platform-e2e/r01c2.spec.ts).
 The copies run at the same time, so take unique names from `register` or `randomUUID`, not from the clock.
 
 In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)

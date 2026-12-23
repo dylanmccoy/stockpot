@@ -17,7 +17,7 @@ import {
   steakDinner,
   type Seeded,
 } from "./dinners";
-import { test } from "./fixtures";
+import { onEachDevice, test } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 const width = (page: Page) =>
@@ -476,14 +476,8 @@ test("reading writes nothing", async ({ signedInPage: page }) => {
   expect(await state()).toEqual(before);
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
-
-  test("linked lasagna by touch at 390 px", async ({ signedInPage: page }) => {
+onEachDevice(() => {
+  test("linked lasagna by touch", async ({ signedInPage: page }) => {
     const { whole } = await lasagna(page);
     await twice(page, whole);
     const tap = (target: Locator) => target.tap();
@@ -491,9 +485,9 @@ test.describe("on a touch phone", () => {
     await readLasagna(page, tap);
     await tap(button(page, "Show availability"));
     await expect(stockWords(page).first()).toBeVisible();
-    expect(await width(page)).toBeLessThanOrEqual(390);
+    expect(await width(page)).toBeLessThanOrEqual(page.viewportSize()!.width);
     await page.screenshot({
-      path: "shots/e06a-lasagna-touch.png",
+      path: `shots/e06a-lasagna-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
   });

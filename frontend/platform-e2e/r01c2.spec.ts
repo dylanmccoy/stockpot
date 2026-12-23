@@ -334,6 +334,40 @@ const guidedCook = async (page: Page, other: Page) => {
   await button(other, "Engineering").tap();
   await expect(action(other, "Melt")).toContainText("Melt the butter.");
   await expect(other.getByText("Burn the butter.")).toHaveCount(0);
+
+  // The dinner is recorded, then the recipe goes back to what was cooked.
+  await button(page, "Resume cooking").tap();
+  await button(page, "Review and record this meal").tap();
+  await button(page, "Record this meal").tap();
+  const record = page.getByRole("region", { name: "Cook record", exact: true });
+  await expect(record).toContainText("Mash");
+  const { cook_records } = await call<{ cook_records: Array<{ id: string }> }>(
+    page,
+    "GET",
+    "/cook-records/meals",
+  );
+  expect(cook_records).toHaveLength(1);
+  const recorded = () =>
+    call<{ pins: object[] }>(
+      page,
+      "GET",
+      "/cook-records/meals/" + cook_records[0].id,
+    );
+  const kept = await recorded();
+  expect(kept.pins).toEqual([
+    { recipe_id: source.id, revision_id: source.revision_id },
+  ]);
+  await openRecipe(page, "Mash");
+  await expect(page.getByText("Revision 2")).toBeVisible();
+  await button(page, "History and lifecycle").tap();
+  await page
+    .getByLabel("Revision to use")
+    .selectOption({ label: "Revision 1" });
+  await button(page, "Restore selected revision").tap();
+  await expect(page.getByText("Revision 3")).toBeVisible();
+  const restored = await call(page, "GET", "/recipes/" + source.id);
+  expect(restored.document).toEqual(source.document);
+  expect(await recorded()).toEqual(kept);
 };
 
 /** Lasagna over its own sauce, with a rest that is timed wrong. */
