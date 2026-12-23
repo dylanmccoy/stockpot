@@ -22,8 +22,8 @@ compare later edits with that commit. Add this line under the ticket's
    State the user action, expected result, worked examples with exact values,
    error, ownership and retry rules, and what must not change. Cover the steps,
    handoffs and [shared requirements](README.md#shared-requirements-for-every-ticket).
-   Keep every requirement already in the ticket. Log open choices with a
-   default in the [register](followups.md). Ask Dylan only when requirements
+   Keep every requirement already in the ticket. Pick a default for each open
+   choice, and log it if it [qualifies](followups.md#what-to-log). Ask Dylan only when requirements
    contradict each other. Find every contradiction now and ask about all of
    them in one message, with a recommended answer for each. If the ticket already has such criteria, check them
    instead of rewriting them. Add one unticked box for each
@@ -31,7 +31,7 @@ compare later edits with that commit. Add this line under the ticket's
    `P07B-S3`. List the IDs that do not apply on one line with the reason.
 2. **Ready check** — Run once direct prerequisites merge. Compare the criteria
    with what those tickets shipped and with the register. Add
-   test names and paths, exact API fields, inherited limits and the
+   planned tests as the [proof table](testing.md#record-a-result), exact API fields, inherited limits and the
    [owning schema module](#schema-changes) for any storage change.
 
 ### Size limit
@@ -48,6 +48,21 @@ On a split, add the slices to the [roadmap](tickets/README.md) in a docs PR of
 their own and start the first once that merges. To keep it whole, add
 `**Size** · <count> criteria · kept whole by Dylan <date>` under the Ready check
 line. A ticket whose criteria commit predates this rule carries on.
+
+### Plan limit
+
+The Ready check details may take at most **400 words**, for any implementer. Criteria
+and the proof table do not count.
+
+| Include | Leave out |
+| --- | --- |
+| The one contract most likely to be built wrong, with exact fields and ownership | Contracts that the criteria already state |
+| One failure example with its exact result | A worked example per criterion |
+| What the ticket assumes that the code contradicts | Files, helpers and functions the implementer can find |
+| For a smaller model on a Guided or Expert ticket, the first failing test and the code to copy | Build order, wording and layout that no criterion fixes |
+
+If a detail must hold, make it a criterion. If 400 words cannot settle the contract,
+the ticket is probably too big. Ask Dylan about a split.
 
 ### Amend a criterion
 
@@ -79,10 +94,9 @@ Use F04 to check dependencies and evidence. Reviewers still judge the results.
    Old issue statuses, dependencies and v1 implementations do not govern this build.
 3. Check that each acceptance criterion gives a starting fixture, action,
    visible result, persisted effects and test name. The acceptance section is
-   the only checklist. Tick it, attach evidence or add a criterion. Reword or
+   the only checklist. Tick it or add a criterion. Reword or
    remove one only through an [approved amendment](#amend-a-criterion). Name the files to change and
-   what remains with the next ticket. Log any choice the spec leaves open in
-   the [register](followups.md). If a prerequisite is missing, name the missing
+   what remains with the next ticket. If a prerequisite is missing, name the missing
    behavior and continue independent checks. The ticket is not finished
    while a criterion depends on it.
 
@@ -95,7 +109,7 @@ same IDs. Change the title under that key and expect 409 with no second recipe.
 ## Ticket conventions
 
 - Each open row describes one session. Implement its numbered steps, then
-  prove its checks and record evidence. Keep sibling features out of scope.
+  prove its checks and fill in the proof table. Keep sibling features out of scope.
   For linked original issues apply [platform overrides](engineering.md#superseded-assumptions)
   first. Ignore prior completion marks and v1 test paths.
   A deferred row also needs its [trigger](tickets/README.md#deferred-within-this-backlog).

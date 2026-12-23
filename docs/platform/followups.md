@@ -4,6 +4,20 @@
 
 One register for choices that may change later and for problems outside the ticket that found them.
 
+## What to log
+
+**Gaps** · Every problem outside the ticket that found it, unless you fix it there.
+
+**Decisions** · Only a choice that passes one of these:
+
+- An open ticket must follow or settle it.
+- A cook would notice if it changed.
+- It is costly to undo, such as stored data or a public route.
+
+Any other default needs no row. The code and its test carry it.
+
+**Rules**
+
 - Use the finding ticket's ID plus `D` or `G` and a number, such as `E03A1-D1` or `P22A1a-G1`. Never reuse an ID.
 - Link the ID from the ticket instead of repeating the text.
 - Give every entry an owning ticket or a revisit trigger. A gap a cook can see [needs the ticket](#owners-and-sweeps).
