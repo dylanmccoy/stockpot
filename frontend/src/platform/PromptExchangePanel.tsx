@@ -320,7 +320,9 @@ export function PromptExchangePanel({
         engineering graph.
       </p>
       <p>
-        An exported prompt keeps this recipe from being permanently removed.
+        This recipe cannot be permanently removed while an exported prompt is
+        unfinished. To finish one, open a draft from its answer, then approve,
+        reject or cancel that draft.
       </p>
       {error && <p role="alert">{error}</p>}
       {status && <p role="status">{status}</p>}
