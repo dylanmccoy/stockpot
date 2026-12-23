@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import {
   minutesOf,
   type Guidance,
@@ -21,6 +21,7 @@ import {
   type TaskMemory,
 } from "./TaskActions";
 import type { TaskAction } from "./useCookSession";
+import { useFocusLost } from "./useFocusLost";
 import "./Timeline.css";
 
 const HOUR = 3_600_000;
@@ -104,7 +105,7 @@ const lacksTime = (task: ScheduledTask) =>
 
 /** What the schedule promises, and nothing that a missing time leaves open. */
 function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
-  const { start_at, finish_at, outcome, estimate } = schedule;
+  const { finish_at, outcome, estimate } = schedule;
   const { late_minutes, slack_minutes, latest_start_at, earliest_finish_at } =
     schedule;
   const target = schedule.ready_by_at && time(schedule.ready_by_at);
@@ -117,9 +118,17 @@ function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
   const over =
     !!schedule.tasks.length &&
     schedule.tasks.every((task) => task.completed_at);
+  /** When the first of these tasks starts. `start_at` can be of a dish recorded since. */
+  const first = schedule.tasks.length
+    ? schedule.tasks.reduce<string | null>(
+        (found, { start_at: at }) =>
+          at && (!found || Date.parse(at) < Date.parse(found)) ? at : found,
+        null,
+      )
+    : schedule.start_at;
   /** How the plan gets to its finish, for the start of a sentence. */
   const way = !begun
-    ? `Starting at ${time(start_at ?? schedule.from_at)}, it is ready`
+    ? `Starting at ${time(first ?? schedule.from_at)}, it is ready`
     : over
       ? "Everything is done. It was ready"
       : "With what is started and done, it is ready";
@@ -134,9 +143,9 @@ function Outcome({ schedule, time, minute }: Clock & { schedule: Schedule }) {
       {outcome !== "impossible" && !late_minutes && finish_at && (
         <p>
           <strong>
-            {begun || !start_at
+            {begun || !first
               ? `${way} at ${time(finish_at)}.`
-              : `Start at ${time(start_at)} to be ready at ${time(finish_at)}.`}
+              : `Start at ${time(first)} to be ready at ${time(finish_at)}.`}
           </strong>{" "}
           {spare}
         </p>
@@ -268,15 +277,7 @@ export function Timeline({
   /** It left the screen while something in it had focus. */
   onGone: () => void;
 }) {
-  const list = useRef<HTMLOListElement>(null);
-  const gone = useRef(onGone);
-  gone.current = onGone;
-  useLayoutEffect(() => {
-    const node = list.current;
-    return () => {
-      if (node?.contains(document.activeElement)) gone.current();
-    };
-  }, []);
+  const list = useFocusLost<HTMLOListElement>(onGone);
   const guided = guidance === "guided";
   const reported = new Map(progress.map((said) => [said.task_id, said]));
   const { time, minute, day, timeZone } = clockOf(schedule);

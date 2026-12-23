@@ -15,7 +15,7 @@ past its recorded minutes is taken to end now. A later plan keeps the `former` s
 from dataclasses import dataclass, field
 from fractions import Fraction
 import math
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from platform_app.component_batches import MAX_BITS
 from platform_app.engineering import normalize_quantity
@@ -33,6 +33,11 @@ class ScheduleError(ValueError):
 def task_id(scope_id, kind, line_id):
     """What names one task of a cook session, also after it is recorded."""
     return ":".join(quote(part, safe="") for part in (scope_id, kind, line_id) if part is not None)
+
+
+def scope_of(name):
+    """The dish or batch in a task's name."""
+    return unquote(name.partition(":")[0])
 
 
 @dataclass(frozen=True)

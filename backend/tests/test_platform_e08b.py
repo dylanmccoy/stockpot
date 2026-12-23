@@ -265,7 +265,7 @@ class Cook:
     def plan(self, at=None, **request):
         if at:
             set_clock(self.clock, at)
-        return self.keep(put(self.client, self.identity, self.version, **request))
+        return self.keep(put(self.client, self.identity, self.version, **{"operation": f"schedule-{self.identity}-{self.version}", **request}))
 
     def keep(self, response):
         self.reply = saved(response, self.version + 1)
@@ -276,7 +276,8 @@ class Cook:
     def send(self, name, what, at=None, client=None, version=None, operation=None, **fields):
         if at:
             set_clock(self.clock, at)
-        return task(client or self.client, self.identity, name, what, version or self.version, operation, **fields)
+        return task(client or self.client, self.identity, name, what, version or self.version,
+                    operation or f"{what}-{self.identity}-{version or self.version}", **fields)
 
     def do(self, name, what, at=None, **fields):
         return self.keep(self.send(name, what, at, **fields))
@@ -744,6 +745,115 @@ def test_undo_gives_the_plan_back(dinner):
     assert shown["finish_at"] == utc("18:40") and clock_of(shown)[SEAR] == ("18:20", "18:35")
 
 
+def test_an_undone_delay_does_not_come_back(dinner):
+    late = clock_of(dinner.delay(ROAST, "3"))
+    assert late[ROAST][0] == "18:05" and late != PLANNED
+    dinner.do(BOIL, "start")
+    dinner.do(ROAST, "undo", action="delay")
+    shown = dinner.do(BOIL, "undo", action="start")
+    assert clock_of(shown) == PLANNED and set(behind(shown).values()) == {"0"} and dinner.progress() == {}
+    # The same with one task.
+    dinner.delay(BOIL, "3")
+    dinner.do(BOIL, "start")
+    dinner.do(BOIL, "undo", action="start")
+    dinner.do(BOIL, "start")
+    dinner.delay(BOIL, active="2")
+    dinner.do(BOIL, "undo", action="start")
+    assert clock_of(dinner.do(BOIL, "undo", action="delay")) == PLANNED
+
+
+def test_an_undo_after_a_new_schedule_moves_nothing_else(dinner):
+    dinner.do(MASH, "complete")
+    dinner.plan("17:46", ready_by_at=utc("19:40"))
+    before = clock_of(dinner.delay(ROAST, "8"))
+    after = clock_of(dinner.do(MASH, "undo", action="complete"))
+    others = [name for name in PLANNED if name not in (MASH, PLATING)]
+    assert [after[name] for name in others] == [before[name] for name in others]
+    assert (after[MASH], dinner.shown["finish_at"]) == (("19:33", "19:38"), utc("19:43"))
+    # One of a task that was reported before and after the schedule is taken back as a whole.
+    dinner.delay(MASH, active="1")
+    dinner.plan(ready_by_at=utc("19:40"))
+    dinner.delay(MASH, active="2")
+    dinner.do(MASH, "undo", action="delay")
+    assert dinner.progress().get(MASH) is None and next(each["active_minutes"] for each in dinner.shown["tasks"] if each["id"] == MASH) == "5"
+
+
+def reports_of(pick, cook, count):
+    """Some valid reports, each with the plan from before it."""
+    made = []
+    for _ in range(count * 3):
+        kind, name = pick.choice(["start", "complete", "delay"]), pick.choice(list(PLANNED))
+        fields = amounts(*pick.choice([("3", "0", "0"), ("15", "0", "0"), ("0", "4", "0")])) if kind == "delay" else {}
+        if len(made) == count or (name, kind) in [each[:2] for each in made]:
+            continue
+        before, response = clock_of(cook.shown), cook.send(name, kind, **fields)
+        if response.status_code == 200:
+            cook.keep(response)
+            made.append((name, kind, fields, before))
+    return made
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_undoing_all_in_any_order_gives_the_saved_plan(dinner, seed):
+    pick = random.Random(seed)
+    if seed % 2:
+        dinner.plan(mode="start_now")
+    saved_plan = clock_of(dinner.shown)
+    # The last one first gives each plan from before.
+    for name, kind, _, before in reversed(reports_of(pick, dinner, 5)):
+        assert clock_of(dinner.do(name, "undo", action=kind)) == before
+    left = [each[:2] for each in reports_of(pick, dinner, 5)]
+    while left:
+        name, kind = pick.choice([each for each in left if each[1] == "complete" or (each[0], "complete") not in left])
+        left.remove((name, kind))
+        dinner.do(name, "undo", action=kind)
+    assert clock_of(dinner.shown) == saved_plan and dinner.progress() == {}
+
+
+@pytest.mark.parametrize("seed", range(8))
+def test_an_undone_report_leaves_no_trace(kitchen, dusk, seed):  # noqa: F811
+    """The plan is the one of a cook who never reported it."""
+    pick, clients = random.Random(seed), [kitchen.register(name) for name in ("alice", "bob")]
+    cooks = [Cook(client, dusk, four(client)[0], ready_by_at=utc("18:35")) for client in clients]
+    wrong = pick.choice([(ROAST, "delay", amounts("9")), (SEAR, "start", {}), (ROAST, "delay", amounts("0", "6"))])
+    others = [each for each in [(BOIL, "start", {}), (SIMMER, "delay", amounts("4")), (MASH, "delay", amounts("2")),
+                                (BOIL, "complete", {})] if each[:2] != wrong[:2]]
+    place = pick.randint(0, 2)
+    for count, (name, kind, fields) in enumerate([*others[:place], wrong, *others[place:]]):
+        set_clock(dusk, f"17:{45 + count * 2}")
+        for cook in cooks[:1] if count == place else cooks:
+            cook.do(name, kind, **fields)
+    first, second = cooks
+    first.do(wrong[0], "undo", action=wrong[1])
+    second.write("pause")
+    second.write("resume")
+    assert clock_of(first.shown) == clock_of(second.shown)
+    assert first.progress() == second.progress()
+
+
+def test_an_undo_plans_what_was_not_recorded_by_then(dinner):
+    client, session = dinner.client, {"id": dinner.identity}
+    dinner.do(BOIL, "start")
+    dinner.delay(ROAST, "5")
+    done(client, session, review(client, session, "steak", version=dinner.version), version=dinner.version)
+    dinner.version += 1
+    shown = dinner.do(ROAST, "undo", action="delay", at="17:47")
+    assert SEAR not in clock_of(shown) and clock_of(shown)[ROAST] == PLANNED[ROAST]
+
+
+def test_undoing_a_delay_of_a_task_without_a_time_is_no_error(kitchen, dusk):  # noqa: F811
+    client = kitchen.register()
+    identity, _ = cooking(client, method(action("rest", None, None), action("chop", "10")))
+    cook = Cook(client, dusk, identity, mode="start_now")
+    rest, chop = "mash:action:rest", "mash:action:chop"
+    before = clock_of(cook.shown)
+    cook.do(rest, "complete")
+    cook.delay(chop, "7")
+    cook.do(rest, "undo", action="complete")
+    assert cook.progress()[chop]["delay_minutes"] == "7"
+    assert clock_of(cook.do(chop, "undo", action="delay")) == before
+
+
 def test_a_task_waits_for_all_before_it_after_an_undo(kitchen, dusk):  # noqa: F811
     client = kitchen.register()
     identity, _ = cooking(client, method(
@@ -861,7 +971,7 @@ def test_progress_writes_nothing_else(dinner, kitchen):  # noqa: F811
     dinner.write("resume")
     after = everything(kitchen)
     assert {name for name in after if after[name] != before[name]} == {
-        "cook_sessions", "cook_session_schedules", "cook_session_tasks", "operations"}
+        "cook_sessions", "cook_session_schedules", "cook_session_reports", "operations"}
 
 
 # Refusals, retries, devices and files
@@ -875,7 +985,10 @@ def test_invalid_progress_is_refused(dinner, kitchen, fields):  # noqa: F811
     response = dinner.send(MASH, "delay", **fields)
     assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request"), response.text
     client, identity = dinner.client, dinner.identity
-    for wrong in (guide(client, identity, 2, "expert"), guide(client, identity, 2, None), dinner.send(MASH, "undo", action="all"),
+    for wrong in (guide(client, identity, 2, "expert"), guide(client, identity, 2, None),
+                  guide(client, identity, 2, "guided", checks=None),
+                  guide(client, identity, 2, None, checks=[
+                      {"scope_id": "mash", "kind": "step", "line_id": step(dinner.made[0]), "checked": True}]), dinner.send(MASH, "undo", action="all"),
                   dinner.send(MASH, "undo"), client.patch(f"{URL}/{identity}", json={"operation_id": "none", "version": 2})):
         assert wrong.status_code == 422, wrong.text
     assert everything(kitchen) == before
@@ -993,12 +1106,12 @@ def test_task_progress_survives_restart_and_restore(tmp_path, dusk):  # noqa: F8
         cook.delay(MASH, "10", active="1/2")
         cook.do(BOIL, "complete", "18:21")
         cook.keep(guide(client, identity, cook.version, "guided"))
-        before, stored = cook.read(), rows(instance, "SELECT * FROM cook_session_tasks")
+        before, stored = cook.read(), rows(instance, "SELECT * FROM cook_session_reports")
     restore_backup(path, copy)
     for file in (path, copy):
         with installation(file, clock=dusk) as instance:
             client = instance.login()
-            assert opened(client, identity) == before and rows(instance, "SELECT * FROM cook_session_tasks") == stored
+            assert opened(client, identity) == before and rows(instance, "SELECT * FROM cook_session_reports") == stored
             cook = Cook.__new__(Cook)
             cook.client, cook.clock, cook.identity, cook.version = client, dusk, identity, before["version"]
             cook.do(MASH, "undo", action="delay")

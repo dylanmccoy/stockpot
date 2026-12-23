@@ -18,25 +18,24 @@ from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 import json
 from typing import Annotated, Literal
-from urllib.parse import unquote
 
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from platform_app import equipment, meal_plan, meals, operations, session_schedule
+from platform_app import equipment, meal_plan, meals, operations, session_schedule, task_reports
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
-from platform_app.schedule import ScheduleError
+from platform_app.schedule import ScheduleError, scope_of
 from platform_app.stale import stale_edit
+from platform_app.task_reports import AMOUNTS
 
 LINES = {"ingredient": "ingredients", "step": "steps"}
 WEEK = 7 * 24 * 60 * 60
 CLOSED = {"abandoned": "This cook session was abandoned.", "completed": "This cook session was already recorded."}
-AMOUNTS = ("delay_minutes", "added_active_minutes", "added_passive_minutes")
 # What the cook asked of a schedule. A plan that only follows progress keeps it.
 REQUEST = ("mode", "ready_by_at", "time_zone", "plating_minutes", "equipment_answers")
 # The columns of a schedule that hold JSON.
@@ -71,7 +70,9 @@ class Checks(StrictModel):
 
     @model_validator(mode="after")
     def one_answer_per_line(self):
-        if self.checks is None and self.guidance is None:
+        # A null is no answer, and never "not sent".
+        sent = {"checks", "guidance"} & self.model_fields_set
+        if not sent or any(getattr(self, name) is None for name in sent):
             raise ValueError("Send checks, guidance or both")
         if self.checks and len({check.line for check in self.checks}) != len(self.checks):
             raise ValueError("Send each line once")
@@ -281,18 +282,19 @@ def _schedule(connection, identity, snapshot):
     return row and session_schedule.dated(row, snapshot)
 
 
-def _reported(connection, identity):
-    """What the cook reported about each task, by its ID."""
-    return {row["task_id"]: dict(row) for row in execute(connection, """SELECT * FROM cook_session_tasks
-        WHERE cook_session_id=:id ORDER BY task_id""", id=identity).mappings()}
+def _reports(connection, identity):
+    """What the cook reported about the tasks, oldest first."""
+    return [dict(row) for row in execute(connection, """SELECT version, at, kind, task_id, undone, delay_minutes,
+        added_active_minutes, added_passive_minutes, held_from_at, held_minutes FROM cook_session_reports
+        WHERE cook_session_id=:id ORDER BY version""", id=identity).mappings()]
 
 
 def _progress(connection, row):
     """What a write returns and a stale one is shown. It holds no time, because replies are replayed."""
     return {"version": row["version"], "checks": _checked(connection, row["id"]),
             "checks_version": row["checks_version"], "paused_at": row["paused_at"], "guidance": row["guidance"],
-            "task_progress": [{name: said[name] for name in ("task_id", "started_at", "completed_at", *AMOUNTS)}
-                              for said in _reported(connection, row["id"]).values()],
+            "task_progress": [{"task_id": name, **{part: said[part] for part in ("started_at", "completed_at", *AMOUNTS)}}
+                              for name, said in task_reports.told(_reports(connection, row["id"])).items()],
             "timers": _timers(connection, row["id"]), "cook_records": cook_records(connection, row["id"]),
             "schedule_version": execute(connection, """SELECT version FROM cook_session_schedules
                 WHERE cook_session_id=:id""", id=row["id"]).scalar()}
@@ -444,22 +446,36 @@ def resume(engine, actor, identity, payload, clock):
         execute(connection, "UPDATE cook_sessions SET paused_at = NULL WHERE id=:id", id=identity)
         planned = _planned(connection, identity)
         advance(connection, identity)
-        return identity, (_replan(connection, row, planned, moment(clock), session_schedule.starts(planned))
-                          if planned else {})
+        if not planned:
+            return identity, {}
+        again = task_reports.report(row["version"] + 1, moment(clock), "again")
+        found = task_reports.follow(_planner(connection, row, planned), [*_reports(connection, identity), again],
+                                    session_schedule.starts(planned))
+        _report(connection, identity, again)
+        return identity, _save_plan(connection, row, found)
     return write(engine, actor, payload, "cook_session.resume", change, cook_session_id=identity)
 
 
-def _plan(connection, row, asked, now, former=None, keep=None):
-    """Work out the schedule of what is not recorded yet, around everything the cook reported."""
-    recorded = {scope for record in cook_records(connection, row["id"]) for scope in record["scope_ids"]}
-    try:
-        return session_schedule.work_out(json.loads(row["snapshot"]), recorded, asked, now,
-                                         _reported(connection, row["id"]), former, keep)
-    except ScheduleError as exc:
-        raise HTTPException(422, f"This cook session cannot be scheduled. {exc}.") from exc
-    except OverflowError as exc:
-        raise HTTPException(422, "This cook session cannot be scheduled. "
-                                 "Its recorded minutes run past the last date there is.") from exc
+def _planner(connection, row, planned=None, *, asked=None):
+    """Works out the schedule of what was not recorded by a time, around what the cook reported until then.
+
+    It is for the request of the schedule in force, `planned`, or for a new one.
+    """
+    snapshot = json.loads(row["snapshot"])
+    asked = {name: planned[name] for name in REQUEST} if planned else asked
+    recorded = [(scope, datetime.fromisoformat(at)) for scope, at in execute(connection, """SELECT s.scope_id, r.created_at
+        FROM meal_cook_scopes s JOIN meal_cook_records r ON r.id = s.record_id WHERE s.cook_session_id=:id""", id=row["id"])]
+
+    def plan(now, progress, keep=None):
+        try:
+            return session_schedule.work_out(snapshot, {scope for scope, at in recorded if at <= now}, asked, now,
+                                             progress, planned and planned["baseline"], keep)
+        except ScheduleError as exc:
+            raise HTTPException(422, f"This cook session cannot be scheduled. {exc}.") from exc
+        except OverflowError as exc:
+            raise HTTPException(422, "This cook session cannot be scheduled. "
+                                     "Its recorded minutes run past the last date there is.") from exc
+    return plan
 
 
 def _save_plan(connection, row, found):
@@ -469,12 +485,6 @@ def _save_plan(connection, row, found):
         :saved_at, :from_at, :mode, :ready_by_at, :time_zone, :plating_minutes, :equipment_answers, :outcome, :solution,
         :baseline)""", **{**found, **{name: encode(found[name]) for name in ENCODED}}, id=row["id"], version=row["version"] + 1)
     return {"schedule": _schedule(connection, row["id"], json.loads(row["snapshot"]))}
-
-
-def _replan(connection, row, planned, now, keep):
-    """Follow what the cook reported, for the request in force. `keep` says which starts to keep where possible."""
-    asked = {name: planned[name] for name in REQUEST}
-    return _save_plan(connection, row, _plan(connection, row, asked, now, planned, keep))
 
 
 def schedule(engine, actor, identity, payload, clock):
@@ -489,61 +499,38 @@ def schedule(engine, actor, identity, payload, clock):
             equipment.check(asked["equipment_answers"], equipment.uses(json.loads(row["snapshot"])))
         except ValueError as exc:
             raise HTTPException(422, f"{exc}.") from exc
-        found = _plan(connection, row, asked, moment(clock))
-        # What was planned before an action belongs to the schedule that this one replaces.
-        execute(connection, "UPDATE cook_session_tasks SET former = '{}' WHERE cook_session_id=:id", id=identity)
+        found = _planner(connection, row, asked=asked)(moment(clock), task_reports.told(_reports(connection, identity)))
+        found["baseline"]["version"] = row["version"] + 1
         advance(connection, identity)
         return identity, _save_plan(connection, row, found)
     return write(engine, actor, payload, "cook_session.schedule", change, cook_session_id=identity)
 
 
-def _start(said, now):
-    if said["completed_at"] or said["started_at"]:
-        return "This task was already started or done."
-    said["started_at"] = now.isoformat()
+def _report(connection, identity, made):
+    execute(connection, """INSERT INTO cook_session_reports (cook_session_id, version, at, kind, task_id, undone,
+        delay_minutes, added_active_minutes, added_passive_minutes, held_from_at, held_minutes)
+        VALUES (:id, :version, :at, :kind, :task_id, :undone, :delay_minutes, :added_active_minutes,
+        :added_passive_minutes, :held_from_at, :held_minutes)""", id=identity, **made)
 
 
-def _complete(said, now):
-    if said["completed_at"]:
-        return "This task is already done."
-    said["completed_at"] = now.isoformat()
-
-
-def _undo(said, action):
-    if action == "complete":
-        if not said["completed_at"]:
-            return "This task is not done, so there is nothing to undo."
-        said["completed_at"] = None
-        return None
-    if said["completed_at"]:
-        return "This task is done. Undo that first."
-    if action == "start":
-        if not said["started_at"]:
-            return "This task was not started, so there is nothing to undo."
-        said["started_at"] = None
-        return None
-    if {said[name] for name in AMOUNTS} == {"0"}:
-        return "This task was not delayed, so there is nothing to undo."
-    said.update(dict.fromkeys(AMOUNTS, "0"), held_from_at=None, held_minutes=None)
-
-
-def _delay(said, payload, task, plan):
-    """Add to what was reported. `plan` works out the schedule as it would be now without this delay."""
-    if said["completed_at"]:
-        return "This task is already done."
-    for name in ("active_minutes", "passive_minutes"):
-        if getattr(payload, "added_" + name) != "0" and task[name] is None:
-            raise HTTPException(422, "Add minutes only to a part of a task that has recorded minutes.")
-    if payload.delay_minutes != "0":
-        if said["started_at"]:
-            return "This task has started, so its start cannot move. Add minutes to it instead."
-        found = plan()
-        start = next(each["start"] for each in found["solution"]["tasks"] if each["id"] == task["id"])
-        if start is None or session_schedule.undated(found):
-            return "This task has no planned start, so it cannot be delayed."
-        said.update(held_from_at=found["from_at"], held_minutes=str(Fraction(start) + Fraction(payload.delay_minutes)))
-    for name in AMOUNTS:
-        said[name] = str(Fraction(said[name]) + Fraction(getattr(payload, name)))
+def _take_back(connection, identity, plan, reports, undo, baseline):
+    """The plan without one action of a task. What was reported since the last saved schedule goes, and the rest is
+    planned again without it. What that schedule was planned around is taken back from now on."""
+    gone = [each for each in reports if each["version"] > baseline["version"]
+            and (each["task_id"], each["kind"]) == (undo["task_id"], undo["undone"])]
+    left = [each for each in reports if each not in gone]
+    if not task_reports.says(task_reports.told(left).get(undo["task_id"], task_reports.UNSAID), undo["undone"]):
+        undo |= {"kind": "again", "task_id": None, "undone": None}
+    found = task_reports.replay(plan, [*left, undo], baseline)
+    for each in gone:
+        execute(connection, "DELETE FROM cook_session_reports WHERE cook_session_id=:id AND version=:version",
+                id=identity, version=each["version"])
+    for each in left:
+        if each["held_from_at"]:
+            execute(connection, """UPDATE cook_session_reports SET held_from_at=:held_from_at, held_minutes=:held_minutes
+                WHERE cook_session_id=:id AND version=:version""",
+                    id=identity, **{name: each[name] for name in ("version", "held_from_at", "held_minutes")})
+    return found
 
 
 def change_task(engine, actor, identity, task_id, payload, action, clock):
@@ -556,38 +543,39 @@ def change_task(engine, actor, identity, task_id, payload, action, clock):
         planned = _planned(connection, identity)
         if not planned:
             raise wrong("Save a schedule first. Tasks are marked on it.")
-        if any(unquote(task_id.partition(":")[0]) in record["scope_ids"] for record in cook_records(connection, identity)):
+        if any(scope_of(task_id) in record["scope_ids"] for record in cook_records(connection, identity)):
             raise wrong("This part is already recorded.")
         task = next((each for each in planned["solution"]["tasks"] if each["id"] == task_id), None)
         if not task:
             raise HTTPException(404, "Task not found")
-        keep = session_schedule.starts(planned)
-        said = _reported(connection, identity).get(task_id) or {
-            "cook_session_id": identity, "task_id": task_id, "started_at": None, "completed_at": None,
-            **dict.fromkeys(AMOUNTS, "0"), "held_from_at": None, "held_minutes": None, "former": "{}"}
-        problem = (_start(said, now) if action == "start" else _complete(said, now) if action == "complete" else
-                   _undo(said, payload.action) if action == "undo" else
-                   _delay(said, payload, task, lambda: _plan(connection, row, {name: planned[name] for name in REQUEST}, now, planned, keep)))
+        reports, plan, keep = _reports(connection, identity), _planner(connection, row, planned), session_schedule.starts(planned)
+        said = task_reports.told(reports).get(task_id, task_reports.UNSAID)
+        undone = payload.action if action == "undo" else None
+        problem = task_reports.problem(said, action, undone)
         if problem:
             raise wrong(problem)
-        # Undo goes back to the starts there were before the action, which moved this task and perhaps others.
-        before = json.loads(said["former"])
-        if action == "undo":
-            keep = before.pop(payload.action, None)
+        made = task_reports.report(row["version"] + 1, now, action, task_id, undone,
+                                   payload.model_dump(include=set(AMOUNTS)) if action == "delay" else None)
+        if undone:
+            found = _take_back(connection, identity, plan, reports, made, planned["baseline"])
         else:
-            before.setdefault(action, keep)
-        said["former"] = encode(before)
-        if said["started_at"] or said["completed_at"] or {said[name] for name in AMOUNTS} != {"0"}:
-            execute(connection, """INSERT OR REPLACE INTO cook_session_tasks (cook_session_id, task_id, started_at, completed_at,
-                delay_minutes, added_active_minutes, added_passive_minutes, held_from_at, held_minutes, former)
-                VALUES (:cook_session_id, :task_id, :started_at, :completed_at, :delay_minutes, :added_active_minutes,
-                :added_passive_minutes, :held_from_at, :held_minutes, :former)""", **said)
-        else:
-            execute(connection, "DELETE FROM cook_session_tasks WHERE cook_session_id=:id AND task_id=:task",
-                    id=identity, task=task_id)
+            if action == "delay":
+                _check_delay(made, said, task, wrong)
+                if not task_reports.hold(made, plan(now, task_reports.told(reports), keep)):
+                    raise wrong("This task has no planned start, so it cannot be delayed.")
+            found = task_reports.follow(plan, [*reports, made], keep)
+        _report(connection, identity, made)
         advance(connection, identity)
-        return identity, _replan(connection, row, planned, now, keep)
+        return identity, _save_plan(connection, row, found)
     return write(engine, actor, payload, "cook_task." + action, change, cook_session_id=identity, task_id=task_id)
+
+
+def _check_delay(delay, said, task, wrong):
+    for name in ("active_minutes", "passive_minutes"):
+        if delay["added_" + name] != "0" and task[name] is None:
+            raise HTTPException(422, "Add minutes only to a part of a task that has recorded minutes.")
+    if delay["delay_minutes"] != "0" and said["started_at"]:
+        raise wrong("This task has started, so its start cannot move. Add minutes to it instead.")
 
 
 def start_timer(engine, actor, identity, payload, clock):

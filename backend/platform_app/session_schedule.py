@@ -5,13 +5,15 @@ solver's reply. Every date and every conflict over a tool is worked out from tho
 nothing can disagree.
 
 A schedule that the cook saves is worked out anew. After each task action it is worked out again from the one in
-force, for the same request. `baseline` keeps the times that the cook saved, to tell what became later since.
+force, for the same request. `baseline` keeps the times that the cook saved, to tell what became later since and to
+plan from when a report is taken back.
 """
 from dataclasses import replace
 from datetime import datetime, timedelta
 from fractions import Fraction
 from functools import cache
 from importlib.resources import files
+from typing import Any
 
 from platform_app import equipment, schedule
 
@@ -63,23 +65,37 @@ def _ends(row):
             "dishes": {dish["dish_id"]: dish["ready"] for dish in solution["dishes"] if dish["ready"] is not None and not open_ended}}
 
 
-def starts(row):
+def starts(row) -> dict[str, Any] | None:
     """When each task starts in this schedule, to plan again from, or None if it gives no clock times."""
     return None if undated(row) else {"from_at": row["from_at"], "tasks": {
         task["id"]: task["start"] for task in row["solution"]["tasks"]}}
 
 
-def work_out(snapshot, recorded, asked, now, progress, former=None, keep=None):
+def saved_starts(baseline) -> dict[str, Any] | None:
+    """The same of the schedule that the cook last saved."""
+    return None if baseline["starts"] is None else {"from_at": baseline["from_at"], "tasks": baseline["starts"]}
+
+
+def placed(keep, task_id, row):
+    """These starts, but with one task where `row` has it."""
+    own = starts(row)
+    start = own["tasks"].get(task_id) if own else None
+    if own and start is not None:
+        start = str(_between(*(datetime.fromisoformat(each["from_at"]) for each in (keep, own))) + Fraction(start))
+    return {**keep, "tasks": {**keep["tasks"], task_id: start}}
+
+
+def work_out(snapshot, recorded, asked, now, progress, baseline=None, keep=None):
     """What to store for this request. Raises `ScheduleError`, or `OverflowError` for a date past the year 9999.
 
-    `progress` holds what the cook reported, by task ID. `former` is the schedule in force. Without it, work can start
+    `progress` holds what the cook reported, by task ID. `baseline` is that of the schedule in force. Without it, work can start
     at the next whole minute, so the times shown and the minutes late add up. With it, a moment counts as the minute it
     falls in, so that a press some seconds late makes no dinner late. `keep` is what `starts` gave for the schedule to
     follow, in which only what must moves. Without it, the tasks are planned anew.
     A target that the order found does not meet is no reason to date the work before now, so it is then dated from now.
     """
     start = _whole(now)
-    if former is None and start < now:
+    if baseline is None and start < now:
         start += timedelta(minutes=1)
     said = _reported(progress, start)
     begun = any(each.started is not None or each.completed is not None for each in said.values())
@@ -107,7 +123,8 @@ def work_out(snapshot, recorded, asked, now, progress, former=None, keep=None):
         {**task, **{name: progress[task["id"]][name] if task["id"] in progress else None
                     for name in ("started_at", "completed_at")}} for task in solution["tasks"]]}
     row = {**asked, "saved_at": now.isoformat(), "from_at": start.isoformat(), "outcome": outcome, "solution": solution}
-    row["baseline"] = former["baseline"] if former else {"from_at": row["from_at"], **_ends(row)}
+    row["baseline"] = baseline or {
+        "from_at": row["from_at"], "starts": (starts(row) or {}).get("tasks"), **_ends(row)}
     dated({**row, "version": 0}, snapshot)  # Raises OverflowError now, not on every later read.
     return row
 

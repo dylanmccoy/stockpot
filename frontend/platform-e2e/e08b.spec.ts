@@ -10,6 +10,7 @@ import {
   press,
   recipe,
 } from "./cooking";
+import { pressEnter } from "./keyboard";
 import { register, test } from "./fixtures";
 
 // The server runs on the real clock, so nothing here reads an actual time.
@@ -80,7 +81,7 @@ test("guidance and task actions by keyboard", async ({ page }) => {
   const undo = button(page, `Undo done Boil, ${RICE}`);
   await expect(undo).toBeFocused();
   await settle(page);
-  await page.keyboard.press("Enter");
+  await pressEnter(undo);
   await expect(button(page, `Done Boil, ${RICE}`)).toBeFocused();
   await expect(task(page, "Boil · ")).toContainText("Running");
 

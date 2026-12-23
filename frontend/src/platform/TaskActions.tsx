@@ -1,6 +1,5 @@
 import {
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type ComponentPropsWithRef,
@@ -14,6 +13,7 @@ import {
 } from "./cookSessionApi";
 import { inWords } from "./CookTimers";
 import type { TaskAction } from "./useCookSession";
+import { useFocusLost } from "./useFocusLost";
 import { usePanelRequest } from "./usePanelRequest";
 import { useTurned, type Turned } from "./useTurned";
 import "./TaskActions.css";
@@ -79,15 +79,7 @@ function Passing({
   onGone: () => void;
   children: ReactNode;
 }) {
-  const box = useRef<HTMLDivElement>(null);
-  const gone = useRef(onGone);
-  gone.current = onGone;
-  useLayoutEffect(() => {
-    const node = box.current;
-    return () => {
-      if (node?.contains(document.activeElement)) gone.current();
-    };
-  }, []);
+  const box = useFocusLost<HTMLDivElement>(onGone);
   return <div ref={box}>{children}</div>;
 }
 
@@ -162,7 +154,7 @@ export function TaskActions({
   const typed = memory.delays[task.id];
   // Only a task with a planned start can start later, and only recorded minutes can grow.
   const can = {
-    later: !started_at && !!task.start_at && !task.reason,
+    later: !started_at && !!task.start_at,
     active: task.active_minutes !== null,
     passive: task.passive_minutes !== null,
   };

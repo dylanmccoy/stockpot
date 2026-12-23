@@ -170,6 +170,22 @@ test("the dinner shows its dates, lateness and spare time", () => {
   expect(container).not.toHaveTextContent(/late|Estimate/);
 });
 
+test("a dish recorded since does not date the start of the rest", () => {
+  // The steak was started at 5:10 PM and recorded, and `start_at` still counts it.
+  const rest = { start_at: at("17:10"), slack_minutes: null };
+  const { container } = show(dinner(rest));
+  expect(container).toHaveTextContent(
+    "Start at 5:45 PM to be ready at 6:30 PM.",
+  );
+  expect(container).not.toHaveTextContent("5:10 PM");
+  const late = show(
+    dinner({ ...rest, outcome: "impossible", late_minutes: "5" }),
+  );
+  expect(late.container).toHaveTextContent(
+    "Starting at 5:45 PM, it is ready at 6:30 PM.",
+  );
+});
+
 test("a dinner over midnight has a date on every time of the other day", () => {
   const night = "2027-01-02T04:30:00Z";
   const { container } = show(
@@ -231,6 +247,7 @@ test("a late dinner says by how much and what it starts from", () => {
       late_minutes: "5",
       slack_minutes: null,
       outcome: "impossible",
+      tasks: [task("mash", "Boil", ["5", "40"], "17:50", "18:35")],
     }),
   );
   expect(container).toHaveTextContent(

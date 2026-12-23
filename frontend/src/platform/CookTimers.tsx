@@ -1,7 +1,6 @@
 import {
   useCallback,
   useEffect,
-  useLayoutEffect,
   useRef,
   useState,
   type FormEvent,
@@ -9,6 +8,7 @@ import {
 import type { Part, ScopedAction, Timer } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
 import { NoAnswer, type NewTimer, type TimerAction } from "./useCookSession";
+import { useFocusLost } from "./useFocusLost";
 import { usePanelRequest } from "./usePanelRequest";
 import { useTurned } from "./useTurned";
 import "./CookTimers.css";
@@ -73,22 +73,17 @@ function TimerRow({
   onGone: () => void;
 }) {
   const { run, busy, error, setError } = usePanelRequest();
-  const row = useRef<HTMLLIElement>(null);
-  const gone = useRef(onGone);
-  gone.current = onGone;
-  useLayoutEffect(() => {
-    const node = row.current;
-    return () => {
-      if (node?.contains(document.activeElement)) gone.current();
-    };
-  }, []);
+  const row = useFocusLost<HTMLLIElement>(onGone);
   // Cancel goes when the timer finishes. Acknowledge must not take a press meant for it.
   const cancel = useRef<HTMLButtonElement | null>(null);
-  const cancelRef = useCallback((node: HTMLButtonElement | null) => {
-    if (!node && cancel.current === document.activeElement)
-      row.current?.focus();
-    cancel.current = node;
-  }, []);
+  const cancelRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      if (!node && cancel.current === document.activeElement)
+        row.current?.focus();
+      cancel.current = node;
+    },
+    [row],
+  );
   // What went wrong was about the timer as it was.
   useEffect(() => {
     setError("");

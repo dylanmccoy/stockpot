@@ -52,8 +52,8 @@ SCHEMA = Feature(ddl=(
     )""",
     "CREATE INDEX cook_session_timers_session ON cook_session_timers(cook_session_id)",
     # The request with the cook's answers about shared tools, and the solver's reply in minutes from `from_at`. A new schedule replaces the row.
-    # `version` is the cook session's when it was saved. `outcome` is what the target came to. `baseline` has the finish of
-    # each task and dish when the cook last saved a schedule. What is worked out again after a task action keeps it.
+    # `version` is the cook session's when it was saved. `outcome` is what the target came to. `baseline` has the start and
+    # finish of each task when the cook last saved a schedule. What is worked out again after a task action keeps it.
     """CREATE TABLE cook_session_schedules (
         cook_session_id TEXT PRIMARY KEY NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
         version INTEGER NOT NULL CHECK(version >= 1),
@@ -70,21 +70,26 @@ SCHEMA = Feature(ddl=(
         CHECK((mode = 'ready_by') = (ready_by_at IS NOT NULL)),
         CHECK((mode = 'ready_by') = (outcome IS NOT NULL))
     )""",
-    # What the cook reported about a task of a schedule. Undoing the last of it deletes the row. A delay is told in
-    # minutes and applied as an instant: the task starts no earlier than `held_minutes` after `held_from_at`.
-    # `former` holds, for each action that can be undone, the starts of the schedule there was before it.
-    """CREATE TABLE cook_session_tasks (
+    # What the cook reported about the tasks, one row for each write, named by the version it made. `task_reports` reads
+    # them. Undoing one made since the cook last saved a schedule deletes it. Undoing an older one adds an `undo` row, as
+    # that schedule was planned around it. `again` only planned again at its time. A delay is told in minutes and applied
+    # as an instant: the task starts no earlier than `held_minutes` after `held_from_at`.
+    """CREATE TABLE cook_session_reports (
         cook_session_id TEXT NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
-        task_id TEXT NOT NULL,
-        started_at TEXT,
-        completed_at TEXT,
+        version INTEGER NOT NULL CHECK(version >= 1),
+        at TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('start','complete','delay','undo','again')),
+        task_id TEXT,
+        undone TEXT CHECK(undone IN ('start','complete','delay')),
         delay_minutes TEXT NOT NULL,
         added_active_minutes TEXT NOT NULL,
         added_passive_minutes TEXT NOT NULL,
         held_from_at TEXT,
         held_minutes TEXT,
-        former TEXT NOT NULL,
-        PRIMARY KEY(cook_session_id, task_id),
+        PRIMARY KEY(cook_session_id, version),
+        CHECK((kind = 'again') = (task_id IS NULL)),
+        CHECK((kind = 'undo') = (undone IS NOT NULL)),
+        CHECK(kind = 'delay' OR (delay_minutes = '0' AND added_active_minutes = '0' AND added_passive_minutes = '0')),
         CHECK((held_from_at IS NULL) = (held_minutes IS NULL)),
         CHECK((delay_minutes = '0') = (held_from_at IS NULL))
     )""",
