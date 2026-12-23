@@ -650,7 +650,7 @@ export function ConversionReview({
   /** Shows a refusal, and what the server has now when the draft or the recipe moved on. */
   async function explain(e: unknown) {
     const detail = refusedDetail(e);
-    const moved = detail?.message === "Recipe changed";
+    const moved = detail?.code === "recipe_changed";
     setError(
       moved
         ? "The recipe changed since this draft was pinned. Your edits are preserved here. Compare them with the latest revision to carry them into a new draft."
@@ -1114,7 +1114,7 @@ export function ConversionReview({
                     e instanceof RequestError &&
                     e.status === 409 &&
                     !detail?.version &&
-                    detail?.message !== "Recipe changed"
+                    detail?.code !== "recipe_changed"
                   ) {
                     const latest = await read<Conversion>(
                       "/conversions/" + review.id,

@@ -23,6 +23,7 @@ from platform_app.interchange import unlinked_uses
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, canonical_document, encode, execute,
     normalize, persist_document, read_recipe, uid)
+from platform_app.stale import recipe_changed, stale_edit
 
 ENGINEERING_VERSION = "engineering-exchange/1"
 
@@ -429,9 +430,9 @@ def _linked(connection, actor, recipe, payload):
     if row["state"] != "validated":
         raise HTTPException(409, {"message": "Validate the response before starting its conversion draft."})
     if row["base_revision"] != recipe["revision_id"]:
-        raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+        raise recipe_changed(recipe)
     if payload.response_digest != response_digest(row["draft_format"], row["draft_response"]):
-        raise HTTPException(409, {"message": "The response changed after it was checked. Check it again."})
+        raise stale_edit("response_changed", "The response changed after it was checked. Check it again.")
     return row
 
 
@@ -460,7 +461,7 @@ def create(engine, actor, recipe_id, payload):
         if recipe.get("archived"):
             raise HTTPException(409, "Unarchive the recipe before converting it")
         if payload.base_revision != recipe["revision_id"]:
-            raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+            raise recipe_changed(recipe)
         exchange = _linked(connection, actor, recipe, payload) if linked else None
         proposed = (Document.model_validate(json.loads(exchange["validated_document"])) if exchange
                     else payload.document)
@@ -485,7 +486,7 @@ def create(engine, actor, recipe_id, payload):
 def _open_row(connection, actor, conversion_id, version):
     row = _row(connection, actor, conversion_id)
     if row["version"] != version:
-        raise HTTPException(409, {"message": "This draft changed elsewhere.", "version": row["version"]})
+        raise stale_edit("engineering_conversion_changed", "This draft changed elsewhere.", version=row["version"])
     return row
 
 
@@ -539,7 +540,7 @@ def _transfer(connection, actor, conversion_id, payload):
     if recipe.get("archived"):
         raise HTTPException(409, "Unarchive the recipe before transferring corrections")
     if payload.target_revision != recipe["revision_id"]:
-        raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+        raise recipe_changed(recipe)
     if payload.target_revision == row["base_revision"]:
         raise HTTPException(409, "This draft already starts from that revision")
     source, latest = _source(connection, row["base_revision"]), recipe["document"]
@@ -566,7 +567,7 @@ def transfer(engine, actor, conversion_id, payload):
     def action(connection):
         row, recipe, document, passages, conflicts, view = _transfer(connection, actor, conversion_id, payload)
         if view["preview_digest"] != payload.preview_digest:
-            raise HTTPException(409, {"message": "The comparison changed. Compare the versions again."})
+            raise stale_edit("preview_changed", "The comparison changed. Compare the versions again.")
         provenance = {**_provenance(connection, actor, recipe), "method": "transfer",
                       "origin_conversion_id": row["id"]}
         identity = _insert(connection, household=actor["household_id"], recipe_id=recipe["id"],
@@ -603,7 +604,7 @@ def decide(engine, actor, conversion_id, payload):
             if recipe.get("archived"):
                 raise HTTPException(409, "Unarchive the recipe before approving")
             if recipe["revision_id"] != row["base_revision"]:
-                raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+                raise recipe_changed(recipe)
             document = json.loads(row["document"])
             problems = (_open_conflicts(json.loads(row["conflicts"]))
                         + blockers(recipe["document"], document, json.loads(row["passages"])))

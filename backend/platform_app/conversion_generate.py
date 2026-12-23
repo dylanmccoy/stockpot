@@ -23,6 +23,7 @@ from platform_app.database import one, read_transaction
 from platform_app.engineering import Engineering
 from platform_app.interchange import InterchangeError, parse_json
 from platform_app.recipes import Document, StrictModel, encode, execute, read_recipe
+from platform_app.stale import recipe_changed
 
 VERSIONS = {"workflow": "conversion-graph/1", "prompt": "1", "schema": "1", "validator": "1"}
 MESSAGE_LIMIT = 60_000
@@ -139,7 +140,7 @@ def request(engine, actor, conversion_id, payload, provider):
             raise HTTPException(409, {"message": CLOSED.format(state=row["state"])})
         conversion._open_row(connection, actor, conversion_id, payload.version)
         if recipe["revision_id"] != row["base_revision"]:
-            raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+            raise recipe_changed(recipe)
         refusal = _unconfigured(provider)
         if refusal:
             raise HTTPException(409, {"message": refusal})

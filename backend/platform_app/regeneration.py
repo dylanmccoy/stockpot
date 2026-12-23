@@ -16,6 +16,7 @@ from platform_app.imports import (add_import, extract_document, normalized_candi
                                   source_bytes)
 from platform_app.observations import Observation, record
 from platform_app.recipes import StrictModel, read_recipe
+from platform_app.stale import stale_edit
 
 EXTRACTION = "extraction"
 # Two cards are the same recipe when their titles match or half of their wording does.
@@ -79,7 +80,7 @@ def _inspect(connection, actor, import_id, revision, stage, provider):
     """The preview of one regeneration, and the rows a submission needs."""
     imported = read_import(connection, actor, import_id)
     if imported["revision"] != revision:
-        raise HTTPException(409, "Import changed. Reload it.")
+        raise stale_edit("import_changed", "Import changed. Reload it.", current_revision=imported["revision"])
     evidence = imported["evidence"]
     recipe = _recipe(connection, actor, imported)
     chosen = import_decisions.chosen(evidence) or {}
@@ -118,7 +119,7 @@ def _require_current(view, payload):
     """The submission names what it previewed. Anything that moved since is refused before anything else."""
     if (payload.input_digest, payload.previous_id, payload.base_revision) != (
             view["input_digest"], view["previous_id"], view["base_revision"]):
-        raise HTTPException(409, "The saved source or recipe changed. Preview it again.")
+        raise stale_edit("preview_changed", "The saved source or recipe changed. Preview it again.")
     if view["blocked_reason"]:
         raise HTTPException(409, view["blocked_reason"])
 

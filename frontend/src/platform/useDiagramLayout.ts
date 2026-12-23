@@ -14,7 +14,7 @@ import {
   type Move,
   type SavedLayout,
 } from "./placements";
-import { usePanelRequest } from "./usePanelRequest";
+import { refusedDetail, usePanelRequest } from "./usePanelRequest";
 
 export type StoredLayout = SavedLayout & {
   recipe_id: string;
@@ -165,8 +165,7 @@ export function useDiagramLayout(recipe: Recipe) {
       if (e instanceof RequestError && e.status === 409) {
         // Whatever the reader had arranged outranks what was sent, even a reset.
         setArrangement((now) => now ?? write.layout);
-        const detail = e.detail as { message?: string } | undefined;
-        if (detail?.message === "Recipe changed") {
+        if (refusedDetail(e)?.code === "recipe_changed") {
           if (sentRevision === revision.current) setConflict("recipe");
           else
             setMessage(

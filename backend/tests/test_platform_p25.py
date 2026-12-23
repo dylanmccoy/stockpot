@@ -143,7 +143,8 @@ def test_candidate_replay_activation_and_rollback(tmp_path):
         assert client.get("/api/learning", headers=auth).json()["food.choice"]["active_version"] == 2
         stale = replay(client, auth, version=1)
         historical_choice(db, "alice", recipe, "food:red-onion", available)
-        assert post(client, auth, "activate", run_id=stale["id"]).status_code == 409
+        refused = post(client, auth, "activate", run_id=stale["id"])
+        assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "learning_evidence_changed")
         rollback = replay(client, auth, version=1)
         assert post(client, auth, "activate", run_id=rollback["id"]).status_code == 200
         assert client.get("/api/learning", headers=auth).json()["food.choice"]["active_version"] == 1

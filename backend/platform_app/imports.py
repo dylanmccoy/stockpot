@@ -16,6 +16,7 @@ from platform_app import components as component_links, operations
 from platform_app.observations import Observation, record
 from platform_app.stages import queue_new_import, stop_import
 from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, uid, write_recipe
+from platform_app.stale import stale_edit
 
 
 class Review(StrictModel):
@@ -246,7 +247,7 @@ def review(engine, actor, import_id, payload, kind):
         if current["state"] == "approved" and kind == "approve" and current["revision"] == payload.revision:
             return current
         if current["revision"] != payload.revision or current["state"] != "review":
-            raise HTTPException(409, {"message": "Import changed", "current_revision": current["revision"]})
+            raise stale_edit("import_changed", "Import changed", current_revision=current["revision"])
         if kind == "edit":
             document = normalize(payload.document, current["document"])
             if document != current["document"]:
@@ -358,7 +359,7 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
     def action(connection):
         current = read_import(connection, actor, import_id)
         if current["revision"] != payload.revision:
-            raise HTTPException(409, "Import changed")
+            raise stale_edit("import_changed", "Import changed", current_revision=current["revision"])
         evidence = current["evidence"]
         candidates = evidence.get("candidates", [])
         if payload.index >= len(candidates):

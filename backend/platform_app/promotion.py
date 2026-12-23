@@ -17,6 +17,7 @@ from platform_app.database import read_transaction
 from platform_app.engineering import resolved_inputs
 from platform_app.recipes import (Document, StrictModel, encode, normalize, persist_document, read_recipe,
                                   reidentify, uid)
+from platform_app.stale import recipe_changed, stale_edit
 
 class Output(components.ComponentModel):
     """What one batch of the child makes. No yield means the amount is unknown."""
@@ -219,7 +220,7 @@ def _head(connection, actor, recipe_id, base_revision):
     if current.get("archived"):
         raise HTTPException(409, "Unarchive the recipe before editing")
     if base_revision != current["revision_id"]:
-        raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
+        raise recipe_changed(current)
     return current
 
 
@@ -278,7 +279,7 @@ def promote(engine, actor, recipe_id, payload):
         if moved.crossings or not payload.handoffs:
             raise HTTPException(422, "Repair every reference across the selection before promoting")
         if payload.preview_digest != _digest(recipe_id, payload, moved):
-            raise HTTPException(409, "The promotion changed. Preview it again.")
+            raise stale_edit("preview_changed", "The promotion changed. Preview it again.")
 
         def temp():
             return "temp:" + uid()

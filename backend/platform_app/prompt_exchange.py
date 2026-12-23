@@ -37,6 +37,7 @@ from platform_app.recipes import (
     read_recipe,
     uid,
 )
+from platform_app.stale import recipe_changed, stale_edit
 
 PROMPT_VERSION = "manual-exchange/1"
 MAX_NOTE_LENGTH = 2000
@@ -480,11 +481,11 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
         if payload.purpose == "engineering" and not (payload.base_revision and payload.prompt_sha256):
             raise HTTPException(422, "Preview the prompt, then export what you read")
         if payload.base_revision not in (None, current["revision_id"]):
-            raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
+            raise recipe_changed(current)
         preview = build_prompt_preview(
             current["document"], current["revision_id"], payload.instructions, payload.purpose)
         if payload.prompt_sha256 not in (None, preview["prompt_sha256"]):
-            raise HTTPException(409, {"message": "The prompt changed since you read it. Preview it again."})
+            raise stale_edit("preview_changed", "The prompt changed since you read it. Preview it again.")
         exchange_id = uid()
         timestamp = _now_iso()
         execute(
@@ -680,7 +681,7 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
         if row["state"] != "validated" or not row["validated_document"]:
             raise HTTPException(422, "Validate a structured response before approving.")
         if row["base_revision"] != current["revision_id"]:
-            raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
+            raise recipe_changed(current)
 
         normalized = json.loads(row["validated_document"])
         saved = persist_document(

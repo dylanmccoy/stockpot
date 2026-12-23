@@ -13,6 +13,7 @@ from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel
+from platform_app.stale import stale_edit
 
 # A stage in one of these states still has work owed to it.
 ACTIVE = ("pending", "running", "waiting", "submitted")
@@ -300,7 +301,7 @@ def request_check(engine, actor, import_id, payload, provider):
             raise HTTPException(409, "This import was rejected")
         previous = latest(connection, actor, import_id, payload.task)
         if (previous["id"] if previous else None) != payload.after:
-            raise HTTPException(409, "The local AI check changed. Reload it.")
+            raise stale_edit("import_task_changed", "The local AI check changed. Reload it.")
         if previous and previous["state"] in ACTIVE:
             raise HTTPException(409, "A local AI check is already running")
         planned = plan(connection, actor, import_id, payload.task, previous)

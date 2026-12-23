@@ -5,6 +5,9 @@ retry returns the first response and writes nothing, that reusing the key with a
 input is refused, that a key reserved for the server is refused,
 that the stored reply lists each recipe it names, and that signed-out and other-household callers change nothing. Any other
 write route is listed in `UNKEYED` with the reason it needs no key.
+
+A field that says what the edit started from needs a code in `STALE`. The test then requires
+that an out-of-date value is refused with that code and what the server has now.
 """
 from contextlib import closing
 from copy import deepcopy
@@ -55,6 +58,73 @@ UNKEYED = {
 # Their replies name a recipe by id only, and still replay after it is removed.
 ID_ONLY = ("/api/imports", "/api/meals")
 SAMPLES = {}
+# Fields that say what an edit started from.
+STARTING_POINTS = {"after", "after_attempt", "base_revision", "confirmation", "expected_default_version",
+                   "expected_version", "input_digest", "preview_digest", "preview_token", "previous_id",
+                   "response_digest", "revision", "revision_id", "target_revision", "version"}
+# The code each one is refused with, as {route: {field: code}}.
+STALE = {
+    "PUT /api/recipes/{recipe_id}": {"base_revision": "recipe_changed"},
+    "POST /api/recipes/{recipe_id}/archive": {"base_revision": "recipe_changed"},
+    "POST /api/recipes/{recipe_id}/unarchive": {"base_revision": "recipe_changed"},
+    "POST /api/recipes/{recipe_id}/fork": {"base_revision": "recipe_changed"},
+    "POST /api/recipes/{recipe_id}/restore": {"base_revision": "recipe_changed"},
+    "POST /api/recipes/{recipe_id}/purge": {"base_revision": "recipe_changed", "confirmation": "preview_changed"},
+    "PUT /api/recipes/{recipe_id}/interchange": {"base_revision": "recipe_changed"},
+    "POST /api/recipes/{recipe_id}/promote-group": {
+        "base_revision": "recipe_changed", "preview_digest": "preview_changed"},
+    "PUT /api/imports/{import_id}": {"revision": "import_changed"},
+    "POST /api/imports/{import_id}/approve": {"revision": "import_changed"},
+    "POST /api/imports/{import_id}/reject": {"revision": "import_changed"},
+    "POST /api/imports/{import_id}/candidate": {"revision": "import_changed"},
+    "POST /api/imports/{import_id}/merge": {"revision": "import_changed", "base_revision": "recipe_changed"},
+    "POST /api/imports/{import_id}/check": {"after": "import_task_changed"},
+    "POST /api/imports/{import_id}/regenerate": {
+        "revision": "import_changed", "input_digest": "preview_changed", "previous_id": "preview_changed",
+        "base_revision": "preview_changed"},
+    "PATCH /api/image-sources/{source_id}/transcript": {"version": "transcript_changed"},
+    "POST /api/image-sources/{source_id}/approve": {"version": "transcript_changed"},
+    "DELETE /api/image-sources/{source_id}": {"version": "transcript_changed"},
+    "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
+    "PUT /api/recipes/{recipe_id}/cook-plan": {"version": "cooking_plan_changed", "revision_id": "recipe_changed"},
+    "DELETE /api/recipes/{recipe_id}/cook-plan": {"version": "cooking_plan_changed"},
+    "POST /api/recipes/{recipe_id}/cook-plan/groceries": {"version": "cooking_plan_changed"},
+    "POST /api/recipes/{recipe_id}/cook-reviews": {
+        "version": "cooking_plan_changed", "revision_id": "cooking_plan_changed"},
+    "PUT /api/groceries/{identity}": {"version": "grocery_list_changed"},
+    "DELETE /api/groceries/{identity}": {"version": "grocery_list_changed"},
+    "POST /api/groceries/{identity}/receive": {"version": "grocery_list_changed"},
+    "POST /api/groceries/purchase-defaults": {"version": "package_size_changed"},
+    "POST /api/recipes/{recipe_id}/conversions": {"base_revision": "recipe_changed"},
+    "PATCH /api/conversions/{conversion_id}": {"version": "engineering_conversion_changed"},
+    "POST /api/conversions/{conversion_id}/decision": {"version": "engineering_conversion_changed"},
+    "POST /api/conversions/{conversion_id}/generate": {"version": "engineering_conversion_changed"},
+    "POST /api/conversions/{conversion_id}/transfer": {
+        "version": "engineering_conversion_changed", "preview_digest": "preview_changed"},
+    "POST /api/stock/change": {"expected_version": "stock_changed"},
+    "POST /api/stock/recalibrate-package": {"expected_version": "stock_changed"},
+    "POST /api/stock/settings": {"preview_token": "preview_changed"},
+    "POST /api/food-proposals/{proposal_id}/rank": {"after_attempt": "proposal_changed"},
+    "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
+    "POST /api/food-proposals/{proposal_id}/retry-term": {"after_attempt": "proposal_changed"},
+    "POST /api/food-proposals/{proposal_id}/approve-terms": {"base_revision": "recipe_changed"},
+    "PUT /api/preferences/recipe-view": {"version": "view_preferences_changed"},
+    "PUT /api/preferences/kitchen-view": {"version": "kitchen_settings_changed"},
+    "PUT /api/preferences/diagram-layout": {"version": "layout_changed", "revision_id": "recipe_changed"},
+}
+# Fields with one of those names that the stale edit test does not send, and why.
+NOT_STALE = {
+    ("POST /api/recipes", "base_revision"): "a new recipe has no earlier revision",
+    ("POST /api/recipes/{recipe_id}/fork", "revision_id"): "names the revision to copy",
+    ("POST /api/recipes/{recipe_id}/restore", "revision_id"): "names the revision to restore",
+    ("POST /api/learning/replay", "version"): "names the rule to replay",
+    ("POST /api/recipes/{recipe_id}/conversions", "response_digest"): "sent with an exchange, covered by E03A2",
+    ("POST /api/recipes/{recipe_id}/prompt-exchanges", "base_revision"): "sent with a preview, covered by E03A2",
+    ("POST /api/recipes/{recipe_id}/food-proposals", "revision_id"): "404 unless it was a revision, covered by P22A2",
+    ("POST /api/conversions/{conversion_id}/transfer", "target_revision"): "404 unless it was a revision, "
+                                                                          "covered by E03A2",
+    ("POST /api/stock/recalibrate-package", "expected_default_version"): "optional, covered by P29",
+}
 # Imports queue a check only with a provider. The worker calls it, so nothing listens here.
 PROVIDER = Provider("http://127.0.0.1:9")
 
@@ -839,3 +909,31 @@ def test_retryable_write_contract(installed, spec, route):
             accepted[name] = (changed.status_code, changed.text[:200])
     assert not accepted, "The key was reused with other input"
     assert installed.dump() == saved
+
+
+def test_every_starting_point_has_a_code_or_a_reason(spec):
+    found = {(route, name) for route in SAMPLES for name in fields_of(spec, route) if name in STARTING_POINTS}
+    coded = {(route, name) for route, codes in STALE.items() for name in codes}
+    assert found - NOT_STALE.keys() == coded
+    assert found - coded == NOT_STALE.keys()
+
+
+@pytest.mark.parametrize("route, name", [(route, name) for route, codes in STALE.items() for name in codes])
+def test_a_stale_edit_is_refused_with_its_code(installed, route, name):
+    values, body, _ = SAMPLES[route](Kitchen(installed.alice, installed.remote))
+    method, path = route.split(" ")
+    outdated = body[name] + 1 if isinstance(body[name], int) else "0" * 64
+    start = installed.dump()
+
+    refused = installed.alice.request(method, path.format(**values), json={
+        "operation_id": "key", **body, name: outdated})
+
+    assert refused.status_code == 409, refused.text
+    detail = refused.json()["detail"]
+    code = STALE[route][name]
+    assert detail["code"] == code and detail["message"]
+    if code in ("recipe_changed", "import_changed"):
+        assert detail["current_revision"] == body[name]
+    elif code not in ("preview_changed", "import_task_changed", "proposal_changed"):
+        assert detail["version"] == body.get("version", body.get("expected_version"))
+    assert installed.dump() == start

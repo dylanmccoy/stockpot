@@ -11,6 +11,7 @@ from platform_app.interchange import (
     summarize_import, validate_for_edit,
 )
 from platform_app.recipes import StrictModel, persist_document, read_recipe, uid
+from platform_app.stale import recipe_changed
 
 
 class InterchangePreview(StrictModel):
@@ -124,7 +125,7 @@ def install(app, authenticate, engine):
             if current.get("archived"):
                 raise HTTPException(409, "Unarchive the recipe before editing")
             if payload.base_revision != current["revision_id"]:
-                raise HTTPException(409, {"message": "Recipe changed", "current_revision": current["revision_id"]})
+                raise recipe_changed(current)
             try:
                 doc = parse_interchange(payload.format, payload.content)
                 normalized, _ = validate_for_edit(doc, current["document"])

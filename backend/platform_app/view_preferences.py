@@ -18,6 +18,7 @@ from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import read_recipe
+from platform_app.stale import recipe_changed, stale_edit
 
 ViewFormat = Literal["traditional", "engineering"]
 
@@ -59,7 +60,8 @@ def save_view(engine, actor, payload: RecipeViewWrite):
         row = one(connection, "SELECT version, format FROM recipe_view_preferences WHERE user_id = :actor",
                   actor=actor["id"])
         if (row["version"] if row else 0) != payload.version:
-            raise HTTPException(409, "View preferences changed. Reload before saving.")
+            raise stale_edit("view_preferences_changed", "View preferences changed. Reload before saving.",
+                             version=row["version"] if row else 0)
         previous = row["format"] if row else "traditional"
 
         def observe(source, revision, suggestion, result, alternatives):
@@ -139,7 +141,8 @@ def save_kitchen_view(engine, actor, payload: KitchenViewWrite):
     def mutate(connection):
         previous = read_kitchen_view(connection, actor)
         if previous["version"] != payload.version:
-            raise HTTPException(409, "Kitchen settings changed. Reload before saving.")
+            raise stale_edit("kitchen_settings_changed", "Kitchen settings changed. Reload before saving.",
+                             version=previous["version"])
         execute(connection, """INSERT INTO kitchen_view_preferences
             (user_id, version, density, text_size, theme, monochrome)
             VALUES (:actor, :version, :density, :text_size, :theme, :monochrome)
@@ -215,9 +218,9 @@ def save_diagram_layout(engine, actor, payload: DiagramLayoutWrite):
         recipe = read_recipe(connection, actor, payload.recipe_id)
         previous = read_diagram_layout(connection, actor, payload.recipe_id)
         if previous["version"] != payload.version:
-            raise HTTPException(409, {"message": "Layout changed", "version": previous["version"]})
+            raise stale_edit("layout_changed", "Layout changed", version=previous["version"])
         if recipe["revision_id"] != payload.revision_id:
-            raise HTTPException(409, {"message": "Recipe changed", "current_revision": recipe["revision_id"]})
+            raise recipe_changed(recipe)
         if not {*payload.rows, *payload.widths} <= set(_names(recipe["document"])):
             raise HTTPException(422, "This layout names an item that is not in the recipe")
         execute(connection, """INSERT INTO recipe_diagram_layouts
