@@ -13,7 +13,7 @@ export function VerticalStages(props: EngineeringReadingProps) {
   return (
     <section aria-label="Vertical phases" className="vertical-stages">
       <h3>Vertical phases</h3>
-      {scaled && <p>Amounts for scale {scale ?? "1"}.</p>}
+      {scaled && !props.scope && <p>Amounts for scale {scale ?? "1"}.</p>}
       {stages.map((column) => (
         <section
           key={column}

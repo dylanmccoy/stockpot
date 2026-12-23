@@ -237,7 +237,9 @@ def main():
             worker = Thread(target=run, args=(Worker(app.state.engine, provider), database, stop, 0.02))
             worker.start()
         try:
-            uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PLATFORM_TEST_API_PORT", "8019")))
+            # Playwright reuses connections. The default closes them after 5 idle seconds, sometimes as a request is sent.
+            uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PLATFORM_TEST_API_PORT", "8019")),
+                        timeout_keep_alive=120)
         finally:
             # Playwright signals the process group and uv can forward the same interrupt.
             # Once Uvicorn has stopped, let the worker, queue and engine finish cleanup.

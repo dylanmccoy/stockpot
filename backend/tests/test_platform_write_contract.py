@@ -13,6 +13,7 @@ from contextlib import closing
 from copy import deepcopy
 import io
 import json
+from pathlib import Path
 import shutil
 import time
 
@@ -56,11 +57,13 @@ UNKEYED = {
     "POST /api/evaluation-bundles/preview": "read only",
     "POST /api/training-exports/preview": "read only",
     "POST /api/evaluation-bundles/export": "read only, the reply is a file",
+    "POST /api/evaluation-bundles/import/preview": "read only",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
     "POST /api/imports/{import_id}/check/cancel": "names the stage, which stops once",
     "DELETE /api/cook-reviews/{review_id}": "names the review, which is cancelled once",
     "POST /api/imports": "the key is the X-Operation-Key header, covered by P02",
     "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
+    "POST /api/evaluation-bundles/import": "the key is the X-Operation-Key header, covered by P23B1b",
 }
 # Their replies name a recipe by id only, and still replay after it is removed.
 ID_ONLY = ("/api/imports", "/api/meals", "/api/meals/{meal_id}")
@@ -926,7 +929,11 @@ def _(k):
 
 @sample("POST /api/evaluation-runs")
 def _(k):
-    return {}, {"manifest_id": "p09", "baseline": "platform_cards"}, {}
+    """On imported cases, so that the persistence contract covers their tables."""
+    data = (Path(__file__).parent / "fixtures/bundle_v1.json").read_bytes()
+    imported = k.client.post("/api/evaluation-bundles/import", content=data, headers={"X-Operation-Key": "setup-bundle"})
+    assert imported.is_success, imported.text
+    return {}, {"manifest_id": imported.json()["namespace_id"], "baseline": "platform_cards"}, {}
 
 
 LIVE = {"manifest_id": "p09", "workflow": "constrained-selection", "repetitions": 1}

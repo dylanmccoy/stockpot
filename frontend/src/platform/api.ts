@@ -469,6 +469,21 @@ export async function requestFile(path: string, body: object): Promise<Blob> {
   return data as Blob;
 }
 
+/** Sends a file's own bytes and reads the JSON reply. */
+export async function requestUpload<T>(
+  path: string,
+  body: ArrayBuffer,
+  headers: Record<string, string> = {},
+): Promise<T> {
+  const { response, data } = await sessionFetch(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...headers },
+    body,
+  });
+  if (!response.ok) throw refusal(response, data);
+  return data as T;
+}
+
 export function refusal(response: Response, data: { detail?: unknown }) {
   const detail = data.detail as { message?: unknown } | undefined;
   const message = detail?.message;

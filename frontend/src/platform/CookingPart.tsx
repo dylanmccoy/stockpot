@@ -8,7 +8,7 @@ import type { MealWarning } from "./mealApi";
 import { amountNeeded, type PlanUse } from "./PlanBatches";
 import { planNotes } from "./planNotes";
 import { readable, readableAdjustment } from "./readableAmount";
-import { useNarrowLayout } from "./RecipeFormat";
+import { useNarrowLayout } from "./diagramReading";
 import { VerticalStages } from "./VerticalStages";
 
 /** Where the linked portion comes from. Cooking has no method for a use without a recipe. */

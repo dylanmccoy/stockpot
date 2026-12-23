@@ -83,8 +83,9 @@ test("guided schedule survives reload and returning to self-paced cooking", asyn
   await page.getByLabel("Show engineering view").uncheck();
   await expect(page.getByLabel("Heat water", { exact: true })).toBeChecked();
   await schedule.getByRole("button", { name: /Finish task:/ }).click();
+  // The checked step already completed Heat, so name the task just finished.
   await expect(
-    schedule.getByRole("button", { name: /Completed:/ }),
+    schedule.getByRole("button", { name: "Completed: Scheduled soup · Serve" }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Return to self-paced cooking" })

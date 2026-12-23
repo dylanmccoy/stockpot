@@ -19,6 +19,7 @@ from platform_app import (
     cook_routes,
     cook_sessions_routes,
     evaluation_bundle,
+    evaluation_import,
     evaluation_runs,
     food_resolution,
     groceries,
@@ -147,6 +148,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     learning.install(app, authenticate, engine)
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
     evaluation_bundle.install(app, authenticate, engine)
+    evaluation_import.install(app, authenticate, engine)
     qualification.install(app, authenticate, engine)
     training_export.install(app, authenticate, engine)
 
