@@ -6,7 +6,7 @@ from pydantic import BaseModel
 from platform_app import operations
 from platform_app.database import one, write_transaction
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform  # noqa: F401
+from tests.platform_fixtures import platform
 
 
 class Before(BaseModel):
@@ -29,7 +29,7 @@ def test_a_field_added_later_leaves_an_older_request_the_same():
     assert operations.sent(After(**request)) != operations.sent(After(**request, note="hot"))
 
 
-def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
+def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):
     alice = platform.register()
     capture = {"Content-Type": "text/plain", "X-Operation-Key": "capture"}
     draft = alice.post("/api/imports", content=b"Soup\nIngredients\nSalt\nMethod\nBoil", headers=capture)
@@ -43,7 +43,7 @@ def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
     assert again.status_code == 409 and again.json()["detail"]["message"] == operations.REUSED
 
 
-def test_a_key_works_for_one_write_across_features(platform):  # noqa: F811
+def test_a_key_works_for_one_write_across_features(platform):
     alice = platform.register()
     fixtures.recipe(alice, "shared")
     stock = {"operation_id": "shared", "food_id": "food:flour", "action": "add", "version": 0,
@@ -54,7 +54,7 @@ def test_a_key_works_for_one_write_across_features(platform):  # noqa: F811
         assert refused.status_code == 409 and refused.json()["detail"]["message"] == operations.REUSED, path
 
 
-def test_forgetting_a_record_erases_only_replies_about_it(platform):  # noqa: F811
+def test_forgetting_a_record_erases_only_replies_about_it(platform):
     platform.register()
     engine = platform.app.state.engine
     with engine.connect() as connection:
@@ -79,7 +79,7 @@ def test_forgetting_a_record_erases_only_replies_about_it(platform):  # noqa: F8
     assert kept == ["none"]
 
 
-def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
+def test_the_record_in_the_url_is_part_of_the_request(platform):
     alice = platform.register()
     first, second = (fixtures.recipe(alice, key, {"title": key}) for key in ("one", "two"))
     body = {"operation_id": "edit", "document": fixtures.whole({"title": "New"})}
@@ -90,7 +90,7 @@ def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
 
 
 @pytest.mark.parametrize("route, event", [("restore", "recipe.restore"), ("variants", "recipe.fork")])
-def test_a_save_inside_another_write_saves_no_reply_of_its_own(platform, route, event):  # noqa: F811
+def test_a_save_inside_another_write_saves_no_reply_of_its_own(platform, route, event):
     alice = platform.register()
     recipe = fixtures.recipe(alice)
     body = {"operation_id": "outer", "base_revision": recipe["revision_id"], "revision_id": recipe["revision_id"]}

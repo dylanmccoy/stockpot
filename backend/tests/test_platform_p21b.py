@@ -8,11 +8,11 @@ import json
 
 from platform_app import stages
 from tests.test_platform_p01 import register
-from tests.test_platform_p20 import ANSWER, PAGE, check, stage_of  # noqa: F401 - fixtures
-from tests.test_platform_p20 import (  # noqa: F401 - fixtures
+from tests.test_platform_p20 import ANSWER, PAGE, check, stage_of
+from tests.test_platform_p20 import (
     Clock, app, auth, capture, client, clock, drain, queue, rows, worker,
 )
-from tests.test_platform_p21a import open_client, policy_app  # noqa: F401 - fixtures
+from tests.test_platform_p21a import open_client, policy_app
 
 # Locators: 0 Soup, 1 prose, 2 Ingredients, 3 water, 4 Steps, 5 Simmer.
 # Headings and list items (level 0) omit the prose at 1.

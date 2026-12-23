@@ -7,7 +7,7 @@ import pytest
 
 from platform_app.persistence import encode
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import (discard_success, fail_after_write, installation, platform,  # noqa: F401
+from tests.platform_fixtures import (discard_success, fail_after_write, installation, platform,
                                      race_writes, recipe, restore_backup)
 from tests.test_platform_e04b import (batches, choice_events, confirm, edit, line, plan_url, preview,
                                       rows, sauce, saved, use, used, view)

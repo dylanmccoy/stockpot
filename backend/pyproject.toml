@@ -38,8 +38,8 @@ filterwarnings = [
 
 [tool.ruff.lint]
 # Only mistakes a reviewer would block on: broken syntax, undefined or unused names,
-# repeated keys. Style stays with the reviewers.
-select = ["E9", "F"]
+# repeated keys. Style stays with the reviewers. RUF100 finds a `noqa` that hides nothing.
+select = ["E9", "F", "RUF100"]
 ignore = ["F402"] # A loop variable may reuse an imported name.
 
 [tool.ruff.lint.per-file-ignores]

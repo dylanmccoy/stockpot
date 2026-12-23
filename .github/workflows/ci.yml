@@ -39,6 +39,7 @@ jobs:
         working-directory: backend
       - run: uv run python -m scripts.platform_tickets
         working-directory: backend
+      - run: git ls-files '*.sh' | xargs shellcheck -x
 
   frontend:
     runs-on: ubuntu-latest
@@ -175,6 +176,42 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: platform-browser-traces-${{ strategy.job-index }}
+          path: frontend/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  platform-browser-repeat:
+    # Runs each browser test file that a pull request adds or changes five times, copies at
+    # the same time, so a flaky journey fails here and not later on someone else's branch.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # The merge commit and its parents. The first parent is the base branch.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: changed
+        run: |
+          specs=$(git diff --name-only --diff-filter=d --relative=frontend HEAD^1 -- 'frontend/platform-e2e/*.spec.ts' | xargs)
+          echo "Changed: ${specs:-none}"
+          echo "specs=$specs" >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.specs
+        uses: ./.github/actions/setup
+        with:
+          backend: "true"
+          frontend: "true"
+          browser: "true"
+      - if: steps.changed.outputs.specs
+        # Split on purpose: one argument per file.
+        run: npx playwright test --config playwright.platform.config.ts --repeat-each 5 $SPECS
+        working-directory: frontend
+        env:
+          SPECS: ${{ steps.changed.outputs.specs }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-browser-repeat-traces
           path: frontend/test-results/
           retention-days: 7
           if-no-files-found: ignore
