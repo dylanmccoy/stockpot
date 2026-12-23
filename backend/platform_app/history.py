@@ -13,6 +13,7 @@ from platform_app import components, conversion_jobs, food_resolution, meals, op
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.recipes import canonical_document, Document, Save, StrictModel, encode, execute, promote_group_labels, read_recipe, reidentify, uid, write_recipe
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 
 
@@ -237,7 +238,7 @@ def operation(engine, actor, recipe_id, action, payload):
                 recipe_id, restore_revision=payload.revision_id)
         elif action == "fork":
             if current.get("archived"):
-                raise HTTPException(409, "Unarchive the recipe before making a variant")
+                raise refuse(409, "recipe_archived", "Unarchive the recipe before making a variant")
             target = promote_group_labels(revision(connection, recipe_id, payload.revision_id)["document"])
             target["title"] = payload.title or target["title"][:290] + " (variant)"
             reidentify(target, temp_id=lambda: "temp:" + uid(), graph_id=uid)

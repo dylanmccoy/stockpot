@@ -20,6 +20,7 @@ from platform_app.imports import (capture, extract_document, fresh_copy, now, op
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import Document, Save, StrictModel, latest_source, read_recipe, write_recipe
+from platform_app.refusals import refuse
 from platform_app.stages import stop_import
 from platform_app.stale import recipe_changed, stale_edit
 
@@ -218,7 +219,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     with read_transaction(engine) as connection:
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe.get("archived"):
-            raise HTTPException(409, "Unarchive the recipe before refreshing")
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before refreshing")
         baseline = _baseline(connection, actor, recipe_id)
     if baseline is None or baseline["source"]["method"] != "url":
         raise HTTPException(422, "Only a recipe saved from a public URL can be refreshed")
@@ -262,7 +263,7 @@ def merge(engine, actor, import_id, payload):
         proposal = read_import(connection, actor, import_id)
         recipe_id = proposal["evidence"].get("refresh_of")
         if not recipe_id or proposal["state"] != "review":
-            raise HTTPException(409, "This refresh proposal is closed")
+            raise refuse(409, "already_closed", "This refresh proposal is closed")
         if proposal["revision"] != payload.revision:
             raise stale_edit("import_changed", "Import changed", current_revision=proposal["revision"])
         recipe = read_recipe(connection, actor, recipe_id)

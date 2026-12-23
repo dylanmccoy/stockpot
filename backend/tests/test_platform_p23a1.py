@@ -213,7 +213,7 @@ def test_early_exit_leaves_a_failed_run(platform, monkeypatch):
 
     assert submit(alice, "exit-1").json() == {"run_id": run_id}
     conflict = submit(alice, "exit-1", baseline="library_recipe_scrapers")
-    assert (conflict.status_code, conflict.json()) == (409, {"detail": "Idempotency key was used for different input"})
+    assert (conflict.status_code, conflict.json()["detail"]["message"]) == (409, "Idempotency key was used for different input")
     assert submit(alice, "exit-2", manifest_id="../manifest.json").status_code == 422
     assert len(children.launches) == 1
 
@@ -310,7 +310,7 @@ def test_interrupted_run_fails_once_and_ignores_a_late_result(platform, monkeypa
     run_id = submit(alice).json()["run_id"]
     assert opened(alice, run_id)["state"] == "running"
     busy = submit(alice, "run-2")
-    assert (busy.status_code, busy.json()) == (409, {"detail": "An evaluation is already running"})
+    assert (busy.status_code, busy.json()["detail"]["message"]) == (409, "An evaluation is already running")
 
     deadline = time.time() + evaluation_runs.TIME_LIMIT + evaluation_runs.GRACE
     monkeypatch.setattr(evaluation_runs, "now", lambda: deadline + 1)
@@ -337,13 +337,13 @@ def test_retry_returns_the_original_run(platform, monkeypatch):
     for change in ({"baseline": "library_recipe_scrapers"}, {"baseline": "unregistered"},
                    {"manifest_id": "unregistered"}):
         conflict = submit(alice, **change)
-        assert (conflict.status_code, conflict.json()) == (
-            409, {"detail": "Idempotency key was used for different input"})
+        assert (conflict.status_code, conflict.json()["detail"]) == (
+            409, {"code": "key_reused", "message": "Idempotency key was used for different input"})
     # A registry that can no longer be read does not take the saved answer away.
     monkeypatch.setitem(evaluation_runs.MANIFESTS, "p09", evaluation_runs.BACKEND / "missing.json")
     assert submit(alice).json() == original.json()
     unreadable = submit(alice, "run-2")
-    assert (unreadable.status_code, unreadable.json()) == (503, {"detail": "The registered manifest cannot be read"})
+    assert (unreadable.status_code, unreadable.json()["detail"]["message"]) == (503, "The registered manifest cannot be read")
     assert opened(alice, original.json()["run_id"]) == before
     assert len(children.launches) == 1
     assert rows(platform, "evaluation_runs", "operations") == {"evaluation_runs": 1, "operations": 1}
@@ -402,7 +402,7 @@ def test_runs_stay_in_their_household(platform):
 
     assert [run["run_id"] for run in alice.get(RUNS).json()["runs"]] == [mine]
     assert [run["run_id"] for run in bob.get(RUNS).json()["runs"]] == [theirs]
-    missing = {"detail": "Evaluation run not found"}
+    missing = {"detail": {"code": "not_found", "message": "Evaluation run not found"}}
     for url in (f"{RUNS}/{theirs}", f"{RUNS}/{theirs}?compare_to={mine}", f"{RUNS}/{mine}?compare_to={theirs}",
                 f"{RUNS}/unknown", f"{RUNS}/{mine}?compare_to=unknown"):
         response = alice.get(url)

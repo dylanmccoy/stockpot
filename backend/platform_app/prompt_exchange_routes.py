@@ -1,5 +1,5 @@
 """Manual prompt exchange routes."""
-from fastapi import Depends, HTTPException
+from fastapi import Depends
 
 from platform_app.prompt_exchange import (
     ExchangeActionRequest,
@@ -17,6 +17,7 @@ from platform_app.prompt_exchange import (
     validate_exchange,
 )
 from platform_app.recipes import read_recipe
+from platform_app.refusals import refuse
 
 
 def install(app, authenticate, engine):
@@ -29,7 +30,7 @@ def install(app, authenticate, engine):
         with engine.connect() as connection:
             current = read_recipe(connection, actor, recipe_id)
             if current.get("archived"):
-                raise HTTPException(409, "Unarchive the recipe before previewing an edit prompt")
+                raise refuse(409, "recipe_archived", "Unarchive the recipe before previewing an edit prompt")
         return build_prompt_preview(
             current["document"], current["revision_id"], payload.instructions, payload.purpose)
 

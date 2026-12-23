@@ -274,7 +274,7 @@ def test_ambiguous_card_creates_nothing(app, client, auth, monkeypatch):
 
     refused = regenerate(client, auth, glaze, view=view, status=409)
 
-    assert "which card" in refused["detail"]
+    assert "which card" in refused["detail"]["message"]
     assert snapshot(app, "imports", "operations") == before
     monkeypatch.setattr(imports, "extract_cards", current)
     assert regenerate(client, auth, glaze, view=view)["outcome"] == "no_change"
@@ -734,7 +734,7 @@ def test_extension_never_restores_retries(monkeypatch, app, client, auth, queue,
         retry(client, auth, queue, clock, worker, draft, f"retry-{number}")
     after = latest(client, auth, draft)["id"]
     refused = check_post(client, auth, draft, after, "fourth", status=409)
-    assert "attempts" in refused["detail"]
+    assert "attempts" in refused["detail"]["message"]
 
     monkeypatch.setattr(stages, "MAX_CALLS", 4)
     view = check_post(client, auth, draft, after, "extend", **{"continue": True})
@@ -743,7 +743,7 @@ def test_extension_never_restores_retries(monkeypatch, app, client, auth, queue,
     assert view["guards"]["calls"] == {"used": 4, "limit": 8}
     assert view["guards"]["attempts"] == {"used": 4, "limit": 4}
     refused = check_post(client, auth, draft, after, "still", status=409)
-    assert "cannot be extended" in refused["detail"]
+    assert "cannot be extended" in refused["detail"]["message"]
     assert len(queue.submissions) == 4
 
 
@@ -773,7 +773,7 @@ def test_retry_at_call_99_counts_as_100(monkeypatch, client, auth, queue, clock,
 
     assert check(client, auth, draft)["guards"]["calls"] == {"used": 2, "limit": 2}
     refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "over", status=409)
-    assert "queue calls" in refused["detail"]
+    assert "queue calls" in refused["detail"]["message"]
 
 
 @pytest.mark.parametrize("cancelled", [False, True])
@@ -835,10 +835,10 @@ def test_notes_grant_replay_preserves_core_limits(monkeypatch, app, client, auth
         {"task": "supplemental-notes", "budget": "calls"}]
     assert rows(app, "SELECT COUNT(*) AS n FROM import_stages WHERE task = 'supplemental-notes'") == [{"n": 1}]
     refused = check_post(client, auth, draft, core["stage"]["id"], "core", status=409)
-    assert f"{used} queue calls" in refused["detail"]
+    assert f"{used} queue calls" in refused["detail"]["message"]
     changed = check_post(client, auth, draft, None, "more", status=409, task="supplemental-notes",
                          budget="calls", **{"continue": True})
-    assert "different input" in changed["detail"]
+    assert "different input" in changed["detail"]["message"]
 
 
 def test_active_time_sums_attempts_once(client, auth, queue, clock, worker):
@@ -868,7 +868,7 @@ def test_unknown_active_time_keeps_caps(monkeypatch, client, auth, queue, clock,
     assert check(client, auth, draft)["guards"]["active_seconds"] is None
     retry(client, auth, queue, clock, worker, draft, "retry")
     refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
-    assert "queue calls" in refused["detail"]
+    assert "queue calls" in refused["detail"]["message"]
 
 
 def test_unknown_active_time_keeps_the_retry_cap(client, auth, queue, clock, worker):
@@ -876,7 +876,7 @@ def test_unknown_active_time_keeps_the_retry_cap(client, auth, queue, clock, wor
     for number in range(3):
         retry(client, auth, queue, clock, worker, draft, f"retry-{number}")
     refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
-    assert "attempts" in refused["detail"]
+    assert "attempts" in refused["detail"]["message"]
 
 
 def test_missing_end_is_unknown_and_the_measured_part_still_stops(client, auth, queue, clock, worker):
@@ -885,7 +885,7 @@ def test_missing_end_is_unknown_and_the_measured_part_still_stops(client, auth, 
     guards = check(client, auth, draft)["guards"]
     assert (guards["active_seconds"], guards["measured_seconds"]) == (None, 3600.0)
     refused = check_post(client, auth, draft, latest(client, auth, draft)["id"], "more", status=409)
-    assert "60 minutes" in refused["detail"]
+    assert "60 minutes" in refused["detail"]["message"]
 
 
 def test_extension_reopens_only_named_budget(client, auth, queue, clock, worker):
@@ -914,7 +914,7 @@ def test_extension_budget_choice(monkeypatch, app, client, auth, queue, clock, w
     monkeypatch.setattr(stages, "MAX_CALLS", 1)
     after = latest(client, auth, draft)["id"]
     both = check_post(client, auth, draft, after, "which", status=409, **{"continue": True})
-    assert "queue calls" in both["detail"] and "active inference" in both["detail"]
+    assert "queue calls" in both["detail"]["message"] and "active inference" in both["detail"]["message"]
 
     view = check_post(client, auth, draft, after, "calls", budget="calls", **{"continue": True})
 
@@ -1021,7 +1021,7 @@ def test_older_regeneration_cannot_merge_after_a_newer_refresh(tmp_path, monkeyp
             stale = refreshes(client, auth, saved["recipe_id"])["regenerated"]
             assert "newer source" in stale["blocked_reason"]
             refused = merge(client, auth, stale, {"ingredients": "household"}, key="old", status=409)
-            assert "newer source" in refused["detail"]
+            assert "newer source" in refused["detail"]["message"]
             assert recipe(client, auth, saved["recipe_id"]) == current
             assert current["source_import_id"] == refreshed["import"]["id"]
             assert "newer source" in preview(client, auth, saved)["blocked_reason"]

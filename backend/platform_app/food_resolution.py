@@ -23,6 +23,7 @@ from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, UNITS, VERSIO
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
     promote_group_labels, read_recipe, uid)
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 
 OWNER = "food_proposal"
@@ -521,7 +522,7 @@ def _enqueue(connection, row, attempt, frozen_input=None, version=1):
 
 def _editable(recipe):
     if recipe.get("archived"):
-        raise HTTPException(409, "Unarchive the recipe before choosing a food")
+        raise refuse(409, "recipe_archived", "Unarchive the recipe before choosing a food")
 
 
 def _open(connection, actor, proposal_id, *, archived_too=False, task=None):
@@ -534,8 +535,8 @@ def _open(connection, actor, proposal_id, *, archived_too=False, task=None):
     if not archived_too:
         _editable(recipe)
     if row["state"] != "open":
-        raise HTTPException(409, {"message": f"This comparison is already {row['state']}.", "state": row["state"],
-                                  "applied_revision": row["applied_revision"]})
+        raise refuse(409, "already_closed", f"This comparison is already {row['state']}.", state=row["state"],
+                     applied_revision=row["applied_revision"])
     return row, recipe
 
 

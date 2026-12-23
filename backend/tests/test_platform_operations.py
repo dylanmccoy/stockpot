@@ -37,10 +37,10 @@ def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
     approve = f"/api/imports/{draft.json()['id']}/approve"
     fixtures.recipe(alice, "shared")
     refused = alice.post(approve, json={"operation_id": "shared", "revision": draft.json()["revision"]})
-    assert refused.status_code == 409 and refused.json() == {"detail": operations.REUSED}
+    assert refused.status_code == 409 and refused.json()["detail"]["message"] == operations.REUSED
     assert alice.post(approve, json={"operation_id": "import", "revision": draft.json()["revision"]}).is_success
     again = alice.post("/api/recipes", json={"operation_id": "import", "document": {"title": "Stew"}})
-    assert again.status_code == 409 and again.json() == {"detail": operations.REUSED}
+    assert again.status_code == 409 and again.json()["detail"]["message"] == operations.REUSED
 
 
 def test_a_key_works_for_one_write_across_features(platform):  # noqa: F811
@@ -51,7 +51,7 @@ def test_a_key_works_for_one_write_across_features(platform):  # noqa: F811
     category = {"operation_id": "shared", "name": "Tins"}
     for path, body in (("/api/stock/change", stock), ("/api/catalog/categories", category)):
         refused = alice.post(path, json=body)
-        assert refused.status_code == 409 and refused.json() == {"detail": operations.REUSED}, path
+        assert refused.status_code == 409 and refused.json()["detail"]["message"] == operations.REUSED, path
 
 
 def test_forgetting_a_record_erases_only_replies_about_it(platform):  # noqa: F811
@@ -86,7 +86,7 @@ def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
     saved = alice.put(f"/api/recipes/{first['id']}", json={**body, "base_revision": first["revision_id"]})
     assert saved.status_code == 200
     other = alice.put(f"/api/recipes/{second['id']}", json={**body, "base_revision": first["revision_id"]})
-    assert other.status_code == 409 and other.json() == {"detail": operations.REUSED}
+    assert other.status_code == 409 and other.json()["detail"]["message"] == operations.REUSED
 
 
 @pytest.mark.parametrize("route", ["restore", "fork"])

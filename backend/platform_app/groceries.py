@@ -16,6 +16,7 @@ from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
+from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 
 
@@ -164,7 +165,7 @@ def create(engine, actor, recipe_id, payload):
             raise stale_edit("cooking_plan_changed", "Cooking plan changed. Save and check it again.", version=plan["version"])
         from platform_app.recipes import read_recipe
         if read_recipe(c, actor, recipe_id).get("archived"):
-            raise HTTPException(409, "Unarchive the recipe before creating a grocery list")
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before creating a grocery list")
         existing = one(c, """SELECT id FROM grocery_lists WHERE actor_id=:a AND recipe_id=:r
             AND plan_version=:v""", a=actor["id"], r=recipe_id, v=payload.version)
         if existing:

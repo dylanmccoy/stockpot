@@ -11,6 +11,7 @@ from platform_app.interchange import (
     summarize_import, validate_for_edit,
 )
 from platform_app.recipes import StrictModel, persist_document, read_recipe, uid
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
 
@@ -123,7 +124,7 @@ def install(app, authenticate, engine):
         def change(connection):
             current = read_recipe(connection, actor, recipe_id)
             if current.get("archived"):
-                raise HTTPException(409, "Unarchive the recipe before editing")
+                raise refuse(409, "recipe_archived", "Unarchive the recipe before editing")
             if payload.base_revision != current["revision_id"]:
                 raise recipe_changed(current)
             try:

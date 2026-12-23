@@ -14,6 +14,7 @@ from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app import components as component_links, operations
 from platform_app.observations import Observation, record
+from platform_app.refusals import refuse
 from platform_app.stages import queue_new_import, stop_import
 from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, uid, write_recipe
 from platform_app.stale import stale_edit
@@ -214,7 +215,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
             if matches and decision == "recheck":
                 evidence["recheck_of"] = matches[0]["id"]
             if matches and decision is None:
-                raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
+                raise refuse(409, "imported_before", "This source was imported before.", matches=matches)
         source_id, import_id, revision = uid(), uid(), uid()
         timestamp = now().isoformat()
         keep_bytes(connection, actor["household_id"], digest, compressed, len(raw))

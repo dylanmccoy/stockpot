@@ -675,7 +675,7 @@ def test_a_newer_disagreement_has_a_new_id(bench):
     refused = bench.alice.patch(f"/api/conversions/{second['id']}", json={
         "operation_id": bench.key(), "version": second["version"], "document": second["document"],
         "resolutions": {first["id"]: "discarded"}})
-    assert (refused.status_code, refused.json()["detail"]) == (422, "That conflict is not part of this draft")
+    assert (refused.status_code, refused.json()["detail"]["message"]) == (422, "That conflict is not part of this draft")
 
 
 def test_a_withheld_result_keeps_the_rest_of_the_answer(bench):

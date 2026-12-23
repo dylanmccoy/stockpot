@@ -37,6 +37,7 @@ from platform_app.recipes import (
     read_recipe,
     uid,
 )
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 
 PROMPT_VERSION = "manual-exchange/1"
@@ -477,7 +478,7 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
     def action(connection):
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
-            raise HTTPException(409, "Unarchive the recipe before exporting an edit prompt")
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before exporting an edit prompt")
         if payload.purpose == "engineering" and not (payload.base_revision and payload.prompt_sha256):
             raise HTTPException(422, "Preview the prompt, then export what you read")
         if payload.base_revision not in (None, current["revision_id"]):
@@ -576,11 +577,11 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
         current = read_recipe(connection, actor, row["recipe_id"])
         _require_unheld(connection, exchange_id)
         if current.get("archived"):
-            raise HTTPException(409, {"message": "Unarchive the recipe before editing a prompt exchange."})
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before editing a prompt exchange.")
         if row["state"] == "cancelled":
-            raise HTTPException(409, {"message": "Prompt exchange was cancelled.", "exchange": _format_exchange(connection, row, current["revision_id"])})
+            raise refuse(409, "already_closed", "Prompt exchange was cancelled.", exchange=_format_exchange(connection, row, current["revision_id"]))
         if row["state"] == "approved":
-            raise HTTPException(409, {"message": "Prompt exchange was already approved.", "exchange": _format_exchange(connection, row, current["revision_id"])})
+            raise refuse(409, "already_closed", "Prompt exchange was already approved.", exchange=_format_exchange(connection, row, current["revision_id"]))
 
         # Persist draft_response and reset state='exported' so failed re-validation never stays 'validated'
         timestamp = _now_iso()
@@ -673,11 +674,11 @@ def approve_exchange(engine, actor, exchange_id: str, payload: ExchangeApproveRe
         if row["prompt_version"] == ENGINEERING_VERSION:
             raise HTTPException(409, {"message": "Approve an engineering response in its conversion draft."})
         if current.get("archived"):
-            raise HTTPException(409, {"message": "Unarchive the recipe before editing a prompt exchange."})
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before editing a prompt exchange.")
         if row["state"] == "cancelled":
-            raise HTTPException(409, {"message": "Prompt exchange was cancelled."})
+            raise refuse(409, "already_closed", "Prompt exchange was cancelled.")
         if row["state"] == "approved":
-            raise HTTPException(409, {"message": "Prompt exchange was already approved."})
+            raise refuse(409, "already_closed", "Prompt exchange was already approved.")
         if row["state"] != "validated" or not row["validated_document"]:
             raise HTTPException(422, "Validate a structured response before approving.")
         if row["base_revision"] != current["revision_id"]:
@@ -734,9 +735,9 @@ def reject_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
         current = read_recipe(connection, actor, row["recipe_id"])
         _require_unheld(connection, exchange_id)
         if row["state"] == "approved":
-            raise HTTPException(409, {"message": "Cannot reject an already approved exchange."})
+            raise refuse(409, "already_closed", "Cannot reject an already approved exchange.")
         if row["state"] == "cancelled":
-            raise HTTPException(409, {"message": "Prompt exchange was cancelled."})
+            raise refuse(409, "already_closed", "Prompt exchange was cancelled.")
 
         timestamp = _now_iso()
         preserved = payload.response if payload.response is not None else row["draft_response"]
@@ -777,7 +778,7 @@ def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
         current = read_recipe(connection, actor, row["recipe_id"])
         _require_unheld(connection, exchange_id)
         if row["state"] == "approved":
-            raise HTTPException(409, {"message": "Cannot cancel an already approved exchange."})
+            raise refuse(409, "already_closed", "Cannot cancel an already approved exchange.")
 
         timestamp = _now_iso()
         preserved = payload.response if payload.response is not None else row["draft_response"]

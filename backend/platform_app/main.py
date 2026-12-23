@@ -31,11 +31,13 @@ from platform_app import (
     prompt_exchange_routes,
     queue_client,
     recipe_routes,
+    refusals,
     regeneration,
     stock_routes,
 )
 from platform_app.database import one, open_database, read_transaction, write_transaction
 from platform_app.recipes import StrictModel, execute, uid
+from platform_app.refusals import refuse
 from platform_app.worker import worker_status
 
 passwords = PasswordHash.recommended()
@@ -66,6 +68,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     engine = open_database(path)
     app = FastAPI(title="Stockpot platform")
     app.state.engine = engine
+    refusals.install(app)
 
     def authenticate(authorization: str | None = Header(default=None)):
         if not authorization or not authorization.startswith("Bearer "):
@@ -98,7 +101,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
                         id=user, household=household, username=payload.username, hash=hashed)
                 return session(connection, user)
         except IntegrityError as exc:
-            raise HTTPException(409, "Username already exists") from exc
+            raise refuse(409, "already_exists", "Username already exists") from exc
 
     @app.post("/api/login")
     def login(payload: Credentials):
@@ -106,7 +109,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             user = one(connection, "SELECT id, password_hash FROM users WHERE username = :username",
                        username=payload.username)
         if not user or not passwords.verify(payload.password, user["password_hash"]):
-            raise HTTPException(401, "Invalid credentials")
+            raise refuse(401, "invalid_credentials", "Invalid credentials")
         with write_transaction(engine) as connection:
             return session(connection, user["id"])
 

@@ -13,6 +13,7 @@ from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel
+from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 
 # A stage in one of these states still has work owed to it.
@@ -281,7 +282,7 @@ def request_check(engine, actor, import_id, payload, provider):
         recorded = import_limits.granted(connection, actor["id"], payload.operation_id)
         if recorded:
             if recorded != fingerprint:
-                raise HTTPException(409, "Idempotency key was used for different input")
+                raise refuse(409, "key_reused", "Idempotency key was used for different input")
             return
         prior = one(connection, """SELECT import_id, request_after, task, requested FROM import_stages
             WHERE actor_id = :actor AND request_key = :key""", actor=actor["id"], key=payload.operation_id)
@@ -291,14 +292,14 @@ def request_check(engine, actor, import_id, payload, provider):
                 import_id, payload.after, payload.task, payload.continue_)
             # An extension records its own fingerprint, so a request without one never named a budget.
             if not same or payload.budget:
-                raise HTTPException(409, "Idempotency key was used for different input")
+                raise refuse(409, "key_reused", "Idempotency key was used for different input")
             return
         if provider is None:
             raise HTTPException(409, "Local AI is not configured")
         if provider.verification == "disabled":
             raise HTTPException(409, "Local AI checks are disabled")
         if source["state"] == "rejected":
-            raise HTTPException(409, "This import was rejected")
+            raise refuse(409, "already_closed", "This import was rejected")
         previous = latest(connection, actor, import_id, payload.task)
         if (previous["id"] if previous else None) != payload.after:
             raise stale_edit("import_task_changed", "The local AI check changed. Reload it.")

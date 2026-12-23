@@ -681,7 +681,8 @@ def test_household_access(platform):
         options = {} if method == "GET" else {"json": body}
         assert guest.request(method, url, **options).status_code == 401
         response = bob.request(method, url, **options)
-        assert response.json() == ([] if not path else {"detail": "Image source not found"})
+        assert response.json() == ([] if not path else {
+            "detail": {"code": "not_found", "message": "Image source not found"}})
         assert response.status_code == (200 if not path else 404)
     assert rows(platform) == before
     with closing(sqlite3.connect(platform.path)) as db:

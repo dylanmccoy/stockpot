@@ -228,7 +228,7 @@ def test_generic_never_satisfies_specific(bench):
     reason = "Onion is broader than the food this line names."
     assert bench.ranked(view, ONION)["ranking"]["reason"] == reason
     response = bench.approve(view, ONION)
-    assert response.status_code == 422 and response.json()["detail"] == reason
+    assert response.status_code == 422 and response.json()["detail"]["message"] == reason
     assert bench.read(recipe)["revision_id"] == recipe["revision_id"]
 
 
@@ -256,7 +256,7 @@ def test_request_picks_one_choice(bench):
 def unusable(bench, recipe):
     response = bench.post(recipe)
     assert response.status_code == 422, response.text
-    assert response.json()["detail"] == "Review this ingredient’s wording first."
+    assert response.json()["detail"]["message"] == "Review this ingredient’s wording first."
     assert bench.count("food_proposals") == 0
 
 
@@ -278,7 +278,7 @@ def test_edited_wording_needs_review(bench):
 def test_request_refusals(bench):
     chosen = bench.recipe(("2 onions", reading("Onion", food_id=ONION)))
     response = bench.post(chosen)
-    assert response.status_code == 409 and response.json()["detail"] == "This choice already has a food."
+    assert response.status_code == 409 and response.json()["detail"]["message"] == "This choice already has a food."
     assert bench.post(chosen, choice={"requirement": 0, "choice": 0}).status_code == 409
     recipe = bench.recipe()
     assert bench.post(recipe, occurrence_id="missing").status_code == 404
@@ -484,7 +484,7 @@ def test_retry_limit(bench):
     ranking = bench.view(view)["ranking"]
     assert (ranking["attempt"], ranking["retries_left"], ranking["can_rank"]) == (4, 0, False)
     refusal = bench.rank(view, 4)
-    assert refusal.status_code == 409 and refusal.json()["detail"] == "This ranking has used its 3 retries."
+    assert refusal.status_code == 409 and refusal.json()["detail"]["message"] == "This ranking has used its 3 retries."
     assert bench.approve(view, ONION).status_code == 200
 
 
@@ -497,18 +497,18 @@ def test_rank_refusals(bench):
     def refused_while(state):
         assert bench.job(view)[0] == state
         refusal = bench.rank(view, 1)
-        assert refusal.status_code == 409 and refusal.json()["detail"] == "A ranking is already running."
+        assert refusal.status_code == 409 and refusal.json()["detail"]["message"] == "A ranking is already running."
 
     refused_while("queued")
     held_call(bench, worker, lambda _: refused_while("sending"))
     refused_while("submitted")
     assert len(bench.jobs(view)) == 1
     bench.answer({"decision": "none"}, worker)
-    assert bench.rank(view, 1).json()["detail"] == "This comparison already has a ranking."
+    assert bench.rank(view, 1).json()["detail"]["message"] == "This comparison already has a ranking."
     assert bench.rank(view, 0).json()["detail"]["code"] == "proposal_changed"
 
     _, empty = bench.propose(LINES["dragon"])
-    assert bench.rank(empty, 0).json()["detail"] == "No catalog food matches this wording."
+    assert bench.rank(empty, 0).json()["detail"]["message"] == "No catalog food matches this wording."
 
 
 def test_uncertain_ranking(bench):
@@ -687,8 +687,8 @@ def test_approval_rechecks_catalog(bench):
     bench.food("Shallot onion")
     response = bench.approve(view, ONION)
     assert response.status_code == 409
-    assert response.json()["detail"] == "Onion is a different food from the one this line names."
-    assert bench.view(view)["unavailable"][ONION] == response.json()["detail"]
+    assert response.json()["detail"]["message"] == "Onion is a different food from the one this line names."
+    assert bench.view(view)["unavailable"][ONION] == response.json()["detail"]["message"]
     assert bench.read(recipe)["revision_id"] == recipe["revision_id"]
 
 
@@ -699,10 +699,10 @@ def test_approval_refusals(bench):
     recipe, view = bench.propose("2 cloves garlic", rank=False)
     for identity in ("food:invented", hidden):
         response = bench.approve(view, identity)
-        assert response.status_code == 404 and response.json()["detail"] == "Catalog item not found"
+        assert response.status_code == 404 and response.json()["detail"]["message"] == "Catalog item not found"
     response = bench.approve(view, "food:garlic-powder")
     assert response.status_code == 422
-    assert response.json()["detail"] == "Garlic powder is a substitute, not a match."
+    assert response.json()["detail"]["message"] == "Garlic powder is a substitute, not a match."
     valid = {"operation_id": "x", "base_revision": view["revision_id"], "food_id": "food:garlic"}
     for body in ({"operation_id": "internal:1"}, {"food_id": ""}, {"extra": 1}, {"operation_id": None}):
         response = bench.alice.post(f"/api/food-proposals/{view['id']}/approve", json={**valid, **body})
@@ -710,7 +710,7 @@ def test_approval_refusals(bench):
     _, red = bench.propose(LINES["red"], rank=False)
     response = bench.approve(red, ONION)
     assert response.status_code == 422
-    assert response.json()["detail"] == "Onion is broader than the food this line names."
+    assert response.json()["detail"]["message"] == "Onion is broader than the food this line names."
     assert bench.count("revisions") == 2 and bench.read(recipe)["revision_id"] == recipe["revision_id"]
 
 
@@ -884,7 +884,7 @@ def test_conflict_stays_open(bench):
     assert bench.line(recipe, index)["text"] == "1 onion"
     refusal = bench.approve(view, ONION)
     assert refusal.status_code == 422
-    assert refusal.json()["detail"] == "Review the conflicting source evidence before approval"
+    assert refusal.json()["detail"]["message"] == "Review the conflicting source evidence before approval"
     assert bench.read(recipe)["revision_id"] == recipe["revision_id"]
     assert bench.approve(view, ONION, reviewed_conflict=True).status_code == 200
     assert bench.line(recipe, index)["text"] == "1 onion"
@@ -905,7 +905,7 @@ def test_candidate_disappears(bench):
     assert after["ranking"]["result"]["food_ids"] == [mine, ONION]
     assert after["unavailable"] == {mine: "This food is no longer available."}
     response = bench.approve(view, mine)
-    assert response.status_code == 409 and response.json()["detail"] == "This food is no longer available."
+    assert response.status_code == 409 and response.json()["detail"]["message"] == "This food is no longer available."
     assert bench.count("revisions") == 1
     assert bench.approve(view, ONION).status_code == 200
     assert mine not in choice_of(bench.line({"id": view["recipe_id"]}))["selection_evidence"]["alternatives"]
@@ -916,7 +916,7 @@ def test_candidate_disappears(bench):
     assert bench.ranked(view, late)["unavailable"] == {}
     bench.remove_food(late)
     response = bench.approve(view, late)
-    assert response.status_code == 409 and response.json()["detail"] == "This food is no longer available."
+    assert response.status_code == 409 and response.json()["detail"]["message"] == "This food is no longer available."
 
 
 # --- Races -------------------------------------------------------------------

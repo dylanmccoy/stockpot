@@ -14,6 +14,7 @@ from platform_app.imports import (
 )
 from platform_app.public_url import FetchError, destination, fetch_public
 from platform_app.recipes import StrictModel
+from platform_app.refusals import refuse
 from platform_app.worker import worker_status
 
 
@@ -65,7 +66,7 @@ def install(app, authenticate, engine, path, inference):
             if payload.decision is None:
                 matches = existing_url_matches(engine, actor, url)
                 if matches:
-                    raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
+                    raise refuse(409, "imported_before", "This source was imported before.", matches=matches)
             raw, media, final_url = fetch_public(url)
             return capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
                            identity=identity, decision=payload.decision, inference=inference)

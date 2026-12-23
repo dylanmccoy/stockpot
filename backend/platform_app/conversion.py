@@ -23,6 +23,7 @@ from platform_app.interchange import unlinked_uses
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, canonical_document, encode, execute,
     normalize, persist_document, read_recipe, uid)
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 
 ENGINEERING_VERSION = "engineering-exchange/1"
@@ -459,7 +460,7 @@ def create(engine, actor, recipe_id, payload):
             raise HTTPException(422, "Send either a document, or an exchange with its response digest")
         recipe = read_recipe(connection, actor, recipe_id)
         if recipe.get("archived"):
-            raise HTTPException(409, "Unarchive the recipe before converting it")
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before converting it")
         if payload.base_revision != recipe["revision_id"]:
             raise recipe_changed(recipe)
         exchange = _linked(connection, actor, recipe, payload) if linked else None
@@ -494,7 +495,7 @@ def change(engine, actor, conversion_id, payload):
     def action(connection):
         row = _open_row(connection, actor, conversion_id, payload.version)
         if row["state"] != "review":
-            raise HTTPException(409, {"message": f"This draft is already {row['state']}."})
+            raise refuse(409, "already_closed", f"This draft is already {row['state']}.")
         source = _source(connection, row["base_revision"])
         document = _proposal(payload.document, source)
         passages = (json.loads(row["passages"]) if payload.passages is None
@@ -531,14 +532,14 @@ def _transfer(connection, actor, conversion_id, payload):
     """The draft a transfer would open, worked out again from what is saved now."""
     row = _row(connection, actor, conversion_id)
     if row["state"] != "review":
-        raise HTTPException(409, {"message": f"This draft is already {row['state']}."})
+        raise refuse(409, "already_closed", f"This draft is already {row['state']}.")
     row = _open_row(connection, actor, conversion_id, payload.version)
     recipe = read_recipe(connection, actor, row["recipe_id"])
     if not one(connection, "SELECT id FROM revisions WHERE id = :id AND recipe_id = :recipe",
                id=payload.target_revision, recipe=recipe["id"]):
         raise HTTPException(404, "That revision is not part of this recipe")
     if recipe.get("archived"):
-        raise HTTPException(409, "Unarchive the recipe before transferring corrections")
+        raise refuse(409, "recipe_archived", "Unarchive the recipe before transferring corrections")
     if payload.target_revision != recipe["revision_id"]:
         raise recipe_changed(recipe)
     if payload.target_revision == row["base_revision"]:
@@ -597,12 +598,12 @@ def decide(engine, actor, conversion_id, payload):
             # A second approval finds the revision the first one appended.
             if row["state"] == "approved" and payload.decision == "approve":
                 return read(connection, actor, conversion_id)
-            raise HTTPException(409, {"message": f"This draft is already {row['state']}."})
+            raise refuse(409, "already_closed", f"This draft is already {row['state']}.")
         applied = None
         if payload.decision == "approve":
             recipe = read_recipe(connection, actor, row["recipe_id"])
             if recipe.get("archived"):
-                raise HTTPException(409, "Unarchive the recipe before approving")
+                raise refuse(409, "recipe_archived", "Unarchive the recipe before approving")
             if recipe["revision_id"] != row["base_revision"]:
                 raise recipe_changed(recipe)
             document = json.loads(row["document"])

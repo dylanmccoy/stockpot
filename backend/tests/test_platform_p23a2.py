@@ -250,7 +250,7 @@ def test_live_run_limits(bench, tmp_path, monkeypatch):
     def refused(expected=422, **changes):
         response = bench.submit(**changes)
         assert response.status_code == expected, (changes, response.text)
-        return response.json()["detail"]
+        return response.json()["detail"]["message"]
 
     for changes in ({"repetitions": 0}, {"repetitions": 11}, {"repetitions": 1.5}, {"repetitions": "2"},
                     {"manifest_id": "unknown"}, {"workflow": "unknown"}, {"model_policy": "fastest"},
@@ -294,7 +294,7 @@ def test_workflows_and_reasons(tmp_path, queue, monkeypatch, verification, reaso
         for name in (CONSTRAINED, GENERATION, HYBRID):
             response = alice.post(RUNS + "/live", json={
                 "operation_id": name, "manifest_id": "three", "workflow": name, "repetitions": 1})
-            assert (response.status_code, response.json()["detail"]) == (409, reason)
+            assert (response.status_code, response.json()["detail"]["message"]) == (409, reason)
         offline = alice.post(RUNS, json={"operation_id": "offline", "manifest_id": "three",
                                          "baseline": "platform_cards"})
         assert alice.get(f"{RUNS}/{offline.json()['run_id']}").json()["state"] == "complete"
@@ -660,7 +660,7 @@ def test_offline_run_cannot_be_cancelled(bench):
                                            "baseline": "platform_cards"}).json()["run_id"]
     response = bench.cancel(offline)
     assert (response.status_code, response.json()["detail"]) == (
-        409, {"message": "Only a live run can be cancelled", "state": "complete"})
+        409, {"code": "blocked", "message": "Only a live run can be cancelled", "state": "complete"})
 
 
 # --- Households, retries and isolation --------------------------------------------
@@ -736,7 +736,7 @@ def test_a_cancel_key_cannot_cancel_another_run(bench):
 
     response = bench.cancel(second, key="stop")
 
-    assert (response.status_code, response.json()["detail"]) == (409, "Idempotency key was used for different input")
+    assert (response.status_code, response.json()["detail"]["message"]) == (409, "Idempotency key was used for different input")
     assert bench.read(second)["state"] == "pending"
 
 

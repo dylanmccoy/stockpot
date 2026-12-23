@@ -544,7 +544,7 @@ def test_promoted_child_archive_restore_and_purge(platform, removed_parent):
     assert lifecycle(client, gone, "archive", "archive-parent").status_code == 200
     assert removal(client, gone, "purge-parent").status_code == 200
     refused = removal(client, child, "one")
-    assert refused.status_code == 409 and refused.json()["detail"] == "Other recipes link to this recipe"
+    assert refused.status_code == 409 and refused.json()["detail"]["message"] == "Other recipes link to this recipe"
 
     assert lifecycle(client, child, "unarchive", "unarchive").status_code == 200
     [used] = (second, parent)[removed_parent]["document"]["components"]
@@ -575,7 +575,7 @@ def test_a_historical_link_blocks_child_removal(platform):
 
     refused = removal(client, child, "purge")
 
-    assert refused.status_code == 409 and refused.json()["detail"] == "Other recipes link to this recipe"
+    assert refused.status_code == 409 and refused.json()["detail"]["message"] == "Other recipes link to this recipe"
 
 
 def test_replay_after_parent_removal_is_gone(platform):
@@ -795,6 +795,6 @@ def test_restoring_a_foreign_link_is_refused(platform):
 
     refused = lifecycle(client, head, "restore", "restore", revision_id=parent["revision_id"])
 
-    assert refused.status_code == 404 and refused.json()["detail"] == "Linked recipe not found"
+    assert refused.status_code == 404 and refused.json()["detail"]["message"] == "Linked recipe not found"
     assert opened(client, parent["id"]) == head
     assert everything(platform.app) == before

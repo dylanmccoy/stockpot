@@ -171,8 +171,8 @@ def test_the_width_limits_are_accepted(alice, recipe):
 
 
 def test_an_unknown_item_says_so(alice, recipe):
-    assert alice.save(recipe, rows=["nothing"]).json() == {
-        "detail": "This layout names an item that is not in the recipe"}
+    assert alice.save(recipe, rows=["nothing"]).json()["detail"] == {
+        "code": "invalid_request", "message": "This layout names an item that is not in the recipe"}
 
 
 def test_every_field_is_required(client, alice, recipe):

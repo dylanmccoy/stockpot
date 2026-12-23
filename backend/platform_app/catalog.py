@@ -14,6 +14,7 @@ from platform_app.observations import Observation, record
 from platform_app.persistence import execute, uid
 
 from platform_app.catalog_values import key
+from platform_app.refusals import refuse
 
 
 
@@ -197,7 +198,7 @@ def create_category(c, actor, payload):
     h = actor["household_id"]
     if one(c, """SELECT id FROM food_categories WHERE normalized=:n AND
         (household_id IS NULL OR household_id=:h)""", n=key(name), h=h):
-        raise HTTPException(409, "Category already exists")
+        raise refuse(409, "already_exists", "Category already exists")
     identity = uid()
     execute(c, "INSERT INTO food_categories VALUES (:id,:h,:name,:n)", id=identity, h=h, name=name, n=key(name))
     return visible(c, "food_categories", identity, h)
@@ -210,10 +211,10 @@ def create_food(c, actor, payload):
         visible(c, "food_categories", payload.category_id, h)
     if one(c, """SELECT id FROM food_aliases WHERE normalized=:n AND
         (household_id IS NULL OR household_id=:h)""", n=key(name), h=h):
-        raise HTTPException(409, "Name already belongs to a food alias")
+        raise refuse(409, "already_exists", "Name already belongs to a food alias")
     if one(c, """SELECT id FROM foods WHERE normalized=:n AND form=:form
         AND (household_id IS NULL OR household_id=:h)""", n=key(name), form=key(payload.form), h=h):
-        raise HTTPException(409, "Food already exists; select its identity")
+        raise refuse(409, "already_exists", "Food already exists; select its identity")
     identity = uid()
     execute(c, """INSERT INTO foods(id,household_id,name,normalized,form,category_id,status)
         VALUES (:id,:h,:name,:n,:form,:category,'draft')""", id=identity, h=h, name=name,
@@ -238,7 +239,7 @@ def create_alias(c, actor, identity, payload):
     if one(c, """SELECT id FROM food_aliases WHERE normalized=:n AND
         (household_id IS NULL OR household_id=:h)""", n=normalized, h=h) or one(c, """SELECT id FROM foods
         WHERE normalized=:n AND (household_id IS NULL OR household_id=:h)""", n=normalized, h=h):
-        raise HTTPException(409, "Name already belongs to a food or alias")
+        raise refuse(409, "already_exists", "Name already belongs to a food or alias")
     result = uid()
     execute(c, "INSERT INTO food_aliases VALUES (:id,:h,:food,:name,:n)",
             id=result, h=h, food=identity, name=name, n=normalized)
@@ -252,7 +253,7 @@ def create_relation(c, actor, identity, payload):
     rows = execute(c, """SELECT source_id,target_id,kind FROM food_relations
         WHERE household_id IS NULL OR household_id=:h""", h=h).mappings().all()
     if any(r["source_id"] == identity and r["target_id"] == payload.target_id and r["kind"] == payload.kind for r in rows):
-        raise HTTPException(409, "Relationship already exists")
+        raise refuse(409, "already_exists", "Relationship already exists")
     edges = {}
     for row in rows:
         edges.setdefault(row["source_id"], []).append(row["target_id"])
