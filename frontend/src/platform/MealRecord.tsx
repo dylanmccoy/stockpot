@@ -8,6 +8,7 @@ import {
 } from "./cookSessionApi";
 import { readable } from "./readableAmount";
 import { usePanelRequest } from "./usePanelRequest";
+import "./MealRecord.css";
 
 /** An amount with its unit. Counted things need none. */
 export const measured = (amount: string, unit: string | null) =>
@@ -19,6 +20,18 @@ export const kept = (balance: { state: string; basis: string }) =>
     .filter(Boolean)
     .map((detail) => ` (${detail})`)
     .join("");
+
+/** Stock of the food that a short line could not use, so that nobody takes it for none. */
+export const unusedText = ({ unused }: Pick<RecordLine, "unused">) =>
+  "In stock but not used for this line: " +
+  unused
+    .map(
+      (each) =>
+        measured(each.value, each.unit) +
+        kept(each) +
+        (each.stale ? " (waiting for a new count)" : ""),
+    )
+    .join(", ");
 
 function Recorded({ line }: { line: RecordLine }) {
   return (
@@ -41,6 +54,7 @@ function Recorded({ line }: { line: RecordLine }) {
         </span>
       ))}{" "}
       · {line.reason}
+      {line.unused.length > 0 && <> · {unusedText(line)}</>}
       {line.estimated && line.changes.length > 0 && <> · Estimated</>}
       {line.note && <> · Note: {line.note}</>}
     </li>
@@ -52,11 +66,14 @@ export function MealRecord({
   id,
   saved = null,
   names,
+  nested = false,
 }: {
   id: string;
   /** The record, when this device just made it. */
   saved?: CookRecord | null;
   names?: Record<string, string>;
+  /** Shown below a heading of level 4. */
+  nested?: boolean;
 }) {
   const [found, setFound] = useState<CookRecord | null>(null);
   const { read, run, busy, error } = usePanelRequest();
@@ -90,9 +107,12 @@ export function MealRecord({
       </>
     );
   const named = names ?? scopeNames(record.scopes);
+  const [Title, Part] = nested
+    ? (["h5", "h6"] as const)
+    : (["h3", "h4"] as const);
   return (
     <section aria-label="Cook record" className="meal-record">
-      <h3>Cook record</h3>
+      <Title>Cook record</Title>
       <p>
         {record.meal_name && record.meal_name + " · "}Recorded{" "}
         {startedAt(record.created_at)} by {record.recorded_by}.
@@ -101,7 +121,7 @@ export function MealRecord({
       {record.expansion.problem && <TooManyLinks />}
       {record.scopes.map((scope) => (
         <section key={scope.scope_id} aria-label={named[scope.scope_id]}>
-          <h4>{named[scope.scope_id]}</h4>
+          <Part>{named[scope.scope_id]}</Part>
           {scope.lines.length ? (
             <ul>
               {scope.lines.map((line) => (
@@ -121,6 +141,7 @@ export function MealRecord({
 export function MealHistory({ recipeId }: { recipeId: string }) {
   const [meals, setMeals] = useState<CookRecordSummary[]>([]);
   const [open, setOpen] = useState("");
+  const [all, setAll] = useState(false);
   const { read, run, busy, error } = usePanelRequest();
   const load = useCallback(
     () =>
@@ -147,7 +168,7 @@ export function MealHistory({ recipeId }: { recipeId: string }) {
           </button>
         </>
       )}
-      {meals.slice(0, 10).map((meal) => {
+      {(all ? meals : meals.slice(0, 10)).map((meal) => {
         const name = `${meal.meal_name ?? meal.dish_titles.join(", ")}, ${startedAt(meal.created_at)}`;
         return (
           <article key={meal.id}>
@@ -158,10 +179,15 @@ export function MealHistory({ recipeId }: { recipeId: string }) {
             >
               {name}
             </button>
-            {open === meal.id && <MealRecord id={meal.id} />}
+            {open === meal.id && <MealRecord id={meal.id} nested />}
           </article>
         );
       })}
+      {!all && meals.length > 10 && (
+        <button type="button" onClick={() => setAll(true)}>
+          Show {meals.length - 10} earlier meals
+        </button>
+      )}
     </section>
   );
 }

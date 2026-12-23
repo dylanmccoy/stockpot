@@ -113,6 +113,7 @@ def test_a_single_dish_is_reviewed_and_completed(platform):
         "kind": "raw", "original": "100 g butter", "food": "Butter", "unit": "g", "requested": "100",
         "available": "250", "actual": "100", "optional": False, "estimated": False, "needs_approval": False,
         "on_hand": [{"unit": "g", "state": "", "basis": "", "value": "250", "estimated": False}], "reason": "Deducted",
+        "unused": [],
         "changes": [{"food_id": BUTTER, "unit": "g", "state": "", "basis": "", "before": "250", "after": "150",
                      "amount": "100", "estimated": False}]}
 
@@ -235,6 +236,59 @@ def test_an_unapproved_estimate_is_skipped(platform):
     record = recorded(client, again, shown, operation="accept", edits=[change(shown, accept_estimate=True)])
     assert (told(record), lines(record)[0]["estimate_accepted"]) == ([("Butter", "100", "100")], True)
     assert balance(client) == [("0", True)]
+
+
+def test_accepting_one_estimate_still_takes_the_exact_lines(platform):
+    client = platform.register()
+    count(client, BUTTER, "500")
+    ranged = cook(client, "Range", line("40-60 g butter", {
+        "food": "butter", "food_id": BUTTER, "amount": {"min": "40", "max": "60", "unit": "g"}}))
+    exact = cook(client, "Exact", butter("50"))
+    session = cook_session(client, [dish_of(ranged, id="range"), dish_of(exact, id="exact")])
+    shown = review(client, session)
+    assert (lines(shown, "range")[0]["needs_approval"], lines(shown, "exact")[0]["needs_approval"]) == (True, False)
+    record = recorded(client, session, shown, edits=[change(shown, 0, "range", accept_estimate=True)])
+    assert (told(record, "range"), told(record, "exact")) == ([("Butter", "60", "60")], [("Butter", "50", "50")])
+    # What the range left is a guess from here on.
+    assert (lines(record, "exact")[0]["estimated"], balance(client)) == (True, [("390", True)])
+
+
+def test_an_emptied_estimate_asks_for_no_approval(platform):
+    client = platform.register()
+    red_food = stocked(client, "500", estimated=True)
+    red = recipe(client, "red", {**plain_sauce(), "outputs": [
+        {"id": "temp:red", "label": "Sauce", "food_id": red_food, "yield": {"amount": "400", "unit": "g"}}]})
+    pasta = cook(client, "Pasta", components=[use(red, "200")])
+    session = cook_session(client, [dish_of(pasta, id="dish")])
+    count(client, red_food, "0", operation="empty", version=1, estimated=True)
+    only, = lines(review(client, session))
+    assert (only["needs_approval"], only["reason"]) == (False, "Current stock limited deduction")
+
+
+NOT_USED = "Not enough stock that this line can use. It could not use other stock of this food"
+
+
+def test_stock_a_line_cannot_use_is_not_called_none(platform):
+    client = platform.register()
+    session, _ = toast(client, stocked="300", state="frozen")
+    count(client, BUTTER, "2", "package", operation="packs")
+    count(client, BUTTER, "60", operation="loose")
+    shown = review(client, session)
+    only, = lines(shown)
+    assert (only["available"], only["actual"], only["reason"]) == ("60", "60", NOT_USED)
+    assert [(each["value"], each["unit"], each["state"], each["stale"]) for each in only["unused"]] == [
+        ("300", "g", "frozen", False), ("2", "package", "", False)]
+    kept, = lines(recorded(client, session, shown))
+    assert (kept["actual"], kept["reason"], kept["unused"]) == ("60", NOT_USED, only["unused"])
+
+
+def test_stock_waiting_for_a_count_is_not_called_none(platform):
+    client = platform.register()
+    session, _ = toast(client, stocked="500")
+    recount(client, BUTTER)
+    only, = lines(review(client, session))
+    assert (only["available"], only["reason"]) == ("0", NOT_USED)
+    assert [(each["value"], each["stale"]) for each in only["unused"]] == [("500", True)]
 
 
 def test_lines_that_take_nothing_say_why(platform):

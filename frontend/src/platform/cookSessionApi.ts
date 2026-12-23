@@ -181,6 +181,8 @@ type CookLine = {
   estimated: boolean;
   actual: string;
   changes: StockChange[];
+  /** Other stock of the food, when the line comes short: another form or unit, or `stale`, which waits for a new count. */
+  unused: Array<OnHand & { stale: boolean }>;
   reason: string;
 };
 export type ReviewLine = CookLine & {

@@ -1,11 +1,9 @@
-.meal-completion ul,
-.meal-record ul {
+.meal-completion ul {
   list-style: none;
   padding: 0;
 }
 
-.meal-completion li,
-.meal-record li {
+.meal-completion li {
   border-block-end: 1px solid #c5ccc4;
   overflow-wrap: anywhere;
   padding-block: 0.5rem;

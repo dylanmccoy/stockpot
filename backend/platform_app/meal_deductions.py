@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from platform_app import draw_down, stock, stock_check
 from platform_app.database import one
 from platform_app.measurements import trusted_estimates
-from platform_app.persistence import encode
+from platform_app.persistence import encode, execute
 
 
 @dataclass(eq=False)
@@ -179,9 +179,13 @@ def propose(connection, actor, found):
     return shown
 
 
-def deduct(connection, actor, found, edits, *, operation_id, reason):
-    """Take every line from stock as the cook edited it, and return the effect of each by line."""
-    return _take(connection, actor, found, edits, operation_id, reason)
+def deduct(connection, actor, found, reviewed, edits, *, operation_id, reason):
+    """Take every line from stock as the cook edited it, and return the effect of each by line.
+
+    `reviewed` is what `propose` showed, and stock has not changed since. So a line that needed no
+    approval then can only meet an estimate that this cook accepted on a line before it.
+    """
+    return _take(connection, actor, found, edits, operation_id, reason, reviewed)
 
 
 @contextmanager
@@ -194,24 +198,32 @@ def _undone(connection):
         trial.rollback()
 
 
-def _take(connection, actor, found, edits, operation_id, reason):
+def _take(connection, actor, found, edits, operation_id, reason, reviewed=None):
     """Each line in turn against what the lines before it left, listed as the meal is shown."""
-    taken = {line.key: _taken(connection, actor, line, edits.get(line.key), operation_id, reason) for line in found}
+    taken = {line.key: _taken(connection, actor, line, edits.get(line.key), operation_id, reason,
+                              reviewed and reviewed[line.key]["needs_approval"]) for line in found}
     return {line.key: taken[line.key] for line in sorted(found, key=lambda line: line.position)}
 
 
-def _taken(connection, actor, line, edit, operation_id, reason):
+def _taken(connection, actor, line, edit, operation_id, reason, needs_approval=None):
     view = line.view
     if not line.row:
-        return {**view, "available": None, "on_hand": [], "needs_approval": False, "actual": "0", "changes": [],
+        return {**view, "available": None, "on_hand": [], "unused": [], "needs_approval": False, "actual": "0", "changes": [],
                 "reason": line.reason}
     held = _on_hand(connection, actor, line.row)
     estimated = view["estimated"] or any(balance["estimated"] for balance, _ in held)
-    trusted = trusted_estimates(connection, actor["household_id"])["enabled"]
-    effect = _effect(connection, actor, line.row, edit, operation_id, reason)
+    if needs_approval is None:
+        needs_approval = estimated and not trusted_estimates(connection, actor["household_id"])["enabled"]
+    effect = _effect(connection, actor, line.row, draw_down.Edit(
+        requirement_id=line.row["requirement_id"], amount=edit.amount if edit else None, skip=bool(edit and edit.skip),
+        accept_estimate=not needs_approval or bool(edit and edit.accept_estimate)), operation_id, reason)
+    available = sum((Fraction(balance["value"]) * factor for balance, factor in held), Fraction())
+    unused = _unused(connection, actor, line.row) if available < Fraction(effect["requested"]) else []
+    if unused and effect["reason"] == draw_down.LIMITED:
+        effect["reason"] = "Not enough stock that this line can use. It could not use other stock of this food"
     return {**view, "requested": effect["requested"], "estimated": estimated,
-            "available": str(sum((Fraction(balance["value"]) * factor for balance, factor in held), Fraction())),
-            "on_hand": [balance for balance, _ in held], "needs_approval": estimated and not trusted,
+            "available": str(available),
+            "on_hand": [balance for balance, _ in held], "unused": unused, "needs_approval": needs_approval,
             "actual": effect["actual"], "changes": [_change(connection, change) for change in effect["changes"]],
             "reason": "Skipped by the cook" if edit and edit.skip else effect["reason"]}
 
@@ -229,19 +241,26 @@ def _on_hand(connection, actor, row):
     return held
 
 
+def _unused(connection, actor, row):
+    """Counted stock of the same food that this line cannot use: another form or unit, or waiting for a new count."""
+    usable = {(source["key"][1], source["key"][2], source["key"][3]) for source in row["deduction_resources"]}
+    return [{**balance, "estimated": bool(balance["estimated"]), "stale": bool(balance["stale"])}
+            for balance in execute(connection, """SELECT unit, state, basis, value, estimated, stale FROM stock_balances
+                WHERE household_id=:h AND food_id=:f AND unit!='presence' ORDER BY unit, state, basis""",
+                h=actor["household_id"], f=row["food_id"]).mappings()
+            if Fraction(balance["value"]) and (balance["stale"] or (balance["unit"], balance["state"], balance["basis"]) not in usable)]
+
+
 def _effect(connection, actor, row, edit, operation_id, reason):
-    asked = [draw_down.Edit(requirement_id=row["requirement_id"], amount=edit.amount,
-                            accept_estimate=edit.accept_estimate, skip=edit.skip)] if edit else []
     trial = connection.begin_nested()
     try:
-        effect, = draw_down.take(connection, actor, [row], asked,
-                                 operation_id=operation_id, reason=reason)
+        effect, = draw_down.take(connection, actor, [row], [edit], operation_id=operation_id, reason=reason)
     except HTTPException as exc:
         trial.rollback()
-        if exc.status_code != 422:
+        if exc.detail != stock.UNBOUNDED:
             raise
         # Edits were checked before. Only a planned amount can be too long for a stock record.
-        return {"requested": edit.amount if edit and edit.amount is not None else row["requested"], "actual": "0", "changes": [],
+        return {"requested": row["requested"] if edit.amount is None else edit.amount, "actual": "0", "changes": [],
                 "reason": "Too precise an amount for a stock record, so nothing is taken"}
     trial.commit()
     return effect

@@ -16,6 +16,10 @@ from platform_app.database import one
 from platform_app.measurements import trusted_estimates
 
 
+# Why a line got less than it asked for.
+LIMITED = "Current stock limited deduction"
+
+
 class BalanceKey(NamedTuple):
     """The stock balance of one food in one unit, form and package basis."""
 
@@ -64,13 +68,13 @@ def edited(row, edit):
 def quantity(value):
     """An amount the cook typed, or a refusal."""
     if not value or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", value):
-        raise HTTPException(422, "Enter a bounded nonnegative quantity")
+        raise HTTPException(422, stock.UNBOUNDED)
     try:
         n = Fraction(value)
     except (ValueError, ZeroDivisionError):
-        raise HTTPException(422, "Enter a bounded nonnegative quantity")
+        raise HTTPException(422, stock.UNBOUNDED)
     if n > 10**12 or n.denominator > 10**12:
-        raise HTTPException(422, "Enter a bounded nonnegative quantity")
+        raise HTTPException(422, stock.UNBOUNDED)
     return n
 
 
@@ -151,4 +155,4 @@ def _deduct(connection, actor, row, effect, requested, approved, operation_id, r
             break
     effect["actual"] = str(requested - remaining)
     effect["reason"] = ("Current stock is estimated; approval required" if remaining and unapproved else
-                        "Current stock limited deduction" if remaining else "Deducted")
+                        LIMITED if remaining else "Deducted")

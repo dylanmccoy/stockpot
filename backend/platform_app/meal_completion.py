@@ -125,7 +125,7 @@ def complete(engine, actor, identity, payload, clock):
         if payload.deduct:
             if meal_deductions.propose(connection, actor, found) != reviewed:
                 raise stale_edit("stock_changed", "Stock changed since this review. Review the meal again.")
-            taken = meal_deductions.deduct(connection, actor, found, edits, operation_id=payload.operation_id,
+            taken = meal_deductions.deduct(connection, actor, found, reviewed, edits, operation_id=payload.operation_id,
                                            reason="Cook " + record_id)
         else:
             taken = {key: _untaken(line, edits.get(key)) for key, line in reviewed.items()}
@@ -146,7 +146,7 @@ def complete(engine, actor, identity, payload, clock):
 
 def _untaken(line, edit):
     amount = line["requested"] if not edit or edit.amount is None else str(draw_down.quantity(edit.amount))
-    return {**line, "requested": amount, "actual": "0", "changes": [],
+    return {**line, "requested": amount, "actual": "0", "changes": [], "unused": [],
             "reason": line["reason"] if line["available"] is None else NOT_DEDUCTED}
 
 

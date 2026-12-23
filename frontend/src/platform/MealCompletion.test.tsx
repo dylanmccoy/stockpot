@@ -55,6 +55,7 @@ const line = (over: object = {}) => ({
   on_hand: [
     { unit: "g", state: "", basis: "", value: "100", estimated: false },
   ],
+  unused: [],
   needs_approval: false,
   actual: "100",
   changes: [],
@@ -209,7 +210,9 @@ test("a refused completion keeps the edits and waits", async () => {
   expect(screen.getByText("Changed since your last review.")).toBeVisible();
   expect(panel().getByText(/It was going to take 100 g/)).toBeVisible();
   expect(amount()).toHaveValue("80");
-  expect(screen.getByText("Takes 60 g. That is all there is.")).toBeVisible();
+  expect(
+    screen.getByText("Takes 60 g. Current stock limited deduction."),
+  ).toBeVisible();
   expect(sent(calls, COMPLETE)).toHaveLength(1);
   expect(screen.queryByText("Recorded.")).toBeNull();
   await user.click(button("Record this meal"));
@@ -486,4 +489,53 @@ test("a typed amount follows its line into another unit", async () => {
   expect(sent(calls, COMPLETE)[1].body.edits).toMatchObject([
     { amount: "100" },
   ]);
+});
+
+test("stock a line cannot use is shown and never called none", async () => {
+  const frozen = { unit: "g", state: "frozen", basis: "", estimated: false };
+  const reason =
+    "Not enough stock that this line can use. It could not use other stock of this food";
+  const { user } = await reviewed({
+    [REVIEW]: review("r", [
+      line({
+        available: "0",
+        actual: "0",
+        on_hand: [],
+        unused: [
+          { ...frozen, value: "300", stale: false },
+          { ...frozen, state: "", value: "500", stale: true },
+        ],
+        reason,
+      }),
+    ]),
+  });
+  expect(
+    screen.getByText(
+      /Can use 0 g · In stock but not used for this line: 300 g \(frozen\), 500 g \(waiting for a new count\)$/,
+    ),
+  ).toBeVisible();
+  expect(document.body).not.toHaveTextContent(/Available/);
+  await user.clear(amount());
+  await user.type(amount(), "80");
+  expect(screen.getByText(`Takes 0 g. ${reason}.`)).toBeVisible();
+});
+
+test("an amount above what is there takes what the line can use", async () => {
+  const { user } = await reviewed();
+  await user.clear(amount());
+  await user.type(amount(), "120");
+  expect(
+    screen.getByText("Takes 100 g. That is all this line can use."),
+  ).toBeVisible();
+});
+
+test("a late review reaches no other account", async () => {
+  let answer!: (reply: object) => void;
+  const { user } = await mount({
+    [REVIEW]: () => new Promise((resolve) => (answer = resolve)),
+  });
+  await user.click(start());
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => answer(review()));
+  expect(screen.queryByText(/^Review what this meal takes/)).toBeNull();
 });

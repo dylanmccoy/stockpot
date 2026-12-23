@@ -269,6 +269,7 @@ test("cook history shows meals and earlier retained outputs", async () => {
     unit: "g",
     requested: "100",
     actual: "60",
+    unused: [],
     optional: false,
     estimated: false,
     estimate_accepted: false,

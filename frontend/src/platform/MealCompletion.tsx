@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { startedAt, type CookReview, type ReviewLine } from "./cookSessionApi";
-import { kept, measured, TooManyLinks } from "./MealRecord";
+import { kept, measured, TooManyLinks, unusedText } from "./MealRecord";
 import { exact, readable, toNumber } from "./readableAmount";
 import type { useCookSession } from "./useCookSession";
 import { errorText, usePanelRequest } from "./usePanelRequest";
@@ -85,10 +85,15 @@ function taking(line: ReviewLine, edit: Edit, shared: boolean) {
       (short > 1e-9 ? ` ${line.reason}.` : "")
     );
   }
-  const enough = toNumber(asked) <= toNumber(line.available!);
+  if (toNumber(asked) <= toNumber(line.available!))
+    return `Takes ${measured(asked, line.unit)}.`;
+  // The review says why it came short, unless it did not, or only lacked an approval.
+  const short = toNumber(line.actual) < toNumber(line.requested!);
   return (
-    `Takes ${measured(enough ? asked : line.available!, line.unit)}.` +
-    (enough ? "" : " That is all there is.")
+    `Takes ${measured(line.available!, line.unit)}. ` +
+    (short && !line.needs_approval
+      ? line.reason + "."
+      : "That is all this line can use.")
   );
 }
 
@@ -165,7 +170,7 @@ export function MealCompletion({
     if (!next) return;
     const old = new Map(listed(last).map(({ key, line }) => [key, line]));
     const now = listed(next);
-    const kept = now
+    const moved = now
       .filter(({ key }) => edits[key])
       .map(({ key, line }) => ({
         key,
@@ -181,12 +186,12 @@ export function MealCompletion({
           .map(({ key }) => [key, old.get(key)!]),
       ),
     );
-    setEdits(Object.fromEntries(kept.map(({ key, edit }) => [key, edit])));
+    setEdits(Object.fromEntries(moved.map(({ key, edit }) => [key, edit])));
     setReview(next);
     setNotice(
       said +
         "This is a new review with your changes kept. Check it, then record the meal again." +
-        kept.map(({ said }) => said).join(""),
+        moved.map(({ said }) => said).join(""),
     );
   }
   async function complete() {
@@ -254,21 +259,15 @@ export function MealCompletion({
           return (
             <p key={each.id}>
               A {name} is waiting.{" "}
-              <button
-                type="button"
-                disabled={busy}
-                aria-label={`Open the ${name}`}
-                onClick={() => show(each)}
-              >
-                Open it
+              <button type="button" disabled={busy} onClick={() => show(each)}>
+                Open<span className="visually-hidden"> the {name}</span>
               </button>{" "}
               <button
                 type="button"
                 disabled={busy}
-                aria-label={`Discard the ${name}`}
                 onClick={() => void discard(each.id)}
               >
-                Discard it
+                Discard<span className="visually-hidden"> the {name}</span>
               </button>
             </p>
           );
@@ -435,7 +434,8 @@ function LineReview({
   return (
     <li>
       <p>
-        {title} · Needs {measured(line.requested!, line.unit)} · Available{" "}
+        {title} · Needs {measured(line.requested!, line.unit)} ·{" "}
+        {line.unused.length ? "Can use" : "Available"}{" "}
         {line.estimated ? "about " : ""}
         {measured(line.available, line.unit)}
         {line.on_hand.some(
@@ -450,6 +450,7 @@ function LineReview({
             )
           </>
         )}
+        {line.unused.length > 0 && <> · {unusedText(line)}</>}
       </p>
       {changed}
       <p className="line-taking">
