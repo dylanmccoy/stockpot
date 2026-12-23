@@ -265,9 +265,7 @@ isolate households before admitting them, but that work is deferred.
 - The accepted household boundary is recorded in the
   [domain glossary](../../CONTEXT.md) and
   [independent-households ADR](../../docs/adr/0001-independent-households.md).
-  The [deployment outline](../../docs/deployment.md) remains a concise overview;
-  the [roadmap](../../docs/features.md#deployment-direction-2026-09-05) retains
-  the later hosting exploration. This spec owns the scope of this delivery.
+  The [deployment outline](../../docs/deployment.md) remains a concise overview. This spec owns the scope of this delivery.
 - The target Windows/WSL installation has not been inspected in this session.
   Exact setup inputs and any Windows/Tailscale actions requiring the owner's
   machine or account are installation details, not reasons to implement a

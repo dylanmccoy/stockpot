@@ -33,7 +33,7 @@ UNIQUE_HTML = b"""<html><h1>Unique Soup</h1><h2>Ingredients</h2><ul><li>Water</l
 
 
 def _seed_populated_installation(tmp_path: Path):
-    """Build a populated disposable v2 installation with shared artifacts, pending import, and evidence."""
+    """Build a populated disposable platform installation with shared artifacts, pending import, and evidence."""
     db_path = tmp_path / "live" / "platform.sqlite"
     app = create_app(db_path, "fixture-code")
     with TestClient(app) as client:

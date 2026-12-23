@@ -15,7 +15,7 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | Document | Decision it owns |
 | --- | --- |
 | [Architecture assessment](architecture.md) | Evidence from the current code, alternatives, reuse, storage, transaction and rollout strategy |
-| [Platform data model](data-model.md) | Shipped storage, proposed relationships and executable examples |
+| [Platform data model](data-model.md) | Shipped storage, relationships and executable examples |
 | [Product specification](spec.md) | Recipe lifecycle, stock, shopping, personalization and interaction rules |
 | [Domain glossary](../../CONTEXT.md) | Shared terms |
 | [API conventions](api-conventions.md) | Names, errors, edits, previews, approvals, lists and background jobs in the JSON API |
@@ -23,13 +23,13 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Import and inference](import.md) | Source acquisition, validation, queued jobs and review |
 | [Evaluation and improvement](evaluation.md) | Datasets, scoring, replay and reviewed Codex-assisted improvements |
 | [Engineering and meals](engineering.md) | Coordinated cooking, retained scenarios and mapping of all 38 earlier issues |
-| [Roadmap](tickets/README.md) | Direct prerequisites, release passes and four conditional follow-ups |
+| [Roadmap](tickets/README.md) | Direct prerequisites, release passes, household use and deferred tickets |
 | [Foundation](tickets/README.md#foundation) and [parallel plan](tickets/parallel-plan.md) | Five prerequisites, queue ownership and handoffs for remaining tickets |
 | [Acceptance criteria](acceptance.md) | Approved behavior for the original 16 batches and shared criteria for all tickets |
 | [Decisions and gaps](followups.md) | Choices made during implementation, plus known bugs and gaps with their owners |
-| [Separate local AI handoff](../local-ai-handoff.md) | Optional broker improvements owned by another project |
+| [Separate local AI handoff](../local-ai-handoff.md) | What Stockpot needs from the queue, which another project owns |
 
-These documents govern the next build. [Household privacy](../adr/0001-independent-households.md) remains in force. Earlier v1 plans describe existing behavior. The [engineering reconciliation](engineering.md) states which earlier requirements carry forward. The broker handoff creates no delivery dependency. Decisions about preferred libraries, migration tooling and numerical guardrails are initial engineering recommendations subject to evidence.
+These documents govern the next build. [Household privacy](../adr/0001-independent-households.md) remains in force. V1 plans do not apply. The [engineering reconciliation](engineering.md) states which earlier requirements carry forward. The broker handoff creates no delivery dependency. Decisions about preferred libraries, migration tooling and numerical guardrails are initial engineering recommendations subject to evidence.
 
 ## Shared requirements for every ticket
 

@@ -9,8 +9,7 @@ Full architecture and the command table are in the root `AGENTS.md`.
 
 ## Read only what the ticket cites
 
-`.scratch/backend-v1/spec.md` is ~1700 lines (v1 planning was archived there
-from `docs/spec.md` — the `docs/` path no longer exists). Do **not** read it
+`.scratch/backend-v1/spec.md` is ~1700 lines. Do **not** read it
 whole. Every feature area maps to 2–3 sections and one test file — read those,
 nothing else. The ticket's **Spec:** field names the exact anchors.
 
@@ -34,9 +33,7 @@ cited section.
 | Concurrency / transactions | 6 | `tests/test_transactions.py`, `tests/test_concurrency.py` |
 | Locked contract oracles (R-7) | 7 "Locked contract oracles" | per oracle-lock ticket |
 
-All data-model tables live in `.scratch/backend-v1/spec.md` §1. Phase checkboxes
-to tick on close: `.scratch/backend-v1/issues/phase-N.md`. Ticket dependency
-order and the R-7 rules: `.scratch/backend-v1/issues/README.md`.
+All data-model tables live in `.scratch/backend-v1/spec.md` §1.
 
 ## File map (`backend/app/`)
 
@@ -67,11 +64,6 @@ order and the R-7 rules: `.scratch/backend-v1/issues/README.md`.
 - Handlers never commit; use `db.flush()` when ids or defaults are needed before returning. Missing row → `HTTPException(404)`.
 - `TransactionRoute` owns the commit; `get_db` owns session lifetime. A Core
   `UPDATE` does **not** fire the ORM `onupdate` — bind `_utcnow()` explicitly.
-- The three R-7 oracle-lock tickets (`phase-4a`, `-5a`, `-6a`) deliver an
-  **accepted, locked, non-green** black-box suite. They do not go green. Every
-  other ticket ends `cd backend && uv run pytest -n auto --dist worksteal` green.
 - `.scratch/backend-v1/spec.md` is edited only via a paired spec+test change
-  when a locked oracle proves it wrong (`.scratch/backend-v1/plan.md`
-  §Independent contract-test gate).
-- Do not read `docs/frontend/` — it is not backend implementation authority
-  (`.scratch/backend-v1/plan.md` §"Phase scope fence").
+  when a locked oracle proves it wrong.
+- Do not read `docs/frontend/` — it is not backend implementation authority.
