@@ -382,9 +382,11 @@ test.each([
   ["sufficient", {}, /Sufficient$/],
   [
     "sufficient",
-    { row: { estimated: true } },
+    { row: { approximate: true } },
     /Sufficient, going by an estimate$/,
   ],
+  // The server marks a covered range as estimated too, though nothing is.
+  ["sufficient", { row: { estimated: true } }, /Sufficient$/],
   ["always", {}, /Sufficient$/],
   ["out", { share: gone }, /Missing · 10 g not covered$/],
   ["short", { share: gone }, /Missing · 10 g not covered$/],

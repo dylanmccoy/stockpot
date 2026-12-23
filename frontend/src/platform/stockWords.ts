@@ -35,7 +35,7 @@ function stockWord(
     return "Unmeasured" + (presence ? ", " + presence : "");
   }
   if (row.status === "sufficient" || row.status === "always")
-    return "Sufficient" + (row.estimated ? ", going by an estimate" : "");
+    return "Sufficient" + (row.approximate ? ", going by an estimate" : "");
   if (row.status === "out" || row.status === "short")
     return held ? "Short" : "Missing";
   if (row.status === "available" || row.status === "low")

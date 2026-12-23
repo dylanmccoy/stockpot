@@ -341,7 +341,7 @@ export const rowOf = (
   included: true,
   optional: false,
   status,
-  estimated: false,
+  approximate: false,
   stock_detail: [],
   ...over,
 });

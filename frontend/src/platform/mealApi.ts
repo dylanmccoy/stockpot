@@ -160,7 +160,8 @@ export type StockRow = {
   included: boolean;
   optional: boolean;
   status: string;
-  estimated: boolean;
+  /** Stock or a conversion is an estimate. A covered range is not one. */
+  approximate: boolean;
   stock_detail: Array<{ value: string }>;
 };
 export type Totals = {

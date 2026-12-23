@@ -112,7 +112,10 @@ export function MealEditor({
     (ReviewedPlan & { plan: string }) | null
   >(null);
   // Asked for again without success. They stay as totals but are not read as a meal.
-  const [unconfirmed, setUnconfirmed] = useState<typeof totals>(null);
+  const [unrefreshed, setUnrefreshed] = useState<typeof totals>(null);
+  // Shopping and Start can refresh them long after the render that they were pressed in.
+  const latest = useRef(totals);
+  latest.current = totals;
   const [totalsError, setTotalsError] = useState("");
   const [working, setWorking] = useState(false);
   // One reply serves both views. Each shows only once the cook opens it.
@@ -218,7 +221,7 @@ export function MealEditor({
   }, [plan, reviewRound]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const drawn =
-    totals?.plan === plan && totals !== unconfirmed ? totals.result : null;
+    totals?.plan === plan && totals !== unrefreshed ? totals.result : null;
   // Reading works them out too. Shopping and cooking start only from those on screen.
   const shownTotals = totalled ? totals : null;
   // The meal being read follows every edit.
@@ -275,7 +278,7 @@ export function MealEditor({
     } catch (e) {
       if (!current() || !wanted()) return;
       const refusal = whyRefused(e);
-      setUnconfirmed(totals);
+      setUnrefreshed(latest.current);
       const at = dishes.findIndex((d) => d.id === refusal?.dish_id);
       setTotalsError(
         (at < 0 ? "" : `${dishName(dishes[at], at)}: `) + errorText(e),
