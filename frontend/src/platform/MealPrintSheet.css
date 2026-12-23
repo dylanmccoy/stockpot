@@ -32,6 +32,12 @@
     margin-bottom: 0;
   }
 
+  /* Belongs with the first step. */
+  .print-sheet .as-written {
+    margin: 2pt 0;
+    break-after: avoid;
+  }
+
   /* What a plan adds reads apart from the author's words without colour. */
   .print-sheet :is(.reading-remark, .reading-owner) {
     display: block;

@@ -93,7 +93,7 @@ export function Method({
   return (
     <>
       <Title>Method</Title>
-      {!!stepNotes?.size && <p>{AS_WRITTEN}</p>}
+      {!!stepNotes?.size && <p className="as-written">{AS_WRITTEN}</p>}
       {!doc.steps.length && <p>Incomplete recipe · Steps are missing.</p>}
       <Lines
         lines={doc.steps}
