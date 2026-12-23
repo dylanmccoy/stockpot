@@ -16,7 +16,7 @@ from platform_app.ingredient_models import requirements
 
 
 class ScheduleError(ValueError):
-    """Why this cook session cannot be scheduled: `cycle`, `too_precise` or `invalid_minutes`."""
+    """Why this cook session cannot be scheduled: `cycle`, `too_precise`, `invalid_minutes` or `too_far`."""
 
     def __init__(self, code, message):
         super().__init__(message)
@@ -440,11 +440,13 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     kitchen = _Kitchen(tasks, unit)
     nodes, stopped = kitchen.arrange(node_limit)
     starts, least, total = kitchen.start, max(kitchen.path), kitchen.reach if firm else None
+    # No order is over sooner, whatever the missing minutes are. The cook has one pair of hands for all of them.
+    proven = (max(least, sum(kitchen.active), 0 if stopped else kitchen.reach) if total is None else
+              least if stopped else total)
     begin, outcome = 0, None
     if aim is not None:
         wanted = int(aim * unit)
-        outcome = ("impossible" if wanted < least else "unproven" if total is None else
-                   "met" if total <= wanted else "unproven" if stopped else "impossible")
+        outcome = ("impossible" if wanted < proven else "met" if total is not None and total <= wanted else "unproven")
         begin, starts = (None, starts) if total is None else (wanted - total, kitchen.latest(wanted))
 
     def told(value):
@@ -460,7 +462,7 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     return {"schema_version": 1, "preview_digest": snapshot["preview_digest"], "plating_minutes": str(plating),
             "target": None if aim is None else str(aim), "node_limit": node_limit, "start": told(begin),
             "finish": None if total is None or begin is None else told(begin + total), "total_minutes": told(total),
-            "lower_bound": told(least), "estimate": stopped, "nodes": nodes, "outcome": outcome,
+            "lower_bound": told(least), "proven_minutes": told(proven), "estimate": stopped, "nodes": nodes, "outcome": outcome,
             "dishes": [{"dish_id": name, "ready": told(done),
                         "hold_minutes": None if serving is None or done is None else told(serving - done)}
                        for name, done in ready.items()],

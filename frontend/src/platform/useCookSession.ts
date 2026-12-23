@@ -210,6 +210,7 @@ export function useCookSession(id: string) {
   async function reread() {
     const first = !timed.current;
     let slow: StoredCookSession | null = null;
+    let overtaken = false;
     for (;;) {
       const asked = Date.now();
       let found: StoredCookSession | null;
@@ -232,6 +233,11 @@ export function useCookSession(id: string) {
       // Only a read says what a timer has come to. Writes do not, so leave it out to compare them.
       const timers = found.timers.map(({ status: _, ...timer }) => timer);
       learn({ ...found, timers });
+      // The reply to a later change came first, and only a read tells the whole of what is newer.
+      if (!overtaken && found.version < known.current!.version) {
+        overtaken = true;
+        continue;
+      }
       const took = Date.now() - asked;
       // The device may have slept while it waited, so ask once more before trusting the time.
       const trusted = took <= SLOW_MS || !!slow;
@@ -449,7 +455,7 @@ export function useCookSession(id: string) {
       "/schedule",
       asked,
       (now) => now.schedule_version,
-      "Another device saved a schedule in the meantime, so yours was not saved. Save yours again if you still want it.",
+      "A schedule was saved in the meantime, from here or another device, so this one was not. Save it again if you still want it.",
       "PUT",
     );
     const { state, schedule_version } = known.current!;

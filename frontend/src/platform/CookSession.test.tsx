@@ -1689,7 +1689,9 @@ test("another device's schedule is shown before the cook replaces it", async () 
   await user.clear(plating());
   await user.type(plating(), "9");
   await user.click(button("Save schedule"));
-  await screen.findByText(/Another device saved a schedule in the meantime/);
+  await screen.findByText(
+    /A schedule was saved in the meantime, from here or another device/,
+  );
   await planText("to be ready at 12:30 PM");
   expect(plating()).toHaveValue("9");
   expect(versions(calls, SCHEDULE)).toEqual([1]);
@@ -1719,6 +1721,30 @@ test("a newer schedule replaces the one on screen", async () => {
   await screen.findByText(/The progress shown may be out of date/);
   await user.click(button("Load the schedule"));
   await planText("to be ready at 12:30 PM");
+});
+
+test("a read overtaken by a later reply is made again", async () => {
+  let answer!: (reply: object) => void;
+  const theirs = planned(2, { finish_at: at("12:30") });
+  const { calls, user } = await open({
+    [READ]: inTurn(
+      session(),
+      () => new Promise((resolve) => (answer = resolve)),
+      session({ version: 3, schedule: theirs, checks: [step("s1")] }),
+    ),
+    [CHECK]: inTurn(moved(scheduled(2, 2)), {
+      ...progress(3, step("s1")),
+      schedule_version: 2,
+    }),
+  });
+  await user.click(box(melt));
+  await waitFor(() => expect(sent(calls, CHECK)).toHaveLength(2));
+  await user.click(screen.getByText("Plan the times"));
+  await user.click(button("Save schedule"));
+  expect(plan()).toHaveTextContent("Load it before you replace it.");
+  await act(async () => answer(session({ version: 2, schedule: theirs })));
+  await planText("to be ready at 12:30 PM");
+  expect(sent(calls, READ)).toHaveLength(3);
 });
 
 test("a part recorded since the save is marked in the schedule", async () => {

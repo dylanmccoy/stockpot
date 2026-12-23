@@ -5,7 +5,7 @@ import { register, test } from "./fixtures";
 // The server runs on the real clock, so targets are in 2099 and worked times never depend on now.
 test.use({ timezoneId: "America/New_York" });
 
-type Session = { version: number; schedule: object | null };
+type Session = { id: string; version: number; schedule: object | null };
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
 const plan = (page: Page) => page.getByRole("region", { name: "Schedule" });
@@ -147,6 +147,38 @@ test("a time that the clocks skip is not taken", async ({ page }) => {
   await expect(plan(page)).toContainText("The clocks skip that time");
   await expect(page.getByLabel(/^Ready by/)).toHaveValue("2027-03-14T02:30");
   expect((await now()).schedule).toBeNull();
+});
+
+test("a time that comes twice keeps its hour", async ({ page }) => {
+  await register(page);
+  const now = await cook(page, [recipe("Stew", action("simmer", "5", "40"))]);
+  await open(page, "Stew");
+  await plan(page).getByText("Plan the times").click();
+  await page.getByLabel("Be ready by a time").check();
+  // Clocks in New York go back at 2:00 AM on Sunday 1 November 2099.
+  await page.getByLabel(/^Ready by/).fill("2099-11-01T01:30");
+  await expect(plan(page)).toContainText(/comes twice\. This is 1:30\sAM EDT/);
+  // Someone in another zone meant the second one. Changing the plating keeps it.
+  const { id, version } = await now();
+  await call(page, "PUT", `/cook-sessions/${id}/schedule`, {
+    version,
+    mode: "ready_by",
+    ready_by_at: "2099-11-01T06:30:00Z",
+    time_zone: "America/New_York",
+    plating_minutes: "0",
+  });
+  await page.reload();
+  await open(page, "Stew");
+  await expect(plan(page)).toContainText(
+    /Start at 1:45\sAM EDT to be ready at 1:30\sAM EST/,
+  );
+  await plan(page).getByText("Change the schedule").click();
+  await expect(plan(page)).toContainText(/comes twice\. This is 1:30\sAM EST/);
+  await page.getByLabel(/Plating time/).fill("5");
+  await button(page, "Save a new schedule").click();
+  await expect(plan(page)).toContainText(
+    /Start at 1:40\sAM EDT to be ready at 1:30\sAM EST/,
+  );
 });
 
 test("a schedule by keyboard, with an untimed task to repair", async ({

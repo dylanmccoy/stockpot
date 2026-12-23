@@ -11,6 +11,7 @@ from importlib.resources import files
 from platform_app import schedule
 
 MINUTE = 60_000_000  # In microseconds.
+FAR = 10**9  # The most minutes that the solver takes, about 1900 years.
 
 
 @cache
@@ -37,10 +38,12 @@ def work_out(snapshot, recorded, asked, now):
     start = now.replace(second=0, microsecond=0)
     start += timedelta(minutes=1 if start < now else 0)
     options = {"plating_minutes": asked["plating_minutes"], "recorded": recorded}
-    target = asked["ready_by_at"] and str(_between(start, datetime.fromisoformat(asked["ready_by_at"])))
-    solution = schedule.solve(snapshot, target=target, **options)
+    target = asked["ready_by_at"] and _between(start, datetime.fromisoformat(asked["ready_by_at"]))
+    if target is not None and abs(target) > FAR:
+        raise schedule.ScheduleError("too_far", "Choose a nearer time to be ready by")
+    solution = schedule.solve(snapshot, target=None if target is None else str(target), **options)
     outcome = solution["outcome"]
-    if target and outcome != "met" and solution["total_minutes"] is not None:
+    if outcome in ("impossible", "unproven") and solution["total_minutes"] is not None:
         solution = schedule.solve(snapshot, **options)
     row = {**asked, "saved_at": now.isoformat(), "from_at": start.isoformat(), "outcome": outcome, "solution": solution}
     dated({**row, "version": 0})
@@ -50,7 +53,7 @@ def work_out(snapshot, recorded, asked, now):
 def dated(row):
     """The schedule as a client reads it. A field that this schedule cannot tell is null.
 
-    With a time missing nothing has a finish. `lower_bound` still counts for sure, so it gives the earliest
+    With a time missing nothing has a finish. `proven_minutes` still counts for sure, so it gives the earliest
     finish or, for a target that may yet be met, the latest start. Nobody can say then when a task starts.
     """
     solution, start = row["solution"], datetime.fromisoformat(row["from_at"])
@@ -67,8 +70,8 @@ def dated(row):
                                         "plating_minutes", "outcome")},
         "preview_digest": solution["preview_digest"], "estimate": solution["estimate"],
         "start_at": at(solution["start"]) if firm else None, "finish_at": at(solution["finish"]),
-        "earliest_finish_at": None if firm else at(solution["lower_bound"]),
-        "latest_start_at": _add(target, "-" + solution["lower_bound"]).isoformat() if undated and target else None,
+        "earliest_finish_at": None if firm else at(solution["proven_minutes"]),
+        "latest_start_at": _add(target, "-" + solution["proven_minutes"]).isoformat() if undated and target else None,
         "late_minutes": None if late is None else str(late), "slack_minutes": solution["start"] if met else None,
         "dishes": [{"dish_id": dish["dish_id"], "ready_at": at(dish["ready"]),
                     "hold_minutes": dish["hold_minutes"]} for dish in solution["dishes"]],

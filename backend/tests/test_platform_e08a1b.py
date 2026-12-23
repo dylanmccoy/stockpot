@@ -194,7 +194,8 @@ def test_unknown_time_gives_no_firm_finish(kitchen):
                   action("serve", "5", after=["season"]))
     identity, _ = cooking(client, wait, method(action("cut", "5"), steps=["temp:admire"]))
     shown = planned(client, identity, plating_minutes="0")
-    assert told(shown) == {"earliest_finish_at": utc("17:50")}
+    # Cutting and serving are 10 minutes for one pair of hands.
+    assert told(shown) == {"earliest_finish_at": utc("17:55")}
     at = lines(shown)
     start, finish = at["mash", "pause"]
     assert start == finish == utc("17:45")
@@ -219,6 +220,23 @@ def test_a_target_with_missing_times_claims_only_bounds(kitchen, dusk):
     assert told(today) == {"earliest_finish_at": utc("18:35")}
     at = lines(today)
     assert at["mash", "boil"] == (utc("17:50"), utc("18:25")) and at["untimed", "salad"] == (None, None)
+
+
+@pytest.mark.parametrize("dishes, minutes", [
+    ([method(action("cook", "30")), method(action("cook", "30"))], 60),
+    # What follows the untimed task is work for the same hands.
+    ([method(action("taste", None, "0"), action("a", "30", after=["taste"]), action("b", "30", after=["taste"]))], 60),
+    # The best order takes 21 minutes, though its longest path and its hands-on time are 20.
+    ([method(action("a", "19")), method(action("b", "1", "20")), method(action("c", "0", "1"), action("d", "0", "0", after=["c"]))], 21)])
+def test_a_bound_counts_one_pair_of_hands(kitchen, dishes, minutes):
+    client = kitchen.register()
+    identity, _ = cooking(client, *dishes, UNTIMED)
+    evening = planned(client, identity, plating_minutes="0", ready_by_at=utc("21:00"))
+    latest = datetime.fromisoformat(utc("21:00")).timestamp() - minutes * 60
+    assert instant(evening["latest_start_at"]).timestamp() == latest
+    soon = planned(client, identity, 2, plating_minutes="0", ready_by_at=utc("18:00"))
+    assert (soon["outcome"], soon["latest_start_at"]) == ("impossible", None)
+    assert instant(soon["earliest_finish_at"]).timestamp() == datetime.fromisoformat(utc("17:45")).timestamp() + minutes * 60
 
 
 def test_a_stopped_search_is_an_estimate(kitchen, monkeypatch):
@@ -352,6 +370,16 @@ def test_a_plan_without_a_date_is_refused(kitchen):
         assert "past the last date" in response.json()["detail"]["message"]
     assert everything(kitchen) == before
     saved(check(client, identity, 1, ("mash", "step", step(made[0]))), 2)
+
+
+@pytest.mark.parametrize("year", ["0027", "9998"])
+def test_a_mistyped_year_is_named(kitchen, year):
+    client = kitchen.register()
+    identity, _ = four(client)
+    before = everything(kitchen)
+    response = put(client, identity, 1, ready_by_at=f"{year}-01-01T18:30:00+00:00")
+    assert response.status_code == 422 and "nearer time to be ready by" in response.json()["detail"]["message"]
+    assert everything(kitchen) == before
 
 
 def test_a_stale_schedule_changes_nothing(kitchen, dusk):

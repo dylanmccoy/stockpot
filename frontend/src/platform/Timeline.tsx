@@ -368,7 +368,7 @@ export function SessionSchedule({
       )}
       <details>
         <summary>{schedule ? "Change the schedule" : "Plan the times"}</summary>
-        <ScheduleForm schedule={behind ? null : schedule} save={save} />
+        <ScheduleForm schedule={schedule} behind={behind} save={save} />
       </details>
     </section>
   );

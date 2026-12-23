@@ -3,6 +3,8 @@ import type { Schedule, ScheduleRequest } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
 import { usePanelRequest } from "./usePanelRequest";
 
+const HOUR = 3_600_000;
+
 type Typed = {
   mode: ScheduleRequest["mode"];
   /** A local date and time of this device, such as 2027-01-01T18:30. */
@@ -25,9 +27,12 @@ const typedFrom = (saved: Schedule | null): Typed => ({
 /** Asks when to cook. What was typed stays until it is saved. */
 export function ScheduleForm({
   schedule,
+  behind,
   save,
 }: {
   schedule: Schedule | null;
+  /** A newer one was saved, which the cook has not seen. */
+  behind: boolean;
   /** Whether it was saved. */
   save: (asked: ScheduleRequest) => Promise<boolean>;
 }) {
@@ -36,14 +41,30 @@ export function ScheduleForm({
   const latest = useRef(typed);
   latest.current = typed;
   const target = useRef<HTMLInputElement>(null);
-  const shown = typed ?? typedFrom(schedule);
+  const saved = typedFrom(schedule);
+  const shown = typed ?? saved;
   const type = (change: Partial<Typed>) => setTyped({ ...shown, ...change });
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  // A time that was not changed keeps its instant, which its clock time alone does not tell when it comes twice.
+  const readyBy = new Date(
+    schedule?.ready_by_at && shown.readyBy === saved.readyBy
+      ? schedule.ready_by_at
+      : shown.readyBy,
+  );
+  const twice = [-HOUR, HOUR].some(
+    (apart) =>
+      !Number.isNaN(readyBy.getTime()) &&
+      localInput(new Date(readyBy.getTime() + apart)) === localInput(readyBy),
+  );
 
   function submit(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
-    const readyBy = new Date(shown.readyBy);
+    if (behind) {
+      setError("A newer schedule was saved. Load it before you replace it.");
+      return;
+    }
     if (shown.mode === "ready_by") {
       const wrong = Number.isNaN(readyBy.getTime())
         ? "Give the date and time to be ready by."
@@ -59,13 +80,13 @@ export function ScheduleForm({
     // Kept even if nothing was typed, so another device's schedule cannot replace what was sent.
     setTyped(shown);
     void run(async () => {
-      const saved = await save({
+      const done = await save({
         mode: shown.mode,
         ready_by_at: shown.mode === "ready_by" ? readyBy.toISOString() : null,
         time_zone: zone,
         plating_minutes: shown.plating,
       });
-      if (saved && sameValue(latest.current, shown)) setTyped(null);
+      if (done && sameValue(latest.current, shown)) setTyped(null);
     });
   }
   const mode = (value: Typed["mode"], text: string) => (
@@ -96,6 +117,17 @@ export function ScheduleForm({
             onChange={(e) => type({ readyBy: e.target.value })}
           />
         </label>
+      )}
+      {shown.mode === "ready_by" && twice && (
+        <p role="status">
+          The clocks go back, so this time comes twice. This is{" "}
+          {readyBy.toLocaleTimeString(undefined, {
+            hour: "numeric",
+            minute: "2-digit",
+            timeZoneName: "short",
+          })}
+          .
+        </p>
       )}
       <label>
         Plating time at the end (min)
