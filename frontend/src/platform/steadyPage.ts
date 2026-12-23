@@ -30,16 +30,18 @@ export function useOpening() {
   const [opening, setOpening] = useState(true);
   const [answers, setAnswers] = useState(0);
   const waiting = useRef(0);
+  const answered = useRef(0);
   const begin = useCallback(() => {
     waiting.current++;
     return () => {
       waiting.current--;
-      setAnswers((n) => n + 1);
+      setAnswers(++answered.current);
     };
   }, []);
   // Panels run their effects first, so one that asks again after an answer still counts.
+  // An effect from before the newest answer cannot know that yet, so it decides nothing.
   useEffect(() => {
-    if (!waiting.current) setOpening(false);
+    if (!waiting.current && answers === answered.current) setOpening(false);
   }, [answers]);
   const late = usePastLimit(opening);
   return { opening: opening && !late, begin };
@@ -101,8 +103,9 @@ if (typeof window !== "undefined") {
   };
   on("click", act);
   on("change", act);
-  on("pointercancel", endPress);
-  window.addEventListener("blur", endPress);
+  // Later, so that React draws a reply together with what it answers, as for any other reply.
+  on("pointercancel", () => window.setTimeout(endPress));
+  window.addEventListener("blur", () => window.setTimeout(endPress));
 }
 
 /** Set while a finger or button is down or its click is due. A reply drawn now could move the target. */

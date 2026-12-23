@@ -1,5 +1,5 @@
 import { act, render, screen } from "@testing-library/react";
-import { useContext, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   OPENING_LIMIT_MS,
@@ -50,6 +50,7 @@ test.each(["contextmenu", "keydown"])(
 test("a cancelled press holds nothing", async () => {
   send("pointerdown");
   send("pointercancel");
+  vi.advanceTimersByTime(0);
   expect(await drawn()).toBe(true);
 });
 
@@ -81,5 +82,47 @@ test("a page opens with its last answer, or at the limit", () => {
   act(() => void vi.advanceTimersByTime(OPENING_LIMIT_MS - 1));
   expect(screen.getByText("opening")).toBeVisible();
   act(() => void vi.advanceTimersByTime(1));
+  expect(screen.getByText("open")).toBeVisible();
+});
+
+/** Its second answer comes after a commit and before that commit's effects. It then asks again. */
+function Chained({ reads }: { reads: Array<() => void> }) {
+  const begin = useContext(OpeningContext);
+  const [step, setStep] = useState(0);
+  useState(() => {
+    const first = begin();
+    const answer = () => {
+      first();
+      setStep(1);
+    };
+    reads.push(answer, begin());
+  });
+  useLayoutEffect(() => {
+    if (step !== 1) return;
+    reads[1]();
+    setStep(2);
+  }, [step, reads]);
+  useEffect(() => {
+    if (step === 2) reads.push(begin());
+  }, [step, begin, reads]);
+  return null;
+}
+function ChainedPage({ reads }: { reads: Array<() => void> }) {
+  const { opening, begin } = useOpening();
+  return (
+    <OpeningContext.Provider value={begin}>
+      <p>{opening ? "opening" : "open"}</p>
+      <Chained reads={reads} />
+    </OpeningContext.Provider>
+  );
+}
+
+test("a page stays closed for what its last answer makes it ask", () => {
+  const reads: Array<() => void> = [];
+  render(<ChainedPage reads={reads} />);
+  act(() => reads[0]());
+  expect(reads).toHaveLength(3);
+  expect(screen.getByText("opening")).toBeVisible();
+  act(() => reads[2]());
   expect(screen.getByText("open")).toBeVisible();
 });
