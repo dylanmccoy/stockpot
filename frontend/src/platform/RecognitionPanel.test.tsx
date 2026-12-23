@@ -190,7 +190,7 @@ test("shows the page, destination and what is sent before the button", async () 
     },
   });
   const panel = await screen.findByRole("region", { name: "Local reading" });
-  const page = screen.getByRole("img", { name: "Stored source image" });
+  const page = await screen.findByRole("img", { name: "Stored source image" });
   const order = [
     page,
     within(panel).getByText(local.destination),
@@ -287,6 +287,7 @@ test("spans follow page order beside their regions", async () => {
   });
   const parts = within(reading).getAllByRole("group", { name: /^Part/ });
   expect(parts).toHaveLength(12);
+  await screen.findByRole("img", { name: "The page at part 1" }); // The picture arrives after the reading.
   parts.forEach((element, i) => {
     expect(element).toHaveAccessibleName(new RegExp(`^Part ${i + 1} ·`));
     expect(
