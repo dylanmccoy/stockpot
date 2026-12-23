@@ -646,14 +646,15 @@ const holding: Record<string, Held> = {
     position: 3,
     share: { scale_mode: "fixed" },
     amounts: ["60", "10", "100", "60"],
-    notes: ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", UNSCALED],
+    // The bowl still holds 180 g, so its shares are known.
+    notes: ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", ""],
   },
   "takes the bowl by a factor of its own": {
     scale: "2",
     position: 3,
     share: { scale_mode: "custom", custom_factor: "3/2" },
     amounts: ["60", "10", "100", "90"],
-    notes: ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", UNSCALED],
+    notes: ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", "Plan: 90 g"],
   },
   "doubles the nuts at its own size": {
     scale: "1",
@@ -670,7 +671,11 @@ test.each(Object.entries(holding))(
     const lines = written(recipe);
     const all = recipe.document.engineering!.actions.flatMap((a) => a.inputs);
     Object.assign(all[position], share);
-    saved = porridgePlan(recipe, scale, [...amounts, null], {}, null);
+    const results = notes[3] === UNSCALED ? null : scale;
+    saved = {
+      ...porridgePlan(recipe, scale, [...amounts, null], {}, results),
+      yield_scale: null,
+    };
     renderPanel(page({ recipe }));
     await loaded();
     expect(inputs().slice(0, 4)).toEqual(

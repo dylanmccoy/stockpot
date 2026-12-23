@@ -653,10 +653,13 @@ NOT_WORKED_OUT = (None, [None, None])
     ({}, "2", {"scale_mode": "custom", "custom_factor": "3"}, NOT_WORKED_OUT),
     ({}, "2", {"scale_mode": "custom", "custom_factor": "2"}, ("2", ["120", "60"])),
     ({}, "2", {"scale_mode": "fixed"}, NOT_WORKED_OUT),
+    # The cook's own factor replaces the one the recipe's steps have.
+    ({"oats": {"scale_mode": "fixed"}}, "2", {"scale_mode": "custom", "custom_factor": "2"}, ("2", ["120", "60"])),
     # What the recipe itself holds, for a line or for a share of the bowl.
     ({"oats": {"scale_mode": "fixed"}}, "2", {}, NOT_WORKED_OUT),
     ({"oats": {"scale_mode": "custom", "custom_factor": "3"}}, "1", {}, NOT_WORKED_OUT),
-    ({"share": {"scale_mode": "fixed"}}, "2", {}, NOT_WORKED_OUT),
+    # The bowl still holds 180 g, so what a fixed share takes and leaves is known.
+    ({"share": {"scale_mode": "fixed"}}, "2", {}, (None, ["60", "120"])),
     ({"share": {"scale_mode": "fixed"}}, "1", {}, ("1", ["60", "30"])),
     # Lines nobody could read count, except at the recipe's own size.
     ({"unresolved": ["plus 1 tbsp for greasing"]}, "2", {}, NOT_WORKED_OUT),
@@ -689,7 +692,7 @@ def test_results_scale_only_with_the_whole_recipe(platform, document, scale, oat
 
 @pytest.mark.parametrize("complete, change, water, sauce_", [
     (True, None, "300", "160"), (True, "pepper", "300", None), (True, "unread", "300", None),
-    (True, "pasta", None, "160"),
+    (True, "pasta", None, "160"), (True, "fixed share", "150", "160"),
     # Nobody knows where these go: the garnish has no action, and a draft may miss a link.
     (True, "parsley", None, None), (False, "pepper", None, None)])
 def test_a_change_reaches_only_the_results_made_from_it(platform, complete, change, water, sauce_):
@@ -708,7 +711,8 @@ def test_a_change_reaches_only_the_results_made_from_it(platform, complete, chan
               for name, (output, quantity, unit) in results.items()),
             {"id": "toss", "step_id": "temp:do-toss", "label": "toss", "outputs": [
                 {"id": "temp:dish", "label": "dish", "quantity": "300", "unit": "g"}], "inputs": [
-                {"source": "output", "source_id": "temp:water", "quantity": "150"},
+                {"source": "output", "source_id": "temp:water", "quantity": "150",
+                 "scale_mode": "fixed" if change == "fixed share" else "proportional"},
                 {"source": "output", "source_id": "temp:sauce", "quantity": "80"}]},
             {"id": "serve", "step_id": "temp:do-serve", "label": "serve", "inputs": [
                 {"source": "output", "source_id": "temp:dish", "quantity": "300"}]}]}})
@@ -719,6 +723,27 @@ def test_a_change_reaches_only_the_results_made_from_it(platform, complete, chan
         for each in asked})
     assert result_shares(plan) == [water, sauce_, None if change else "600"]
     assert plan["yield_scale"] == (None if change else "2")
+
+
+def test_a_change_reaches_a_result_whose_action_names_no_input(platform):
+    client = platform.register()
+    document = porridge()
+    soak = document["engineering"]["actions"][0]
+    document["steps"].insert(1, {"id": "temp:press", "text": "press"})
+    document["engineering"]["actions"].insert(1, {
+        "id": "press", "step_id": "temp:press", "label": "Press", "prerequisites": ["soak"], "outputs": soak.pop("outputs")})
+    made = recipe(client, "porridge", document)
+    assert bowls(preview(client, made, scale="2")) == ("2", ["120", "60"])
+    asked = made["document"]["ingredients"][0]["interpretation"]["requirements"][0]
+    without = {asked["id"]: {"choice_id": asked["choices"][0]["id"], "included": False, "inclusion_explicit": True}}
+    assert bowls(preview(client, made, scale="2", selections=without)) == NOT_WORKED_OUT
+
+
+def test_the_cook_can_undo_the_recipes_own_factor(platform):
+    client = platform.register()
+    made = recipe(client, "porridge", porridge(oats={"scale_mode": "custom", "custom_factor": "3"}))
+    assert bowls(preview(client, made)) == NOT_WORKED_OUT
+    assert bowls(preview(client, made, selections=scaled(made, "80 g oats", "fixed"))) == ("1", ["60", "30"])
 
 
 def test_a_required_food_beside_an_optional_one_cannot_be_left_out(platform):

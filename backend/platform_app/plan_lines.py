@@ -146,25 +146,26 @@ def _changed_lines(document, lines, multiplier):
     return changed
 
 
-def _changed_results(graph, lines, multiplier):
-    """The action results whose amounts nobody can tell, given the lines a plan changes.
+def _changed_results(graph, lines, held):
+    """The action results whose amounts nobody can tell, given the lines a plan changes and the
+    shares with a factor of their own.
 
-    A change reaches every result made from it. A share with a factor of its own changes its source
-    too. In a draft, or for a line no action takes, nobody knows what the change reaches.
+    A change reaches every result made from it. In a draft, for a line no action takes, or for an
+    action that names no inputs, nobody knows what the change reaches.
     """
     actions = graph["actions"]
     outputs = [output["id"] for action in actions for output in action["outputs"]]
-    inputs = [item for action in actions for item in action["inputs"]]
-    held = [item for item in inputs if share_factor(item, multiplier) != multiplier]
-    taken = {item["source_id"] for item in inputs if item["source"] == "ingredient"}
+    taken = {item["source_id"] for action in actions for item in action["inputs"] if item["source"] == "ingredient"}
     if lines - taken or (not graph["complete"] and (lines or held)):
         return outputs
-    changed = {("ingredient", line) for line in lines} | {(item["source"], item["source_id"]) for item in held}
-    size = None
+    # What the shares of a source leave for its other shares moves too, though the source itself is known.
+    uneven = {("ingredient", line) for line in lines} | {(item["source"], item["source_id"]) for item in held}
+    changed, size = set(), None
     while size != len(changed):
         size = len(changed)
         for action in actions:
-            if any((item["source"], item["source_id"]) in changed for item in action["inputs"]):
+            keys = {(item["source"], item["source_id"]) for item in action["inputs"]}
+            if keys & (uneven | changed) or (uneven and not keys):
                 changed |= {("output", output["id"]) for output in action["outputs"]}
     return [output for output in outputs if ("output", output) in changed]
 
@@ -339,11 +340,13 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                       line["interpretation"]["source_text"] != line["text"])]
     # Nobody knows how much a changed recipe makes, so its results and yields have no planned amount.
     changed_lines = _changed_lines(document, resolved, multiplier)
-    changed_results = _changed_results(graph, changed_lines, multiplier) if graph else []
+    # The cook's own factor for a line replaces the one of every share.
+    held = [i for i in graph_inputs if share_factor(i, multiplier) != multiplier
+            and not (i["source"] == "ingredient" and i["source_id"] in cook_scaled)]
+    changed_results = _changed_results(graph, changed_lines, held) if graph else []
     graph_inputs = [{**i, "resolved_quantity": None} if i["source"] == "output" and i["source_id"] in changed_results
                     else i for i in graph_inputs]
-    held_shares = any(share_factor(i, multiplier) != multiplier for i in graph_inputs)
     return {**({"engineering_inputs": graph_inputs, "changed_results": changed_results} if graph else {}),
-            "scale": scale, "yield_scale": None if changed_lines or held_shares else scale,
+            "scale": scale, "yield_scale": None if changed_lines or held else scale,
             "selections": normalized, "requirements": resolved, "steps": steps,
             "adjustments": [a["description"] for a in adjustments], "unresolved": unresolved, "stock": "unknown"}
