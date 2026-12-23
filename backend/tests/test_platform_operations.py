@@ -31,7 +31,7 @@ def test_a_field_added_later_leaves_an_older_request_the_same():
 
 def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
     alice = platform.register()
-    capture = {"Content-Type": "text/plain", "X-Import-Key": "capture"}
+    capture = {"Content-Type": "text/plain", "X-Operation-Key": "capture"}
     draft = alice.post("/api/imports", content=b"Soup\nIngredients\nSalt\nMethod\nBoil", headers=capture)
     assert draft.is_success, draft.text
     approve = f"/api/imports/{draft.json()['id']}/approve"

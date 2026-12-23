@@ -18,6 +18,10 @@ from platform_app.recipes import StrictModel
 from platform_app.worker import worker_status
 
 
+class Deletion(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+
+
 class URLImport(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     url: str = Field(min_length=1, max_length=2048)
@@ -39,7 +43,7 @@ def install(app, authenticate, engine, path, inference):
         return refresh.merge(engine, actor, import_id, payload)
 
     @app.post("/api/imports", status_code=201)
-    async def start_import(request: Request, x_import_key: str = Header(),
+    async def start_import(request: Request, x_operation_key: str = Header(),
                            x_source_origin: str | None = Header(default=None),
                            x_source_method: str = Header(default="paste"), actor=Depends(authenticate)):
         if x_source_method not in ("paste", "upload"):
@@ -50,7 +54,7 @@ def install(app, authenticate, engine, path, inference):
             if len(data) + len(chunk) > MAX_BYTES:
                 raise HTTPException(413, "Source exceeds 20 MB")
             data.extend(chunk)
-        return await run_in_threadpool(capture, engine, actor, x_import_key, bytes(data),
+        return await run_in_threadpool(capture, engine, actor, x_operation_key, bytes(data),
                                        media_type, x_source_method, x_source_origin, inference=inference)
 
     @app.post("/api/imports/url", status_code=201)
@@ -114,8 +118,8 @@ def install(app, authenticate, engine, path, inference):
         return review(engine, actor, import_id, payload, "reject")
 
     @app.delete("/api/imports/{import_id}")
-    def remove_import(import_id: str, x_operation_key: str = Header(), actor=Depends(authenticate)):
-        return delete_import(engine, actor, import_id, x_operation_key)
+    def remove_import(import_id: str, payload: Deletion, actor=Depends(authenticate)):
+        return delete_import(engine, actor, import_id, payload.operation_id)
 
     def check_view(actor, import_id):
         with read_transaction(engine) as connection:

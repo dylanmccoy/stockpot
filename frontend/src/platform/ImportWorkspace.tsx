@@ -229,7 +229,7 @@ export function ImportWorkspace({
       method: "POST",
       headers: {
         "Content-Type": media,
-        "X-Import-Key": key(signature),
+        "X-Operation-Key": key(signature),
         "X-Source-Method": method,
         ...originHeader(origin),
       },

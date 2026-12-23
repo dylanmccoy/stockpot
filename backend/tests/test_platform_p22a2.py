@@ -865,7 +865,7 @@ PAGE = b"""<html><head><script type="application/ld+json">
 
 def imported(bench):
     response = bench.alice.post("/api/imports", content=PAGE,
-                                headers={"Content-Type": "text/html", "X-Import-Key": bench.key()})
+                                headers={"Content-Type": "text/html", "X-Operation-Key": bench.key()})
     assert response.status_code == 201, response.text
     draft = response.json()
     response = bench.alice.post(f"/api/imports/{draft['id']}/approve", json={
@@ -1204,7 +1204,7 @@ def test_registration(bench):
                                   "'structured-generation'], 'food_proposal': ['food-rank', 'measurement-spans']}")
 
     response = bench.alice.post("/api/imports", content=IMPORT_PAGE,
-                                headers={"Content-Type": "text/html", "X-Import-Key": "capture"})
+                                headers={"Content-Type": "text/html", "X-Operation-Key": "capture"})
     assert response.status_code == 201, response.text
     bench.propose()
     worker = bench.worker()

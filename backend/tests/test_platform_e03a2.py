@@ -1215,7 +1215,7 @@ def test_restart_and_restore(tmp_path):
         draft = client.post("/api/imports", content=(
             b"<html><h1>Soup</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
             b"<h2>Directions</h2><ol><li>Melt 60 g butter.</li><li>Stir in the rest.</li></ol></html>"),
-            headers={"Content-Type": "text/html", "X-Import-Key": "paste",
+            headers={"Content-Type": "text/html", "X-Operation-Key": "paste",
                      "X-Source-Origin": "https://example.org/soup"}).json()
         saved = client.post(f"/api/imports/{draft['id']}/approve", json={
             "operation_id": "approve-import", "revision": draft["revision"]}).json()
