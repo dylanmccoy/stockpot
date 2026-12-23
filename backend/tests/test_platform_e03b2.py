@@ -769,6 +769,22 @@ def test_decision_table(kind, reading, uncertain, needed):
     assert found["needs_decision"] is needed
 
 
+# The same cases as "the parts … read as one line" in RecognitionPanel.test.tsx.
+@pytest.mark.parametrize(("words", "line"), [
+    (["Simmer for", "35 minutes", ", then drain."], "Simmer for 35 minutes, then drain."),
+    (["soften the leeks for", "12 minutes", "."], "soften the leeks for 12 minutes."),
+    (["cook for", "90 seconds", ". Whisk in the milk."], "cook for 90 seconds. Whisk in the milk."),
+    (["Bake at 190°C (", "375°F", ") for", "25 minutes"], "Bake at 190°C (375°F) for 25 minutes"),
+    (["Add", ".5 cup", "milk"], "Add .5 cup milk"),
+    (["1", ",5 dl", "milk"], "1 ,5 dl milk"),
+    (["Add", "(optional)", "salt"], "Add (optional) salt"),
+    (["Rest", "[unreadable]", ", then serve"], "Rest [unreadable], then serve"),
+])
+def test_punctuation_joins_the_word_before_it(words, line):
+    spans = [{"id": f"s{n}", "line": 1, "reading": word} for n, word in enumerate(words)]
+    assert page_reading.assemble(spans, {}) == line
+
+
 def test_worked_page(bench):
     source = bench.image()
     before = {table: bench.count(table) for table in ("recipes", "revisions")}
