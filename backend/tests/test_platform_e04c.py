@@ -37,7 +37,7 @@ def prepared_food(client, name="Red sauce", form="", operation=None):
 def count(client, food_id, amount, unit="g", state="", basis="", operation=None, version=0, estimated=False):
     response = client.post("/api/stock/change", json={
         "operation_id": operation or " ".join(["count", food_id, unit, state, basis]), "food_id": food_id,
-        "action": "recalibrate", "expected_version": version, "amount": amount, "unit": unit, "state": state,
+        "action": "recalibrate", "version": version, "amount": amount, "unit": unit, "state": state,
         "basis": basis, "estimated": estimated, "reason": "Count"})
     assert response.status_code == 200, response.text
     return response.json()
@@ -315,7 +315,7 @@ def presence(client, food_id, state):
     track(client, food_id, "presence")
     response = client.post("/api/stock/change", json={
         "operation_id": "presence-" + food_id, "food_id": food_id, "action": "recalibrate",
-        "expected_version": 0, "presence": state, "reason": "Looked"})
+        "version": 0, "presence": state, "reason": "Looked"})
     assert response.status_code == 200, response.text
 
 

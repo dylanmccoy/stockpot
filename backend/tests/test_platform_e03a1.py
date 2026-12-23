@@ -95,7 +95,7 @@ def test_conversion_is_explicit_and_pinned(client, app):
     recipe = save(client, auth, butter_document())
     url = f"/api/recipes/{recipe['id']}/conversions"
     recipe_now(client, auth, recipe)
-    assert client.get(url, headers=auth).json() == []
+    assert client.get(url, headers=auth).json() == {"engineering_conversions": []}
 
     response = start(client, auth, recipe)
     assert response.status_code == 201, response.text
@@ -112,7 +112,7 @@ def test_conversion_is_explicit_and_pinned(client, app):
     assert isinstance(conversion["warnings"], list)
     assert recipe_now(client, auth, recipe) == recipe
     assert start(client, auth, recipe).json() == conversion
-    assert [item["id"] for item in client.get(url, headers=auth).json()] == [conversion["id"]]
+    assert [item["id"] for item in client.get(url, headers=auth).json()["engineering_conversions"]] == [conversion["id"]]
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
 
 
@@ -121,7 +121,7 @@ def test_provenance_from_paste_and_url(client, monkeypatch):
     html = (b"<html><h1>Soup</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
             b"<h2>Directions</h2><ol><li>Melt.</li></ol></html>")
     pasted = client.post("/api/imports", content=html, headers={
-        **auth, "Content-Type": "text/html", "X-Import-Key": "paste",
+        **auth, "Content-Type": "text/html", "X-Operation-Key": "paste",
         "X-Source-Origin": "https://example.org/paste?token=private"}).json()
     monkeypatch.setattr("platform_app.import_routes.destination", lambda url: (url, None, None))
     monkeypatch.setattr("platform_app.import_routes.fetch_public",
@@ -912,7 +912,7 @@ def test_reviewer_chooses_between_identical_names(client):
         "steps": [{"text": "Grease with 20 g butter."}, {"text": "Use the rest."}]})
     reasons = _split_reasons(client, auth, recipe, "100 g butter", "20")
     assert any("20 is not stated" in reason for reason in reasons)      # neither line owns it
-    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()[0]
+    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"][0]
     words = "20 g butter"
     other = marked(client, auth, conversion, conversion["document"], [passage(conversion, words, ingredient=1)]).json()
     assert other["blockers"]
@@ -1161,7 +1161,7 @@ def test_an_ingredient_line_speaks_only_for_itself(client):
         "ingredients": [{"text": "100 g butter"}, {"text": "60 g butter"}],
         "steps": [{"text": "Add some butter."}, {"text": "Then add the rest."}]})
     _split_reasons(client, auth, recipe, "100 g butter", "60")
-    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()[0]
+    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"][0]
     other = passage(conversion, "60 g butter", line="ingredient")
     saved = marked(client, auth, conversion, conversion["document"], [other]).json()
     assert any("60 is not stated" in reason for reason in saved["blockers"])

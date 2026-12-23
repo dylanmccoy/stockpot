@@ -293,13 +293,15 @@ export function HistoryPanel({
               onClick={() =>
                 void run(async () =>
                   setChanges(
-                    await read<Change[]>(
-                      base +
-                        "/compare?before=" +
-                        encodeURIComponent(before) +
-                        "&after=" +
-                        encodeURIComponent(after),
-                    ),
+                    (
+                      await read<{ changes: Change[] }>(
+                        base +
+                          "/compare?before=" +
+                          encodeURIComponent(before) +
+                          "&after=" +
+                          encodeURIComponent(after),
+                      )
+                    )?.changes ?? null,
                   ),
                 )
               }

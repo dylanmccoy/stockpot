@@ -165,5 +165,5 @@ test("interrupted stock writes stay unconfirmed until a successful retry", async
   const history = await request.get("/api/stock/history/food:butter", {
     headers: { Authorization: "Bearer " + token },
   });
-  expect(await history.json()).toHaveLength(1);
+  expect((await history.json()).changes).toHaveLength(1);
 });

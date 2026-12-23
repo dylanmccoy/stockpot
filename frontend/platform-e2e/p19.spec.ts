@@ -22,7 +22,7 @@ test("cook review records once and reopens feedback on a phone", async ({
       operation_id: "count",
       food_id: "food:flour",
       action: "recalibrate",
-      expected_version: 0,
+      version: 0,
       amount: "1000",
       unit: "g",
       reason: "Count",
@@ -77,7 +77,7 @@ test("cook review records once and reopens feedback on a phone", async ({
   const history = await request.get("/api/stock/history/food:flour", {
     headers,
   });
-  expect((await history.json())[0].after_value).toBe("200");
+  expect((await history.json()).changes[0].after_value).toBe("200");
   await page.reload();
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Cook fixture" }));

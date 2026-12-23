@@ -48,7 +48,7 @@ test("a committed recipe with a lost response is recovered after reload", async 
     headers: { Authorization: "Bearer " + token },
   });
   expect(
-    (await result.json()).filter(
+    (await result.json()).recipes.filter(
       (r: { document: { title: string } }) =>
         r.document.title === "Recovered soup",
     ),

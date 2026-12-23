@@ -95,12 +95,12 @@ def test_evidence_api_scoping_correction_backup_and_roundtrip(tmp_path):
         saved = client.post(url, headers=auth, json=data)
         assert saved.status_code == 200, saved.text
         assert client.post(url, headers=auth, json=data).json() == saved.json()
-        assert client.get(url, headers=other).json() == []
+        assert client.get(url, headers=other).json() == {"evidence": []}
         correction = {**data, "operation_id": "correct", "supersedes": saved.json()["id"],
                       "to_amount": amount(125, "g")}
         assert client.post(url, headers=other, json=correction).status_code == 409
         assert client.post(url, headers=auth, json=correction).status_code == 200
-        assert client.get(url, headers=auth).json()[0]["to_amount"]["value"] == "125"
+        assert client.get(url, headers=auth).json()["evidence"][0]["to_amount"]["value"] == "125"
         assert client.post(url, headers=auth, json={**data, "operation_id": "bad",
             "provenance": "accepted_estimate"}).status_code == 422
         c = choice(state="sifted")
@@ -118,7 +118,7 @@ def test_evidence_api_scoping_correction_backup_and_roundtrip(tmp_path):
         assert client.post(endpoint, headers=other, json={}).status_code == 404
         pref = {"operation_id": "pref", "food": "Flour", "state": "sifted", "basis": "consumption", "unit": "g"}
         assert client.post("/api/measurements/accounting", headers=auth, json=pref).status_code == 200
-        assert client.get("/api/measurements/accounting", headers=other).json() == []
+        assert client.get("/api/measurements/accounting", headers=other).json()["preferences"] == []
         assert client.post(endpoint, headers=auth, json={"accounting": True, "context": "level"}).status_code == 200
         for fmt in ("yaml", "json"):
             doc = parse_interchange(fmt, export_document(recipe["document"], fmt))
@@ -193,11 +193,11 @@ def test_candidates_deduplicate_and_remain_private_after_purge(tmp_path):
             "interpretation": {"requirements": [{"choices": [c]}]}}]}
         first = save(client, alice, "first", doc).json()
         save(client, alice, "second", doc)
-        candidates = client.get("/api/measurements/candidates", headers=alice).json()
+        candidates = client.get("/api/measurements/candidates", headers=alice).json()["candidates"]
         assert len(candidates) == 1 and len(candidates[0]["sources"]) == 2
         assert candidates[0]["provenance"] == "candidate"
-        assert client.get("/api/measurements/candidates", headers=bob).json() == []
-        assert client.get("/api/measurements/evidence", headers=alice).json() == []
+        assert client.get("/api/measurements/candidates", headers=bob).json()["candidates"] == []
+        assert client.get("/api/measurements/evidence", headers=alice).json()["evidence"] == []
         evidence = {"operation_id": "measure", "food": "Flour", "convention": "metric", "context": "level",
             "source": "scale", "from_amount": amount(1, "cup"), "to_amount": amount(121, "g"),
             "certainty": "exact", "provenance": "measured"}
@@ -207,8 +207,8 @@ def test_candidates_deduplicate_and_remain_private_after_purge(tmp_path):
         archived = action(client, alice, first, "archive", "archive").json()
         preview = client.get(f"/api/recipes/{first['id']}/dependencies", headers=alice).json()
         assert action(client, alice, archived, "purge", "purge", preview_digest=preview["preview_digest"]).status_code == 200
-        assert len(client.get("/api/measurements/evidence", headers=alice).json()) == 1
-        assert len(client.get("/api/measurements/candidates", headers=alice).json()[0]["sources"]) == 1
+        assert len(client.get("/api/measurements/evidence", headers=alice).json()["evidence"]) == 1
+        assert len(client.get("/api/measurements/candidates", headers=alice).json()["candidates"][0]["sources"]) == 1
     app.state.engine.dispose()
 
 

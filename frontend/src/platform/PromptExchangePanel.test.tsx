@@ -53,7 +53,7 @@ function serve(handlers: Record<string, (body?: unknown) => unknown>) {
   served.push(fake.serve(handlers));
 }
 const list = (items: unknown[] = []) => ({
-  "GET /recipes/r/prompt-exchanges": () => items,
+  "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
 });
 const posts = () => served.flat().filter((call) => call.method === "POST");
 const show = (props: Partial<Parameters<typeof PromptExchangePanel>[0]> = {}) =>
@@ -222,7 +222,7 @@ test("a second device sees the saved answer and opens its review", async () => {
 test("an answer for an older revision keeps its text and says why it cannot open", async () => {
   let items = [validated];
   serve({
-    "GET /recipes/r/prompt-exchanges": () => items,
+    "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
     "POST /recipes/r/conversions": () => {
       items = [{ ...validated, stale: true }];
       return refuse(409, {
