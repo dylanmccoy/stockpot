@@ -156,9 +156,7 @@ export function TaskActions({
     </button>
   );
   const passing = (text: string, onClick: () => void) => (
-    <Passing onGone={toMain}>
-      {button(text, onClick)}
-    </Passing>
+    <Passing onGone={toMain}>{button(text, onClick)}</Passing>
   );
 
   const typed = memory.delays[task.id];

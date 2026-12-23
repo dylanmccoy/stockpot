@@ -783,11 +783,11 @@ test("a delay shows the target, the new finish and the task that caused it", () 
   ).toHaveTextContent(/^Dish 1: mash · 10 minutes later than you planned\.$/);
   expect(rows()).toEqual([
     "5:45 PM to 6:20 PM · Running | Boil · Dish 1: mash | 5 minutes hands-on, then 30 minutes unattended. Unattended from 5:50 PM | Cue: Until soft",
+    "Done at 5:50 PM | Salt · Dish 2: greens | Takes no time",
     "5:50 PM to 6:10 PM | Roast · Dish 2: greens | 5 minutes hands-on, then 15 minutes unattended. Unattended from 5:55 PM",
     "From 6:10 PM | Hold · Dish 2: greens | Ready. It waits 25 minutes for the others.",
     "6:30 PM to 6:35 PM | Mash · Dish 1: mash | 5 minutes hands-on | Delay you reported: 10 minutes later start, 30 seconds more hands-on. | 10 minutes later than you planned.",
     "6:35 PM to 6:40 PM | Plating · Every dish | 5 minutes hands-on | 10 minutes later than you planned.",
-    "Done at 5:50 PM | Salt · Dish 2: greens | Takes no time",
   ]);
 });
 

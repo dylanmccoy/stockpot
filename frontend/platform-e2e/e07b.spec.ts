@@ -237,6 +237,9 @@ test("timers and guidance by keyboard", async ({ page }) => {
 
   await session.write("/timers", { label: "Rest", duration_seconds: 1 });
   await press(page, button(page, "Refresh progress"));
+  await expect(button(page, "Acknowledge Rest")).toBeVisible();
+  // It can have been Pause until now, and a press within a second could be meant for that.
+  await page.waitForTimeout(1100);
   await press(page, button(page, "Acknowledge Rest"));
   await expect(timers(page)).toContainText("No timers.");
   await expect(page.getByRole("heading", { name: "Timers" })).toBeFocused();
@@ -323,6 +326,8 @@ test.describe("on a touch phone", () => {
     });
     await button(page, "Resume " + name).tap();
     await button(page, "Cancel " + name).tap();
+    // It can have been Pause until now, and a tap within a second could be meant for that.
+    await page.waitForTimeout(1100);
     await button(page, "Acknowledge Rest").tap();
     await button(page, "Resume cooking").tap();
     await expect(page.getByText("Cooking is paused")).toHaveCount(0);

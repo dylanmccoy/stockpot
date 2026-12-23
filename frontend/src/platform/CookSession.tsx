@@ -222,8 +222,8 @@ export function CookSession({
               </button>
               <p>
                 {guided
-                  ? "Mark each task of the schedule as you start and finish it, and the rest is planned again."
-                  : "You cook at your own pace. Guided cooking lets you mark the tasks of the schedule."}
+                  ? "Guided cooking is on. Mark each task of the schedule as you start and finish it, and the rest is planned again."
+                  : "Guided cooking is off. You cook at your own pace. Turn it on to mark the tasks of the schedule."}
               </p>
               {mode.busy && <p role="status">Switching…</p>}
               {mode.error && <p role="alert">{mode.error}</p>}

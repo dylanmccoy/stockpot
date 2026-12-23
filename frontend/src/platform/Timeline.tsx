@@ -290,7 +290,8 @@ export function Timeline({
 
   const rows = schedule.tasks.map((task) => ({
     key: task.id,
-    at: task.start_at,
+    // A task can be done without a start.
+    at: task.start_at ?? task.finish_at,
     row: (
       <>
         <p className="timeline-time">
