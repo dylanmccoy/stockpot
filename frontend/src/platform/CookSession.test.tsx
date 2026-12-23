@@ -2177,7 +2177,9 @@ test("a delay counts from the plan on screen, and once", async () => {
   await planText("12:20 PM to 12:25 PM");
   expect(screen.getByRole("heading", { name: "Schedule" })).toHaveFocus();
   expect(field()).toHaveValue("10");
-  expect(plan()).toHaveTextContent("This delay is not saved, because the plan");
+  expect(plan()).toHaveTextContent(
+    "This delay is not in the plan, which has changed.",
+  );
   expect(plan()).not.toHaveTextContent("Delay you reported");
   expect(sent(calls, DELAY)).toHaveLength(1);
   // The next one gets no answer, and is never shown as saved until it is.
@@ -2214,6 +2216,66 @@ test("a delay that did arrive is not added again from a newer screen", async () 
   await screen.findByText("The delay of “Boil” is saved. It counts once.");
   const [first, second] = sent(calls, DELAY).map((call) => call.body);
   expect(second).toEqual(first);
+});
+
+test("a repeated action that was taken back since says so", async () => {
+  setClock("12:00");
+  const DELAY = TASKS + "/delay";
+  const longer = { delay_minutes: "10" };
+  const { calls, user, unmount } = await open({
+    [READ]: inTurn(
+      session(guided(2, {}, null)),
+      session(guided(3, {}, longer)),
+      session(guided(4, {}, null)),
+    ),
+    [DELAY]: inTurn(lost, reply(3, {}, longer), reply(5, {}, longer)),
+    [TASKS + "/undo"]: reply(4, {}, null),
+  });
+  await user.click(taskButton("Delay"));
+  await user.type(screen.getByLabelText("Start later by (min)"), "10");
+  await user.click(taskButton("Save delay of"));
+  await planText("No answer came");
+  await user.click(button("Refresh progress"));
+  await planText("Delay you reported");
+  setClock("12:01");
+  await user.click(taskButton("Undo delay"));
+  await waitFor(() => expect(plan()).not.toHaveTextContent("Delay you"));
+  // The first request is repeated, and its reply is older than the undo.
+  await user.click(taskButton("Save delay of"));
+  await screen.findByText(/had been saved, and was changed again since/);
+  expect(screen.queryByText(/It counts once/)).toBeNull();
+  expect(screen.getByLabelText("Start later by (min)")).toHaveValue("10");
+  await user.click(taskButton("Save delay of"));
+  await planText("Delay you reported: 10 minutes later start.");
+  expect(versions(calls, DELAY)).toEqual([2, 2, 4]);
+  expect(keys(calls, DELAY)).toBe(2);
+  unmount();
+
+  setClock("12:00");
+  const START = TASKS + "/start";
+  const again = await open({
+    [READ]: inTurn(
+      session(guided(2, {}, null)),
+      session(guided(3, started)),
+      session(guided(4, {}, null)),
+    ),
+    [START]: inTurn(lost, reply(3, started), reply(5, started)),
+    [TASKS + "/undo"]: reply(4, {}, null),
+  });
+  await again.user.click(taskButton("Start"));
+  await planText("No answer came");
+  await again.user.click(button("Refresh progress"));
+  await planText("Running");
+  setClock("12:01");
+  await again.user.click(taskButton("Undo start"));
+  await waitFor(() => expect(plan()).not.toHaveTextContent("Running"));
+  setClock("12:02");
+  await again.user.click(taskButton("Start"));
+  await screen.findByText(/had been saved, and was changed again since/);
+  expect(plan()).not.toHaveTextContent("Running");
+  await again.user.click(taskButton("Start"));
+  await planText("Running");
+  expect(versions(again.calls, START)).toEqual([2, 2, 4]);
 });
 
 test("a late reply shows no task progress elsewhere", async () => {

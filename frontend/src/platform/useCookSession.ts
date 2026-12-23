@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   keysOf,
+  minutesOf,
   type CookEdit,
   type CookRecord,
   type CookReview,
@@ -12,6 +13,7 @@ import {
   type SentOutput,
   type StoredCookSession,
   type TaskDelay,
+  type TaskProgress,
   type Timer,
 } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
@@ -37,6 +39,30 @@ export type TaskAction =
   | { what: "start" | "complete" }
   | { what: "delay"; fields: TaskDelay }
   | { what: "undo"; fields: { action: "start" | "complete" | "delay" } };
+/** Whether what an action reported, as its reply said, is still so by now. */
+function stillSo(
+  action: TaskAction,
+  then: TaskProgress | undefined,
+  now: TaskProgress | undefined,
+) {
+  const amounts = [
+    "delay_minutes",
+    "added_active_minutes",
+    "added_passive_minutes",
+  ] as const;
+  if (!("fields" in action))
+    return !!(
+      now?.completed_at ?? (action.what === "start" ? now?.started_at : null)
+    );
+  if (action.what === "delay")
+    return amounts.every(
+      (name) => minutesOf(now?.[name] ?? "0") >= minutesOf(then?.[name] ?? "0"),
+    );
+  const undone = action.fields.action;
+  if (undone === "start") return !now?.started_at;
+  if (undone === "complete") return !now?.completed_at;
+  return amounts.every((name) => (now?.[name] ?? "0") === "0");
+}
 /** The reply to a change. A start also names its timer, and a new schedule comes whole. */
 type Made = Progress &
   Partial<Pick<StoredCookSession, "schedule">> & { timer_id?: string };
@@ -500,27 +526,34 @@ export function useCookSession(id: string) {
    */
   async function changeTask(
     { id: taskId, label }: ScheduledTask,
-    { what, ...sent }: TaskAction,
+    action: TaskAction,
   ) {
-    const delays = what === "delay";
-    const path = `/tasks/${encodeURIComponent(taskId)}/${what}`;
-    const fields = "fields" in sent ? sent.fields : {};
+    const delays = action.what === "delay";
+    const path = `/tasks/${encodeURIComponent(taskId)}/${action.what}`;
+    const fields = "fields" in action ? action.fields : {};
+    const about = (now: Pick<Progress, "task_progress">) =>
+      now.task_progress.find((said) => said.task_id === taskId);
     const repeated = unanswered.current.has(requestKey(path, fields));
     const made = await change(
       path,
       fields,
-      (now) => [
-        now.task_progress.find((said) => said.task_id === taskId) ?? null,
-        delays && now.schedule_version,
-      ],
+      (now) => [about(now) ?? null, delays && now.schedule_version],
       delays
         ? `The plan changed in the meantime, so the delay of “${label}” was not saved. Look at the newer plan and save it again if you still want it.`
         : `“${label}” had changed in the meantime, so your change was not made. It is shown as it is now.`,
       { adds: delays },
     );
-    if (made && delays && repeated && known.current!.state === "active")
+    if (!made || known.current!.state !== "active") return !!made;
+    // A repeated one gets its first reply, and can find that it was taken back or done again since.
+    if (!stillSo(action, about(made), about(known.current!))) {
+      setMessage(
+        `Your change to “${label}” had been saved, and was changed again since. It is shown as it is now. Make it again if you still want it.`,
+      );
+      return false;
+    }
+    if (delays && repeated)
       setMessage(`The delay of “${label}” is saved. It counts once.`);
-    return !!made;
+    return true;
   }
 
   /** Never sent again by itself. The cook confirms after seeing what changed. */

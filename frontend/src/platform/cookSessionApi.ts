@@ -54,6 +54,11 @@ export type TaskDelay = Pick<
   TaskProgress,
   "delay_minutes" | "added_active_minutes" | "added_passive_minutes"
 >;
+/** Exact minutes, such as 5 or 5/2, as a number. */
+export function minutesOf(minutes: string) {
+  const [over, under = "1"] = minutes.split("/");
+  return Number(over) / Number(under);
+}
 export type Guidance = "self_paced" | "guided";
 /** What every write returns. It never tells the time, because a retry gets an old reply. */
 export type Progress = {

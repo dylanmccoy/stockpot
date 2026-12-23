@@ -213,6 +213,21 @@ def test_a_kept_plan_moves_only_what_must():
     assert moved > 100 and other_order > 50
 
 
+def test_any_former_plan_can_be_followed():
+    """After an undo or a new order, the former starts can break every rule. What is planned from them breaks none."""
+    pick = random.Random(34)
+    for _ in range(500):
+        actions, groups, progress = cooked(pick)
+        former = {f"d:action:{a['id']}": None if pick.random() < .2 else Fraction(pick.randint(-5, 30)) for a in actions}
+        best, case = best_of_every_order(actions, groups, progress), (actions, groups, progress, former)
+        for target in (None, best + pick.randint(-2, 20)):
+            for limit in (10_000, 0):
+                plan = solved(dish("d", *actions), target=None if target is None else str(target), node_limit=limit, former=former,
+                              apart=ids(groups), progress=reported(progress))
+                check_allowed(plan, actions, groups, progress)
+                assert not limit or Fraction(plan["finish"]) <= max(best, best if target is None else target), case
+
+
 def test_a_running_bake_counts_only_what_is_left():
     bakes = [dish("pie", action("bake", "0", "20")), dish("roast", action("bake", "0", "20"))]
     names = ["pie:action:bake", "roast:action:bake"]
@@ -489,8 +504,9 @@ def test_kept_plans_move_only_what_must(kitchen, dusk):  # noqa: F811
     assert clock_of(shown) == {bake: ("17:45", "18:45"), chop: ("18:05", "18:20"), roll: ("17:50", "17:55")}
     # Without a target too, nothing starts earlier when dinner would not be ready sooner.
     cook.do(bake, "start")
-    shown = cook.do(chop, "undo", action="delay")
-    assert clock_of(shown)[chop] == ("18:05", "18:20") and shown["finish_at"] == utc("18:45")
+    cook.do(chop, "undo", action="delay")
+    shown = cook.do(chop, "complete", "17:46")
+    assert clock_of(shown)[roll] == ("17:50", "17:55") and shown["finish_at"] == utc("18:45")
 
 
 def test_running_tasks_hold_hands_and_tools(kitchen, dusk):  # noqa: F811
@@ -707,6 +723,38 @@ def test_undo_takes_back_one_action(dinner):
     assert dinner.progress() == {BOIL: said(BOIL, added_passive_minutes="2")}
     shown = dinner.do(BOIL, "undo", action="delay")
     assert dinner.progress() == {} and clock_of(shown)[BOIL] == ("17:50", "18:25")
+
+
+def test_undo_gives_the_plan_back(dinner):
+    dinner.plan("17:00", ready_by_at=utc("18:30"))
+    for name in PLANNED:
+        for what in ("start", "complete"):
+            dinner.do(name, what)
+            assert clock_of(dinner.do(name, "undo", action=what)) == PLANNED, (name, what)
+    dinner.plan("17:45", ready_by_at=utc("18:30"))
+    # Other tasks had to move for this, and one that went on since keeps its time.
+    assert clock_of(dinner.delay(ROAST, passive="30"))[ROAST][0] < "18:00"
+    dinner.delay(ROAST, passive="5")
+    dinner.do(BOIL, "start")
+    assert clock_of(dinner.do(ROAST, "undo", action="delay")) == PLANNED
+    # A schedule saved since is what counts, and the undone task is new in it.
+    dinner.do(SEAR, "complete")
+    dinner.plan(ready_by_at=utc("18:40"))
+    shown = dinner.do(SEAR, "undo", action="complete")
+    assert shown["finish_at"] == utc("18:40") and clock_of(shown)[SEAR] == ("18:20", "18:35")
+
+
+def test_a_task_waits_for_all_before_it_after_an_undo(kitchen, dusk):  # noqa: F811
+    client = kitchen.register()
+    identity, _ = cooking(client, method(
+        action("soak", "0", "20"), action("chop", "10", after=["soak"]), action("simmer", "0", "20", after=["soak", "chop"]),
+        action("serve", "5", after=["soak", "simmer"])))
+    cook = Cook(client, dusk, identity, ready_by_at=utc("18:45"), plating_minutes="0")
+    chop, simmer, serve = (f"mash:action:{name}" for name in ("chop", "simmer", "serve"))
+    cook.do(chop, "complete", "17:53")
+    shown = clock_of(cook.do(chop, "undo", action="complete"))
+    assert shown[chop][1] <= shown[simmer][0] and shown[simmer][1] <= shown[serve][0]
+    assert (cook.shown["finish_at"], cook.shown["late_minutes"]) == (utc("18:48"), "3")
 
 
 def test_everything_done_has_a_finish(dinner):

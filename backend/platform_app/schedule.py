@@ -345,7 +345,8 @@ class _Kitchen:
             else:
                 tool.append(index)
         self.start = [around.opens[task] for task in tasks]
-        self.opens, self.around = self.start[:], around
+        # As it was before anything started, for `keep` and `near`.
+        self.opens, self.counts, self.around = self.start[:], self.waiting[:], around
         self.free, self.reach = around.free, around.reach
         self.ready, self.log = set(), []
         for index in [index for index, count in enumerate(self.waiting) if not count]:
@@ -505,14 +506,14 @@ class _Kitchen:
         Hands and tools go to whoever had them first, but a task that moved leaves its old place to the others.
         One without a former start comes last.
         """
-        starts, waiting, end = self.start[:], self.waiting[:], self.reach
+        starts, waiting, end = self.opens[:], self.counts[:], self.around.reach
         placed, ready = [], {index for index, count in enumerate(waiting) if not count}
         while ready:
             index = min(ready, key=lambda i: (former[i] is None, former[i] or 0, i))
             ready.remove(index)
             at = starts[index] if former[index] is None else max(starts[index], former[index])
             if self.active[index]:
-                at = max(at, self.free)
+                at = max(at, self.around.free)
             while True:
                 taken = [starts[other] + held for other in placed for held, own in (
                     (self.active[other], self.active[index]),

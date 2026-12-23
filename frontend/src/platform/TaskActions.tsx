@@ -7,7 +7,11 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import type { ScheduledTask, TaskProgress } from "./cookSessionApi";
+import {
+  minutesOf,
+  type ScheduledTask,
+  type TaskProgress,
+} from "./cookSessionApi";
 import { inWords } from "./CookTimers";
 import type { TaskAction } from "./useCookSession";
 import { usePanelRequest } from "./usePanelRequest";
@@ -20,10 +24,6 @@ const MOST = 10_080;
 export function duration(minutes: string) {
   const seconds = Math.round(minutesOf(minutes) * 60);
   return seconds ? inWords(seconds) : "0 minutes";
-}
-export function minutesOf(minutes: string) {
-  const [over, under = "1"] = minutes.split("/");
-  return Number(over) / Number(under);
 }
 
 /** What was typed about one task, and whether it was refused since. */
@@ -263,7 +263,7 @@ export function TaskActions({
             </button>
             {typed.refused && (
               <p role="alert">
-                This delay is not saved, because the plan changed. Look at the
+                This delay is not in the plan, which has changed. Look at the
                 newer plan and save it again if you still want it.
               </p>
             )}

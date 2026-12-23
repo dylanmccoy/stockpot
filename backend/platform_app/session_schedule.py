@@ -63,12 +63,19 @@ def _ends(row):
             "dishes": {dish["dish_id"]: dish["ready"] for dish in solution["dishes"] if dish["ready"] is not None and not open_ended}}
 
 
-def work_out(snapshot, recorded, asked, now, progress, former=None):
+def starts(row):
+    """When each task starts in this schedule, to plan again from, or None if it gives no clock times."""
+    return None if undated(row) else {"from_at": row["from_at"], "tasks": {
+        task["id"]: task["start"] for task in row["solution"]["tasks"]}}
+
+
+def work_out(snapshot, recorded, asked, now, progress, former=None, keep=None):
     """What to store for this request. Raises `ScheduleError`, or `OverflowError` for a date past the year 9999.
 
-    `progress` holds what the cook reported, by task ID. `former` is the schedule in force, to follow it and move
-    only what must. Without it, work can start at the next whole minute, so the times shown and the minutes late add
-    up. With it, a moment counts as the minute it falls in, so that a press some seconds late makes no dinner late.
+    `progress` holds what the cook reported, by task ID. `former` is the schedule in force. Without it, work can start
+    at the next whole minute, so the times shown and the minutes late add up. With it, a moment counts as the minute it
+    falls in, so that a press some seconds late makes no dinner late. `keep` is what `starts` gave for the schedule to
+    follow, in which only what must moves. Without it, the tasks are planned anew.
     A target that the order found does not meet is no reason to date the work before now, so it is then dated from now.
     """
     start = _whole(now)
@@ -83,10 +90,9 @@ def work_out(snapshot, recorded, asked, now, progress, former=None):
         raise schedule.ScheduleError("too_far", "Choose a nearer time to be ready by")
     aim = None if target is None else str(target)
     places = None
-    if former is not None and not undated(former):
-        since = _between(start, datetime.fromisoformat(former["from_at"]))
-        places = {task["id"]: None if task["start"] is None else since + Fraction(task["start"])
-                  for task in former["solution"]["tasks"]}
+    if keep is not None:
+        since = _between(start, datetime.fromisoformat(keep["from_at"]))
+        places = {name: None if at is None else since + Fraction(at) for name, at in keep["tasks"].items()}
     solution = schedule.solve(snapshot, target=aim, progress=said, former=places, **options)
     outcome = solution["outcome"]
     if places is None and outcome in ("impossible", "unproven") and solution["total_minutes"] is not None:

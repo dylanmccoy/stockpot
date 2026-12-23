@@ -72,6 +72,7 @@ SCHEMA = Feature(ddl=(
     )""",
     # What the cook reported about a task of a schedule. Undoing the last of it deletes the row. A delay is told in
     # minutes and applied as an instant: the task starts no earlier than `held_minutes` after `held_from_at`.
+    # `former` holds, for each action that can be undone, the starts of the schedule there was before it.
     """CREATE TABLE cook_session_tasks (
         cook_session_id TEXT NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
         task_id TEXT NOT NULL,
@@ -82,6 +83,7 @@ SCHEMA = Feature(ddl=(
         added_passive_minutes TEXT NOT NULL,
         held_from_at TEXT,
         held_minutes TEXT,
+        former TEXT NOT NULL,
         PRIMARY KEY(cook_session_id, task_id),
         CHECK((held_from_at IS NULL) = (held_minutes IS NULL)),
         CHECK((delay_minutes = '0') = (held_from_at IS NULL))

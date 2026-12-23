@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef } from "react";
-import type {
-  Guidance,
-  NoTime,
-  Part,
-  Schedule,
-  ScheduledTask,
-  ScheduleRequest,
-  TaskProgress,
+import {
+  minutesOf,
+  type Guidance,
+  type NoTime,
+  type Part,
+  type Schedule,
+  type ScheduledTask,
+  type ScheduleRequest,
+  type TaskProgress,
 } from "./cookSessionApi";
 import { inWords } from "./CookTimers";
 import { Equipment, useEquipmentAnswers } from "./Equipment";
@@ -14,7 +15,6 @@ import { ScheduleForm } from "./ScheduleForm";
 import {
   duration,
   LateStart,
-  minutesOf,
   Reported,
   TaskActions,
   useTaskMemory,
