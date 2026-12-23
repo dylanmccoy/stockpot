@@ -5,6 +5,7 @@ import type {
   EngineeringAction,
   EngineeringInput,
 } from "./api";
+import { canMark } from "./connections";
 
 function ReferenceField({
   label,
@@ -448,8 +449,18 @@ export function EngineeringEditor({
                         const next = sources.find(
                           (s) => s.source + ":" + s.id === e.target.value,
                         );
-                        if (next)
-                          change({ source: next.source, source_id: next.id });
+                        if (!next) return;
+                        const source = {
+                          source: next.source,
+                          source_id: next.id,
+                        };
+                        const keep =
+                          input.reference &&
+                          canMark(doc, source, input.reference, input);
+                        change({
+                          ...source,
+                          ...(keep ? {} : { reference: undefined }),
+                        });
                       }}
                     >
                       {!sources.some(

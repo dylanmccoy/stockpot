@@ -213,6 +213,30 @@ test("a missing result can be replaced in place, whatever else is wrong", () => 
   ]);
 });
 
+test("a replaced link leaves a marker that another link still uses", () => {
+  const doc = carbonara(false);
+  doc.engineering!.actions[0].outputs[1].id = "renamed";
+  const edit: ConnectionEdit = {
+    source: "output",
+    source_id: "drained",
+    target: "loosen",
+    replace: { action: "loosen", position: 1 },
+  };
+  // [A] still marks the pasta water, now under another ID.
+  expect(inputs(applyConnection(doc, edit), "loosen")[1]).toEqual({
+    source: "output",
+    source_id: "drained",
+    quantity: "150",
+  });
+  delete doc.engineering!.actions[0].outputs[1].reference;
+  expect(inputs(applyConnection(doc, edit), "loosen")[1]).toEqual({
+    source: "output",
+    source_id: "drained",
+    quantity: "150",
+    reference: "A",
+  });
+});
+
 test("lists cycles, excess and missing producers", () => {
   expect(graphProblems(carbonara())).toEqual([]);
   const doc = carbonara(false);

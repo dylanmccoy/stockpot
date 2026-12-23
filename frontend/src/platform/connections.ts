@@ -172,6 +172,32 @@ function replaced(doc: Document, edit: ConnectionEdit) {
   );
 }
 
+/**
+ * Whether the server would let `reference` mark `source`. A reference marks one source, and
+ * a source has one reference. `replacing` is the link that is about to change.
+ */
+export function canMark(
+  doc: Document,
+  source: Source,
+  reference: string,
+  replacing: EngineeringInput,
+): boolean {
+  return actionsOf(doc)
+    .flatMap((a) => [
+      ...a.outputs.map((o) => ({
+        source: "output" as const,
+        source_id: o.id,
+        reference: o.reference,
+      })),
+      ...a.inputs.filter((i) => i !== replacing),
+    ])
+    .every(
+      (other) =>
+        !other.reference ||
+        same(other, source) === (other.reference === reference),
+    );
+}
+
 function newInput(doc: Document, edit: ConnectionEdit): EngineeringInput {
   const old = replaced(doc, edit);
   const source = { source: edit.source, source_id: edit.source_id };
@@ -180,14 +206,10 @@ function newInput(doc: Document, edit: ConnectionEdit): EngineeringInput {
   const step = doc.steps.find(
     (s) => s.id === actionsOf(doc).find((a) => a.id === edit.target)?.step_id,
   );
-  const known =
-    edit.source === "output"
-      ? outputOf(doc, edit.source_id)?.reference
-      : undefined;
   const keep =
     reference &&
     step?.text.includes("[" + reference + "]") &&
-    (same(old, source) || (known ?? reference) === reference);
+    canMark(doc, source, reference, old);
   return { ...kept, ...source, ...(keep ? { reference } : {}) };
 }
 
