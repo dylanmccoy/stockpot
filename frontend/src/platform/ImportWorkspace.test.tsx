@@ -20,7 +20,7 @@ test("a stale review keeps edits and offers the latest revision", async () => {
   const draft = {
     id: "import",
     state: "review",
-    revision: "one",
+    draft_id: "one",
     recipe_id: null,
     document: { version: 1, title: "Soup", ingredients: [], steps: [] },
     original_document: {
@@ -38,7 +38,7 @@ test("a stale review keeps edits and offers the latest revision", async () => {
   serve({
     [LOAD]: inTurn(draft, {
       ...draft,
-      revision: "two",
+      draft_id: "two",
       document: { ...draft.document, title: "Other soup" },
     }),
     [SAVE]: refuse(409, "Conflict"),
@@ -65,7 +65,7 @@ test("a late correction response cannot clear a different sign-in's draft", asyn
   const draft = {
     id: "import",
     state: "review",
-    revision: "one",
+    draft_id: "one",
     recipe_id: null,
     document,
     original_document: document,
@@ -91,7 +91,7 @@ test("a late correction response cannot clear a different sign-in's draft", asyn
     document: { ...document, title: "Bob soup" },
     pending: null,
   });
-  await act(async () => finish({ ...draft, revision: "two" }));
+  await act(async () => finish({ ...draft, draft_id: "two" }));
   expect(
     readPrivateDraft<{ document: { title: string } }>(
       "import:import",
@@ -121,7 +121,7 @@ test("grouped import conflict merge clears removed groups and trims duplicate te
   const draft = {
     id: "import",
     state: "review",
-    revision: "one",
+    draft_id: "one",
     recipe_id: null,
     document: initialDoc,
     original_document: initialDoc,
@@ -129,12 +129,12 @@ test("grouped import conflict merge clears removed groups and trims duplicate te
     evidence: { spans: [], warnings: [] },
   };
   const calls = serve({
-    [LOAD]: inTurn(draft, { ...draft, revision: "two", document: latestDoc }),
+    [LOAD]: inTurn(draft, { ...draft, draft_id: "two", document: latestDoc }),
     [SAVE]: inTurn(
       refuse(409, "Conflict"),
       ({ document }: { document: unknown }) => ({
         ...draft,
-        revision: "three",
+        draft_id: "three",
         document,
       }),
     ),
@@ -157,7 +157,7 @@ test("grouped import conflict merge clears removed groups and trims duplicate te
   );
   await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
   expect(sent(calls, SAVE)[1].body).toMatchObject({
-    revision: "two",
+    draft_id: "two",
     document: { ingredient_groups: [], ingredients: [{ group: null }] },
   });
 });
@@ -166,7 +166,7 @@ const soup = { version: 1, title: "Soup", ingredients: [], steps: [] };
 const review = {
   id: "import",
   state: "review",
-  revision: "one",
+  draft_id: "one",
   recipe_id: null,
   document: soup,
   original_document: soup,
@@ -185,7 +185,7 @@ test.each([
 ])("%s repeats its key after a lost reply", async (_, name, route) => {
   const calls = serve({
     [LOAD]: review,
-    [route]: inTurn(lost, { ...review, revision: "two" }),
+    [route]: inTurn(lost, { ...review, draft_id: "two" }),
   });
   renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
   const button = await screen.findByRole("button", { name });
@@ -222,6 +222,7 @@ test("a source imported before offers its earlier import", async () => {
       refuse(409, {
         code: "imported_before",
         matches: [{ id: "import", title: "Soup" }],
+        matches_truncated: true,
       }),
       refuse(422, {
         code: "invalid_request",
@@ -240,6 +241,9 @@ test("a source imported before offers its earlier import", async () => {
   await user.click(fetchUrl);
   expect(
     await screen.findByRole("button", { name: /Open existing import Soup/ }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Only the first 1 earlier imports are shown."),
   ).toBeVisible();
   await user.click(fetchUrl);
   expect(await screen.findByRole("alert")).toHaveTextContent(

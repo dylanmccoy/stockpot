@@ -9,9 +9,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from platform_app.main import create_app
+from tests.platform_fixtures import whole
 from tests.test_platform_e04a1 import (chain, create, edit, interchange_edit, lifecycle, made,
                                        observations, review, sauce, url, use)
 from tests.test_platform_p01 import app, client, register, save
+from tests.platform_fixtures import purge_preview
 
 
 def stored(app):
@@ -101,7 +103,7 @@ def test_signed_out_link_requests_are_refused(client, app):
                                                     "revision_id": lasagna["revision_id"]}),
         client.get(url(tomato) + "/dependencies"),
         client.post(url(tomato) + "/purge", json={"operation_id": "out", "base_revision": tomato["revision_id"],
-                                                 "confirmation": "x"}),
+                                                 "preview_digest": "x"}),
     ):
         assert response.status_code == 401, response.text
     assert stored(app) == before
@@ -132,7 +134,7 @@ def test_another_households_references_are_404_and_show_nothing(client, app):
         assert not checked["valid"] and "not found" in checked["errors"][0]["message"]
 
     response = client.post("/api/components/review", headers=auth, json={"components": [use(theirs)]})
-    assert response.json() == [{"id": "temp:use", "flags": ["missing"], "reviewed": None, "current": None}]
+    assert response.json() == {"links": [{"id": "temp:use", "flags": ["missing"], "reviewed": None, "current": None}]}
     assert "Secret" not in response.text
 
 
@@ -232,10 +234,10 @@ def test_refused_restores_and_purges_leave_no_trace(client, app):
 
     lone = create(client, auth, "lone", made("Pesto"))
     archived = lifecycle(client, auth, lone, "archive", "archive").json()
-    preview = client.get(url(lone) + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url(lone), headers=auth)
     create(client, auth, "late", made("Pasta", use(lone)))
     before = stored(app)
-    purge = lifecycle(client, auth, archived, "purge", "purge", confirmation=preview["confirmation"])
+    purge = lifecycle(client, auth, archived, "purge", "purge", preview_digest=preview["preview_digest"])
     assert purge.status_code == 409
     assert stored(app) == before
     assert looped["number"] == 2
@@ -335,11 +337,11 @@ def test_archive_and_purge_add_no_demand_or_stock(client):
     assert demand() == {"grocery_lists": 0, "stock_balances": 0, "stock_changes": 0}
     for number, recipe in enumerate((parent, child)):
         archived = lifecycle(client, auth, recipe, "archive", f"a{number}").json()
-        confirmation = client.get(url(recipe) + "/dependencies", headers=auth).json()["confirmation"]
+        confirmation = purge_preview(client, url(recipe), headers=auth)["preview_digest"]
         assert lifecycle(client, auth, archived, "purge", f"p{number}",
-                         confirmation=confirmation).status_code == 200
+                         preview_digest=confirmation).status_code == 200
     stock = client.get("/api/stock", headers=auth)
-    assert stock.status_code == 200 and not stock.json(), stock.text
+    assert stock.status_code == 200 and stock.json() == {"foods": []}, stock.text
     assert demand() == {"grocery_lists": 0, "stock_balances": 0, "stock_changes": 0}
 
 
@@ -353,8 +355,7 @@ def test_interchange_edit_refusals_match_the_save(client, app):
     assert stored(app) == before
 
 
-def test_documents_saved_without_links_reopen_as_they_were(client, app):
-    """Saving and reopening adds no `outputs` or `components` key to a document that never had one."""
+def test_saved_documents_name_every_field_and_reopen_as_they_were(client, app):
     auth = register(client)
     pancakes = create(client, auth, "pancakes", {"title": "Pancakes", "steps": [{"text": "Fry."}]})
     edit(client, auth, pancakes, "thinner", {**pancakes["document"], "title": "Pancakes, thinner"})
@@ -365,14 +366,15 @@ def test_documents_saved_without_links_reopen_as_they_were(client, app):
             return connection.execute(text("SELECT id, document FROM revisions ORDER BY rowid")).fetchall()
 
     before = revisions()
-    assert len(before) == 3 and not any({"outputs", "components"} & set(json.loads(row.document)) for row in before)
+    every_field = set(whole({"title": ""}))
+    assert len(before) == 3 and all(set(json.loads(row.document)) == every_field for row in before)
     reopened = create_app(Path(app.state.engine.url.database), "fixture-code")
     with TestClient(reopened) as other:
         recipes = [other.get(url(summary), headers=auth).json()
-                   for summary in other.get("/api/recipes", headers=auth).json()]
+                   for summary in other.get("/api/recipes", headers=auth).json()["recipes"]]
         assert sorted(r["document"]["title"] for r in recipes) == ["Pancakes, thinner", "Toast"]
         for number, recipe in enumerate(recipes):
-            assert not {"outputs", "components"} & set(recipe["document"])
+            assert set(recipe["document"]) == every_field
             unchanged = edit(other, auth, recipe, f"noop-{number}", recipe["document"])
             assert unchanged.json()["revision_id"] == recipe["revision_id"], unchanged.text
     reopened.state.engine.dispose()

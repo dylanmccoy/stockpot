@@ -9,7 +9,7 @@ def install(app, authenticate, engine):
     @app.get("/api/meals")
     def list_meals(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return meals.list_meals(connection, actor)
+            return {"meals": meals.list_meals(connection, actor)}
 
     @app.post("/api/meals", status_code=201)
     def create_meal(payload: meals.Create, actor=Depends(authenticate)):

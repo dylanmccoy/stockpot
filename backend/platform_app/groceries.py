@@ -38,12 +38,12 @@ class Create(Operation):
 class LineEdit(Model):
     id: str = Field(min_length=1, max_length=128)
     selected: bool
-    package_size: str | None = Field(default=None, max_length=60)
-    packages: int | None = Field(default=None, ge=1, le=1000000)
-    purchase_amount: str | None = Field(default=None, max_length=60)
-    unit: str | None = Field(default=None, max_length=80)
+    package_size: str | None = Field(max_length=60)
+    packages: int | None = Field(ge=1, le=1000000)
+    purchase_amount: str | None = Field(max_length=60)
+    unit: str | None = Field(max_length=80)
     remember_size: bool = False
-    expected_default_version: int | None = Field(default=None, ge=0)
+    default_version: int | None = Field(default=None, ge=0)
 
 
 class Edit(Operation):
@@ -187,8 +187,8 @@ def update(engine, actor, identity, payload):
         if draft["version"] != payload.version:
             raise stale_edit("grocery_list_changed", "Grocery list changed. Reload before editing.", version=draft["version"])
         lines = {line["id"]: line for line in draft["lines"]}
-        if len({e.id for e in payload.lines}) != len(payload.lines) or set(e.id for e in payload.lines) - lines.keys():
-            raise HTTPException(422, "Unknown or duplicate grocery line")
+        if len(payload.lines) != len(lines) or {e.id for e in payload.lines} != lines.keys():
+            raise HTTPException(422, "Send every grocery line once")
         saved_defaults = {}
         for edit in payload.lines:
             line = lines[edit.id]
@@ -232,15 +232,15 @@ def update(engine, actor, identity, payload):
             if edit.remember_size:
                 if not line.get("food_id") or not unit or not line.get("package_size"):
                     raise HTTPException(422, "Choose a food and package size before remembering it")
-                if edit.expected_default_version is None:
+                if edit.default_version is None:
                     raise HTTPException(422, "Reload the grocery list before remembering a package size")
                 identity_key = (line["food_id"], unit, line.get("state") or "", line.get("basis") or "")
-                proposed = (line["package_size"], edit.expected_default_version)
+                proposed = (line["package_size"], edit.default_version)
                 if identity_key in saved_defaults:
                     if saved_defaults[identity_key] != proposed:
                         raise HTTPException(422, "Conflicting package sizes for the same food")
                 else:
-                    save_default(c, actor, *identity_key, line["package_size"], edit.expected_default_version, payload.operation_id)
+                    save_default(c, actor, *identity_key, line["package_size"], edit.default_version, payload.operation_id)
                     saved_defaults[identity_key] = proposed
 
         execute(c, "UPDATE grocery_lists SET data=:data,version=version+1 WHERE id=:id",
@@ -302,7 +302,7 @@ def credit(c, actor, operation_id, food, receipt, *, unit=None, state="", basis=
     """Add to one balance, or mark a presence item available when no unit is given."""
     row = balance_row(c, actor["household_id"], food, unit, state, basis)
     return stock.change(c, actor, stock.Change(operation_id=operation_id, food_id=food, action="add",
-        expected_version=row["version"] if row else 0,
+        version=row["version"] if row else 0,
         unit=unit or "g", state=state, basis=basis, amount=None if amount is None else str(amount),
         reason="Received purchase " + receipt))
 
@@ -432,9 +432,9 @@ def install(app, authenticate, engine):
     @app.get("/api/groceries")
     def lists(recipe_id: str | None = None, actor=Depends(authenticate)):
         with read_transaction(engine) as c:
-            return [dict(r) for r in execute(c, """SELECT id,recipe_id,revision_id,plan_version,version,created_at
+            return {"grocery_lists": [dict(r) for r in execute(c, """SELECT id,recipe_id,revision_id,plan_version,version,created_at
                 FROM grocery_lists WHERE household_id=:h AND actor_id=:a AND (:r IS NULL OR recipe_id=:r)
-                ORDER BY created_at DESC,id""", h=actor["household_id"], a=actor["id"], r=recipe_id).mappings()]
+                ORDER BY created_at DESC,id""", h=actor["household_id"], a=actor["id"], r=recipe_id).mappings()]}
 
     @app.get("/api/groceries/{identity}")
     def get(identity: str, actor=Depends(authenticate)):

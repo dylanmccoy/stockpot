@@ -11,6 +11,7 @@ import {
   SessionChangedError,
   type Document,
   type Recipe,
+  type RecipeSummary,
 } from "./api";
 import { CatalogPanel } from "./Catalog";
 import { ConversionReview } from "./ConversionReview";
@@ -66,8 +67,14 @@ type Screen =
 const empty = (): Document => ({
   version: 1,
   title: "",
+  convention: null,
+  ingredient_groups: [],
   ingredients: [],
+  instruction_groups: [],
   steps: [],
+  engineering: null,
+  outputs: [],
+  components: [],
 });
 
 /** The sign-in that started a request is over, so its outcome is not this page's to report. */
@@ -83,7 +90,7 @@ export function App() {
     key: string;
     plan: CookPlanView;
   } | null>(null);
-  const [recipes, setRecipes] = useState<Recipe[]>([]);
+  const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [current, setCurrent] = useState<Recipe | null>(null);
   const [document, setDocument] = useState<Document | null>(null);
@@ -218,9 +225,11 @@ export function App() {
   }
   async function list() {
     setRecipes(
-      await request<Recipe[]>(
-        "/recipes" + (includeArchived ? "?include_archived=true" : ""),
-      ),
+      (
+        await request<{ recipes: RecipeSummary[] }>(
+          "/recipes" + (includeArchived ? "?include_archived=true" : ""),
+        )
+      ).recipes,
     );
     setLoaded(true);
   }
@@ -416,9 +425,11 @@ export function App() {
     setIncludeArchived(include);
     void run(async () => {
       setRecipes(
-        await request<Recipe[]>(
-          "/recipes" + (include ? "?include_archived=true" : ""),
-        ),
+        (
+          await request<{ recipes: RecipeSummary[] }>(
+            "/recipes" + (include ? "?include_archived=true" : ""),
+          )
+        ).recipes,
       );
     });
   }

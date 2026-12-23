@@ -310,10 +310,21 @@ export type Recipe = {
   source_image_id?: string;
   archived?: boolean;
   source_revision_id?: string;
-  family_id?: string;
-  family_title?: string;
   number: number;
   document: Document;
+};
+
+/** A recipe as `GET /recipes` lists it. */
+export type RecipeSummary = {
+  id: string;
+  revision_id: string;
+  number: number;
+  title: string;
+  outputs: RecipeOutput[];
+  archived: boolean;
+  source_revision_id: string | null;
+  family_id: string;
+  family_title: string;
 };
 
 export class RequestError extends Error {
@@ -415,3 +426,23 @@ export function originHeader(origin: string): Record<string, string> {
     );
   }
 }
+
+/** The latest background job of a record, in the shape every reply shares. */
+export type Job = {
+  job_id: string;
+  state:
+    | "queued"
+    | "sending"
+    | "submitted"
+    | "uncertain"
+    | "needs_attention"
+    | "complete"
+    | "failed"
+    | "cancelled"
+    | "superseded";
+  /** False while it moves on by itself, so the screen should ask again. */
+  done: boolean;
+  cancelling: boolean;
+  problem: string | null;
+  reason: string | null;
+};

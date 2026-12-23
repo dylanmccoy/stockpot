@@ -1,4 +1,6 @@
 """Recipe, revision history, link review and ingredient reading routes."""
+import json
+
 from fastapi import Depends
 from pydantic import Field
 
@@ -6,7 +8,7 @@ from platform_app import components
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
 from platform_app.ingredient_parser import interpret
-from platform_app.recipes import Save, StrictModel, execute, read_recipe, save_recipe
+from platform_app.recipes import Replace, Save, StrictModel, execute, read_recipe, save_recipe
 
 
 class IngredientPreview(StrictModel):
@@ -21,23 +23,18 @@ def install(app, authenticate, engine):
     @app.get("/api/recipes")
     def list_recipes(include_archived: bool = False, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            rows = execute(connection, """SELECT r.id FROM recipes r
-                WHERE household_id = :household AND (r.archived = 0 OR :include)
-                ORDER BY r.id""", household=actor["household_id"], include=int(include_archived)).all()
-            families = execute(connection, """WITH RECURSIVE family(id, root) AS (
+            rows = execute(connection, """WITH RECURSIVE family(id, root) AS (
                 SELECT id, id FROM recipes WHERE household_id = :household AND source_revision_id IS NULL
                 UNION ALL SELECT r.id, f.root FROM family f JOIN revisions v ON v.recipe_id = f.id
                 JOIN recipes r ON r.source_revision_id = v.id WHERE r.household_id = :household
-            ) SELECT id, root FROM family""", household=actor["household_id"]).mappings().all()
-            roots = {row["id"]: row["root"] for row in families}
-            result = []
-            for row in rows:
-                recipe = read_recipe(connection, actor, row[0])
-                root = roots[row[0]]
-                recipe["family_id"] = root
-                recipe["family_title"] = read_recipe(connection, actor, root)["document"]["title"]
-                result.append(recipe)
-            return result
+            ) SELECT r.id, r.archived, r.source_revision_id, v.id AS revision_id, v.number, f.root AS family_id,
+                json_extract(v.document, '$.title') AS title, json_extract(v.document, '$.outputs') AS outputs
+                FROM recipes r JOIN revisions v ON v.id = r.head_id JOIN family f ON f.id = r.id
+                ORDER BY r.id""", household=actor["household_id"]).mappings().all()
+        titles = {row["id"]: row["title"] for row in rows}
+        return {"recipes": [{**row, "archived": bool(row["archived"]), "outputs": json.loads(row["outputs"] or "[]"),
+                             "family_title": titles[row["family_id"]]}
+                            for row in rows if include_archived or not row["archived"]]}
 
     @app.get("/api/recipes/{recipe_id}")
     def get_recipe(recipe_id: str, actor=Depends(authenticate)):
@@ -49,7 +46,7 @@ def install(app, authenticate, engine):
         return save_recipe(engine, actor, payload)
 
     @app.put("/api/recipes/{recipe_id}")
-    def edit_recipe(recipe_id: str, payload: Save, actor=Depends(authenticate)):
+    def edit_recipe(recipe_id: str, payload: Replace, actor=Depends(authenticate)):
         return save_recipe(engine, actor, payload, recipe_id)
 
     @app.get("/api/recipes/{recipe_id}/history")
@@ -63,7 +60,7 @@ def install(app, authenticate, engine):
             read_recipe(connection, actor, recipe_id)
             a = lifecycle.revision(connection, recipe_id, before)
             b = lifecycle.revision(connection, recipe_id, after)
-            return lifecycle.compare(a["document"], b["document"])
+            return {"changes": lifecycle.compare(a["document"], b["document"])}
 
     @app.get("/api/recipes/{recipe_id}/dependencies")
     def recipe_dependencies(recipe_id: str, actor=Depends(authenticate)):
@@ -86,6 +83,11 @@ def install(app, authenticate, engine):
     def fork_revision(recipe_id: str, payload: lifecycle.Fork, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "fork", payload)
 
+    @app.post("/api/recipes/{recipe_id}/purge/preview")
+    def preview_purge(recipe_id: str, payload: lifecycle.PurgePreview, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return lifecycle.purge_preview(connection, actor, recipe_id, payload)
+
     @app.post("/api/recipes/{recipe_id}/purge")
     def purge_recipe(recipe_id: str, payload: lifecycle.Purge, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "purge", payload)
@@ -93,4 +95,4 @@ def install(app, authenticate, engine):
     @app.post("/api/components/review")
     def review_components(payload: components.Review, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return components.review(connection, actor["household_id"], payload.components)
+            return {"links": components.review(connection, actor["household_id"], payload.components)}

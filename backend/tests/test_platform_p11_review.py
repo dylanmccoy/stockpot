@@ -67,10 +67,10 @@ def test_sum_roundtrip_and_stale_revision(tmp_path):
             "operation_id": "edit", "base_revision": recipe["revision_id"], "document": document})
         assert updated.status_code == 200, updated.text
         stale = client.post("/api/recipes/" + recipe["id"] + "/measurements", headers=auth,
-            json={"mode": "metric", "revision_id": recipe["revision_id"]})
+            json={"mode": "metric", "base_revision": recipe["revision_id"]})
         assert stale.status_code == 409
         fresh = client.post("/api/recipes/" + recipe["id"] + "/measurements", headers=auth,
-            json={"mode": "metric", "revision_id": updated.json()["revision_id"]})
+            json={"mode": "metric", "base_revision": updated.json()["revision_id"]})
         assert fresh.status_code == 200
         assert next(iter(fresh.json()["lines"].values()))[0]["text"] == "280 ml"
     app.state.engine.dispose()

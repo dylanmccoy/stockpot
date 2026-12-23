@@ -5,17 +5,18 @@ import, which only a confirmed merge applies. Source selection and notes queue a
 new card-scoped check on the same import.
 """
 
+import hashlib
 from typing import Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import Field
 
-from platform_app import cards, import_decisions, operations, refresh, stages
+from platform_app import cards, import_decisions, operations, owned_jobs, refresh, stages
 from platform_app.database import one, read_transaction
 from platform_app.imports import (add_import, extract_document, normalized_candidate, now, read_import,
                                   source_bytes)
 from platform_app.observations import Observation, record
-from platform_app.recipes import StrictModel, read_recipe
+from platform_app.recipes import StrictModel, encode, read_recipe
 from platform_app.stale import stale_edit
 
 EXTRACTION = "extraction"
@@ -24,15 +25,13 @@ SAME_CARD = 0.5
 
 
 class Preview(StrictModel):
-    revision: str = Field(min_length=1, max_length=128)
+    draft_id: str = Field(min_length=1, max_length=128)
     stage: Literal["extraction", "source-selection", "supplemental-notes"]
 
 
 class Submit(Preview):
     operation_id: str = Field(min_length=1, max_length=128)
-    input_digest: str = Field(min_length=1, max_length=128)
-    previous_id: str | None = Field(max_length=128)
-    base_revision: str | None = Field(max_length=128)
+    preview_digest: str = Field(min_length=1, max_length=128)
 
 
 def _recipe(connection, actor, imported):
@@ -70,17 +69,17 @@ def _queued_block(connection, actor, imported, provider, task, previous, planned
         return import_decisions.CARD_HIDDEN
     if previous is None:
         return "There is no earlier run to regenerate."
-    if previous["state"] in stages.ACTIVE:
+    if previous["state"] in owned_jobs.RUNNING:
         return "A check is already running."
     reason = stages.limit_reason(connection, {**planned, "household_id": actor["household_id"], "task": task})
     return f"Inference limit reached: {reason}." if reason else None
 
 
-def _inspect(connection, actor, import_id, revision, stage, provider):
+def _inspect(connection, actor, import_id, draft_id, stage, provider):
     """The preview of one regeneration, and the rows a submission needs."""
     imported = read_import(connection, actor, import_id)
-    if imported["revision"] != revision:
-        raise stale_edit("import_changed", "Import changed. Reload it.", current_revision=imported["revision"])
+    if imported["draft_id"] != draft_id:
+        raise stale_edit("import_changed", "Import changed. Reload it.", current_draft_id=imported["draft_id"])
     evidence = imported["evidence"]
     recipe = _recipe(connection, actor, imported)
     chosen = import_decisions.chosen(evidence) or {}
@@ -103,7 +102,7 @@ def _inspect(connection, actor, import_id, revision, stage, provider):
         previous = stages.latest(connection, actor, import_id, stage)
         planned = stages.plan(connection, actor, import_id, stage, previous, regenerate=True)
         if previous:
-            presented = stages.present(previous, {"head_id": imported["revision"], "state": imported["state"],
+            presented = stages.present(previous, {"head_id": imported["draft_id"], "state": imported["state"],
                                                   "digest": imported["source"]["digest"]}, evidence)
             view.update(previous_id=previous["id"], previous_version=presented["versions"],
                         previous_result=presented["result"])
@@ -112,13 +111,13 @@ def _inspect(connection, actor, import_id, revision, stage, provider):
             input_digest=planned["stage_digest"],
             blocked_reason=_queued_block(connection, actor, imported, provider, stage, previous, planned))
         context.update(previous=previous, planned=planned)
-    return view, context
+    shown = [view["input_digest"], view["previous_id"], view["base_revision"]]
+    return {**view, "preview_digest": hashlib.sha256(encode(shown).encode()).hexdigest()}, context
 
 
 def _require_current(view, payload):
     """The submission names what it previewed. Anything that moved since is refused before anything else."""
-    if (payload.input_digest, payload.previous_id, payload.base_revision) != (
-            view["input_digest"], view["previous_id"], view["base_revision"]):
+    if payload.preview_digest != view["preview_digest"]:
         raise stale_edit("preview_changed", "The saved source or recipe changed. Preview it again.")
     if view["blocked_reason"]:
         raise HTTPException(409, view["blocked_reason"])
@@ -175,17 +174,17 @@ def _record(connection, actor, operation_id, import_id, revision, outcome):
         source=import_id, revision=revision, result=outcome, choice="deliberate"))
 
 
-def _propose(connection, actor, payload, context, document, evidence):
+def _propose(connection, actor, payload, view, context, document, evidence):
     imported, recipe = context["imported"], context["recipe"]
     import_id = imported["id"]
-    response = {"import_id": import_id, "stage": EXTRACTION, "outcome": "no_change", "run_id": None,
+    response = {"import_id": import_id, "stage": EXTRACTION, "outcome": "no_change", "run_id": None, "job_id": None,
                 "proposal_import_id": None}
     if not refresh.upstream_changed(imported["original_document"], document):
-        _record(connection, actor, payload.operation_id, import_id, imported["revision"], "no_change")
+        _record(connection, actor, payload.operation_id, import_id, imported["draft_id"], "no_change")
         return response
     retained = imported["evidence"]
     link = {"source_import_id": import_id, "budget_import_id": stages.budget_of(retained, import_id),
-            "baseline_import_id": import_id, "stage_digest": payload.input_digest}
+            "baseline_import_id": import_id, "stage_digest": view["input_digest"]}
     kept = {"url_identity": retained["url_identity"]} if "url_identity" in retained else {}
     proposal_id, revision, run_id = add_import(
         connection, actor, imported["source"]["source_id"], document,
@@ -197,7 +196,7 @@ def _propose(connection, actor, payload, context, document, evidence):
 
 def preview(engine, actor, import_id, payload, provider):
     with read_transaction(engine) as connection:
-        return _inspect(connection, actor, import_id, payload.revision, payload.stage, provider)[0]
+        return _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)[0]
 
 
 def submit(engine, actor, import_id, payload, provider):
@@ -207,21 +206,21 @@ def submit(engine, actor, import_id, payload, provider):
         read_import(connection, actor, import_id)  # A removed or foreign import replays nothing.
         replay = operations.prior(connection, actor, payload.operation_id, "regenerate", request)
         if not replay and payload.stage == EXTRACTION:
-            view, context = _inspect(connection, actor, import_id, payload.revision, payload.stage, provider)
+            view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)
             _require_current(view, payload)
             prepared = context["imported"], source_bytes(connection, actor, import_id)
     if prepared:
         prepared = _extract(prepared[1], prepared[0])
 
     def mutate(connection):
-        view, context = _inspect(connection, actor, import_id, payload.revision, payload.stage, provider)
+        view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)
         _require_current(view, payload)
         if prepared:
-            return _propose(connection, actor, payload, context, *prepared)
-        run_id = stages.queue_check(
+            return _propose(connection, actor, payload, view, context, *prepared)
+        job_id = stages.queue_check(
             connection, actor, import_id, provider, request_key="internal:regenerate:" + payload.operation_id,
             choice="deliberate", previous=context["previous"], task=payload.stage, planned=context["planned"])
-        return {"import_id": import_id, "stage": payload.stage, "outcome": "queued", "run_id": run_id,
+        return {"import_id": import_id, "stage": payload.stage, "outcome": "queued", "run_id": None, "job_id": job_id,
                 "proposal_import_id": None}
 
     result = operations.run(engine, actor, payload.operation_id, "regenerate", request, mutate,

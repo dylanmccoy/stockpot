@@ -9,13 +9,17 @@ from platform_app import operations, refresh, stages
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
-    Approval, Candidate, Correction, Review, capture, delete_import, existing_url_matches, list_imports,
+    Approval, Candidate, Correction, Review, capture, delete_import, existing_url_matches, imported_before,
+    list_imports,
     read_import, record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
 from platform_app.public_url import FetchError, destination, fetch_public
 from platform_app.recipes import StrictModel
-from platform_app.refusals import refuse
 from platform_app.worker import worker_status
+
+
+class Deletion(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
 
 
 class URLImport(StrictModel):
@@ -39,7 +43,7 @@ def install(app, authenticate, engine, path, inference):
         return refresh.merge(engine, actor, import_id, payload)
 
     @app.post("/api/imports", status_code=201)
-    async def start_import(request: Request, x_import_key: str = Header(),
+    async def start_import(request: Request, x_operation_key: str = Header(),
                            x_source_origin: str | None = Header(default=None),
                            x_source_method: str = Header(default="paste"), actor=Depends(authenticate)):
         if x_source_method not in ("paste", "upload"):
@@ -50,7 +54,7 @@ def install(app, authenticate, engine, path, inference):
             if len(data) + len(chunk) > MAX_BYTES:
                 raise HTTPException(413, "Source exceeds 20 MB")
             data.extend(chunk)
-        return await run_in_threadpool(capture, engine, actor, x_import_key, bytes(data),
+        return await run_in_threadpool(capture, engine, actor, x_operation_key, bytes(data),
                                        media_type, x_source_method, x_source_origin, inference=inference)
 
     @app.post("/api/imports/url", status_code=201)
@@ -66,7 +70,7 @@ def install(app, authenticate, engine, path, inference):
             if payload.decision is None:
                 matches = existing_url_matches(engine, actor, url)
                 if matches:
-                    raise refuse(409, "imported_before", "This source was imported before.", matches=matches)
+                    raise imported_before(matches)
             raw, media, final_url = fetch_public(url)
             return capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
                            identity=identity, decision=payload.decision, inference=inference)
@@ -82,7 +86,7 @@ def install(app, authenticate, engine, path, inference):
     @app.get("/api/imports")
     def imports_list(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return list_imports(connection, actor)
+            return {"imports": list_imports(connection, actor)}
 
     @app.get("/api/imports/{import_id}")
     def import_detail(import_id: str, actor=Depends(authenticate)):
@@ -114,8 +118,8 @@ def install(app, authenticate, engine, path, inference):
         return review(engine, actor, import_id, payload, "reject")
 
     @app.delete("/api/imports/{import_id}")
-    def remove_import(import_id: str, x_operation_key: str = Header(), actor=Depends(authenticate)):
-        return delete_import(engine, actor, import_id, x_operation_key)
+    def remove_import(import_id: str, payload: Deletion, actor=Depends(authenticate)):
+        return delete_import(engine, actor, import_id, payload.operation_id)
 
     def check_view(actor, import_id):
         with read_transaction(engine) as connection:

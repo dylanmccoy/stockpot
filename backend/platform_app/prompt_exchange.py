@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from pydantic import Field
 import yaml
 
-from platform_app import components, operations
+from platform_app import operations
 from platform_app.amount_evidence import MARKER
 from platform_app.conversion import ENGINEERING_VERSION, response_digest, response_errors
 from platform_app.database import one, read_transaction, write_transaction
@@ -35,6 +35,7 @@ from platform_app.recipes import (
     execute,
     persist_document,
     read_recipe,
+    save_errors,
     uid,
 )
 from platform_app.refusals import refuse
@@ -173,7 +174,7 @@ class ExchangeExportRequest(StrictModel):
     purpose: Literal["engineering"] | None = None
     # What the preview showed. An engineering export releases only that.
     base_revision: str | None = Field(default=None, min_length=1, max_length=128)
-    prompt_sha256: str | None = Field(default=None, min_length=1, max_length=128)
+    preview_digest: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class ExchangeValidateRequest(StrictModel):
@@ -412,7 +413,7 @@ def build_prompt_preview(
         "purpose": purpose,
         "base_revision": base_revision,
         "redacted_prompt": prompt_text,
-        "prompt_sha256": hashlib.sha256(prompt_text.encode("utf-8")).hexdigest(),
+        "preview_digest": hashlib.sha256(prompt_text.encode("utf-8")).hexdigest(),
         "redaction_count": sum(item["count"] for item in redactions),
         "redaction_categories": sorted({name for item in redactions for name in item["categories"]}),
         "redactions": redactions,
@@ -446,12 +447,16 @@ def _require_unheld(connection, exchange_id: str) -> None:
                                   "conversion_id": holder})
 
 
+def _purpose(row):
+    return "engineering" if row["prompt_version"] == ENGINEERING_VERSION else None
+
+
 def _format_exchange(connection, row: dict[str, Any], current_revision: str | None = None) -> dict[str, Any]:
     draft = row["draft_response"]
     return {
         "id": row["id"],
         "recipe_id": row["recipe_id"],
-        "purpose": "engineering" if row["prompt_version"] == ENGINEERING_VERSION else None,
+        "purpose": _purpose(row),
         "base_revision": row["base_revision"],
         "current_revision": current_revision,
         "stale": current_revision is not None and row["base_revision"] != current_revision,
@@ -479,13 +484,13 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
             raise refuse(409, "recipe_archived", "Unarchive the recipe before exporting an edit prompt")
-        if payload.purpose == "engineering" and not (payload.base_revision and payload.prompt_sha256):
+        if payload.purpose == "engineering" and not (payload.base_revision and payload.preview_digest):
             raise HTTPException(422, "Preview the prompt, then export what you read")
         if payload.base_revision not in (None, current["revision_id"]):
             raise recipe_changed(current)
         preview = build_prompt_preview(
             current["document"], current["revision_id"], payload.instructions, payload.purpose)
-        if payload.prompt_sha256 not in (None, preview["prompt_sha256"]):
+        if payload.preview_digest not in (None, preview["preview_digest"]):
             raise stale_edit("preview_changed", "The prompt changed since you read it. Preview it again.")
         exchange_id = uid()
         timestamp = _now_iso()
@@ -503,7 +508,7 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
             base=current["revision_id"],
             actor=actor["id"],
             ver=preview["prompt_version"],
-            sha=preview["prompt_sha256"],
+            sha=preview["preview_digest"],
             redactions=preview["redaction_count"],
             ts=timestamp,
         )
@@ -543,7 +548,9 @@ def list_exchanges(engine, actor, recipe_id: str) -> list[dict[str, Any]]:
         rows = execute(connection, """SELECT * FROM prompt_exchanges
             WHERE recipe_id = :id AND household_id = :household ORDER BY rowid DESC""",
             id=recipe_id, household=actor["household_id"]).mappings().all()
-        return [_format_exchange(connection, dict(row), current["revision_id"]) for row in rows]
+        return [{"id": row["id"], "recipe_id": row["recipe_id"], "purpose": _purpose(row), "state": row["state"],
+                 "base_revision": row["base_revision"], "stale": row["base_revision"] != current["revision_id"],
+                 "conversion_id": _holder(connection, row["id"]), "created_at": row["created_at"]} for row in rows]
 
 
 def _read_response(payload, document, engineering: bool):
@@ -634,14 +641,16 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
         try:
             normalized, summary, restored = _read_response(
                 payload, current["document"], row["prompt_version"] == ENGINEERING_VERSION)
-            components.validate_links(connection, actor, row["recipe_id"], normalized)
-        except (InterchangeError, HTTPException) as exc:
+            errors = save_errors(connection, actor, row["recipe_id"], normalized)
+            if errors:
+                raise InterchangeError(errors)
+        except InterchangeError as exc:
             updated = _read_exchange(connection, actor, exchange_id)
             return {
                 "valid": False,
                 "conflict": False,
                 "current_revision": current["revision_id"],
-                "errors": exc.errors if isinstance(exc, InterchangeError) else [components.preview_error(exc)],
+                "errors": exc.errors,
                 "exchange": _format_exchange(connection, updated, current["revision_id"]),
             }
 

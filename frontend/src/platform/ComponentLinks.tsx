@@ -9,9 +9,10 @@ import { typedAmount } from "./readableAmount";
 import {
   type ComponentUse,
   type Document,
-  type Recipe,
+  type RecipeSummary,
   type RecipeOutput,
 } from "./api";
+import { SearchCut, type FoodSearch } from "./Catalog";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 import "./ComponentLinks.css";
 
@@ -82,10 +83,12 @@ function useLinkStates(uses: ComponentUse[]) {
     if (question === "[]") return;
     let active = true;
     const asked = JSON.parse(question) as ComponentUse[];
-    read<LinkState[]>("/components/review", { components: asked }).then(
-      (states) => {
-        if (!active || !states) return;
-        setAnswer({ asked, states });
+    read<{ links: LinkState[] }>("/components/review", {
+      components: asked,
+    }).then(
+      (reviewed) => {
+        if (!active || !reviewed) return;
+        setAnswer({ asked, states: reviewed.links });
         setError("");
       },
       (e) => {
@@ -191,17 +194,17 @@ function LinkPicker({
 }: {
   recipeId?: string;
   submit: string;
-  onPick: (child: Recipe, output: RecipeOutput) => void;
+  onPick: (child: RecipeSummary, output: RecipeOutput) => void;
 }) {
-  const [recipes, setRecipes] = useState<Recipe[] | null>(null);
+  const [recipes, setRecipes] = useState<RecipeSummary[] | null>(null);
   const [childId, setChildId] = useState("");
   const [outputId, setOutputId] = useState("");
   const { read, error, setError } = usePanelRequest();
   useEffect(() => {
     let active = true;
-    read<Recipe[]>("/recipes").then(
-      (result) => {
-        if (active) setRecipes(result);
+    read<{ recipes: RecipeSummary[] }>("/recipes").then(
+      (saved) => {
+        if (active) setRecipes(saved?.recipes ?? null);
       },
       (e) => {
         if (active) setError(errorText(e));
@@ -212,10 +215,10 @@ function LinkPicker({
     };
   }, [read, setError]);
   const offered = (recipes ?? []).filter(
-    (r) => r.id !== recipeId && !r.archived && r.document.outputs?.length,
+    (r) => r.id !== recipeId && !r.archived && r.outputs.length,
   );
   const child = offered.find((r) => r.id === childId);
-  const output = child?.document.outputs?.find((o) => o.id === outputId);
+  const output = child?.outputs.find((o) => o.id === outputId);
   return (
     <div>
       {error && <p role="alert">{error}</p>}
@@ -234,7 +237,7 @@ function LinkPicker({
           <option value="">Select recipe</option>
           {offered.map((r) => (
             <option key={r.id} value={r.id}>
-              {r.document.title}
+              {r.title}
             </option>
           ))}
         </select>
@@ -243,7 +246,7 @@ function LinkPicker({
         Output to use{" "}
         <select value={outputId} onChange={(e) => setOutputId(e.target.value)}>
           <option value="">Select output</option>
-          {child?.document.outputs?.map((o) => (
+          {child?.outputs.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label} — {yieldText(o)}
             </option>
@@ -272,6 +275,7 @@ function FoodPicker({
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Food[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [known, setKnown] = useState<Food | null>(null);
   const { read, error, setError } = usePanelRequest();
   const searches = useRef(0);
@@ -294,11 +298,12 @@ function FoodPicker({
     if (!query.trim()) return;
     const asked = ++searches.current;
     try {
-      const found = await read<Food[]>(
+      const found = await read<FoodSearch>(
         "/catalog/search?q=" + encodeURIComponent(query),
       );
       if (!found || asked !== searches.current) return;
-      setResults(found);
+      setResults(found.foods);
+      setTruncated(found.foods_truncated);
       setError("");
     } catch (e) {
       if (asked === searches.current) setError(errorText(e));
@@ -340,6 +345,7 @@ function FoodPicker({
       {results && !results.length && (
         <p>No matching food. The output can stay without one.</p>
       )}
+      {results && truncated && <SearchCut shown={results.length} />}
       {results?.map((food) => (
         <button
           type="button"
@@ -439,13 +445,13 @@ export function ComponentLinks({
       uses.map((u) => (u.id === id ? { ...u, ...patch } : u)),
     );
   function linkTo(
-    child: Recipe,
+    child: RecipeSummary,
     output: RecipeOutput,
     existing?: ComponentUse,
   ): ComponentUse {
     return {
       id: existing?.id ?? temp(),
-      label: (child.document.title + " · " + output.label).slice(0, 300),
+      label: (child.title + " · " + output.label).slice(0, 300),
       recipe_id: child.id,
       revision_id: child.revision_id,
       output_id: output.id,

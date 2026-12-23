@@ -5,6 +5,7 @@ import { App } from "./main";
 import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
+import { listed } from "./recipes.fixture";
 
 afterEach(() => {
   sessionStorage.clear();
@@ -34,11 +35,13 @@ test("sign out clears private library before another account signs in", async ()
     .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "alice" }) })
     .mockResolvedValueOnce({
       ok: true,
-      json: async () => [{ id: "a", document: { title: "Private soup" } }],
+      json: async () => ({
+        recipes: [{ id: "a", title: "Private soup" }],
+      }),
     })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "bob" }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => [] });
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ recipes: [] }) });
   vi.stubGlobal("fetch", fetchMock);
   const user = userEvent.setup();
   render(<App />);
@@ -62,7 +65,9 @@ test("sign out clears private state when server revocation fails", async () => {
     .fn()
     .mockResolvedValueOnce({
       ok: true,
-      json: async () => [{ id: "a", document: { title: "Private soup" } }],
+      json: async () => ({
+        recipes: [{ id: "a", title: "Private soup" }],
+      }),
     })
     .mockRejectedValueOnce(new Error("offline"));
   vi.stubGlobal("fetch", fetchMock);
@@ -83,7 +88,7 @@ test("401 during interchange preview clears session and shows sign-in", async ()
   sessionStorage.setItem("platform-token", "expired");
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ recipes: [] }) })
     .mockResolvedValueOnce({
       ok: false,
       status: 401,
@@ -115,7 +120,7 @@ test("post-save list refresh failure after interchange import surfaces alert", a
   };
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ recipes: [] }) })
     .mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -182,7 +187,10 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
   };
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => [initial] })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ recipes: [listed(initial)] }),
+    })
     .mockResolvedValueOnce({ ok: true, json: async () => initial })
     .mockResolvedValueOnce({
       ok: false,
@@ -200,7 +208,10 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
         json: async () => ({ ...latest, revision_id: "rev3", number: 3 }),
       };
     })
-    .mockResolvedValueOnce({ ok: true, json: async () => [latest] });
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ recipes: [listed(latest)] }),
+    });
   stubFetch((url: string, init: RequestInit) =>
     url.endsWith("/preferences/display")
       ? Promise.resolve({ ok: true, json: async () => ({ mode: "original" }) })
@@ -245,7 +256,7 @@ test("late interchange save cannot populate another household", async () => {
   });
   const fetchMock = vi
     .fn()
-    .mockResolvedValueOnce({ ok: true, json: async () => [] })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ recipes: [] }) })
     .mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -266,7 +277,7 @@ test("late interchange save cannot populate another household", async () => {
     .mockReturnValueOnce(delayed)
     .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "bob" }) })
-    .mockResolvedValueOnce({ ok: true, json: async () => [] });
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ recipes: [] }) });
   vi.stubGlobal("fetch", fetchMock);
   const user = userEvent.setup();
   render(<App />);
@@ -339,7 +350,7 @@ test("a draft reopened after another device changed an output food does not choo
         form: "",
       });
     if (url.endsWith("/dependencies")) return reply({});
-    if (url.endsWith("/recipes")) return reply([head]);
+    if (url.endsWith("/recipes")) return reply({ recipes: [listed(head)] });
     if (url.endsWith("/recipes/r")) return reply(head);
     return reply([]);
   });
@@ -411,7 +422,7 @@ test("an output saved by a request whose reply was lost keeps its identity on th
     if (url.endsWith("/preferences/display"))
       return reply({ mode: "original" });
     if (url.endsWith("/dependencies")) return reply({});
-    if (url.endsWith("/recipes")) return reply([head]);
+    if (url.endsWith("/recipes")) return reply({ recipes: [listed(head)] });
     if (url.endsWith("/recipes/r")) return reply(head);
     return reply([]);
   });
@@ -501,7 +512,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
-      if (url === "/api/recipes") return json([recipe]);
+      if (url === "/api/recipes") return json({ recipes: [listed(recipe)] });
       if (url === "/api/recipes/r1") return json(recipe);
       if (url.includes("/export")) return new Promise(() => {});
       if (url.includes("kitchen-view"))
@@ -550,7 +561,8 @@ test("a panel that replaces the recipe ends kitchen view", async () => {
         return new Promise((resolve) => {
           exported = () => resolve(json({ format: "yaml", content: "" }));
         });
-      if (url === "/api/recipes") return Promise.resolve(json([recipe]));
+      if (url === "/api/recipes")
+        return Promise.resolve(json({ recipes: [listed(recipe)] }));
       if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
       if (url.includes("kitchen-view"))
         return Promise.resolve(
@@ -593,7 +605,7 @@ test("promotion saves an unsaved draft first and previews that revision", async 
     vi.fn(async (path: string, init: RequestInit) => {
       const body = init.body ? JSON.parse(init.body as string) : undefined;
       if (body) writes.push([path, body]);
-      let data: unknown = [recipe];
+      let data: unknown = { recipes: [listed(recipe)] };
       if (path === "/api/recipes/r" && init.method === "PUT") {
         recipe = {
           ...recipe,
@@ -650,7 +662,7 @@ test.each([
     "another account signs in",
     async () => {
       sessionStorage.setItem("platform-token", "bob");
-      return { ok: true, json: async () => [] };
+      return { ok: true, json: async () => ({ recipes: [] }) };
     },
   ],
   [
@@ -678,7 +690,7 @@ test.each([
     stubFetch(
       vi.fn(async (path: string, init: RequestInit) => {
         paths.push(path);
-        let data: unknown = [recipe];
+        let data: unknown = { recipes: [listed(recipe)] };
         if (init.method === "PUT") {
           saved = true;
           recipe = { ...recipe, revision_id: "r2", number: 2 };
@@ -732,8 +744,8 @@ test("signing out clears the transcript and the image", async () => {
     warnings: [],
   };
   const answers: Record<string, unknown> = {
-    "/api/recipes": [],
-    "/api/image-sources": [source],
+    "/api/recipes": { recipes: [] },
+    "/api/image-sources": { image_sources: [source] },
     "/api/image-sources/s": source,
     "/api/image-sources/s/transcript": { version: 1, text: "", reading },
     "/api/logout": { ok: true },
@@ -792,10 +804,10 @@ test("signing out clears the pasted response", async () => {
     prompt_sha256: "d",
   };
   const answers: Record<string, unknown> = {
-    "/api/recipes": [recipe],
+    "/api/recipes": { recipes: [listed(recipe)] },
     "/api/recipes/r": recipe,
-    "/api/recipes/r/conversions": [],
-    "/api/recipes/r/prompt-exchanges": [exchange],
+    "/api/recipes/r/conversions": { engineering_conversions: [] },
+    "/api/recipes/r/prompt-exchanges": { prompt_exchanges: [exchange] },
     "/api/logout": { ok: true },
   };
   vi.stubGlobal(
@@ -839,7 +851,9 @@ test("signing out from food stock signs back in to the library", async () => {
           ? { token: "bob" }
           : url === "/api/logout"
             ? { ok: true }
-            : [],
+            : url.startsWith("/api/stock")
+              ? { foods: [] }
+              : { recipes: [] },
     })),
   );
   const user = userEvent.setup();
@@ -869,7 +883,8 @@ test("signing out discards an unsaved diagram arrangement", async () => {
     });
     if (init.method === "PUT") writes.push(url);
     if (url.endsWith("/api/login")) return reply({ token: "alice" });
-    if (url.endsWith("/api/recipes")) return reply([recipe]);
+    if (url.endsWith("/api/recipes"))
+      return reply({ recipes: [listed(recipe)] });
     if (url.endsWith("/api/recipes/r1")) return reply(recipe);
     if (url.endsWith("/preferences/display"))
       return reply({ mode: "original" });
@@ -942,7 +957,8 @@ test("a moved connection survives a conflict and is cleared by signing out", asy
         recipe_override: null,
         effective: "traditional",
       });
-    if (url.endsWith("/api/recipes")) return reply([recipe("rev1", 1)]);
+    if (url.endsWith("/api/recipes"))
+      return reply({ recipes: [listed(recipe("rev1", 1))] });
     if (init.method === "PUT") {
       sent.push(JSON.parse(String(init.body)));
       return reply({ detail: { code: "recipe_changed" } }, 409);

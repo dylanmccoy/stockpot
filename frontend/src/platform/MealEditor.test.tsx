@@ -102,23 +102,29 @@ function reviewed(multiplier: string, dishes: MealDish[]) {
 async function fake(path: string, method = "GET", body?: any): Promise<any> {
   sent.push({ path, method, body: body && structuredClone(body) });
   if (path === "/recipes")
-    return library
-      .filter((r) => !r.archived)
-      .map((r) => ({
-        id: r.id,
-        revision_id: r.revision_id,
-        document: { title: r.title },
-      }));
+    return {
+      recipes: library
+        .filter((r) => !r.archived)
+        .map((r) => ({
+          id: r.id,
+          revision_id: r.revision_id,
+          title: r.title,
+        })),
+    };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
   if (path === "/meals" && method === "GET")
-    return meals.map((m) => ({
-      id: m.id,
-      version: m.version,
-      name: m.name,
-      dish_count: m.dishes.length,
-    }));
+    return {
+      meals: meals.map((m) => ({
+        id: m.id,
+        version: m.version,
+        name: m.name,
+        dish_count: m.dishes.length,
+      })),
+    };
   if (path.includes("/compare"))
-    return [{ kind: "title", before: "Sauce", after: "Sauce v2" }];
+    return {
+      changes: [{ kind: "title", before: "Sauce", after: "Sauce v2" }],
+    };
   if (path.endsWith("/unarchive")) {
     library.find((r) => path.includes(r.id))!.archived = false;
     return {};

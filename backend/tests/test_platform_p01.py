@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app.database import open_database, write_transaction
 from platform_app.main import create_app
-from tests.platform_fixtures import installation, race_writes
+from tests.platform_fixtures import installation, race_writes, whole
 
 
 @pytest.fixture
@@ -37,6 +37,7 @@ def save(client, auth, operation="create", document=None, recipe=None, base=None
             "document": document or {"title": "Soup", "ingredients": [{"text": "Salt"}, {"text": "Salt"}],
                                      "steps": [{"text": "Simmer"}, {"text": "Serve"}]}}
     if recipe:
+        body["document"] = whole(body["document"])
         return client.put("/api/recipes/" + recipe, json=body, headers=auth)
     return client.post("/api/recipes", json=body, headers=auth)
 
@@ -47,7 +48,7 @@ def test_auth_isolation_and_login(client):
     alice = register(client)
     bob = register(client, "bob")
     recipe = save(client, alice).json()
-    assert client.get("/api/recipes", headers=bob).json() == []
+    assert client.get("/api/recipes", headers=bob).json()["recipes"] == []
     assert client.get("/api/recipes/" + recipe["id"], headers=bob).status_code == 404
     assert save(client, bob, "foreign", recipe["document"], recipe["id"], recipe["revision_id"]).status_code == 404
     assert client.post("/api/login", json={"username": "alice", "password": "wrongpass"}).status_code == 401
@@ -155,3 +156,15 @@ def test_failed_edit_keeps_head_and_observation_scope(client, app):
     with app.state.engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM revisions")).scalar_one() == 1
         assert connection.execute(text("SELECT count(*) FROM operations")).scalar_one() == 1
+
+
+@pytest.mark.parametrize("field", sorted(whole({"title": "Soup"})))
+def test_a_replacement_names_every_field(client, field):
+    auth = register(client)
+    first = save(client, auth).json()
+    document = {name: value for name, value in first["document"].items() if name != field}
+    url = "/api/recipes/" + first["id"]
+    refused = client.put(url, headers=auth, json={"operation_id": "partial", "base_revision": first["revision_id"],
+                                                  "document": document})
+    assert refused.status_code == 422 and field in refused.text
+    assert client.get(url, headers=auth).json() == first

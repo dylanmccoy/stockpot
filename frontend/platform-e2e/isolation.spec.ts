@@ -40,7 +40,12 @@ test("private drafts and conflicts clear on cancel and sign out", async ({
     data: {
       operation_id: "other",
       base_revision: first.revision_id,
-      document: { title: "Remote A" },
+      document: {
+        ...first.document,
+        title: "Remote A",
+        ingredients: [],
+        steps: [],
+      },
     },
   });
   expect(changed.ok()).toBeTruthy();

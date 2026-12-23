@@ -8,7 +8,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import import_decisions, import_limits, operations, selection
+from platform_app import import_decisions, import_limits, operations, owned_jobs, selection
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -17,7 +17,6 @@ from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 
 # A stage in one of these states still has work owed to it.
-ACTIVE = ("pending", "running", "waiting", "submitted")
 TASKS = {
     selection.TASK: {"output": selection.OUTPUT_KIND, "versions": selection.VERSIONS},
     selection.NOTES_TASK: {"output": selection.NOTES_OUTPUT_KIND, "versions": selection.NOTES_VERSIONS},
@@ -30,14 +29,14 @@ MAX_ACTIVE_SECONDS = 3600
 
 class Request(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
-    after: str | None = Field(default=None, max_length=128)
+    job_id: str | None = Field(default=None, max_length=128)
     task: Literal["source-selection", "supplemental-notes"] = selection.TASK
     continue_: bool = Field(default=False, alias="continue")
     budget: Literal["calls", "active_seconds"] | None = None
 
 
 class Cancel(StrictModel):
-    stage_id: str = Field(min_length=1, max_length=128)
+    job_id: str = Field(min_length=1, max_length=128)
 
 
 def timestamp():
@@ -95,7 +94,7 @@ def _insert(connection, stage, choice):
         request_key, request_after, client_key, input_digest, input_revision, output_kind, versions, requested, state,
         next_at, created_at, updated_at, budget_import_id, lineage_id, stage_digest, scope)
         VALUES (:id, :household_id, :actor_id, :import_id, :task, :attempt, :request_key, :request_after, :client_key,
-        :input_digest, :input_revision, :output_kind, :versions, :requested, 'pending', 0,
+        :input_digest, :input_revision, :output_kind, :versions, :requested, 'queued', 0,
         :created_at, :created_at, :budget_import_id, :lineage_id, :stage_digest, :scope)""", **stage)
     observe(connection, stage, "inference.requested", stage["task"], choice)
 
@@ -264,7 +263,7 @@ def _extend(connection, actor, import_id, payload, planned, fingerprint):
     import_limits.grant(
         connection, id=uid(), household_id=actor["household_id"], budget_import_id=planned["budget_import_id"],
         import_id=import_id, task=payload.task, budget=budget, allowance=used + defaults()[budget],
-        actor_id=actor["id"], operation_id=payload.operation_id, after=payload.after, payload_hash=fingerprint,
+        actor_id=actor["id"], operation_id=payload.operation_id, after=payload.job_id, payload_hash=fingerprint,
         created_at=timestamp())
     record(connection, payload.operation_id, "inference.extended", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
@@ -275,7 +274,7 @@ def _extend(connection, actor, import_id, payload, planned, fingerprint):
 
 def request_check(engine, actor, import_id, payload, provider):
     operations.client_key(payload.operation_id)
-    fingerprint = hashlib.sha256(encode([import_id, payload.after, payload.task, payload.continue_,
+    fingerprint = hashlib.sha256(encode([import_id, payload.job_id, payload.task, payload.continue_,
                                          payload.budget]).encode()).hexdigest()
     with write_transaction(engine) as connection:
         source = _import(connection, actor, import_id)
@@ -289,7 +288,7 @@ def request_check(engine, actor, import_id, payload, provider):
         if prior:
             same = (prior["import_id"], prior["request_after"], prior["task"],
                     bool(json.loads(prior["requested"]).get("continued"))) == (
-                import_id, payload.after, payload.task, payload.continue_)
+                import_id, payload.job_id, payload.task, payload.continue_)
             # An extension records its own fingerprint, so a request without one never named a budget.
             if not same or payload.budget:
                 raise refuse(409, "key_reused", "Idempotency key was used for different input")
@@ -301,9 +300,10 @@ def request_check(engine, actor, import_id, payload, provider):
         if source["state"] == "rejected":
             raise refuse(409, "already_closed", "This import was rejected")
         previous = latest(connection, actor, import_id, payload.task)
-        if (previous["id"] if previous else None) != payload.after:
-            raise stale_edit("import_task_changed", "The local AI check changed. Reload it.")
-        if previous and previous["state"] in ACTIVE:
+        current = previous["id"] if previous else None
+        if current != payload.job_id:
+            raise stale_edit("import_task_changed", "The local AI check changed. Reload it.", current_job_id=current)
+        if previous and previous["state"] in owned_jobs.RUNNING:
             raise HTTPException(409, "A local AI check is already running")
         planned = plan(connection, actor, import_id, payload.task, previous)
         if payload.continue_:
@@ -324,14 +324,14 @@ def request_check(engine, actor, import_id, payload, provider):
 
 def _cancel(connection, stage, choice, actor_id):
     # An in-flight submission keeps its lease so the returned job id can still be cancelled.
-    running = stage["state"] == "running"
-    remote = "requested" if stage["external_id"] or running else None
+    sending = stage["state"] == "sending"
+    remote = "requested" if stage["external_id"] or sending else None
     execute(connection, """UPDATE import_stages SET state = 'cancelled', problem = NULL, detail = NULL,
         remote_cancel = :remote, backoff = 0, next_at = 0, updated_at = :now,
         active_complete = CASE WHEN :remote IS NULL THEN active_complete ELSE 0 END,
-        lease_token = CASE WHEN :running THEN lease_token END,
-        lease_until = CASE WHEN :running THEN lease_until END
-        WHERE id = :id""", remote=remote, running=running, now=timestamp(), id=stage["id"])
+        lease_token = CASE WHEN :sending THEN lease_token END,
+        lease_until = CASE WHEN :sending THEN lease_until END
+        WHERE id = :id""", remote=remote, sending=sending, now=timestamp(), id=stage["id"])
     observe(connection, stage, "inference.cancelled", "cancelled", choice, actor_id)
 
 
@@ -339,13 +339,13 @@ def cancel_check(engine, actor, import_id, payload):
     with write_transaction(engine) as connection:
         _import(connection, actor, import_id)
         stage = one(connection, """SELECT * FROM import_stages WHERE id = :id AND import_id = :import
-            AND household_id = :household""", id=payload.stage_id, **{"import": import_id},
+            AND household_id = :household""", id=payload.job_id, **{"import": import_id},
                     household=actor["household_id"])
         if not stage:
             raise HTTPException(404, "Check not found")
         if stage["state"] == "cancelled":
             return
-        if stage["state"] not in ACTIVE:
+        if stage["state"] not in owned_jobs.RUNNING:
             raise HTTPException(409, "There is nothing to cancel")
         _cancel(connection, stage, "deliberate", actor["id"])
 
@@ -355,12 +355,21 @@ def stop_import(connection, actor, import_id, *, erase=False):
     rows = execute(connection, "SELECT * FROM import_stages WHERE import_id = :import AND household_id = :household",
                    **{"import": import_id}, household=actor["household_id"]).mappings().all()
     for stage in rows:
-        if stage["state"] in ACTIVE:
+        if stage["state"] in owned_jobs.RUNNING:
             _cancel(connection, stage, "automatic", actor["id"])
     if erase:
         execute(connection, """UPDATE import_stages SET result = NULL, raw_output = NULL, detail = NULL,
             scope = NULL, decisions = NULL WHERE import_id = :import AND household_id = :household""",
                 **{"import": import_id}, household=actor["household_id"])
+
+
+def describe(stage):
+    """A check in the shape every background job shares. A cancelled check waits for the queue to answer."""
+    cancelling = stage["remote_cancel"] == "requested"
+    job = owned_jobs.describe({**stage, "cancel_requested": cancelling})
+    ended = {"confirmed": "remote_cancelled", "unconfirmed": "remote_unconfirmed"}.get(stage["remote_cancel"])
+    return {**job, "done": job["done"] and not cancelling, "cancelling": cancelling,
+            "problem": job["problem"] or ended}
 
 
 def present(stage, source, evidence):
@@ -378,9 +387,9 @@ def present(stage, source, evidence):
     named = {locator for field in ("ingredients", "steps") for side in (comparison or {}).get(field, {}).values()
              for locator in side}
     return {
-        **{key: stage[key] for key in ("id", "task", "attempt", "state", "problem", "detail", "provider_status",
-                                       "remote_cancel", "input_digest", "input_revision", "output_kind",
-                                       "external_id", "created_at", "stage_digest")},
+        **describe(stage),
+        **{key: stage[key] for key in ("task", "attempt", "provider_status", "input_digest", "input_revision",
+                                       "output_kind", "external_id", "created_at", "stage_digest")},
         "card": scope["card"],
         "versions": json.loads(stage["versions"]),
         "requested": json.loads(stage["requested"]),
@@ -429,7 +438,7 @@ def read_check(connection, actor, import_id, provider=None):
     household, budget = actor["household_id"], budget_of(evidence, import_id)
     return {
         "stage": present(core[0], source, evidence) if core else None,
-        "attempts": [{key: row[key] for key in ("id", "attempt", "state", "problem")} for row in core],
+        "attempts": [{**describe(row), "attempt": row["attempt"]} for row in core],
         "notes": present(notes[0], source, evidence) if notes else None,
         "guards": _guards(connection, household, budget, selection.TASK, core[0] if core else None),
         "notes_guards": _guards(connection, household, budget, selection.NOTES_TASK, notes[0] if notes else None),

@@ -72,12 +72,15 @@ test("public URL review, duplicate choices and reload without AI", async ({
   );
   await expect(page.getByText("Status · approved")).toBeVisible();
   const recipes = await page.evaluate(async () => {
-    const response = await fetch("/api/recipes", {
-      headers: {
-        Authorization: "Bearer " + sessionStorage.getItem("platform-token"),
-      },
-    });
-    return response.json();
+    const headers = {
+      Authorization: "Bearer " + sessionStorage.getItem("platform-token"),
+    };
+    const read = async (path: string) =>
+      (await fetch("/api/recipes" + path, { headers })).json();
+    const listed = await read("");
+    return Promise.all(
+      listed.recipes.map((r: { id: string }) => read("/" + r.id)),
+    );
   });
   expect(
     recipes

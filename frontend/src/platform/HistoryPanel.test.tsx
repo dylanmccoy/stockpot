@@ -30,11 +30,16 @@ const nothing = {
   variants: [],
   preserved_imports: [],
   dependent_prompt_exchanges: [],
-  confirmation: "c",
 };
-const routes = (dependencies: object = {}) => ({
+const routes = (dependencies: object = {}, blocked_reason?: string) => ({
   "GET /recipes/r/history": history,
   "GET /recipes/r/dependencies": { ...nothing, ...dependencies },
+  "POST /recipes/r/purge/preview": {
+    ...nothing,
+    ...dependencies,
+    blocked_reason: blocked_reason ?? null,
+    preview_digest: "c",
+  },
 });
 
 it("ignores a delayed lifecycle response after sign-out", async () => {
@@ -69,9 +74,12 @@ it("ignores a delayed lifecycle response after sign-out", async () => {
 
 it("explains linked prompt exchanges and blocks permanent removal", async () => {
   serve(
-    routes({
-      dependent_prompt_exchanges: [{ id: "exchange", state: "validated" }],
-    }),
+    routes(
+      {
+        dependent_prompt_exchanges: [{ id: "exchange", state: "validated" }],
+      },
+      "Prompt exchanges still depend on this recipe",
+    ),
   );
   renderPanel(
     <HistoryPanel
@@ -93,7 +101,7 @@ it("explains linked prompt exchanges and blocks permanent removal", async () => 
 });
 
 it("explains an open conversion review and blocks permanent removal", async () => {
-  serve(routes({ dependent_conversions: 1 }));
+  serve(routes({ dependent_conversions: 1 }, "Finish the conversion draft"));
   renderPanel(
     <HistoryPanel
       recipe={{ ...recipe, archived: true }}
@@ -113,6 +121,48 @@ it("explains an open conversion review and blocks permanent removal", async () =
   expect(
     screen.getByRole("button", { name: "Remove permanently" }),
   ).toBeDisabled();
+});
+
+it("gives the reason removal is blocked and confirms with the preview's digest", async () => {
+  const blocked = "Cook records retain this recipe and its revision";
+  const calls = serve({
+    ...routes(),
+    "POST /recipes/r/purge/preview": inTurn(
+      { ...nothing, blocked_reason: blocked, preview_digest: "c" },
+      { ...nothing, blocked_reason: null, preview_digest: "d" },
+    ),
+    "POST /recipes/r/purge": { removed: "r" },
+  });
+  const onRemoved = vi.fn();
+  renderPanel(
+    <HistoryPanel
+      recipe={{ ...recipe, archived: true }}
+      onChange={vi.fn()}
+      onRemoved={onRemoved}
+      onOpen={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  const preview = screen.getByRole("button", {
+    name: "Preview permanent removal",
+  });
+  fireEvent.click(preview);
+  await screen.findByText(blocked + ".");
+  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
+  expect(
+    screen.getByRole("button", { name: "Remove permanently" }),
+  ).toBeDisabled();
+  fireEvent.click(preview);
+  await waitFor(() => expect(screen.queryByText(blocked + ".")).toBeNull());
+  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
+  fireEvent.click(screen.getByRole("button", { name: "Remove permanently" }));
+  await waitFor(() => expect(onRemoved).toHaveBeenCalledOnce());
+  expect(sent(calls, "POST /recipes/r/purge/preview")[0].body).toEqual({
+    base_revision: "v",
+  });
+  expect(sent(calls, "POST /recipes/r/purge")[0].body).toMatchObject({
+    preview_digest: "d",
+  });
 });
 
 it("says that a source image is kept", async () => {
@@ -136,12 +186,15 @@ it("says that a source image is kept", async () => {
 
 it("names the recipes that link this one and blocks permanent removal", async () => {
   serve(
-    routes({
-      dependent_recipes: [
-        { id: "a", title: "Lasagna", current: true },
-        { id: "b", title: "Pasta", current: false },
-      ],
-    }),
+    routes(
+      {
+        dependent_recipes: [
+          { id: "a", title: "Lasagna", current: true },
+          { id: "b", title: "Pasta", current: false },
+        ],
+      },
+      "Other recipes link to this recipe",
+    ),
   );
   const onOpen = vi.fn();
   renderPanel(
@@ -232,7 +285,12 @@ it("reads link and output changes as sentences, without household identifiers", 
 });
 
 it("names the meals that use a recipe in both previews and blocks its removal", async () => {
-  serve(routes({ dependent_meals: [{ id: "m", name: "Steak dinner" }] }));
+  serve(
+    routes(
+      { dependent_meals: [{ id: "m", name: "Steak dinner" }] },
+      "Replace it in its meals",
+    ),
+  );
   const props = {
     onChange: vi.fn(),
     onRemoved: vi.fn(),

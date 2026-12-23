@@ -105,7 +105,7 @@ async function seed(page: Page, request: APIRequestContext, heat = true) {
       recipe.document.ingredients[i].id,
     ]),
   );
-  const format = await request.put(apiUrl + "/api/preferences/recipe-view", {
+  const format = await request.patch(apiUrl + "/api/preferences/recipe-view", {
     headers,
     data: { operation_id: "format", version: 0, format: "engineering" },
   });
@@ -291,7 +291,7 @@ test("surviving placements stay when an action is removed or a revision restored
     data: {
       operation_id: "add",
       base_revision: recipe.revision_id,
-      document: pancakes(lines),
+      document: { ...recipe.document, ...pancakes(lines) },
     },
   });
   expect(added.status()).toBe(200);
@@ -301,7 +301,7 @@ test("surviving placements stay when an action is removed or a revision restored
       operation_id: "layout",
       recipe_id: recipe.id,
       version: 0,
-      revision_id: (await read()).revision_id,
+      base_revision: (await read()).revision_id,
       rows: [
         "heat",
         lines.flour,

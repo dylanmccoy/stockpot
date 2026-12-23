@@ -13,7 +13,7 @@ from platform_app.cook_plan import Selection, choice_label, factor, requirements
 from platform_app.database import one
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
-from platform_app.recipes import StrictModel
+from platform_app.recipes import StrictModel, Whole
 from platform_app.stale import stale_edit
 
 Identity = Annotated[str, Field(min_length=1, max_length=128)]
@@ -39,8 +39,16 @@ class Create(Plan):
     name: Name
 
 
-class Replace(Create):
+class WholeDish(Whole, Dish):
+    """A dish in a meal that replaces a saved one. A null `id` adds a dish."""
+
+
+class Replace(StrictModel):
+    operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(strict=True, ge=1)
+    name: Name
+    multiplier: str = Field(max_length=20)
+    dishes: list[WholeDish] = Field(max_length=50)
 
 
 def effective(multiplier, dish):

@@ -138,8 +138,8 @@ class Bench:
         return (client or self.alice).post(f"{RUNS}/{run_id}/cancel", json={"operation_id": key or self.key()})
 
     def resolve(self, run_id, attempt_id, action, client=None, key=None):
-        return (client or self.alice).post(f"{RUNS}/{run_id}/resolve", json={
-            "operation_id": key or self.key(), "attempt_id": attempt_id, "action": action})
+        return (client or self.alice).post(f"{RUNS}/{run_id}/attempts/{attempt_id}/{action}",
+                                           json={"operation_id": key or self.key()})
 
     def worker(self):
         return Worker(self.engine, Provider(self.queue.url), clock=self.clock)
@@ -413,7 +413,7 @@ def test_limit_ends_the_run_with_its_results(bench):
 
 def test_imports_and_runs_take_turns(bench):
     response = bench.alice.post("/api/imports", content=IMPORT_PAGE,
-                                headers={"Content-Type": "text/html", "X-Import-Key": "import-1"})
+                                headers={"Content-Type": "text/html", "X-Operation-Key": "import-1"})
     assert response.status_code == 201, response.text
     run_id = bench.start(repetitions=1)
 
@@ -490,7 +490,7 @@ def test_lost_acknowledgement_waits_for_a_decision(bench):
 
     response = bench.resolve(run_id, attention["attempt_id"], "resubmit")
     assert response.status_code == 200
-    assert response.json() == {"run_id": run_id, "attempt_id": attention["attempt_id"], "action": "resubmit"}
+    assert response.json() == {"run_id": run_id, "attempt_id": attention["attempt_id"], "state": "active"}
     bench.tick()
     keys = [body["idempotency_key"] for body in bench.queue.submissions]
     assert len(keys) == 2 and keys[0] == keys[1]
@@ -720,13 +720,11 @@ def test_refused_decisions_change_nothing(bench):
     bench.queue.lose_acknowledgement = True
     bench.tick()
     attempt = bench.attempts(run_id)[0]["id"]
-    decision = {"operation_id": "decide", "attempt_id": attempt, "action": "fail"}
     before = bench.dump("sessions")
 
-    for path, body in (("resolve", {**decision, "action": "retry"}), ("resolve", {**decision, "extra": 1}),
-                       ("resolve", {**decision, "operation_id": ""}), ("cancel", {"operation_id": ""}),
-                       ("cancel", {"operation_id": "stop", "extra": 1})):
-        assert bench.alice.post(f"{RUNS}/{run_id}/{path}", json=body).status_code == 422, body
+    for path in (f"attempts/{attempt}/resubmit", f"attempts/{attempt}/fail", "cancel"):
+        for body in ({"operation_id": ""}, {"operation_id": "stop", "extra": 1}):
+            assert bench.alice.post(f"{RUNS}/{run_id}/{path}", json=body).status_code == 422, (path, body)
     assert bench.dump("sessions") == before
 
 
@@ -774,7 +772,7 @@ def test_failure_saving_the_reply_changes_nothing(bench):
 
 def test_runs_leave_imports_and_learning_unchanged(bench):
     bench.alice.post("/api/imports", content=IMPORT_PAGE,
-                     headers={"Content-Type": "text/html", "X-Import-Key": "import-1"})
+                     headers={"Content-Type": "text/html", "X-Operation-Key": "import-1"})
     fixtures.recipe(bench.alice)
     mine = ("operations", "evaluation_runs", "evaluation_cases", "evaluation_attempts", "owned_jobs",
             "import_stages")

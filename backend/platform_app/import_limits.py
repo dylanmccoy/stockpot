@@ -11,7 +11,8 @@ from platform_app.database import one
 from platform_app.persistence import execute
 
 BUDGETS = ("calls", "active_seconds")
-RUNNING = ("running", "submitted")
+RUNNING = ("sending", "submitted")
+NEVER_SENT = ("internal_error", "not_sendable", "unknown_task")
 
 
 def observed(view):
@@ -64,12 +65,10 @@ def timing(row, view):
 def sent(row):
     """Whether a submission may have reached the queue, so that it counts as a call."""
     state = row["state"]
-    if state in ("running", "submitted", "complete"):
+    if state in ("sending", "submitted", "complete", "superseded"):
         return True
     if state == "failed":
-        return row["problem"] != "internal_error"
-    if state == "skipped":
-        return row["problem"] == "expanded"
+        return row["problem"] not in NEVER_SENT
     if state == "needs_attention":
         return row["problem"] != "limit_reached"
     if state == "cancelled":

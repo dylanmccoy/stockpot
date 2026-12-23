@@ -36,7 +36,7 @@ def install(app, authenticate, engine):
 
     @app.get("/api/recipes/{recipe_id}/prompt-exchanges")
     def list_prompt_exchanges(recipe_id: str, actor=Depends(authenticate)):
-        return list_exchanges(engine, actor, recipe_id)
+        return {"prompt_exchanges": list_exchanges(engine, actor, recipe_id)}
 
     @app.post("/api/recipes/{recipe_id}/prompt-exchanges", status_code=201)
     def create_prompt_exchange(

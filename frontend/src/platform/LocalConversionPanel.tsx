@@ -1,32 +1,18 @@
 import { useState } from "react";
-import type { Document } from "./api";
+import type { Document, Job } from "./api";
 import type { Conversion } from "./ConversionReview";
 import { usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 import "./LocalConversionPanel.css";
 
 /** The review's latest request to the local queue, as the server reports it. */
-export type Generation = {
-  job_id: string;
-  state:
-    | "queued"
-    | "sending"
-    | "submitted"
-    | "uncertain"
-    | "needs_attention"
-    | "complete"
-    | "failed"
-    | "cancelled"
-    | "superseded";
+export type Generation = Job & {
   attempt: number;
   input_version: number;
   source_digest: string;
   versions: Record<string, string>;
   outcome: "applied" | "abstained" | null;
-  problem: string | null;
-  reason: string | null;
   provider_status: string | null;
-  cancelling: boolean;
   requested: { model_policy: string; priority: number } | null;
   execution: {
     reported_model: string | null;
@@ -58,8 +44,8 @@ type Availability = {
   message: string;
 };
 
-const LIVE = ["queued", "sending", "submitted"];
-const STOPPABLE = [...LIVE, "uncertain", "needs_attention"];
+/** These wait for someone, and can be stopped as well. */
+const WAITING = ["uncertain", "needs_attention"];
 
 export function statusText(generation: Generation) {
   const reason = generation.reason ?? "";
@@ -158,7 +144,7 @@ export function LocalConversionPanel({
   const { read, run, busy: testing, error } = usePanelRequest();
   const { local, generation, generated } = review;
   const open = review.state === "review";
-  const live = !!generation && LIVE.includes(generation.state);
+  const live = !!generation && !generation.done;
 
   usePoll({
     watch: live ? review.id : null,
@@ -259,7 +245,7 @@ export function LocalConversionPanel({
             <p>The local worker is not running, so nothing is being sent.</p>
           )}
           {open &&
-            STOPPABLE.includes(generation.state) &&
+            (!generation.done || WAITING.includes(generation.state)) &&
             !generation.cancelling && (
               <button type="button" onClick={() => onCancel(generation.job_id)}>
                 Cancel the local request

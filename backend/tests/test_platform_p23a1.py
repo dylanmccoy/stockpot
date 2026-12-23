@@ -421,7 +421,7 @@ def test_selectors_list_registered_names(platform):
     exact = [{"code": "selection_not_enforced", "message": "The local queue cannot be made to run one chosen model."},
              {"code": "fingerprint_unverified", "message": "No model fingerprint can be verified."}]
     assert empty == {
-        "manifest_ids": ["p09"], "runs": [],
+        "manifest_ids": ["p09"], "runs": [], "runs_truncated": False,
         "baselines": ["existing_website_import", "library_recipe_scrapers", "platform_cards"],
         "workflows": [{"id": name, "label": label, "available": False, "reason": reason} for name, label in (
             ("constrained-selection", "Constrained selection"), ("structured-generation", "Validated generation"),

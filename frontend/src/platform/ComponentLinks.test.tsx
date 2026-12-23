@@ -9,6 +9,7 @@ import {
 } from "./ComponentLinks";
 import { RequestError, type Document, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
+import { listed } from "./recipes.fixture";
 
 const request = scripted();
 
@@ -93,25 +94,29 @@ beforeEach(() => {
   parents = [];
   request.mockImplementation(async (path) => {
     if (path === "/recipes")
-      return [
-        sauce,
-        {
-          ...sauce,
-          id: "parent",
-          document: { ...sauce.document, title: "Lasagna" },
-        },
-        {
-          ...sauce,
-          id: "old",
-          archived: true,
-          document: { ...sauce.document, title: "Old sauce" },
-        },
-      ];
+      return {
+        recipes: [
+          listed(sauce),
+          listed({
+            ...sauce,
+            id: "parent",
+            document: { ...sauce.document, title: "Lasagna" },
+          }),
+          listed({
+            ...sauce,
+            id: "old",
+            archived: true,
+            document: { ...sauce.document, title: "Old sauce" },
+          }),
+        ],
+      };
     if (path === "/recipes/parent/dependencies")
       return { dependent_recipes: parents };
-    if (path === "/components/review") return states;
+    if (path === "/components/review") return { links: states };
     if (path.startsWith("/catalog/search"))
-      return [{ id: "food:tomato", name: "Tomato paste", form: "" }];
+      return {
+        foods: [{ id: "food:tomato", name: "Tomato paste", form: "" }],
+      };
     throw new Error("Unexpected request " + path);
   });
 });
@@ -238,10 +243,10 @@ test("relinks an imported use without giving it a new identity", async () => {
 });
 
 test("ignores a review that arrives after a newer one", async () => {
-  let finish!: (value: LinkState[]) => void;
+  let finish!: (value: { links: LinkState[] }) => void;
   request.mockImplementationOnce(
     (() =>
-      new Promise<LinkState[]>((resolve) => {
+      new Promise<{ links: LinkState[] }>((resolve) => {
         finish = resolve;
       })) as unknown as typeof request,
   );
@@ -252,7 +257,7 @@ test("ignores a review that arrives after a newer one", async () => {
   expect(
     await screen.findByText("Unit does not match the yield"),
   ).toBeVisible();
-  await act(async () => finish([changed]));
+  await act(async () => finish({ links: [changed] }));
   expect(
     screen.queryByText("Changed since last review"),
   ).not.toBeInTheDocument();
@@ -380,8 +385,12 @@ test("drops a food search that answers after a newer one", async () => {
   await user.type(screen.getByLabelText("Find household food"), "tom{Enter}");
   await user.type(screen.getByLabelText("Find household food"), "ato{Enter}");
   const [first, second] = answers.slice(-2);
-  await act(async () => second([{ id: "b", name: "Tomato", form: "" }]));
-  await act(async () => first([{ id: "a", name: "Tom yum", form: "" }]));
+  await act(async () =>
+    second({ foods: [{ id: "b", name: "Tomato", form: "" }] }),
+  );
+  await act(async () =>
+    first({ foods: [{ id: "a", name: "Tom yum", form: "" }] }),
+  );
   expect(screen.getByRole("button", { name: "Use Tomato" })).toBeVisible();
   expect(
     screen.queryByRole("button", { name: "Use Tom yum" }),
@@ -420,8 +429,8 @@ test.each([
     );
     leave();
     await act(async () => {
-      answers["/components/review"]([changed]);
-      answers["/recipes"]([sauce]);
+      answers["/components/review"]({ links: [changed] });
+      answers["/recipes"]({ recipes: [listed(sauce)] });
       answers["/recipes/parent/dependencies"]({
         dependent_recipes: [{ title: "Sunday lasagna", current: true }],
       });
@@ -430,9 +439,9 @@ test.each([
         name: "Tomato paste",
         form: "",
       });
-      answers["/catalog/search"]([
-        { id: "food:tomato", name: "Tomato puree", form: "" },
-      ]);
+      answers["/catalog/search"]({
+        foods: [{ id: "food:tomato", name: "Tomato puree", form: "" }],
+      });
     });
     for (const late of [
       /Changed since last review/,
@@ -448,10 +457,10 @@ test.each([
 );
 
 test("ignores a review of a link or reviewed revision that has since changed", async () => {
-  const answers: Array<(states: LinkState[]) => void> = [];
+  const answers: Array<(reviewed: { links: LinkState[] }) => void> = [];
   request.mockImplementation(
     (() =>
-      new Promise<LinkState[]>((resolve) =>
+      new Promise<{ links: LinkState[] }>((resolve) =>
         answers.push(resolve),
       )) as unknown as typeof request,
   );
@@ -470,7 +479,7 @@ test("ignores a review of a link or reviewed revision that has since changed", a
       onOpen={vi.fn()}
     />,
   );
-  await act(async () => answers[0]([changed]));
+  await act(async () => answers[0]({ links: [changed] }));
   expect(
     screen.queryByText("Changed since last review"),
   ).not.toBeInTheDocument();
@@ -500,7 +509,7 @@ test("reads every flag as text", async () => {
 });
 
 test("explains why there is nothing to link yet", async () => {
-  request.mockImplementation(async () => []);
+  request.mockImplementation(async () => ({ recipes: [] }));
   const user = userEvent.setup();
   renderPanel(<Editor initial={parentDocument} />);
   await user.click(screen.getByRole("button", { name: "Link a saved recipe" }));

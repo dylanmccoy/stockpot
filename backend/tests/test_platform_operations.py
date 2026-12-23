@@ -31,14 +31,14 @@ def test_a_field_added_later_leaves_an_older_request_the_same():
 
 def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
     alice = platform.register()
-    capture = {"Content-Type": "text/plain", "X-Import-Key": "capture"}
+    capture = {"Content-Type": "text/plain", "X-Operation-Key": "capture"}
     draft = alice.post("/api/imports", content=b"Soup\nIngredients\nSalt\nMethod\nBoil", headers=capture)
     assert draft.is_success, draft.text
     approve = f"/api/imports/{draft.json()['id']}/approve"
     fixtures.recipe(alice, "shared")
-    refused = alice.post(approve, json={"operation_id": "shared", "revision": draft.json()["revision"]})
+    refused = alice.post(approve, json={"operation_id": "shared", "draft_id": draft.json()["draft_id"]})
     assert refused.status_code == 409 and refused.json()["detail"]["message"] == operations.REUSED
-    assert alice.post(approve, json={"operation_id": "import", "revision": draft.json()["revision"]}).is_success
+    assert alice.post(approve, json={"operation_id": "import", "draft_id": draft.json()["draft_id"]}).is_success
     again = alice.post("/api/recipes", json={"operation_id": "import", "document": {"title": "Stew"}})
     assert again.status_code == 409 and again.json()["detail"]["message"] == operations.REUSED
 
@@ -46,7 +46,7 @@ def test_an_import_and_a_recipe_save_cannot_share_a_key(platform):  # noqa: F811
 def test_a_key_works_for_one_write_across_features(platform):  # noqa: F811
     alice = platform.register()
     fixtures.recipe(alice, "shared")
-    stock = {"operation_id": "shared", "food_id": "food:flour", "action": "add", "expected_version": 0,
+    stock = {"operation_id": "shared", "food_id": "food:flour", "action": "add", "version": 0,
              "amount": "1", "reason": "Bought"}
     category = {"operation_id": "shared", "name": "Tins"}
     for path, body in (("/api/stock/change", stock), ("/api/catalog/categories", category)):
@@ -82,7 +82,7 @@ def test_forgetting_a_record_erases_only_replies_about_it(platform):  # noqa: F8
 def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
     alice = platform.register()
     first, second = (fixtures.recipe(alice, key, {"title": key}) for key in ("one", "two"))
-    body = {"operation_id": "edit", "document": {"title": "New"}}
+    body = {"operation_id": "edit", "document": fixtures.whole({"title": "New"})}
     saved = alice.put(f"/api/recipes/{first['id']}", json={**body, "base_revision": first["revision_id"]})
     assert saved.status_code == 200
     other = alice.put(f"/api/recipes/{second['id']}", json={**body, "base_revision": first["revision_id"]})

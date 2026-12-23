@@ -145,7 +145,7 @@ export function MeasurementPanel({
         basis,
         context,
         accounting,
-        revision_id: recipe.revision_id,
+        base_revision: recipe.revision_id,
       },
     );
     if (!response) return;
