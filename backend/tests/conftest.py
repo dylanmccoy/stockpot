@@ -15,7 +15,11 @@ connection, so a new engine per test == a brand-new empty schema.
 entered as a context manager.
 """
 
+import os
+import shutil
+import sys
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -25,6 +29,17 @@ from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy.engine import Engine
 
+# Some agents run with bytecode off, and then every process the tests start compiles its imports again.
+os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+sys.dont_write_bytecode = False
+
+# Every commit waits for the disk, and most tests commit to a file. Keep those files in memory
+# where Linux offers it. Killing a process loses nothing there, so crash tests still hold.
+MEMORY = Path("/dev/shm")
+if "PYTEST_DEBUG_TEMPROOT" not in os.environ and os.access(MEMORY, os.W_OK) and (
+        shutil.disk_usage(MEMORY).free > 2 * 1024**3):
+    os.environ["PYTEST_DEBUG_TEMPROOT"] = str(MEMORY)
+
 # Production hashing costs about 60 ms and 64 MB per password, and most tests register a
 # user. Both apps build their hasher at import, so this must run before they are imported.
 # Subprocesses keep the production hasher. See `test_password_hashing.py`.
@@ -32,9 +47,36 @@ PasswordHash.recommended = classmethod(
     lambda cls: cls((Argon2Hasher(time_cost=1, memory_cost=8, parallelism=1),))
 )
 
+from tests import route_cache
+
+route_cache.install()
+
 from app.config import Settings
 from app.database import make_engine
 from app.main import create_app
+
+
+def shard(items, spec):
+    """Take every Nth test, so CI jobs `1/N` to `N/N` run each test exactly once between them."""
+    index, count = map(int, spec.split("/"))
+    if not 1 <= index <= count:
+        raise pytest.UsageError(f"--shard {spec} is not between 1/{count} and {count}/{count}")
+    return items[index - 1::count]
+
+
+def pytest_addoption(parser):
+    parser.addoption("--shard", default="1/1", metavar="I/N", help="run part I of N of the selected tests")
+
+
+def pytest_collection_modifyitems(config, items):
+    items[:] = shard(items, config.getoption("--shard"))
+
+
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_auto_num_workers(config):
+    """Use more workers than CPUs for `-n auto`, because the longest tests mostly wait for processes."""
+    return min(12, max(2, (os.cpu_count() or 1) * 3 // 2))
+
 
 # Fixed registration code so the auth fixtures below (and Pass 2c's auth tests)
 # have a stable secret. `allow_registration=True` opens the endpoint.

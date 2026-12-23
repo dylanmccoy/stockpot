@@ -21,7 +21,7 @@ from platform_app.database import read_transaction, write_transaction
 from platform_app.evaluation import _block_network
 from platform_app.queue_client import Provider
 from platform_app.recipes import encode
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, purge_preview, queue
 
@@ -383,6 +383,7 @@ def test_execution_report(bench):
                  provenance={"model_alias": "recipe-small", "artifact_fingerprint": "abc"})
     execution = bench.view(review)["generation"]["execution"]
     assert execution == {"executed_model": None, "reported_model": "recipe-small", "fingerprint": "abc",
+                         "model_revision": None, "sha256": None, "runtime_build": None,
                          "queue_seconds": 12, "compute_seconds": None}
 
 

@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from platform_app import queue_client
 from platform_app.main import create_app
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests.fake_queue import FakeQueue
 from tests.test_platform_p01 import register
 from tests.test_platform_p03 import page

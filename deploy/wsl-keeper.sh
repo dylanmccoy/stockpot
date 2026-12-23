@@ -219,9 +219,9 @@ _stop() {
     kill -TERM "$pid" 2>/dev/null || true
     # The keeper's handler stops the supervisor (which stops the app, itself a
     # SIGTERM wait) before it exits — allow for both.
-    for _ in $(seq 1 120); do
+    for _ in $(seq 1 600); do
       kill -0 "$pid" 2>/dev/null || break
-      sleep 0.25
+      sleep 0.05
     done
     if kill -0 "$pid" 2>/dev/null; then
       echo "-- keeper did not exit on SIGTERM, sending SIGKILL" >&2

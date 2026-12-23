@@ -125,8 +125,8 @@ base A must return 409 and leave B intact. See
 Use one environment with `uv`, Node and npm on PATH. For a fresh worktree,
 run `uv sync --frozen` in `backend/` and `npm ci` in `frontend/`.
 Install Chromium if missing with `npx playwright install chromium` in
-`frontend/`. [CI](../../.github/workflows/ci.yml) also installs Linux browser
-system dependencies.
+`frontend/`. On Linux, `npx playwright install-deps
+chromium` adds missing system libraries.
 
 From **backend/**, substitute the test for your change. The last example
 replays recorded source selections offline. Inspect the per-case IDs and
@@ -169,14 +169,15 @@ the web proxy and edits through `apiUrl`, checking that both reach the same API.
 
 | Scope | Working directory | Checks |
 | --- | --- | --- |
-| Backend code | `backend/` | `uv run ruff check`, `uv run basedpyright`, `uv run pytest -n 4 --dist worksteal` |
+| Backend code | `backend/` | `uv run ruff check`, `uv run basedpyright`, `uv run pytest -n auto --dist worksteal` |
 | Frontend code | `frontend/` | `npm run typecheck`, `npm run lint`, `npm run format:check`, `npm run test:run`, `npm run build` |
 | Platform UI or a changed journey | `frontend/` | `npx vite build --config vite.platform.config.ts` and `npx playwright test --config playwright.platform.config.ts` |
 | Shared API contract | Both | Run the affected client and server checks above, including the signed-in journey |
 
 The default Vite build and `npm run test:e2e` target v1. The platform
-build produces `dist-platform/platform.html`. Platform Playwright exercises
-the development server. A successful browser run alone cannot verify the build.
+build produces `dist-platform/platform.html`. Platform Playwright builds
+and serves its own unminified development bundle, which polls every 50 ms.
+A successful browser run alone cannot verify the production build.
 
 Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
 In the assigned ticket, fill in one `## Verification` section with the tested

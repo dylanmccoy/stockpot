@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from platform_app import evaluation_queue, evaluation_runs, owner_work, queue_client
 from platform_app.database import read_transaction, write_transaction
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, queue
 from tests.test_platform_p20 import PAGE as IMPORT_PAGE
@@ -261,22 +261,22 @@ def test_live_run_limits(bench, tmp_path, monkeypatch):
     assert bench.dump() == before and bench.queue.requests == []
 
 
-@pytest.mark.parametrize("enforced, verified, codes", [
-    (False, False, ["selection_not_enforced", "fingerprint_unverified"]),
-    (True, False, ["fingerprint_unverified"]),
-    (False, True, ["selection_not_enforced"]),
+@pytest.mark.parametrize("policy", [
+    {"model_policy": "exact"}, {"model_policy": "exact", "model": None}, {"model_policy": "exact", "model": ""},
+    {"model_policy": "exact", "model": "  "}, {"model_policy": "exact", "model": " model-a"},
+    {"model_policy": "exact", "model": "model-a "}, {"model_policy": "exact", "model": "m" * 129},
+    {"model_policy": "exact", "model": 7}, {"model": "model-a"}, {"model_policy": "default", "model": "model-a"},
+    {"model_policy": "auto", "model": "model-a"},
 ])
-def test_exact_mode_is_refused(bench, monkeypatch, enforced, verified, codes):
-    monkeypatch.setattr(evaluation_queue, "SELECTION_ENFORCED", enforced)
-    monkeypatch.setattr(evaluation_queue, "FINGERPRINT_VERIFIED", verified)
+def test_exact_mode_is_refused(bench, policy):
+    """An exact run needs a model name, and no other run takes one."""
     before = bench.dump()
 
-    response = bench.submit(model_policy="exact")
+    response = bench.submit(**policy)
 
-    assert response.status_code == 409
-    assert [reason["code"] for reason in response.json()["detail"]["reasons"]] == codes
+    assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request")
     [exact] = [policy for policy in bench.alice.get(RUNS).json()["model_policies"] if policy["id"] == "exact"]
-    assert exact["available"] is False and [reason["code"] for reason in exact["reasons"]] == codes
+    assert exact == {"id": "exact", "available": True, "reasons": []}
     assert bench.dump() == before and bench.tick() is False and bench.queue.requests == []
 
 
@@ -835,10 +835,11 @@ def test_reported_identity_is_not_execution(bench):
     assert identity["requested"] == {"model_policy": "default", "priority": 0}
     assert identity["reported_models"] == ["Qwen"] and identity["fingerprints"] == ["sha256:abc"]
     assert identity["executed_model"] is None and identity["exact"]["supported"] is False
-    assert [r["code"] for r in identity["exact"]["reasons"]] == ["selection_not_enforced", "fingerprint_unverified"]
+    assert [r["code"] for r in identity["exact"]["reasons"]] == ["not_exact", "identity_missing"]
+    assert identity["exact"]["reasons"][1]["message"] == "At least one request reported no model revision or file hash."
     assert view["queued"]["attempts"][0]["identity"] == {
         "requested": {"model_policy": "default", "priority": 0}, "reported_model": "Qwen",
-        "fingerprint": "sha256:abc", "executed_model": None}
+        "fingerprint": "sha256:abc", "model_revision": None, "sha256": None, "executed_model": None}
 
     def substituted(number):
         bench.answer(number, **{**reported(), "resolved_model": "Llama"})
