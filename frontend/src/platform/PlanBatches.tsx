@@ -45,7 +45,7 @@ type Snapshot = {
   title: string;
   output: RecipeOutput | null;
 };
-type PlanUse = {
+export type PlanUse = {
   path: string[];
   label: string;
   title: string | null;
@@ -78,7 +78,7 @@ type BatchInput = {
   pending: "custom_scale" | null;
   proposed: Amount | null;
 };
-type PlanBatch = {
+export type PlanBatch = {
   batch_id: string;
   revision_id: string;
   output_id: string;
