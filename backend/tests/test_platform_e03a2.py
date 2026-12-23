@@ -399,6 +399,66 @@ def test_rewritten_wording_names_its_path(client):
     assert [error["path"] for error in checked["errors"]] == ["engineering.actions[0].inputs[0].source_id"]
 
 
+def imported_copy(client, auth, fmt="yaml"):
+    """A recipe with one plain, one substituted and one satisfying choice, exported and imported again."""
+    grams = {"value": "100", "unit": "g"}
+    choices = [{"food": "butter", "amount": grams},
+               {"food": "margarine", "amount": grams, "substitution": {
+                   "requested_food": "butter", "requested_amount": grams, "quantity_factor": "1"}},
+               {"food": "salted butter", "amount": grams, "satisfaction": {"requested_food": "butter"}}]
+    recipe = save(client, auth, {
+        "title": "Butter sauce", "steps": [{"text": "Melt 60 g butter."}, {"text": "Stir in the rest."}],
+        "ingredients": [{"text": "100 g butter", "interpretation": {"requirements": [{"choices": choices}]}}]}, "original")
+    content = client.get(f"/api/recipes/{recipe['id']}/export", params={"format": fmt}, headers=auth).json()["content"]
+    response = client.post("/api/interchange/import", headers=auth, json={
+        "operation_id": "import", "format": fmt, "content": content})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+@pytest.mark.parametrize("fmt", ["yaml", "json"])
+def test_an_imported_recipe_takes_the_unchanged_answer(client, app, fmt):
+    auth = register(client)
+    recipe = imported_copy(client, auth, fmt)
+    exchange = export(client, auth, recipe)
+    checked = validate(client, auth, exchange, exported_answer(exchange)).json()
+    assert checked["valid"] is True, checked["errors"]
+    opened = open_review(client, auth, recipe, exchange["id"], checked["exchange"]["response_digest"])
+    assert opened.status_code == 201, opened.text
+    edited = edit_review(client, auth, opened.json(), opened.json()["document"])
+    assert edited.status_code == 200, edited.text
+    assert recipe_now(client, auth, recipe) == recipe and revisions(app, recipe) == 1
+
+
+def test_an_imported_recipe_keeps_its_wording(client):
+    auth = register(client)
+    exchange = export(client, auth, imported_copy(client, auth))
+
+    def choices(document):
+        return document["ingredients"][0]["requirements"][0]["choices"]
+
+    def refused(change):
+        checked = validate(client, auth, exchange, exported_answer(exchange, change)).json()
+        assert checked["valid"] is False
+        return [error["path"] for error in checked["errors"]]
+
+    reading = ["ingredients[0].interpretation"]
+    assert refused(lambda d: choices(d)[0].update(food="ghee")) == reading
+    assert refused(lambda d: choices(d)[0]["amount"].update(value="90")) == reading
+    assert refused(lambda d: choices(d)[1]["substitution"].update(requested_food="lard")) == reading
+    assert refused(lambda d: choices(d)[2].pop("satisfaction")) == reading
+    assert refused(lambda d: d["steps"][0].update(text="Brown 60 g butter.")) == ["steps[0].text"]
+
+
+def test_saving_an_imported_recipe_unchanged_adds_no_revision(client, app):
+    auth = register(client)
+    recipe = imported_copy(client, auth)
+    saved = client.put(f"/api/recipes/{recipe['id']}", headers=auth, json={
+        "operation_id": "same", "base_revision": recipe["revision_id"], "document": recipe["document"]})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["revision_id"] == recipe["revision_id"] and revisions(app, recipe) == 1
+
+
 def test_excess_response_opens_with_blockers(client, app):
     auth = register(client)
     recipe = save(client, auth, butter_document(("Melt 60 g butter.", "Add 50 g butter.")))
