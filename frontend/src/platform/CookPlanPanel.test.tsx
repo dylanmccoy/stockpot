@@ -999,3 +999,32 @@ test("cooking cannot start from unsaved plan changes or an older revision", asyn
   await screen.findByText("Saved plan");
   expect(start()).toHaveAccessibleDescription(/earlier recipe revision/);
 });
+
+test("a start with no answer is repeated, even after another review", async () => {
+  const user = userEvent.setup();
+  const onCook = vi.fn();
+  const writes: unknown[] = [];
+  request.mockImplementation((path, _method, body) => {
+    if (!body) return { ...plan, version: 1 };
+    if (path === "/meals/preview") return previewOf(body as never, "same");
+    writes.push(body);
+    if (writes.length === 1) throw new TypeError("Failed to fetch");
+    return { id: "cooking" };
+  });
+  renderPanel(<CookPlanPanel recipe={recipe} onCook={onCook} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  await screen.findByText("Saved plan");
+  await user.click(
+    screen.getByRole("button", { name: "Review before cooking" }),
+  );
+  await waitFor(() => expect(start()).toBeEnabled());
+  await user.click(start());
+  expect(await screen.findByText(/cooking may have started/)).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Review the amounts again" }),
+  );
+  await waitFor(() => expect(start()).toBeEnabled());
+  await user.click(start());
+  await waitFor(() => expect(onCook).toHaveBeenCalledTimes(1));
+  expect(writes[1]).toEqual(writes[0]);
+});

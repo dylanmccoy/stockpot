@@ -242,9 +242,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await box(other, rest).focus();
   await other.keyboard.press("Space");
-  await expect(
-    other.getByText(/It was abandoned on another device/),
-  ).toBeVisible();
+  await expect(other.getByText(/was already abandoned/)).toBeVisible();
   await pressEnter(button(other, "All cook sessions"));
   await expect(other.getByText(/Nothing is being cooked/)).toBeVisible();
 

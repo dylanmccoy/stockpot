@@ -1874,7 +1874,7 @@ test("a one-off meal starts without being saved, once however often it is retrie
     throw new TypeError("Failed to fetch");
   };
   await user.click(startButton());
-  expect(await screen.findByText(/^Cooking did not start/)).toBeVisible();
+  expect(await screen.findByText(/cooking may have started/)).toBeVisible();
   await user.click(startButton());
   await waitFor(() => expect(props.onCook).toHaveBeenCalledTimes(1));
   expect(starts()[1].body).toEqual(starts()[0].body);

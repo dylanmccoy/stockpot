@@ -341,7 +341,7 @@ test("a check after another device abandoned says so and stops", async () => {
     [CHECK]: refuse(409, { code: "already_closed", message: "Closed" }),
   });
   await user.click(box(melt));
-  expect(await screen.findByText(/abandoned on another device/)).toBeVisible();
+  expect(await screen.findByText(/was already abandoned/)).toBeVisible();
   expect(screen.queryAllByRole("checkbox")).toEqual([]);
   expect(JSON.stringify(sessionStorage)).not.toContain("cook-session");
 });
@@ -410,8 +410,16 @@ test("batches of one recipe are told apart, and an unlinked use has no method", 
                 title: null,
                 flags: ["unlinked"],
                 batch_id: null,
+                amount: "100",
                 demand: null,
-                supply: undefined,
+                supply: {
+                  unit: "g",
+                  needed: "200",
+                  stored: "0",
+                  bought: "0",
+                  made: "0",
+                  unresolved: "200",
+                },
               }),
             ],
             batches: [batch("x"), batch("y")],
@@ -436,6 +444,53 @@ test("batches of one recipe are told apart, and an unlinked use has no method", 
   expect(
     screen.getByText(/Amounts for scale 1\/2×, making 150 g/),
   ).toBeVisible();
+});
+
+test("a lost reply is settled before abandoning, and never blamed on another device", async () => {
+  const { calls, user } = await open({
+    [CHECK]: inTurn(lost, progress(2, step("s1"))),
+    [ABANDON]: { ...progress(3, step("s1")), state: "abandoned" },
+  });
+  await user.click(box(melt));
+  await screen.findByRole("button", { name: "Save checks again" });
+  await user.click(
+    screen.getByRole("button", { name: "Abandon cook session" }),
+  );
+  await user.click(screen.getByRole("button", { name: "Confirm abandon" }));
+  expect(await screen.findByText("Abandoned.")).toBeVisible();
+  const [first, second] = sent(calls, CHECK).map((c) => c.body);
+  expect(second).toEqual(first);
+  expect(sent(calls, ABANDON)[0].body).toMatchObject({ version: 2 });
+  expect(screen.queryByText(/nother device/)).toBeNull();
+});
+
+test("a line the plan could not settle is flagged in its own dish or batch", async () => {
+  const about = (code: string, text: string, over: object = {}) => ({
+    code,
+    text,
+    dish_id: "one",
+    batch_id: null,
+    ...over,
+  });
+  const { user } = await open({
+    [READ]: session(
+      {},
+      {
+        warnings: [
+          about("pending_scale", "1 bay leaf"),
+          about("unread_part", "50 g butter, soft", { fragments: ["soft"] }),
+          about("not_expanded", "x"),
+          about("unresolved_line", "A little love", { dish_id: "two" }),
+        ],
+      },
+    ),
+  });
+  expect(screen.getByText(/“1 bay leaf”.*nobody confirmed/)).toBeVisible();
+  expect(screen.getByText(/“soft” in “50 g butter, soft”/)).toBeVisible();
+  expect(screen.queryByText(/A little love/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: /^Dish 2/ }));
+  expect(screen.getByText(/A little love/)).toBeVisible();
+  expect(screen.queryByText(/bay leaf/)).toBeNull();
 });
 
 test("a plan with too many linked recipes says their methods are missing", async () => {

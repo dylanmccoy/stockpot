@@ -93,7 +93,9 @@ export function CookSession({
     }
     if (why?.code !== "already_closed") throw e;
     draft.start({ ...session, state: "abandoned" });
-    setMessage("It was abandoned on another device. Nothing else was saved.");
+    setMessage(
+      "This cook session was already abandoned. Your last change was not saved.",
+    );
     const now = await read<StoredCookSession>(url);
     if (now) draft.start(now);
     return why.code;
@@ -115,12 +117,20 @@ export function CookSession({
     if (settled) draft.start(latest!);
   }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Sends every check made here, and returns the cook session they leave. */
+  async function flush() {
+    for (;;) {
+      const outcome = await draft.save();
+      if (!outcome?.edited) return outcome?.saved ?? null;
+      // A line checked while another was on its way is sent straight after it.
+      draft.keep();
+    }
+  }
   const save = () =>
     saver.run(async () => {
       setMessage("");
       try {
-        // A line checked while another was on its way is sent straight after it.
-        while ((await draft.save())?.edited) draft.keep();
+        await flush();
       } catch (e) {
         await settle(e, record!);
       }
@@ -141,11 +151,14 @@ export function CookSession({
     run(async () => {
       setMessage("");
       try {
+        // A check with no answer may have been saved, which moves the version.
+        const session = draft.unconfirmed && !latest ? await flush() : shown;
+        if (!session) return;
         const closed = await write<Progress>(url + "/abandon", "POST", {
-          version: shown!.version,
+          version: session.version,
         });
         if (!closed) return;
-        draft.start({ ...shown!, ...closed });
+        draft.start({ ...session, ...closed });
         setMessage("Cook session abandoned. Nothing was taken from stock.");
       } catch (e) {
         if ((await settle(e, shown!)) === "cook_session_changed")
@@ -310,6 +323,7 @@ export function CookSession({
             <CookingPart
               key={part.scope.scope_id}
               part={part}
+              warnings={shown.snapshot.warnings}
               tooManyPaths={!!shown.snapshot.expansion.problem}
               engineering={engineering}
               check={(kind, line, index) => {

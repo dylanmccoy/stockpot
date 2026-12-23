@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { PlannedPart } from "./cookSessionApi";
 import {
   newDishId,
@@ -10,7 +10,12 @@ import {
 import { MealTotals } from "./MealTotals";
 import { pathNames, type ComponentChoice } from "./PlanBatches";
 import { readableText } from "./readableAmount";
-import { usePanelRequest, whyRefused, type Refusal } from "./usePanelRequest";
+import {
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+  type Refusal,
+} from "./usePanelRequest";
 
 /** A preview the cook has seen, with the request it answered. */
 export type ReviewedPlan = { body: PreviewBody; result: MealPreview };
@@ -56,6 +61,7 @@ export function StartCooking({
 }) {
   const { write, run, busy, error } = usePanelRequest();
   const [refused, setRefused] = useState("");
+  const [unanswered, setUnanswered] = useState(false);
   const reason = useId();
   const digest = reviewed?.result.preview_digest;
   const why =
@@ -72,6 +78,7 @@ export function StartCooking({
         if (started) onStarted(started.id);
       } catch (e) {
         const refusal = whyRefused(e);
+        setUnanswered(!isFinal(e));
         if (!refusal?.stale) throw e;
         setRefused(explain(refusal, reviewed!, names));
         onStale();
@@ -79,7 +86,14 @@ export function StartCooking({
     });
   return (
     <section aria-label="Start cooking">
-      {error && <p role="alert">Cooking did not start. {error}</p>}
+      {error && (
+        <p role="alert">
+          {unanswered
+            ? "No answer came, so cooking may have started. Start this plan again to find out. It will not start twice."
+            : "Cooking did not start."}{" "}
+          {error}
+        </p>
+      )}
       {refused && (
         <p role="alert">
           Cooking did not start. {refused} Check the plan above, then start
@@ -111,13 +125,17 @@ type SavedPlan = {
 };
 
 /** A cooking plan as the one dish of a meal, which is how it is previewed. */
-export function planAsDish(recipeId: string, plan: SavedPlan): MealDish {
+export function planAsDish(
+  id: string,
+  recipeId: string,
+  plan: SavedPlan,
+): MealDish {
   // A meal decides an optional line again unless its answer is explicit.
   const optional = new Set(
     plan.requirements.filter((r) => r.optional).map((r) => r.id),
   );
   return {
-    id: newDishId(),
+    id,
     recipe_id: recipeId,
     revision_id: plan.revision_id,
     included: true,
@@ -177,6 +195,8 @@ export function StartFromPlan({
   const [review, setReview] = useState<
     (ReviewedPlan & { plan: string }) | null
   >(null);
+  // One name for good, so starting the same plan again repeats the same request.
+  const dishId = useRef(newDishId());
   const title = recipe.document.title;
   const at = plan.revision_id + ":" + plan.version;
   const blocked = unsaved
@@ -189,7 +209,10 @@ export function StartFromPlan({
   const reviewed = !blocked && review?.plan === at ? review : null;
   const work = () =>
     run(async () => {
-      const body = { multiplier: "1", dishes: [planAsDish(recipe.id, plan)] };
+      const body = {
+        multiplier: "1",
+        dishes: [planAsDish(dishId.current, recipe.id, plan)],
+      };
       const result = await read<MealPreview>("/meals/preview", body);
       if (result) setReview({ plan: at, body, result });
     });

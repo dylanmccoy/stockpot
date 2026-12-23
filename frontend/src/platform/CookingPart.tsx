@@ -4,6 +4,7 @@ import { FLAGS } from "./ComponentLinks";
 import type { CheckKind, Part } from "./cookSessionApi";
 import { traceIngredient, type Selection } from "./diagram";
 import { EngineeringTable, LineTags } from "./EngineeringTable";
+import type { MealWarning } from "./mealApi";
 import type { PlanUse } from "./PlanBatches";
 import { planNotes } from "./planNotes";
 import { readable, readableAdjustment, typedAmount } from "./readableAmount";
@@ -31,7 +32,9 @@ function UseLine({ use }: { use: PlanUse }) {
       <strong>{use.title ?? use.label}</strong> ·{" "}
       {use.demand
         ? amount(use.demand, use.demand_unit ?? use.unit)
-        : typedAmount(use.amount) + " " + use.unit}
+        : supply && supply.needed !== "0"
+          ? amount(supply.needed, supply.unit)
+          : typedAmount(use.amount) + " " + use.unit + " as written"}
       {!!from.length && " · " + from.join(", ")}
       {noMethod ? (
         <p className="cook-flag">
@@ -49,14 +52,30 @@ function UseLine({ use }: { use: PlanUse }) {
   );
 }
 
+/** What the plan could not settle about a line. Uses say so in their own list. */
+function concern({ code, text, fragments }: MealWarning): string | null {
+  if (code === "unresolved_line")
+    return `“${text}” is not read as an ingredient, so its amount is as written.`;
+  if (code === "unread_part")
+    return `“${fragments?.join("”, “")}” in “${text}” was not read.`;
+  if (code === "unverified_substitute")
+    return `${text}: check this substitute yourself.`;
+  if (code === "pending_scale")
+    return `“${text}”: the recipe scales this its own way, and nobody confirmed the amount.`;
+  return null;
+}
+
 /** One dish or batch as it was pinned, in either format. */
 export function CookingPart({
   part,
+  warnings,
   tooManyPaths,
   engineering,
   check,
 }: {
   part: Part;
+  /** What the plan warned about, for the whole cook session. */
+  warnings: MealWarning[];
   /** The plan linked too many recipes to work any of them out. */
   tooManyPaths: boolean;
   engineering: boolean;
@@ -93,6 +112,13 @@ export function CookingPart({
         {"Plan: " + found.text}
       </span>
     ));
+  const concerns = warnings
+    .filter(
+      (found) =>
+        found.dish_id === part.scope.dish_id &&
+        found.batch_id === part.scope.batch_id,
+    )
+    .flatMap((found) => concern(found) ?? []);
   const adjusted = new Map(
     plan.steps?.map((step) => [step.id, step.adjustments ?? []]),
   );
@@ -174,6 +200,16 @@ export function CookingPart({
         <p className="cook-flag">
           This plan links too many recipes, so none of their methods are here.
         </p>
+      )}
+      {!!concerns.length && (
+        <>
+          <h4>Check these yourself</h4>
+          <ul className="cook-flag">
+            {concerns.map((text, i) => (
+              <li key={i}>{text}</li>
+            ))}
+          </ul>
+        </>
       )}
       {!!uses.length && (
         <>
