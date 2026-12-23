@@ -151,11 +151,13 @@ for (const [screen, viewport] of Object.entries(SCREENS))
           cook_sessions: Array<{ id: string }>;
         }>(page, "GET", "/cook-sessions");
         expect(cook_sessions).toHaveLength(1);
-        return call<{ version: number }>(
+        const session = await call<{ version: number; read_at?: string }>(
           page,
           "GET",
           "/cook-sessions/" + cook_sessions[0].id,
         );
+        delete session.read_at;
+        return session;
       };
       await expect.poll(async () => (await cooking()).version).toBe(2);
       const before = await cooking();

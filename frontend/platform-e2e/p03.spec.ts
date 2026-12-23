@@ -2,6 +2,7 @@ import { expect } from "@playwright/test";
 import { call } from "./cooking";
 import { SCREENS, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 test("review independent cards and conflicting evidence on a phone", async ({
   page,
@@ -123,6 +124,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         ).recipes.map(({ title }) => title),
       ).toEqual(["Tomato soup"]);
       await press("Tomato soup");
+      await recipeLoaded(page);
       const recipe = page.getByRole("article");
       const under = (name: string) =>
         recipe
@@ -132,7 +134,10 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await expect(under("Soup")).toHaveText([/^1 kg tomatoes/, /^3 onions/]);
       await expect(under("Topping")).toHaveText([/^20 g basil/]);
       await expect(
-        recipe.locator("ol").first().getByRole("listitem"),
+        recipe
+          .locator("ol")
+          .filter({ hasText: "Fry the onions" })
+          .getByRole("listitem"),
       ).toHaveText([
         "Fry the onions",
         "Add the tomatoes",
@@ -144,6 +149,6 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         page.getByText("Origin · https://example.com/soup-night"),
       ).toBeVisible();
       await page.getByText("Initial extraction").click();
-      await expect(page.getByText("2 onions")).toBeVisible();
+      await expect(page.getByText("Soup · 2 onions")).toBeVisible();
     });
   });
