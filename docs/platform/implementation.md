@@ -49,6 +49,21 @@ their own and start the first once that merges. To keep it whole, add
 `**Size** · <count> criteria · kept whole by Dylan <date>` under the Ready check
 line. A ticket whose criteria commit predates this rule carries on.
 
+### Plan limit
+
+The Ready check details may take at most **400 words**, for any implementer. Criteria
+and the proof table do not count.
+
+| Include | Leave out |
+| --- | --- |
+| The one contract most likely to be built wrong, with exact fields and ownership | Contracts that the criteria already state |
+| One failure example with its exact result | A worked example per criterion |
+| What the ticket assumes that the code contradicts | Files, helpers and functions the implementer can find |
+| For a smaller model on a Guided or Expert ticket, the first failing test and the code to copy | Build order, wording and layout that no criterion fixes |
+
+If a detail must hold, make it a criterion. If 400 words cannot settle the contract,
+the ticket is probably too big. Ask Dylan about a split.
+
 ### Amend a criterion
 
 If a criterion proves wrong or impossible after the criteria commit, stop and

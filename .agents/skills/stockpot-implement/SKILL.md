@@ -19,7 +19,7 @@ gate still applies.
 | Role | Runs as | How |
 | --- | --- | --- |
 | Code, tests, browser runs, fixes | You | |
-| Criteria, Ready check, Guided plan | Opus high | `ask criteria` |
+| Criteria, Ready check details | Opus high | `ask criteria` |
 | Attack before the first round | Sonnet high | `ask attack` |
 | Final check of visual criteria | Sonnet high | `ask visual` |
 | Diagnosis after two failed fixes | Opus high | `ask diagnosis` |
