@@ -421,8 +421,16 @@ def test_a_changed_linked_recipe_waits_for_approval(platform):
     assert (found["needs"], found["rows"], found["required"]) == ([], [], "uncertain")
     warning, = found["warnings"]
     assert (warning["code"], warning["dish_id"], warning["flags"]) == ("not_expanded", "temp:0", ["changed"])
-    approved = linked(dish_of(pasta), head, client)
-    assert need(plan(client, [approved]), "tomatoes")["needed"] == ["200", "200"]
+    approved = preview(client, [linked(dish_of(pasta), head, client)])
+    assert need(approved["plan"], "tomatoes")["needed"] == ["200", "200"]
+    batch, = approved["plan"]["dishes"][0]["batches"]
+    assert batch["revision_id"] == head["revision_id"]
+    # Another revision of the linked recipe is another plan, though it needs the same.
+    renamed = edit(client, head, title="Red sauce again")
+    again = preview(client, [linked(dish_of(pasta), renamed, client)])
+    assert need(again["plan"], "tomatoes")["needed"] == ["200", "200"]
+    assert again["plan"]["dishes"][0]["batches"][0]["revision_id"] == renamed["revision_id"]
+    assert again["preview_digest"] != approved["preview_digest"]
 
 
 # Uncertain needs

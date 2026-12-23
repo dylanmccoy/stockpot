@@ -1494,6 +1494,24 @@ test("a dish's linked recipes are edited there, saved with it and reopened", asy
   ).toHaveValue("fixed");
 });
 
+test("two dishes of one recipe share no control name", async () => {
+  meals[0].dishes = [dish("b", "mash"), dish("b2", "mash")];
+  totals = () =>
+    worked({ dishes: [linkedMash(), { ...linkedMash(), dish_id: "b2" }] });
+  const view = await openDinner();
+  await click(view, "Show totals");
+  await region();
+  for (const name of ["dish 1: Mash", "dish 2: Mash"]) {
+    const linked = screen.getByRole("region", {
+      name: "Linked recipes in " + name,
+    });
+    const controls = linked.querySelectorAll<HTMLElement>("input, select");
+    expect(controls).toHaveLength(3);
+    for (const control of controls)
+      expect(control).toHaveAccessibleName(new RegExp(name));
+  }
+});
+
 const linkedChoice = (path: string) => ({
   path: [path],
   revision_id: "broth-1",

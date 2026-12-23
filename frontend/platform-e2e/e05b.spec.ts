@@ -108,6 +108,75 @@ async function tabTo(page: Page, target: Locator) {
   throw new Error("Tab never reached " + target.toString());
 }
 
+/** Pasta and Pizza share a sauce. Greens and its batches take butter or oil. Cake wants all the butter. */
+async function sunday(page: Page) {
+  const [red, tomatoes] = [
+    await call(page, "POST", "/catalog/foods", {
+      name: "Red sauce",
+      form: "",
+    }),
+    await call(page, "POST", "/catalog/foods", {
+      name: "Tomatoes",
+      form: "",
+    }),
+  ];
+  for (const [food, amount] of [
+    ["food:butter", "100"],
+    ["food:olive-oil", "100"],
+    [tomatoes.id, "80"],
+    [red.id, "150"],
+  ])
+    await count(page, food, amount);
+  const either = (value: string) =>
+    line(
+      `${value} g butter or olive oil`,
+      ["butter", "food:butter", value],
+      ["olive oil", "food:olive-oil", value],
+    );
+  const sauce = await cook(page, "Sauce", {
+    ingredients: [
+      line("200 g tomatoes", ["tomatoes", tomatoes.id, "200"]),
+      either("80"),
+    ],
+    outputs: [
+      {
+        label: "Red sauce",
+        food_id: red.id,
+        yield: { amount: "400", unit: "g" },
+      },
+    ],
+  });
+  const using = (amount: string) => ({
+    components: [
+      {
+        label: "Sauce",
+        recipe_id: sauce.id,
+        revision_id: sauce.revision_id,
+        output_id: sauce.document.outputs![0].id,
+        amount,
+        unit: "g",
+      },
+    ],
+  });
+  const dishes = [
+    await cook(page, "Pasta", using("200")),
+    await cook(page, "Pizza", using("150")),
+    await cook(page, "Greens", { ingredients: [either("50")] }),
+    await cook(page, "Cake", { ingredients: [butter("100")] }),
+  ];
+  await call(page, "POST", "/meals", {
+    name: "Sunday",
+    multiplier: "1",
+    dishes: dishes.map((made) => dish(made)),
+  });
+}
+
+/** A dish's linked recipes, and where its sauce comes from. */
+const linked = (page: Page, name: string) =>
+  page.getByRole("region", { name: "Linked recipes in " + name });
+const pizzaSource = (page: Page) =>
+  page.getByRole("combobox", { name: "Source for Sauce in dish 2: Pizza" });
+
 test("the steak dinner is totalled, doubled and saved by keyboard", async ({
   page,
 }) => {
@@ -186,6 +255,27 @@ test("the steak dinner is totalled, doubled and saved by keyboard", async ({
   expect(lists.grocery_lists).toEqual([]);
 });
 
+test("a dish's sauce is bought instead by keyboard", async ({ page }) => {
+  await register(page);
+  await sunday(page);
+  const press = async (target: Locator) => {
+    await tabTo(page, target);
+    await page.keyboard.press("Enter");
+  };
+  await press(page.getByRole("button", { name: "Meals", exact: true }));
+  await press(page.getByRole("button", { name: "Sunday (4 dishes)" }));
+  await press(page.getByRole("button", { name: "Show totals" }));
+  await expect(need(page, "Tomatoes")).toContainText("Short 20 g");
+  await tabTo(page, pizzaSource(page));
+  await page.keyboard.type("Buy");
+  await expect(need(page, "Red sauce")).toContainText("Short 150 g");
+  await expect(linked(page, "dish 2: Pizza")).toContainText(
+    "Stored 0 g · Buy 150 g · Make 0 g",
+  );
+  await press(page.getByRole("button", { name: "Save meal" }));
+  await expect(page.getByText("Meal saved.")).toBeVisible();
+});
+
 test.describe("on a touch phone", () => {
   test.use({
     hasTouch: true,
@@ -197,65 +287,7 @@ test.describe("on a touch phone", () => {
     page,
   }) => {
     await register(page);
-    const [red, tomatoes] = [
-      await call(page, "POST", "/catalog/foods", {
-        name: "Red sauce",
-        form: "",
-      }),
-      await call(page, "POST", "/catalog/foods", {
-        name: "Tomatoes",
-        form: "",
-      }),
-    ];
-    for (const [food, amount] of [
-      ["food:butter", "100"],
-      ["food:olive-oil", "100"],
-      [tomatoes.id, "80"],
-      [red.id, "150"],
-    ])
-      await count(page, food, amount);
-    const either = (value: string) =>
-      line(
-        `${value} g butter or olive oil`,
-        ["butter", "food:butter", value],
-        ["olive oil", "food:olive-oil", value],
-      );
-    const sauce = await cook(page, "Sauce", {
-      ingredients: [
-        line("200 g tomatoes", ["tomatoes", tomatoes.id, "200"]),
-        either("80"),
-      ],
-      outputs: [
-        {
-          label: "Red sauce",
-          food_id: red.id,
-          yield: { amount: "400", unit: "g" },
-        },
-      ],
-    });
-    const using = (amount: string) => ({
-      components: [
-        {
-          label: "Sauce",
-          recipe_id: sauce.id,
-          revision_id: sauce.revision_id,
-          output_id: sauce.document.outputs![0].id,
-          amount,
-          unit: "g",
-        },
-      ],
-    });
-    const dishes = [
-      await cook(page, "Pasta", using("200")),
-      await cook(page, "Pizza", using("150")),
-      await cook(page, "Greens", { ingredients: [either("50")] }),
-      await cook(page, "Cake", { ingredients: [butter("100")] }),
-    ];
-    await call(page, "POST", "/meals", {
-      name: "Sunday",
-      multiplier: "1",
-      dishes: dishes.map((made) => dish(made)),
-    });
+    await sunday(page);
     const open = async () => {
       await page.getByRole("button", { name: "Meals", exact: true }).tap();
       await page.getByRole("button", { name: "Sunday (4 dishes)" }).tap();
@@ -267,12 +299,10 @@ test.describe("on a touch phone", () => {
     await open();
 
     // Pasta comes first, so it takes all the stored sauce. Oil covers what can take it.
-    const linked = (name: string) =>
-      page.getByRole("region", { name: "Linked recipes in " + name });
-    await expect(linked("dish 1: Pasta")).toContainText(
+    await expect(linked(page, "dish 1: Pasta")).toContainText(
       "Stored 150 g · Buy 0 g · Make 50 g",
     );
-    await expect(linked("dish 2: Pizza")).toContainText(
+    await expect(linked(page, "dish 2: Pizza")).toContainText(
       "Stored 0 g · Buy 0 g · Make 150 g",
     );
     await expect(
@@ -289,9 +319,7 @@ test.describe("on a touch phone", () => {
     expect(await width(page)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: "shots/e05b-touch.png", fullPage: true });
 
-    const source = page.getByRole("combobox", {
-      name: "Source for Sauce in dish 2: Pizza",
-    });
+    const source = pizzaSource(page);
     await source.tap();
     await source.selectOption({ label: "Buy remainder" });
     await expect(need(page, "Red sauce")).toContainText("Short 150 g");
