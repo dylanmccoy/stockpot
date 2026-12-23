@@ -23,6 +23,7 @@ RETRY_LIMIT = 3
 ACTIVE_LIMIT_SECONDS = 3600.0
 SWEEP_PROBLEM = "lost_acknowledgement"
 RUNNING = ("queued", "sending", "submitted")  # states that move on without anyone acting
+STOPPABLE = (*RUNNING, "uncertain", "needs_attention")  # the others have ended
 ENDED = ("completed", "failed", "cancelled")  # what the queue calls a finished job
 
 # An acknowledged job whose task has no handler here waits, unless only its cancellation is left.
@@ -98,6 +99,17 @@ def budget(conn, *, household_id, owner_kind, owner_id, task):
             "active_seconds": None if totals["unknown"] else totals["active"],
             "measured_seconds": totals["active"], "active_limit_seconds": active_limit,
             "grants": grants, "reached": reached, "exhausted": bool(reached)}
+
+
+def latest(conn, *, household_id, owner_kind, owner_id):
+    """The newest attempt at the newest version, in any state, or None."""
+    return _one(conn, """SELECT * FROM owned_jobs WHERE household_id = :h AND owner_kind = :k AND owner_id = :o
+        ORDER BY input_version DESC, attempt DESC LIMIT 1""", h=household_id, k=owner_kind, o=owner_id)
+
+
+def retries_left(conn, *, household_id, owner_kind, owner_id, task):
+    used = budget(conn, household_id=household_id, owner_kind=owner_kind, owner_id=owner_id, task=task)["retries"]
+    return max(RETRY_LIMIT - used, 0)
 
 
 def describe(job):
@@ -436,6 +448,15 @@ def cancel(conn, *, household_id, job_id, now):
         conn.execute(text("""UPDATE owned_jobs SET cancel_requested = 1, next_due = :now, backoff = 0,
             updated_at = :now WHERE id = :id"""), {"now": now, "id": job_id})
     return get(conn, household_id=household_id, job_id=job_id)
+
+
+def stop(conn, *, household_id, owner_kind, owner_id, now):
+    """Cancel every unfinished job of one owner."""
+    rows = conn.execute(text("""SELECT id, state FROM owned_jobs WHERE household_id = :h AND owner_kind = :k
+        AND owner_id = :o"""), {"h": household_id, "k": owner_kind, "o": owner_id}).mappings().all()
+    for row in rows:
+        if row["state"] in STOPPABLE:
+            cancel(conn, household_id=household_id, job_id=row["id"], now=now)
 
 
 def continue_budget(conn, *, household_id, owner_kind, owner_id, task, limit, operation_id, now):

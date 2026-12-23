@@ -920,6 +920,15 @@ test("signing out clears the transcript and the image", async () => {
     transcript_id: "t",
     origin: null,
     approved_version: null,
+    recognition: null,
+    local: {
+      configured: false,
+      images: false,
+      destination: null,
+      reason: "Local AI is not configured",
+      can_recognize: false,
+      worker: { alive: false },
+    },
   };
   const reading = {
     document: { title: "", ingredients: [], steps: [] },

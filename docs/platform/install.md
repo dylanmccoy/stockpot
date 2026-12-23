@@ -57,6 +57,9 @@ uv run python -m platform_app.worker
 - `STOCKPOT_PLATFORM_INFERENCE_VERIFICATION` is `always` (default), `uncertain` (only incomplete
   or conflicting drafts) or `disabled`. Set it for the API and the worker. If verification is
   turned off, requests already queued stay queued. Cancel them first.
+- `STOCKPOT_PLATFORM_INFERENCE_IMAGES` is `off` (default) or `on`. Any other value stops startup.
+  Set it for the API and the worker. `on` lets a cook send a stored recipe picture to the queue.
+  Turn it on only while the queue runs a model that reads pictures. Stockpot cannot check that.
 - One import may use 100 queue calls and 60 minutes of active time, shared by its checks, notes
   and regenerations. One check may use 4 attempts. The import review shows the counts. It can
   extend calls or active time for one task at a time, never attempts.

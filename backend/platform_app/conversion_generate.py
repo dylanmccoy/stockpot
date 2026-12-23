@@ -17,7 +17,7 @@ from pydantic import Field, ValidationError
 
 from platform_app import conversion, conversion_jobs, operations, owned_jobs, owner_work, queue_client
 from platform_app.amount_evidence import MARKER
-from platform_app.conversion_jobs import OWNER, STOPPABLE, TASK
+from platform_app.conversion_jobs import OWNER, TASK
 from platform_app.conversion_transfer import merge
 from platform_app.database import one, read_transaction
 from platform_app.engineering import Engineering
@@ -28,11 +28,7 @@ from platform_app.stale import recipe_changed
 
 VERSIONS = {"workflow": "conversion-graph/1", "prompt": "1", "schema": "1", "validator": "1"}
 MESSAGE_LIMIT = 60_000
-# The queue has no health route. It answers 404 for this job, which is never issued.
-PROBE_JOB = "stockpot-availability-check"
 
-NOT_CONFIGURED = "Local AI is not configured"
-DISABLED = "Local AI checks are turned off"
 CLOSED = "This draft is already {state}."
 ARCHIVED = "Unarchive the recipe before asking for an engineering conversion"
 MOVED = "The recipe changed. Transfer your corrections to the latest version first."
@@ -112,12 +108,6 @@ def _messages(source, feedback=None):
 
 # --- Requests -----------------------------------------------------------------
 
-def _unconfigured(provider):
-    if provider is None:
-        return NOT_CONFIGURED
-    return DISABLED if provider.verification == "disabled" else None
-
-
 def _blocked(connection, row, job):
     """Why the latest job of this review version does not allow another request, or None."""
     if not job or job["input_version"] != row["version"]:
@@ -142,7 +132,7 @@ def request(engine, actor, conversion_id, payload, provider):
         conversion._open_row(connection, actor, conversion_id, payload.version)
         if recipe["revision_id"] != row["base_revision"]:
             raise recipe_changed(recipe)
-        refusal = _unconfigured(provider)
+        refusal = queue_client.turned_off(provider)
         if refusal:
             raise HTTPException(409, {"message": refusal})
         source = conversion._source(connection, row["base_revision"])
@@ -193,7 +183,7 @@ def cancel(engine, actor, conversion_id, payload):
             id=row["id"])
         if not job:
             raise HTTPException(404, "Request not found")
-        if job["state"] not in STOPPABLE or job["cancel_requested"]:
+        if job["state"] not in owned_jobs.STOPPABLE or job["cancel_requested"]:
             raise HTTPException(409, {"message": NOTHING})
         owned_jobs.cancel(connection, household_id=row["household_id"], job_id=job["id"], now=time.time())
         conversion._observe(connection, actor, payload.operation_id, "generate_cancelled", row["id"],
@@ -217,9 +207,9 @@ def local(engine, actor, conversion_id, provider):
         elif recipe["revision_id"] != row["base_revision"]:
             reason = MOVED
         else:
-            reason = _unconfigured(provider) or _blocked(
+            reason = queue_client.turned_off(provider) or _blocked(
                 connection, row, conversion_jobs.latest(connection, row["household_id"], row["id"]))
-    return {"configured": _unconfigured(provider) is None, "destination": provider.url if provider else None,
+    return {"configured": queue_client.turned_off(provider) is None, "destination": provider.url if provider else None,
             "reason": reason, "can_generate": reason is None}
 
 
@@ -227,20 +217,10 @@ def availability(engine, actor, conversion_id, provider):
     """One deliberate question to the queue. No transaction is held while it waits."""
     with read_transaction(engine) as connection:
         conversion._row(connection, actor, conversion_id)
-    destination = provider.url if provider else None
-    refusal = _unconfigured(provider)
+    refusal = queue_client.turned_off(provider)
     if refusal:
-        return {"destination": destination, "available": False, "message": refusal}
-    try:
-        queue_client.poll(provider, PROBE_JOB)
-    except queue_client.UnknownJob:
-        pass
-    except queue_client.NotSent:
-        return {"destination": destination, "available": False, "message": "The queue cannot be reached."}
-    except queue_client.QueueError:
-        return {"destination": destination, "available": False, "message": "The queue gave no valid answer."}
-    return {"destination": destination, "available": True,
-            "message": "The queue answered. This does not show that a model is ready."}
+        return {"destination": provider.url if provider else None, "available": False, "message": refusal}
+    return queue_client.availability(provider)
 
 
 # --- The answer ---------------------------------------------------------------
