@@ -13,6 +13,8 @@ import sys
 import time
 from pathlib import Path
 
+from platform_app.worker_log import log_failure
+
 log = logging.getLogger("stockpot.worker")
 
 RESTART_CAP = 60
@@ -70,7 +72,7 @@ def run(worker, database: Path, stop: Stop, interval=1.0):
             try:
                 busy = worker.tick()
             except Exception:
-                log.exception("Worker tick failed")
+                log_failure("Worker tick failed")
                 busy = False
             if not busy:
                 stop.wait(interval)

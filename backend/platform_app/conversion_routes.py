@@ -59,7 +59,7 @@ def install(app, authenticate, engine, provider, worker_status):
         return live(actor, conversion.decide(engine, actor, engineering_conversion_id, payload, "approve"))
 
     @app.post("/api/engineering-conversions/{engineering_conversion_id}/reject")
-    def reject_conversion(engineering_conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+    def reject_conversion(engineering_conversion_id: str, payload: conversion.Rejection, actor=Depends(authenticate)):
         return live(actor, conversion.decide(engine, actor, engineering_conversion_id, payload, "reject"))
 
     @app.post("/api/engineering-conversions/{engineering_conversion_id}/cancel")

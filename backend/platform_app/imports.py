@@ -13,7 +13,7 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.lists import capped
-from platform_app import challenge_decisions, components as component_links, operations
+from platform_app import challenge_decisions, components as component_links, operations, review_records
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.refusals import refuse
@@ -28,6 +28,10 @@ MATCH_LIMIT = 20
 class Review(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     draft_id: str = Field(min_length=1, max_length=128)
+
+
+class Rejection(Review):
+    reason: review_records.RejectReason | None = None
 
 
 class Approval(Review):
@@ -268,7 +272,8 @@ def review(engine, actor, import_id, payload, kind):
                 record(connection, payload.operation_id, "import.corrected", Observation(
                     actor_id=actor["id"], household_id=actor["household_id"], time=timestamp,
                     action="import.corrected", source=import_id, revision=revision,
-                    result="correction", choice="deliberate"))
+                    result="correction", choice="deliberate",
+                    context=review_records.corrected_import(current["document"], document)))
         elif kind == "approve":
             conflicts = current["evidence"].get("candidates", [])
             selected = current["evidence"].get("selected", 0)
@@ -290,7 +295,7 @@ def review(engine, actor, import_id, payload, kind):
             record(connection, payload.operation_id, "import.rejected", Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
                 action="import.rejected", source=import_id, revision=payload.draft_id,
-                result="rejected", choice="deliberate"))
+                result="rejected", choice="deliberate", context=review_records.rejected(payload)))
         return read_import(connection, actor, import_id)
     return operation(engine, actor, payload.operation_id, "import." + kind,
                      operations.sent(payload, import_id=import_id), action)
