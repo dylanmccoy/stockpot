@@ -10,10 +10,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import operations
 from platform_app.database import one
+from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.persistence import execute, uid
 
 from platform_app.catalog_values import key
+
+SEARCH_LIMIT, HISTORY_LIMIT = 20, 20
 
 
 
@@ -133,7 +136,8 @@ def validate_choices(connection, document, household):
                     substitution["requested_form"] = target["form"] or None
 
 
-def search(connection, household, query):
+def search(connection, household, query, limit=SEARCH_LIMIT):
+    """The closest foods to a name, best first."""
     q = key(query)
     if not q:
         return []
@@ -171,7 +175,7 @@ def search(connection, household, query):
             existing[source["id"]] = entry
         target = by_id[relation["target_id"]]
         entry.setdefault("relationships", []).append({**dict(relation), "target_name": target["name"], "target_form": target["form"]})
-    return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:20]
+    return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:limit]
 
 
 def mutate(engine, actor, payload, action, perform):
@@ -314,7 +318,8 @@ def detail(c, household, identity):
     balances = [dict(r) for r in execute(c, """SELECT unit,state,basis,value,estimated,stale FROM stock_balances
         WHERE household_id=:h AND food_id=:id ORDER BY unit,state,basis""", h=household, id=identity).mappings()]
     history = [dict(r) for r in execute(c, """SELECT id,action,unit,after_value,created_at FROM stock_changes
-        WHERE household_id=:h AND food_id=:id ORDER BY sequence DESC LIMIT 20""", h=household, id=identity).mappings()]
+        WHERE household_id=:h AND food_id=:id ORDER BY sequence DESC LIMIT :limit""", h=household, id=identity,
+        limit=HISTORY_LIMIT + 1).mappings()]
     return {**food, "aliases": [dict(a) for a in aliases], "relations": [dict(r) for r in relations], "recipes": usage,
             "knowledge": {"evidence": evidence, "accounting": accounting, "purchase_defaults": purchases,
-                          "stock": balances, "history": history}}
+                          "stock": balances, **capped("history", history, HISTORY_LIMIT)}}

@@ -12,6 +12,7 @@ import {
   type Recipe,
   type RecipeOutput,
 } from "./api";
+import { SearchCut, type FoodSearch } from "./Catalog";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 import "./ComponentLinks.css";
 
@@ -274,6 +275,7 @@ function FoodPicker({
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Food[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [known, setKnown] = useState<Food | null>(null);
   const { read, error, setError } = usePanelRequest();
   const searches = useRef(0);
@@ -296,11 +298,12 @@ function FoodPicker({
     if (!query.trim()) return;
     const asked = ++searches.current;
     try {
-      const found = await read<{ foods: Food[] }>(
+      const found = await read<FoodSearch>(
         "/catalog/search?q=" + encodeURIComponent(query),
       );
       if (!found || asked !== searches.current) return;
       setResults(found.foods);
+      setTruncated(found.foods_truncated);
       setError("");
     } catch (e) {
       if (asked === searches.current) setError(errorText(e));
@@ -342,6 +345,7 @@ function FoodPicker({
       {results && !results.length && (
         <p>No matching food. The output can stay without one.</p>
       )}
+      {results && truncated && <SearchCut shown={results.length} />}
       {results?.map((food) => (
         <button
           type="button"

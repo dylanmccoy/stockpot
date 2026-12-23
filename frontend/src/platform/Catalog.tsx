@@ -63,6 +63,7 @@ type Knowledge = {
     after_value: string;
     created_at: string;
   }>;
+  history_truncated: boolean;
 };
 type Detail = Food & {
   aliases: Array<{ id: string; name: string }>;
@@ -122,10 +123,21 @@ function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
           </li>
         ))}
       </ul>
+      {knowledge.history_truncated && (
+        <p>Showing the latest {knowledge.history.length} stock changes.</p>
+      )}
       {!knowledge.stock.length && !knowledge.history.length && (
         <p>No stock records.</p>
       )}
     </details>
+  );
+}
+export type FoodSearch = { foods: Food[]; foods_truncated: boolean };
+export function SearchCut({ shown }: { shown: number }) {
+  return (
+    <p>
+      Showing the closest {shown} foods. Type more of the name to find others.
+    </p>
   );
 }
 type Attention = {
@@ -157,6 +169,7 @@ export function FoodPicker({
   const { read, write, run, busy, error } = usePanelRequest();
   const [query, setQuery] = useState(initial);
   const [results, setResults] = useState<Food[] | null>(null);
+  const [truncated, setTruncated] = useState(false);
   const [draftName, setDraftName] = useState("");
   const [form, setForm] = useState("");
   const [creating, setCreating] = useState(false);
@@ -174,15 +187,13 @@ export function FoodPicker({
     });
   }
   const search = () =>
-    run(async () =>
-      setResults(
-        (
-          await read<{ foods: Food[] }>(
-            "/catalog/search?q=" + encodeURIComponent(query),
-          )
-        )?.foods ?? null,
-      ),
-    );
+    run(async () => {
+      const found = await read<FoodSearch>(
+        "/catalog/search?q=" + encodeURIComponent(query),
+      );
+      setResults(found?.foods ?? null);
+      setTruncated(!!found?.foods_truncated);
+    });
   const create = () =>
     run(async () => {
       const food = await write<Food>("/catalog/foods", "POST", {
@@ -193,6 +204,7 @@ export function FoodPicker({
       if (!food) return;
       setCreating(false);
       setResults([food]);
+      setTruncated(false);
     });
   return (
     <section aria-label="Find catalog food" className="catalog-picker">
@@ -223,6 +235,7 @@ export function FoodPicker({
               ? "Choose a matching food explicitly."
               : "No match. Keep this ingredient unresolved or create a draft."}
           </p>
+          {truncated && <SearchCut shown={results.length} />}
           <ul>
             {results.map((food) => (
               <li key={food.id}>
@@ -406,6 +419,7 @@ export function CatalogPanel({
   const { read, write, run, busy, error } = usePanelRequest();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Food[]>([]);
+  const [truncated, setTruncated] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [attention, setAttention] = useState<Attention[] | null>(null);
   const [categories, setCategories] = useState<Category[] | null>(null);
@@ -455,19 +469,18 @@ export function CatalogPanel({
         type="button"
         disabled={busy || !query.trim()}
         onClick={() =>
-          void run(async () =>
-            setResults(
-              (
-                await read<{ foods: Food[] }>(
-                  "/catalog/search?q=" + encodeURIComponent(query),
-                )
-              )?.foods ?? [],
-            ),
-          )
+          void run(async () => {
+            const found = await read<FoodSearch>(
+              "/catalog/search?q=" + encodeURIComponent(query),
+            );
+            setResults(found?.foods ?? []);
+            setTruncated(!!found?.foods_truncated);
+          })
         }
       >
         Search catalog
       </button>
+      {truncated && <SearchCut shown={results.length} />}
       <ul>
         {results.map((food) => (
           <li key={food.id}>

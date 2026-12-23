@@ -20,6 +20,7 @@ from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, UNITS, VERSION as PARSER_VERSION, WORDS,
                                             interpret)
+from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
     promote_group_labels, read_recipe, uid)
@@ -480,8 +481,10 @@ def listing(engine, actor, recipe_id, provider, occurrence_id=None, task=TASK):
         foods = Foods(connection, actor["household_id"])
         rows = execute(connection, """SELECT * FROM food_proposals WHERE recipe_id = :id AND household_id = :household
             AND task = :task ORDER BY rowid DESC LIMIT :limit""", id=recipe_id, household=actor["household_id"],
-            task=task, limit=LIST_LIMIT).mappings().all()
-        return {"proposals": [_view(connection, actor, row, provider, foods) for row in rows], "line": line}
+            task=task, limit=LIST_LIMIT + 1).mappings().all()
+        listed = capped("proposals", rows, LIST_LIMIT)
+        return {**listed, "proposals": [_view(connection, actor, row, provider, foods) for row in listed["proposals"]],
+                "line": line}
 
 
 # --- Writes ------------------------------------------------------------------

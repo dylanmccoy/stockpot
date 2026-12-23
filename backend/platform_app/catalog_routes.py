@@ -3,6 +3,7 @@ from fastapi import Depends, Query
 
 from platform_app import catalog
 from platform_app.database import read_transaction
+from platform_app.lists import capped
 from platform_app.recipes import execute
 import json
 
@@ -11,7 +12,8 @@ def install(app, authenticate, engine):
     @app.get("/api/catalog/search")
     def search(q: str = Query(min_length=1, max_length=300), actor=Depends(authenticate)):
         with read_transaction(engine) as c:
-            return {"foods": catalog.search(c, actor["household_id"], q)}
+            found = catalog.search(c, actor["household_id"], q, catalog.SEARCH_LIMIT + 1)
+        return capped("foods", found, catalog.SEARCH_LIMIT)
 
     @app.get("/api/catalog/categories")
     def categories(actor=Depends(authenticate)):
