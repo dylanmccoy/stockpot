@@ -278,9 +278,10 @@ test("monochrome kitchen view and paper carry meaning in words", async ({
     "60 g from Grated cheese for dish 1: Lasagna",
   );
   const left = [
-    "Plan: 50 g butter in total for this recipe",
+    "Plan: “10 g butter”, in total for this recipe: 50 g butter",
     "Plan: Omitted",
-    "Plan: Omit parsley",
+    "Plan: Omit parsley, “5 g parsley”",
+    "Steps are as the author wrote them.",
   ];
   for (const words of left)
     await expect(written(page, "dish 2: Steak")).toContainText(words);

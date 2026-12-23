@@ -907,10 +907,6 @@ function buttery() {
   );
   const mash = dishOf("b", document, "4");
   mash.requirements[1].included = false;
-  mash.steps = document.steps.map((step, i) => ({
-    ...step,
-    adjustments: [["Use butter · 40 g"], ["Omit parsley"], []][i],
-  }));
   return mash;
 }
 const lines = (part: HTMLElement) =>
@@ -933,7 +929,7 @@ test("Traditional tells scaled, omitted and reserved amounts at lines and steps"
     "10 g butterPlan: 40 g butter",
     "5 g parsleyPlan: Omitted",
     "20 g creamPlan: 80 g cream",
-    "Melt the butter with care.Plan: 40 g butter in total for this recipe",
+    "Melt the butter with care.Plan: “10 g butter”, in total for this recipe: 40 g butter",
     "Scatter the parsley with care.Plan: Omit parsley, “5 g parsley”",
     "Serve with care.",
   ]);
@@ -942,27 +938,156 @@ test("Traditional tells scaled, omitted and reserved amounts at lines and steps"
   expect(emulsify).toContain("[A] Pasta water · 300 ml from Boil");
 });
 
-test("a step total counts every line of that food, and one that waits is no amount", async () => {
-  format = "traditional";
-  const dish = buttery();
-  // The author keeps the second butter line at 5 g whatever the scale.
-  dish.requirements[2] = {
-    ...dish.requirements[2],
-    food: "butter",
-    display: "5 g",
-  };
-  dish.steps![1].adjustments = [];
-  let user = await read(planOf([dish]), { b: "dish 1: Mash" });
-  expect(lines(written("dish 1: Mash"))[3]).toBe(
-    "Melt the butter with care.Plan: 40 g + 5 g butter in total for this recipe",
-  );
+const AS_WRITTEN =
+  "Steps are as the author wrote them. Their amounts leave out your plan's changes, even where no note says so.";
+const total = (line: string, amount: string) =>
+  `“${line}”, in total for this recipe: ${amount}`;
+/**
+ * What the plan says under one step at 4×, with each line's food beside its text. Lines
+ * without a food are those nobody read.
+ */
+async function notesOf(
+  step: string,
+  foods: Array<[text: string, food?: string]>,
+  change: (plan: ReturnType<typeof dishOf>) => void = () => undefined,
+) {
   cleanup();
+  format = "traditional";
+  const document = recipeOf(
+    "Mash",
+    Object.fromEntries(foods.map(([text], i) => ["l" + i, text])),
+    ["Cook"],
+    [],
+    false,
+  );
+  document.steps[0].text = step;
+  const dish = dishOf("b", document, "4");
+  dish.requirements = dish.requirements.flatMap((req, i) => {
+    const food = foods[i][1];
+    return food
+      ? [{ ...req, food, choices: [{ ...req.choices[0], food }] }]
+      : [];
+  });
+  change(dish);
+  await read(planOf([dish]), { b: "dish 1: Mash" });
+  const [told] = lines(written("dish 1: Mash")).slice(-1);
+  expect(told!.startsWith(step)).toBe(true);
+  return told!.slice(step.length).split("Plan: ").slice(1);
+}
 
+test("a step note speaks only for the line it quotes", async () => {
+  expect(
+    await notesOf("Heat the oil.", [
+      ["30 ml oil", "oil"],
+      ["200 ml boiling water plus 20 ml more"],
+    ]),
+  ).toEqual([total("30 ml oil", "120 ml oil")]);
+  expect(
+    await notesOf("Add the salt.", [
+      ["5 g salt", "salt"],
+      ["10 g unsalted butter", "unsalted butter"],
+    ]),
+  ).toEqual([total("5 g salt", "20 g salt")]);
+  // What a line takes beside its own amount is part of its total.
+  expect(
+    await notesOf("Melt the butter.", [["10 g butter", "butter"]], (dish) => {
+      dish.requirements[0].details = ["Additional 8 g for greasing"];
+    }),
+  ).toEqual([total("10 g butter", "40 g butter, plus 8 g for greasing")]);
+  // The food that stock settled on, for a step that names the author's.
+  expect(
+    await notesOf("Melt the butter.", [["10 g butter", "butter"]], (dish) => {
+      dish.requirements[0].food = "margarine";
+    }),
+  ).toEqual([total("10 g butter", "40 g margarine")]);
+  expect(await notesOf("Season.", [["10 g butter", "butter"]])).toEqual([]);
+});
+
+test("every line of a food is noted", async () => {
+  expect(
+    await notesOf("Rub in the butter.", [
+      ["50 g cold butter", "cold butter"],
+      ["10 g butter", "butter"],
+      ["20 g Butter", "Butter"],
+      ["10 g butter", "butter"],
+    ]),
+  ).toEqual([
+    total("50 g cold butter", "200 g cold butter"),
+    total("10 g butter", "40 g butter"),
+    total("20 g Butter", "80 g Butter"),
+    total("10 g butter", "40 g butter"),
+  ]);
+  // The author keeps the second line at 5 g whatever the scale.
+  expect(
+    await notesOf(
+      "Melt the butter.",
+      [
+        ["10 g butter", "butter"],
+        ["5 g butter", "butter"],
+      ],
+      (dish) => {
+        Object.assign(dish.requirements[1], {
+          display: "5 g",
+          scale_factor: "1",
+        });
+      },
+    ),
+  ).toEqual([total("10 g butter", "40 g butter"), "“5 g butter”: as written"]);
+  // Two foods in one line are told apart, and a taste does not scale.
+  expect(
+    await notesOf(
+      "Season with salt and pepper.",
+      [
+        ["1 g salt and pepper", "salt"],
+        ["1 g pepper", "pepper"],
+      ],
+      ({ requirements: [salt, pepper] }) => {
+        Object.assign(pepper, {
+          ingredient_id: salt.ingredient_id,
+          display: "to taste",
+        });
+      },
+    ),
+  ).toEqual([
+    "salt in " + total("1 g salt and pepper", "4 g salt"),
+    "pepper in “1 g salt and pepper”: as written",
+  ]);
+});
+
+test("a step finds a food by its last word, singular or plural", async () => {
+  expect(
+    await notesOf("Beat 1 egg into 50 g flour.", [
+      ["2 g eggs", "eggs"],
+      ["100 g plain flour", "plain flour"],
+      ["10 g cherry tomatoes", "cherry tomatoes"],
+    ]),
+  ).toEqual([
+    total("2 g eggs", "8 g eggs"),
+    total("100 g plain flour", "400 g plain flour"),
+  ]);
+  for (const [step, food] of [
+    ["Grate 1 potato.", "potatoes"],
+    ["Crush the berries.", "berry"],
+    ["Stone the olives.", "green olive, pitted"],
+    ["Chop an anchovy.", "anchovies"],
+  ])
+    expect(await notesOf(step, [["1 g x", food]])).toHaveLength(1);
+  for (const [step, food] of [
+    ["Boil the water.", "oil"],
+    ["Peel the eggplant.", "egg"],
+    ["Grind the peppercorns.", "corn"],
+  ])
+    expect(await notesOf(step, [["1 g x", food]])).toEqual([]);
+});
+
+test("a changed recipe says that its steps are as written, and one that waits gives no amount", async () => {
+  format = "traditional";
   const batch = batchOf("b", sauce(), [["sauce"]], "100", "2", {
     inputs: [{ requirement_id: "r-tomato", pending: "custom_scale" } as never],
-    steps: [{ id: "s0", text: "Stew", adjustments: ["Use tomato · 400 g"] }],
   });
-  user = await read(
+  batch.document.steps[0].text = "Stew the tomatoes.";
+  batch.document.steps.push({ id: "loose", text: "Rest." });
+  const user = await read(
     linking(
       linkOf(
         ["sauce"],
@@ -973,37 +1098,21 @@ test("a step total counts every line of that food, and one that waits is no amou
       [batch],
     ),
   );
-  const said = "Plan: tomato waits for you to confirm its amount";
-  expect(written("Red sauce for dish 1: Steak")).toHaveTextContent(said);
+  const said = "Plan: “200 g tomato” waits for you to confirm its amount";
+  const red = written("Red sauce for dish 1: Steak");
+  expect(red).toHaveTextContent(said);
+  expect(red).toHaveTextContent(AS_WRITTEN);
+  // The pasta is made as written, so nothing needs saying.
+  expect(written("dish 1: Steak")).not.toHaveTextContent(AS_WRITTEN);
   expect(document.body).not.toHaveTextContent("400 g");
-  // The full step in the diagram says the same.
   await user.click(button("Engineering"));
-  expect(card("Stew (Red sauce for dish 1: Steak)")).toHaveTextContent(said);
-});
-
-test("a total says what a food needs beside its own amount", async () => {
-  format = "traditional";
-  const dish = buttery();
-  dish.requirements[0].details = ["Additional 8 g for greasing"];
-  dish.document.ingredients.push({ id: "more", text: "Butter, to serve" });
-  await read(planOf([dish]), { b: "dish 1: Mash" });
-  const [line, , , , step] = lines(written("dish 1: Mash"));
-  expect(line).toBe("10 g butterPlan: 40 g butter, plus 8 g for greasing");
-  expect(step).toBe(
-    "Melt the butter with care.Plan: 40 g butter in total for this recipe, plus 8 g for greasing, plus “Butter, to serve”",
-  );
-});
-
-test("a food that stock settled on replaces the one the step first named", async () => {
-  format = "traditional";
-  const dish = buttery();
-  dish.requirements[0].food = "unsalted butter";
-  // The server keeps its first note beside the one for the food it took from stock.
-  dish.steps![0].adjustments!.push("Use unsalted butter · 40 g");
-  await read(planOf([dish]), { b: "dish 1: Mash" });
-  expect(lines(written("dish 1: Mash"))[3]).toBe(
-    "Melt the butter with care.Plan: 40 g unsalted butter in total for this recipe",
-  );
+  const stew = card("Stew (Red sauce for dish 1: Steak)");
+  expect(stew).toHaveTextContent(said);
+  expect(stew).toHaveTextContent(AS_WRITTEN);
+  expect(card("Toss (dish 1: Steak)")).not.toHaveTextContent(AS_WRITTEN);
+  expect(
+    screen.getByRole("region", { name: "Steps without actions" }),
+  ).toHaveTextContent(AS_WRITTEN);
 });
 
 test("a linked portion reads the same at both ends in Traditional", async () => {

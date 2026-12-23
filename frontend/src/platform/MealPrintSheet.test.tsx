@@ -182,10 +182,7 @@ test("Engineering print keeps plain dishes and every step", async () => {
   const main = lasagna();
   main.document.steps.push({ id: "loose", text: "Warm the plates." });
   const mash = plainMash();
-  mash.steps = mash.document.steps.map((step) => ({
-    ...step,
-    adjustments: ["Use butter · 40 g"],
-  }));
+  mash.document.steps[0].text = "Melt the butter with care.";
   await open(planOf([main, mash]));
   const page = sheet("engineering");
   const all = [
@@ -199,9 +196,15 @@ test("Engineering print keeps plain dishes and every step", async () => {
       all.filter((other) => other === text).length,
     );
   expect(page).toHaveTextContent("10 g butterPlan: 40 g butter");
-  expect(page).toHaveTextContent(
-    "Melt with care.Plan: 40 g butter in total for this recipe",
-  );
+  const said =
+    "Melt the butter with care.Plan: “10 g butter”, in total for this recipe: 40 g butter";
+  expect(page).toHaveTextContent(said);
+  expect(sheet("traditional")).toHaveTextContent(said);
+  for (const kind of both) {
+    const printed = sheet(kind).textContent;
+    // Once for each recipe that the plan changes, which here is every one.
+    expect(count(printed, "Steps are as the author wrote them.")).toBe(6);
+  }
 });
 
 test("one recipe as two dishes prints two sets of amounts", async () => {

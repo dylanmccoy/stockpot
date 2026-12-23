@@ -45,6 +45,9 @@ const KIND_TEXT: Record<Kind, string> = {
   rest: "Rest",
   finish: "Finish",
 };
+/** Goes with the steps of a recipe that a plan changes. */
+export const AS_WRITTEN =
+  "Steps are as the author wrote them. Their amounts leave out your plan's changes, even where no note says so.";
 /** What paper says for an allocation with no known amount. */
 export const UNRESOLVED = "Amount unresolved";
 const DURATION =
@@ -653,8 +656,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               )}
             </summary>
             <p>{stepText(action.step_id)}</p>
-            {scope?.stepNotes?.get(action.step_id)?.map((text) => (
-              <p key={text} className="plan-note">
+            {scope?.stepNotes?.has(action.step_id) && <p>{AS_WRITTEN}</p>}
+            {scope?.stepNotes?.get(action.step_id)?.map((text, i) => (
+              <p key={i} className="plan-note">
                 {"Plan: " + text}
               </p>
             ))}
@@ -827,6 +831,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     loose.length > 0 ? (
       <section aria-label="Steps without actions">
         <h4>Steps without actions</h4>
+        {loose.some((step) => scope?.stepNotes?.has(step.id!)) && (
+          <p>{AS_WRITTEN}</p>
+        )}
         <ul>
           {loose.map((step) => (
             <li key={step.id}>
@@ -834,8 +841,8 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
               {ownerOf(step.id!) && (
                 <span className="reading-owner">{ownerOf(step.id!)}</span>
               )}
-              {scope?.stepNotes?.get(step.id!)?.map((text) => (
-                <span key={text} className="plan-note">
+              {scope?.stepNotes?.get(step.id!)?.map((text, i) => (
+                <span key={i} className="plan-note">
                   {"Plan: " + text}
                 </span>
               ))}

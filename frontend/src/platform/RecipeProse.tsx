@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import type { Document, Line } from "./api";
 import {
+  AS_WRITTEN,
   LineTags,
   UNRESOLVED,
   useEngineeringRenderer,
@@ -92,6 +93,7 @@ export function Method({
   return (
     <>
       <Title>Method</Title>
+      {!!stepNotes?.size && <p>{AS_WRITTEN}</p>}
       {!doc.steps.length && <p>Incomplete recipe · Steps are missing.</p>}
       <Lines
         lines={doc.steps}
@@ -105,7 +107,7 @@ export function Method({
             {step.id &&
               stepNotes
                 ?.get(step.id)
-                ?.map((text) => <PlanLine key={text} text={text} />)}
+                ?.map((text, i) => <PlanLine key={i} text={text} />)}
             {more?.(step)}
           </>
         )}

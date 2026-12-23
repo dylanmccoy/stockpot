@@ -1,4 +1,4 @@
-import type { Document, Line } from "./api";
+import type { Document } from "./api";
 import type { ScaledInput } from "./EngineeringTable";
 import type { ComponentChoice, PlanBatch, PlanExpansion } from "./PlanBatches";
 import type { PreparedBalance } from "./PreparedStock";
@@ -129,14 +129,11 @@ export type PlannedLine = {
   choices: Array<{ id: string; food: string }>;
   choice: { id: string };
 };
-/** A step, with what the plan changes in the foods it names. */
-export type PlannedStep = Line & { adjustments?: string[] };
 /** A fresh batch with its recipe. One with a `problem` has no planned lines. */
 export type PlannedBatch = PlanBatch & {
   document: Document;
   requirements?: PlannedLine[];
   engineering_inputs?: ScaledInput[];
-  steps?: PlannedStep[];
 };
 export type PlannedDish = Omit<PlanExpansion, "batches"> & {
   dish_id: string;
@@ -148,7 +145,6 @@ export type PlannedDish = Omit<PlanExpansion, "batches"> & {
   adjustments: string[];
   requirements: PlannedLine[];
   engineering_inputs?: ScaledInput[];
-  steps?: PlannedStep[];
   batches?: PlannedBatch[];
 };
 /** What the one allocation says about one line of a dish or batch. */

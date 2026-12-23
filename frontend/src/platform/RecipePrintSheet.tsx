@@ -10,6 +10,7 @@ import {
 import { planNotes } from "./planNotes";
 import type { CookPlanView } from "./RecipeFormat";
 import {
+  FORMAT_LABEL,
   Method,
   RecipeProse,
   type ProseProps,
@@ -59,9 +60,9 @@ export function PrintControls({
           value={format}
           onChange={(e) => setChoice(e.target.value as Format)}
         >
-          <option value="traditional">Traditional</option>
+          <option value="traditional">{FORMAT_LABEL.traditional}</option>
           <option value="engineering" disabled={!!incomplete}>
-            Engineering
+            {FORMAT_LABEL.engineering}
           </option>
         </select>
       </label>

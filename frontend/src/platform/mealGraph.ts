@@ -99,7 +99,7 @@ function partsOf(plan: Totals, names: Record<string, string>): Part[] {
         owner: batch ? `${title} for ${name}` : name,
         document,
         notes,
-        stepNotes: stepNotes({ ...(batch ?? dish), waiting }),
+        stepNotes: stepNotes({ document, requirements, notes, waiting }),
         scaled: problem
           ? null
           : (engineering_inputs ?? []).map((input) => ({
