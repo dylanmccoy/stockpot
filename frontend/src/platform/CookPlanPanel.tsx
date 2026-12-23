@@ -1,10 +1,5 @@
 import { useEffect, useState } from "react";
 import type { Document, Recipe } from "./api";
-import {
-  readPrivateDraft,
-  removePrivateDraft,
-  writePrivateDraft,
-} from "./draftStorage";
 import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
 import { CookReviewPanel } from "./CookReviewPanel";
 import {
@@ -28,6 +23,7 @@ import {
   readableText,
 } from "./readableAmount";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
+import { useRecoverableDraft } from "./useRecoverableDraft";
 
 function mergeSelection(
   base: Selection,
@@ -237,6 +233,78 @@ type Plan = PlanExpansion & {
   }>;
 };
 
+/** What a cook changes in a plan, with the plan it was changed in. */
+type Work = {
+  /** The saved plan, or the last preview of these choices. */
+  plan: Plan;
+  scale: string;
+  selections: Record<string, Selection>;
+  checked: string[];
+  choices: ComponentChoice[];
+  conflicts: DraftConflict[];
+};
+const chosen = (plan: Plan): Work => ({
+  plan,
+  scale: plan.scale,
+  selections: plan.selections,
+  checked: plan.checked ?? [],
+  choices: typedChoices(plan.component_choices),
+  conflicts: [],
+});
+
+/** The choices made since `base`, moved onto another version of the plan. */
+function rebase(work: Work, latest: Plan, base: Work): Work {
+  const theirs = chosen(latest);
+  const conflicts: DraftConflict[] = [];
+  const scale = mergeValue(
+    base.scale,
+    work.scale,
+    theirs.scale,
+    "Cooking scale",
+    conflicts,
+  );
+  const selections = { ...theirs.selections };
+  for (const req of latest.requirements) {
+    if (
+      !base.selections[req.id] ||
+      !work.selections[req.id] ||
+      !theirs.selections[req.id]
+    )
+      continue;
+    selections[req.id] = mergeSelection(
+      base.selections[req.id],
+      work.selections[req.id],
+      theirs.selections[req.id],
+      req,
+      conflicts,
+    );
+  }
+  return {
+    plan: latest,
+    scale,
+    selections,
+    checked: mergeChecks(base.checked, work.checked, theirs.checked),
+    choices: mergeChoices(
+      base.choices,
+      work.choices,
+      theirs.choices,
+      work.plan,
+      conflicts,
+    ),
+    conflicts,
+  };
+}
+
+/** The request for these choices, to preview or to save. */
+const payload = (work: Work) => ({
+  base_revision: work.plan.revision_id,
+  version: work.plan.version,
+  scale: work.scale,
+  selections: work.selections,
+  checked: work.checked,
+  component_choices: work.choices,
+});
+
 export function CookPlanPanel({
   recipe,
   onPropose,
@@ -247,44 +315,45 @@ export function CookPlanPanel({
   onPlan?: (plan: Plan | null) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [plan, setPlan] = useState<Plan | null>(null);
+  const { read, write, run, busy, error } = usePanelRequest();
+  const url = "/recipes/" + recipe.id + "/cooking-plan";
+  const draft = useRecoverableDraft<Plan, Work>({
+    scope: () => "plan:" + recipe.id,
+    revision: (saved) => saved.revision_id + ":" + saved.version,
+    value: chosen,
+    prepare: (value) => value,
+    // A save adds nothing to name. Choices left alone since take the server's form.
+    adopt: (value, sent, saved) => ({
+      ...rebase(value, saved.plan, sent),
+      conflicts: value.conflicts,
+    }),
+    merge: rebase,
+    send: ({ id, value }) =>
+      write<Plan>(url, "PUT", { operation_id: id, ...payload(value) }),
+  });
+  const { value: work, latest, changed: dirty } = draft;
+  const plan = work?.plan ?? null;
   // The recipe view shows the same choices as this panel, previewed or saved.
   useEffect(() => {
     if (plan) onPlan?.(plan);
   }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onPlan?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
-  const [base, setBase] = useState<Plan | null>(null);
-  const [conflicts, setConflicts] = useState<DraftConflict[]>([]);
-  const [scale, setScale] = useState("1");
-  const [selections, setSelections] = useState<Record<string, Selection>>({});
-  const { read, write, run, busy, error } = usePanelRequest();
-  const [dirty, setDirty] = useState(false);
-  const [checked, setChecked] = useState<string[]>([]);
-  const [choices, setChoices] = useState<ComponentChoice[]>([]);
-  const [stale, setStale] = useState(false);
-  const [latest, setLatest] = useState<Plan | null>(null);
+  const [refused, setRefused] = useState(false);
+  const stale = refused || !!latest;
   const [message, setMessage] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const [draft, setDraft] = useState<GroceryDraft | null>(null);
-  const [drafts, setDrafts] = useState<GrocerySummary[] | null>(null);
-  const token = sessionStorage.getItem("platform-token");
-  const url = "/recipes/" + recipe.id + "/cooking-plan";
+  const [groceries, setGroceries] = useState<GroceryDraft | null>(null);
+  const [lists, setLists] = useState<GrocerySummary[] | null>(null);
 
-  function accept(next: Plan, asBase = true) {
-    if (asBase) {
-      setBase(next);
-      setConflicts([]);
-    }
-    setPlan(next);
-    setScale(next.scale);
-    setSelections(next.selections);
-    setChecked(next.checked ?? []);
-    setDirty(false);
-    setChoices(typedChoices(next.component_choices));
-    setStale(false);
-    setLatest(null);
-    setDraft(null);
-    setDrafts(null);
+  /** The plan on screen changed, so what was opened from it may no longer belong. */
+  function settle() {
+    setRefused(false);
+    setGroceries(null);
+    setLists(null);
+  }
+  function amend(patch: Partial<Work>) {
+    draft.change({ ...work!, ...patch });
+    setMessage("");
   }
   const perform = (action: () => Promise<void>) =>
     run(async () => {
@@ -294,182 +363,82 @@ export function CookPlanPanel({
       } catch (e) {
         // When a linked recipe moved, the plan itself is still current.
         const why = whyRefused(e);
-        if (why?.stale && why.code !== "linked_recipe_changed") setStale(true);
+        if (why?.stale && why.code !== "linked_recipe_changed")
+          setRefused(true);
         throw e;
       }
     });
-  const scope = "plan:" + recipe.id;
-  const revisionKey = (p: Plan) => p.revision_id + ":" + p.version;
-  useEffect(() => {
-    if (plan && dirty)
-      writePrivateDraft(scope, plan.revision_id + ":" + plan.version, token, {
-        plan,
-        base,
-        scale,
-        selections,
-        checked,
-        choices,
-        conflicts,
-      });
-  }, [
-    plan,
-    base,
-    dirty,
-    scope,
-    token,
-    scale,
-    selections,
-    checked,
-    choices,
-    conflicts,
-  ]);
   async function load() {
     const next = await read<Plan>(url);
     if (!next) return;
-    const cached = readPrivateDraft<{
-      plan: Plan;
-      base?: Plan | null;
-      scale: string;
-      selections: Record<string, Selection>;
-      checked: string[];
-      choices?: ComponentChoice[];
-      conflicts?: DraftConflict[];
-    }>(scope, revisionKey(next), token);
-    if (cached) {
-      accept(cached.value.plan);
-      setBase(cached.value.base ?? cached.value.plan);
-      setConflicts(cached.value.conflicts ?? []);
-      setScale(cached.value.scale);
-      setSelections(cached.value.selections);
-      setChecked(cached.value.checked);
-      setDirty(true);
-      setChoices(
-        typedChoices(
-          cached.value.choices ?? cached.value.plan.component_choices,
-        ),
-      );
-      if (cached.revision !== revisionKey(next)) {
-        setStale(true);
-        setLatest(next);
-      }
-    } else accept(next);
+    settle();
     setConfirmDiscard(false);
+    await draft.open(next);
   }
   useEffect(() => {
     if (open && !plan) void perform(load);
     // Loading is tied to opening this keyed panel.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
-  function update(id: string, patch: Partial<Selection>) {
-    setSelections((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }));
-    setDirty(true);
-    setMessage("");
-  }
-  function payload(linked = choices) {
-    return {
-      base_revision: plan!.revision_id,
-      version: plan!.version,
-      scale,
-      selections,
-      checked,
-      component_choices: linked,
-    };
-  }
-  function changeChoices(next: ComponentChoice[]) {
-    setChoices(next);
-    setDirty(true);
-    setMessage("");
-  }
-  async function preview(linked = choices) {
-    const next = await read<Plan>(url + "/preview", payload(linked));
+  const update = (id: string, patch: Partial<Selection>) =>
+    amend({
+      selections: {
+        ...work!.selections,
+        [id]: { ...work!.selections[id], ...patch },
+      },
+    });
+  async function preview(asked = work!) {
+    const next = await read<Plan>(url + "/preview", payload(asked));
     if (!next) return;
-    accept(next, false);
+    settle();
     // Preview is transient until explicitly saved.
-    setDirty(true);
+    draft.change(chosen(next));
     setMessage("Preview updated. Save to keep these choices.");
   }
-  /** Forgets this tab's draft once a save has replaced it. */
-  const forget = () => removePrivateDraft(scope, revisionKey(plan!));
   async function save() {
-    const result = await write<Plan>(url, "PUT", payload(), forget);
-    if (!result) return;
-    accept(result);
-    setMessage("Cooking plan saved.");
+    const outcome = await draft.save();
+    if (!outcome) return;
+    settle();
+    setMessage(
+      outcome.edited
+        ? "Your earlier save is confirmed. Compare the latest plan to keep your later edits."
+        : "Cooking plan saved.",
+    );
   }
-  async function createDraft() {
+  async function createGroceries() {
     const next = await write<GroceryDraft>(url + "/groceries", "POST", {
       version: plan!.version,
     });
     if (!next) return;
-    setDraft(next);
-    setDrafts(null);
+    setGroceries(next);
+    setLists(null);
     setMessage("Grocery list ready.");
   }
-  async function listDrafts() {
+  async function listGroceries() {
     const found = await read<{ grocery_lists: GrocerySummary[] }>(
       "/groceries?recipe_id=" + encodeURIComponent(recipe.id),
     );
     if (!found) return;
-    setDrafts(found.grocery_lists);
-    setDraft(null);
+    setLists(found.grocery_lists);
+    setGroceries(null);
   }
-  async function openDraft(id: string) {
+  async function openGroceries(id: string) {
     const next = await read<GroceryDraft>("/groceries/" + id);
     if (!next) return;
-    setDraft(next);
-    setDrafts(null);
+    setGroceries(next);
+    setLists(null);
   }
   async function discard() {
-    const done = await write(url, "DELETE", { version: plan!.version }, forget);
+    const done = await write(
+      url,
+      "DELETE",
+      { version: plan!.version },
+      // The saved plan stays on screen until the recipe's defaults replace it.
+      () => draft.start(draft.record!),
+    );
     if (!done) return;
     await load();
     setMessage("Saved plan discarded. Current recipe defaults loaded.");
-  }
-  function mergeLatest() {
-    if (!base || !latest || !plan) return;
-    const conflicts: DraftConflict[] = [];
-    const mergedScale = mergeValue(
-      base.scale,
-      scale,
-      latest.scale,
-      "Cooking scale",
-      conflicts,
-    );
-    const mergedSelections = { ...latest.selections };
-    for (const req of latest.requirements) {
-      if (
-        !base.selections[req.id] ||
-        !selections[req.id] ||
-        !latest.selections[req.id]
-      )
-        continue;
-      mergedSelections[req.id] = mergeSelection(
-        base.selections[req.id],
-        selections[req.id],
-        latest.selections[req.id],
-        req,
-        conflicts,
-      );
-    }
-    setChoices(
-      mergeChoices(
-        typedChoices(base.component_choices),
-        choices,
-        typedChoices(latest.component_choices),
-        plan,
-        conflicts,
-      ),
-    );
-    removePrivateDraft(scope, revisionKey(plan));
-    setPlan(latest);
-    setBase(latest);
-    setScale(mergedScale);
-    setSelections(mergedSelections);
-    setChecked(mergeChecks(base.checked ?? [], checked, latest.checked ?? []));
-    setConflicts(conflicts);
-    setLatest(null);
-    setStale(false);
-    setDirty(true);
   }
   return (
     <section aria-label="Cooking plan" className="cook-plan">
@@ -490,7 +459,7 @@ export function CookPlanPanel({
               Load plan
             </button>
           )}
-          {plan && (
+          {work && plan && (
             <>
               {plan.revision_id !== plan.current_revision && (
                 <p role="status">
@@ -503,13 +472,9 @@ export function CookPlanPanel({
                 <label>
                   Cooking scale
                   <input
-                    value={scale}
+                    value={work.scale}
                     maxLength={20}
-                    onChange={(e) => {
-                      setScale(e.target.value);
-                      setDirty(true);
-                      setMessage("");
-                    }}
+                    onChange={(e) => amend({ scale: e.target.value })}
                   />
                 </label>
                 {plan.engineering_inputs && (
@@ -528,7 +493,7 @@ export function CookPlanPanel({
                   </section>
                 )}
                 {plan.requirements.map((req, index) => {
-                  const s = selections[req.id];
+                  const s = work.selections[req.id];
                   if (!s) return null;
                   const stock = plan.stock_check?.rows.find(
                     (r) => r.requirement_id === req.id,
@@ -736,23 +701,23 @@ export function CookPlanPanel({
                 })}
                 <PlanBatches
                   plan={plan}
-                  choices={choices}
-                  onChange={changeChoices}
+                  choices={work.choices}
+                  onChange={(choices) => amend({ choices })}
                   onMessage={setMessage}
-                  onPreview={(next) => {
-                    changeChoices(next);
-                    if (!stale && !conflicts.length)
-                      void perform(() => preview(next));
+                  onPreview={(choices) => {
+                    amend({ choices });
+                    if (!stale && !work.conflicts.length)
+                      void perform(() => preview({ ...work, choices }));
                   }}
                 />
                 <button
-                  disabled={stale || !!conflicts.length}
+                  disabled={stale || !!work.conflicts.length}
                   onClick={() => void perform(() => preview())}
                 >
                   Preview plan
                 </button>
                 <button
-                  disabled={stale || !!conflicts.length}
+                  disabled={stale || !!work.conflicts.length}
                   onClick={() => void perform(save)}
                 >
                   Save cooking plan
@@ -767,7 +732,8 @@ export function CookPlanPanel({
                     <button
                       onClick={() =>
                         void perform(async () => {
-                          setLatest(await read<Plan>(url));
+                          const next = await read<Plan>(url);
+                          if (next) draft.review(next);
                         })
                       }
                     >
@@ -780,14 +746,19 @@ export function CookPlanPanel({
                         {latest.version}
                       </p>
                       {latest.revision_id === plan.revision_id && (
-                        <button onClick={mergeLatest}>
+                        <button
+                          onClick={() => {
+                            draft.keep();
+                            setRefused(false);
+                          }}
+                        >
                           Keep my edits against latest plan
                         </button>
                       )}
                       <button
                         onClick={() => {
-                          removePrivateDraft(scope, revisionKey(plan));
-                          accept(latest);
+                          draft.start(latest);
+                          settle();
                           setMessage("Latest plan loaded.");
                         }}
                       >
@@ -797,20 +768,20 @@ export function CookPlanPanel({
                   )}
                 </section>
               )}
-              {!!conflicts.length && (
+              {!!work.conflicts.length && (
                 <section aria-label="Merged plan conflicts">
                   <p>
                     Independent changes were merged. Your values were kept for
                     these conflicts.
                   </p>
                   <ul>
-                    {conflicts.map((c) => (
+                    {work.conflicts.map((c) => (
                       <li key={c.label}>
                         {c.label} · Yours {c.local} · Latest {c.remote}
                       </li>
                     ))}
                   </ul>
-                  <button onClick={() => setConflicts([])}>
+                  <button onClick={() => amend({ conflicts: [] })}>
                     Acknowledge conflict summary
                   </button>
                 </section>
@@ -921,38 +892,43 @@ export function CookPlanPanel({
                   </ul>
                   <button
                     disabled={busy || dirty || !plan.version}
-                    onClick={() => void perform(createDraft)}
+                    onClick={() => void perform(createGroceries)}
                   >
                     Create or open grocery list
                   </button>
                   <button
                     disabled={busy}
-                    onClick={() => void perform(listDrafts)}
+                    onClick={() => void perform(listGroceries)}
                   >
                     Browse grocery lists
                   </button>
                 </section>
               )}
-              {drafts && (
+              {lists && (
                 <section aria-label="Saved grocery lists">
                   <h4>Saved grocery lists</h4>
-                  {!drafts.length && <p>No saved lists.</p>}
-                  {drafts.map((d) => (
+                  {!lists.length && <p>No saved lists.</p>}
+                  {lists.map((d) => (
                     <button
                       key={d.id}
                       disabled={busy}
-                      onClick={() => void perform(() => openDraft(d.id))}
+                      onClick={() => void perform(() => openGroceries(d.id))}
                     >
                       Open list · {d.created_at}
                     </button>
                   ))}
                 </section>
               )}
-              {draft && (
+              {groceries && (
                 <GroceryDraftPanel
-                  key={draft.id}
-                  initial={draft}
-                  onClose={() => setDraft(null)}
+                  key={groceries.id}
+                  initial={groceries}
+                  onChange={(list) =>
+                    setGroceries((now) =>
+                      now?.id === groceries.id ? list : now,
+                    )
+                  }
+                  onClose={() => setGroceries(null)}
                 />
               )}
               <section
@@ -979,16 +955,16 @@ export function CookPlanPanel({
                           <label key={id}>
                             <input
                               type="checkbox"
-                              checked={checked.includes(id)}
-                              onChange={(e) => {
-                                setChecked((previous) =>
-                                  e.target.checked
-                                    ? [...previous, id]
-                                    : previous.filter((item) => item !== id),
-                                );
-                                setDirty(true);
-                                setMessage("");
-                              }}
+                              checked={work.checked.includes(id)}
+                              onChange={(e) =>
+                                amend({
+                                  checked: e.target.checked
+                                    ? [...work.checked, id]
+                                    : work.checked.filter(
+                                        (item) => item !== id,
+                                      ),
+                                })
+                              }
                             />{" "}
                             {line.text}
                           </label>
@@ -1082,12 +1058,12 @@ export function CookPlanPanel({
                 />
               )}
               <button
-                disabled={busy || !!conflicts.length}
+                disabled={busy || !!work.conflicts.length}
                 onClick={() =>
                   void perform(async () => {
                     if (dirty) {
-                      setLatest(await read<Plan>(url));
-                      setStale(true);
+                      const next = await read<Plan>(url);
+                      if (next) draft.review(next);
                     } else await load();
                   })
                 }

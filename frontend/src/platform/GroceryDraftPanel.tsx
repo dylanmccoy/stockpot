@@ -1,12 +1,8 @@
-import { useEffect, useState } from "react";
-import {
-  readPrivateDraft,
-  removePrivateDraft,
-  writePrivateDraft,
-} from "./draftStorage";
-import { mergeValue, type DraftConflict } from "./draftMerge";
+import { useEffect, useRef, useState } from "react";
+import { mergeValue, sameValue, type DraftConflict } from "./draftMerge";
 import { exact, readable } from "./readableAmount";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
+import { useRecoverableDraft } from "./useRecoverableDraft";
 
 export type GroceryLine = {
   id: string;
@@ -81,31 +77,98 @@ function editsFor(draft: GroceryDraft): Record<string, Edit> {
   );
 }
 
+/** What a cook changes in a list, with the list it was changed in. */
+type Work = {
+  list: GroceryDraft;
+  edits: Record<string, Edit>;
+  /** Amounts typed for receiving. They belong to one saved version. */
+  received: Record<string, string>;
+  conflicts: DraftConflict[];
+};
+const untouched = (list: GroceryDraft): Work => ({
+  list,
+  edits: editsFor(list),
+  received: {},
+  conflicts: [],
+});
+
+/** The edits made since `base`, moved onto another version of the list. */
+function rebase(work: Work, latest: GroceryDraft, base: Work): Work {
+  const before = base.edits;
+  const merged = editsFor(latest);
+  const conflicts: DraftConflict[] = [];
+  for (const line of latest.lines) {
+    const id = line.id;
+    if (!before[id] || !work.edits[id]) continue;
+    const original = before[id],
+      local = work.edits[id],
+      remote = merged[id];
+    const result = { ...remote };
+    for (const field of Object.keys(remote) as Array<keyof Edit>) {
+      Object.assign(result, {
+        [field]: mergeValue(
+          original[field],
+          local[field],
+          remote[field],
+          line.food + " · " + field,
+          conflicts,
+        ),
+      });
+    }
+    merged[id] = result;
+  }
+  for (const line of work.list.lines)
+    if (!merged[line.id] && !sameValue(work.edits[line.id], before[line.id]))
+      conflicts.push({
+        label: line.food,
+        local: "Edited",
+        remote: "Removed",
+      });
+  return { list: latest, edits: merged, received: {}, conflicts };
+}
+
+/** The saved purchase details that `work` asks for. */
+function purchases({ list, edits }: Work) {
+  return list.lines.map((line) => {
+    const e = edits[line.id];
+    const currentDefault = line.available_defaults?.find(
+      (d) => d.unit === e.unit,
+    );
+    return {
+      id: line.id,
+      selected: e.selected,
+      unit: e.unit || null,
+      package_size:
+        e.mode === "package"
+          ? exact(e.size, line.package_size, line.unit) || null
+          : null,
+      packages: e.mode === "package" && e.count ? Number(e.count) : null,
+      purchase_amount:
+        e.mode === "amount"
+          ? exact(e.amount, line.purchase_amount, line.unit) || null
+          : null,
+      remember_size: e.mode === "package" && e.remember,
+      default_version:
+        e.mode === "package" && e.remember
+          ? (currentDefault?.version ?? line.default_version ?? 0)
+          : null,
+    };
+  });
+}
+
 export function GroceryDraftPanel({
   initial,
+  onChange,
   onClose,
 }: {
   initial: GroceryDraft;
+  /**
+   * The list as the server last confirmed it, or null once it is removed. Called even if
+   * the panel has closed since, so opening it again starts from there.
+   */
+  onChange: (list: GroceryDraft | null) => void;
   onClose: () => void;
 }) {
-  const [token] = useState(() => sessionStorage.getItem("platform-token"));
-  const scope = "grocery:" + initial.id;
-  const [restored] = useState(() =>
-    readPrivateDraft<{
-      draft: GroceryDraft;
-      edits: Record<string, Edit>;
-      conflicts?: DraftConflict[];
-      received?: Record<string, string>;
-    }>(scope, String(initial.version), token),
-  );
-  const [draft, setDraft] = useState(restored?.value.draft ?? initial);
-  const [edits, setEdits] = useState(
-    () => restored?.value.edits ?? editsFor(initial),
-  );
-  const [latest, setLatest] = useState<GroceryDraft | null>(
-    restored && restored.revision !== String(initial.version) ? initial : null,
-  );
-  const [stale, setStale] = useState(false);
   const {
     read,
     write,
@@ -114,36 +177,33 @@ export function GroceryDraftPanel({
     error,
     setError,
   } = usePanelRequest();
+  const work = useRecoverableDraft<GroceryDraft, Work>({
+    scope: (list) => "grocery:" + list.id,
+    revision: (list) => String(list.version),
+    value: untouched,
+    prepare: (value) => value,
+    // A save adds nothing to name. Fields left alone since take the server's form.
+    adopt: (value, sent, saved) => ({
+      ...rebase(value, saved.list, sent),
+      received: value.received,
+      conflicts: value.conflicts,
+    }),
+    merge: rebase,
+    send: ({ id, value }) =>
+      write<GroceryDraft>(
+        "/groceries/" + value.list.id,
+        "PUT",
+        {
+          operation_id: id,
+          version: value.list.version,
+          lines: purchases(value),
+        },
+        onChange,
+      ),
+  });
+  const [stale, setStale] = useState(false);
   const [notice, setNotice] = useState("");
-  const [conflicts, setConflicts] = useState<DraftConflict[]>(
-    () => restored?.value.conflicts ?? [],
-  );
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [received, setReceived] = useState<Record<string, string>>(
-    () => restored?.value.received ?? {},
-  );
-  useEffect(() => {
-    if (!token || token !== sessionStorage.getItem("platform-token")) return;
-    const revision = String(draft.version);
-    if (
-      JSON.stringify(edits) === JSON.stringify(editsFor(draft)) &&
-      !latest &&
-      !conflicts.length &&
-      !Object.keys(received).length
-    )
-      removePrivateDraft(scope, revision);
-    else
-      writePrivateDraft(scope, revision, token, {
-        draft,
-        edits,
-        conflicts,
-        received,
-      });
-  }, [draft, edits, latest, scope, token, conflicts, received]);
-  function update(id: string, patch: Partial<Edit>) {
-    setEdits((old) => ({ ...old, [id]: { ...old[id], ...patch } }));
-    setNotice("");
-  }
   const run = (action: () => Promise<void>) =>
     runOnce(async () => {
       setNotice("");
@@ -154,58 +214,58 @@ export function GroceryDraftPanel({
         throw e;
       }
     });
-  /** Forgets this tab's draft once a save has replaced it. */
-  const forget = () => removePrivateDraft(scope, String(draft.version));
-  async function save() {
-    const lines = draft.lines.map((line) => {
-      const e = edits[line.id];
-      const currentDefault = line.available_defaults?.find(
-        (d) => d.unit === e.unit,
-      );
-      return {
-        id: line.id,
-        selected: e.selected,
-        unit: e.unit || null,
-        package_size:
-          e.mode === "package"
-            ? exact(e.size, line.package_size, line.unit) || null
-            : null,
-        packages: e.mode === "package" && e.count ? Number(e.count) : null,
-        purchase_amount:
-          e.mode === "amount"
-            ? exact(e.amount, line.purchase_amount, line.unit) || null
-            : null,
-        remember_size: e.mode === "package" && e.remember,
-        default_version:
-          e.mode === "package" && e.remember
-            ? (currentDefault?.version ?? line.default_version ?? 0)
-            : null,
-      };
-    });
-    const next = await write<GroceryDraft>(
-      "/groceries/" + draft.id,
-      "PUT",
-      { version: draft.version, lines },
-      forget,
+  const { open, latest, revision } = work;
+  const handled = useRef<GroceryDraft | null>(null);
+  useEffect(() => {
+    if (busy || handled.current === initial) return;
+    handled.current = initial;
+    // The panel's own changes come back as `initial` too.
+    if (revision === String(initial.version)) return;
+    const confirming = open(initial);
+    if (confirming) void runOnce(() => confirming);
+  }, [initial, busy, open, revision, runOnce]);
+  if (!work.value)
+    return (
+      <section aria-label="Grocery list" className="grocery-draft">
+        <h4>Grocery list</h4>
+        <button type="button" onClick={onClose}>
+          Close grocery list
+        </button>
+      </section>
     );
-    if (!next) return;
-    setDraft(next);
-    setEdits(editsFor(next));
-    setReceived({});
+
+  const { list: draft, edits, received, conflicts } = work.value;
+  const amend = (patch: Partial<Work>) =>
+    work.change({ ...work.value!, ...patch });
+  function update(id: string, patch: Partial<Edit>) {
+    amend({ edits: { ...edits, [id]: { ...edits[id], ...patch } } });
+    setNotice("");
+  }
+  /** Shows what the server confirmed, and forgets this tab's draft of it. */
+  function accept(next: GroceryDraft) {
+    work.start(next);
+    onChange(next);
     setStale(false);
-    setLatest(null);
+  }
+  async function save() {
+    const typed = Object.keys(received).length;
+    const outcome = await work.save();
+    if (!outcome) return;
+    setStale(false);
     setNotice(
-      Object.keys(received).length
-        ? "Grocery list saved. Review quantities before receiving."
-        : "Grocery list saved.",
+      outcome.edited
+        ? "Your earlier save is confirmed. Compare the latest list to keep your later edits."
+        : typed
+          ? "Grocery list saved. Review quantities before receiving."
+          : "Grocery list saved.",
     );
   }
   // Receiving uses the saved purchase details.
   const unsavedSelection = draft.lines.some(
     (line) => edits[line.id]?.selected !== line.selected,
   );
-  const unsavedEdits =
-    JSON.stringify(edits) !== JSON.stringify(editsFor(draft));
+  const unsavedEdits = !sameValue(edits, editsFor(draft));
+  const undecided = stale || !!latest || !!conflicts.length;
   function outstandingAmount(line: GroceryLine) {
     return line.outstanding_amount ?? line.purchase_amount ?? "";
   }
@@ -260,13 +320,10 @@ export function GroceryDraftPanel({
       "/groceries/" + draft.id + "/receive",
       "POST",
       { version: draft.version, lines },
-      forget,
+      accept,
     );
     if (!next) return;
     const skipped = next.skipped ?? [];
-    setDraft(next);
-    setEdits(editsFor(next));
-    setReceived({});
     setNotice(
       skipped.length
         ? "Purchases received. Left outstanding: " +
@@ -277,25 +334,20 @@ export function GroceryDraftPanel({
     );
   }
   async function remove() {
-    const done = await write(
+    await write(
       "/groceries/" + draft.id,
       "DELETE",
       { version: draft.version },
-      forget,
+      () => {
+        work.discard();
+        onChange(null);
+      },
     );
-    if (!done) return;
-    onClose();
   }
   async function reload() {
     const next = await read<GroceryDraft>("/groceries/" + draft.id);
     if (!next) return;
-    forget();
-    setDraft(next);
-    setEdits(editsFor(next));
-    setReceived({});
-    setConflicts([]);
-    setStale(false);
-    setLatest(null);
+    accept(next);
     setNotice("Grocery list reloaded.");
   }
   return (
@@ -320,7 +372,7 @@ export function GroceryDraftPanel({
               </li>
             ))}
           </ul>
-          <button onClick={() => setConflicts([])}>
+          <button onClick={() => amend({ conflicts: [] })}>
             Acknowledge conflict summary
           </button>
         </section>
@@ -343,46 +395,7 @@ export function GroceryDraftPanel({
           <button
             type="button"
             onClick={() => {
-              removePrivateDraft(scope, String(draft.version));
-              const before = editsFor(draft);
-              const merged = editsFor(latest);
-              const found: DraftConflict[] = [];
-              for (const line of latest.lines) {
-                const id = line.id;
-                if (!before[id] || !edits[id]) continue;
-                const original = before[id],
-                  local = edits[id],
-                  remote = merged[id];
-                const result = { ...remote };
-                for (const field of Object.keys(remote) as Array<keyof Edit>) {
-                  Object.assign(result, {
-                    [field]: mergeValue(
-                      original[field],
-                      local[field],
-                      remote[field],
-                      line.food + " · " + field,
-                      found,
-                    ),
-                  });
-                }
-                merged[id] = result;
-              }
-              for (const line of draft.lines)
-                if (
-                  !merged[line.id] &&
-                  JSON.stringify(edits[line.id]) !==
-                    JSON.stringify(before[line.id])
-                )
-                  found.push({
-                    label: line.food,
-                    local: "Edited",
-                    remote: "Removed",
-                  });
-              setEdits(merged);
-              setConflicts(found);
-              setReceived({});
-              setDraft(latest);
-              setLatest(null);
+              onChange(work.keep()!);
               setStale(false);
               setError("");
             }}
@@ -392,13 +405,7 @@ export function GroceryDraftPanel({
           <button
             type="button"
             onClick={() => {
-              removePrivateDraft(scope, String(draft.version));
-              setDraft(latest);
-              setEdits(editsFor(latest));
-              setReceived({});
-              setConflicts([]);
-              setLatest(null);
-              setStale(false);
+              accept(latest);
               setError("");
             }}
           >
@@ -414,7 +421,7 @@ export function GroceryDraftPanel({
             onClick={() =>
               void run(async () => {
                 const next = await read<GroceryDraft>("/groceries/" + draft.id);
-                if (next) setLatest(next);
+                if (next) work.review(next);
               })
             }
           >
@@ -613,10 +620,12 @@ export function GroceryDraftPanel({
                           step={line.package_size ? "1" : undefined}
                           value={value}
                           onChange={(v) =>
-                            setReceived((old) => ({
-                              ...old,
-                              [line.id]: v.target.value,
-                            }))
+                            amend({
+                              received: {
+                                ...received,
+                                [line.id]: v.target.value,
+                              },
+                            })
                           }
                         />
                       </label>
@@ -631,7 +640,7 @@ export function GroceryDraftPanel({
               })}
             <button
               type="button"
-              disabled={unsavedEdits || stale || !!latest || !!conflicts.length}
+              disabled={unsavedEdits || undecided}
               onClick={() => void run(receive)}
             >
               Receive checked purchases
@@ -649,7 +658,7 @@ export function GroceryDraftPanel({
         )}
         <button
           type="button"
-          disabled={stale || !!latest || !!conflicts.length}
+          disabled={undecided}
           onClick={() => void run(save)}
         >
           Save grocery list
