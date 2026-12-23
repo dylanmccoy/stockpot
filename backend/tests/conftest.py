@@ -15,7 +15,11 @@ connection, so a new engine per test == a brand-new empty schema.
 entered as a context manager.
 """
 
+import os
+import shutil
+import sys
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -25,12 +29,27 @@ from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy.engine import Engine
 
+# Some agents run with bytecode off, and then every process the tests start compiles its imports again.
+os.environ.pop("PYTHONDONTWRITEBYTECODE", None)
+sys.dont_write_bytecode = False
+
+# Every commit waits for the disk, and most tests commit to a file. Keep those files in memory
+# where Linux offers it. Killing a process loses nothing there, so crash tests still hold.
+MEMORY = Path("/dev/shm")
+if "PYTEST_DEBUG_TEMPROOT" not in os.environ and os.access(MEMORY, os.W_OK) and (
+        shutil.disk_usage(MEMORY).free > 2 * 1024**3):
+    os.environ["PYTEST_DEBUG_TEMPROOT"] = str(MEMORY)
+
 # Production hashing costs about 60 ms and 64 MB per password, and most tests register a
 # user. Both apps build their hasher at import, so this must run before they are imported.
 # Subprocesses keep the production hasher. See `test_password_hashing.py`.
 PasswordHash.recommended = classmethod(
     lambda cls: cls((Argon2Hasher(time_cost=1, memory_cost=8, parallelism=1),))
 )
+
+from tests import route_cache
+
+route_cache.install()
 
 from app.config import Settings
 from app.database import make_engine

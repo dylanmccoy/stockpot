@@ -6,8 +6,17 @@ const webPort = process.env.PLATFORM_TEST_WEB_PORT || "5179";
 const apiUrl = "http://127.0.0.1:" + apiPort;
 const webUrl = "http://127.0.0.1:" + webPort;
 
+// One bundle, because the development server sends each page about a hundred separate
+// modules. It keeps React's development checks. One folder per port lets two runs overlap.
+const vite = "node node_modules/vite/bin/vite.js";
+const bundle =
+  "--config vite.platform.config.ts --mode development --outDir node_modules/.cache/platform-e2e-" +
+  webPort;
+
 export default defineConfig({
   testDir: "./platform-e2e",
+  // Playwright uses half the cores. The CI runner has four and nothing else to do.
+  workers: process.env.CI ? 4 : undefined,
   use: {
     baseURL: webUrl,
     browserName: "chromium",
@@ -27,10 +36,14 @@ export default defineConfig({
     },
     {
       command:
-        "node node_modules/vite/bin/vite.js --config vite.platform.config.ts --port " +
-        webPort,
+        `${vite} build ${bundle} --minify false --logLevel warn && ` +
+        `exec ${vite} preview ${bundle} --port ${webPort}`,
       url: webUrl + "/platform.html",
-      env: { PLATFORM_API_TARGET: apiUrl },
+      env: {
+        NODE_ENV: "development",
+        PLATFORM_API_TARGET: apiUrl,
+        VITE_PLATFORM_POLL_MS: "50",
+      },
       reuseExistingServer: false,
     },
   ],

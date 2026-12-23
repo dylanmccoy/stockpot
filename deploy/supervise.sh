@@ -181,12 +181,12 @@ _start() {
   setsid bash "$SELF" __loop >/dev/null 2>&1 &
 
   # The loop writes its own pidfile as its first act — wait briefly for it.
-  for _ in $(seq 1 20); do
+  for _ in $(seq 1 100); do
     if pid="$(deploy_supervisor_pid_if_running)"; then
       echo "supervising (pid $pid); log: $DEPLOY_SUPERVISOR_LOGFILE"
       return 0
     fi
-    sleep 0.25
+    sleep 0.05
   done
   _deploy_die "supervisor did not come up — see $DEPLOY_SUPERVISOR_LOGFILE"
 }
@@ -197,9 +197,9 @@ _stop() {
     kill -TERM "$pid" 2>/dev/null || true
     # The supervisor's TERM handler stops the app before it exits, so give it
     # long enough for a control.sh stop (which itself waits on SIGTERM).
-    for _ in $(seq 1 80); do
+    for _ in $(seq 1 400); do
       kill -0 "$pid" 2>/dev/null || break
-      sleep 0.25
+      sleep 0.05
     done
     if kill -0 "$pid" 2>/dev/null; then
       echo "-- supervisor did not exit on SIGTERM, sending SIGKILL" >&2

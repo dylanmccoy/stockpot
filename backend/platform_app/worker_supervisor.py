@@ -170,7 +170,7 @@ def _foreign(group, database):
 def _wait(done, seconds):
     deadline = time.monotonic() + seconds
     while not (result := done()) and time.monotonic() < deadline:
-        time.sleep(0.1)
+        time.sleep(0.05)
     return result
 
 
@@ -264,7 +264,7 @@ class _Stop:
     def wait(self, seconds):
         deadline = time.monotonic() + seconds
         while not self.requested and time.monotonic() < deadline:
-            time.sleep(0.1)
+            time.sleep(0.05)
         return self.requested
 
 
@@ -319,7 +319,7 @@ def run(target):
             log.info("Started worker %s.", process.pid)
             # WNOWAIT leaves an exited parent unreaped, so its group ID cannot be reused while the group is ended.
             while not stop.is_set() and not os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG):
-                stop.wait(0.5)
+                stop.wait(0.1)
             end_group(process.pid, target.database)
             code = process.wait()
             record(worker_group=None, last_exit=code)
