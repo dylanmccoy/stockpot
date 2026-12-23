@@ -739,6 +739,16 @@ def test_a_change_reaches_a_result_whose_action_names_no_input(platform):
     assert bowls(preview(client, made, scale="2", selections=without)) == NOT_WORKED_OUT
 
 
+def test_shares_larger_than_their_result_are_not_worked_out(platform):
+    """At half size the bowl holds 45 g, which cannot give a fixed 60 g."""
+    client = platform.register()
+    document = porridge(share={"scale_mode": "fixed"})
+    document["engineering"]["actions"][2]["inputs"][0] = {"source": "output", "source_id": "temp:bowl", "quantity": "30"}
+    made = recipe(client, "porridge", document)
+    assert bowls(preview(client, made, scale="2")) == (None, ["60", "60"])
+    assert bowls(preview(client, made, scale="1/2")) == NOT_WORKED_OUT
+
+
 def test_the_cook_can_undo_the_recipes_own_factor(platform):
     client = platform.register()
     made = recipe(client, "porridge", porridge(oats={"scale_mode": "custom", "custom_factor": "3"}))

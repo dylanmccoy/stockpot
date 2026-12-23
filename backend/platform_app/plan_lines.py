@@ -146,21 +146,29 @@ def _changed_lines(document, lines, multiplier):
     return changed
 
 
-def _changed_results(graph, lines, held):
+def _changed_results(graph, inputs, lines, held, multiplier):
     """The action results whose amounts nobody can tell, given the lines a plan changes and the
     shares with a factor of their own.
 
     A change reaches every result made from it. In a draft, for a line no action takes, or for an
-    action that names no inputs, nobody knows what the change reaches.
+    action that names no inputs, nobody knows what the change reaches. A result too small for its
+    shares counts as changed.
     """
     actions = graph["actions"]
-    outputs = [output["id"] for action in actions for output in action["outputs"]]
+    made = [output for action in actions for output in action["outputs"]]
+    outputs = [output["id"] for output in made]
     taken = {item["source_id"] for action in actions for item in action["inputs"] if item["source"] == "ingredient"}
     if lines - taken or (not graph["complete"] and (lines or held)):
         return outputs
     # What the shares of a source leave for its other shares moves too, though the source itself is known.
     uneven = {("ingredient", line) for line in lines} | {(item["source"], item["source_id"]) for item in held}
     changed, size = set(), None
+    for output in made:
+        key = ("output", output["id"])
+        shares = [Fraction(item["resolved_quantity"]) for item in inputs
+                  if (item["source"], item["source_id"]) == key and item["resolved_quantity"] is not None]
+        if key in uneven and output.get("quantity") and sum(shares) > Fraction(output["quantity"]) * multiplier:
+            changed.add(key)
     while size != len(changed):
         size = len(changed)
         for action in actions:
@@ -343,7 +351,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
     # The cook's own factor for a line replaces the one of every share.
     held = [i for i in graph_inputs if share_factor(i, multiplier) != multiplier
             and not (i["source"] == "ingredient" and i["source_id"] in cook_scaled)]
-    changed_results = _changed_results(graph, changed_lines, held) if graph else []
+    changed_results = _changed_results(graph, graph_inputs, changed_lines, held, multiplier) if graph else []
     graph_inputs = [{**i, "resolved_quantity": None} if i["source"] == "output" and i["source_id"] in changed_results
                     else i for i in graph_inputs]
     return {**({"engineering_inputs": graph_inputs, "changed_results": changed_results} if graph else {}),
