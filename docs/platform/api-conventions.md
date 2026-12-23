@@ -143,12 +143,8 @@ Revisit the version rule before anything outside this repository calls the API.
 | Saving a grocery list or the recipe view | `PUT` that keeps the saved value of anything left out | [Updates](#updates) |
 | Saving a recipe, import draft or meal | `PUT` that resets what is left out. A recipe saved without `components` loses its linked recipes | [Updates](#updates) |
 | Editing an engineering conversion | `PATCH` that requires `document` and reads `null` as not sent | [Updates](#updates) |
-| `/interchange/preview` | Accepts a food the save then refuses | [Previews](#previews) |
-| `/recipes/{id}/cook-plan/preview` | Accepts an archived recipe, which the save refuses | [Previews](#previews) |
-| Permanent removal | Previewed by `GET /recipes/{id}/dependencies` | [Previews](#previews) |
-| `/stock/settings/preview` | Requires `operation_id` | [Previews](#previews) |
 | Import task checks | Own `state` values, `detail` for `reason`, `remote_cancel` for `cancelling` and `stage_id` for `job_id` | [Background jobs](#background-jobs) |
 | Food proposals | No `job_id` or `cancelling`, and `not_sent` before the first job | [Background jobs](#background-jobs) |
 | Evaluation attempts | No `job_id`, `cancelling` or `reason` | [Background jobs](#background-jobs) |
 | Every job | No `done`, so four panels each keep a list of running states | [Background jobs](#background-jobs) |
-| Stock settings preview and learning removal | Counts called `balances` and `deleted` | [Times and quantities](#times-and-quantities) |
+| Learning removal | A count called `deleted` | [Times and quantities](#times-and-quantities) |

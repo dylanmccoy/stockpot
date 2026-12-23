@@ -70,7 +70,12 @@ test("category changes require a preview and explicit confirmation", async () =>
     "POST /stock/settings/preview": {
       preview_digest: "snapshot",
       affected: [
-        { id: "food:butter", name: "Butter", mode: "quantity", balances: 1 },
+        {
+          id: "food:butter",
+          name: "Butter",
+          mode: "quantity",
+          balance_count: 1,
+        },
       ],
     },
     "POST /stock/settings": {},

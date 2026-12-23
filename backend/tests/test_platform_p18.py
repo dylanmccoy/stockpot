@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 import platform_app.stock as stock_module
 from platform_app.main import create_app
+from tests.platform_fixtures import unkeyed
 
 
 def op():
@@ -333,7 +334,7 @@ def test_tracking_change_leaves_line_outstanding_while_others_credit(tmp_path):
         current = mark(client, auth, draft(client, auth, r))
         flour, butter = line_for(current, "food:flour"), line_for(current, "food:butter")
         body = {"operation_id": op(), "scope": "food", "target": "food:flour", "mode": "presence"}
-        preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
+        preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body))
         assert client.post("/api/stock/settings", headers=auth,
                            json={**body, "preview_digest": preview.json()["preview_digest"]}).status_code == 200
         response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}, {"id": butter["id"], "packages": 1}])
@@ -355,7 +356,7 @@ def test_untracked_line_is_skipped_and_nothing_credited_is_rejected(tmp_path):
         current = mark(client, auth, draft(client, auth, r))
         flour = line_for(current, "food:flour")
         body = {"operation_id": op(), "scope": "food", "target": "food:flour", "mode": "untracked"}
-        preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
+        preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body))
         assert client.post("/api/stock/settings", headers=auth,
                            json={**body, "preview_digest": preview.json()["preview_digest"]}).status_code == 200
         response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}])
@@ -732,7 +733,7 @@ def test_unresolved_line_is_skipped_with_a_reason_while_others_credit(tmp_path):
 
 def set_mode(client, auth, food, mode):
     body = {"operation_id": op(), "scope": "food", "target": food, "mode": mode}
-    preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
+    preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body))
     response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_digest": preview.json()["preview_digest"]})
     assert response.status_code == 200, response.text
 

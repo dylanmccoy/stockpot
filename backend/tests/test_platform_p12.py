@@ -234,3 +234,25 @@ def test_relationships_remain_distinct_and_foreign_ids_rejected(tmp_path):
         assert client.post("/api/recipes", headers=b, json={"operation_id": "bad",
             "document": {"title": "Soup", "ingredients": [{"text": "1 onion", "interpretation": parsed}]}}).status_code == 404
     app.state.engine.dispose()
+
+
+def test_file_edit_preview_refuses_the_food_its_save_refuses(tmp_path):
+    app = create_app(tmp_path / "preview.sqlite", "fixture")
+    with TestClient(app) as client:
+        auth = register(client, "alice")
+        saved = client.post("/api/recipes", headers=auth, json={"operation_id": "save", "document": {
+            "title": "Soup", "ingredients": [{"text": "2 cloves garlic", "interpretation": client.post(
+                "/api/ingredients/interpret", headers=auth, json={"text": "2 cloves garlic"}).json()}]}}).json()
+        base = "/api/recipes/" + saved["id"]
+        content = json.loads(client.get(base + "/export?format=json", headers=auth).json()["content"])
+        choice = content["ingredients"][0]["requirements"][0]["choices"][0]
+        choice["food_id"] = "food:butter"
+        sent = {"format": "json", "content": json.dumps(content), "base_revision": saved["revision_id"]}
+        seen = client.post("/api/interchange/preview", headers=auth,
+                           json={**sent, "mode": "edit", "recipe_id": saved["id"]}).json()
+        refused = client.put(base + "/interchange", headers=auth, json={**sent, "operation_id": "edit"})
+        assert refused.status_code == 422, refused.text
+        assert not seen["valid"]
+        assert seen["errors"] == [{"path": "ingredients", "message": refused.json()["detail"],
+                                   "hint": "Repair the food choices."}]
+    app.state.engine.dispose()

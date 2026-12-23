@@ -60,7 +60,7 @@ async function kitchen(page: Page) {
     page,
     "POST",
     "/stock/settings/preview",
-    { ...mode, operation_id: operation },
+    mode,
   );
   await call(page, "POST", "/stock/settings", {
     ...mode,

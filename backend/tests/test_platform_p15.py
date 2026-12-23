@@ -10,6 +10,7 @@ from sqlalchemy import text
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.cook_plan import resolve_plan
 from platform_app.main import create_app
+from tests.platform_fixtures import purge_preview
 
 
 def fixture_document():
@@ -193,13 +194,15 @@ def test_pinned_revision_archive_and_purge_dependency(tmp_path):
             "base_revision": latest["revision_id"]}).json()
         assert client.put(base + "/cook-plan", headers=auth, json={"operation_id": "archived",
             "revision_id": pinned["revision_id"], "version": saved["version"], "scale": "3"}).status_code == 409
-        deps = client.get(base + "/dependencies", headers=auth).json()
+        assert client.post(base + "/cook-plan/preview", headers=auth, json={
+            "revision_id": pinned["revision_id"], "version": saved["version"], "scale": "3"}).status_code == 409
+        deps = purge_preview(client, base, headers=auth)
         assert deps["dependent_cook_plans"] == 1
         purge = {"operation_id": "purge", "base_revision": archived["revision_id"], "preview_digest": deps["preview_digest"]}
         assert client.post(base + "/purge", headers=auth, json=purge).status_code == 409
         assert client.request("DELETE", base + "/cook-plan", headers=auth,
             json={"operation_id": "discard", "version": saved["version"]}).status_code == 200
-        deps = client.get(base + "/dependencies", headers=auth).json()
+        deps = purge_preview(client, base, headers=auth)
         assert client.post(base + "/purge", headers=auth, json={**purge, "preview_digest": deps["preview_digest"]}).status_code == 200
 
 

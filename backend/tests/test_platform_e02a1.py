@@ -9,6 +9,7 @@ import pytest
 from platform_app import view_preferences
 
 from platform_app.main import create_app
+from tests.platform_fixtures import purge_preview
 
 
 def register(client, name):
@@ -378,7 +379,7 @@ def test_archiving_preserves_view_and_purge_removes_only_its_override(tmp_path):
             "operation_id": "archive", "base_revision": recipe["revision_id"]})
         assert archived.status_code == 200, archived.text
         assert client.get(url, headers=headers, params={"recipe_id": recipe["id"]}).json()["recipe_override"] == "traditional"
-        preview = client.get(recipe_url + "/dependencies", headers=headers).json()
+        preview = purge_preview(client, recipe_url, headers=headers)
         purged = client.post(recipe_url + "/purge", headers=headers, json={
             "operation_id": "purge", "base_revision": archived.json()["revision_id"],
             "preview_digest": preview["preview_digest"]})

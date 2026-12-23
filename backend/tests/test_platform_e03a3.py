@@ -23,7 +23,7 @@ from platform_app.queue_client import Provider
 from platform_app.recipes import encode
 from platform_app.worker import Worker
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, queue
+from tests.platform_fixtures import clock, purge_preview, queue
 
 STEPS = ("Melt 60 g butter.", "Stir in the rest.", "Rest the sauce 5 minutes.")
 
@@ -1266,7 +1266,7 @@ def test_purge(bench):
 
     def purge():
         current = bench.alice.get(f"/api/recipes/{recipe['id']}").json()
-        preview = bench.alice.get(f"/api/recipes/{recipe['id']}/dependencies").json()
+        preview = purge_preview(bench.alice, f"/api/recipes/{recipe['id']}")
         return bench.alice.post(f"/api/recipes/{recipe['id']}/purge", json={
             "operation_id": bench.key(), "base_revision": current["revision_id"],
             "preview_digest": preview["preview_digest"]})

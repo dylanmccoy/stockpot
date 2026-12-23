@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi.testclient import TestClient
 
 from platform_app.main import create_app
+from tests.platform_fixtures import purge_preview, unkeyed
 
 
 def setup(client):
@@ -16,7 +17,7 @@ def setup(client):
 def stock(client, auth, food, amount):
     if food == "olive-oil":
         mode = {"operation_id": "oil-mode", "scope": "food", "target": "food:olive-oil", "mode": "quantity"}
-        preview = client.post("/api/stock/settings/preview", headers=auth, json=mode)
+        preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(mode))
         assert preview.status_code == 200, preview.text
         setting = client.post("/api/stock/settings", headers=auth, json={**mode, "preview_digest": preview.json()["preview_digest"]})
         assert setting.status_code == 200, setting.text
@@ -296,7 +297,7 @@ def test_pending_review_and_completed_cook_block_purge(tmp_path):
         archived = client.post("/api/recipes/" + r["id"] + "/archive", headers=auth,
             json={"operation_id": "arch", "base_revision": r["revision_id"]})
         assert archived.status_code == 200
-        deps = client.get("/api/recipes/" + r["id"] + "/dependencies", headers=auth).json()
+        deps = purge_preview(client, "/api/recipes/" + r["id"], headers=auth)
         assert deps["dependent_cook_reviews"] == 1
         blocked = client.post("/api/recipes/" + r["id"] + "/purge", headers=auth,
             json={"operation_id": "purge1", "base_revision": r["revision_id"], "preview_digest": deps["preview_digest"]})
@@ -304,7 +305,7 @@ def test_pending_review_and_completed_cook_block_purge(tmp_path):
         assert "cook reviews" in blocked.json()["detail"]
         completed = finish(client, auth, current, "complete")
         assert completed.status_code == 201
-        deps_after = client.get("/api/recipes/" + r["id"] + "/dependencies", headers=auth).json()
+        deps_after = purge_preview(client, "/api/recipes/" + r["id"], headers=auth)
         assert "dependent_cook_reviews" not in deps_after
         assert deps_after["dependent_cooks"] == 1
         blocked_after = client.post("/api/recipes/" + r["id"] + "/purge", headers=auth,

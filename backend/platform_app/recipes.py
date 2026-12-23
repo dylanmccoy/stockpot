@@ -1,7 +1,8 @@
 """Immutable traditional recipe documents and atomic revision updates."""
 
-import json
 from datetime import datetime, timezone
+import json
+from typing import Any
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -296,6 +297,29 @@ def read_recipe(connection, actor, recipe_id):
     return result
 
 
+def check_foods(connection, actor, document):
+    """Refuse a food choice this household cannot use."""
+    from platform_app.catalog import validate_choices
+    validate_choices(connection, document, actor["household_id"])
+
+
+def save_errors(connection, actor, recipe_id, document):
+    """Why `persist_document` would refuse this document, as the errors a preview lists."""
+    errors = []
+    for path, hint, check in (
+        ("ingredients", "Repair the food choices.", lambda: check_foods(connection, actor, document)),
+        ("outputs and components", "Repair the outputs or linked recipes.",
+         lambda: component_links.validate_links(connection, actor, recipe_id, document)),
+    ):
+        try:
+            check()
+        except HTTPException as exc:
+            detail: Any = exc.detail
+            message = detail["message"] if isinstance(detail, dict) else detail
+            errors.append({"path": path, "message": message, "hint": hint})
+    return errors
+
+
 def persist_document(connection, actor, recipe_id, current, document, operation_id,
                      action="recipe.saved", *, reason=None, force=False, copied=False, offered=()):
     """Write a normalized document as an immutable revision unless unchanged.
@@ -304,8 +328,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
     """
     if current and current.get("archived"):
         raise HTTPException(409, "Unarchive the recipe before editing")
-    from platform_app.catalog import validate_choices
-    validate_choices(connection, document, actor["household_id"])
+    check_foods(connection, actor, document)
     component_links.validate_links(connection, actor, recipe_id, document)
     previous = current["document"] if current else None
     if previous is not None and canonical_document(previous) == canonical_document(document) and not force:

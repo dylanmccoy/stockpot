@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 from platform_app.main import create_app
 from tests.test_platform_p18 import choice, draft, op, purchase_size, recipe, register
+from tests.platform_fixtures import unkeyed
 
 
 def choose_size(client, auth, current, size):
@@ -41,7 +42,7 @@ def test_learned_purchase_sizes(tmp_path):
 
 def set_tracking(client, auth, scope, target, mode):
     data = {"operation_id": op(), "scope": scope, "target": target, "mode": mode}
-    preview = client.post("/api/stock/settings/preview", headers=auth, json=data)
+    preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(data))
     assert preview.status_code == 200, preview.text
     response = client.post("/api/stock/settings", headers=auth, json={**data, "preview_digest": preview.json()["preview_digest"]})
     assert response.status_code == 200, response.text

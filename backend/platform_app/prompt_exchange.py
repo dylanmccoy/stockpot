@@ -16,7 +16,7 @@ from fastapi import HTTPException
 from pydantic import Field
 import yaml
 
-from platform_app import components, operations
+from platform_app import operations
 from platform_app.amount_evidence import MARKER
 from platform_app.conversion import ENGINEERING_VERSION, response_digest, response_errors
 from platform_app.database import one, read_transaction, write_transaction
@@ -35,6 +35,7 @@ from platform_app.recipes import (
     execute,
     persist_document,
     read_recipe,
+    save_errors,
     uid,
 )
 from platform_app.stale import recipe_changed, stale_edit
@@ -633,14 +634,16 @@ def validate_exchange(engine, actor, exchange_id: str, payload: ExchangeValidate
         try:
             normalized, summary, restored = _read_response(
                 payload, current["document"], row["prompt_version"] == ENGINEERING_VERSION)
-            components.validate_links(connection, actor, row["recipe_id"], normalized)
-        except (InterchangeError, HTTPException) as exc:
+            errors = save_errors(connection, actor, row["recipe_id"], normalized)
+            if errors:
+                raise InterchangeError(errors)
+        except InterchangeError as exc:
             updated = _read_exchange(connection, actor, exchange_id)
             return {
                 "valid": False,
                 "conflict": False,
                 "current_revision": current["revision_id"],
-                "errors": exc.errors if isinstance(exc, InterchangeError) else [components.preview_error(exc)],
+                "errors": exc.errors,
                 "exchange": _format_exchange(connection, updated, current["revision_id"]),
             }
 

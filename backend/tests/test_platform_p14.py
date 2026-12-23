@@ -7,6 +7,7 @@ from platform_app.measurements import Presentation, present
 from platform_app.main import create_app
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.interchange import export_document, parse_interchange, remap_for_import
+from tests.platform_fixtures import purge_preview
 
 
 def amount(value, unit, **kw):
@@ -205,7 +206,7 @@ def test_candidates_deduplicate_and_remain_private_after_purge(tmp_path):
         exported = client.get(f"/api/recipes/{first['id']}/export?format=json", headers=alice).json()
         assert '"value": "121"' not in exported["content"] and '"source": "scale"' not in exported["content"]
         archived = action(client, alice, first, "archive", "archive").json()
-        preview = client.get(f"/api/recipes/{first['id']}/dependencies", headers=alice).json()
+        preview = purge_preview(client, f"/api/recipes/{first['id']}", headers=alice)
         assert action(client, alice, archived, "purge", "purge", preview_digest=preview["preview_digest"]).status_code == 200
         assert len(client.get("/api/measurements/evidence", headers=alice).json()) == 1
         assert len(client.get("/api/measurements/candidates", headers=alice).json()[0]["sources"]) == 1

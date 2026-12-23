@@ -18,7 +18,7 @@ from PIL import Image, ImageCms, ImageDraw, ImageFile, PngImagePlugin
 from platform_app import image_source
 from platform_app.backup import RestoreError, create_platform_backup, stage_restore
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform, queue
+from tests.platform_fixtures import platform, purge_preview, queue
 from tests.test_platform_write_contract import Kitchen
 
 MIB = 1024 * 1024
@@ -815,7 +815,7 @@ def lifecycle(client, recipe_id, action, key=None, **values):
 
 
 def purge(client, recipe_id, key="purge"):
-    seen = client.get(f"/api/recipes/{recipe_id}/dependencies").json()
+    seen = purge_preview(client, f"/api/recipes/{recipe_id}")
     return lifecycle(client, recipe_id, "purge", key, preview_digest=seen["preview_digest"])
 
 
@@ -932,7 +932,7 @@ def test_purge_detaches_image(platform):
 def test_conversion_opened_after_preview_blocks_purge(platform):
     alice = platform.register()
     done = approved(alice)
-    seen = alice.get(f"/api/recipes/{done['recipe_id']}/dependencies").json()
+    seen = purge_preview(alice, f"/api/recipes/{done['recipe_id']}")
     convert(alice, alice.get(f"/api/recipes/{done['recipe_id']}").json())
     lifecycle(alice, done["recipe_id"], "archive")
     before = rows(platform)

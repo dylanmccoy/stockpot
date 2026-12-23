@@ -12,6 +12,7 @@ from platform_app.main import create_app
 from tests.test_platform_e04a1 import (chain, create, edit, interchange_edit, lifecycle, made,
                                        observations, review, sauce, url, use)
 from tests.test_platform_p01 import app, client, register, save
+from tests.platform_fixtures import purge_preview
 
 
 def stored(app):
@@ -232,7 +233,7 @@ def test_refused_restores_and_purges_leave_no_trace(client, app):
 
     lone = create(client, auth, "lone", made("Pesto"))
     archived = lifecycle(client, auth, lone, "archive", "archive").json()
-    preview = client.get(url(lone) + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url(lone), headers=auth)
     create(client, auth, "late", made("Pasta", use(lone)))
     before = stored(app)
     purge = lifecycle(client, auth, archived, "purge", "purge", preview_digest=preview["preview_digest"])
@@ -335,7 +336,7 @@ def test_archive_and_purge_add_no_demand_or_stock(client):
     assert demand() == {"grocery_lists": 0, "stock_balances": 0, "stock_changes": 0}
     for number, recipe in enumerate((parent, child)):
         archived = lifecycle(client, auth, recipe, "archive", f"a{number}").json()
-        confirmation = client.get(url(recipe) + "/dependencies", headers=auth).json()["preview_digest"]
+        confirmation = purge_preview(client, url(recipe), headers=auth)["preview_digest"]
         assert lifecycle(client, auth, archived, "purge", f"p{number}",
                          preview_digest=confirmation).status_code == 200
     stock = client.get("/api/stock", headers=auth)

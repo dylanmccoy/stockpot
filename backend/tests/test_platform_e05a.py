@@ -5,6 +5,7 @@ import pytest
 
 from tests.platform_fixtures import (dish_of, discard_success, fail_after_write, installation, meal, platform,  # noqa: F401
                                      race_writes, recipe, restore_backup)
+from tests.platform_fixtures import purge_preview
 
 
 def sauce_document():
@@ -271,7 +272,7 @@ def test_missing_link_needs_repair(platform):
     a = platform.register()
     soup = cook(a, "soup", "Soup")
     archive(a, soup)
-    seen = a.get(f"/api/recipes/{soup['id']}/dependencies").json()
+    seen = purge_preview(a, f"/api/recipes/{soup['id']}")
     assert a.post(f"/api/recipes/{soup['id']}/purge", json={"operation_id": "purge",
                   "base_revision": soup["revision_id"], "preview_digest": seen["preview_digest"]}).status_code == 200
     gone = review(a, [dish_of(soup)])
@@ -303,7 +304,7 @@ def test_archived_dish_can_be_restored_or_omitted(platform):
 
 
 def removal(client, target):
-    return client.get(f"/api/recipes/{target['id']}/dependencies").json()
+    return purge_preview(client, f"/api/recipes/{target['id']}")
 
 
 def purge(client, target, confirmation, key):
