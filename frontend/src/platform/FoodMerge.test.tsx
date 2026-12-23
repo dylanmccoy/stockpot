@@ -83,7 +83,6 @@ const grams = {
   form: "",
   active: "250",
   stale: null,
-  estimated: false,
   needs_count: false,
   in_use: true,
   amounts: [
@@ -104,6 +103,7 @@ function reply(changes: Partial<MergePreview> = {}): MergePreview {
       survivor: "quantity",
       proposed: "quantity",
       kept: "quantity",
+      open: false,
     },
     conflicts: [],
     not_listed: [
@@ -776,11 +776,93 @@ test("a row says where it goes, and only the stock section what stock is worth",
   }
 });
 
-test("the stock section says that an open decision can change it", async () => {
-  await open(packs());
-  const stock = screen.getByRole("region", { name: "Stock after the merge" });
-  expect(stock).toHaveTextContent("This can change with the decisions above.");
-  fireEvent.click(screen.getByLabelText(/Keep the surviving food’s: 75 g/));
-  await screen.findByText("Preview updated.");
-  expect(stock).not.toHaveTextContent("This can change");
+/** An open conflict over these rows. */
+const asks = (
+  kind: string,
+  rows: Row[],
+  allowed: Array<"keep" | "redirect" | "retire"> = ["keep", "redirect"],
+) => ({
+  id: kind,
+  kind,
+  rows: rows.map((each) => ({ kind: each.kind, ref: each.ref })),
+  allowed,
+  decision: null,
+});
+
+test("only a decision that can change the stock says so", async () => {
+  const tracking = reply().tracking;
+  const about = "This can change with the decisions above.";
+  const stock = () =>
+    screen.getByRole("region", { name: "Stock after the merge" });
+  await open(
+    inTurn(
+      packs(),
+      reply({ tracking: { ...tracking, open: true } }),
+      reply({ conflicts: [asks("form", foods.rows, ["keep"])] }),
+    ),
+  );
+  expect(stock()).toHaveTextContent("Proposed total · 250 g");
+  expect(stock()).not.toHaveTextContent(about);
+  again();
+  await waitFor(() => expect(stock()).toHaveTextContent(about));
+  again();
+  await screen.findByText(/have different forms/);
+  expect(stock()).toHaveTextContent(about);
+});
+
+test("a row waits only for a decision that can change it", async () => {
+  const setting = (ref: string, treatment: Row["treatment"], scope: string) =>
+    row("setting", ref, { treatment, record: { scope, mode: "presence" } });
+  const settings = [
+    setting("own", "retire", "food"),
+    setting("herbs", "retire", "category"),
+    setting("produce", "keep", "category"),
+  ];
+  await open(
+    reply({
+      categories: [
+        foods,
+        category([
+          row("category", "Herbs", { treatment: "retire" }),
+          row("category", "Produce", { treatment: "keep" }),
+        ]),
+        category(settings),
+      ],
+      conflicts: [
+        asks("form", foods.rows, ["keep"]),
+        // A curated survivor keeps its category whatever the answer is.
+        asks("category", foods.rows, ["keep"]),
+        asks("tracking", settings),
+      ],
+    }),
+  );
+  const waits = within(records())
+    .getAllByText("Depends on a decision above")
+    .map((each) => each.closest("li")!.querySelector("span")!.textContent);
+  expect(waits).toEqual(["own · presence", "produce · presence"]);
+  expect(
+    screen.getByRole("group", { name: /^own has its own tracking setting/ }),
+  ).toBeInTheDocument();
+});
+
+test("only the amounts in a total make it an estimate", async () => {
+  await open(
+    reply({
+      buckets: [
+        {
+          ...grams,
+          active: "100",
+          stale: "50",
+          needs_count: true,
+          amounts: [
+            { food_id: "a", value: "100", estimated: false, stale: false },
+            { food_id: "b", value: "50", estimated: true, stale: true },
+          ],
+        },
+      ],
+    }),
+  );
+  const stock = screen.getByRole("region", { name: "Counted in g" });
+  expect(stock).toHaveTextContent("Proposed total · 100 g");
+  expect(stock).toHaveTextContent("Count needed: about 50 g");
 });

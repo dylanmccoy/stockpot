@@ -60,7 +60,6 @@ type Bucket = {
   form: string;
   active: string | null;
   stale: string | null;
-  estimated: boolean;
   needs_count: boolean;
   in_use: boolean;
   amounts: Array<{
@@ -81,6 +80,8 @@ export type MergePreview = {
     proposed: string;
     /** The mode if the survivor keeps its own, in the category chosen so far. */
     kept: string;
+    /** An open decision can still give another mode. */
+    open: boolean;
   };
   conflicts: Conflict[];
   not_listed: string[];
@@ -294,7 +295,8 @@ function question(conflict: Conflict, result: MergePreview) {
       // Without a setting of its own, the rows after the first are of categories.
       const mode = own?.record?.scope === "food" && own.record.mode;
       return {
-        title: `${other?.name ?? retired} is tracked in another way`,
+        // Both can be tracked alike now, while another category would change that.
+        title: `${other?.name ?? retired} has its own tracking setting`,
         help: "",
         answers: answers(
           mode
@@ -431,7 +433,7 @@ function StockAmounts({
   waiting,
 }: {
   result: MergePreview;
-  /** A decision is open, and any of them can change what is shown. */
+  /** An open decision can change what is shown. A package size, for one, cannot. */
   waiting: boolean;
 }) {
   const { buckets, survivor, tracking, categories } = result;
@@ -445,8 +447,10 @@ function StockAmounts({
       {!buckets.length && <p>Neither food has stock.</p>}
       {waiting && <p>This can change with the decisions above.</p>}
       {buckets.map((bucket) => {
-        const about = (value: string) =>
-          (bucket.estimated ? "about " : "") + sum(value, bucket.unit);
+        const about = (value: string, stale: boolean) =>
+          (bucket.amounts.some((a) => a.estimated && a.stale === stale)
+            ? "about "
+            : "") + sum(value, bucket.unit);
         const title = [
           bucket.unit === "presence"
             ? "Without an amount"
@@ -485,14 +489,16 @@ function StockAmounts({
               <>
                 {bucket.active !== null && (
                   <p>
-                    <strong>Proposed total · {about(bucket.active)}</strong>.
-                    This is not stock on hand.
+                    <strong>
+                      Proposed total · {about(bucket.active, false)}
+                    </strong>
+                    . This is not stock on hand.
                   </p>
                 )}
                 {bucket.needs_count && (
                   <p>
                     {bucket.stale !== null
-                      ? `Count needed: ${about(bucket.stale)} would not be used until you count it.`
+                      ? `Count needed: ${about(bucket.stale, true)} would not be used until you count it.`
                       : "Count needed: the foods disagree."}
                   </p>
                 )}
@@ -614,16 +620,21 @@ export function FoodMerge({ food }: { food: Food }) {
   // The rows follow the last reply, which may not have taken the decision on screen yet.
   const isWaiting = (c: Conflict) =>
     !!c.allowed.length && (!c.decision || c.decision !== decisions[c.id]);
+  // A form decides no row, and keeping the category is no choice when nothing else is offered.
+  const changesRows = (c: Conflict) =>
+    isWaiting(c) &&
+    c.kind !== "form" &&
+    !(c.kind === "category" && c.allowed.length === 1);
   const waiting = new Set(
     conflicts
-      .filter(isWaiting)
+      .filter(changesRows)
       .flatMap((c) => c.rows.map((row) => placeOf(row.kind, row.ref))),
   );
   const changed = new Set(shown?.changes.map((change) => change.place));
   const surviving = result ? foodName(result.survivor) : "";
   // The categories and their settings wait for the same answer as the two foods.
   const categoryOpen = conflicts.some(
-    (c) => c.kind === "category" && isWaiting(c),
+    (c) => c.kind === "category" && changesRows(c),
   );
   return (
     <section aria-label="Merge this food" className="food-merge">
@@ -717,7 +728,10 @@ export function FoodMerge({ food }: { food: Food }) {
               )}
               <StockAmounts
                 result={result}
-                waiting={conflicts.some(isWaiting)}
+                waiting={
+                  result.tracking.open ||
+                  conflicts.some((c) => c.kind === "form" && isWaiting(c))
+                }
               />
               <section aria-label="Records this merge touches">
                 <h5>Records this merge touches</h5>
@@ -739,8 +753,12 @@ export function FoodMerge({ food }: { food: Food }) {
                             source={foodName(result.source)}
                             survivor={surviving}
                             asked={
-                              waiting.has(place) ||
-                              (categoryOpen && aboutCategory(row))
+                              aboutCategory(row)
+                                ? categoryOpen ||
+                                  // Not even a setting of the food changes this one.
+                                  (waiting.has(place) &&
+                                    row.treatment !== "retire")
+                                : waiting.has(place)
                             }
                             changed={changed.has(place)}
                           />

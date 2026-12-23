@@ -85,7 +85,7 @@ def _named(asked, side):
             "name": side.food["name"], "form": side.food["form"]}
 
 
-def reference(row):
+def _reference(row):
     """What identifies a row among all of them."""
     return {name: row[name] for name in ("kind", "id", "key") if name in row}
 
@@ -128,9 +128,12 @@ class Merge:
         decision = self.decisions.get(identity)
         if identity in self.decisions and decision not in allowed:
             raise HTTPException(422, f"That decision is not available for this conflict: {identity}")
-        self.conflicts.append({"id": identity, "kind": kind, "rows": [reference(row) for row in rows],
+        self.conflicts.append({"id": identity, "kind": kind, "rows": [_reference(row) for row in rows],
                                "allowed": list(allowed), "decision": decision})
         return decision
+
+    def _open(self):
+        return {conflict["id"] for conflict in self.conflicts if not conflict["decision"]}
 
     def _pick(self, kind, own, others, behind=()):
         """Ask about each row that disagrees with `own`, and return the one that counts.
@@ -226,6 +229,7 @@ class Merge:
         others = [(food, row) for food, row in rows.items() if row is not own and row["record"]["mode"]]
         alike = [row for _, row in others if possible == {row["record"]["mode"]}]
         kept = tracking.with_category(self.survivor.id, self.category).choose(self.survivor.id)["value"]
+        still = possible if "category" in self._open() else {kept}
         winner = self._pick("tracking", own, [(food, row) for food, row in others if row not in alike],
                             behind=() if own and own["record"]["mode"] else shared)
         if winner is own and alike and not (own and own["record"]["mode"]):
@@ -238,9 +242,13 @@ class Merge:
                 if row["proposed"]:
                     row["outranked"] = True
         proposed = tracking.with_category(self.survivor.id, self.category).choose(self.survivor.id)["value"]
+        # Every mode that the open decisions could still give, unless a setting was already chosen over the survivor's.
+        asked = self._open()
+        still = still | {row["record"]["mode"] for food, row in others if f"tracking:{food}" in asked}
+        chosen = any(conflict["kind"] == "tracking" and conflict["decision"] == REDIRECT for conflict in self.conflicts)
         return {"source": source_mode, "survivor": survivor_mode, "proposed": proposed,
                 # What the survivor would do without a setting from the source, in the category chosen so far.
-                "kept": kept,
+                "kept": kept, "open": not chosen and still != {proposed},
                 "changed": [side.id for side, mode in ((self.source, source_mode), (self.survivor, survivor_mode))
                             if mode != proposed]}
 

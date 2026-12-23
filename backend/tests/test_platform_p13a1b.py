@@ -1,5 +1,6 @@
 """P13A1b: the signed-in merge preview, with every record that names the retired food and one digest over all."""
 from contextlib import closing
+import itertools
 import json
 import shutil
 import sqlite3
@@ -919,3 +920,27 @@ def test_an_amount_says_only_where_it_goes(kitchen, mode):
         result = kitchen.preview(a, b, **decisions)
         assert {row["binding"]: row["treatment"] for row in rows(result, "balance")} == {a: "move", b: "keep"}
         assert only(result["buckets"])["in_use"] == (result["tracking"]["proposed"] == "quantity")
+
+
+@pytest.mark.parametrize("source_mode", ["quantity", "presence", None])
+@pytest.mark.parametrize("survivor_mode", ["quantity", None])
+@pytest.mark.parametrize("categories", [(HERBS, PRODUCE), (PRODUCE, HERBS), (PRODUCE, PRODUCE)])
+def test_the_tracking_is_open_only_while_an_answer_can_change_it(kitchen, source_mode, survivor_mode, categories):
+    """The stock section says that a decision can change it, so try every answer there is."""
+    a, b = (kitchen.food("Scallions " + letter, category) for letter, category in zip("AB", categories))
+    for food, amount, mode in ((a, "100", source_mode), (b, "150", survivor_mode)):
+        kitchen.default(food, amount)  # A conflict that never changes any stock.
+        if mode:
+            kitchen.track(food, mode)
+    offered = kitchen.preview(a, b)["conflicts"]
+    answers = [[None, *conflict["allowed"]] for conflict in offered]
+
+    def look(answer):
+        result = kitchen.preview(a, b, **{conflict["id"]: each for conflict, each in zip(offered, answer) if each})
+        return result["tracking"]
+
+    seen = {answer: look(answer) for answer in itertools.product(*answers)}
+    for answer, tracking in seen.items():
+        complete = {other["proposed"] for final, other in seen.items() if None not in final
+                    and all(each in (None, last) for each, last in zip(answer, final))}
+        assert tracking["open"] == (complete != {tracking["proposed"]}), answer

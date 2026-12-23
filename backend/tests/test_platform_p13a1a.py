@@ -205,7 +205,7 @@ def test_a_changed_mode_is_flagged_and_keeps_amounts(kitchen):
     kitchen.stock(b, "150")
     result = kitchen.impact(a, b)
     assert result["tracking"] == {"source": "presence", "survivor": "quantity", "proposed": "quantity",
-                                  "kept": "quantity", "changed": [a]}
+                                  "kept": "quantity", "open": True, "changed": [a]}
     assert totals(result) == {("g", "", "", ""): ("150", None), ("presence", "", "", ""): (None, "low")}
     assert {b["unit"]: (b["needs_count"], b["in_use"]) for b in result["buckets"]} == {
         "g": (False, True), "presence": (True, False)}
