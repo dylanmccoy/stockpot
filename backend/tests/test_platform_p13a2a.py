@@ -333,7 +333,8 @@ def test_redirects_survive_restart_and_restore(tmp_path):
 def test_no_merge_route_exists(platform):
     merges = [(route.path, sorted(route.methods)) for route in platform.app.routes
               if "/food" in getattr(route, "path", "") and ("merge" in route.path or "redirect" in route.path)]
-    assert merges == [(MERGES, ["POST"])]
+    # Only a reviewed merge stores one (P13A2b).
+    assert merges == [(MERGES, ["POST"]), ("/api/foods/merges", ["POST"])]
     assert not [name for name in vars(food_redirects) if "merge" in name or name.startswith(("save_", "write", "create"))]
 
 

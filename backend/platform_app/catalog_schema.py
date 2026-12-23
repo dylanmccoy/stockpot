@@ -33,4 +33,23 @@ SCHEMA = Feature(ddl=(
         target_id TEXT NOT NULL REFERENCES foods(id), version INTEGER NOT NULL,
         PRIMARY KEY(household_id,source_id), CHECK(source_id <> target_id)
     )""",
+    # What each merge changed. `stock_sequence` is the last stock change before anything that came later.
+    """CREATE TABLE food_merges (
+        id TEXT PRIMARY KEY NOT NULL, household_id TEXT NOT NULL REFERENCES households(id),
+        actor_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
+        source_id TEXT NOT NULL REFERENCES foods(id), survivor_id TEXT NOT NULL REFERENCES foods(id),
+        decisions TEXT NOT NULL, effects TEXT NOT NULL, redirect_version INTEGER NOT NULL,
+        stock_sequence INTEGER NOT NULL, CHECK(source_id <> survivor_id)
+    )""",
+    """CREATE TRIGGER immutable_merge_update BEFORE UPDATE ON food_merges
+        BEGIN SELECT RAISE(ABORT,'A food merge is immutable'); END""",
+    """CREATE TRIGGER immutable_merge_delete BEFORE DELETE ON food_merges
+        BEGIN SELECT RAISE(ABORT,'A food merge is immutable'); END""",
+    # A relationship that one household stopped using in a merge. The merge is saved after its effects.
+    """CREATE TABLE retired_relations (
+        household_id TEXT NOT NULL REFERENCES households(id),
+        relation_id TEXT NOT NULL REFERENCES food_relations(id),
+        merge_id TEXT NOT NULL REFERENCES food_merges(id) DEFERRABLE INITIALLY DEFERRED,
+        PRIMARY KEY(household_id,relation_id)
+    )""",
 ), seeds=SEEDS)

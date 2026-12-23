@@ -19,6 +19,7 @@ import {
 } from "./fakeServer";
 
 const PREVIEW = "POST /foods/merges/preview";
+const MERGE = "POST /foods/merges";
 type Category = MergePreview["categories"][number];
 type Row = Category["rows"][number];
 
@@ -83,6 +84,7 @@ const grams = {
   form: "",
   active: "250",
   stale: null,
+  total: "250",
   needs_count: false,
   in_use: true,
   amounts: [
@@ -156,9 +158,10 @@ async function choose(name = "Green onions") {
 }
 
 /** Opens the panel for Scallions and keeps Green onions. */
-async function open(preview: unknown, wait = true) {
-  const calls = serve({ ...SEARCH, [PREVIEW]: preview });
-  const view = renderPanel(<FoodMerge food={a} />);
+async function open(preview: unknown, wait = true, merge: unknown = undefined) {
+  const calls = serve({ ...SEARCH, [PREVIEW]: preview, [MERGE]: merge });
+  const onMerged = vi.fn();
+  const view = renderPanel(<FoodMerge food={a} onMerged={onMerged} />);
   fireEvent.click(
     screen.getByRole("button", { name: "Merge into another food" }),
   );
@@ -170,7 +173,7 @@ async function open(preview: unknown, wait = true) {
   );
   await choose();
   if (wait) await screen.findByText("Preview ready.");
-  return { calls, ...view };
+  return { calls, onMerged, ...view };
 }
 
 const last = (calls: Call[]) => sent(calls, PREVIEW).slice(-1)[0].body;
@@ -191,7 +194,24 @@ test("opens from a food and retires it", async () => {
       relations: [],
       recipes: [],
     },
+    "GET /catalog/foods/b": {
+      ...b,
+      aliases: [],
+      relations: [],
+      recipes: [],
+      knowledge: {
+        evidence: [],
+        calculations: [],
+        calculations_truncated: false,
+        accounting: [],
+        purchase_defaults: [],
+        stock: [{ ...grams, value: "250" }],
+        history: [],
+        history_truncated: false,
+      },
+    },
     [PREVIEW]: reply(),
+    [MERGE]: { id: "m", survivor_id: "b" },
   });
   renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
   fireEvent.change(screen.getByLabelText("Food name"), {
@@ -219,6 +239,15 @@ test("opens from a food and retires it", async () => {
     survivor_id: "b",
     decisions: {},
   });
+  // Merging opens the food that was kept and moves the focus there.
+  fireEvent.click(screen.getByRole("button", { name: "Merge foods" }));
+  const heading = await screen.findByRole("heading", { name: "Green onions" });
+  await waitFor(() => expect(heading).toHaveFocus());
+  expect(
+    screen.getByText(/^The foods were merged into this one\./),
+  ).toBeVisible();
+  expect(screen.getByText(/^250 g/)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Scallions" })).toBeNull();
 });
 
 test("names the food each side stands for", async () => {
@@ -242,6 +271,7 @@ test("shows both amounts against the proposed total", async () => {
           ...grams,
           unit: "bunch",
           active: "1",
+          total: "1",
           amounts: [
             { food_id: "a", value: "1", estimated: false, stale: false },
           ],
@@ -261,7 +291,12 @@ test("shows both amounts against the proposed total", async () => {
 });
 
 test("asks for a count only where the unit is tracked", async () => {
-  const stale = { active: null, stale: "150", needs_count: true };
+  const stale = {
+    active: null,
+    stale: "150",
+    total: "150",
+    needs_count: true,
+  };
   await open(
     reply({
       buckets: [
@@ -277,6 +312,7 @@ test("asks for a count only where the unit is tracked", async () => {
           ...stale,
           unit: "presence",
           stale: "low",
+          total: "low",
           in_use: false,
           amounts: [
             { food_id: "a", value: "low", estimated: false, stale: true },
@@ -288,7 +324,7 @@ test("asks for a count only where the unit is tracked", async () => {
   const tracked = screen.getByRole("region", { name: "Counted in g" });
   expect(tracked).toHaveTextContent("150 g now · needs a count");
   expect(tracked).toHaveTextContent(
-    "Count needed: 150 g would not be used until you count it.",
+    "Count needed: the merge leaves 150 g, and all of it waits for a count.",
   );
   expect(tracked).not.toHaveTextContent("Proposed total");
   const other = screen.getByRole("region", { name: "Without an amount" });
@@ -373,15 +409,263 @@ test("names a changed row that was cut", async () => {
   );
 });
 
-test("merge stays disabled and says why", async () => {
-  await open(packs());
-  const merge = screen.getByRole("button", { name: "Merge foods" });
-  expect(merge).toBeDisabled();
-  expect(merge).toHaveAccessibleDescription(/^Decide 1 more first/);
+test("says that the whole amount will need a count", async () => {
+  const mixed = { active: "100", stale: "150", needs_count: true };
+  await open(
+    reply({
+      buckets: [
+        {
+          ...grams,
+          ...mixed,
+          amounts: [
+            { food_id: "a", value: "100", estimated: true, stale: false },
+            { food_id: "b", value: "150", estimated: false, stale: true },
+          ],
+        },
+        { ...grams, ...mixed, unit: "presence", total: null, active: "low" },
+      ],
+    }),
+  );
+  const inGrams = screen.getByRole("region", { name: "Counted in g" });
+  expect(inGrams).toHaveTextContent(
+    "Count needed: the merge leaves about 250 g, and all of it waits for a count.",
+  );
+  expect(inGrams).not.toHaveTextContent("Proposed total");
+  expect(
+    screen.getByRole("region", { name: "Without an amount" }),
+  ).toHaveTextContent("Count needed: the foods disagree.");
+});
+
+const DONE = {
+  id: "m",
+  created_at: "2026-12-23T00:00:00Z",
+  source_id: "a",
+  survivor_id: "b",
+  version: 1,
+  transfer_count: 1,
+};
+const confirm = () => screen.getByRole("button", { name: "Merge foods" });
+const canConfirm = () =>
+  waitFor(() => {
+    expect(confirm()).toBeEnabled();
+    expect(confirm()).toHaveAttribute("aria-disabled", "false");
+  });
+
+test("merging waits for every decision and says why", async () => {
+  let fail = false;
+  const answer = packs();
+  const { calls, onMerged } = await open(
+    (body: Record<string, unknown>) => (fail ? lost() : answer(body)),
+    true,
+    DONE,
+  );
+  expect(confirm()).toBeDisabled();
+  expect(confirm()).toHaveAccessibleDescription("Decide 1 more first.");
+  // A decision that the shown digest does not cover is not enough.
+  fail = true;
   fireEvent.click(screen.getByLabelText(/Keep the surviving food’s: 75 g/));
+  await screen.findByRole("alert");
+  expect(confirm()).toBeDisabled();
+  expect(confirm()).toHaveAccessibleDescription(/Preview again first/);
+  fail = false;
+  again();
+  await canConfirm();
+  expect(confirm()).toHaveAccessibleDescription(
+    "Retires Scallions and moves its stock and saved choices to Green onions. A merge cannot be undone yet.",
+  );
+  fireEvent.click(confirm());
+  fireEvent.click(confirm());
+  await waitFor(() => expect(onMerged).toHaveBeenCalledWith("b"));
+  const shown = packs()({ decisions: { pack: "keep" } });
+  expect(sent(calls, MERGE).map(({ body }) => body)).toEqual([
+    {
+      operation_id: expect.any(String),
+      source_id: "a",
+      survivor_id: "b",
+      decisions: { pack: "keep" },
+      preview_digest: shown.preview_digest,
+    },
+  ]);
+  // It stays said if the surviving food cannot be opened.
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Scallions was merged into Green onions.",
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open Green onions" }));
+  expect(onMerged).toHaveBeenCalledTimes(2);
+});
+
+test("asks again when keeping means another mode", async () => {
+  let kept = "presence";
+  const setting = row("setting", "s", {
+    name: "Scallions",
+    record: { scope: "food", mode: "quantity" },
+  });
+  const { calls } = await open((body: Record<string, unknown>) => {
+    const { category: where, tracking } = body.decisions as Record<
+      string,
+      "keep" | "redirect"
+    >;
+    const mode = where === "redirect" ? "always" : kept;
+    const conflict = {
+      rows: [{ kind: "setting", ref: "s" }],
+      allowed: ["keep" as const, "redirect" as const],
+    };
+    return reply({
+      categories: [foods, category([setting])],
+      tracking: {
+        source: "quantity",
+        survivor: kept,
+        proposed: tracking === "redirect" ? "quantity" : mode,
+        kept: mode,
+        open: !where || !tracking,
+      },
+      confirmable: !!where && !!tracking,
+      conflicts: [
+        {
+          ...conflict,
+          id: "category",
+          kind: "category",
+          decision: where ?? null,
+        },
+        {
+          ...conflict,
+          id: "tracking",
+          kind: "tracking",
+          decision: tracking ?? null,
+        },
+      ],
+    });
+  });
+  const group = (name: RegExp) => screen.getByRole("group", { name });
+  const keepIn = (name: RegExp) =>
+    within(group(name)).getByLabelText(/Keep the surviving food’s/);
+  const TRACKING = /own tracking setting/;
+  const CATEGORY = /different categories/;
+  fireEvent.click(keepIn(CATEGORY));
   await screen.findByText("Preview updated.");
-  expect(merge).toBeDisabled();
-  expect(merge).toHaveAccessibleDescription(/^Merging is not available yet/);
+  fireEvent.click(keepIn(TRACKING));
+  await canConfirm();
+  // The mode of the category was set by hand meanwhile, which no row shows.
+  kept = "untracked";
+  again();
+  await waitFor(() => expect(keepIn(TRACKING)).not.toBeChecked());
+  expect(keepIn(CATEGORY)).toBeChecked();
+  expect(confirm()).toBeDisabled();
+  expect(group(TRACKING)).toHaveTextContent("which gives untracked");
+  expect(last(calls).decisions).toEqual({ category: "keep" });
+  // Another category changes the mode too, and an unrelated preview does not.
+  fireEvent.click(keepIn(TRACKING));
+  await canConfirm();
+  again();
+  await screen.findByText("Nothing changed since the last preview.");
+  expect(keepIn(TRACKING)).toBeChecked();
+  fireEvent.click(
+    within(group(CATEGORY)).getByLabelText(/Use the retired food’s/),
+  );
+  await waitFor(() => expect(keepIn(TRACKING)).not.toBeChecked());
+  expect(group(TRACKING)).toHaveTextContent("which gives always");
+  expect(
+    screen.getByText(
+      "One decision was about a changed value. Decide it again.",
+    ),
+  ).toBeVisible();
+});
+
+test("previews again when the foods changed, and keeps the decisions", async () => {
+  let categories = [foods, sizes()];
+  const { calls, onMerged } = await open(
+    packs(() => categories),
+    true,
+    inTurn(
+      refuse(409, { code: "preview_changed", message: "These foods changed." }),
+      DONE,
+    ),
+  );
+  const use = () => screen.getByLabelText(/Use the retired food’s: 50 g/);
+  fireEvent.click(use());
+  await canConfirm();
+  categories = [foods, sizes(), category([row("alias", "Bulb")])];
+  fireEvent.click(confirm());
+  expect(await changed()).toHaveTextContent("Alias Bulb is new.");
+  expect(
+    screen.getByText(/^Nothing was merged, because these foods changed/),
+  ).toBeVisible();
+  expect(use()).toBeChecked();
+  expect(screen.queryByRole("alert")).toBeNull();
+  // It waits for a new confirmation.
+  expect(sent(calls, MERGE)).toHaveLength(1);
+  expect(onMerged).not.toHaveBeenCalled();
+  await canConfirm();
+  fireEvent.click(confirm());
+  await waitFor(() => expect(onMerged).toHaveBeenCalledOnce());
+  const [first, second] = sent(calls, MERGE).map(({ body }) => body);
+  expect(second.decisions).toEqual({ pack: "redirect" });
+  expect(second.preview_digest).not.toBe(first.preview_digest);
+  expect(second.operation_id).not.toBe(first.operation_id);
+});
+
+test("says that nothing was merged when the new preview fails", async () => {
+  let fail = false;
+  await open(
+    () => (fail ? lost() : reply()),
+    true,
+    () => {
+      fail = true;
+      return refuse(409, { code: "preview_changed", message: "Changed." });
+    },
+  );
+  await canConfirm();
+  fireEvent.click(confirm());
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    /^Nothing was merged, because these foods changed\. The new preview failed: Failed to fetch/,
+  );
+  expect(screen.getByRole("alert")).not.toHaveTextContent("not known");
+});
+
+test("a late or missing reply never says merged", async () => {
+  let answer: (value: unknown) => void = () => undefined;
+  const { calls, onMerged, rerender } = await open(
+    packs(),
+    true,
+    inTurn(
+      lost,
+      refuse(422, "Food is already the same one"),
+      () => new Promise((resolve) => (answer = resolve)),
+    ),
+  );
+  const keep = () => screen.getByLabelText(/Keep the surviving food’s: 75 g/);
+  const merge = () => screen.getByRole("region", { name: "Merge this food" });
+  fireEvent.click(keep());
+  await canConfirm();
+  fireEvent.click(confirm());
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "It is not known whether the foods were merged. Merge again to find out.",
+  );
+  expect(merge()).not.toHaveTextContent("was merged into");
+  expect(keep()).toBeChecked();
+  fireEvent.click(confirm());
+  await waitFor(() =>
+    expect(screen.getByRole("alert")).toHaveTextContent("already the same one"),
+  );
+  expect(screen.getByRole("alert")).not.toHaveTextContent("not known");
+  expect(keep()).toBeChecked();
+  fireEvent.click(confirm());
+  await waitFor(() => expect(sent(calls, MERGE)).toHaveLength(3));
+  expect(screen.getByText("Merging…")).toBeVisible();
+  // Another food cannot be chosen before the answer about this one.
+  expect(screen.getByRole("button", { name: "Select Chives" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Preview again" })).toBeDisabled();
+  expect(confirm()).toHaveAttribute("aria-disabled", "true");
+  const keys = sent(calls, MERGE).map(({ body }) => body.operation_id);
+  // Only the request without an answer is repeated as the same one.
+  expect(keys[1]).toBe(keys[0]);
+  expect(keys[2]).not.toBe(keys[1]);
+  // The next account hears nothing of it.
+  sessionStorage.setItem("platform-token", "bob");
+  rerender(<FoodMerge key="bob" food={a} onMerged={onMerged} />);
+  await act(async () => answer(DONE));
+  expect(onMerged).not.toHaveBeenCalled();
+  expect(merge()).not.toHaveTextContent("was merged into");
 });
 
 test("says which copies are not listed", async () => {
@@ -410,9 +694,11 @@ test("keeps a decision only while its values are the same", async () => {
   categories = [foods, sizes("2", "60"), categories[2]];
   again();
   await waitFor(() => expect(use()).not.toBeChecked());
-  expect(await changed()).toHaveTextContent(
-    "One decision was about a changed value. Decide it again.",
-  );
+  expect(
+    screen.getByText(
+      "One decision was about a changed value. Decide it again.",
+    ),
+  ).toBeVisible();
   expect(screen.getByLabelText(/Use the retired food’s: 60 g/)).toBeVisible();
   expect(last(calls).decisions).toEqual({});
 });
@@ -476,7 +762,7 @@ test("a late preview reaches no other account or pair", async () => {
   again();
   await waitFor(() => expect(waiting).toHaveLength(3));
   sessionStorage.setItem("platform-token", "bob");
-  rerender(<FoodMerge key="bob" food={a} />);
+  rerender(<FoodMerge key="bob" food={a} onMerged={vi.fn()} />);
   await act(async () => waiting[2](reply()));
   expect(screen.queryByText("Keep", { exact: false })).toBeNull();
 });
@@ -890,7 +1176,7 @@ test("a row waits only for a decision that can change it", async () => {
   ).toBeInTheDocument();
 });
 
-test("only the amounts in a total make it an estimate", async () => {
+test("one estimate makes the whole amount an estimate", async () => {
   await open(
     reply({
       buckets: [
@@ -898,6 +1184,7 @@ test("only the amounts in a total make it an estimate", async () => {
           ...grams,
           active: "100",
           stale: "50",
+          total: "150",
           needs_count: true,
           amounts: [
             { food_id: "a", value: "100", estimated: false, stale: false },
@@ -908,6 +1195,7 @@ test("only the amounts in a total make it an estimate", async () => {
     }),
   );
   const stock = screen.getByRole("region", { name: "Counted in g" });
-  expect(stock).toHaveTextContent("Proposed total · 100 g");
-  expect(stock).toHaveTextContent("Count needed: about 50 g");
+  expect(stock).toHaveTextContent("Scallions (retired) · 100 g now");
+  expect(stock).toHaveTextContent("Green onions (kept) · about 50 g now");
+  expect(stock).toHaveTextContent("the merge leaves about 150 g");
 });

@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { FoodMerge } from "./FoodMerge";
 import { readable } from "./readableAmount";
+import { stockAction } from "./StockPanel";
 import { usePanelRequest } from "./usePanelRequest";
 
 type Relation = {
@@ -73,12 +74,18 @@ type Detail = Food & {
   knowledge?: Knowledge;
 };
 
-function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
+function FoodKnowledge({
+  knowledge,
+  open = false,
+}: {
+  knowledge?: Knowledge;
+  open?: boolean;
+}) {
   if (!knowledge) return null;
   const measure = (amount: Measure) =>
     [amount.value, amount.unit].filter(Boolean).join(" ");
   return (
-    <details>
+    <details open={open}>
       <summary>Measurements, calculations and defaults</summary>
       <h4>Measurement evidence</h4>
       {!knowledge.evidence.length && <p>No recorded evidence.</p>}
@@ -119,8 +126,8 @@ function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
         ))}
         {knowledge.history.map((h) => (
           <li key={h.id}>
-            {h.action} · {readable(h.after_value, h.unit)} {h.unit} ·{" "}
-            {h.created_at}
+            {stockAction(h.action)} · {readable(h.after_value, h.unit)} {h.unit}{" "}
+            · {h.created_at}
           </li>
         ))}
       </ul>
@@ -422,6 +429,8 @@ export function CatalogPanel({
   const [results, setResults] = useState<Food[]>([]);
   const [truncated, setTruncated] = useState(false);
   const [detail, setDetail] = useState<Detail | null>(null);
+  const [merged, setMerged] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
   const [attention, setAttention] = useState<Attention[] | null>(null);
   const [categories, setCategories] = useState<Category[] | null>(null);
   const [categoryName, setCategoryName] = useState("");
@@ -440,11 +449,21 @@ export function CatalogPanel({
     const food = await read<Detail>("/catalog/foods/" + encodeURIComponent(id));
     if (!food) return;
     setDetail(food);
+    setMerged("");
     setAlias("");
     setTarget("");
     setNote("");
     setFactor("");
   }
+  /** Opens the food that another was merged into. The one it was opened from is no longer listed. */
+  const showMerged = (retired: string, survivor: string) =>
+    void run(async () => {
+      setResults((found) => found.filter((food) => food.id !== retired));
+      await open(survivor);
+      setMerged(survivor);
+      // The button that had the focus is gone with the retired food.
+      heading.current?.focus();
+    });
   const change = (suffix: string, data: object) =>
     run(async () => {
       if (!detail) return;
@@ -501,9 +520,14 @@ export function CatalogPanel({
       />
       {detail && (
         <section aria-label="Food detail">
-          <h3>
+          <h3 ref={heading} tabIndex={-1}>
             {detail.name} {detail.form && "(" + detail.form + ")"}
           </h3>
+          {merged === detail.id && (
+            <p role="status">
+              The foods were merged into this one. Its stock is below.
+            </p>
+          )}
           <p>Status · {detail.state}</p>
           {detail.state === "draft" && (
             <button
@@ -608,7 +632,10 @@ export function CatalogPanel({
           >
             Approve relationship
           </button>
-          <FoodKnowledge knowledge={detail.knowledge} />
+          <FoodKnowledge
+            knowledge={detail.knowledge}
+            open={merged === detail.id}
+          />
           <h4>Recipes using this food</h4>
           <ul>
             {detail.recipes.map((r) => (
@@ -619,7 +646,11 @@ export function CatalogPanel({
               </li>
             ))}
           </ul>
-          <FoodMerge key={detail.id} food={detail} />
+          <FoodMerge
+            key={detail.id}
+            food={detail}
+            onMerged={(survivor) => showMerged(detail.id, survivor)}
+          />
         </section>
       )}
       <h3>Household categories</h3>

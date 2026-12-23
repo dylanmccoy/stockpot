@@ -636,5 +636,6 @@ def test_a_preview_changes_nothing(kitchen):
 def test_no_merge_route_exists(platform):
     paths = platform.app.openapi()["paths"]
     assert "/api/catalog/foods" in paths
-    # P13A1b added a preview. Applying one is P13A2b's.
-    assert [path for path in paths if "merge" in path and path != "/api/imports/{import_id}/merge"] == ["/api/foods/merges/preview"]
+    # P13A1b added a preview and P13A2b the merge itself, which needs its digest.
+    assert [path for path in paths if "merge" in path and path != "/api/imports/{import_id}/merge"] == [
+        "/api/foods/merges/preview", "/api/foods/merges"]

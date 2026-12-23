@@ -53,13 +53,22 @@ def preview(connection, actor, payload):
 
     Another member reads other rows, so theirs can differ. An equal one proves nothing about who asked.
     """
-    household = actor["household_id"]
-    merge, found = food_merge.work_out(connection, actor, payload.source_id, payload.survivor_id,
-                                       redirects=food_redirects.saved(connection, household), decisions=payload.decisions)
-    return _Preview(connection, actor, merge).reply(found)
+    return work_out(connection, actor, payload)[0]
 
 
-def _hash(value):
+def work_out(connection, actor, payload):
+    """The preview, the merge behind it and each saved record it found, also those of other members.
+
+    Only the first may be shown. The others are for saving the merge.
+    """
+    merge, found = food_merge.work_out(
+        connection, actor, payload.source_id, payload.survivor_id,
+        redirects=food_redirects.saved(connection, actor["household_id"]), decisions=payload.decisions)
+    preview = _Preview(connection, actor, merge)
+    return preview.reply(found), merge, preview.uses
+
+
+def digest_of(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
 
 
@@ -71,6 +80,7 @@ class _Preview:
         self.rows = {kind: [] for kind in KINDS}
         self.private = {kind: [] for kind in KINDS}
         self.keys = {}
+        self.uses = []
 
     def reply(self, found):
         names = _Names(self.connection, self.household)
@@ -105,7 +115,7 @@ class _Preview:
         return "resolve" if row["kind"] in READ_AS_SURVIVOR else "move"
 
     def _list(self, row):
-        self.rows[row["kind"]].append({**row, "ref": _ref(row), "mark": _hash([row.get("version") or row["hash"], row["group"]])})
+        self.rows[row["kind"]].append({**row, "ref": _ref(row), "mark": digest_of([row.get("version") or row["hash"], row["group"]])})
 
     def _hide(self, owner, kind, group, treatment, place, content):
         """List a row of another member without anything that says what is in it."""
@@ -127,7 +137,7 @@ class _Preview:
                         capability in ("food.choice", "food.identity", "food.substitution") and value in self.merge.members):
                     record = {"capability": capability, "subject": subject, "value": value, **unit_of(capability, subject)}
                     row = {"kind": "learned_preference", "key": {"capability": capability, "subject": subject},
-                           "hash": _hash(record), "record": record}
+                           "hash": digest_of(record), "record": record}
                     self._list({**row, "name": names.of(row), "group": EDITABLE, "treatment": "recompute"})
 
     def _records(self):
@@ -135,12 +145,13 @@ class _Preview:
         wanted = self.retired | {row["id"] for row in self.rows["relationship"] if self.retired & set(row["binding"].values())}
         for module in OWNERS:
             for use in module.naming(self.connection, self.household, wanted):
+                self.uses.append(use)
                 treatment = "unchanged" if use.group == IMMUTABLE else "resolve"
                 if use.owner not in (None, self.actor["id"]):
                     self._hide(use.owner, use.kind, use.group, treatment, use.place, [use.version, use.content])
                     continue
                 self._list({"kind": use.kind, **({"id": use.place} if isinstance(use.place, str) else {"key": use.place}),
-                            **({"hash": _hash(use.content)} if use.version is None else {"version": use.version}),
+                            **({"hash": digest_of(use.content)} if use.version is None else {"version": use.version}),
                             "name": use.name, "group": use.group, "treatment": treatment, "uses": use.uses})
 
     def _others_preferences(self):
@@ -182,7 +193,7 @@ class _Preview:
         """A hash of the pair, every row, each decision and the result. Names are left out, since they decide nothing."""
         rows = sorted([kind, row["ref"], row["mark"], row["treatment"], encode(row.get("proposed"))]
                       for kind in KINDS for row in self._all(kind))
-        return _hash([self.merge.source.id, self.survivor, rows, shown["buckets"], shown["tracking"], conflicts])
+        return digest_of([self.merge.source.id, self.survivor, rows, shown["buckets"], shown["tracking"], conflicts])
 
 
 def _ref(row):

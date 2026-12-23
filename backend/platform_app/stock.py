@@ -1,12 +1,14 @@
 """Household stock balances and immutable, transactional changes.
 
 A food that others were merged into can have several rows for one unit, state and basis, one for
-each food. `balances` reads them as one balance and `write` changes them as one. Nothing else may
-read or write `stock_balances`, apart from the merge preview, which lists the rows themselves, and a
-change of tracking mode, which marks them all as needing a count.
+each food. `balances` reads them as one balance and `write` changes them as one. A merge moves what
+they hold to the survivor's row through `transfer`. Nothing else may read or write `stock_balances`,
+apart from the merge preview and journal, which list the rows themselves, and a change of tracking
+mode, which marks them all as needing a count.
 """
 from datetime import datetime, timezone
 from fractions import Fraction
+from functools import partial
 import re
 from typing import Literal
 
@@ -191,6 +193,8 @@ def write(c, actor, p):
         if not targets:
             raise HTTPException(404, "Stock change not found")
         unit, state, basis = (targets[0][name] for name in ("unit", "state", "basis"))
+        if targets[0]["action"] == "transfer":
+            raise HTTPException(409, "This stock moved when two foods were merged. Make a present-day adjustment.")
         if targets[0]["mode"] != mode or targets[0]["action"] not in ("add", "remove", "recalibrate"):
             raise HTTPException(409, "This change cannot be reversed in the current mode")
     else:
@@ -247,7 +251,7 @@ def _entries(c, household, foods, identity):
 
 
 def _refuse_reversal(c, household, redirects, targets, mode):
-    """Refuse to undo a change twice, or one that a later check already settled."""
+    """Refuse to undo a change twice, or one that a later check or merge already settled."""
     if one(c, "SELECT id FROM stock_changes WHERE reverses_id IN (SELECT value FROM json_each(:ids))",
            ids=encode([target["id"] for target in targets])):
         raise HTTPException(409, "Change already reversed")
@@ -256,14 +260,14 @@ def _refuse_reversal(c, household, redirects, targets, mode):
     after = {food for target in targets for food in food_redirects.path(redirects, target["food_id"])}
     if one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))
             AND sequence>:seq AND (action='mode' OR (unit=:u AND state=:s AND basis=:b
-            AND (:presence OR action IN ('recalibrate','reverse')))) LIMIT 1""", h=household, foods=encode(sorted(after)),
+            AND (:presence OR action IN ('recalibrate','reverse','transfer')))) LIMIT 1""", h=household, foods=encode(sorted(after)),
             seq=targets[-1]["sequence"], u=targets[0]["unit"], s=targets[0]["state"], b=targets[0]["basis"],
             presence=mode == "presence"):
         raise HTTPException(409, PROTECTED)
 
 
 # Said when an older change can no longer be undone.
-PROTECTED = "A later check or correction protects this balance. Make a present-day adjustment."
+PROTECTED = "A later check, correction or food merge protects this balance. Make a present-day adjustment."
 
 
 def _undo_amounts(ledger, targets):
@@ -354,21 +358,75 @@ class _Ledger:
             self._set(food, word, self.estimated if estimated is None else row["estimated"] or estimated, reverses.get(food))
 
     def save(self):
-        c, now, entries = self.c, datetime.now(timezone.utc).isoformat(), []
-        household = dict(h=self.actor["household_id"], u=self.place["unit"], s=self.place["state"], b=self.place["basis"])
+        now, entries = datetime.now(timezone.utc).isoformat(), []
         for step in self.steps:
-            told, identity = step.pop("told"), uid()
-            execute(c, """INSERT INTO stock_balances(household_id,food_id,unit,state,basis,value,estimated,version,stale)
-                VALUES (:h,:f,:u,:s,:b,:after,:e,:v,0) ON CONFLICT(household_id,food_id,unit,state,basis)
-                DO UPDATE SET value=excluded.value,estimated=excluded.estimated,version=excluded.version,stale=0""",
-                **household, **{name: step[name] for name in ("f", "after", "e", "v")})
-            execute(c, """INSERT INTO stock_changes(id,household_id,food_id,unit,state,basis,mode,action,before_value,
-                after_value,before_estimated,estimated,version,actor_id,created_at,reason,reverses_id,first_id)
-                VALUES (:id,:h,:f,:u,:s,:b,:mode,:action,:before,:after,:be,:e,:v,:actor,:time,:reason,:rev,:first)""",
-                **household, **step, id=identity, mode=self.mode, action=self.p.action, actor=self.actor["id"], time=now,
-                reason=self.p.reason, first=entries[0]["id"] if entries else None)
+            told = step.pop("told")
+            identity = _enter(self.c, self.actor, self.place, step, mode=self.mode, action=self.p.action, time=now,
+                              reason=self.p.reason, first=entries[0]["id"] if entries else None)
             entries.append({"id": identity, **told})
         return entries
+
+
+def _enter(c, actor, place, step, *, mode, action, time, reason, first, stale=0, merge=None):
+    """Save one row as `step` leaves it, with its ledger entry. Returns the entry's ID."""
+    household = dict(h=actor["household_id"], u=place["unit"], s=place["state"], b=place["basis"])
+    execute(c, """INSERT INTO stock_balances(household_id,food_id,unit,state,basis,value,estimated,version,stale)
+        VALUES (:h,:f,:u,:s,:b,:after,:e,:v,:stale) ON CONFLICT(household_id,food_id,unit,state,basis)
+        DO UPDATE SET value=excluded.value,estimated=excluded.estimated,version=excluded.version,stale=excluded.stale""",
+        **household, **{name: step[name] for name in ("f", "after", "e", "v")}, stale=stale)
+    identity = uid()
+    execute(c, """INSERT INTO stock_changes(id,household_id,food_id,unit,state,basis,mode,action,before_value,
+        after_value,before_estimated,estimated,version,actor_id,created_at,reason,reverses_id,first_id,merge_id)
+        VALUES (:id,:h,:f,:u,:s,:b,:mode,:action,:before,:after,:be,:e,:v,:actor,:time,:reason,:rev,:first,:merge)""",
+        **household, **step, id=identity, mode=mode, action=action, actor=actor["id"], time=time, reason=reason,
+        first=first, merge=merge)
+    return identity
+
+
+def transfer(c, actor, foods, counts, *, merge, time, reasons):
+    """Move what each retired food holds to the row of the survivor, `foods[0]`. Returns how many amounts moved.
+
+    Each amount is two entries, one out of the retired food and one into the survivor. `counts` says for
+    each unit, state and basis whether the whole then needs a count, also where only the survivor has a row.
+    `reasons` has the words for a retired food's entry and for the survivor's. No version may fall, or a
+    change read before the merge would pass.
+    """
+    places = {}
+    for row in execute(c, """SELECT * FROM stock_balances WHERE household_id=:h
+            AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY unit,state,basis""",
+            h=actor["household_id"], foods=encode(foods)).mappings():
+        places.setdefault((row["unit"], row["state"], row["basis"]), {})[row["food_id"]] = row
+    moved = 0
+    for (unit, state, basis), rows in places.items():
+        presence, stale = unit == "presence", int(counts[unit, state, basis])
+        enter = partial(_enter, c, actor, {"unit": unit, "state": state, "basis": basis},
+                        mode="presence" if presence else "quantity", action="transfer", time=time, merge=merge)
+        own = rows.get(foods[0])
+        for row in (rows[food] for food in foods[1:] if food in rows):
+            plain = not (presence or Fraction(row["value"]) or row["estimated"] or row["stale"])
+            if plain and own and own["stale"] == stale:
+                continue
+            held = own or {"value": "unknown" if presence else "0", "estimated": 0, "version": 0}
+            if not presence:
+                value = str(Fraction(held["value"]) + Fraction(row["value"]))
+            else:
+                value = row["value"] if own is None or own["value"] == row["value"] else "unknown"
+            out = enter(dict(f=row["food_id"], before=row["value"], be=row["estimated"], after="unknown" if presence else "0",
+                             e=0, v=row["version"] + 1, rev=None), reason=reasons[0], first=None)
+            if presence:
+                # A word cannot be 0. Left behind, it would have to agree with every later one.
+                execute(c, """DELETE FROM stock_balances WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s
+                    AND basis=:b""", h=actor["household_id"], f=row["food_id"], u=unit, s=state, b=basis)
+            own = {"value": value, "estimated": int(held["estimated"] or row["estimated"]), "stale": stale,
+                   "version": held["version"] + (row["version"] if presence else 0) + 1}
+            enter(dict(f=foods[0], before=held["value"], be=held["estimated"], after=value,
+                       e=own["estimated"], v=own["version"], rev=None), reason=reasons[1], first=out, stale=stale)
+            moved += 1
+        if own and own["stale"] != stale:
+            execute(c, """UPDATE stock_balances SET stale=:stale,version=version+1
+                WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b""",
+                stale=stale, h=actor["household_id"], f=foods[0], u=unit, s=state, b=basis)
+    return moved
 
 
 def naming(c, household, wanted):

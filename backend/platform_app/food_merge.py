@@ -15,7 +15,7 @@ from typing import NamedTuple
 from fastapi import HTTPException
 
 from platform_app import groceries, measurement_evidence, preferences, stock
-from platform_app.catalog import visible
+from platform_app.catalog import retired_relations, visible
 from platform_app.catalog_values import key
 from platform_app.food_redirects import resolve, standing_for
 from platform_app.persistence import encode, execute
@@ -24,6 +24,16 @@ from platform_app.preference_subjects import parse_subject, unit_of
 # `keep` uses the survivor's value, `redirect` moves the source's over it, and `retire` stops
 # using a relationship in this household. No row is deleted by any of them.
 KEEP, REDIRECT, RETIRE = "keep", "redirect", "retire"
+
+
+class UnknownDecision(HTTPException):
+    """A decision that the foods, as they are now, do not ask for.
+
+    Sent with a new request it is a mistake. Sent with a digest it was asked for once, so the foods changed.
+    """
+
+    def __init__(self, message):
+        super().__init__(422, message)
 
 
 class Side(NamedTuple):
@@ -69,7 +79,7 @@ def work_out(connection, actor, source_id, survivor_id, *, redirects, decisions)
     merge.evidence()
     buckets = merge.balances(tracking)
     if decisions.keys() - {conflict["id"] for conflict in merge.conflicts}:
-        raise HTTPException(422, "A decision names a conflict that does not exist. Preview again.")
+        raise UnknownDecision("A decision names a conflict that does not exist. Preview again.")
     return merge, {"source": _named(asked[0], source), "survivor": _named(asked[1], survivor), "rows": merge.rows,
                    "buckets": buckets, "tracking": tracking, "conflicts": merge.conflicts,
                    "confirmable": all(conflict["decision"] for conflict in merge.conflicts)}
@@ -127,7 +137,7 @@ class Merge:
         """Name a conflict and return its decision, or None while it is open."""
         decision = self.decisions.get(identity)
         if identity in self.decisions and decision not in allowed:
-            raise HTTPException(422, f"That decision is not available for this conflict: {identity}")
+            raise UnknownDecision(f"That decision is not available for this conflict: {identity}")
         self.conflicts.append({"id": identity, "kind": kind, "rows": [_reference(row) for row in rows],
                                "allowed": list(allowed), "decision": decision})
         return decision
@@ -143,7 +153,7 @@ class Merge:
         chosen = [row for name, row in others if self._decide(
             f"{kind}:{name}", kind, [row, *([own] if own else []), *behind], (KEEP, REDIRECT)) == REDIRECT]
         if len(chosen) > 1:
-            raise HTTPException(422, "Only one value can replace the survivor's")
+            raise UnknownDecision("Only one value can replace the survivor's")
         return chosen[0] if chosen else own
 
     def _retire_if_decided(self, kind, relationship):
@@ -187,10 +197,13 @@ class Merge:
         """Compare the relationships of both foods as they stand now and as they would after the merge."""
         now, after = {}, {}
         relations = self._visible_rows("food_relations")
+        retired = retired_relations(self.connection, self.household)
         for relation in relations:
             ends = tuple(resolve(self.redirects, relation[end]) for end in ("source_id", "target_id"))
             now[relation["id"]] = ends
             after[relation["id"]] = tuple(self.survivor.id if end == self.source.id else end for end in ends)
+        used_now, used_after = ({identity: ends for identity, ends in every.items() if identity not in retired}
+                                for every in (now, after))
         rows, alike = {}, {}
         for relation in relations:
             identity = relation["id"]
@@ -198,12 +211,14 @@ class Merge:
                 continue
             row = rows[identity] = self._add("relationship", relation, _ends(relation["source_id"], relation["target_id"]),
                                              _ends(*after[identity]))
-            if after[identity][0] == after[identity][1]:
+            if identity in retired:
+                row["proposed"] = None  # An earlier merge decided this.
+            elif after[identity][0] == after[identity][1]:
                 if now[identity][0] == now[identity][1]:
                     row["proposed"] = None  # An earlier merge already closed it on itself, so it is no longer used.
                 else:
                     self._retire_if_decided("self_link", row)
-            elif self.source.id in now[identity] and _returns(after, identity) and not _returns(now, identity):
+            elif self.source.id in now[identity] and _returns(used_after, identity) and not _returns(used_now, identity):
                 self._retire_if_decided("cycle", row)
             else:
                 alike.setdefault((relation["kind"], *after[identity]), []).append(row)
@@ -370,7 +385,10 @@ def _reads(mode, unit):
 
 
 def _bucket(place, amounts, mode):
-    """`in_use` is whether the proposed tracking reads this unit at all. Presence words are never added."""
+    """`in_use` is whether the proposed tracking reads this unit at all. Presence words are never added.
+
+    `total` is the one balance that the merge leaves. All of it needs a count if any part of it does.
+    """
     presence = place["unit"] == "presence"
 
     def combined(values):
@@ -382,7 +400,7 @@ def _bucket(place, amounts, mode):
 
     active, stale = ([amount["value"] for amount in amounts if amount["stale"] == wanted] for wanted in (False, True))
     differ = presence and len(set(active)) > 1
-    return {**place, "active": combined(active), "stale": combined(stale),
+    return {**place, "active": combined(active), "stale": combined(stale), "total": combined([*active, *stale]),
             "estimated": any(amount["estimated"] for amount in amounts), "needs_count": bool(stale) or differ,
             "in_use": _reads(mode, place["unit"]), "amounts": amounts}
 

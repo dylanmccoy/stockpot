@@ -72,14 +72,21 @@ def names_for(connection, household, redirects, food_id):
         foods=encode(food_redirects.alike(redirects, food_id))).scalars())
 
 
+def retired_relations(connection, household):
+    """The IDs of the relationships this household stopped using in a merge. Their rows stay for what names them."""
+    return set(execute(connection, "SELECT relation_id FROM retired_relations WHERE household_id=:h", h=household).scalars())
+
+
 def live_relations(connection, household, redirects):
     """The household's relationships between the foods that are in use now, by ID.
 
-    One between two foods that became the same is gone. Where several became the same, the one whose
-    foods were merged most recently counts, and one that names both foods in use comes first.
+    One that a merge retired or that is between two foods that became the same is gone. Where several
+    became the same, the one whose foods were merged most recently counts, and one that names both
+    foods in use comes first.
     """
+    retired = retired_relations(connection, household)
     relations = [dict(row) for row in execute(connection, """SELECT * FROM food_relations
-        WHERE household_id IS NULL OR household_id=:h ORDER BY id""", h=household).mappings()]
+        WHERE household_id IS NULL OR household_id=:h ORDER BY id""", h=household).mappings() if row["id"] not in retired]
     if not redirects:
         return relations
     found = {}

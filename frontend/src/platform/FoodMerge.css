@@ -55,3 +55,10 @@
   border-inline-start: 4px solid #8a5a00;
   padding-inline-start: 0.75rem;
 }
+
+/* It only turns the picker off while a merge is saved. */
+.merge-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}

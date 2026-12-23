@@ -81,6 +81,10 @@ def tracking_snapshot(c, household):
 
 
 def record_mode_changes(c, actor, affected):
+    """Ask for a new count of each food whose mode is no longer the one it had, and say so in its history.
+
+    A row that a merge emptied stays as it is. It would only add “0” to the history when the count comes.
+    """
     h = actor["household_id"]
     tracking = tracking_preferences(c, h)
     for food in affected:
@@ -88,10 +92,18 @@ def record_mode_changes(c, actor, affected):
         if new_mode == food["mode"]:
             continue
         execute(c, """UPDATE stock_balances SET stale=1,version=version+1
-            WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))""", h=h,
+            WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))
+            AND NOT (food_id<>:f AND value='0' AND estimated=0 AND stale=0 AND EXISTS (SELECT 1 FROM stock_balances own
+                WHERE own.household_id=:h AND own.food_id=:f AND own.unit=stock_balances.unit
+                AND own.state=stock_balances.state AND own.basis=stock_balances.basis))""", h=h, f=food["id"],
             foods=encode(food_redirects.alike(tracking.redirects, food["id"])))
-        execute(c, """INSERT INTO stock_changes(id,household_id,food_id,unit,state,basis,mode,action,
-            before_value,after_value,before_estimated,estimated,version,actor_id,created_at,reason)
-            VALUES (:id,:h,:f,'mode','','',:m,'mode',:before,:after,0,0,0,:a,:time,:reason)""",
-            id=uid(), h=h, f=food["id"], m=new_mode, before=food["mode"], after=new_mode,
-            a=actor["id"], time=datetime.now(timezone.utc).isoformat(), reason="Tracking mode changed")
+        log_mode_change(c, actor, food["id"], food["mode"], new_mode)
+
+
+def log_mode_change(c, actor, food, before, after):
+    """Say in a food's stock history that it is tracked in another way."""
+    execute(c, """INSERT INTO stock_changes(id,household_id,food_id,unit,state,basis,mode,action,
+        before_value,after_value,before_estimated,estimated,version,actor_id,created_at,reason)
+        VALUES (:id,:h,:f,'mode','','',:m,'mode',:before,:after,0,0,0,:a,:time,:reason)""",
+        id=uid(), h=actor["household_id"], f=food, m=after, before=before, after=after,
+        a=actor["id"], time=datetime.now(timezone.utc).isoformat(), reason="Tracking mode changed")

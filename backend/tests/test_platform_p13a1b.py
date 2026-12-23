@@ -32,8 +32,8 @@ TABLES = {
     "cook_record": "cook_records", "meal_cook_record": "meal_cook_records", "leftover_credit": "meal_cook_scopes",
     "stock_change": "stock_changes"}
 COPIES = {"operations", "observations", "learning_runs", "owned_jobs"}
-# Which food stands for which is not a record of either. The preview follows it.
-IDENTITY = {"food_redirects"}
+# Which food stands for which, and how that came about, is not a record of either. The preview follows it.
+IDENTITY = {"food_redirects", "food_merges"}
 
 
 class Kitchen(Foods):

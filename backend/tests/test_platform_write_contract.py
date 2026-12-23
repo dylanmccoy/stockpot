@@ -145,6 +145,7 @@ STALE = {
     "POST /api/challenges/{challenge_id}/assign-family": {"version": "challenge_changed"},
     "POST /api/stock/recalibrate-package": {"version": "stock_changed"},
     "POST /api/stock/settings": {"preview_digest": "preview_changed"},
+    "POST /api/foods/merges": {"preview_digest": "preview_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"job_id": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
     "POST /api/food-proposals/{proposal_id}/retry-term": {"job_id": "proposal_changed"},
@@ -199,6 +200,11 @@ class Kitchen:
         response = self.client.request(method, url, json={**key, **body})
         assert response.is_success, (method, url, response.text)
         return response.json()
+
+    def track(self, food, mode):
+        body = {"scope": "food", "target": food, "mode": mode}
+        seen = self.send("POST", "/api/stock/settings/preview", body, keyed=False)
+        return self.send("POST", "/api/stock/settings", {**body, "preview_digest": seen["preview_digest"]})
 
     def recipe(self, title="Soup"):
         choice = {"food": "Wheat flour", "food_id": "food:flour", "amount": {"value": "800", "unit": "g"}}
@@ -829,6 +835,19 @@ def _(k):
     body = {"operation_id": "key", "scope": "food", "target": "food:butter", "mode": "quantity"}
     preview = k.client.post("/api/stock/settings/preview", json=unkeyed(body)).json()
     return {}, {**body, "preview_digest": preview["preview_digest"]}, {}
+
+
+@sample("POST /api/foods/merges")
+def _(k):
+    source, survivor, other = (fixtures.food(k.client, name, name)["id"] for name in ("Garden scallions", "Market scallions", "Leeks"))
+    for number, food in enumerate((source, survivor)):
+        k.track(food, "quantity")
+        fixtures.stock(k.client, food, "100", operation=f"stock-{number}")
+    relation = k.send("POST", f"/api/catalog/foods/{source}/relations",
+                      {"target_id": survivor, "kind": "satisfies", "note": "The same plant"})
+    body = {"source_id": source, "survivor_id": survivor, "decisions": {f"self_link:{relation['id']}": "retire"}}
+    preview = k.client.post("/api/foods/merges/preview", json=body).json()
+    return {}, {**body, "preview_digest": preview["preview_digest"]}, {"survivor_id": other, "decisions": {}}
 
 
 @sample("POST /api/measurements/evidence")

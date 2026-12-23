@@ -12,6 +12,7 @@ FOOD_ID = {
     "food_aliases": "food_id",
     "food_relations": "source_id target_id",
     "food_redirects": "source_id target_id",
+    "food_merges": "source_id survivor_id decisions effects",
     "stock_settings": "target",
     "stock_balances": "food_id",
     "purchase_defaults": "food_id",
@@ -65,6 +66,7 @@ NO_FOOD_ID = {
     "evaluation_runs": "id kind manifest_id baseline manifest settings started_at state finished_at report error_code",
     "food_aliases": "id name normalized",
     "food_categories": "id name normalized",
+    "food_merges": "id created_at",
     "food_proposals": "id occurrence_id task state digest created_at updated_at",
     "food_relations": "id kind note quantity_factor requested_unit substitute_unit",
     "foods": "name normalized form state",
@@ -126,7 +128,7 @@ NO_FOOD_ID = {
 # Every column that can hold the ID of a row that belongs to a food.
 INDIRECT = {
     "food_relations": {
-        "food_relations.id", "revisions.document", "import_drafts.document", "conversions.document",
+        "food_relations.id", "retired_relations.relation_id", "food_merges.decisions", "revisions.document", "import_drafts.document", "conversions.document",
         "prompt_exchanges.validated_document", "prompt_exchanges.draft_response", "cook_reviews.snapshot",
         "cook_records.result", "cook_sessions.snapshot", "food_proposals.frozen", "food_proposals.decision",
         "owned_jobs.frozen_input", "observations.envelope", "operations.response"},
