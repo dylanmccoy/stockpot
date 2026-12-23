@@ -69,8 +69,8 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 ## Boundaries
 
 - Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. Make every new write through [operations.run](operations.py), which checks for a saved reply before the feature checks stale versions and stores it with the effects and observations.
-- Give each new write route a sample in the [write contract](../tests/test_platform_write_contract.py). Refuse a stale edit through [stale.py](stale.py), and list its code there.
-- Raise refusals as [refusals.py](refusals.py) describes, and cut long lists with [lists.capped](lists.py).
+- Give each new write route a sample in the [write contract](../tests/test_platform_write_contract.py). Refuse a stale edit through [stale.py](stale.py), and list its code there. Every other refusal code is in [refusals.py](refusals.py).
+- Cut a long list short through [lists.py](lists.py).
 - Start every action on a cooking plan with [cook_plan.open_plan](cook_plan.py), and deduct a cook only through [draw_down.take](draw_down.py). See the [rules](../../.scratch/cooking-plan/spec.md#rules).
 - Keep revisions immutable. Extend [history.dependencies](history.py) when adding a durable reference. Add it to `REMOVAL_BLOCKS` there if it must stop a permanent removal. Recheck dependencies on purge. Follow the [schema policy](../../docs/platform/implementation.md#schema-changes). Edit the feature's `*_schema` module, import a new one in `database.py`, register it once in `FEATURES` and prove fresh creation, populated restart and same-schema restore.
 - Store and release source bytes only through `keep_bytes`, `stored_bytes` and `release_bytes` in [imports.py](imports.py). A new table that names a blob must be counted there.
