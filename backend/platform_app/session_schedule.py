@@ -46,7 +46,7 @@ def work_out(snapshot, recorded, asked, now):
     if outcome in ("impossible", "unproven") and solution["total_minutes"] is not None:
         solution = schedule.solve(snapshot, **options)
     row = {**asked, "saved_at": now.isoformat(), "from_at": start.isoformat(), "outcome": outcome, "solution": solution}
-    dated({**row, "version": 0})
+    dated({**row, "version": 0})  # Raises OverflowError now, not on every later read.
     return row
 
 

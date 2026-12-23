@@ -1621,6 +1621,21 @@ test("the form names its zone and starts plating at 0", async () => {
   expect(plan()).toHaveTextContent("Start at 12:00 PM to be ready at 12:05 PM");
 });
 
+test("plating minutes are sent as typed", async () => {
+  const { calls, user } = await open({
+    [SCHEDULE]: refuse(422, "Use nonnegative minutes, such as 5 or 1/2"),
+  });
+  await user.click(screen.getByText("Plan the times"));
+  await user.clear(plating());
+  await user.type(plating(), "1 1/2 ");
+  await user.click(button("Save schedule"));
+  await planText("Use nonnegative minutes, such as 5 or 1/2");
+  // Without its space this would be five and a half.
+  expect(sent(calls, SCHEDULE)[0].body).toMatchObject({
+    plating_minutes: "1 1/2",
+  });
+});
+
 test("a failed save keeps the input and the checks usable", async () => {
   const { calls, user } = await open({
     [SCHEDULE]: inTurn(

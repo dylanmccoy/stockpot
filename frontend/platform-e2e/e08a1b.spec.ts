@@ -44,7 +44,10 @@ const four = [
   recipe("Sauce", action("simmer", "5", "10")),
   recipe("Steak", action("sear", "10", "5")),
 ];
-const salad = recipe("Salad", action("dress", undefined, "0"));
+const salad = recipe("Salad", {
+  ...action("dress", undefined, "0"),
+  cue: "Until it glistens",
+});
 
 /** Starts cooking one dish of each recipe, away from the screen under test. */
 async function cook(page: Page, documents: object[]) {
@@ -211,6 +214,7 @@ test("a schedule by keyboard, with an untimed task to repair", async ({
     /Start by 5:45\sPM at the latest to be ready by 6:30\sPM, and earlier/,
   );
   await expect(plan(page)).toContainText("Hands-on time not recorded");
+  await expect(plan(page)).toContainText("Until it glistens");
   await page.screenshot({ path: "shots/e08a1b/untimed.png", fullPage: true });
   // Cooking goes on without the times.
   const boil = page.getByRole("checkbox", { name: /Boil it\.$/ });

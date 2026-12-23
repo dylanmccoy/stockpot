@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import type { Schedule, ScheduleRequest } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
 import { usePanelRequest } from "./usePanelRequest";
+import "./ScheduleForm.css";
 
 const HOUR = 3_600_000;
 
@@ -84,7 +85,7 @@ export function ScheduleForm({
         mode: shown.mode,
         ready_by_at: shown.mode === "ready_by" ? readyBy.toISOString() : null,
         time_zone: zone,
-        plating_minutes: shown.plating,
+        plating_minutes: shown.plating.trim(),
       });
       if (done && sameValue(latest.current, shown)) setTyped(null);
     });
@@ -135,7 +136,7 @@ export function ScheduleForm({
           inputMode="decimal"
           value={shown.plating}
           maxLength={32}
-          onChange={(e) => type({ plating: e.target.value.trim() })}
+          onChange={(e) => type({ plating: e.target.value })}
         />
       </label>
       <button type="submit" aria-disabled={busy}>

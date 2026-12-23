@@ -151,6 +151,25 @@ test("a dinner over midnight has a date on every time of the other day", () => {
   ]);
 });
 
+test("a dinner started now is dated from when its work can start", () => {
+  const { container } = show(
+    dinner({
+      mode: "start_now",
+      ready_by_at: null,
+      saved_at: "2027-01-02T04:59:40Z",
+      from_at: "2027-01-02T05:00:00Z",
+      ...none,
+      start_at: "2027-01-02T05:00:00Z",
+      finish_at: "2027-01-02T05:45:00Z",
+      dishes: [],
+      tasks: [],
+    }),
+  );
+  expect(container).toHaveTextContent(
+    "Times are for Saturday, January 2, 2027, in America/New_York time.",
+  );
+});
+
 test("a late dinner says by how much and what it starts from", () => {
   const { container } = show(
     dinner({
