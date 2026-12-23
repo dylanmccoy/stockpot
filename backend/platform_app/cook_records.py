@@ -11,6 +11,7 @@ from platform_app import cook_plan, operations, stock
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
+from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 
 
@@ -48,7 +49,7 @@ class Complete(Strict):
 def review(engine, actor, recipe_id, payload):
     def change(c):
         if cook_plan.read_recipe(c, actor, recipe_id).get("archived"):
-            raise HTTPException(409, "Unarchive the recipe before starting a new cook review")
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before starting a new cook review")
         plan = cook_plan.read_plan(c, actor, recipe_id)
         if plan["version"] != payload.version or plan["revision_id"] != payload.base_revision:
             raise stale_edit("cooking_plan_changed", "Plan changed. Reload before reviewing.", version=plan["version"])
@@ -96,7 +97,7 @@ def complete(engine, actor, payload):
         if not review:
             raise HTTPException(404, "Cook review not found")
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=payload.review_id):
-            raise HTTPException(409, "This cook review has already been recorded")
+            raise refuse(409, "already_closed", "This cook review has already been recorded")
         snapshot = json.loads(review["snapshot"])
         rows = snapshot["review"]["rows"]
         edits = {e.requirement_id: e for e in payload.edits}
@@ -221,7 +222,7 @@ def proposal(c, actor, cook_id):
         raise HTTPException(404, "Cook record not found")
     current = cook_plan.read_recipe(c, actor, row["recipe_id"])
     if current.get("archived"):
-        raise HTTPException(409, "Unarchive the recipe before proposing a revision")
+        raise refuse(409, "recipe_archived", "Unarchive the recipe before proposing a revision")
     document = current["document"]
     original = json.loads(row["original"])
     review = one(c, "SELECT snapshot FROM cook_reviews WHERE id=:id", id=row["review_id"])
@@ -248,7 +249,7 @@ def cancel(engine, actor, review_id):
         if not review:
             return {"cancelled": True}
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=review_id):
-            raise HTTPException(409, "This cook review has already been recorded")
+            raise refuse(409, "already_closed", "This cook review has already been recorded")
         operations.forget(c, review_id, "This cook review was cancelled")
         execute(c, "DELETE FROM cook_reviews WHERE id=:id", id=review_id)
         return {"cancelled": True}

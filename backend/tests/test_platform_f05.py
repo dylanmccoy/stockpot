@@ -23,7 +23,7 @@ PREF = {**FLOUR, "operation_id": "pref", "unit": "g"}
 GRAMS = {**FLOUR, "food_id": None, "unit": "g"}
 SAVED = {"food_key": "name:flour", "state": "sifted", "basis": "consumption", "unit": "g"}
 WRITES = [(EVIDENCE, MEASURE), (ACCOUNTING, PREF)]
-CONFLICT = {"detail": "Idempotency key was used for different input"}
+CONFLICT = {"detail": {"code": "key_reused", "message": "Idempotency key was used for different input"}}
 
 
 def evidence(identity):
@@ -51,7 +51,7 @@ def test_measurement_routes_preserve_contracts(platform):
     guest = platform.client()
     for path, body in WRITES:
         for response in (guest.get(path), guest.post(path, json=body)):
-            assert response.status_code == 401 and response.json() == {"detail": "Sign in required"}
+            assert response.status_code == 401 and response.json()["detail"]["message"] == "Sign in required"
     alice, bob = platform.register(), platform.register("bob")
     saved = alice.post(EVIDENCE, json=MEASURE)
     assert saved.status_code == 200 and saved.json()["id"]
@@ -74,10 +74,10 @@ def test_measurement_validation_and_household_scope(platform, path, body):
     before = effects(platform)
     linked = {**body, "food_id": food["id"]}
     foreign = bob.post(path, json={**linked, "food": food["name"]})
-    assert foreign.status_code == 404 and foreign.json() == {"detail": "Catalog item not found"}
+    assert foreign.status_code == 404 and foreign.json()["detail"]["message"] == "Catalog item not found"
     mismatch = alice.post(path, json=linked)
-    assert mismatch.status_code == 422 and mismatch.json() == {
-        "detail": "Food wording does not match the selected identity"}
+    assert mismatch.status_code == 422 and mismatch.json()["detail"] == {
+        "code": "invalid_request", "message": "Food wording does not match the selected identity"}
     invalid = ([{"to_amount": {"value": "0", "unit": "g"}}, {"provenance": "derived"}]
                if path == EVIDENCE else [{"unit": " "}, {"unit": "g" * 81}])
     for patch in [*invalid, {"operation_id": "k" * 129}, {"food": ""}, {"actor_id": "bob"}]:

@@ -253,6 +253,6 @@ def test_file_edit_preview_refuses_the_food_its_save_refuses(tmp_path):
         refused = client.put(base + "/interchange", headers=auth, json={**sent, "operation_id": "edit"})
         assert refused.status_code == 422, refused.text
         assert not seen["valid"]
-        assert seen["errors"] == [{"path": "ingredients", "message": refused.json()["detail"],
+        assert seen["errors"] == [{"path": "ingredients", "message": refused.json()["detail"]["message"],
                                    "hint": "Repair the food choices."}]
     app.state.engine.dispose()

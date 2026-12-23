@@ -353,7 +353,7 @@ def test_purge_blocked_by_open_review(client):
     assert preview["dependent_conversions"] == 1
     blocked = lifecycle("purge", "purge", preview_digest=preview["preview_digest"])
     assert blocked.status_code == 409
-    assert "conversion" in blocked.json()["detail"]
+    assert "conversion" in blocked.json()["detail"]["message"]
     assert decide(client, auth, conversion, "cancel").status_code == 200
     preview = purge_preview(client, url, headers=auth)
     assert "dependent_conversions" not in preview

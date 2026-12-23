@@ -70,7 +70,7 @@ def test_restoring_a_link_to_another_households_recipe_is_refused(client, app):
     before = stored(app)
 
     refused = lifecycle(client, auth, head, "restore", "restore", revision_id=parent["revision_id"])
-    assert refused.status_code == 404 and refused.json()["detail"] == "Linked recipe not found"
+    assert refused.status_code == 404 and refused.json()["detail"]["message"] == "Linked recipe not found"
     assert client.get(url(parent), headers=auth).json() == head
     assert stored(app) == before
 

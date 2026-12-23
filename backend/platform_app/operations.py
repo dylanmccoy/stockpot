@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from platform_app.database import one, write_transaction
 from platform_app.persistence import encode, execute
+from platform_app.refusals import refuse
 
 REUSED = "Idempotency key was used for different input"
 
@@ -36,7 +37,7 @@ def prior(connection, actor, key, action, data):
     if not saved:
         return None
     if saved["payload_hash"] != _hash(action, data):
-        raise HTTPException(409, REUSED)
+        raise refuse(409, "key_reused", REUSED)
     response = json.loads(saved["response"])
     if "_forgotten" in response:
         raise HTTPException(410, response["_forgotten"])

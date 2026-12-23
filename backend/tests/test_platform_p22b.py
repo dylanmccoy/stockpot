@@ -291,7 +291,7 @@ def test_retry_limit(bench):
         view = bench.retried(view, 0, after, wrong)
     assert view["retries_left"] == 0 and not view["review"]["terms"][0]["can_retry"]
     refused = bench.retry(view, 0, 4)
-    assert refused.status_code == 409 and "3 retries" in refused.json()["detail"]
+    assert refused.status_code == 409 and "3 retries" in refused.json()["detail"]["message"]
     assert bench.approved(view, 2)["state"] == "approved"
 
 
@@ -395,7 +395,7 @@ def test_conflicting_units_stay_flagged(bench):
                                           words("food", 13, 18)])
     refused = bench.approve_terms(view, 0, 3)
     assert refused.status_code == 422
-    assert refused.json()["detail"] == "Resolve “cups/500 g” before saving the amount."
+    assert refused.json()["detail"]["message"] == "Resolve “cups/500 g” before saving the amount."
     after = bench.approved(view, 3)
     assert after["decision"]["unresolved"] == ["2 cups/500 g"]
     line = bench.line(recipe)
@@ -428,8 +428,8 @@ def test_partial_approval(bench):
 def test_partial_approval_needs_the_unit(bench):
     recipe, view = bench.reviewed(GLUGS, GLUGS_TERMS)
     refused = bench.approve_terms(view, 0, 2)
-    assert refused.status_code == 422 and refused.json()["detail"] == "Resolve “glugs” before saving the amount."
-    assert bench.approve_terms(view, 0, 1, 2).json()["detail"] == "Only accepted parts can be approved."
+    assert refused.status_code == 422 and refused.json()["detail"]["message"] == "Resolve “glugs” before saving the amount."
+    assert bench.approve_terms(view, 0, 1, 2).json()["detail"]["message"] == "Only accepted parts can be approved."
     assert bench.approve_terms(view, 9).status_code == 422
     assert bench.count("revisions") == 1 and bench.view(view)["state"] == "open"
     after = bench.approved(view, 2)
@@ -444,9 +444,9 @@ def test_only_parser_readings_apply(bench):
     assert [x["state"] for x in view["review"]["terms"]] == ["accepted"] * 4
     refused = bench.approve_terms(view, 0, 1, 2, 3)
     assert refused.status_code == 422
-    assert refused.json()["detail"] == "The ingredient parser reads these parts differently."
+    assert refused.json()["detail"]["message"] == "The ingredient parser reads these parts differently."
     assert bench.count("revisions") == 1
-    assert bench.approve_terms(view, 2, 3).json()["detail"] == "Select the amount too."
+    assert bench.approve_terms(view, 2, 3).json()["detail"]["message"] == "Select the amount too."
 
 
 def test_unchanged_reading_adds_no_revision(bench):
@@ -653,7 +653,7 @@ def test_lines_that_cannot_be_reviewed(bench):
               for requirement in detailed]
     for recipe, reason in cases:
         refused = bench.request(recipe)
-        assert (refused.status_code, refused.json()["detail"]) == (422, reason)
+        assert (refused.status_code, refused.json()["detail"]["message"]) == (422, reason)
         listed = bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals", params={
             "task": SPANS, "occurrence_id": recipe["document"]["ingredients"][0]["id"]}).json()
         assert listed["line"]["problem"] == reason

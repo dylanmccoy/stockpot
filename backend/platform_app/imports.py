@@ -15,6 +15,7 @@ from platform_app.database import one, write_transaction
 from platform_app.lists import capped
 from platform_app import components as component_links, operations
 from platform_app.observations import Observation, record
+from platform_app.refusals import refuse
 from platform_app.stages import queue_new_import, stop_import
 from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, execute, normalize,
     promote_group_labels, uid, write_recipe)
@@ -416,8 +417,7 @@ def query_free(url):
 
 
 def imported_before(matches):
-    return HTTPException(409, {"message": "This source was imported before.",
-                               **capped("matches", matches, MATCH_LIMIT)})
+    return refuse(409, "imported_before", "This source was imported before.", **capped("matches", matches, MATCH_LIMIT))
 
 
 def existing_url_matches(engine, actor, url):

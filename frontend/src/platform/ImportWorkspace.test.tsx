@@ -220,10 +220,15 @@ test("a source imported before offers its earlier import", async () => {
   serve({
     "POST /imports/url": inTurn(
       refuse(409, {
+        code: "imported_before",
         matches: [{ id: "import", title: "Soup" }],
         matches_truncated: true,
       }),
-      refuse(422, [{ msg: "bad" }]),
+      refuse(422, {
+        code: "invalid_request",
+        message: "Part of this request is missing or not valid.",
+        fields: [{ field: "url", message: "bad" }],
+      }),
     ),
   });
   const user = userEvent.setup();

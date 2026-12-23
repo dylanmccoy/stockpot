@@ -364,7 +364,7 @@ def test_untracked_line_is_skipped_and_nothing_credited_is_rejected(tmp_path):
                            json={**body, "preview_digest": preview.json()["preview_digest"]}).status_code == 200
         response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}])
         assert response.status_code == 422
-        assert "Not stock-tracked" in response.json()["detail"]
+        assert "Not stock-tracked" in response.json()["detail"]["message"]
         assert balance(client, auth, "food:flour") == "0"
         assert client.get("/api/groceries/" + current["id"], headers=auth).json()["version"] == current["version"]
 
@@ -565,7 +565,7 @@ def test_removing_too_much_from_an_uncounted_balance_asks_for_a_count(tmp_path):
         response = client.post("/api/stock/change", headers=auth, json={
             "operation_id": op(), "food_id": "food:flour", "action": "remove", "unit": "g", "reason": "Used",
             "amount": "900", "version": latest_version(client, auth, "food:flour")})
-        assert (response.status_code, response.json()["detail"]) == (409, "Count this stock before using it again")
+        assert (response.status_code, response.json()["detail"]["message"]) == (409, "Count this stock before using it again")
 
 
 def test_package_check_history_reads_as_a_number(tmp_path):

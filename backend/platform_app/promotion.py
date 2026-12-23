@@ -17,6 +17,7 @@ from platform_app.database import read_transaction
 from platform_app.engineering import resolved_inputs
 from platform_app.recipes import (Document, StrictModel, encode, normalize, persist_document, read_recipe,
                                   reidentify, uid)
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 
 class Output(components.ComponentModel):
@@ -218,7 +219,7 @@ def _normalized(document, previous):
 def _head(connection, actor, recipe_id, base_revision):
     current = read_recipe(connection, actor, recipe_id)
     if current.get("archived"):
-        raise HTTPException(409, "Unarchive the recipe before editing")
+        raise refuse(409, "recipe_archived", "Unarchive the recipe before editing")
     if base_revision != current["revision_id"]:
         raise recipe_changed(current)
     return current

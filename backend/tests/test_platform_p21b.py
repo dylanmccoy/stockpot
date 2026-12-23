@@ -152,7 +152,7 @@ def test_deliberate_request_refused_at_limit(monkeypatch, client, auth, queue, c
     drain(worker, clock)
     response = ask(client, auth, draft, stage_of(client, auth, draft)["job_id"], "retry")
     assert response.status_code == 409
-    assert "limit" in response.json()["detail"].lower()
+    assert "limit" in response.json()["detail"]["message"].lower()
 
 
 def test_attempt_limit_stops_task_retries(client, auth, queue, clock, worker):
@@ -165,7 +165,7 @@ def test_attempt_limit_stops_task_retries(client, auth, queue, clock, worker):
         drain(worker, clock)
     response = ask(client, auth, draft, stage_of(client, auth, draft)["job_id"], "r4")
     assert response.status_code == 409
-    assert "attempt" in response.json()["detail"].lower()
+    assert "attempt" in response.json()["detail"]["message"].lower()
     assert len(check(client, auth, draft)["attempts"]) == 4
 
 
@@ -187,7 +187,7 @@ def test_active_time_limit_excludes_queue_wait(client, auth, queue, clock, worke
     assert check(client, auth, draft)["guards"]["active_seconds"] == 3700.0
     response = ask(client, auth, draft, stage_of(client, auth, draft)["job_id"], "r3")
     assert response.status_code == 409
-    assert "active" in response.json()["detail"].lower()
+    assert "active" in response.json()["detail"]["message"].lower()
 
 
 def test_unknown_active_time_enforces_other_guards(monkeypatch, client, auth, queue, clock, worker):
@@ -230,7 +230,7 @@ def test_continue_refused_without_limit(client, auth, queue, clock, worker):
     drain(worker, clock)
     response = ask(client, auth, draft, stage_of(client, auth, draft)["job_id"], "go", **{"continue": True})
     assert response.status_code == 409
-    assert "continue" in response.json()["detail"].lower()
+    assert "continue" in response.json()["detail"]["message"].lower()
 
 
 def test_continuation_records_once(monkeypatch, app, client, auth, queue, clock, worker):

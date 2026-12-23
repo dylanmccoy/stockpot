@@ -217,7 +217,7 @@ def test_archive_and_purge_protect_a_child_with_two_parents(client):
         {"id": parents[0]["id"], "title": "Lasagna", "current": False},
         {"id": parents[1]["id"], "title": "Pasta", "current": True}], key=lambda item: item["id"])
     blocked = lifecycle(client, auth, archived, "purge", "blocked", preview_digest=preview["preview_digest"])
-    assert blocked.status_code == 409 and "link" in blocked.json()["detail"]
+    assert blocked.status_code == 409 and "link" in blocked.json()["detail"]["message"]
 
     restored = lifecycle(client, auth, archived, "unarchive", "unarchive").json()
     assert client.get(url(parents[1]), headers=auth).json()["document"] == parents[1]["document"]

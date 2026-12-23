@@ -16,6 +16,7 @@ from platform_app.measurements import convert_amount, scale_factor
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import read_recipe
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 
 
@@ -454,7 +455,7 @@ def save_plan(engine, actor, recipe_id, payload):
     def change(connection):
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
-            raise HTTPException(409, "Unarchive the recipe before changing its plan")
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before changing its plan")
         row = one(connection, "SELECT * FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
                   actor=actor["id"], recipe=recipe_id)
         if (row["version"] if row else 0) != payload.version:

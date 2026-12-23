@@ -21,6 +21,8 @@ Based on [AIP-193](https://google.aip.dev/193).
 - Return `detail` as an object with a `code` and a `message`, plus any values the client needs.
 - Write `code` in lower snake case and never change it once shipped. The wording of `message` can change.
 - The client checks `code` or the HTTP status, never the text of `message`.
+- Raise `HTTPException` with a plain message and [refusals.py](../../backend/platform_app/refusals.py) adds the code for its status, such as `not_found`. Use `refuse` to give a cause its own code when a client could act on it.
+- A body that fails validation returns `invalid_request` with the `fields` at fault.
 
 ```json
 {"detail": {"code": "recipe_changed", "message": "This recipe changed. …", "current_revision": "…"}}
@@ -132,4 +134,3 @@ Revisit the version rule before anything outside this repository calls the API.
 | Where | Now | Rule |
 | --- | --- | --- |
 | Routes and fields named `fork`, `cook-plan`, `cooks`, `conversions`, `occurrence_id`, `stage` or `receipts` | Names the glossary avoids | [Names](#names) |
-| Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |

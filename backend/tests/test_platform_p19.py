@@ -286,7 +286,7 @@ def test_cancelled_review_replay_returns_review_specific_410(tmp_path):
             json={"operation_id": "review-key", "version": plan["version"], "base_revision": plan["revision_id"],
                   "choices": {row["requirement_id"]: [row["choice_id"], row["food_id"]] for row in plan["stock_check"]["rows"]}})
         assert replay.status_code == 410
-        assert replay.json()["detail"] == "This cook review was cancelled"
+        assert replay.json()["detail"]["message"] == "This cook review was cancelled"
 
 
 def test_pending_review_and_completed_cook_block_purge(tmp_path):
@@ -303,7 +303,7 @@ def test_pending_review_and_completed_cook_block_purge(tmp_path):
         blocked = client.post("/api/recipes/" + r["id"] + "/purge", headers=auth,
             json={"operation_id": "purge1", "base_revision": r["revision_id"], "preview_digest": deps["preview_digest"]})
         assert blocked.status_code == 409
-        assert "cook reviews" in blocked.json()["detail"]
+        assert "cook reviews" in blocked.json()["detail"]["message"]
         completed = finish(client, auth, current, "complete")
         assert completed.status_code == 201
         deps_after = purge_preview(client, "/api/recipes/" + r["id"], headers=auth)

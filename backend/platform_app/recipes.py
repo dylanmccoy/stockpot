@@ -14,6 +14,7 @@ from platform_app.ingredient_models import Interpretation, identify_interpretati
 from platform_app.measurements import Convention
 from platform_app.engineering import Engineering, normalize_graph
 from platform_app import components as component_links, operations
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
 
@@ -349,7 +350,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
     A copied document, from a fork or a restore, carries food choices nobody made just now.
     """
     if current and current.get("archived"):
-        raise HTTPException(409, "Unarchive the recipe before editing")
+        raise refuse(409, "recipe_archived", "Unarchive the recipe before editing")
     document = {**Document(title="Empty").model_dump(), **document}
     check_foods(connection, actor, document)
     component_links.validate_links(connection, actor, recipe_id, document)
@@ -431,7 +432,7 @@ def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision
         if payload.base_revision != current["revision_id"]:
             raise recipe_changed(current)
         if current.get("archived"):
-            raise HTTPException(409, "Unarchive the recipe before editing")
+            raise refuse(409, "recipe_archived", "Unarchive the recipe before editing")
     else:
         if payload.base_revision is not None:
             raise HTTPException(422, "A new recipe cannot have a base revision")

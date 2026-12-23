@@ -256,20 +256,21 @@ export function ImportWorkspace({
         decision,
       }),
     });
-    if (response.status === 409 && Array.isArray(result.detail?.matches)) {
+    if (result.detail?.code === "imported_before") {
       setMatches(result.detail.matches);
       setMatchesTruncated(!!result.detail.matches_truncated);
       return;
     }
     if (!response.ok) {
       setMatches([]);
-      const said =
-        typeof result.detail === "string" || !!result.detail?.message;
+      const said = result.detail?.message && !result.detail.fields;
       throw refusal(
         response,
         said
           ? result
-          : { detail: "URL import failed. Paste the page instead." },
+          : {
+              detail: { message: "URL import failed. Paste the page instead." },
+            },
       );
     }
     keys.current.delete(signature);

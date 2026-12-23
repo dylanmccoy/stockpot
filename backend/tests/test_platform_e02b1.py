@@ -105,6 +105,6 @@ def test_an_invalid_complete_graph_never_becomes_a_revision(saved, edit, detail)
     doc = copy.deepcopy(recipe["document"])
     edit(doc)
     result = put(client, recipe, "bad", doc)
-    assert (result.status_code, result.json()) == (422, {"detail": detail})
+    assert (result.status_code, result.json()["detail"]["message"]) == (422, detail)
     assert client.get("/api/recipes/" + recipe["id"]).json()["revision_id"] == recipe["revision_id"]
     assert len(history(client, recipe)) == 1

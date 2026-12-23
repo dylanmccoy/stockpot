@@ -331,7 +331,7 @@ def test_removal_preview_agrees_with_the_removal(client):
     assert (stale.status_code, stale.json()["detail"]["code"]) == (409, "recipe_changed")
     kept = purge_preview(client, base, headers=auth)
     refused = action(client, auth, recipe, "purge", "early", preview_digest=kept["preview_digest"])
-    assert (refused.status_code, refused.json()["detail"]) == (409, kept["blocked_reason"])
+    assert (refused.status_code, refused.json()["detail"]["message"]) == (409, kept["blocked_reason"])
     archived = action(client, auth, recipe, "archive", "archive").json()
     ready = purge_preview(client, base, headers=auth)
     assert ready["blocked_reason"] is None

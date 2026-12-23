@@ -23,6 +23,7 @@ from platform_app.database import one, read_transaction
 from platform_app.engineering import Engineering
 from platform_app.interchange import InterchangeError, parse_json
 from platform_app.recipes import Document, StrictModel, encode, execute, read_recipe
+from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
 VERSIONS = {"workflow": "conversion-graph/1", "prompt": "1", "schema": "1", "validator": "1"}
@@ -135,9 +136,9 @@ def request(engine, actor, conversion_id, payload, provider):
         row = conversion._row(connection, actor, conversion_id)
         recipe = read_recipe(connection, actor, row["recipe_id"])
         if recipe.get("archived"):
-            raise HTTPException(409, {"message": ARCHIVED})
+            raise refuse(409, "recipe_archived", ARCHIVED)
         if row["state"] != "review":
-            raise HTTPException(409, {"message": CLOSED.format(state=row["state"])})
+            raise refuse(409, "already_closed", CLOSED.format(state=row["state"]))
         conversion._open_row(connection, actor, conversion_id, payload.version)
         if recipe["revision_id"] != row["base_revision"]:
             raise recipe_changed(recipe)

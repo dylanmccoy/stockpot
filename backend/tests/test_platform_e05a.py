@@ -324,7 +324,7 @@ def test_meal_links_block_purge(platform):
     preview = removal(a, soup)
     assert preview["dependent_meals"] == [{"id": saved["id"], "name": "Steak dinner"}]
     refused = purge(a, soup, preview["preview_digest"], "blocked")
-    assert refused.status_code == 409 and "meals" in refused.json()["detail"]
+    assert refused.status_code == 409 and "meals" in refused.json()["detail"]["message"]
     dropped = put(a, saved, "drop", dishes=saved["dishes"][1:])
     assert dropped.status_code == 200
     assert purge(a, soup, removal(a, soup)["preview_digest"], "done").status_code == 200

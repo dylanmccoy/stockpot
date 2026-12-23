@@ -594,7 +594,7 @@ def test_buying_needs_a_mapped_food(platform):
     ):
         assert response.status_code == 422, response.text
         assert response.json()["detail"] == {
-            "message": "Link a food to this output before buying it", "paths": [list(uses[0])]}
+            "code": "invalid_request", "message": "Link a food to this output before buying it", "paths": [list(uses[0])]}
     assert snapshot(platform) == before
 
 
@@ -760,7 +760,7 @@ def test_extra_needs_a_yield(platform):
 
     response = confirm(client, dinner, 0, [chosen(path, red, extra_amount="50")])
 
-    assert response.status_code == 422 and response.json()["detail"] == "Extra yield needs an output with a yield"
+    assert response.status_code == 422 and response.json()["detail"]["message"] == "Extra yield needs an output with a yield"
 
 
 def test_another_household_and_signed_out_readers_get_nothing(platform):

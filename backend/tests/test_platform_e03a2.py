@@ -207,7 +207,7 @@ def test_split_private_key_blocks_preview(client):
         ("-----BEGIN PRIVATE KEY----- MIIE", "c2VjcmV0 -----END PRIVATE KEY-----")))
     refused = preview(client, auth, recipe)
     assert refused.status_code == 422
-    assert "steps[0].text" in refused.json()["detail"]
+    assert "steps[0].text" in refused.json()["detail"]["message"]
     assert "MIIE" not in refused.text and "c2VjcmV0" not in refused.text
 
 

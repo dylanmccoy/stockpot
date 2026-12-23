@@ -8,9 +8,14 @@ type Body = Record<string, unknown>;
 type Handler = (body: Body) => unknown;
 export type Call = { method: string; path: string; body: Body };
 
-/** The server's refusal. Return it from a route. */
+/** The server's refusal, from its message or its whole `detail`. Return it from a route. */
 export const refuse = (status: number, detail: unknown = "Refused") =>
-  new Response(JSON.stringify({ detail }), { status });
+  new Response(
+    JSON.stringify({
+      detail: typeof detail === "string" ? { message: detail } : detail,
+    }),
+    { status },
+  );
 
 /** A background job as the server reports it in this state. */
 export function job(state: Job["state"], changes: Partial<Job> = {}): Job {
