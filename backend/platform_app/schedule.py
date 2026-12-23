@@ -7,6 +7,10 @@ waits for them gets a time.
 
 Tasks can be kept `apart`, because they need the same tool. Each then holds it from start to finish. Which of
 them goes first is part of the search, also for a task that needs no hands.
+
+What the cook reported is `Progress`. A task that was started or done keeps its times and leaves the search. The
+rest works around it: around the hands and the tool it still takes, and what must be done after it. One that runs
+past its recorded minutes is taken to end now. A later plan keeps the `former` starts, see `_Kitchen.keep`.
 """
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -29,6 +33,17 @@ class ScheduleError(ValueError):
 def task_id(scope_id, kind, line_id):
     """What names one task of a cook session, also after it is recorded."""
     return ":".join(quote(part, safe="") for part in (scope_id, kind, line_id) if part is not None)
+
+
+@dataclass(frozen=True)
+class Progress:
+    """What the cook reported about one task. The moments are in minutes from the earliest one work can start."""
+
+    started: Fraction | None = None
+    completed: Fraction | None = None
+    not_before: Fraction | None = None
+    added_active: Fraction = Fraction()
+    added_passive: Fraction = Fraction()
 
 
 @dataclass(eq=False)
@@ -55,15 +70,43 @@ class _Task:
     after_untimed: bool = False
     # Set once everything before it is known.
     starts: bool = False
+    progress: Progress = Progress()
+    # `waits_for`, and whatever is still open before those of them that the cook already started or did.
+    needs: set = field(default_factory=set)
+
+    @property
+    def done(self):
+        return self.progress.completed is not None
+
+    @property
+    def fixed(self):
+        """Whether the cook started or did it, so nothing can move it."""
+        return self.done or self.progress.started is not None
+
+    @property
+    def timed(self):
+        return self.active is not None and self.passive is not None
 
     @property
     def finishes(self):
-        return self.starts and self.passive is not None
+        return self.done or (self.starts and self.timed)
 
     @property
     def takes_time(self):
-        """Whether it may. One without any time, or left out, holds no tool."""
-        return not self.left_out and (self.active != 0 or self.passive != 0)
+        """Whether it may. One without any time, left out or done holds no tool."""
+        return not self.left_out and not self.done and (self.active != 0 or self.passive != 0)
+
+    def report(self, progress):
+        """Take over what the cook said. Once started, neither its links nor a missing order matter to it."""
+        self.progress = progress
+        if self.active is not None:
+            self.active += progress.added_active
+        if self.passive is not None:
+            self.passive += progress.added_passive
+        if self.fixed:
+            self.settled = True
+            if self.done or self.timed:
+                self.reason = None
 
     @property
     def id(self):
@@ -82,19 +125,27 @@ class _Part:
     def join(self, others):
         """Finish these before this part ends. No recorded step says when it needs them, so none has a time."""
         self.joined += others
+
+    def unsettle(self):
+        """Withhold the times that a joined part leaves open, until it is done."""
+        if all(task.done for part in self.within()[1:] for task in part.tasks):
+            return
         for task in self.tasks:
-            task.settled = False
-            task.reason = task.reason or "no_consuming_action"
+            if not task.fixed:
+                task.settled = False
+                task.reason = task.reason or "no_consuming_action"
+
+    def within(self):
+        """This part and every one that joined it, directly or not."""
+        found = [self]
+        for part in found:
+            found += [other for other in part.joined if other not in found]
+        return found
 
     def ends(self):
         """The tasks after which this part is done. Nothing else in it waits for them."""
-        found, seen, ahead = [], [], [self]
-        while ahead:
-            part = ahead.pop()
-            if part in seen:
-                continue
-            seen.append(part)
-            ahead += part.joined
+        found = []
+        for part in self.within():
             waited_for = set().union(*(task.waits_for for task in part.tasks))
             found += [task for task in part.tasks if task not in waited_for]
         return found
@@ -132,7 +183,7 @@ def _left_out(recorded, document, selections):
     return found
 
 
-def _part(scope_id, dish_id, document, selections, problem=None):
+def _part(scope_id, dish_id, document, selections, progress, problem=None):
     """The tasks of one dish or batch and the links recorded between them."""
     graph = document.get("engineering") or {}
     recorded = graph.get("actions", [])
@@ -144,6 +195,7 @@ def _part(scope_id, dish_id, document, selections, problem=None):
                        "no_time" if made.active is None or made.passive is None else
                        "incomplete_graph" if not graph.get("complete") else None)
         made.settled = not problem and bool(graph.get("complete"))
+        made.report(progress.get(made.id, Progress()))
         return made
 
     actions = {a["id"]: task("action", a["id"], a["label"], active=_recorded(a.get("active_minutes")),
@@ -156,13 +208,17 @@ def _part(scope_id, dish_id, document, selections, problem=None):
             *(makers[item["source_id"]] for item in a.get("inputs", [])
               if item["source"] == "output" and item["source_id"] in makers)}
     linked = {a["step_id"] for a in recorded}
-    unlinked = [name for name in written if name not in linked]
-    if unlinked:
+    steps = {name: task("step", name, written[name]) for name in written if name not in linked}
+    # A step that is done holds nothing up any more.
+    first = next((name for name, step in steps.items() if not step.done), None)
+    if first is not None:
         order = list(written)
-        later = set(order[order.index(unlinked[0]):])
+        later = set(order[order.index(first):])
         for a in recorded:
-            actions[a["id"]].after_untimed = a["step_id"] in later
+            actions[a["id"]].after_untimed = a["step_id"] in later and not actions[a["id"]].fixed
     for name in _left_out(recorded, document, selections):
+        if actions[name].fixed:
+            continue
         actions[name].left_out = True
         if problem or not graph.get("complete"):
             continue  # Nothing here gets a time, so the whole list stays.
@@ -170,25 +226,24 @@ def _part(scope_id, dish_id, document, selections, problem=None):
         for other in actions.values():
             if gone in other.waits_for:
                 other.waits_for = other.waits_for - {gone} | gone.waits_for
-    steps = [task("step", name, written[name]) for name in unlinked]
-    for step in steps:
-        step.loose = step.settled and bool(actions)
-    tasks = [*actions.values(), *steps]
+    for step in steps.values():
+        step.loose = step.settled and bool(actions) and not step.done
+    tasks = [*actions.values(), *steps.values()]
     return _Part(tasks or [task("recipe", None, document["title"])], actions, document.get("components", []))
 
 
-def _dish_tasks(dish, recorded):
+def _dish_tasks(dish, recorded, progress):
     """The tasks of a dish and its batches that are not `recorded` yet.
 
     Each batch is done before the action that uses it. Nothing waits for a recorded one, because it is made.
     """
-    own = _part(dish["dish_id"], dish["dish_id"], dish["document"], dish.get("selections", {}))
+    own = _part(dish["dish_id"], dish["dish_id"], dish["document"], dish.get("selections", {}), progress)
     # A batch with a problem has no planned lines, only what the cook chose for the uses it serves.
     chosen = {tuple(entry["path"]): entry["selections"] for entry in dish.get("component_choices", [])}
     batches = {batch["batch_id"]: _part(
         batch["batch_id"], dish["dish_id"], batch["document"],
         batch.get("selections") or next((chosen[path] for path in map(tuple, batch["paths"]) if path in chosen), {}),
-        batch["problem"]) for batch in dish["batches"]}
+        progress, batch["problem"]) for batch in dish["batches"]}
     parts = {(): own, **{tuple(path): batches[batch["batch_id"]] for batch in dish["batches"] for path in batch["paths"]}}
     uses = {}
     for use in dish["uses"]:
@@ -207,6 +262,7 @@ def _dish_tasks(dish, recorded):
             if listed is None or None in to_make:
                 unmade = _Task(scope_id, dish["dish_id"], "component", component["id"], component["label"],
                                settled=False, reason="not_worked_out")
+                unmade.report(progress.get(unmade.id, Progress()))
                 tasks.append(unmade)
                 sources.add(_Part([unmade]))
             action = part.actions.get(component.get("action_id"))
@@ -215,18 +271,22 @@ def _dish_tasks(dish, recorded):
             elif sources:
                 part.join(sources)
     # Every use has joined its recipe by now, so the end of each batch is known.
+    for _, part in left:
+        part.unsettle()
     for action, sources in waits:
         action.waits_for.update(task for source in sources for task in source.ends())
     return tasks
 
 
-def _tasks(snapshot, plating, recorded):
+def _tasks(snapshot, plating, recorded, progress):
     """Every task left in the cook session, with plating after all the others."""
-    tasks = [task for dish in snapshot["dishes"] for task in _dish_tasks(dish, recorded)]
+    tasks = [task for dish in snapshot["dishes"] for task in _dish_tasks(dish, recorded, progress)]
     if plating:
         waited_for = set().union(*(task.waits_for for task in tasks))
-        tasks.append(_Task(None, None, "plating", None, "Plating", plating, Fraction(),
-                           waits_for={task for task in tasks if task not in waited_for}))
+        last = _Task(None, None, "plating", None, "Plating", plating, Fraction(),
+                     waits_for={task for task in tasks if task not in waited_for})
+        last.report(progress.get(last.id, Progress()))
+        tasks.append(last)
     return tasks
 
 
@@ -234,10 +294,11 @@ class _Kitchen:
     """What the cook has started, in whole units of time, with one pair of hands and one of each tool.
 
     A task with hands-on time, or one that is kept apart from another, waits for its turn. Any other
-    starts by itself.
+    starts by itself. `tasks` are those that nobody started yet. None can start before its entry in `opens`, hands
+    are taken until `free`, and dinner cannot be ready before `reach`.
     """
 
-    def __init__(self, tasks, unit, groups):
+    def __init__(self, tasks, unit, groups, opens, free, reach):
         def units(task, minutes):
             return 0 if task.left_out or minutes is None else int(minutes * unit)
 
@@ -248,8 +309,8 @@ class _Kitchen:
         # A task without a start counts one more, so it never becomes ready.
         self.waiting = [int(not task.starts) for task in tasks]
         for task in tasks:
-            for prior in task.waits_for:
-                if not prior.loose:
+            for prior in task.needs:
+                if not prior.loose and not prior.fixed:
                     self.after[place[prior]].append(place[task])
                     self.waiting[place[task]] += 1
         # The longest path from the start of each task to the end of everything that follows it.
@@ -274,8 +335,9 @@ class _Kitchen:
                 self.tools.append([index])
             else:
                 tool.append(index)
-        self.start = [0] * len(tasks)
-        self.free = self.reach = 0
+        self.start = [opens[task] for task in tasks]
+        self.opens, self.free0 = self.start[:], free
+        self.free, self.reach = free, reach
         self.ready, self.log = set(), []
         for index in [index for index, count in enumerate(self.waiting) if not count]:
             self._open(index)
@@ -419,10 +481,57 @@ class _Kitchen:
         """The latest start of every task in the same order that still ends at `finish`."""
         starts, hands_from, placed = self.start[:], finish, set()
         for index in reversed(self.log):
-            followed = {*self.after[index], *(self.apart[index] & placed)}
-            starts[index] = min((starts[later] for later in followed), default=finish) - self.span[index]
+            # What never gets a start still takes its own path after this.
+            followed = [starts[later] if later in placed else finish - self.path[later]
+                        for later in {*self.after[index], *(self.apart[index] & placed)}]
+            starts[index] = min(followed, default=finish) - self.span[index]
             if self.active[index]:
                 hands_from = starts[index] = min(starts[index], hands_from - self.active[index])
+            placed.add(index)
+        return starts
+
+    def keep(self, former):
+        """Every task at its former start, moved later only as far as something forces it. Returns the starts and the end.
+
+        Hands and tools go to whoever had them first, but a task that moved leaves its old place to the others.
+        One without a former start comes last.
+        """
+        starts, waiting, end = self.start[:], self.waiting[:], self.reach
+        placed, ready = [], {index for index, count in enumerate(waiting) if not count}
+        while ready:
+            index = min(ready, key=lambda i: (former[i] is None, former[i] or 0, i))
+            ready.remove(index)
+            at = starts[index] if former[index] is None else max(starts[index], former[index])
+            if self.active[index]:
+                at = max(at, self.free)
+            while True:
+                taken = [starts[other] + held for other in placed for held, own in (
+                    (self.active[other], self.active[index]),
+                    (self.span[other], self.span[index]) if other in self.apart[index] else (0, 0))
+                    if held and own and starts[other] < at + own and at < starts[other] + held]
+                if not taken:
+                    break
+                at = min(taken)
+            starts[index] = at
+            placed.append(index)
+            end = max(end, at + self.path[index])
+            for later in self.after[index]:
+                starts[later] = max(starts[later], at + self.span[index])
+                waiting[later] -= 1
+                if not waiting[later]:
+                    ready.add(later)
+        return starts, end
+
+    def near(self, former, finish):
+        """The order found, still over at `finish`, with every task as close to its former start as that allows."""
+        latest, starts, free, placed = self.latest(finish), self.opens[:], self.free0, set()
+        for index in self.log:
+            wanted = starts[index] if former[index] is None else min(former[index], latest[index])
+            starts[index] = max(starts[index], wanted, free if self.active[index] else wanted)
+            if self.active[index]:
+                free = starts[index] + self.active[index]
+            for later in {*self.after[index], *(self.apart[index] - placed)}:
+                starts[later] = max(starts[later], starts[index] + self.span[index])
             placed.add(index)
         return starts
 
@@ -445,12 +554,21 @@ def _in_order(tasks):
     return ordered
 
 
-def _find_times(ordered):
+def _find_needs(ordered):
+    """What each task waits for by now. One that the cook started early passes on what is still open before it."""
+    for task in ordered:
+        task.needs = set(task.waits_for).union(*(prior.needs for prior in task.waits_for if prior.fixed))
+
+
+def _find_times(ordered, blocked):
     """Decide which tasks can have a start and a finish. Returns whether all of them can."""
     for task in ordered:
-        task.after_untimed |= any(prior.loose or prior.after_untimed for prior in task.waits_for)
-        task.starts = (task.settled and task.active is not None
-                       and all(prior.finishes or prior.loose for prior in task.waits_for)
+        if task.fixed:
+            task.starts = True
+            continue
+        task.after_untimed |= any(prior.loose or prior.after_untimed for prior in task.needs)
+        task.starts = (task.settled and task.active is not None and task not in blocked
+                       and all(prior.finishes or prior.loose for prior in task.needs)
                        # The end of plating is the finish, which an earliest time would give away.
                        and not (task.kind == "plating" and task.after_untimed))
         if not task.finishes:
@@ -477,7 +595,8 @@ def _unit(values):
     return unit
 
 
-def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded=frozenset(), apart=()):
+def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded=frozenset(), apart=(), progress=None,
+          former=None):
     """Schedule one frozen cook session. See the module and E08A1a for what each field promises.
 
     `plating_minutes` and `target` are texts such as "5", "1/2" or "-30". Times count from the
@@ -485,53 +604,109 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     `node_limit` tasks are placed while looking for a better order than the first, and as many again for the
     least that any order takes when a task in `apart` has no firm finish. `recorded` holds
     the scope IDs of the dishes and batches that are done. They get no tasks. `apart` holds groups of
-    task IDs, and no two tasks of one group ever overlap. An ID that is no task here holds nothing.
+    task IDs, and no two tasks of one group ever overlap, unless the cook started both. An ID that is no task here
+    holds nothing. `progress` maps task IDs to what the cook reported.
+
+    `former` maps task IDs to the starts of the plan in force, or None. That plan is then kept, and tasks move later
+    only as far as they must. Another order is searched for only if that misses the target or there is none, and taken
+    only if it is over sooner. Such a plan is never dated back from a target.
     """
     plating, aim = _minutes(plating_minutes), None if target is None else _signed(target)
-    tasks = _in_order(_tasks(snapshot, plating, recorded))
+    progress = progress or {}
+    tasks = _in_order(_tasks(snapshot, plating, recorded, progress))
+    _find_needs(tasks)
     named = {task.id: task for task in tasks if task.takes_time}
     groups = [group for group in ({named[name] for name in names if name in named} for names in apart) if len(group) > 1]
-    firm = _find_times(tasks)
-    unit = _unit([minutes for task in tasks for minutes in (task.active, task.passive) if minutes]
-                 + ([aim] if aim else []))
+    # Nobody knows until when these hold their tool, so nothing kept apart from them has a turn.
+    blocked = {task for group in groups if any(other.fixed and not other.timed for other in group) for task in group}
+    firm = _find_times(tasks, blocked)
+    unit = _unit([minutes for task in tasks for minutes in (
+        task.active, task.passive, task.progress.started, task.progress.completed, task.progress.not_before) if minutes]
+                 + ([aim] if aim else []) + [start for start in (former or {}).values() if start])
+
+    def units(minutes):
+        return int(minutes * unit) if minutes else 0
+
+    left = [task for task in tasks if not task.fixed]
+    spans = {task: 0 if task.left_out else units(task.active) + units(task.passive) for task in tasks}
+    # When each started task is over at the soonest. Its recorded minutes can have run out.
+    over = {task: units(task.progress.completed) if task.done else max(0, units(task.progress.started) + spans[task])
+            for task in tasks if task.fixed}
+    opens = {task: max(0, units(task.progress.not_before),
+                       *(over[prior] for prior in task.needs if prior.fixed and not prior.loose),
+                       *(over[other] for group in groups if task in group for other in group if other.fixed))
+             for task in left}
+    free = max((units(task.progress.started) + units(task.active) for task in over if task.active and not task.done), default=0)
+    around = opens, max(0, free), max([*over.values(), *([0] if left else [])], default=0)
+    waiting = [{task for task in group if not task.fixed} for group in groups]
     # Without a firm finish nobody knows until when a task holds its tool, so it gets no turn, and no start.
     # What its recorded minutes take is certain all the same. A first search counts that.
-    turnless, with_turnless = {task for group in groups for task in group if task.starts and task.reason}, 0
+    turnless, with_turnless = {task for group in waiting for task in group if len(group) > 1 and task.starts and task.reason}, 0
     if turnless:
-        trial = _Kitchen(tasks, unit, [{task for task in group if task.finishes} for group in groups])
+        trial = _Kitchen(left, unit, [{task for task in group if task.finishes} for group in waiting], *around)
         _, stopped = trial.arrange(node_limit)
         with_turnless = 0 if stopped else trial.reach
-        for task in tasks:
-            if task in turnless or not all(prior.finishes or prior.loose for prior in task.waits_for):
+        for task in left:
+            if task in turnless or not all(prior.finishes or prior.loose for prior in task.needs):
                 task.starts = False
-    kitchen = _Kitchen(tasks, unit, groups)
-    nodes, stopped = kitchen.arrange(node_limit)
-    starts, least, total = kitchen.start, max(kitchen.path), kitchen.reach if firm else None
+    kitchen = _Kitchen(left, unit, waiting, *around)
     # No order is over sooner, whatever the missing minutes are. The cook has one pair of hands for all of them,
     # and each group has one tool.
-    spans = dict(zip(tasks, kitchen.span))
-    in_turn = max((sum(spans[task] for task in group) for group in groups), default=0)
-    proven = (max(least, in_turn, with_turnless, sum(kitchen.active), 0 if stopped else kitchen.reach) if total is None else
-              max(least, in_turn) if stopped else total)
-    begin, outcome = 0, None
-    if aim is not None:
-        wanted = int(aim * unit)
-        outcome = ("impossible" if wanted < proven else "met" if total is not None and total <= wanted else "unproven")
-        begin, starts = (None, starts) if total is None else (wanted - total, kitchen.latest(wanted))
+    least, soonest = kitchen.reach, dict(opens)
+    for task in left:
+        soonest[task] = max([opens[task], *(soonest[prior] + spans[prior] for prior in task.needs
+                                            if not prior.fixed and not prior.loose)])
+        least = max(least, soonest[task] + spans[task])
+    in_turn = max((min(opens[task] for task in group) + sum(spans[task] for task in group) for group in waiting if group),
+                  default=least)
+    hands = [task for task in left if task.active and not task.left_out]
+    in_hand = max([around[1], min((opens[task] for task in hands), default=0)]) + sum(units(task.active) for task in hands)
+    wanted = None if aim is None else int(aim * unit)
+    kept = nodes = stopped = None
+    if former is not None:
+        places = [None if former.get(task.id) is None else units(former[task.id]) for task in left]
+        kept = kitchen.keep(places)
+    if kept and firm and wanted is not None and kept[1] <= wanted:
+        starts, total, proven = *kept, max(least, in_turn)
+        nodes, stopped = 0, False
+    else:
+        nodes, stopped = kitchen.arrange(node_limit)
+        total = kitchen.reach
+        # With hands-on work left, `in_hand` holds. It is not needed once the search has settled it.
+        proven = (max(least, in_turn, with_turnless, in_hand if hands else 0, 0 if stopped else total) if not firm else
+                  max(least, in_turn) if stopped else total)
+        if kept and kept[1] <= total:
+            starts, total = kept
+        elif kept:
+            starts = kitchen.near(places, total if wanted is None else max(total, wanted))
+        elif wanted is not None and firm and (total <= wanted or not over):
+            starts = kitchen.latest(wanted)
+        else:
+            starts = kitchen.start
+    if not firm:
+        total = None
+    outcome = None if wanted is None else (
+        "impossible" if wanted < proven else "met" if total is not None and total <= wanted else "unproven")
 
     def told(value):
         return None if value is None else str(Fraction(value, unit))
 
-    ends = [start + span if task.finishes else None for (task, span), start in zip(spans.items(), starts)]
+    begins = {task: start if task.starts else None for task, start in zip(left, starts)}
+    begins |= {task: None if task.progress.started is None else units(task.progress.started) for task in over}
+    ends = {task: None if not task.finishes else over[task] if task.fixed else begins[task] + spans[task] for task in tasks}
+    first = min((units(each.started) for each in progress.values() if each.started is not None), default=None)
+    if first is None:
+        first = (min((begins[task] for task in left if begins[task] is not None), default=None) if firm else
+                 0 if wanted is None else None)
     # Ready is when the dish itself is done. A batch that is only a planned extra still delays serving.
     late = {task.dish_id for task in tasks if not task.finishes}
     ready = {dish["dish_id"]: None if dish["dish_id"] in late else
-             max(end for task, end in zip(tasks, ends) if task.scope_id == dish["dish_id"] and end is not None)
+             max(end for task, end in ends.items() if task.scope_id == dish["dish_id"] and end is not None)
              for dish in snapshot["dishes"] if dish["dish_id"] not in recorded}
-    serving = max(end for task, end in zip(tasks, ends) if task.dish_id and end is not None) if firm else None
+    serving = max((end for task, end in ends.items() if task.dish_id and end is not None), default=None) if firm else None
     return {"schema_version": 1, "preview_digest": snapshot["preview_digest"], "plating_minutes": str(plating),
-            "target": None if aim is None else str(aim), "node_limit": node_limit, "start": told(begin),
-            "finish": None if total is None or begin is None else told(begin + total), "total_minutes": told(total),
+            "target": None if aim is None else str(aim), "node_limit": node_limit, "start": told(first),
+            "finish": told(max(ends.values(), default=None)) if firm else None, "total_minutes": told(total),
             "lower_bound": told(least), "proven_minutes": told(proven), "estimate": stopped, "nodes": nodes, "outcome": outcome,
             "dishes": [{"dish_id": name, "ready": told(done),
                         "hold_minutes": None if serving is None or done is None else told(serving - done)}
@@ -541,5 +716,5 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
                        "depends_on": sorted(prior.id for prior in task.waits_for),
                        "active_minutes": None if task.active is None else str(task.active),
                        "passive_minutes": None if task.passive is None else str(task.passive),
-                       "start": told(start) if task.starts else None, "finish": told(end), "reason": task.reason}
-                      for task, start, end in zip(tasks, starts, ends)]}
+                       "start": told(begins[task]), "finish": told(ends[task]), "reason": task.reason}
+                      for task in tasks]}
