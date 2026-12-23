@@ -8,7 +8,7 @@ from platform_app.database import read_transaction
 def install(app, authenticate, engine, clock):
     @app.post("/api/cook-sessions/{cook_session_id}/cook-reviews", status_code=201)
     def review_meal_cook(cook_session_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
-        return meal_completion.review(engine, actor, cook_session_id, payload)
+        return meal_completion.review(engine, actor, cook_session_id, payload, clock)
 
     @app.get("/api/cook-sessions/{cook_session_id}/cook-reviews")
     def pending_meal_cook_reviews(cook_session_id: str, actor=Depends(authenticate)):

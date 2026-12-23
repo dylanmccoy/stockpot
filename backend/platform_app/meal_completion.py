@@ -42,13 +42,14 @@ class Complete(cook_sessions.Change):
     edits: list[Edit] = Field(max_length=15000)
 
 
-def review(engine, actor, identity, payload):
+def review(engine, actor, identity, payload, clock):
     """Save what recording this cook session would take now. It replaces this cook's earlier review."""
     def change(connection):
         row = cook_sessions.opened(connection, actor, identity, payload.version)
         snapshot = json.loads(row["snapshot"])
         found = meal_deductions.lines(connection, actor, snapshot)
         shown = {"id": uid(), "cook_session_id": identity, "reviewed_by": actor["username"],
+                 "reviewed_at": cook_sessions.moment(clock).isoformat(),
                  **_meal(connection, identity, snapshot, meal_deductions.propose(connection, actor, found))}
         earlier = one(connection, "SELECT id FROM meal_cook_reviews WHERE cook_session_id=:session AND actor_id=:actor",
                       session=identity, actor=actor["id"])
@@ -104,7 +105,7 @@ def _checked(edits, reviewed):
         line = reviewed[key]
         if edit.amount is not None:
             draw_down.quantity(edit.amount)
-        if line["requested"] is None and (edit.amount is not None or edit.skip or edit.accept_estimate):
+        if line["available"] is None and (edit.amount is not None or edit.skip or edit.accept_estimate):
             raise HTTPException(422, "Nothing can be taken from stock for this line")
     return found
 

@@ -4,6 +4,8 @@ import type { Line } from "./api";
 import { CookingPart } from "./CookingPart";
 import { keyOf, partsOf, startedAt, type CheckKind } from "./cookSessionApi";
 import { CookTimers } from "./CookTimers";
+import { MealCompletion } from "./MealCompletion";
+import { MealRecord } from "./MealRecord";
 import { useCookSession } from "./useCookSession";
 import { usePanelRequest } from "./usePanelRequest";
 import { useWakeLock } from "./useWakeLock";
@@ -78,6 +80,9 @@ export function CookSession({
 
   const parts = shown ? partsOf(shown) : [];
   const part = parts.find((p) => p.scope.scope_id === scopeId) ?? parts[0];
+  const names = Object.fromEntries(
+    parts.map((p) => [p.scope.scope_id, p.name]),
+  );
   const title =
     shown?.snapshot.meal?.name ??
     shown?.snapshot.dishes.map((dish) => dish.title).join(", ");
@@ -131,7 +136,30 @@ export function CookSession({
             Started {startedAt(shown.started_at)} by {shown.started_by}. It
             follows the recipes as they were then.
           </p>
-          {!active && (
+          {shown.state === "completed" && (
+            <>
+              <p className="cook-flag">
+                <strong>Recorded.</strong> It cannot be resumed, and its checks
+                can no longer change.
+              </p>
+              {shown.cook_record_id ? (
+                <MealRecord
+                  id={shown.cook_record_id}
+                  saved={cook.record}
+                  names={names}
+                />
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void cook.refresh()}
+                >
+                  Load the cook record
+                </button>
+              )}
+            </>
+          )}
+          {shown.state === "abandoned" && (
             <p className="cook-flag">
               <strong>Abandoned.</strong> It cannot be resumed, and its checks
               can no longer change.
@@ -329,6 +357,16 @@ export function CookSession({
               >
                 Refresh progress
               </button>
+              <MealCompletion
+                cook={cook}
+                names={names}
+                blocked={
+                  pending.length
+                    ? "A check is not saved yet. Save it or drop it before you record this meal."
+                    : ""
+                }
+                onRecorded={() => heading.current?.focus()}
+              />
               {confirming ? (
                 <div
                   ref={(node) => void (abandoning.current = node)}

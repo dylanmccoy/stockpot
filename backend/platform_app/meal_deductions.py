@@ -65,6 +65,7 @@ def _identity(*parts):
 
 def _prepared(dish):
     """One line per share of a balance, so no use can take what a later one was promised."""
+    broken = {batch["batch_id"] for batch in dish["batches"] if batch["problem"]}
     owner = {tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}
     for use in dish["uses"]:
         supply, above = use["supply"], tuple(use["path"][:-1])
@@ -88,7 +89,9 @@ def _prepared(dish):
                 ("bought", supply["bought"], "Planned to be bought, so nothing is taken"),
                 ("unmade", supply["unresolved"], "Its recipe could not be worked out, so nothing is taken"),
                 ("always", supply["stored"] if supply["coverage"] == "always" else "0",
-                 "Always on hand, so nothing is taken")):
+                 "Always on hand, so nothing is taken"),
+                ("extra", None if use["batch_id"] in broken and supply["unresolved"] == "0" else "0",
+                 "The extra planned for it could not be worked out, so nothing is taken")):
             if amount != "0":
                 yield Line(scope, _view(_identity(name, use["path"]), "prepared", use["label"], food["name"],
                                         unit=supply["unit"], requested=amount), reason=reason)

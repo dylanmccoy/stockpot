@@ -43,7 +43,7 @@ export type Progress = {
   id: string;
   /** Every write raises it. */
   version: number;
-  state: "active" | "abandoned";
+  state: "active" | "abandoned" | "completed";
   checks: Checked[];
   /** The version that last changed a check. */
   checks_version: number;
@@ -91,6 +91,8 @@ export type StoredCookSession = Omit<Progress, "timers"> & {
   timers: Array<Timer & { status?: TimerStatus }>;
   started_at: string;
   started_by: string;
+  /** The record of a completed one. */
+  cook_record_id: string | null;
   /** The server's clock when it was read. */
   read_at: string;
   /** Copied from the reviewed plan when cooking started. Never read the current recipe. */
@@ -144,6 +146,101 @@ export function partsOf({ snapshot }: StoredCookSession): Part[] {
       ),
     };
   });
+}
+
+/** One counted balance, in its own unit. */
+type OnHand = {
+  unit: string;
+  state: string;
+  basis: string;
+  value: string;
+  estimated: boolean;
+};
+type StockChange = {
+  /** Only a record has one. */
+  id?: string;
+  food_id: string;
+  unit: string;
+  state: string;
+  basis: string;
+  before: string;
+  after: string;
+  amount: string;
+  estimated: boolean;
+};
+/** One thing a dish or batch uses, and what it takes from stock. */
+type CookLine = {
+  line_id: string;
+  /** A portion made earlier, or an ingredient. */
+  kind: "prepared" | "raw";
+  original: string;
+  food: string;
+  unit: string | null;
+  requested: string | null;
+  optional: boolean;
+  estimated: boolean;
+  actual: string;
+  changes: StockChange[];
+  reason: string;
+};
+export type ReviewLine = CookLine & {
+  /** What is left for this line after those before it. Null when nothing can be taken for it. */
+  available: string | null;
+  on_hand: OnHand[];
+  needs_approval: boolean;
+};
+export type RecordLine = CookLine & {
+  note: string;
+  estimate_accepted: boolean;
+};
+type CookedMeal<L> = {
+  id: string;
+  cook_session_id: string;
+  meal_name: string | null;
+  scopes: Array<Scope & { lines: L[] }>;
+  expansion: { complete: boolean; problem: "too_many_paths" | null };
+};
+/** What recording a cook session would take from stock. Saving one changes nothing. */
+export type CookReview = CookedMeal<ReviewLine> & {
+  reviewed_by: string;
+  reviewed_at: string;
+};
+export type CookRecord = CookedMeal<RecordLine> & {
+  recorded_by: string;
+  created_at: string;
+  deducted: boolean;
+};
+export type CookRecordSummary = Pick<
+  CookRecord,
+  "id" | "recorded_by" | "created_at" | "meal_name" | "deducted"
+> & { dish_titles: string[] };
+/** What the cook changed about one reviewed line. */
+export type CookEdit = {
+  scope_id: string;
+  line_id: string;
+  amount: string | null;
+  skip: boolean;
+  accept_estimate: boolean;
+  note: string;
+};
+
+/** What to call each dish and batch, by scope, without the rest of the cook session. */
+export function scopeNames(scopes: Scope[]): Record<string, string> {
+  const dishes = scopes.filter((scope) => !scope.batch_id);
+  const names: Record<string, string> = {};
+  for (const scope of scopes) {
+    const dish = dishes.findIndex((d) => d.dish_id === scope.dish_id);
+    const named = `Dish ${dish + 1}: ${dishes[dish]?.title}`;
+    const alike = scopes.filter(
+      (s) =>
+        s.batch_id && s.dish_id === scope.dish_id && s.title === scope.title,
+    );
+    const nth = alike.length > 1 ? ` ${alike.indexOf(scope) + 1}` : "";
+    names[scope.scope_id] = scope.batch_id
+      ? `${scope.title} batch${nth} in ${named}`
+      : named;
+  }
+  return names;
 }
 
 export const startedAt = (raw: string) => new Date(raw).toLocaleString();

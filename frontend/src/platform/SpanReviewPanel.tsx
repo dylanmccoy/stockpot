@@ -215,7 +215,7 @@ export function SpanReviewPanel({
         if (why?.code === "recipe_changed" || why?.applied_revision)
           setMoved(true);
         // Closed somewhere else. Its parts and ticks stay on screen, with nothing left to do to it.
-        const state = why?.state;
+        const state = why?.state as SpanReview["state"] | undefined;
         if (state) setView((shown) => shown && { ...shown, state });
         if (!why?.proposal_id) throw e;
         const existing = await read<SpanReview>(

@@ -1,0 +1,40 @@
+.meal-completion ul,
+.meal-record ul {
+  list-style: none;
+  padding: 0;
+}
+
+.meal-completion li,
+.meal-record li {
+  border-block-end: 1px solid #c5ccc4;
+  overflow-wrap: anywhere;
+  padding-block: 0.5rem;
+}
+
+.meal-completion li p {
+  margin-block: 0.25rem;
+}
+
+.record-lines {
+  border: 0;
+  margin: 0;
+  min-inline-size: 0;
+  padding: 0;
+}
+
+.line-taking {
+  font-weight: 700;
+}
+
+/* The words say it changed. The bar only helps to find it. */
+.line-changed {
+  border-inline-start: 4px solid #8a5a00;
+  padding-inline-start: 0.5rem;
+}
+
+.line-controls {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
