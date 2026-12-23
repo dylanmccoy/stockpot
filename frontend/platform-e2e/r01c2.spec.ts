@@ -196,8 +196,8 @@ const dinnerTimes = async (page: Page) => {
   await register(page);
   await cooking.cook(page, four);
   await cooking.open(page, "Potatoes");
-  await plan(page).getByText("Plan the times").click();
-  await page.getByLabel("Be ready by a time").check();
+  await plan(page).getByText("Plan the times").tap();
+  await page.getByLabel("Be ready by a time").tap();
   const readyBy = page.getByLabel(/^Ready by/);
   await readyBy.fill("2099-01-02T18:30");
   await page.getByLabel(/Plating time/).fill("5");
@@ -466,7 +466,7 @@ const recovery = async (page: Page, other: Page, stranger: Page) => {
     "Serve with basil.",
   );
   await expect(rest).toHaveValue("15");
-  await page.getByLabel("Complete graph").check();
+  await page.getByLabel("Complete graph").tap();
   await button(page, "Save draft").tap();
   await expect(page.getByText("Draft saved.")).toBeVisible();
   await button(page, "Approve and save recipe").tap();
@@ -606,7 +606,7 @@ const urlConversion = async (page: Page) => {
     await expect(source).toContainText("Imported by url from " + SOUP);
     await button(page, "Add action").tap();
     await page.getByLabel("label", { exact: true }).first().fill(label);
-    await page.getByLabel("Complete graph").check();
+    await page.getByLabel("Complete graph").tap();
     await button(page, "Save draft").tap();
     await expect(page.getByText("Draft saved.")).toBeVisible();
   };
