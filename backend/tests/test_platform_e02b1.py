@@ -3,7 +3,7 @@ import copy
 
 import pytest
 
-from tests.platform_fixtures import platform  # noqa: F401
+from tests.platform_fixtures import platform
 
 
 def document():

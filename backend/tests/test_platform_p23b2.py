@@ -16,11 +16,11 @@ from sqlalchemy.exc import IntegrityError
 from platform_app import (challenges, evaluation, evaluation_queue, evaluation_runs, source_families, span_resolution)
 from platform_app.queue_client import Provider
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, purge_preview, queue  # noqa: F401  (fixtures)
+from tests.platform_fixtures import clock, purge_preview, queue
 from tests.test_platform_p22b import (GLUGS, GLUGS_TERMS, LEMON, LEMON_TERMS, Reviews, quantity, term, unit, unknown,
                                       words)
 from tests.test_platform_p23a2 import HYBRID, answer_to, manifest
-from tests.test_platform_p23b1a import case as registered_case, dataset, dump, member, refusal  # noqa: F401
+from tests.test_platform_p23b1a import case as registered_case, dataset, dump, member, refusal
 from tests.test_platform_p23b3 import OPEN, allow, codes, preview as preview_training, download as download_training
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -157,7 +157,7 @@ class Challenges(Reviews):
 
 
 @pytest.fixture
-def bench(tmp_path, queue, clock, monkeypatch):  # noqa: F811
+def bench(tmp_path, queue, clock, monkeypatch):
     clock.value = time.time()
     monkeypatch.setattr(evaluation_queue, "now", clock)
     for name, case_id in (("squash", SQUASH), ("toast", TOAST), ("soup", SOUP)):
@@ -239,7 +239,7 @@ def test_filters_and_the_cap(bench, monkeypatch):
         quantity(0, 1, "3"), unknown(2, 7, field="unit"), words("food", 8, 13)])
     bench.attempt("squash", without=(2,))
     bench.verified(next(case for case in bench.listed() if case["title"] == GLUGS))
-    titles = lambda **filters: {case["title"] for case in bench.listed(**filters)}  # noqa: E731
+    titles = lambda **filters: {case["title"] for case in bench.listed(**filters)}
     assert titles(state="verified") == {GLUGS} and titles(state="unverified") == {"3 glugs cream", "Roast Squash"}
     assert titles(reason="unfamiliar") == {GLUGS, "3 glugs cream"}
     assert titles(reason="unfamiliar", state="unverified") == {"3 glugs cream"}
@@ -372,7 +372,7 @@ def held_out(page="<p>held</p>", family="Kept-Back", **changes):
     return registered_case("held", page, split="held_out", source_family=family, **changes)
 
 
-def test_a_related_held_out_case_seals(bench, dataset):  # noqa: F811
+def test_a_related_held_out_case_seals(bench, dataset):
     dataset(held_out(), registered_case("plain", "<p>1 egg</p>", license=OPEN))
     bench.glugs("https://one.example/r")
     bench.glugs("https://two.example/r")
@@ -392,7 +392,7 @@ def test_a_related_held_out_case_seals(bench, dataset):  # noqa: F811
     assert bench.assign(sealed, None)["input"]["text"] == GLUGS
 
 
-def test_sealing_takes_any_number_of_steps(bench, dataset):  # noqa: F811
+def test_sealing_takes_any_number_of_steps(bench, dataset):
     """A line, its address, a page imported from there, a registered copy of that page, its family, the held-out case."""
     page = bench.page("1 cup oats")
     dataset(held_out(), registered_case("copy", page, split="challenge", source_family="family-copy"))
@@ -413,14 +413,14 @@ def test_sealing_takes_any_number_of_steps(bench, dataset):  # noqa: F811
     assert refusal(bench.verify(bench.case(corrected["challenge_id"]), expected_recipe(SQUASH))) == (409, "blocked")
 
 
-def test_an_import_of_the_held_out_page_is_sealed(bench, dataset):  # noqa: F811
+def test_an_import_of_the_held_out_page_is_sealed(bench, dataset):
     page = bench.page("1 cup oats")
     dataset(held_out(page))
     bench.corrected(bench.imported(page, "https://one.example/r"), "2 cups oats", "3 cups oats")
     assert bench.only()["sealed"] is True
 
 
-def test_a_deleted_import_keeps_its_line_sealed(bench, dataset):  # noqa: F811
+def test_a_deleted_import_keeps_its_line_sealed(bench, dataset):
     origin = "https://one.example/r"
     dataset(held_out(bench.page(GLUGS, title=origin)))
     bench.glugs(origin)
@@ -437,7 +437,7 @@ def bundle_preview(client, *case_ids, manifest_id="one"):
         "manifest_id": manifest_id, "case_ids": list(case_ids)}).json()
 
 
-def test_an_assignment_closes_bundles_and_training(bench, dataset):  # noqa: F811
+def test_an_assignment_closes_bundles_and_training(bench, dataset):
     dataset(held_out(), registered_case("squash", (BACKEND / "tests/fixtures/p09" / P09[SQUASH]["input_path"]).read_text(),
                                         source_family="family-conflict-c", license=OPEN),
             registered_case("check", "<p>2 eggs</p>", split="regression", source_family="Family-Check"))
@@ -537,7 +537,7 @@ def test_corrections_never_verify(bench):
     assert bench.left_out(case) == {case["challenge_id"]: "household_preference_excluded"}
 
 
-def test_what_makes_a_version_outdated(bench, dataset):  # noqa: F811
+def test_what_makes_a_version_outdated(bench, dataset):
     page = (BACKEND / "tests/fixtures/p09" / P09[SQUASH]["input_path"]).read_text()
     dataset(registered_case("squash", page, source_family="family-conflict-c"))
     bench.attempt("one", without=(2,))
@@ -578,7 +578,7 @@ def test_a_joined_source_makes_a_version_outdated(bench):
     assert bench.act({**two, "version": first["version"]}, "assign-family", **moved).json() == joined.json()
 
 
-def test_a_missing_source_blocks(bench, dataset, monkeypatch):  # noqa: F811
+def test_a_missing_source_blocks(bench, dataset, monkeypatch):
     page = (BACKEND / "tests/fixtures/p09" / P09[SQUASH]["input_path"]).read_text()
     dataset(registered_case("squash", page, source_family="family-conflict-c"))
     bench.attempt("one", without=(2,))
@@ -597,7 +597,7 @@ def test_a_missing_source_blocks(bench, dataset, monkeypatch):  # noqa: F811
         assert refusal(bench.export(now)) == (409, "preview_changed")
 
 
-def test_a_registered_preference_is_no_source_answer(bench, dataset):  # noqa: F811
+def test_a_registered_preference_is_no_source_answer(bench, dataset):
     page = (BACKEND / "tests/fixtures/p09" / P09[SQUASH]["input_path"]).read_text()
     dataset(registered_case("squash", page, source_family="family-conflict-c"))
     bench.attempt("one", without=(2,))
