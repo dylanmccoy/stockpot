@@ -1,7 +1,7 @@
 import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
-import { RequestError } from "./api";
+import { RequestError, type Job } from "./api";
 import { SignOutContext } from "./usePanelRequest";
 
 type Body = Record<string, unknown>;
@@ -11,6 +11,20 @@ export type Call = { method: string; path: string; body: Body };
 /** The server's refusal. Return it from a route. */
 export const refuse = (status: number, detail: unknown = "Refused") =>
   new Response(JSON.stringify({ detail }), { status });
+
+/** A background job as the server reports it in this state. */
+export function job(state: Job["state"], changes: Partial<Job> = {}): Job {
+  const done = !["queued", "sending", "submitted"].includes(state);
+  return {
+    job_id: "j",
+    state,
+    done,
+    cancelling: false,
+    problem: null,
+    reason: null,
+    ...changes,
+  };
+}
 
 /** The request may have arrived, but its reply never did. */
 export const lost = () => Promise.reject(new TypeError("Failed to fetch"));

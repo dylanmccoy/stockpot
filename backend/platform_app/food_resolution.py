@@ -33,7 +33,6 @@ VERSIONS = {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator"
 ELIGIBLE = ("exact", "satisfies", "similar")
 ANSWER_LIMIT = 100
 LIST_LIMIT = 50
-LIVE = ("queued", "sending", "submitted")
 # Wording that states an amount the parser did not read, as in "two eggs" or "a handful of parsley".
 NUMBER_WORDS = "|".join([*WORDS, "half", "quarter"])
 MEASURES = "|".join(sorted(UNITS))
@@ -82,7 +81,7 @@ class Create(Write):
 
 
 class Rank(Write):
-    after_attempt: int = Field(ge=0)
+    job_id: str | None = Field(default=None, max_length=128)
 
 
 class Approve(Write):
@@ -92,7 +91,7 @@ class Approve(Write):
 
 
 class RetryTerm(Write):
-    after_attempt: int = Field(ge=0)
+    job_id: str | None = Field(default=None, max_length=128)
     term: int = Field(ge=0)
 
 
@@ -335,6 +334,10 @@ def _spans(row):
     return row["task"] == span_resolution.TASK
 
 
+def _job_id(job):
+    return job["id"] if job else None
+
+
 def _no_ranking(provider, frozen):
     """Why this comparison cannot be ranked at all, or None. A review offers no candidates."""
     if "candidates" in frozen and not frozen["candidates"]:
@@ -350,15 +353,15 @@ def _no_provider(provider):
     return None
 
 
-def _rank_refusal(provider, frozen, job, after_attempt):
-    """Why another ranking cannot be asked for, or None."""
+def _rank_refusal(provider, frozen, job, after):
+    """Why another ranking cannot be asked for, or None. `after` is the ID of the job it follows."""
     reason = _no_ranking(provider, frozen)
     if reason:
         return reason
     attempt, state = (job["attempt"], job["state"]) if job else (0, None)
-    if attempt != after_attempt:
+    if _job_id(job) != after:
         return RANKING_CHANGED
-    if state in LIVE:
+    if state in owned_jobs.RUNNING:
         return "A ranking is already running."
     if state == "complete":
         return "This comparison already has a ranking."
@@ -368,17 +371,16 @@ def _rank_refusal(provider, frozen, job, after_attempt):
 
 
 def _ranking(connection, row, frozen, provider, open_at_head):
+    """The latest job, or None before the first, beside whether another can be asked for."""
     job = _latest_job(connection, row)
-    attempt = job["attempt"] if job else 0
-    can_rank = open_at_head and _rank_refusal(provider, frozen, job, attempt) is None
-    retries_left = owned_jobs.RETRY_LIMIT - max(attempt - 1, 0)
-    if not job:
-        return {"state": "not_sent", "attempt": 0, "problem": None, "reason": _no_ranking(provider, frozen),
-                "retries_left": retries_left, "can_rank": can_rank, "requested": None, "result": None}
-    return {"state": job["state"], "attempt": attempt, "problem": job["problem"], "reason": job["detail"],
-            "retries_left": retries_left, "can_rank": can_rank,
-            "requested": json.loads(job["requested"]) if job["requested"] else None,
-            "result": json.loads(job["result"]) if job["result"] else None}
+    return {"ranking": job and {
+                **owned_jobs.describe(job), "attempt": job["attempt"],
+                "requested": json.loads(job["requested"]) if job["requested"] else None,
+                # A review's answer is listed under `review`, folded over every attempt.
+                "result": json.loads(job["result"]) if job["result"] and not _spans(row) else None},
+            "can_rank": open_at_head and _rank_refusal(provider, frozen, job, _job_id(job)) is None,
+            "ranking_blocked": None if job else _no_ranking(provider, frozen),
+            "retries_left": owned_jobs.RETRY_LIMIT - max((job["attempt"] if job else 0) - 1, 0)}
 
 
 def _results(connection, row):
@@ -394,7 +396,7 @@ def _term_retry_refusal(provider, job, terms):
     if reason:
         return reason
     if not terms or job["state"] not in ("complete", "failed"):
-        return "A review is already running." if job and job["state"] in LIVE else "There is nothing to retry."
+        return "A review is already running." if job and job["state"] in owned_jobs.RUNNING else "There is nothing to retry."
     if job["attempt"] > owned_jobs.RETRY_LIMIT:
         return f"This review has used its {owned_jobs.RETRY_LIMIT} retries."
     return None
@@ -407,7 +409,6 @@ def _view(connection, actor, row, provider, foods=None):
     open_at_head = row["state"] == "open" and not stale and not recipe.get("archived")
     spans = _spans(row)
     foods = foods or Foods(connection, actor["household_id"])
-    ranking = _ranking(connection, row, frozen, provider, open_at_head)
     view = {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "occurrence_id": row["occurrence_id"],
             "choice": None if spans else {"requirement": row["requirement"], "choice": row["choice"]},
@@ -416,7 +417,7 @@ def _view(connection, actor, row, provider, foods=None):
             "frozen": {name: frozen[name] for name in (span_resolution.SHOWN if spans else SHOWN)},
             "unavailable": {} if spans else foods.unavailable(frozen),
             "unread_amount": None if spans else _unread_amount(foods, frozen, (row["requirement"], row["choice"])),
-            "ranking": {**ranking, "result": None} if spans else ranking,
+            **_ranking(connection, row, frozen, provider, open_at_head),
             "decision": json.loads(row["decision"]) if row["decision"] else None,
             "applied_revision": row["applied_revision"]}
     if not spans:
@@ -636,9 +637,9 @@ def rank(engine, actor, proposal_id, payload, provider):
         if recipe["revision_id"] != row["revision_id"]:
             raise recipe_changed(recipe)
         job = _latest_job(connection, row)
-        refusal = _rank_refusal(provider, json.loads(row["frozen"]), job, payload.after_attempt)
+        refusal = _rank_refusal(provider, json.loads(row["frozen"]), job, payload.job_id)
         if refusal == RANKING_CHANGED:
-            raise stale_edit("proposal_changed", refusal)
+            raise stale_edit("proposal_changed", refusal, current_job_id=_job_id(job))
         if refusal:
             raise HTTPException(409, refusal)
         if job and job["state"] == "uncertain":
@@ -646,9 +647,9 @@ def rank(engine, actor, proposal_id, payload, provider):
                                        now=time.time())
         elif job and job["input_version"] > 1:
             # A failed term retry is asked again exactly as it was.
-            _enqueue(connection, row, payload.after_attempt + 1, job["frozen_input"], job["input_version"])
+            _enqueue(connection, row, job["attempt"] + 1, job["frozen_input"], job["input_version"])
         else:
-            _enqueue(connection, row, payload.after_attempt + 1)
+            _enqueue(connection, row, job["attempt"] + 1 if job else 1)
         _event(connection, actor, payload.operation_id, "rank_requested", row)
         return _view(connection, actor, row, provider)
 
@@ -735,8 +736,8 @@ def retry_term(engine, actor, proposal_id, payload, provider):
         if recipe["revision_id"] != row["revision_id"]:
             raise recipe_changed(recipe)
         job = _latest_job(connection, row)
-        if (job["attempt"] if job else 0) != payload.after_attempt:
-            raise stale_edit("proposal_changed", "The review changed. Reload it.")
+        if _job_id(job) != payload.job_id:
+            raise stale_edit("proposal_changed", "The review changed. Reload it.", current_job_id=_job_id(job))
         terms = span_resolution.fold(_results(connection, row))
         refusal = _term_retry_refusal(provider, job, terms)
         if refusal or not terms:

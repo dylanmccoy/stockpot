@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Line, Recipe } from "./api";
+import type { Job, Line, Recipe } from "./api";
 import { sliceCodePoints } from "./codePoints";
 import type { Amount } from "./IngredientReview";
 import type { Convention, EvidenceInput } from "./measurementApi";
@@ -42,13 +42,10 @@ export type SpanReview = {
     text: string;
     conflict: { visible: string; structured: string[] } | null;
   };
-  ranking: {
-    state: string;
-    attempt: number;
-    problem: string | null;
-    reason: string | null;
-    can_rank: boolean;
-  };
+  ranking: (Job & { attempt: number }) | null;
+  can_rank: boolean;
+  /** Why a first review cannot be asked for. */
+  ranking_blocked: string | null;
   worker: { alive: boolean };
   review: { terms: Term[] } | null;
   suggestions: {
@@ -73,7 +70,6 @@ type LineReview = { blocked: string | null; problem: string | null };
 const TASK = "measurement-spans";
 const DISCLOSURE =
   "Sends this line to the local AI queue on this computer, which may keep it.";
-const LIVE = ["queued", "sending", "submitted"];
 const FIELDS: Record<Field, string> = {
   quantity: "Amount",
   unit: "Unit",
@@ -91,10 +87,10 @@ const REASONS = {
   unsupported: "This needs evidence before it can be used.",
 };
 
-function statusText({ state, problem, reason }: SpanReview["ranking"]) {
+function statusText({ ranking, ranking_blocked }: SpanReview) {
+  if (!ranking) return ranking_blocked ?? "Not reviewed.";
+  const { state, problem, reason } = ranking;
   switch (state) {
-    case "not_sent":
-      return reason || "Not reviewed.";
     case "queued":
       return problem === "queue_unreachable"
         ? "Waiting for the local queue to be reachable."
@@ -366,8 +362,7 @@ export function SpanReviewPanel({
       if (next) setView(next);
     });
 
-  const live =
-    open && view?.state === "open" && LIVE.includes(view.ranking.state);
+  const live = open && view?.state === "open" && view.ranking?.done === false;
   const viewId = view?.id;
   // What was ticked belongs to one review. Another one numbers its own terms.
   useEffect(() => {
@@ -476,8 +471,8 @@ export function SpanReviewPanel({
                       </label>
                     </fieldset>
                   )}
-                  <p role="status">{statusText(view.ranking)}</p>
-                  {LIVE.includes(view.ranking.state) && !view.worker.alive && (
+                  <p role="status">{statusText(view)}</p>
+                  {view.ranking?.done === false && !view.worker.alive && (
                     <p>
                       The background worker is not running, so nothing will
                       progress.
@@ -485,25 +480,23 @@ export function SpanReviewPanel({
                   )}
                   {!behind &&
                     !closed &&
-                    view.ranking.state !== "complete" &&
-                    !LIVE.includes(view.ranking.state) && (
+                    view.ranking?.state !== "complete" &&
+                    view.ranking?.done !== false && (
                       <button
                         type="button"
-                        disabled={busy || !view.ranking.can_rank}
+                        disabled={busy || !view.can_rank}
                         aria-label={
-                          (view.ranking.attempt
+                          (view.ranking
                             ? "Retry review: "
                             : "Send for review: ") + line.text
                         }
                         onClick={() =>
                           void act("rank", {
-                            after_attempt: view.ranking.attempt,
+                            job_id: view.ranking?.job_id ?? null,
                           })
                         }
                       >
-                        {view.ranking.attempt
-                          ? "Retry review"
-                          : "Send for review"}
+                        {view.ranking ? "Retry review" : "Send for review"}
                       </button>
                     )}
                   {!!terms.length && (
@@ -570,7 +563,7 @@ export function SpanReviewPanel({
                                     }
                                     onClick={() =>
                                       void act("retry-term", {
-                                        after_attempt: view.ranking.attempt,
+                                        job_id: view.ranking?.job_id ?? null,
                                         term: term.id,
                                       })
                                     }

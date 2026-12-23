@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Job } from "./api";
 import { usePanelRequest } from "./usePanelRequest";
 import "./QueuedRun.css";
 
@@ -55,12 +56,7 @@ type Attempt = {
   } | null;
   error: Reason | null;
   cached_from: { run_id: string; attempt_id: string } | null;
-  job: {
-    state: string;
-    problem: string | null;
-    remote_id: string | null;
-    calls: number;
-  } | null;
+  job: (Job & { remote_id: string | null; calls: number }) | null;
   active_seconds: number | null;
   queue_seconds: number | null;
 };
@@ -125,11 +121,7 @@ const consistencyWords = {
 
 /** A cancelled request the queue has not yet answered about. */
 export const awaitingCancel = (queued: Queued) =>
-  queued.attempts.some(
-    (a) =>
-      a.state === "cancelled" &&
-      (a.job?.state === "sending" || a.job?.state === "submitted"),
-  );
+  queued.attempts.some((a) => a.state === "cancelled" && a.job?.cancelling);
 
 function cancelledWords(queued: Queued) {
   if (awaitingCancel(queued)) return "Cancelled. Asking the queue to stop.";

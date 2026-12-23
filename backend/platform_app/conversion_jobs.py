@@ -12,9 +12,8 @@ from platform_app.persistence import execute
 
 OWNER = "conversion"
 TASK = "graph-conversion"
-RUNNING = ("queued", "sending", "submitted")
 # A job in one of these can still be stopped. The others have ended.
-STOPPABLE = (*RUNNING, "uncertain", "needs_attention")
+STOPPABLE = (*owned_jobs.RUNNING, "uncertain", "needs_attention")
 
 
 def latest(connection, household, conversion_id):
@@ -39,11 +38,10 @@ def view(connection, household, conversion_id):
     outcome = None
     if job["state"] == "complete" and result:
         outcome = "abstained" if result["decision"] == "unknown" else "applied"
-    return {"job_id": job["id"], "state": job["state"], "attempt": job["attempt"],
+    return {**owned_jobs.describe(job), "attempt": job["attempt"],
             "input_version": job["input_version"], "source_digest": frozen["source_digest"],
-            "versions": frozen["versions"], "outcome": outcome, "problem": job["problem"], "reason": job["detail"],
+            "versions": frozen["versions"], "outcome": outcome,
             "provider_status": job["provider_status"],
-            "cancelling": bool(job["cancel_requested"]) and job["state"] in RUNNING,
             "requested": json.loads(job["requested"]) if job["requested"] else None,
             "execution": json.loads(job["execution"]) if job["execution"] else None,
             "retries_left": retries_left(connection, household, conversion_id)}

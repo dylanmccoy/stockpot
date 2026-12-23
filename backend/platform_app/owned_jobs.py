@@ -22,6 +22,7 @@ CALL_LIMIT = 100
 RETRY_LIMIT = 3
 ACTIVE_LIMIT_SECONDS = 3600.0
 SWEEP_PROBLEM = "lost_acknowledgement"
+RUNNING = ("queued", "sending", "submitted")  # states that move on without anyone acting
 ENDED = ("completed", "failed", "cancelled")  # what the queue calls a finished job
 
 # An acknowledged job whose task has no handler here waits, unless only its cancellation is left.
@@ -97,6 +98,14 @@ def budget(conn, *, household_id, owner_kind, owner_id, task):
             "active_seconds": None if totals["unknown"] else totals["active"],
             "measured_seconds": totals["active"], "active_limit_seconds": active_limit,
             "grants": grants, "reached": reached, "exhausted": bool(reached)}
+
+
+def describe(job):
+    """A job as every reply shows it, from the API conventions. The caller adds its own fields."""
+    running = job["state"] in RUNNING
+    return {"job_id": job["id"], "state": job["state"], "done": not running,
+            "cancelling": running and bool(job["cancel_requested"]),
+            "problem": job["problem"], "reason": job["detail"]}
 
 
 def enqueue(conn, *, household_id, owner_kind, owner_id, input_version, input_digest, task, frozen_input,

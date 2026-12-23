@@ -307,7 +307,7 @@ def fail(connection, actor, run_id, attempt_id):
 def _attempts(connection, run_id):
     """Each attempt with its frozen case, its job and, for a saved answer, the original."""
     return execute(connection, """SELECT a.*, j.state AS job_state, j.problem AS job_problem,
-        j.remote_id, j.calls, j.requested, j.execution,
+        j.detail AS job_detail, j.cancel_requested, j.remote_id, j.calls, j.requested, j.execution,
         c.frozen, s.result AS source_result, s.run_id AS source_run
         FROM evaluation_attempts a
         JOIN evaluation_cases c ON c.run_id = a.run_id AND c.case_id = a.case_id
@@ -336,8 +336,9 @@ def _attempt_view(row):
     result, execution = _result(row), _execution(row)
     job = claimed = None
     if row["job_id"]:
-        job = {"state": row["job_state"], "problem": row["job_problem"], "remote_id": row["remote_id"],
-               "calls": row["calls"]}
+        job = {**owned_jobs.describe({"id": row["job_id"], "state": row["job_state"], "problem": row["job_problem"],
+                                      "detail": row["job_detail"], "cancel_requested": row["cancel_requested"]}),
+               "remote_id": row["remote_id"], "calls": row["calls"]}
         claimed = {"requested": json.loads(row["requested"]) if row["requested"] else None,
                     **{name: execution.get(name) for name in
                        ("reported_model", "fingerprint", "executed_model")}}

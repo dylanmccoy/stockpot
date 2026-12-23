@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { EvaluationPanel } from "./EvaluationPanel";
 import { RequestError } from "./api";
-import { renderPanel, scripted } from "./fakeServer";
+import { job, renderPanel, scripted } from "./fakeServer";
 
 const request = scripted();
 
@@ -584,7 +584,7 @@ const attempt = (case_id: string, repetition: number, extra: object = {}) => ({
   score: { passed: true, ingredient_recall: 1, step_recall: 1 },
   error: null,
   cached_from: null,
-  job: { state: "complete", problem: null, remote_id: "job-1", calls: 1 },
+  job: { ...job("complete"), remote_id: "job-1", calls: 1 },
   active_seconds: 12,
   queue_seconds: 300,
   ...extra,
@@ -916,12 +916,19 @@ test("cancels and says what the queue did", async () => {
   const served = serveLive("running");
   mount();
   await openLive(user);
-  const cancelled = (problem: string | null, state = "cancelled") =>
+  const cancelled = (
+    problem: string | null,
+    state: "cancelled" | "submitted" = "cancelled",
+  ) =>
     liveRun("live0000", "cancelled", {
       attempts: [
         attempt("eggs", 1, {
           state: "cancelled",
-          job: { state, problem, remote_id: "job-1", calls: 1 },
+          job: {
+            ...job(state, { problem, cancelling: state === "submitted" }),
+            remote_id: "job-1",
+            calls: 1,
+          },
         }),
       ],
     });
@@ -1126,8 +1133,7 @@ test("sends a new decision when the same request is uncertain again", async () =
         score: null,
         raw: null,
         job: {
-          state: "uncertain",
-          problem: null,
+          ...job("uncertain"),
           remote_id: null,
           calls: 2,
         },

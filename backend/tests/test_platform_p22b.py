@@ -92,7 +92,7 @@ class Reviews(Bench):
         return recipe, self.view(view)
 
     def retry(self, view, identity, after, **body):
-        return self.send(view, "retry-term", term=identity, after_attempt=after, **body)
+        return self.send(view, "retry-term", term=identity, job_id=self.job_id(view, after), **body)
 
     def retried(self, view, identity, after, answer):
         response = self.retry(view, identity, after)
@@ -230,7 +230,7 @@ def test_invalid_shape(bench):
     bench.answer("not json", worker)
     after = bench.view(view)
     assert (after["ranking"]["state"], after["ranking"]["problem"]) == ("failed", "invalid_result")
-    assert after["review"] is None and after["challenge"] is None and after["ranking"]["can_rank"]
+    assert after["review"] is None and after["challenge"] is None and after["can_rank"]
     assert bench.rank(view, 1).status_code == 200
     bench.submit(worker)
     assert bench.messages()[-1] == "The last answer was rejected: The answer is not the expected shape."
@@ -289,7 +289,7 @@ def test_retry_limit(bench):
     _, view = bench.reviewed("2 cups flour", [wrong, unit(2, 6, "cup"), words("food", 7, 12)])
     for after in (1, 2, 3):
         view = bench.retried(view, 0, after, wrong)
-    assert view["ranking"]["retries_left"] == 0 and not view["review"]["terms"][0]["can_retry"]
+    assert view["retries_left"] == 0 and not view["review"]["terms"][0]["can_retry"]
     refused = bench.retry(view, 0, 4)
     assert refused.status_code == 409 and "3 retries" in refused.json()["detail"]
     assert bench.approved(view, 2)["state"] == "approved"
@@ -701,7 +701,7 @@ def test_ownership(bench):
          {**base, "base_revision": recipe["revision_id"], "occurrence_id": view["occurrence_id"], "task": SPANS}),
         ("get", f"/api/recipes/{recipe['id']}/food-proposals?task={SPANS}", None),
         ("get", f"/api/food-proposals/{view['id']}", None),
-        ("post", f"/api/food-proposals/{view['id']}/retry-term", {**base, "after_attempt": 1, "term": 0}),
+        ("post", f"/api/food-proposals/{view['id']}/retry-term", {**base, "job_id": bench.job_id(view, 1), "term": 0}),
         ("post", f"/api/food-proposals/{view['id']}/approve-terms",
          {**base, "base_revision": recipe["revision_id"], "terms": [2]}),
         ("post", f"/api/food-proposals/{view['id']}/cancel", base),
@@ -728,7 +728,7 @@ def writes(bench):
     view = made.json()
     bench.complete(quantity(2, 3, "3"), unit(4, 8, "cup"))
     base = f"/api/food-proposals/{view['id']}"
-    retry = {"operation_id": "retry", "after_attempt": 1, "term": 0}
+    retry = {"operation_id": "retry", "job_id": bench.job_id(view, 1), "term": 0}
     retried = bench.alice.post(base + "/retry-term", json=retry)
     bench.complete(quantity(2, 3, "2"))
     other, second = bench.review(GLUGS)
@@ -763,7 +763,7 @@ def test_writes_replay_after_the_recipe_moved_on(bench):
 
 def test_concurrent_writes(bench):
     _, view = bench.reviewed(CUPS, [quantity(2, 3, "3"), unit(4, 8, "cup")])
-    body = {"operation_id": "retry", "after_attempt": 1, "term": 0}
+    body = {"operation_id": "retry", "job_id": bench.job_id(view, 1), "term": 0}
     retry = lambda: bench.alice.post(f"/api/food-proposals/{view['id']}/retry-term", json=body)
     first, second = fixtures.race_writes(bench.engine, retry, retry)
     assert first.status_code == second.status_code == 200 and first.json() == second.json()
@@ -838,8 +838,8 @@ def test_without_a_provider(tmp_path, queue, clock):  # noqa: F811
                                      params={"task": SPANS, "occurrence_id": line["id"]}).json()
             assert listed["line"] == {"blocked": reason, "problem": None}
             view = bench.request(recipe).json()
-            assert view["ranking"]["state"] == ("queued" if provider and not reason else "not_sent")
-            if view["ranking"]["state"] == "queued":
+            assert bool(view["ranking"]) is bool(provider and not reason)
+            if view["ranking"]:
                 Worker(bench.engine, provider, clock=clock).tick()
                 assert bench.view(view)["ranking"]["state"] == "queued"
             saved = edit(bench, recipe, ingredients=[{**line, "interpretation": {

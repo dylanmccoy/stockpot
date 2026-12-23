@@ -17,7 +17,7 @@ from pydantic import Field, ValidationError
 
 from platform_app import conversion, conversion_jobs, operations, owned_jobs, owner_work, queue_client
 from platform_app.amount_evidence import MARKER
-from platform_app.conversion_jobs import OWNER, RUNNING, STOPPABLE, TASK
+from platform_app.conversion_jobs import OWNER, STOPPABLE, TASK
 from platform_app.conversion_transfer import merge
 from platform_app.database import one, read_transaction
 from platform_app.engineering import Engineering
@@ -121,7 +121,7 @@ def _blocked(connection, row, job):
     """Why the latest job of this review version does not allow another request, or None."""
     if not job or job["input_version"] != row["version"]:
         return None
-    if job["state"] in RUNNING:
+    if job["state"] in owned_jobs.RUNNING:
         return STOPPING if job["cancel_requested"] else ALREADY
     if job["state"] == "needs_attention":
         return job["detail"] or "The last request cannot continue."

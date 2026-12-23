@@ -60,8 +60,8 @@ UNKEYED = {
 ID_ONLY = ("/api/imports", "/api/meals")
 SAMPLES = {}
 # Fields that say what an edit started from.
-STARTING_POINTS = {"after", "after_attempt", "base_revision", "default_version", "draft_id",
-                   "preview_digest", "response_digest", "revision_id", "target_revision", "version"}
+STARTING_POINTS = {"after", "base_revision", "default_version", "draft_id", "job_id", "preview_digest",
+                   "response_digest", "revision_id", "target_revision", "version"}
 # The code each one is refused with, as {route: {field: code}}.
 STALE = {
     "PUT /api/recipes/{recipe_id}": {"base_revision": "recipe_changed"},
@@ -105,9 +105,9 @@ STALE = {
     "POST /api/stock/change": {"version": "stock_changed"},
     "POST /api/stock/recalibrate-package": {"version": "stock_changed"},
     "POST /api/stock/settings": {"preview_digest": "preview_changed"},
-    "POST /api/food-proposals/{proposal_id}/rank": {"after_attempt": "proposal_changed"},
+    "POST /api/food-proposals/{proposal_id}/rank": {"job_id": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
-    "POST /api/food-proposals/{proposal_id}/retry-term": {"after_attempt": "proposal_changed"},
+    "POST /api/food-proposals/{proposal_id}/retry-term": {"job_id": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve-terms": {"base_revision": "recipe_changed"},
     "PUT /api/preferences/recipe-view": {"version": "view_preferences_changed"},
     "PUT /api/preferences/kitchen-view": {"version": "kitchen_settings_changed"},
@@ -119,6 +119,7 @@ NOT_STALE = {
     ("POST /api/recipes/{recipe_id}/fork", "revision_id"): "names the revision to copy",
     ("POST /api/recipes/{recipe_id}/restore", "revision_id"): "names the revision to restore",
     ("POST /api/learning/replay", "version"): "names the rule to replay",
+    ("POST /api/conversions/{conversion_id}/generate/cancel", "job_id"): "names the job to stop",
     ("POST /api/recipes/{recipe_id}/conversions", "response_digest"): "sent with an exchange, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "base_revision"): "sent with a preview, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "preview_digest"): "sent with a preview, covered by E03A2",
@@ -643,7 +644,7 @@ def comparison(k, rank):
 @sample("POST /api/food-proposals/{proposal_id}/rank")
 def _(k):
     values, _ = comparison(k, False)
-    return values, {"after_attempt": 0}, {}
+    return values, {"job_id": None}, {}
 
 
 @sample("POST /api/food-proposals/{proposal_id}/approve")
@@ -686,7 +687,9 @@ def measured(k):
 
 @sample("POST /api/food-proposals/{proposal_id}/retry-term")
 def _(k):
-    return measured(k)[0], {"after_attempt": 1, "term": 0}, {}
+    values, _ = measured(k)
+    view = k.client.get("/api/food-proposals/" + values["proposal_id"]).json()
+    return values, {"job_id": view["ranking"]["job_id"], "term": 0}, {}
 
 
 @sample("POST /api/food-proposals/{proposal_id}/approve-terms")
