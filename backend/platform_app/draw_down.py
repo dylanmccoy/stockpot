@@ -11,8 +11,7 @@ from typing import NamedTuple
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import stock
-from platform_app.database import one
+from platform_app import food_redirects, stock
 from platform_app.measurements import trusted_estimates
 
 
@@ -127,29 +126,30 @@ def _untouched(connection, actor, row, edit, requested, approved, deduct):
 def _deduct(connection, actor, row, effect, requested, approved, operation_id, reason):
     """Take `requested` from the line's sources in turn, as far as today's balances allow."""
     remaining, unapproved = requested, False
+    # A review keeps the food it was made with, which can stand for another one by now.
+    redirects = food_redirects.saved(connection, actor["household_id"])
+    wanted = food_redirects.resolve(redirects, row["food_id"])
     for source in row.get("deduction_resources", []):
         key, factor = BalanceKey(*source["key"]), Fraction(source["factor"])
-        if factor <= 0 or key.food_id != row["food_id"]:
+        if factor <= 0 or food_redirects.resolve(redirects, key.food_id) != wanted:
             continue
-        balance = one(connection, """SELECT * FROM stock_balances WHERE household_id=:h AND food_id=:f
-            AND unit=:u AND state=:s AND basis=:b""", h=actor["household_id"], f=key.food_id,
-            u=key.unit, s=key.state, b=key.basis)
+        balance = stock.balance(connection, actor["household_id"], *key)
         if not balance or balance["stale"]:
             continue
         if balance["estimated"] and not approved:
             unapproved = True
             continue
-        before = Fraction(balance["value"])
-        amount = min(before, remaining / factor)
+        amount = min(Fraction(balance["value"]), remaining / factor)
         if amount <= 0:
             continue
-        changed = stock.change(connection, actor, stock.Change(
+        changed, entries = stock.write(connection, actor, stock.Change(
             operation_id=operation_id, food_id=key.food_id, action="remove", version=balance["version"],
             amount=str(amount), unit=key.unit, state=key.state, basis=key.basis,
             estimated=bool(row["estimated"] or source.get("estimated")), reason=reason))
-        effect["changes"].append({"id": changed["id"], "unit": key.unit, "before": str(before),
-                                  "after": changed["value"], "amount": str(amount), "estimated": changed["estimated"],
-                                  "conversion": source.get("conversion"), "factor": source["factor"]})
+        # One for each ledger entry. The numbers are those of the whole balance, which the cook sees.
+        effect["changes"] += [{**entry, "unit": key.unit, "amount": str(Fraction(entry["before"]) - Fraction(entry["after"])),
+                               "estimated": changed["estimated"], "conversion": source.get("conversion"),
+                               "factor": source["factor"]} for entry in entries]
         remaining -= amount * factor
         if not remaining:
             break

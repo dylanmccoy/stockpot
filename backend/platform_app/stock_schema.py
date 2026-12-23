@@ -11,6 +11,7 @@ SCHEMA = Feature(ddl=(
         unit TEXT NOT NULL, state TEXT NOT NULL, basis TEXT NOT NULL, value TEXT NOT NULL,
         estimated INTEGER NOT NULL, version INTEGER NOT NULL, stale INTEGER NOT NULL,
         PRIMARY KEY(household_id,food_id,unit,state,basis))""",
+    # `first_id` joins the entries of one change that touched the rows of several foods. It names the first.
     """CREATE TABLE stock_changes (
         sequence INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE,
         household_id TEXT NOT NULL REFERENCES households(id), food_id TEXT NOT NULL REFERENCES foods(id),
@@ -18,7 +19,8 @@ SCHEMA = Feature(ddl=(
         action TEXT NOT NULL, before_value TEXT NOT NULL, after_value TEXT NOT NULL,
         before_estimated INTEGER NOT NULL, estimated INTEGER NOT NULL, version INTEGER NOT NULL,
         actor_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL, reason TEXT NOT NULL,
-        reverses_id TEXT UNIQUE REFERENCES stock_changes(id))""",
+        reverses_id TEXT UNIQUE REFERENCES stock_changes(id),
+        first_id TEXT REFERENCES stock_changes(id))""",
     """CREATE TRIGGER immutable_stock_update BEFORE UPDATE ON stock_changes
         BEGIN SELECT RAISE(ABORT,'Stock history is immutable'); END""",
     """CREATE TRIGGER immutable_stock_delete BEFORE DELETE ON stock_changes

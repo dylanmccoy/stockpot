@@ -2,6 +2,9 @@
 
 The cook session's snapshot fixes the recipe, amount, choice, food and prepared portions. Balances
 are read now. `draw_down.take` decides every deduction, also for a proposal, which is made and undone.
+
+The snapshot keeps the food IDs it was frozen with, and a line's ID is hashed from them. What a line
+takes comes from the food that its own food stands for now.
 """
 from collections import defaultdict
 from contextlib import contextmanager
@@ -11,11 +14,11 @@ import hashlib
 
 from fastapi import HTTPException
 
-from platform_app import draw_down, stock, stock_check
+from platform_app import draw_down, food_redirects, stock, stock_check
 from platform_app.database import one
-from platform_app.measurement_evidence import list_evidence
+from platform_app.measurement_evidence import usable_evidence
 from platform_app.measurements import trusted_estimates
-from platform_app.persistence import encode, execute
+from platform_app.persistence import encode
 
 
 @dataclass(eq=False)
@@ -143,13 +146,15 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
                     "stock_food_id": None if line["selection"]["substitute"] else row["food_id"]}})
             parts.append(stock_check.Part(part["document"], {"requirements": chosen, "unresolved": []},
                                           {"scope_id": scope}, settled=True))
+    redirects = food_redirects.saved(connection, actor["household_id"])
     reserved = defaultdict(Fraction)
     for line in prepared:
         for source in line.row["deduction_resources"] if line.row else ():
-            reserved[draw_down.BalanceKey(*source["key"])] += Fraction(line.row["requested"]) / Fraction(source["factor"])
+            key = draw_down.BalanceKey(*source["key"])
+            reserved[key._replace(food_id=food_redirects.resolve(redirects, key.food_id))] += Fraction(line.row["requested"]) / Fraction(source["factor"])
     _, checked = stock_check.check_parts(connection, actor, parts, reserved)
     conventions = {part.scope["scope_id"]: part.document.get("convention") or "us_customary" for part in parts}
-    evidence = list_evidence(connection, actor)
+    evidence = usable_evidence(connection, actor)
     found = []
     for row in draw_down.proposed(checked["rows"]):
         key = row["scope_id"], row["requirement_id"]
@@ -159,7 +164,7 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
         if not taken:
             # Still an input of the dish or batch, such as tap water.
             unit, needed, estimated = stock_check.planned_amount(
-                line["choice"], conventions[row["scope_id"]], evidence, line["selection"]["measurement_context"]
+                food_redirects.live_choice(redirects, line["choice"]), conventions[row["scope_id"]], evidence, line["selection"]["measurement_context"]
             ) if line["included"] else (None, None, False)
             unit, requested = (unit, str(needed[1])) if needed else (None, None)
         found.append(Line(
@@ -262,7 +267,7 @@ def _taken(connection, actor, line, edit, operation_id, reason, needs_approval=N
     return {**view, "requested": effect["requested"], "estimated": estimated,
             "available": str(available),
             "on_hand": [balance for balance, _ in held], "unused": unused, "needs_approval": needs_approval,
-            "actual": effect["actual"], "changes": [_change(connection, change) for change in effect["changes"]],
+            "actual": effect["actual"], "changes": [_change(connection, actor, change) for change in effect["changes"]],
             "reason": "Skipped by the cook" if edit and edit.skip else effect["reason"]}
 
 
@@ -271,22 +276,23 @@ def _on_hand(connection, actor, row):
     held = []
     for source in row["deduction_resources"]:
         key = draw_down.BalanceKey(*source["key"])
-        balance = one(connection, """SELECT unit, state, basis, value, estimated FROM stock_balances
-            WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b AND NOT stale""",
-            h=actor["household_id"], f=key.food_id, u=key.unit, s=key.state, b=key.basis)
-        if balance and Fraction(balance["value"]):
-            held.append(({**balance, "estimated": bool(balance["estimated"])}, Fraction(source["factor"])))
+        balance = stock.balance(connection, actor["household_id"], *key)
+        if balance and not balance["stale"] and Fraction(balance["value"]):
+            held.append((_shown(balance, "unit", "state", "basis", "value", "estimated"), Fraction(source["factor"])))
     return held
 
 
 def _unused(connection, actor, row):
     """Counted stock of the same food that this line cannot use: another form or unit, or waiting for a new count."""
     usable = {(source["key"][1], source["key"][2], source["key"][3]) for source in row["deduction_resources"]}
-    return [{**balance, "estimated": bool(balance["estimated"]), "stale": bool(balance["stale"])}
-            for balance in execute(connection, """SELECT unit, state, basis, value, estimated, stale FROM stock_balances
-                WHERE household_id=:h AND food_id=:f AND unit!='presence' ORDER BY unit, state, basis""",
-                h=actor["household_id"], f=row["food_id"]).mappings()
-            if Fraction(balance["value"]) and (balance["stale"] or (balance["unit"], balance["state"], balance["basis"]) not in usable)]
+    return [_shown(balance, "unit", "state", "basis", "value", "estimated", "stale")
+            for balance in stock.balances(connection, actor["household_id"], row["food_id"])
+            if balance["unit"] != "presence" and Fraction(balance["value"])
+            and (balance["stale"] or (balance["unit"], balance["state"], balance["basis"]) not in usable)]
+
+
+def _shown(balance, *names):
+    return {name: bool(balance[name]) if name in ("estimated", "stale") else balance[name] for name in names}
 
 
 def _effect(connection, actor, row, edit, operation_id, reason):
@@ -304,7 +310,12 @@ def _effect(connection, actor, row, edit, operation_id, reason):
     return effect
 
 
-def _change(connection, change):
-    """One balance before and after, with the form and package that tell it apart."""
+def _change(connection, actor, change):
+    """One balance before and after, with the food it belongs to and the form and package that tell it apart.
+
+    The food is the one in use, so a review made before two foods became one no longer matches.
+    """
     kept = one(connection, "SELECT food_id, state, basis FROM stock_changes WHERE id=:id", id=change["id"])
-    return {**{name: change[name] for name in ("id", "unit", "before", "after", "amount", "estimated")}, **kept}
+    food_id = food_redirects.resolve(food_redirects.saved(connection, actor["household_id"]), kept["food_id"])
+    return {**{name: change[name] for name in ("id", "unit", "before", "after", "amount", "estimated")}, **kept,
+            "food_id": food_id}

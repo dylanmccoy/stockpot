@@ -365,6 +365,29 @@ test("refuses a zero amount in the field before saving", async () => {
   }
 });
 
+test("shows the surviving food of a retired link", async () => {
+  const user = userEvent.setup();
+  const fallback = request.getMockImplementation()!;
+  request.mockImplementation(((path: string, ...rest: []) =>
+    path === "/catalog/foods/food%3Aroma"
+      ? Promise.resolve({ id: "food:tomato", name: "Tomato", form: "" })
+      : fallback(path, ...rest)) as unknown as typeof request);
+  renderPanel(
+    <Editor
+      initial={{
+        ...parentDocument,
+        outputs: [{ ...output, food_id: "food:roma" }],
+      }}
+    />,
+  );
+  expect(await screen.findByText(/Household food: Tomato/)).toBeVisible();
+  // The answer is for the link as saved, so it is asked for once.
+  await user.type(screen.getByLabelText("Output label"), "!");
+  expect(
+    request.mock.calls.filter(([path]) => path.startsWith("/catalog/foods/")),
+  ).toHaveLength(1);
+});
+
 test("drops a food search that answers after a newer one", async () => {
   const answers: Array<(foods: unknown) => void> = [];
   request.mockImplementation(

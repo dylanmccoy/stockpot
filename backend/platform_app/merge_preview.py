@@ -94,6 +94,8 @@ class _Preview:
             return "outranked"
         if row["kind"] == "evidence" and row["record"]["superseded"]:
             return "unchanged"
+        if row["kind"] == "food" and row["binding"] in self.merge.redirects:
+            return "keep"  # An earlier merge already retired it.
         if row["proposed"] is None or row["kind"] == "food" and row["binding"] != self.survivor:
             return "retire"
         if changes:
@@ -142,19 +144,19 @@ class _Preview:
                             "name": use.name, "group": use.group, "treatment": treatment, "uses": use.uses})
 
     def _others_preferences(self):
-        """Their choice for the surviving food stays. One that only the retired food has carries over."""
+        """Their choice for the surviving food stays. Without one, that of a food merged into it or the nearest other counts."""
         def theirs(choices):
             return [choice for choice in choices if choice.owner not in (self.household, self.actor["id"])]
 
         choices = theirs(preferences.every_override(self.connection, self.household))
-        taken = {(choice.owner, choice.capability, choice.rest) for choice in choices
-                 if choice.food in self.merge.survivor.members}
+        own, taken = ({(choice.owner, choice.capability, choice.rest) for choice in choices if choice.food in foods}
+                      for foods in ({self.survivor}, self.merge.survivor.members))
         nearest = {food: place for place, food in enumerate(self.merge.source.members)}
         for choice in sorted(choices, key=lambda choice: nearest.get(choice.food, len(nearest))):
             if choice.names(self.retired):
                 treatment, place = "move", (choice.owner, choice.capability, choice.rest)
                 if choice.food in self.retired:
-                    treatment = "retire" if place in taken else "move"
+                    treatment = "retire" if place in own else "outranked" if place in taken else "move"
                     taken.add(place)
                 self._hide(choice.owner, "manual_preference", EDITABLE, treatment, [choice.capability, choice.subject], choice.value)
         for reset in theirs(preferences.every_reset(self.connection, self.household)):

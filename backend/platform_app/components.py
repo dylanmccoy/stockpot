@@ -11,6 +11,7 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from platform_app import food_redirects
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.measurements import unit_info
@@ -188,10 +189,11 @@ class Review(ComponentModel):
 
 def review(connection, household, uses):
     """Compare each link's reviewed revision with the child as it is now. Writes nothing."""
-    return [{"id": use.id, **_link_state(connection, household, use)} for use in uses]
+    redirects = food_redirects.saved(connection, household)
+    return [{"id": use.id, **_link_state(connection, household, redirects, use)} for use in uses]
 
 
-def _link_state(connection, household, use):
+def _link_state(connection, household, redirects, use):
     if not use.recipe_id:
         return {"flags": ["unlinked"], "reviewed": None, "current": None}
     recipe = one(connection, "SELECT head_id, archived FROM recipes WHERE id = :id AND household_id = :household",
@@ -211,6 +213,8 @@ def _link_state(connection, household, use):
         ("unknown_yield", output and not measure),
         ("incompatible", measure and use.unit.strip() and _kind(use.unit) != _kind(measure["unit"])),
     ) if raised]
+    for side in (reviewed, current):
+        side["output"] = side["output"] and food_redirects.live_choice(redirects, side["output"])
     return {"flags": flags, "reviewed": reviewed, "current": current}
 
 

@@ -287,7 +287,8 @@ function FoodPicker({
     let active = true;
     read<Food>("/catalog/foods/" + encodeURIComponent(foodId)).then(
       (food) => {
-        if (active) setKnown(food);
+        // A link to a merged food answers with the one it stands for now.
+        if (active && food) setKnown({ ...food, id: foodId });
       },
       (e) => {
         if (active) setError(errorText(e));
@@ -647,9 +648,12 @@ export function ComponentLinks({
 
 export function ComponentSummary({
   document: doc,
+  planNote,
   onOpen,
 }: {
   document: Document;
+  /** What the cook's plan makes of a link's amount. */
+  planNote?: (use: ComponentUse) => ReactNode;
   onOpen: (id: string) => void;
 }) {
   const outputs = doc.outputs ?? [];
@@ -676,6 +680,7 @@ export function ComponentSummary({
           <div key={use.id}>
             <p>
               {typedAmount(use.amount, use.unit)} {use.unit} of {use.label}
+              {planNote?.(use)}
             </p>
             {action && <p>Used by {action.label}</p>}
             {state && <LinkReview state={state} />}

@@ -1,7 +1,7 @@
 """Authenticated catalog HTTP boundary."""
 from fastapi import Depends, Query
 
-from platform_app import catalog, merge_preview, preferences
+from platform_app import catalog, food_redirects, merge_preview, preferences, stock
 from platform_app.database import read_transaction
 from platform_app.groceries import defaults
 from platform_app.lists import capped
@@ -38,10 +38,12 @@ def install(app, authenticate, engine):
     def food_detail(identity: str, actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             food = catalog.detail(c, actor["household_id"], identity)
-            food["knowledge"].update(
-                evidence=[e for e in list_evidence(c, actor) if e.get("food_id") == identity],
-                accounting=[r for r in preferences.accounting_units(c, actor) if r["food_key"] == "id:" + identity],
-                purchase_defaults=[r for r in defaults(c, actor["household_id"]).values() if r["food_id"] == identity])
+            foods = food_redirects.alike(food_redirects.saved(c, actor["household_id"]), identity)
+            food["knowledge"] = dict(
+                **stock.recent(c, actor["household_id"], food["id"]),
+                evidence=[e for e in list_evidence(c, actor) if e.get("food_id") in foods],
+                accounting=[r for r in preferences.accounting_units(c, actor) if r["food_key"] == "id:" + food["id"]],
+                purchase_defaults=[r for r in defaults(c, actor["household_id"]).values() if r["food_id"] == food["id"]])
             return food
 
     @app.post("/api/catalog/foods/{identity}/approve")

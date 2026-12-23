@@ -5,7 +5,7 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import cook_plan, draw_down, operations, stock_check
+from platform_app import cook_plan, draw_down, food_redirects, operations, stock_check
 from platform_app.database import one, write_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.measurements import trusted_estimates
@@ -44,7 +44,9 @@ def review(engine, actor, recipe_id, payload):
                                      version=payload.version, base_revision=payload.base_revision)
         plan = opened.show()
         actual = {r["requirement_id"]: (r["choice_id"], r["food_id"]) for r in plan["stock_check"]["rows"]}
-        if actual != payload.choices:
+        asked = {requirement: (choice, food and food_redirects.resolve(opened.redirects, food))
+                 for requirement, (choice, food) in payload.choices.items()}
+        if actual != asked:
             raise stale_edit("cooking_plan_changed", "Cooking choices changed. Reload the plan before reviewing.",
                              version=plan["version"])
         identity = uid()

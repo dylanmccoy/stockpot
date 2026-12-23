@@ -20,7 +20,12 @@ import {
 } from "./diagramReading";
 import { LinkedReference } from "./LinkedReference";
 import { useMealReading } from "./MealReference";
-import type { ComponentChoice, PlanBatch, PlanSelection } from "./PlanBatches";
+import type {
+  ComponentChoice,
+  PlanBatch,
+  PlanSelection,
+  PlanUse,
+} from "./PlanBatches";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./RecipeFormat.css";
 
@@ -38,6 +43,8 @@ export type CookPlanView = {
   /** Every choice of the plan, for a view that works its linked recipes out again. */
   selections?: Record<string, PlanSelection>;
   component_choices?: ComponentChoice[];
+  /** What the plan needs of every linked recipe, by its path of links. */
+  uses?: PlanUse[];
   batches?: PlanBatch[];
   requirements?: Array<{
     id?: string;
@@ -71,6 +78,7 @@ const viewPath = (recipeId: string) =>
 export function RecipeFormat({
   recipe,
   plan,
+  onPlanShown,
   onRepair,
   onRecipeRefresh,
   kitchen,
@@ -79,6 +87,8 @@ export function RecipeFormat({
   recipe: Recipe;
   /** The open cooking plan's current choices, saved or previewed. */
   plan?: CookPlanView | null;
+  /** Told which plan these amounts follow, for what the page shows beside them. */
+  onPlanShown?: (plan: CookPlanView | null) => void;
   onRepair?: () => void;
   onRecipeRefresh?: () => void;
   /** Kitchen view shows the saved layout without its controls. */
@@ -167,6 +177,7 @@ export function RecipeFormat({
   }, [recipe.id, recipe.revision_id, !!graph]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const current = plan ?? savedPlan;
+  useEffect(() => onPlanShown?.(current), [current]); // eslint-disable-line react-hooks/exhaustive-deps
   const print = (
     <RecipePrint
       key={recipe.id}
