@@ -20,11 +20,10 @@ type Result = {
 type Preview = {
   selected: { index: number; title: string };
   input_digest: string;
-  previous_id: string | null;
+  preview_digest: string;
   previous_version: Record<string, string> | null;
   previous_result: Result | null;
   current_version: Record<string, string>;
-  base_revision: string | null;
   blocked_reason: string | null;
 };
 
@@ -73,7 +72,7 @@ function resultLines(result: Result | null): string[] {
 type Props = {
   importId: string;
   /** The import's draft head. Read on preview when the caller does not hold it. */
-  revision?: string;
+  draftId?: string;
   stage: Stage;
   onRegenerated: (result: Regenerated) => void;
 };
@@ -83,16 +82,16 @@ type Props = {
  * started by the preview, and cancelling it sends nothing.
  */
 export function RegenerateStage(props: Props) {
-  // A new import, revision or stage starts over, and drops replies for the old one.
-  const { importId, revision, stage } = props;
+  // A new import, draft or stage starts over, and drops replies for the old one.
+  const { importId, draftId, stage } = props;
   return (
-    <StageRerun key={JSON.stringify([importId, revision, stage])} {...props} />
+    <StageRerun key={JSON.stringify([importId, draftId, stage])} {...props} />
   );
 }
 
-function StageRerun({ importId, revision, stage, onRegenerated }: Props) {
+function StageRerun({ importId, draftId, stage, onRegenerated }: Props) {
   const [shown, setShown] = useState<{
-    revision: string;
+    draft_id: string;
     preview: Preview;
   } | null>(null);
   const [removed, setRemoved] = useState(false);
@@ -115,24 +114,22 @@ function StageRerun({ importId, revision, stage, onRegenerated }: Props) {
   const preview = () =>
     run(async () => {
       const head =
-        revision ?? (await read<{ revision: string }>(base))?.revision;
+        draftId ?? (await read<{ draft_id: string }>(base))?.draft_id;
       if (!head) return;
       const value = await read<Preview>(`${base}/regenerate/preview`, {
-        revision: head,
+        draft_id: head,
         stage,
       });
-      if (value) setShown({ revision: head, preview: value });
+      if (value) setShown({ draft_id: head, preview: value });
     });
 
   const confirm = () =>
     run(async () => {
       if (!shown) return;
       const result = await write<Regenerated>(`${base}/regenerate`, "POST", {
-        revision: shown.revision,
+        draft_id: shown.draft_id,
         stage,
-        input_digest: shown.preview.input_digest,
-        previous_id: shown.preview.previous_id,
-        base_revision: shown.preview.base_revision,
+        preview_digest: shown.preview.preview_digest,
       });
       if (!result) return;
       setShown(null);

@@ -11,6 +11,7 @@ from tests.platform_fixtures import (discard_success, fail_after_write, installa
                                      race_writes, recipe, restore_backup)
 from tests.test_platform_e04b import (batches, choice_events, confirm, edit, line, plan_url, preview,
                                       rows, sauce, saved, use, used, view)
+from tests.platform_fixtures import unkeyed
 
 # Everything a preview, a refused save and a plan's sourcing must leave alone.
 STOCK = ("stock_balances", "stock_changes", "foods")
@@ -19,9 +20,9 @@ EVERYTHING = (*STOCK, "cook_plans", "operations", "observations", "recipes", "re
 
 def quantity_mode(client, food_id):
     body = {"operation_id": "mode-" + food_id, "scope": "food", "target": food_id, "mode": "quantity"}
-    previewed = client.post("/api/stock/settings/preview", json=body)
+    previewed = client.post("/api/stock/settings/preview", json=unkeyed(body))
     assert previewed.status_code == 200, previewed.text
-    response = client.post("/api/stock/settings", json={**body, "preview_token": previewed.json()["token"]})
+    response = client.post("/api/stock/settings", json={**body, "preview_digest": previewed.json()["preview_digest"]})
     assert response.status_code == 200, response.text
 
 
@@ -37,7 +38,7 @@ def prepared_food(client, name="Red sauce", form="", operation=None):
 def count(client, food_id, amount, unit="g", state="", basis="", operation=None, version=0, estimated=False):
     response = client.post("/api/stock/change", json={
         "operation_id": operation or " ".join(["count", food_id, unit, state, basis]), "food_id": food_id,
-        "action": "recalibrate", "expected_version": version, "amount": amount, "unit": unit, "state": state,
+        "action": "recalibrate", "version": version, "amount": amount, "unit": unit, "state": state,
         "basis": basis, "estimated": estimated, "reason": "Count"})
     assert response.status_code == 200, response.text
     return response.json()
@@ -301,21 +302,21 @@ def recount(client, food_id):
     """Change how the food is tracked and back, which leaves its balances stale."""
     for index, mode in enumerate(("untracked", "quantity")):
         body = {"operation_id": f"recount-{index}-{food_id}", "scope": "food", "target": food_id, "mode": mode}
-        token = client.post("/api/stock/settings/preview", json=body).json()["token"]
-        assert client.post("/api/stock/settings", json={**body, "preview_token": token}).status_code == 200
+        token = client.post("/api/stock/settings/preview", json=unkeyed(body)).json()["preview_digest"]
+        assert client.post("/api/stock/settings", json={**body, "preview_digest": token}).status_code == 200
 
 
 def track(client, food_id, mode):
     body = {"operation_id": mode + food_id, "scope": "food", "target": food_id, "mode": mode}
-    token = client.post("/api/stock/settings/preview", json=body).json()["token"]
-    assert client.post("/api/stock/settings", json={**body, "preview_token": token}).status_code == 200
+    token = client.post("/api/stock/settings/preview", json=unkeyed(body)).json()["preview_digest"]
+    assert client.post("/api/stock/settings", json={**body, "preview_digest": token}).status_code == 200
 
 
 def presence(client, food_id, state):
     track(client, food_id, "presence")
     response = client.post("/api/stock/change", json={
         "operation_id": "presence-" + food_id, "food_id": food_id, "action": "recalibrate",
-        "expected_version": 0, "presence": state, "reason": "Looked"})
+        "version": 0, "presence": state, "reason": "Looked"})
     assert response.status_code == 200, response.text
 
 

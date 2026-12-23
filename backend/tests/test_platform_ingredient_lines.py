@@ -71,7 +71,7 @@ class Kitchen:
         return f"key-{self.keys}"
 
     def post(self, path, status=(200, 201), **body):
-        if not path.endswith("/cook-plan/preview"):
+        if not path.endswith("/preview"):
             body = {"operation_id": self.key(), **body}
         response = self.client.post(path, json=body)
         assert response.status_code in status, response.text
@@ -80,9 +80,9 @@ class Kitchen:
     def food(self, name):
         if name not in self.foods:
             identity = SEEDED.get(name) or self.post("/api/catalog/foods", name=name, form="")["id"]
-            setting = {"operation_id": self.key(), "scope": "food", "target": identity, "mode": "quantity"}
-            token = self.post("/api/stock/settings/preview", **setting)["token"]
-            self.post("/api/stock/settings", **setting, preview_token=token)
+            setting = {"scope": "food", "target": identity, "mode": "quantity"}
+            token = self.post("/api/stock/settings/preview", **setting)["preview_digest"]
+            self.post("/api/stock/settings", **setting, preview_digest=token)
             self.foods[name] = identity
         return self.foods[name]
 

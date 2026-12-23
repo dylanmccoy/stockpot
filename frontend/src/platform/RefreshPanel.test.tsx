@@ -21,7 +21,7 @@ const merged = {
   recipe: { ...recipe, revision_id: "v2" },
 };
 const proposal = {
-  import: { id: "p", revision: "pv", state: "review" },
+  import: { id: "p", draft_id: "pv", state: "review" },
   preview: {
     base_revision: "v",
     conflicts: ["ingredients"],
@@ -95,7 +95,7 @@ it("applies the chosen fields with the reviewed head and base revision", async (
     ),
   );
   expect(sent(calls, MERGE)[0].body).toMatchObject({
-    revision: "pv",
+    draft_id: "pv",
     base_revision: "v",
     choices: { ingredients: "incoming", steps: "incoming" },
   });
@@ -110,7 +110,7 @@ it("cancels a proposal without changing the saved recipe", async () => {
   );
   await screen.findByText("Proposal cancelled. Saved recipe unchanged.");
   expect(sent(calls, "POST /imports/p/reject")[0].body).toMatchObject({
-    revision: "pv",
+    draft_id: "pv",
   });
   expect(onChange).not.toHaveBeenCalled();
 });
@@ -205,7 +205,7 @@ it("keeps competing choices exclusive and enables apply once resolved", async ()
 });
 
 const regenerated = {
-  import: { id: "g", revision: "gv", state: "review" },
+  import: { id: "g", draft_id: "gv", state: "review" },
   preview: {
     base_revision: "v",
     conflicts: ["ingredients"],
@@ -318,15 +318,14 @@ it("states, reasons and names are text", async () => {
 it("a refused regeneration keeps the field choices", async () => {
   serve({
     [LOAD]: { proposal: null, regenerated },
-    "GET /imports/s": { revision: "r" },
+    "GET /imports/s": { draft_id: "r" },
     "POST /imports/s/regenerate/preview": {
       selected: { index: 0, title: "Glaze" },
       input_digest: "d",
-      previous_id: null,
+      preview_digest: "shown",
       previous_version: null,
       previous_result: null,
       current_version: { extractor: "recipe-cards/2" },
-      base_revision: "v",
       blocked_reason: null,
     },
     "POST /imports/s/regenerate": refuse(

@@ -89,8 +89,8 @@ def test_uncertain_only_queues_uncertain_drafts(policy_app, queue):
         missing = capture(client, auth, key="missing", body=NO_STEPS)
         conflicting = capture(client, auth, key="conflict", body=CONFLICTING)
         assert check(client, auth, complete)["stage"] is None
-        assert check(client, auth, missing)["stage"]["state"] == "pending"
-        assert check(client, auth, conflicting)["stage"]["state"] == "pending"
+        assert check(client, auth, missing)["stage"]["state"] == "queued"
+        assert check(client, auth, conflicting)["stage"]["state"] == "queued"
 
 
 def test_disabled_queues_nothing_and_refuses_requests(policy_app, queue):
@@ -114,7 +114,7 @@ def test_approval_never_waits_for_any_policy(policy_app, verification):
         auth = register(client)
         draft = capture(client, auth, body=NO_STEPS)
         approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                               json={"operation_id": "approve", "revision": draft["revision"]})
+                               json={"operation_id": "approve", "draft_id": draft["draft_id"]})
         assert approved.status_code == 200, approved.text
 
 
@@ -126,7 +126,7 @@ def test_deliberate_request_works_under_uncertain_policy(policy_app, queue):
         assert check(client, auth, draft)["stage"] is None
         response = ask(client, auth, draft, None)
         assert response.status_code == 200, response.text
-        assert response.json()["stage"]["state"] == "pending"
+        assert response.json()["stage"]["state"] == "queued"
 
 
 # --- Baseline comparison ----------------------------------------------------
@@ -209,7 +209,7 @@ def test_obeying_answer_with_an_invented_id_is_rejected(client, auth, queue, clo
 
 def test_plain_text_completed_answer_reads_with_a_comparison(app, client, auth, queue, clock, worker):
     response = client.post("/api/imports", content=b"Soup\n1 cup water\nSalt\nSimmer", headers={
-        **auth, "Content-Type": "text/plain", "X-Import-Key": "plain"})
+        **auth, "Content-Type": "text/plain", "X-Operation-Key": "plain"})
     assert response.status_code == 201, response.text
     draft = response.json()
     drain(worker, clock)
@@ -265,7 +265,7 @@ def test_unreachable_queue_never_falls_back(client, auth, queue, clock, app):
     unreachable = Worker(app.state.engine, Provider("http://127.0.0.1:9", verification="always", timeout=0.2), clock=clock)
     drain(unreachable, clock)
     stage = stage_of(client, auth, draft)
-    assert (stage["state"], stage["problem"]) == ("waiting", "queue_unreachable")
+    assert (stage["state"], stage["problem"]) == ("queued", "queue_unreachable")
     assert queue.submissions == [] and queue.requests == []
     for url in ("https://api.example.com", "http://example.com:8080"):
         with pytest.raises(ValueError, match="loopback"):
@@ -281,7 +281,7 @@ def test_policy_views_require_sign_in_and_household(policy_app):
         draft = capture(client, auth, body=NO_STEPS)
         path = f"/api/imports/{draft['id']}/check"
         assert client.get(path).status_code == 401
-        assert client.post(path, json={"operation_id": "x", "after": None}).status_code == 401
+        assert client.post(path, json={"operation_id": "x", "job_id": None}).status_code == 401
         other = register(client, "other")
         assert client.get(path, headers=other).status_code == 404
         assert ask(client, other, draft, None).status_code == 404

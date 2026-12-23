@@ -22,12 +22,14 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import evaluation, evaluation_queue, evaluation_workflows as workflows, operations, owned_jobs
 from platform_app.database import one, read_transaction, write_transaction
+from platform_app.lists import capped
 from platform_app.persistence import encode, execute, uid
 
 BACKEND = Path(__file__).resolve().parents[1]
 # The only replayable datasets. All of them are synthetic fixtures.
 MANIFESTS = {"p09": BACKEND / "tests/fixtures/p09/manifest.json"}
 TIME_LIMIT, GRACE, MAX_REPORT = 60.0, 15.0, 5_000_000
+LIST_LIMIT = 50
 # The child gets no database path, registration code or queue setting.
 CHILD_ENVIRONMENT = ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR")
 ERRORS = {
@@ -63,16 +65,9 @@ class LiveRequest(BaseModel):
     model_policy: Literal["default", "auto", "exact"] = "default"
 
 
-class CancelRequest(BaseModel):
+class DecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     operation_id: str = Field(min_length=1, max_length=128)
-
-
-class ResolveRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    operation_id: str = Field(min_length=1, max_length=128)
-    attempt_id: str = Field(min_length=1, max_length=128)
-    action: Literal["resubmit", "fail"]
 
 
 def now():
@@ -402,11 +397,13 @@ def install(app, authenticate, engine, provider, worker_status):
         reconcile(engine, actor["household_id"])
         with read_transaction(engine) as connection:
             rows = execute(connection, """SELECT * FROM evaluation_runs WHERE household_id = :household
-                ORDER BY started_at DESC, id DESC LIMIT 50""", household=actor["household_id"]).mappings()
+                ORDER BY started_at DESC, id DESC LIMIT :limit""", household=actor["household_id"],
+                limit=LIST_LIMIT + 1).mappings()
             runs = [_summary(row) for row in rows]
         reason = unavailable_reason(provider)
         refusals = evaluation_queue.refusals()
-        return {"manifest_ids": sorted(MANIFESTS), "baselines": sorted(evaluation.BASELINES), "runs": runs,
+        return {"manifest_ids": sorted(MANIFESTS), "baselines": sorted(evaluation.BASELINES),
+                **capped("runs", runs, LIST_LIMIT),
                 "workflows": [{"id": name, "label": label, "available": reason is None, "reason": reason}
                               for name, label in workflows.WORKFLOWS.items()],
                 "model_policies": [{"id": name, "available": name != "exact" or not refusals,
@@ -423,17 +420,26 @@ def install(app, authenticate, engine, provider, worker_status):
         return start_live(engine, actor, payload, provider)
 
     @app.post("/api/evaluation-runs/{run_id}/cancel")
-    def cancel_evaluation_run(run_id: str, payload: CancelRequest, actor=Depends(authenticate)):
+    def cancel_evaluation_run(run_id: str, payload: DecisionRequest, actor=Depends(authenticate)):
         return operations.run(engine, actor, payload.operation_id, "evaluation.cancel",
                               operations.sent(payload, run_id=run_id),
                               lambda connection: evaluation_queue.cancel(connection, actor, run_id), about=[])
 
-    @app.post("/api/evaluation-runs/{run_id}/resolve")
-    def resolve_evaluation_attempt(run_id: str, payload: ResolveRequest, actor=Depends(authenticate)):
-        return operations.run(engine, actor, payload.operation_id, "evaluation.resolve",
-                              operations.sent(payload, run_id=run_id),
-                              lambda connection: evaluation_queue.resolve(
-                                  connection, actor, run_id, payload.attempt_id, payload.action), about=[])
+    @app.post("/api/evaluation-runs/{run_id}/attempts/{attempt_id}/resubmit")
+    def resubmit_evaluation_attempt(run_id: str, attempt_id: str, payload: DecisionRequest,
+                                    actor=Depends(authenticate)):
+        return operations.run(engine, actor, payload.operation_id, "evaluation.resubmit",
+                              operations.sent(payload, run_id=run_id, attempt_id=attempt_id),
+                              lambda connection: evaluation_queue.resubmit(connection, actor, run_id, attempt_id),
+                              about=[])
+
+    @app.post("/api/evaluation-runs/{run_id}/attempts/{attempt_id}/fail")
+    def fail_evaluation_attempt(run_id: str, attempt_id: str, payload: DecisionRequest,
+                                actor=Depends(authenticate)):
+        return operations.run(engine, actor, payload.operation_id, "evaluation.fail",
+                              operations.sent(payload, run_id=run_id, attempt_id=attempt_id),
+                              lambda connection: evaluation_queue.fail(connection, actor, run_id, attempt_id),
+                              about=[])
 
     @app.get("/api/evaluation-runs/{run_id}")
     def evaluation_run(run_id: str, compare_to: str | None = Query(default=None, max_length=128),

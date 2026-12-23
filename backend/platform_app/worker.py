@@ -34,10 +34,10 @@ RAW_LIMIT = 20_000
 
 DUE = """SELECT * FROM import_stages
     WHERE next_at <= :now AND (lease_until IS NULL OR lease_until <= :now)
-    AND (state IN ('pending', 'waiting', 'submitted') OR (remote_cancel = 'requested' AND external_id IS NOT NULL))
+    AND (state IN ('queued', 'submitted') OR (remote_cancel = 'requested' AND external_id IS NOT NULL))
     ORDER BY next_at, rowid LIMIT 1"""
 ABANDONED = """SELECT * FROM import_stages
-    WHERE lease_until <= :now AND (state = 'running' OR (state = 'cancelled' AND external_id IS NULL
+    WHERE lease_until <= :now AND (state = 'sending' OR (state = 'cancelled' AND external_id IS NULL
     AND remote_cancel = 'requested'))"""
 
 
@@ -87,7 +87,7 @@ class Worker:
         with write_transaction(self.engine) as connection:
             rows = execute(connection, ABANDONED, now=self.clock()).mappings().all()
             for stage in rows:
-                if stage["state"] == "running":
+                if stage["state"] == "sending":
                     self._finish(connection, stage, "needs_attention", problem="uncertain_submission",
                                  detail="The worker stopped while sending this check.")
                 else:
@@ -118,20 +118,20 @@ class Worker:
                 try:
                     work = self._request(connection, stage)
                 except selection.NotSendable as error:
-                    self._finish(connection, stage, "skipped", problem="not_sendable", detail=str(error))
+                    self._finish(connection, stage, "failed", problem="not_sendable", detail=str(error))
                     return None
                 except Exception:
-                    # Left pending, this stage would stay first in line and block every other one.
+                    # Left queued, this stage would stay first in line and block every other one.
                     log.exception("Cannot prepare stage %s", stage["id"])
                     self._finish(connection, stage, "failed", problem="internal_error",
                                  detail="The check could not be prepared.")
                     return None
                 if work is None:
-                    self._finish(connection, stage, "skipped", problem="unknown_task",
+                    self._finish(connection, stage, "failed", problem="unknown_task",
                                  detail="This version has no workflow for the check.")
                     return None
                 # The intent is committed before anything leaves this process.
-                values.update(state="running", problem=None, detail=None)
+                values.update(state="sending", problem=None, detail=None)
             self._update(connection, stage["id"], **values)
         return kind, stage, work
 
@@ -202,7 +202,7 @@ class Worker:
                 self._release(connection, current, state="submitted", external_id=job_id,
                               backoff=0, next_at=self._delay(0))
             elif isinstance(failure, queue_client.NotSent):
-                self._retry_later(connection, current, state="waiting", problem="queue_unreachable",
+                self._retry_later(connection, current, state="queued", problem="queue_unreachable",
                                   detail=str(failure))
             elif isinstance(failure, queue_client.Rejected):
                 self._finish(connection, current, "failed", problem="rejected", detail=str(failure))
@@ -261,7 +261,7 @@ class Worker:
             values["decisions"] = encode(outcome.decisions)
         if outcome.widened:
             # The narrow pass is superseded. Its validation message, if any, carries into the wider request.
-            self._finish(connection, stage, "skipped", problem="expanded", detail=outcome.feedback, **values)
+            self._finish(connection, stage, "superseded", problem="expanded", detail=outcome.feedback, **values)
             return stages.expand(connection, stage, outcome.widened)
         if outcome.error:
             return self._finish(connection, stage, "failed", problem="invalid_result", detail=outcome.error, **values)

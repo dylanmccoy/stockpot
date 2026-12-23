@@ -273,7 +273,7 @@ test("two devices", async ({ signedInPage: page, browser }, testInfo) => {
   const left = await page.request.get(apiUrl + "/api/image-sources", {
     headers: { Authorization: "Bearer " + token },
   });
-  expect(await left.json()).toEqual([]);
+  expect(await left.json()).toEqual({ image_sources: [] });
   await context.close();
 });
 

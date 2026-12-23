@@ -17,6 +17,7 @@ from platform_app.database import open_database, read_transaction, write_transac
 from platform_app.main import create_app
 from tests.test_platform_p01 import register
 from tests.test_platform_p20 import PAGE, capture
+from tests.platform_fixtures import purge_preview
 
 
 @pytest.fixture
@@ -82,8 +83,8 @@ def change(client, auth, conversion, document, key="edit", version=None):
 
 
 def decide(client, auth, conversion, decision="approve", key="decide", version=None):
-    return client.post(f"/api/conversions/{conversion['id']}/decision", headers=auth, json={
-        "operation_id": key, "version": version or conversion["version"], "decision": decision})
+    return client.post(f"/api/conversions/{conversion['id']}/{decision}", headers=auth, json={
+        "operation_id": key, "version": version or conversion["version"]})
 
 
 def recipe_now(client, auth, recipe):
@@ -95,7 +96,7 @@ def test_conversion_is_explicit_and_pinned(client, app):
     recipe = save(client, auth, butter_document())
     url = f"/api/recipes/{recipe['id']}/conversions"
     recipe_now(client, auth, recipe)
-    assert client.get(url, headers=auth).json() == []
+    assert client.get(url, headers=auth).json() == {"engineering_conversions": []}
 
     response = start(client, auth, recipe)
     assert response.status_code == 201, response.text
@@ -112,7 +113,7 @@ def test_conversion_is_explicit_and_pinned(client, app):
     assert isinstance(conversion["warnings"], list)
     assert recipe_now(client, auth, recipe) == recipe
     assert start(client, auth, recipe).json() == conversion
-    assert [item["id"] for item in client.get(url, headers=auth).json()] == [conversion["id"]]
+    assert [item["id"] for item in client.get(url, headers=auth).json()["engineering_conversions"]] == [conversion["id"]]
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
 
 
@@ -121,7 +122,7 @@ def test_provenance_from_paste_and_url(client, monkeypatch):
     html = (b"<html><h1>Soup</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
             b"<h2>Directions</h2><ol><li>Melt.</li></ol></html>")
     pasted = client.post("/api/imports", content=html, headers={
-        **auth, "Content-Type": "text/html", "X-Import-Key": "paste",
+        **auth, "Content-Type": "text/html", "X-Operation-Key": "paste",
         "X-Source-Origin": "https://example.org/paste?token=private"}).json()
     monkeypatch.setattr("platform_app.import_routes.destination", lambda url: (url, None, None))
     monkeypatch.setattr("platform_app.import_routes.fetch_public",
@@ -131,7 +132,7 @@ def test_provenance_from_paste_and_url(client, monkeypatch):
     for index, (imported, method, origin) in enumerate(
             [(pasted, "paste", "https://example.org/paste"), (fetched, "url", "https://example.net/soup")]):
         approved = client.post(f"/api/imports/{imported['id']}/approve", headers=auth, json={
-            "operation_id": f"approve-{index}", "revision": imported["revision"]}).json()
+            "operation_id": f"approve-{index}", "draft_id": imported["draft_id"]}).json()
         recipe = client.get("/api/recipes/" + approved["recipe_id"], headers=auth).json()
         provenance = start(client, auth, recipe, key=f"open-{index}").json()["provenance"]
         assert provenance["source_import_id"] == imported["id"]
@@ -348,15 +349,15 @@ def test_purge_blocked_by_open_review(client):
             "operation_id": key, "base_revision": recipe["revision_id"], **fields})
 
     assert lifecycle("archive", "archive").status_code == 200
-    preview = client.get(url + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url, headers=auth)
     assert preview["dependent_conversions"] == 1
-    blocked = lifecycle("purge", "purge", confirmation=preview["confirmation"])
+    blocked = lifecycle("purge", "purge", preview_digest=preview["preview_digest"])
     assert blocked.status_code == 409
     assert "conversion" in blocked.json()["detail"]
     assert decide(client, auth, conversion, "cancel").status_code == 200
-    preview = client.get(url + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url, headers=auth)
     assert "dependent_conversions" not in preview
-    removed = lifecycle("purge", "purge-again", confirmation=preview["confirmation"])
+    removed = lifecycle("purge", "purge-again", preview_digest=preview["preview_digest"])
     assert removed.status_code == 200, removed.text
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).status_code == 404
     assert start(client, auth, recipe).status_code == 410
@@ -912,7 +913,7 @@ def test_reviewer_chooses_between_identical_names(client):
         "steps": [{"text": "Grease with 20 g butter."}, {"text": "Use the rest."}]})
     reasons = _split_reasons(client, auth, recipe, "100 g butter", "20")
     assert any("20 is not stated" in reason for reason in reasons)      # neither line owns it
-    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()[0]
+    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"][0]
     words = "20 g butter"
     other = marked(client, auth, conversion, conversion["document"], [passage(conversion, words, ingredient=1)]).json()
     assert other["blockers"]
@@ -978,7 +979,8 @@ def test_every_conversion_route_needs_sign_in(client):
     listing, item = f"/api/recipes/{recipe['id']}/conversions", "/api/conversions/" + conversion["id"]
     body = {"operation_id": "out", "version": 1, "base_revision": recipe["revision_id"], "document": draft(recipe)}
     for response in (client.get(listing), client.post(listing, json=body), client.get(item),
-                     client.patch(item, json=body), client.post(item + "/decision", json=body)):
+                     client.patch(item, json=body), client.post(item + "/approve", json=body),
+                     client.post(item + "/reject", json=body), client.post(item + "/cancel", json=body)):
         assert response.status_code == 401
 
 
@@ -1011,7 +1013,6 @@ def test_invalid_writes_have_no_effect(client, app):
     reworded["title"] = "Other"
     assert change(client, auth, conversion, reworded).status_code == 422
     assert change(client, auth, conversion, butter_split(recipe), key="internal:x").status_code == 422
-    assert decide(client, auth, conversion, "maybe").status_code == 422
     assert counts(app) == before
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
     assert recipe_now(client, auth, recipe) == recipe
@@ -1110,7 +1111,7 @@ def test_purge_rechecks_reviews_opened_after_the_preview(client, app):
     auth = register(client)
     recipe = save(client, auth, butter_document())
     url = "/api/recipes/" + recipe["id"]
-    preview = client.get(url + "/dependencies", headers=auth).json()
+    preview = purge_preview(client, url, headers=auth)
     conversion = start(client, auth, recipe).json()
 
     def lifecycle(action, key, **fields):
@@ -1119,7 +1120,7 @@ def test_purge_rechecks_reviews_opened_after_the_preview(client, app):
 
     assert lifecycle("archive", "archive").status_code == 200
     before = counts(app)
-    assert lifecycle("purge", "purge", confirmation=preview["confirmation"]).status_code == 409
+    assert lifecycle("purge", "purge", preview_digest=preview["preview_digest"]).status_code == 409
     assert counts(app) == before
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).status_code == 200
 
@@ -1161,7 +1162,7 @@ def test_an_ingredient_line_speaks_only_for_itself(client):
         "ingredients": [{"text": "100 g butter"}, {"text": "60 g butter"}],
         "steps": [{"text": "Add some butter."}, {"text": "Then add the rest."}]})
     _split_reasons(client, auth, recipe, "100 g butter", "60")
-    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()[0]
+    conversion = client.get(f"/api/recipes/{recipe['id']}/conversions", headers=auth).json()["engineering_conversions"][0]
     other = passage(conversion, "60 g butter", line="ingredient")
     saved = marked(client, auth, conversion, conversion["document"], [other]).json()
     assert any("60 is not stated" in reason for reason in saved["blockers"])

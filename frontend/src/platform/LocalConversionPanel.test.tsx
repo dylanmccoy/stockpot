@@ -69,8 +69,7 @@ const conversion: Conversion = {
   local,
 };
 const generation = (changes: Partial<Generation> = {}): Generation => ({
-  job_id: "j",
-  state: "queued",
+  ...fake.job(changes.state ?? "queued"),
   attempt: 1,
   input_version: 1,
   source_digest: "d".repeat(64),
@@ -81,10 +80,7 @@ const generation = (changes: Partial<Generation> = {}): Generation => ({
     validator: "1",
   },
   outcome: null,
-  problem: null,
-  reason: null,
   provider_status: null,
-  cancelling: false,
   requested: null,
   execution: null,
   retries_left: 3,
@@ -117,7 +113,7 @@ let served: Call[][] = [];
 function serve(handlers: Record<string, (body?: unknown) => unknown>) {
   served.push(
     fake.serve({
-      "GET /recipes/r/prompt-exchanges": () => [],
+      "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: [] }),
       ...handlers,
     }),
   );
@@ -129,7 +125,7 @@ const show = () =>
     <ConversionReview recipe={recipe} onClose={vi.fn()} onApproved={vi.fn()} />,
   );
 const opening = (view: Conversion) => ({
-  "GET /recipes/r/conversions": () => [view],
+  "GET /recipes/r/conversions": () => ({ engineering_conversions: [view] }),
 });
 const panel = () => screen.findByRole("region", { name: "Local conversion" });
 const ask = () =>
@@ -889,7 +885,7 @@ test("a reload after keeping my edits still names the version they started from"
   };
   let server: Conversion = running;
   serve({
-    "GET /recipes/r/conversions": () => [server],
+    "GET /recipes/r/conversions": () => ({ engineering_conversions: [server] }),
     "GET /conversions/c": () => applied,
     "PATCH /conversions/c": () => ({ ...applied, version: 3 }),
   });
@@ -1088,7 +1084,9 @@ test("a generated amount disagreement shows the draft's own amounts", async () =
 
 test("a closed review keeps the request's outcome and offers no request", async () => {
   serve({
-    "GET /recipes/r/conversions": () => [{ ...applied, state: "rejected" }],
+    "GET /recipes/r/conversions": () => ({
+      engineering_conversions: [{ ...applied, state: "rejected" }],
+    }),
     "GET /conversions/c": () => ({ ...applied, state: "rejected" }),
   });
   const user = userEvent.setup();

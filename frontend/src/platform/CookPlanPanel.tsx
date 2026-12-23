@@ -406,11 +406,11 @@ export function CookPlanPanel({
     setMessage("Grocery list ready.");
   }
   async function listDrafts() {
-    const list = await read<GrocerySummary[]>(
+    const found = await read<{ grocery_lists: GrocerySummary[] }>(
       "/groceries?recipe_id=" + encodeURIComponent(recipe.id),
     );
-    if (!list) return;
-    setDrafts(list);
+    if (!found) return;
+    setDrafts(found.grocery_lists);
     setDraft(null);
   }
   async function openDraft(id: string) {

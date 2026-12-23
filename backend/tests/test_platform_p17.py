@@ -2,6 +2,7 @@
 from fastapi.testclient import TestClient
 
 from platform_app.main import create_app
+from tests.platform_fixtures import unkeyed
 
 
 def register(client, name):
@@ -13,17 +14,17 @@ def register(client, name):
 
 def quantity(client, auth, food, value, unit="g", **extra):
     payload = {"operation_id": "stock-" + food + "-" + unit, "food_id": food, "action": "recalibrate",
-               "expected_version": 0, "amount": value, "unit": unit, "reason": "Count", **extra}
+               "version": 0, "amount": value, "unit": unit, "reason": "Count", **extra}
     response = client.post("/api/stock/change", headers=auth, json=payload)
     assert response.status_code == 200, response.text
 
 
 def quantity_mode(client, auth, food):
     body = {"operation_id": "mode-" + food, "scope": "food", "target": food, "mode": "quantity"}
-    preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
+    preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(body))
     assert preview.status_code == 200, preview.text
     response = client.post("/api/stock/settings", headers=auth,
-                           json={**body, "preview_token": preview.json()["token"]})
+                           json={**body, "preview_digest": preview.json()["preview_digest"]})
     assert response.status_code == 200, response.text
 
 
@@ -105,7 +106,7 @@ def test_shortfall_rounds_packages_and_edits_persist_without_stock_mutation(tmp_
         assert edited.json()["lines"][0]["purchase_amount"] == "1000"
         assert client.get(draft_url, headers=auth).json() == edited.json()
         assert client.put(draft_url, headers=auth, json={**edit, "operation_id": "stale"}).status_code == 409
-        assert client.get("/api/stock/history/food:flour", headers=auth).json()[0]["after_value"] == "0"
+        assert client.get("/api/stock/history/food:flour", headers=auth).json()["changes"][0]["after_value"] == "0"
 
 
 def test_specific_food_presence_unresolved_and_distinct_units(tmp_path):
@@ -115,7 +116,7 @@ def test_specific_food_presence_unresolved_and_distinct_units(tmp_path):
         quantity(client, auth, "food:red-onion", "1", "unit")
         quantity(client, auth, "food:garlic", "2", "clove")
         response = client.post("/api/stock/change", headers=auth, json={"operation_id": "salt",
-            "food_id": "food:salt", "action": "recalibrate", "expected_version": 0,
+            "food_id": "food:salt", "action": "recalibrate", "version": 0,
             "presence": "low", "reason": "Shelf check"})
         assert response.status_code == 200, response.text
         r = recipe(client, auth, [
@@ -207,7 +208,7 @@ def test_recipe_packages_and_remembered_size_and_draft_dependencies(tmp_path):
         edit = client.put("/api/groceries/" + draft["id"], headers=auth, json={"operation_id": "remember",
             "version": draft["version"], "lines": [{"id": line["id"], "selected": True,
                 "unit": None, "purchase_amount": None,
-                "package_size": "1000", "packages": 1, "remember_size": True, "expected_default_version": 0}]})
+                "package_size": "1000", "packages": 1, "remember_size": True, "default_version": 0}]})
         assert edit.status_code == 200, edit.text
         assert client.get(url, headers=auth).json()["stock_check"]["suggestions"][0]["package_size"] == "1000"
         deps = client.get("/api/recipes/" + r["id"] + "/dependencies", headers=auth).json()
@@ -332,13 +333,13 @@ def test_grocery_unit_conversion_default_conflict_and_concurrent_edits(tmp_path)
         edit = {"operation_id": "edit", "version": draft["version"], "lines": [
             {"id": flour["id"], "selected": True,
                 "unit": None, "purchase_amount": None, "package_size": "1000", "packages": 1,
-             "remember_size": True, "expected_default_version": 1},
+             "remember_size": True, "default_version": 1},
             {"id": unknown["id"], "selected": True,
                 "package_size": None, "packages": None, "unit": "kg", "purchase_amount": "2"}]}
         assert client.put(draft_url, headers=auth, json=edit).status_code == 409
         current = client.get(draft_url, headers=auth).json()
         assert next(l for l in current["lines"] if l["id"] == flour["id"])["default_version"] == 2
-        edit["lines"][0]["expected_default_version"] = 2
+        edit["lines"][0]["default_version"] = 2
         response = client.put(draft_url, headers=auth, json=edit)
         assert response.status_code == 200, response.text
         unit = next(l for l in response.json()["lines"] if l["id"] == unknown["id"])
@@ -428,7 +429,7 @@ def test_unresolved_unit_can_recover_existing_purchase_default(tmp_path):
         response = client.put("/api/groceries/" + draft["id"], headers=auth, json={"operation_id": "edit",
             "version": draft["version"], "lines": [{"id": line["id"], "selected": True,
                 "purchase_amount": None, "unit": "g",
-            "package_size": "750", "packages": 1, "remember_size": True, "expected_default_version": 1}]})
+            "package_size": "750", "packages": 1, "remember_size": True, "default_version": 1}]})
         assert response.status_code == 200, response.text
 
 def test_required_shortfall_is_prioritized_over_optional_coverage(tmp_path):

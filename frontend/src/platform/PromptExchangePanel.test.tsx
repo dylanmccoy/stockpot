@@ -21,7 +21,7 @@ const prompt = "# Prompt\n100 g butter";
 const preview = {
   base_revision: "v",
   redacted_prompt: prompt,
-  prompt_sha256: "digest",
+  preview_digest: "digest",
   prompt_version: "engineering-exchange/1",
   redactions: [
     { path: "steps[0].text", categories: ["email", "phone"], count: 2 },
@@ -53,7 +53,7 @@ function serve(handlers: Record<string, (body?: unknown) => unknown>) {
   served.push(fake.serve(handlers));
 }
 const list = (items: unknown[] = []) => ({
-  "GET /recipes/r/prompt-exchanges": () => items,
+  "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
 });
 const posts = () => served.flat().filter((call) => call.method === "POST");
 const show = (props: Partial<Parameters<typeof PromptExchangePanel>[0]> = {}) =>
@@ -112,7 +112,7 @@ test("nothing can be copied until the cook confirms reading the prompt and expor
     purpose: "engineering",
     instructions: "x",
     base_revision: "v",
-    prompt_sha256: "digest",
+    preview_digest: "digest",
   });
 
   write.mockRejectedValueOnce(new Error("denied"));
@@ -222,7 +222,7 @@ test("a second device sees the saved answer and opens its review", async () => {
 test("an answer for an older revision keeps its text and says why it cannot open", async () => {
   let items = [validated];
   serve({
-    "GET /recipes/r/prompt-exchanges": () => items,
+    "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
     "POST /recipes/r/conversions": () => {
       items = [{ ...validated, stale: true }];
       return refuse(409, {

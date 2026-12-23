@@ -207,7 +207,7 @@ def acknowledged(app, client, auth):
 
 def approve(client, auth, draft):
     response = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                           json={"operation_id": "approve-" + draft["id"], "revision": draft["revision"]})
+                           json={"operation_id": "approve-" + draft["id"], "draft_id": draft["draft_id"]})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -309,7 +309,7 @@ def test_import_saves_while_supervision_is_stopped(installation, queue, app, cli
     installation.start()
     assert installation.stop() == "stopped"
     draft = capture(client, auth)
-    assert check(client, auth, draft)["stage"]["state"] == "pending"
+    assert check(client, auth, draft)["stage"]["state"] == "queued"
     assert approve(client, auth, draft)["state"] == "approved"
     assert installation.gone()
     assert queue.requests == []
@@ -502,7 +502,7 @@ def test_lost_acknowledgement_stays_uncertain(installation, queue, app, client, 
 
     queue.lose_acknowledgement = False
     first = check(client, auth, draft)["stage"]
-    assert ask(client, auth, draft, first["id"]).status_code == 200
+    assert ask(client, auth, draft, first["job_id"]).status_code == 200
     until(lambda: stage(app)["state"] == "submitted", message="the explicit retry")
     assert submissions(queue) == 2 and len(queue.jobs) == 1  # The broker saw the same client key twice.
     assert stage(app)["external_id"] == "job-1"

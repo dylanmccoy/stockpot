@@ -733,7 +733,7 @@ def test_confirmed_revision_blocks_purge(platform):
     gone = lifecycle(client, red, "archive")
     refused = client.post(f"/api/recipes/{red['id']}/purge", json={
         "operation_id": "purge", "base_revision": gone["revision_id"],
-        "confirmation": client.get(url).json()["confirmation"]})
+        "preview_digest": fixtures.purge_preview(client, f"/api/recipes/{red['id']}")["preview_digest"]})
     assert refused.status_code == 409, refused.text
 
 
@@ -959,7 +959,7 @@ def test_archived_child_is_readable_but_cannot_expand(platform):
         assert entry["flags"] == ["archived"] and entry["batch_id"] is None
         assert entry["reviewed"]["output"] == red["document"]["outputs"][0]
     review = client.post("/api/components/review", json={"components": [meal["document"]["components"][0]]})
-    assert review.json()[0]["reviewed"]["steps"] == ["Stir until smooth."]
+    assert review.json()["links"][0]["reviewed"]["steps"] == ["Stir until smooth."]
     assert batches(plan, red) == {} and batches(plan, tart) == {(baked,): ("1", "unit", "1", {"flour": "250"})}
 
     lifecycle(client, red, "unarchive")
