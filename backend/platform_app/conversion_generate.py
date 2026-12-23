@@ -319,7 +319,9 @@ def check(source, review_id, answer):
         graph = Engineering.model_validate(value["engineering"]).model_dump()
     except ValidationError as error:
         first = error.errors()[0]
-        where = ".".join(str(part) for part in first["loc"])
+        # A field that is not ours is named by the answer, so its name stays out of the message.
+        place = first["loc"][:-1] if first["type"] == "extra_forbidden" else first["loc"]
+        where = ".".join(str(part) for part in place) or "engineering"
         raise owner_work.Invalid(f"{SHAPE} {where}: {first['msg']}") from None
     if not graph["actions"]:
         raise owner_work.Invalid("The answer holds no action. Answer unknown instead.")
@@ -334,8 +336,8 @@ def check(source, review_id, answer):
         document = conversion._proposal(Document.model_validate({**source, "engineering": graph}), source)
     except HTTPException as error:
         raise owner_work.Invalid(str(error.detail)) from None
-    except ValueError as error:
-        raise owner_work.Invalid(str(error)) from None
+    except ValueError:
+        raise owner_work.Invalid(SHAPE) from None  # Its message would quote the answer.
     return {"decision": "graph", "engineering": document["engineering"]}
 
 

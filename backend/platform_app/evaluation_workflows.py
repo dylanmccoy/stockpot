@@ -8,13 +8,13 @@ import json
 from pathlib import Path
 import sys
 
-from platform_app import cards, evaluation, selection, stages
+from platform_app import cards, evaluation, owned_jobs, selection, stages
+from platform_app.persistence import storable
 
 SELECTION, GENERATION, HYBRID = "constrained-selection", "structured-generation", "hybrid-verification"
 WORKFLOWS = {SELECTION: "Constrained selection", GENERATION: "Validated generation", HYBRID: "Hybrid verification"}
 # The shape of one submission: every span, temperature 0, a JSON object back.
 REQUEST_VERSION = "evaluation-request/1"
-RAW_LIMIT = 20_000
 GROUP_LIMIT, LINE_LIMIT, LINES_LIMIT = 300, 4_000, 500
 FIELDS = ("ingredients", "steps")
 
@@ -59,11 +59,6 @@ def prepare(workflow, case, raw):
     return {**prepared, "messages": messages}
 
 
-def _stored(value):
-    """A model can answer with a lone surrogate, which is valid JSON and cannot be saved."""
-    return value.encode("utf-8", "replace").decode()
-
-
 def _generated(answer):
     def invalid():
         return selection.Invalid(selection.SHAPE_ERROR)
@@ -76,7 +71,7 @@ def _generated(answer):
             raise invalid()
         if group is not None and (not isinstance(group, str) or len(group) > GROUP_LIMIT):
             raise invalid()
-        return {"text": _stored(text), "group": None if group is None else _stored(group)}
+        return {"text": storable(text), "group": None if group is None else storable(group)}
 
     try:
         value = json.loads(answer)
@@ -89,7 +84,7 @@ def _generated(answer):
         raise invalid()
     if any(not isinstance(value[field], list) or len(value[field]) > LINES_LIMIT for field in FIELDS):
         raise invalid()
-    return {"title": _stored(title or ""), **{field: [line(item) for item in value[field]] for field in FIELDS}}
+    return {"title": storable(title or ""), **{field: [line(item) for item in value[field]] for field in FIELDS}}
 
 
 def _selected(parsed):
@@ -105,7 +100,7 @@ def _selected(parsed):
 def judge(frozen, answer):
     """One answer against the frozen case. A rejected answer is a result, scored as an empty recipe."""
     workflow = frozen["workflow"]
-    judged = {"outcome": "rejected", "reason": None, "raw": _stored(answer[:RAW_LIMIT]), "output": None,
+    judged = {"outcome": "rejected", "reason": None, "raw": storable(answer[:owned_jobs.RAW_LIMIT]), "output": None,
               "review": None}
     try:
         if workflow == GENERATION:
