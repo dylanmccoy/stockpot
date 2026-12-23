@@ -38,7 +38,7 @@ Any other default needs no row. The code and its test carry it.
 
 ## Retired
 
-These rows are gone because the code and its tests carry the choice, the gap is fixed, or another row replaced them. Read one with `git show d1cc036:docs/platform/followups.md`, or `869d3bf2` or `693a1b28` for a row added later. The roadmap check fails if a merge brings a row back.
+These rows are gone because the code and its tests carry the choice, the gap is fixed, or another row replaced them. Read one with `git show d1cc036:docs/platform/followups.md`, or `869d3bf2`, `693a1b28` or `78863b70` for a row added later. The roadmap check fails if a merge brings a row back.
 
 - E02A1-D3 · E02A1-D4 · E02A1-G1
 - E02A2-D3
@@ -74,6 +74,7 @@ These rows are gone because the code and its tests carry the choice, the gap is 
 - P22B-D1 · P22B-D5 · P22B-G1
 - P23A1-D2 · P23A1-D3 · P23A1-G1 · P23A1-G2
 - P23A2-D2 · P23A2-D6 · P23A2-D8 · P23A2-D9 · P23A2-D11 · P23A2-D12 · P23A2-G1
+- P23A3-G1
 - P23B1a-G1
 - P28-G1
 
@@ -359,5 +360,4 @@ Close each entry only with a passing reproduction on the integrated revision.
 | E02A4-G4 | “Engineering actions” on the recipe page and in kitchen view lists each input at its 1× amount, whatever the plan’s scale. | Give an action 80 g of oats, save a plan at scale 2 and open kitchen view. The ingredient has a “Plan:” note of 160 g and the action still says 80. `EngineeringSummary` never gets the plan. | Seen in the browser while fixing E02A4-G2 in [#332](https://github.com/dylanmccoy/stockpot/pull/332) | [#337](https://github.com/dylanmccoy/stockpot/pull/337) | Fixed by [#337](https://github.com/dylanmccoy/stockpot/pull/337) |
 | P13B1-G1 | An approved relationship cannot be deleted. If one saved after a merge closes a loop with one that the merge retired, that merge can never be undone. | Say that S satisfies T, T satisfies Q and L satisfies S. Merge T into L, which retires the first. Approve that Q satisfies S and preview the undo. It names the relationship, and no screen or route removes it. | Review of [#340](https://github.com/dylanmccoy/stockpot/pull/340) | [P13B2](tickets/P13B2.md), which gives each relationship its food | Fixed by [#345](https://github.com/dylanmccoy/stockpot/pull/345). The merge can be split, which leaves the older relationship unused ([P13B2-D5](#decisions)) |
 | E02A4-G5 | The engineering table, the diagrams and paper scale a share of an action’s result even when the plan omits, swaps or rescales what went into it. | Give a bowl 80 g oats and 10 g nuts, let the next action take 60 g of the bowl, then plan scale 2 without the oats. The bowl holds 20 g and the table says 120 g. `resolved_inputs` scales results by the cooking scale alone. “Engineering actions” says “Not worked out” ([E02A4-D7](#decisions)). | Review of [#337](https://github.com/dylanmccoy/stockpot/pull/337) | [#344](https://github.com/dylanmccoy/stockpot/pull/344) | Fixed by [#344](https://github.com/dylanmccoy/stockpot/pull/344). The server leaves them unresolved, by what goes into each result. A cook session started before the fix keeps its amounts |
-| P23A3-G1 | An import check keeps its answer without a cut mark or a prompt hash, and keeps none from a substituted model. Owned jobs do all three. | Let the queue answer an import check with 20,001 characters. `import_stages.raw_output` has 20,000, and nothing says that one is missing. | [#358](https://github.com/dylanmccoy/stockpot/pull/358) | [H02](tickets/H02.md) freezes the tables. Add the columns before it if imports will be scored this way | Open |
 | P23A3-G2 | No screen sends a reject `reason`, so every rejection from the app records none. | Reject an import in the app. Its `import.rejected` observation has no `context`. | [#358](https://github.com/dylanmccoy/stockpot/pull/358) | Unowned. Proposed in #358 | Open |
