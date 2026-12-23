@@ -308,6 +308,7 @@ async function open(
         scale: "2",
         selections: plan.selections,
         checked: [],
+        component_choices: [],
       },
     });
     expect(saved.status()).toBe(200);
