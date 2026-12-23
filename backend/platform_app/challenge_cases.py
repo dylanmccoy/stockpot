@@ -168,7 +168,7 @@ class Case:
     def __init__(self, household, evidence: list[Evidence], families, sealed, decisions):
         self.evidence = sorted(evidence, key=lambda item: (item.found_at, item.id))
         first = self.evidence[0]
-        self.task, self.recorded = first.task, {item.source_family for item in evidence}
+        self.task, self.recorded_families = first.task, {item.source_family for item in evidence}
         self.id = _case_id(household, first)
         self.ids = {_case_id(household, item) for item in evidence}
         self.source_family = families.name(first.source_family)
@@ -188,7 +188,7 @@ class Case:
         self.call_count = sum(item.call_count for item in evidence)
         self.version = _sha256(encode([
             sorted(self.ids), self.source_family, self.shown and [self.shown.id, self.shown.input_sha256],
-            sorted(str(families.assignment(name)) for name in self.recorded), [row["id"] for row in about]]))
+            sorted(str(families.assignment(name)) for name in self.recorded_families), [row["id"] for row in about]]))
 
     def _standing(self, about):
         """The decision that counts, if any.

@@ -146,9 +146,10 @@ def _decision(row, sealed):
         "evidence_id": row["evidence_id"]}
 
 
-def _text(raw: bytes):
+def _text(raw: bytes, task):
+    """What a person reads. A page may start with a byte order mark, but every character of a line counts."""
     try:
-        return raw.decode("utf-8-sig")
+        return raw.decode("utf-8" if task == LINE else "utf-8-sig")
     except UnicodeDecodeError:
         return None
 
@@ -168,7 +169,7 @@ def read(engine, actor, challenge_id):
         source = suggested = recorded = None
         if shown:
             media_type, origin, raw = cases.source(shown)
-            source = {"media_type": media_type, "origin": origin, "text": _text(raw)}
+            source = {"media_type": media_type, "origin": origin, "text": _text(raw, case.task)}
             suggested, recorded = cases.suggested_answer(shown), cases.recorded_answer(shown)
     return {**_summary(case), "input": source, "suggested_answer": suggested, "recorded_answer": recorded,
             "evidence": [_evidence(item) for item in case.evidence], "decision": _decision(case.decision, case.sealed),
@@ -237,7 +238,7 @@ def reject(connection, actor, challenge_id, payload):
 
 def assign_family(connection, actor, challenge_id, payload):
     case = _current(Cases(connection, actor["household_id"]), challenge_id, payload)
-    source_families.assign(connection, actor, case.recorded, payload.source_family)
+    source_families.assign(connection, actor, case.recorded_families, payload.source_family)
     return _saved(connection, actor, case.id)
 
 
@@ -250,11 +251,12 @@ class Built(NamedTuple):
     exclusions: list[dict[str, Any]]
 
 
-def _exclusion(case: Case) -> str | None:
+def _exclusion(cases: Cases, case: Case) -> str | None:
     """The first reason that needs no content."""
     if case.sealed:
         return "sealed"
-    if case.decision and case.decision["correction_origin"] == "household_preference":
+    origins = [case.decision, *(cases.registered(evidence) for evidence in case.evidence)]
+    if any(record and record.get("correction_origin") == "household_preference" for record in origins):
         return "household_preference_excluded"
     if case.decision is None or case.state != "verified":
         return "not_verified"
@@ -288,7 +290,7 @@ def _entry(cases, case, evidence, source, identifiers):
     # A page holds no recipe here, so the shared fields are read with an empty one.
     entry = bundles._entry({**record, "expected": {"title": "", "ingredients": [], "steps": []}}, raw, DATASET,
                            identifiers)
-    return {**entry, "task": LINE, "expected": record["expected"], "recorded_answer": cases.recorded_answer(evidence),
+    return {**entry, "task": LINE, "input": {**entry["input"], "text": _text(raw, LINE)}, "expected": record["expected"], "recorded_answer": cases.recorded_answer(evidence),
             "versions": {**entry["versions"], "scorer": line_scorer.VERSION}}
 
 
@@ -311,7 +313,7 @@ def build(engine, actor, challenge_ids) -> Built:
         chosen = {case.id: case for case in [_found(cases, challenge_id) for challenge_id in challenge_ids]}
         identifiers, size = bundles.household_identifiers(connection, actor["household_id"]), 0
         for _, case in sorted(chosen.items()):
-            if code := _exclusion(case):
+            if code := _exclusion(cases, case):
                 leave_out(case, code)
                 continue
             assert case.decision is not None

@@ -20,7 +20,7 @@ SCHEMA = Feature(ddl=(
     "CREATE INDEX challenge_candidates_proposal ON challenge_candidates(proposal_id)",
     # What people decided about challenge cases. A case is computed, so `case_ids` lists every ID it had.
     # The evidence is what the person saw. Removing it deletes the row, and `withdrawn` then keeps an
-    # older decision from counting again. No row holds wording from the source.
+    # older decision from counting again. A row holds the answer a person gave, never the source.
     """CREATE TABLE challenge_decisions (
         id TEXT PRIMARY KEY NOT NULL,
         household_id TEXT NOT NULL REFERENCES households(id),

@@ -155,7 +155,7 @@ function startingDraft(item: Case) {
 /** One case. What a person typed belongs to this view, so a refusal or a newer version keeps it. */
 function CaseReview({
   first,
-  name,
+  name: opened,
   onChanged,
   onClose,
 }: {
@@ -166,6 +166,8 @@ function CaseReview({
 }) {
   const { read, write, run, busy, error, setError } = usePanelRequest();
   const [item, setItem] = useState(first);
+  // An assignment can seal the case that is open. Its name was its text.
+  const name = item.sealed ? plainName(item) : opened;
   const [answer, setAnswer] = useState<AnswerDraft | null>(() =>
     startingDraft(first),
   );
@@ -219,8 +221,10 @@ function CaseReview({
       clear();
       setItem((now) => ({ ...now, ...saved }));
       setStatus(done);
+      // Now, because the reload may end after the person has moved on.
+      heading.current?.focus();
       try {
-        if (await load(saved.challenge_id)) heading.current?.focus();
+        await load(saved.challenge_id);
       } catch (e) {
         setOutdated(true);
         setError(`${done} The case could not be reloaded. ${errorText(e)}`);
@@ -343,7 +347,7 @@ function CaseReview({
           <fieldset>
             <legend>The right answer for {name}</legend>
             <p>
-              This starts from a recorded answer, which may be wrong. Check it
+              This is filled in to start from, and it may be wrong. Check it
               against the source and correct it.
             </p>
             <AnswerEditor draft={answer} text={text} onChange={setAnswer} />
@@ -491,6 +495,8 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const openers = useRef(new Map<string, HTMLButtonElement>());
   const returning = useRef("");
+  const picked = useRef(picks);
+  picked.current = picks;
   const chosen = useRef(filters);
   chosen.current = filters;
 
@@ -506,6 +512,14 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
       if (!next || ticket !== latestList.current) return;
       setListing(next);
       setError("");
+      // A sealed case can go into no file, and its name would show its text.
+      const sealed = next.challenges
+        .filter((item) => item.sealed)
+        .map((item) => item.challenge_id);
+      if (picked.current.some((pick) => sealed.includes(pick.id))) {
+        setPicks((now) => now.filter((pick) => !sealed.includes(pick.id)));
+        setNotice("A chosen case is held back now, so it was left out.");
+      }
     } catch (e) {
       if (ticket !== latestList.current) return;
       // The list on screen answers other filters, so it goes.
@@ -618,19 +632,19 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
         const id = item.challenge_id;
         const name = names.get(id)!;
         const blocked = exportBlocked(item);
-        const picked = picks.some((pick) => pick.id === id);
+        const isPicked = picks.some((pick) => pick.id === id);
         return (
           <div key={id} className="challenge-case">
             <label>
               <input
                 type="checkbox"
-                checked={picked}
-                disabled={blocked !== "" && !picked}
+                checked={isPicked}
+                disabled={blocked !== "" && !isPicked}
                 aria-describedby={"challenge-case-" + index}
                 onChange={() => {
                   setNotice("");
                   setPicks((now) =>
-                    picked
+                    isPicked
                       ? now.filter((pick) => pick.id !== id)
                       : [...now, { id, name }],
                   );
@@ -671,7 +685,6 @@ function ChallengeForm({ onClose }: { onClose: () => void }) {
         </p>
       )}
       <ChallengeExport
-        key={picks.map((pick) => pick.id).join()}
         picks={picks}
         onRemove={(id) =>
           setPicks((now) => now.filter((pick) => pick.id !== id))

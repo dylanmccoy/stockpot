@@ -597,6 +597,16 @@ def test_a_missing_source_blocks(bench, dataset, monkeypatch):  # noqa: F811
         assert refusal(bench.export(now)) == (409, "preview_changed")
 
 
+def test_a_registered_preference_is_no_source_answer(bench, dataset):  # noqa: F811
+    page = (BACKEND / "tests/fixtures/p09" / P09[SQUASH]["input_path"]).read_text()
+    dataset(registered_case("squash", page, source_family="family-conflict-c"))
+    bench.attempt("one", without=(2,))
+    dataset(registered_case("squash", page, source_family="family-conflict-c",
+                            correction_origin="household_preference"))
+    case = bench.verified(bench.only(), expected_recipe(SQUASH))
+    assert bench.left_out(case) == {case["challenge_id"]: "household_preference_excluded"}
+
+
 @pytest.mark.parametrize("expected", [
     {"terms": [], "abstain": []}, {"terms": [], "abstain": ["unit", "unit"]}, {"terms": [], "abstain": ["colour"]},
     {"terms": []}, {"title": "", "ingredients": [], "steps": []}, {},
@@ -941,6 +951,21 @@ def mixed(bench):
     bench.glugs()
     line = bench.verified(bench.assign(bench.only(reason="unfamiliar"), "Family/Glugs"))
     return page, line
+
+
+def test_every_character_of_a_line_counts(bench, tmp_path):
+    """A page's text loses its byte order mark, but the offsets of a line count one."""
+    line = "\ufeff" + GLUGS
+    bench.glugs("https://one.example/r", line, [
+        quantity(1, 2, "2"), unknown(3, 8, field="unit"), words("food", 9, 13)])
+    case = bench.only()
+    assert case["input"]["text"] == line
+    case = bench.verified(case, case["suggested_answer"])
+    [entry] = bench.preview(case)["bundle"]["entries"]
+    assert (entry["input"]["text"], entry["input"]["sha256"]) == (line, hashlib.sha256(line.encode()).hexdigest())
+    _, folder = unpacked(bench, tmp_path, case)
+    report = evaluation.replay_manifest(folder / "manifest.json", baseline="platform_cards")
+    assert report["lines"]["cases"][0]["fields"] == {"correct": 2, "total": 2}
 
 
 def test_two_replays_agree(bench, tmp_path):

@@ -472,20 +472,17 @@ def clean_entries(engine, actor, selection: Selection, datasets):
     known = {case["id"]: case for case in dataset.manifest["cases"]}
     if not known.keys() >= set(selection.case_ids):
         raise _not_found()
+    household, chosen, exclusions = actor["household_id"], [], []
+    # One moment, so that a family assigned meanwhile cannot seal a case and leave its page in.
     with read_transaction(engine) as connection:
-        sealed = sealed_cases(datasets, families=source_families.read(connection, actor["household_id"]))
-
-    chosen, exclusions = [], []
-    for case_id in sorted(selection.case_ids):
-        case = known[case_id]
-        code = _ineligible(selection.manifest_id, case, sealed)
-        if code:
-            exclusions.append(_exclusion("case", case_id, code))
-        else:
-            chosen.append((case, _case_page(dataset, case)))
-
-    household = actor["household_id"]
-    with read_transaction(engine) as connection:
+        sealed = sealed_cases(datasets, families=source_families.read(connection, household))
+        for case_id in sorted(selection.case_ids):
+            case = known[case_id]
+            code = _ineligible(selection.manifest_id, case, sealed)
+            if code:
+                exclusions.append(_exclusion("case", case_id, code))
+            else:
+                chosen.append((case, _case_page(dataset, case)))
         identifiers = household_identifiers(connection, household)
         rows, left_out = _sources(connection, actor, sorted(selection.import_ids), sealed)
         fitting, unfit = _fitting(chosen, dataset, identifiers)
@@ -559,9 +556,22 @@ def choices(engine, actor, chosen=()):
 
     `chosen` names imports to list even past the limit, so one that is missing no longer exists.
     """
-    datasets = read_datasets()
+    datasets, household = read_datasets(), actor["household_id"]
+    select = """SELECT i.id AS import_id, json_extract(d.document, '$.title') AS title, i.state,
+        s.media_type, s.captured_at, b.byte_size FROM imports i
+        JOIN import_sources s ON s.id = i.source_id
+        JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
+        JOIN import_drafts d ON d.id = i.head_id
+        WHERE i.household_id = :household AND s.household_id = :household"""
     with read_transaction(engine) as connection:
-        sealed = sealed_cases(datasets, families=source_families.read(connection, actor["household_id"]))
+        sealed = sealed_cases(datasets, families=source_families.read(connection, household))
+        newest = execute(connection, select + " ORDER BY i.rowid DESC LIMIT :limit", household=household,
+                         limit=LISTED_IMPORTS + 1).mappings()
+        listed = capped("imports", [dict(row) for row in newest], LISTED_IMPORTS)
+        names = {row["import_id"] for row in listed["imports"]}
+        older = [one(connection, select + " AND i.id = :id", household=household, id=import_id)
+                 for import_id in dict.fromkeys(chosen) if import_id not in names]
+        listed["imports"] += [dict(row) for row in older if row]
     manifests = []
     for manifest_id, dataset in datasets.items():
         cases, held_back = [], 0
@@ -578,21 +588,6 @@ def choices(engine, actor, chosen=()):
                 "available": code is None, "code": code, "reason": code and REASONS[code]})
         manifests.append({"manifest_id": manifest_id, "dataset_version": _printable(dataset.manifest["dataset_version"]),
                           "sealed_count": held_back, **capped("cases", cases, LISTED_CASES)})
-    select = """SELECT i.id AS import_id, json_extract(d.document, '$.title') AS title, i.state,
-        s.media_type, s.captured_at, b.byte_size FROM imports i
-        JOIN import_sources s ON s.id = i.source_id
-        JOIN source_blobs b ON b.household_id = s.household_id AND b.digest = s.digest
-        JOIN import_drafts d ON d.id = i.head_id
-        WHERE i.household_id = :household AND s.household_id = :household"""
-    household = actor["household_id"]
-    with read_transaction(engine) as connection:
-        newest = execute(connection, select + " ORDER BY i.rowid DESC LIMIT :limit", household=household,
-                         limit=LISTED_IMPORTS + 1).mappings()
-        listed = capped("imports", [dict(row) for row in newest], LISTED_IMPORTS)
-        names = {row["import_id"] for row in listed["imports"]}
-        older = [one(connection, select + " AND i.id = :id", household=household, id=import_id)
-                 for import_id in dict.fromkeys(chosen) if import_id not in names]
-        listed["imports"] += [dict(row) for row in older if row]
     return {"manifests": manifests, **listed,
             "case_limit": CASE_LIMIT, "import_limit": IMPORT_LIMIT, "byte_limit": BYTE_LIMIT}
 

@@ -631,6 +631,52 @@ test("a refused export drops the review, and a missing case the choice", async (
   expect(
     screen.getByRole("checkbox", { name: "Export Line one" }),
   ).not.toBeChecked();
+  expect(button("Preview challenge file")).toHaveFocus();
+  await person.click(screen.getByRole("checkbox", { name: "Export Line one" }));
+  await person.click(button("Leave out Line one"));
+  expect(screen.getByRole("heading", { name: "Challenge file" })).toHaveFocus();
+});
+
+test("a case that an assignment seals loses its name too", async () => {
+  const sealed = {
+    ...line("one"),
+    title: null,
+    sealed: true,
+    input: null,
+    suggested_answer: null,
+    recorded_answer: null,
+  };
+  const { person } = await openCase(line("one"), {
+    "GET /challenges/one": inTurn(line("one"), sealed),
+    "POST /challenges/one/assign-family": {
+      challenge_id: "one",
+      state: "unverified",
+      version: "v2",
+    },
+  });
+  await person.type(field("Source family of Line one"), "Kept-Back");
+  await person.click(button("Assign the source family of Line one"));
+  expect(
+    await screen.findByRole("heading", { name: "Review of sealed case one" }),
+  ).toHaveFocus();
+  expect(screen.queryByText(/Line one/)).not.toBeInTheDocument();
+});
+
+test("a chosen case that is sealed meanwhile leaves the choice", async () => {
+  const { person } = await openList({
+    [LIST]: inTurn(
+      list(verified("one"), verified("two")),
+      list(verified("one", { title: null, sealed: true }), verified("two")),
+    ),
+  });
+  for (const id of ["one", "two"])
+    await person.click(
+      await screen.findByRole("checkbox", { name: "Export Line " + id }),
+    );
+  await person.click(button("Refresh challenge cases"));
+  await screen.findByText(/A chosen case is held back now/);
+  expect(screen.queryByText(/Line one/)).not.toBeInTheDocument();
+  expect(button("Leave out Line two")).toBeVisible();
 });
 
 test("a late reply changes nothing", async () => {

@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { RequestError } from "./api";
 import { EntryView, save, type Entry, type Removal } from "./BundlePanel";
 import {
@@ -27,7 +33,7 @@ type Preview = {
 
 /**
  * The file of the chosen cases: what it will hold, a review of each case, then the download.
- * Mount it again for another choice, which drops the preview and any reply still on its way.
+ * Another choice drops the preview and any reply still on its way.
  */
 export function ChallengeExport({
   picks,
@@ -46,6 +52,7 @@ export function ChallengeExport({
   const [status, setStatus] = useState("");
   // Counts what the person did. A reply to anything but the latest is ignored.
   const latest = useRef(0);
+  const title = useRef<HTMLHeadingElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const previewButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -56,14 +63,15 @@ export function ChallengeExport({
   const nameOf = (id: string) =>
     picks.find((pick) => pick.id === id)?.name ?? "case " + id;
 
-  function forget() {
+  const forget = useCallback(() => {
     latest.current++;
     setWorking(null);
     setPreview(null);
     setReviewed([]);
     setStatus("");
     setError("");
-  }
+  }, [setError]);
+  useLayoutEffect(forget, [picks, forget]);
 
   async function act<T>(
     kind: "preview" | "export",
@@ -88,8 +96,8 @@ export function ChallengeExport({
         forget();
         previewButton.current?.focus();
       }
-      setError(context + " " + errorText(e));
       if (e instanceof RequestError && e.status === 404) onGone();
+      else setError(context + " " + errorText(e));
     }
   }
 
@@ -150,14 +158,22 @@ export function ChallengeExport({
 
   return (
     <section aria-label="Challenge file">
-      <h4>Challenge file</h4>
+      <h4 ref={title} tabIndex={-1}>
+        Challenge file
+      </h4>
       {error && <p role="alert">{error}</p>}
       {picks.length > 0 && (
         <ul aria-label="Chosen for the file">
           {picks.map((pick) => (
             <li key={pick.id}>
               {pick.name}{" "}
-              <button type="button" onClick={() => onRemove(pick.id)}>
+              <button
+                type="button"
+                onClick={() => {
+                  onRemove(pick.id);
+                  title.current?.focus();
+                }}
+              >
                 Leave out {pick.name}
               </button>
             </li>
