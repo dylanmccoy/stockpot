@@ -163,7 +163,8 @@ def _target(connection, actor, food_id, unit):
         raise refused("is not tracked by quantity, so nothing can be added to it")
     balances = _balances(connection, actor, food_id)
     if _other_unit(balances, unit):
-        raise HTTPException(422, f"{food['name']} is counted in {', '.join(_units(balances))}, not in {unit}")
+        raise HTTPException(422, {"food_id": food_id, "message":
+                                  f"{food['name']} is counted in {', '.join(_units(balances))}, not in {unit}."})
     if _uncounted(balances, unit):
         raise refused("waits for a count. Count it on the Stock screen first")
     return food, _loose(balances, unit)

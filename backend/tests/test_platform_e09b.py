@@ -256,7 +256,8 @@ def test_a_new_food_is_created_with_its_credit(platform, pizza):
     refused(complete(client, pizza.session, shown, pizza.keep(credit={"new_food": {"name": "Pizza dough"}})),
             422, "invalid_request")
     refused(complete(client, pizza.session, shown, pizza.keep(credit=named("Pizza dough", "presence"))), 422, "invalid_request")
-    refused(complete(client, pizza.session, shown, pizza.keep(credit=named(" bread FLOUR "))), 409, "already_exists")
+    taken = refused(complete(client, pizza.session, shown, pizza.keep(credit=named(" bread FLOUR "))), 409, "already_exists")
+    assert taken["name"] == "bread FLOUR"
     assert everything(platform) == before and pizza.stock() == ("1000", None)
     made = done(client, pizza.session, shown, pizza.keep(credit=named("Pizza dough")))
     entry = part(made["cook_record"], pizza.batch)["output"]["credit"]
@@ -351,7 +352,8 @@ def test_a_unit_stock_cannot_hold_blocks_the_credit(platform, unit, counted):
     offered = {food["id"] for food in part(shown, loaves.batch)["output"]["foods"]}
     assert loaves.flour not in offered and (loaves.food in offered) is False
     before = everything(platform)
-    refused(complete(client, loaves.session, shown, loaves.keep(made="4", used="3", kept="1")), 422, "invalid_request")
+    detail = refused(complete(client, loaves.session, shown, loaves.keep(made="4", used="3", kept="1")), 422, "invalid_request")
+    assert detail.get("food_id") == (loaves.food if counted else None)
     assert everything(platform) == before
     made = done(client, loaves.session, shown, split(loaves.batch, "4", "3", "1"))
     assert part(made["cook_record"], loaves.batch)["output"]["unit"] == unit

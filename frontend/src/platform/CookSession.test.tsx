@@ -7,6 +7,7 @@ import { CookSessionList } from "./CookSessionList";
 import type {
   Checked,
   Progress,
+  RecordedParts,
   StoredCookSession,
   Timer,
 } from "./cookSessionApi";
@@ -106,6 +107,7 @@ const session = (
   started_at: "2026-12-23T10:00:00+00:00",
   started_by: "alice",
   checks: [] as Checked[],
+  cook_records: [] as RecordedParts[],
   snapshot: {
     meal: null,
     scopes: [scope("one"), scope("two")],
@@ -132,6 +134,7 @@ const progress = (version: number, ...checks: Checked[]): Progress => ({
   checks_version: version,
   paused_at: null,
   timers: [] as Timer[],
+  cook_records: [],
 });
 /** A refusal after someone changed the checks, or what `over` says. */
 const changed = (version: number, ...checks: Checked[]) =>
@@ -1406,14 +1409,27 @@ const recordedMeal = {
   meal_name: null,
   deducted: true,
   expansion: { complete: true, problem: null },
-  scopes: [{ ...scope("one"), lines: [] }],
+  scopes: [
+    {
+      ...scope("one"),
+      dish_title: "Mash",
+      dish_number: 1,
+      lines: [],
+      fresh: [],
+      output: null,
+    },
+  ],
+};
+const recordedBy = {
+  cook_record_id: "record",
+  cook_records: [{ id: "record", scope_ids: ["one", "two"] }],
 };
 
 test("a cook session recorded elsewhere shows its record", async () => {
   const { user } = await open({
     [READ]: inTurn(
       session(),
-      session({ version: 2, state: "completed", cook_record_id: "record" }),
+      session({ version: 2, state: "completed", ...recordedBy }),
     ),
     [CHECK]: refuse(409, {
       code: "already_closed",
@@ -1437,7 +1453,7 @@ test("a record that cannot be read yet can be asked for again", async () => {
   const done = session({
     version: 2,
     state: "completed",
-    cook_record_id: "record",
+    ...recordedBy,
   });
   const { user } = await open({
     [READ]: done,
@@ -1460,10 +1476,67 @@ test("review waits for an unsaved check", async () => {
   const review = button("Review and record this meal");
   expect(review).toHaveAttribute("aria-disabled", "true");
   expect(review).toHaveAccessibleDescription(
-    "A check is not saved yet. Save it or drop it before you record this meal.",
+    "A check is not saved yet. Save it or drop it before you record anything.",
   );
   await user.click(review);
   expect(sent(calls, "POST /cook-sessions/k/cook-reviews")).toEqual([]);
   await user.click(saveAgain);
   await waitFor(() => expect(review).toHaveAttribute("aria-disabled", "false"));
+});
+
+test("abandoning after a partial record keeps it on screen", async () => {
+  const cook_records = [{ id: "record", scope_ids: ["one"] }];
+  const { calls, user } = await open({
+    [READ]: session({ version: 2, cook_records }),
+    "GET /cook-records/meals/record": recordedMeal,
+    "POST /cook-sessions/k/abandon": {
+      ...progress(3),
+      state: "abandoned",
+      cook_records,
+    },
+  });
+  const record = await screen.findByRole("region", { name: "Cook record" });
+  expect(within(record).getByText(/Recorded .* by mia\./)).toBeVisible();
+  expect(button(/^Dish 1: Mash · .* checked · Recorded$/)).toBeVisible();
+  // A recorded part can still be checked.
+  expect(box(melt)).toBeEnabled();
+  await user.click(button("Abandon cook session"));
+  expect(
+    screen.getByRole("group", { name: "Abandon this cook session?" }),
+  ).toHaveTextContent("What you recorded stays recorded");
+  await user.click(button("Confirm abandon"));
+  expect(
+    await screen.findByText(
+      "Cook session abandoned. What was recorded stays recorded, and nothing else was taken from stock.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByText("Abandoned.").parentElement).toHaveTextContent(
+    "The rest was not recorded.",
+  );
+  expect(screen.getByRole("region", { name: "Cook record" })).toBeVisible();
+  expect(sent(calls, "POST /cook-sessions/k/abandon")).toHaveLength(1);
+});
+
+test("a part recorded elsewhere stops abandoning until the cook has seen it", async () => {
+  const cook_records = [{ id: "record", scope_ids: ["one"] }];
+  const { calls, user } = await open({
+    [READ]: session(),
+    "GET /cook-records/meals/record": recordedMeal,
+    "POST /cook-sessions/k/abandon": moved({
+      ...progress(2),
+      checks_version: 1,
+      cook_records,
+    }),
+  });
+  await user.click(button("Abandon cook session"));
+  await user.click(button("Confirm abandon"));
+  expect(
+    await screen.findByText(
+      /^The recorded parts changed, so it was not abandoned/,
+    ),
+  ).toBeVisible();
+  expect(
+    await screen.findByRole("region", { name: "Cook record" }),
+  ).toBeVisible();
+  expect(sent(calls, "POST /cook-sessions/k/abandon")).toHaveLength(1);
 });

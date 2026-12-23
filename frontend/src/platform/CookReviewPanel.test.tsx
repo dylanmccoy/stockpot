@@ -289,14 +289,29 @@ test("cook history shows meals and earlier retained outputs", async () => {
       },
     ],
   };
-  const scope = { scope_id: "one", dish_id: "one", batch_id: null };
+  const scope = {
+    scope_id: "one",
+    dish_id: "one",
+    batch_id: null,
+    dish_title: "Toast",
+    dish_number: 1,
+    fresh: [],
+    output: null,
+  };
   const calls = serve({
     "GET /recipes/recipe/cook-records": {
       cook_records: [{ ...result, retained: "Two jars" }],
     },
     "GET /recipes/recipe/cook-reviews": { cook_reviews: [] },
     ["GET " + MEALS]: {
-      cook_records: [{ ...meal, dish_titles: ["Toast", "Soup"] }],
+      cook_records: [
+        {
+          ...meal,
+          dish_titles: ["Toast", "Soup"],
+          batch_titles: ["Sauce"],
+          partial: false,
+        },
+      ],
     },
     "GET /cook-records/meals/m": {
       ...meal,
@@ -315,6 +330,8 @@ test("cook history shows meals and earlier retained outputs", async () => {
           scope_id: "two",
           dish_id: "two",
           title: "Soup",
+          dish_title: "Soup",
+          dish_number: 2,
           lines: [],
         },
       ],
@@ -345,4 +362,90 @@ test("cook history shows meals and earlier retained outputs", async () => {
   ).toHaveTextContent("It uses nothing from stock.");
   expect(screen.getByText(/^Sunday · Recorded .* by mia\./)).toBeVisible();
   expect(sent(calls, "GET /cook-records/meals/m")).toHaveLength(1);
+});
+
+test("cook history names the batch a record holds", async () => {
+  const listed = (id: string, over: object) => ({
+    id,
+    cook_session_id: "k",
+    created_at: "2026-12-23T18:00:00+00:00",
+    recorded_by: "mia",
+    meal_name: null,
+    deducted: true,
+    dish_titles: [],
+    batch_titles: [],
+    partial: true,
+    ...over,
+  });
+  const batch = {
+    scope_id: "b",
+    dish_id: "one",
+    batch_id: "b",
+    title: "Dough",
+    dish_title: "Pizza",
+    dish_number: 1,
+    lines: [],
+    fresh: [],
+    output: {
+      unit: "g",
+      planned_amount: "1000",
+      needed_amount: "400",
+      actual_amount: "1000",
+      used_amount: "400",
+      retained_amount: "600",
+      discarded_amount: "0",
+      credit: {
+        food_id: "dough",
+        food: "Pizza dough",
+        new_food: true,
+        unit: "g",
+        amount: "600",
+        before: "0",
+        after: "600",
+        stock_change_id: "c",
+      },
+    },
+  };
+  serve({
+    "GET /recipes/recipe/cook-records": { cook_records: [] },
+    "GET /recipes/recipe/cook-reviews": { cook_reviews: [] },
+    ["GET " + MEALS]: {
+      cook_records: [
+        listed("rest", { meal_name: "Friday", dish_titles: ["Pizza"] }),
+        listed("dough", { batch_titles: ["Dough"] }),
+        ...Array.from({ length: 9 }, (_, i) =>
+          listed("old" + i, { dish_titles: ["Old"], partial: false }),
+        ),
+      ],
+    },
+    "GET /cook-records/meals/dough": {
+      ...listed("dough", {}),
+      expansion: { complete: true, problem: null },
+      scopes: [batch],
+    },
+  });
+  renderPanel(
+    <CookReviewPanel
+      recipeId="recipe"
+      revision="revision"
+      currentRevision="revision"
+      version={0}
+      choices={{}}
+      disabled={false}
+    />,
+  );
+  const user = userEvent.setup();
+  expect(
+    await screen.findByRole("button", { name: /^Friday, only Pizza, / }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: /^Dough batch, / }));
+  expect(
+    await screen.findByRole("region", { name: "Dough batch in Dish 1: Pizza" }),
+  ).toHaveTextContent(
+    "Made 1000 g · Used now 400 g · Kept 600 g · Thrown away 0 g · Added to stock: Pizza dough (new food) 0 g → 600 g",
+  );
+  await user.click(
+    screen.getByRole("button", { name: "Show 1 earlier record" }),
+  );
+  expect(screen.getAllByRole("button", { name: /^Old, / })).toHaveLength(9);
 });

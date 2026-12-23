@@ -7,7 +7,12 @@ import {
   useState,
 } from "react";
 import { request, requestFile, requestUpload, RequestError } from "./api";
-import type { Checked, Timer, TimerStatus } from "./cookSessionApi";
+import type {
+  Checked,
+  RecordedParts,
+  Timer,
+  TimerStatus,
+} from "./cookSessionApi";
 
 /** Ends the session in this tab. `App` provides it. */
 export const SignOutContext = createContext<() => void>(() => undefined);
@@ -94,8 +99,12 @@ export type Refusal = {
   dish_id?: string;
   /** The linked uses that need review, each by its path. */
   paths?: string[][];
-  /** Every checked line a cook session has now. */
+  /** Every checked line a cook session has now, and which of its parts are recorded. */
   checks?: Checked[];
+  cook_records?: RecordedParts[];
+  /** The food that cannot take what was kept, or the name that is taken already. */
+  food_id?: string;
+  name?: string;
   /** The food proposal that is already open. */
   proposal_id?: string;
   /** Earlier imports of the same source. */

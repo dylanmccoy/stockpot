@@ -5,8 +5,7 @@ import {
   type RecordedOutput,
   type SentOutput,
 } from "./cookSessionApi";
-import { measured } from "./measuredAmount";
-import { exact, readable } from "./readableAmount";
+import { exact, measured, readable } from "./readableAmount";
 import "./MealOutput.css";
 
 type Exact = [bigint, bigint];
@@ -306,10 +305,10 @@ export function FreshPortions({
       <ul>
         {fresh.map((each, index) => (
           <li key={index}>
-            <strong>{each.label}</strong> · {measured(each.amount, each.unit)}{" "}
-            already made and used
-            {names[each.batch_id] && <> · From {names[each.batch_id]}</>} ·
-            Nothing is taken from stock for it.
+            <strong>{each.label}</strong> · {measured(each.amount, each.unit)} ·
+            Straight from{" "}
+            {names[each.batch_id] ?? "a batch recorded separately"}, so nothing
+            is taken from stock for it.
           </li>
         ))}
       </ul>
