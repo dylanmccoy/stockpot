@@ -2,8 +2,8 @@
 
 A food that others were merged into can have several rows for one unit, state and basis, one for
 each food. `balances` reads them as one balance and `write` changes them as one. A merge moves what
-they hold to the survivor's row through `transfer`. Nothing else may read or write `stock_balances`,
-apart from the merge preview and journal, which list the rows themselves, and a change of tracking
+they hold to the survivor's row through `transfer`, and undoing it moves that back through `transfer_back`. Nothing else may read or write `stock_balances`,
+apart from the merge preview, its journal and its undo, which list the rows themselves, and a change of tracking
 mode, which marks them all as needing a count.
 """
 from datetime import datetime, timezone
@@ -74,7 +74,7 @@ def setting(c, h, food, tracking=None):
     return found["value"], found["origin"].removeprefix("explicit_"), tracking.saved_version(food)
 
 
-def _combined(rows):
+def combined(rows):
     """The rows of one unit, state and basis as one balance, under the food of the first.
 
     One row that needs a count, or words that differ, make the whole balance need one. Its version is
@@ -109,7 +109,7 @@ def balances(c, household, food=None, redirects=None):
     """Every balance of the household, or of one food, each under the food it belongs to now."""
     redirects = food_redirects.saved(c, household) if redirects is None else redirects
     foods = None if food is None else food_redirects.alike(redirects, food)
-    return [{**_combined(rows), "food_id": place[0]}
+    return [{**combined(rows), "food_id": place[0]}
             for place, rows in sorted(_rows(c, household, redirects, foods).items())]
 
 
@@ -193,8 +193,8 @@ def write(c, actor, p):
         if not targets:
             raise HTTPException(404, "Stock change not found")
         unit, state, basis = (targets[0][name] for name in ("unit", "state", "basis"))
-        if targets[0]["action"] == "transfer":
-            raise HTTPException(409, "This stock moved when two foods were merged. Make a present-day adjustment.")
+        if targets[0]["action"] in ("transfer", "transfer_back"):
+            raise HTTPException(409, "This stock moved with a food merge. Make a present-day adjustment.")
         if targets[0]["mode"] != mode or targets[0]["action"] not in ("add", "remove", "recalibrate"):
             raise HTTPException(409, "This change cannot be reversed in the current mode")
     else:
@@ -203,7 +203,7 @@ def write(c, actor, p):
     if unit == "presence" and (state or basis):
         raise HTTPException(422, "Presence has no quantity state or package basis")
     rows = _rows(c, h, redirects, foods).get((foods[0], unit, state, basis), [])
-    held = _combined(rows) if rows else None
+    held = combined(rows) if rows else None
     version = held["version"] if held else 0
     if version != p.version:
         raise stale_edit("stock_changed", "Stock changed. Reload the current balance.", version=version)
@@ -234,7 +234,7 @@ def write(c, actor, p):
     if held and held["stale"] and p.action != "recalibrate":
         raise HTTPException(409, "Count this stock before using it again")
     entries = ledger.save()
-    now = _combined(ledger.rows)
+    now = combined(ledger.rows)
     result = dict(id=entries[0]["id"], value=now["value"], unit=unit, state=state, basis=basis,
                   estimated=bool(now["estimated"]), version=now["version"])
     if mode == "presence" and p.action == "recalibrate":
@@ -260,7 +260,7 @@ def _refuse_reversal(c, household, redirects, targets, mode):
     after = {food for target in targets for food in food_redirects.path(redirects, target["food_id"])}
     if one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))
             AND sequence>:seq AND (action='mode' OR (unit=:u AND state=:s AND basis=:b
-            AND (:presence OR action IN ('recalibrate','reverse','transfer')))) LIMIT 1""", h=household, foods=encode(sorted(after)),
+            AND (:presence OR action IN ('recalibrate','reverse','transfer','transfer_back')))) LIMIT 1""", h=household, foods=encode(sorted(after)),
             seq=targets[-1]["sequence"], u=targets[0]["unit"], s=targets[0]["state"], b=targets[0]["basis"],
             presence=mode == "presence"):
         raise HTTPException(409, PROTECTED)
@@ -427,6 +427,79 @@ def transfer(c, actor, foods, counts, *, merge, time, reasons):
                 WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b""",
                 stale=stale, h=actor["household_id"], f=foods[0], u=unit, s=state, b=basis)
     return moved
+
+
+def transfer_back(c, actor, survivor, places, *, merge, time, reasons):
+    """Give foods their amounts from before a merge out of the row of its survivor. Returns how many moved.
+
+    `places` has, by unit, state and basis, the value, estimate and staleness that the row of each food then
+    has, the survivor's among them. Each amount is two entries, as in `transfer`. Every one of these rows
+    gets a version above that of the balance they were, also where nothing moved.
+    """
+    moved = 0
+    for (unit, state, basis), wanted in places.items():
+        rows = {row["food_id"]: row for row in execute(c, """SELECT * FROM stock_balances WHERE household_id=:h AND unit=:u
+            AND state=:s AND basis=:b AND food_id IN (SELECT value FROM json_each(:foods))""", h=actor["household_id"],
+            u=unit, s=state, b=basis, foods=encode(list(wanted))).mappings()}
+        version, presence = sum(row["version"] for row in rows.values()) + 1, unit == "presence"
+        enter = partial(_enter, c, actor, {"unit": unit, "state": state, "basis": basis},
+                        mode="presence" if presence else "quantity", action="transfer_back", time=time, merge=merge)
+        blank = {"value": "unknown" if presence else "0", "estimated": 0}
+        own, versions, steps = rows.get(survivor, blank), dict.fromkeys(wanted, version), 0
+        for food, back in wanted.items():
+            held = rows.get(food, blank)
+            if food == survivor or (held["value"], held["estimated"]) == (back["value"], back["estimated"]) and food in rows:
+                continue
+            left = {"value": wanted[survivor]["value"] if presence else
+                    str(Fraction(own["value"]) - Fraction(back["value"]) + Fraction(held["value"])),
+                    "estimated": wanted[survivor]["estimated"]}
+            versions[survivor] = version + steps
+            out = enter(dict(f=survivor, before=own["value"], be=own["estimated"], after=left["value"], e=left["estimated"],
+                             v=versions[survivor], rev=None), reason=reasons[0], first=None)
+            enter(dict(f=food, before=held["value"], be=held["estimated"], after=back["value"], e=back["estimated"],
+                       v=version, rev=None), reason=reasons[1], first=out)
+            own, steps = left, steps + 1
+        moved += steps
+        for food, back in wanted.items():
+            execute(c, """UPDATE stock_balances SET stale=:stale,estimated=:e,version=:v
+                WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b""", stale=back["stale"],
+                e=back["estimated"], v=versions[food], h=actor["household_id"], f=food, u=unit, s=state, b=basis)
+    return moved
+
+
+def mark_counted(c, household, food, places):
+    """Say for each unit, state and basis of a food whether its amount needs a count, without an entry of its own."""
+    for (unit, state, basis), stale in places.items():
+        execute(c, """UPDATE stock_balances SET stale=:stale,version=version+1
+            WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b AND stale<>:stale""",
+            stale=stale, h=household, f=food, u=unit, s=state, b=basis)
+
+
+def later_changes(c, household, foods, sequence, undone):
+    """What was done to the stock of these foods after this entry and still counts, oldest first.
+
+    Each is the entries of one change. One that was itself undone is left out with its undo, and so is
+    what the `undone` merges moved there and back. A change of tracking mode moves nothing.
+    """
+    found = {}
+    for row in execute(c, """SELECT * FROM stock_changes WHERE household_id=:h AND sequence>:sequence AND action<>'mode'
+            AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence""",
+            h=household, sequence=sequence, foods=encode(foods)).mappings():
+        if row["merge_id"] is None or row["merge_id"] not in undone:
+            found.setdefault(row["first_id"] or row["id"], []).append(dict(row))
+    change_of = {entry["id"]: first for first, entries in found.items() for entry in entries}
+    for first, entries in list(found.items()):
+        reversed_ = {change_of[entry["reverses_id"]] for entry in entries if entry["reverses_id"] in change_of}
+        for each in {first, *reversed_} if reversed_ else ():
+            del found[each]
+    return list(found.values())
+
+
+def modes_since(c, household, food, sequence, until=None):
+    """Every other way a food was tracked after this entry, and up to the other one."""
+    return set(execute(c, """SELECT after_value FROM stock_changes WHERE household_id=:h AND food_id=:f AND action='mode'
+        AND sequence>:sequence AND (:until IS NULL OR sequence<=:until)""",
+        h=household, f=food, sequence=sequence, until=until).scalars())
 
 
 def naming(c, household, wanted):

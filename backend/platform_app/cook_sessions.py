@@ -22,7 +22,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from platform_app import equipment, meal_plan, meals, operations, session_schedule, task_reports
+from platform_app import equipment, meal_deductions, meal_plan, meals, operations, session_schedule, task_reports
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
@@ -681,5 +681,7 @@ def naming(connection, household, wanted):
     for row, uses in reading(rows, wanted, "snapshot"):
         snapshot = json.loads(row["snapshot"])
         name = snapshot["meal"]["name"] if snapshot["meal"] else ", ".join(dish["title"] for dish in snapshot["dishes"])
-        yield Use("cook_session", PINNED if row["state"] == "active" else IMMUTABLE, row["id"], name,
-                  version=row["version"], uses=uses)
+        active = row["state"] == "active"
+        yield Use("cook_session", PINNED if active else IMMUTABLE, row["id"], name, version=row["version"], uses=uses,
+                  picks=meal_deductions.picks(snapshot, {
+                      scope for made in cook_records(connection, row["id"]) for scope in made["scope_ids"]}) if active else [])
