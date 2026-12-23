@@ -224,6 +224,18 @@ it("edits made after a lost reply keep the names that save was given", async () 
   );
 });
 
+it("later edits that match what was saved need no review", async () => {
+  const draft = screen(saved);
+  draft.change(line("a", "pepper"));
+  // The server tidies what it saves, and the cook typed the tidy form meanwhile.
+  const next = note("2", line("a", "Pepper"));
+  send.mockImplementationOnce(lost).mockResolvedValueOnce(next);
+  await draft.failedSave();
+  draft.change(line("a", "Pepper"));
+  expect(await draft.save()).toEqual({ saved: next, edited: false });
+  expect(draft.now).toMatchObject({ latest: null, changed: false });
+});
+
 /** Loses the reply to a save of "Pepper", then closes the page. */
 async function loseReply(...later: Line[]) {
   const draft = screen(saved);

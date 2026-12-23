@@ -1,6 +1,6 @@
 # One draft module for platform screens
 
-Status: PR 1 in review · Scope `frontend/src/platform/`
+Status: PR 1 merged ([#287](https://github.com/dylanmccoy/stockpot/pull/287)), PR 2 in review · Scope `frontend/src/platform/`
 
 Seven platform screens keep unsaved work in this tab and recover it after a reload, a lost
 reply or a change made elsewhere. Each hand-writes those rules and the copies disagree. One
@@ -11,7 +11,8 @@ Plain refactor PRs, not a platform ticket. They come from the architecture revie
 
 ## Faults this fixes
 
-Traced in code at `49684da6`. All but the last have a screen test that failed there.
+PR 1 faults were traced in code at `49684da6`. All but the last have a screen test that failed
+there. Every PR 2 fault has a screen test that failed at `d811a9c5`.
 
 | Fault | Fixed in |
 | --- | --- |
@@ -20,6 +21,9 @@ Traced in code at `49684da6`. All but the last have a screen test that failed th
 | “Keep my edits against latest review” in an import merges without knowing what the edits started from. It puts back an output food that was changed elsewhere. | PR 1 |
 | After a lost reply and a reload, the recipe editor offers the cook's own save as someone else's change. Import already recognised its own. | PR 1 |
 | The recipe editor forgets an unconfirmed save on 408 and 429. The retry then conflicts with it. | PR 1 |
+| After a lost reply, a cooking plan or grocery list saved with later edits conflicts with the cook's own save. | PR 2 |
+| After a lost reply and a reload, a cooking plan or grocery list offers the cook's own save as a change made elsewhere. | PR 2 |
+| Closing and opening the cooking plan shows its grocery list as it was before the last save. | PR 2 |
 
 ## Interface
 
@@ -41,7 +45,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 `draft` is what the screen uses:
 
 - `open(saved, proposed?)` restores this tab's copy or starts a draft. `start(saved)` drops the draft and edits `saved` as it stands.
-- `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the draft changed after the confirmed save was first sent.
+- `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the draft holds changes made after the confirmed save was sent.
 - `review(latest)`, then `keep()` or `start(latest)`.
 - `discard()` drops this tab's copy. `close()` leaves it.
 - `value`, `record`, `revision`, `latest`, `changed`, `unconfirmed`, `stored`.
@@ -65,11 +69,18 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - If it cannot be confirmed on `open`, the latest record is shown and the next `open` tries again.
 - `keep` gives up on a save that is still unconfirmed. Its new lines are then new again.
 
+**What the edits were made in**
+
+- A cooking plan and a grocery list keep the record they show inside the value. The request reads package sizes and versions from it, so a retry is frozen with them.
+- The plan on screen can be a preview. It stays there after a reload. A draft that differs from a confirmed save only by its preview holds no later edits.
+- Merge conflicts that wait for the cook are part of the value too.
+
 **Identities**
 
 - New lines have no ID until a save is sent. `prepare` names them, in the draft as well as the request.
 - The server keeps the order of every list, so the names it gave are found by position in what was sent, never in the current draft.
 - A graph follows the lines it refers to. A reading takes the server's names while it is unchanged.
+- A plan or grocery save names nothing new. There `adopt` moves the later edits onto the saved record, so fields left alone take the server's form.
 - A line that the latest record no longer has becomes new again, and so does its reading. Its group goes if that was removed too, as for any saved group.
 
 **Saved elsewhere**
@@ -81,7 +92,10 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **Late replies**
 
 - A reply for a draft that was closed or replaced changes nothing. The copy stays in this tab and the next `open` settles it.
-- `save` then gives null, so the screen does not learn that the server saved. Both screens are disabled while a save is on its way, Cancel and “Back to library” included. The one way out is signing out of an open import, which ends the session. A screen that lets the cook leave during a save must reload what it shows by itself.
+- `save` then gives null, so the screen does not learn that the server saved. The recipe editor and the import screen are disabled while a save is on its way, Cancel and “Back to library” included. The one way out is signing out of an open import, which ends the session. A screen that lets the cook leave during a save must reload what it shows by itself.
+- The cooking plan is read again whenever its panel is mounted.
+- A grocery list can be closed with the plan while it saves. The panel tells the plan about every list the server confirms, even after closing. The plan holds the newest by version, and opening it again starts from there.
+- A grocery list opened again before that reply still shows its edits as unsaved. Saving repeats the same save and confirms it. An open panel never takes a list from its parent.
 
 **Refusals**
 
@@ -105,13 +119,13 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 | PR | Contents |
 | --- | --- |
 | 1 | This spec, the module, the recipe editor and import corrections |
-| 2 and later | Cooking plan, groceries, image, conversion and meals, wherever the module fits without per-screen flags. If one does not fit, it stays and this file says why |
+| 2 | Cooking plan and groceries |
+| 3 and later | Image, conversion and meals, wherever the module fits without per-screen flags. If one does not fit, it stays and this file says why |
 
 Expected before starting them:
 
 - Meals hold several drafts at once, and their saves outlive the screen. `mealDrafts.ts` probably stays.
 - Conversion polls and refreshes its record while edits exist. The screen can hold that record itself.
-- Groceries build the request from fields of the record. Those must go into the value.
 
 Decisions that stay as they are ([followups](../../docs/platform/followups.md#decisions)):
 

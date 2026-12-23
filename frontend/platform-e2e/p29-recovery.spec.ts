@@ -98,3 +98,77 @@ test("lines saved by a request whose reply was lost are not saved twice", async 
   ]);
   expect(saved.steps).toMatchObject([{ text: "Stir", id: first!.steps[0].id }]);
 });
+
+test("a cooking plan and a grocery list saved without a reply reopen as saved", async ({
+  signedInPage: page,
+}) => {
+  await page.getByRole("button", { name: "New recipe" }).click();
+  await page.getByLabel("Title").fill("Bread");
+  await page.getByRole("button", { name: "Add ingredient" }).click();
+  await page.getByLabel("Ingredient 1").fill("500 g flour");
+  await page.getByRole("button", { name: "Save recipe" }).click();
+  await expect(page.getByText("Revision 1")).toBeVisible();
+
+  const operations: string[] = [];
+  const loseNextSave = (path: RegExp) =>
+    page.route(path, async (route) => {
+      if (route.request().method() !== "PUT") return route.fallback();
+      operations.push(route.request().postDataJSON().operation_id);
+      if (operations.length % 2 === 0) return route.fallback();
+      expect((await route.fetch()).ok()).toBe(true);
+      await route.abort("failed");
+    });
+  const reopenPlan = async () => {
+    await page.reload();
+    await page.getByRole("button", { name: "Load library" }).click();
+    await page.getByRole("button", { name: "Bread" }).click();
+    await page.getByRole("button", { name: "Open cooking plan" }).click();
+  };
+
+  await loseNextSave(/\/cooking-plan$/);
+  await page.getByRole("button", { name: "Open cooking plan" }).click();
+  await page.getByLabel("Cooking scale").fill("2");
+  await page.getByRole("button", { name: "Save cooking plan" }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await reopenPlan();
+  await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Cooking scale")).toHaveValue("2");
+  await expect(page.getByRole("region", { name: "Plan conflict" })).toHaveCount(
+    0,
+  );
+
+  await page
+    .getByRole("button", { name: "Create or open grocery list" })
+    .click();
+  await loseNextSave(/\/groceries\/[^/]+$/);
+  const mark = page.getByLabel("Mark for purchase");
+  const marked = !(await mark.isChecked());
+  await mark.click();
+  await page.getByRole("button", { name: "Save grocery list" }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await reopenPlan();
+  await page.getByRole("button", { name: "Browse grocery lists" }).click();
+  await page.getByRole("button", { name: /^Open list/ }).click();
+  await expect(mark).toBeChecked({ checked: marked });
+  await expect(
+    page.getByRole("region", { name: "Latest grocery list" }),
+  ).toHaveCount(0);
+
+  expect(operations).toHaveLength(4);
+  expect(operations[1]).toBe(operations[0]);
+  expect(operations[3]).toBe(operations[2]);
+
+  // A preview made while a save is unconfirmed is no later edit to review.
+  await page.unrouteAll();
+  await page.route(/\/cooking-plan$/, (route) => route.abort("failed"), {
+    times: 1,
+  });
+  await page.getByLabel("Cooking scale").fill("3");
+  await page.getByRole("button", { name: "Save cooking plan" }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await page.getByRole("button", { name: "Preview plan" }).click();
+  await expect(page.getByText(/^Preview updated/)).toBeVisible();
+  await page.getByRole("button", { name: "Save cooking plan" }).click();
+  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await expect(page.getByLabel("Cooking scale")).toHaveValue("3");
+});

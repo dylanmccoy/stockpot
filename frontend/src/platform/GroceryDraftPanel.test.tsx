@@ -50,7 +50,9 @@ test("edits purchase packages separately from the checked shortfall", async () =
       { ...draft.lines[0], package_size: "1000", packages: 1, selected: true },
     ],
   });
-  renderPanel(<GroceryDraftPanel initial={draft} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel initial={draft} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
   expect(screen.getByText(/Shortfall 800 g/)).toBeVisible();
   expect(screen.getByText(/Remembered package/)).toBeVisible();
   await user.click(screen.getByLabelText("Mark for purchase"));
@@ -119,7 +121,13 @@ test("receives checked lines and reuses operation id", async () => {
   request
     .mockRejectedValueOnce(new Error("Network down"))
     .mockResolvedValueOnce({ ...received, receipt_id: "r1" });
-  renderPanel(<GroceryDraftPanel initial={checked} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel
+      initial={checked}
+      onChange={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
   await user.click(
     screen.getByRole("button", { name: "Receive checked purchases" }),
   );
@@ -157,7 +165,13 @@ test("blocks receipt until an unsaved selection change is saved", async () => {
       },
     ],
   };
-  renderPanel(<GroceryDraftPanel initial={checked} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel
+      initial={checked}
+      onChange={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
   await user.click(screen.getByLabelText("Mark for purchase"));
   expect(
     screen.getByText("Save the selection before receiving."),
@@ -175,13 +189,23 @@ test("receipt inputs survive remount and unsaved purchase edits block receiving"
     lines: [{ ...draft.lines[0], selected: true, outstanding_packages: 2 }],
   };
   const view = renderPanel(
-    <GroceryDraftPanel initial={checked} onClose={vi.fn()} />,
+    <GroceryDraftPanel
+      initial={checked}
+      onChange={vi.fn()}
+      onClose={vi.fn()}
+    />,
   );
   const received = screen.getByLabelText(/Packages received/);
   await user.clear(received);
   await user.type(received, "1");
   view.unmount();
-  renderPanel(<GroceryDraftPanel initial={checked} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel
+      initial={checked}
+      onChange={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
   expect(screen.getByLabelText(/Packages received/)).toHaveValue(1);
   await user.clear(screen.getByLabelText("Package size (g)"));
   await user.type(screen.getByLabelText("Package size (g)"), "1000");
@@ -213,7 +237,13 @@ test("saving a different purchase size clears the previous receipt entry", async
     ],
   };
   request.mockResolvedValueOnce(next);
-  renderPanel(<GroceryDraftPanel initial={checked} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel
+      initial={checked}
+      onChange={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
   await user.clear(screen.getByLabelText(/Packages received/));
   await user.type(screen.getByLabelText(/Packages received/), "2");
   await user.clear(screen.getByLabelText("Package size (g)"));
@@ -251,7 +281,13 @@ test.each(["Keep my edits against latest list", "Use latest list"])(
         }),
       )
       .mockResolvedValueOnce(next);
-    renderPanel(<GroceryDraftPanel initial={checked} onClose={vi.fn()} />);
+    renderPanel(
+      <GroceryDraftPanel
+        initial={checked}
+        onChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
     await user.clear(screen.getByLabelText(/Packages received/));
     await user.type(screen.getByLabelText(/Packages received/), "1");
     await user.click(screen.getByRole("button", { name: "Save grocery list" }));
@@ -290,7 +326,9 @@ test("presence lines receive availability without quantities", async () => {
     version: 2,
     lines: [{ ...salt.lines[0], selected: false }],
   });
-  renderPanel(<GroceryDraftPanel initial={salt} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel initial={salt} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
   expect(screen.getByText("Salt · marks available")).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Receive checked purchases" }),
@@ -334,7 +372,13 @@ test("names lines the receipt left outstanding and why", async () => {
     ],
     lines: [{ ...checked.lines[0], selected: true }],
   });
-  renderPanel(<GroceryDraftPanel initial={checked} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel
+      initial={checked}
+      onChange={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
   await user.click(
     screen.getByRole("button", { name: "Receive checked purchases" }),
   );
@@ -359,7 +403,11 @@ test("hides removal once receipts exist and flags a line whose tracking changed"
     ],
   };
   const { unmount } = renderPanel(
-    <GroceryDraftPanel initial={received} onClose={vi.fn()} />,
+    <GroceryDraftPanel
+      initial={received}
+      onChange={vi.fn()}
+      onClose={vi.fn()}
+    />,
   );
   expect(
     screen.queryByRole("button", { name: "Remove grocery list" }),
@@ -373,7 +421,13 @@ test("hides removal once receipts exist and flags a line whose tracking changed"
     ...draft,
     lines: [{ ...draft.lines[0], tracking: "presence", selected: true }],
   };
-  renderPanel(<GroceryDraftPanel initial={changed} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel
+      initial={changed}
+      onChange={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
   expect(screen.getByText(/tracking changed; reload the list/)).toBeVisible();
   expect(screen.queryByText(/marks available/)).not.toBeInTheDocument();
 });
@@ -407,7 +461,11 @@ test.each([
     const user = userEvent.setup();
     request.mockResolvedValue({ ...measured, version: 2 });
     const { container } = renderPanel(
-      <GroceryDraftPanel initial={measured} onClose={vi.fn()} />,
+      <GroceryDraftPanel
+        initial={measured}
+        onChange={vi.fn()}
+        onClose={vi.fn()}
+      />,
     );
     expect(screen.getByText("Shortfall 473 ml")).toBeVisible();
     expect(screen.getByText("Outstanding 473 ml")).toBeVisible();
@@ -441,25 +499,96 @@ test.each([
 const kept = () =>
   Object.keys(sessionStorage).filter((key) => key.includes("private-draft"));
 
-test("a save acknowledged after the panel closed leaves no draft behind", async () => {
+test("a save acknowledged after the panel closed is reported and is no change to review on return", async () => {
   const user = userEvent.setup();
+  const onChange = vi.fn();
   let reply!: (value: unknown) => void;
   request.mockReturnValueOnce(new Promise((resolve) => (reply = resolve)));
   const view = renderPanel(
-    <GroceryDraftPanel initial={draft} onClose={vi.fn()} />,
+    <GroceryDraftPanel initial={draft} onChange={onChange} onClose={vi.fn()} />,
   );
   await user.click(screen.getByLabelText("Mark for purchase"));
   expect(kept()).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Save grocery list" }));
   view.unmount();
   await act(async () => reply({ ...draft, version: 2 }));
+  const saved = { ...draft, version: 2 };
+  expect(onChange).toHaveBeenCalledWith(saved);
+  request.mockResolvedValueOnce(saved);
+  renderPanel(
+    <GroceryDraftPanel initial={saved} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
+  await screen.findByLabelText("Mark for purchase");
+  expect(
+    screen.queryByRole("region", { name: "Latest grocery list" }),
+  ).toBeNull();
+  expect(kept()).toEqual([]);
+});
+
+const saves = () =>
+  request.mock.calls.filter(([, method]) => method === "PUT").map((c) => c[2]);
+const marked: GroceryDraft = {
+  ...draft,
+  version: 2,
+  lines: [{ ...draft.lines[0], selected: true }],
+};
+/** Marks the line and loses the reply to its save. */
+async function loseSave() {
+  const user = userEvent.setup();
+  const view = renderPanel(
+    <GroceryDraftPanel initial={draft} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
+  await user.click(screen.getByLabelText("Mark for purchase"));
+  request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText("Failed to fetch");
+  return { user, view };
+}
+
+test("edits made after a lost reply wait until that save is confirmed", async () => {
+  const { user } = await loseSave();
+  await user.clear(screen.getByLabelText("Package count"));
+  await user.type(screen.getByLabelText("Package count"), "3");
+  request.mockResolvedValueOnce(marked);
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Keep my edits against latest list",
+    }),
+  );
+  expect(saves()[1]).toEqual(saves()[0]);
+  // The cook's own save is no conflict with the later edit.
+  expect(
+    screen.queryByRole("region", { name: "Merged grocery conflicts" }),
+  ).toBeNull();
+  request.mockResolvedValueOnce({ ...marked, version: 3 });
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText("Grocery list saved.");
+  expect(saves()[2]).toMatchObject({
+    version: 2,
+    lines: [{ selected: true, packages: 3 }],
+  });
+});
+
+test("a list saved by a request whose reply was lost is not offered as a change", async () => {
+  const { view } = await loseSave();
+  view.unmount();
+  request.mockResolvedValueOnce(marked);
+  renderPanel(
+    <GroceryDraftPanel initial={marked} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
+  expect(await screen.findByLabelText("Mark for purchase")).toBeChecked();
+  expect(
+    screen.queryByRole("region", { name: "Latest grocery list" }),
+  ).toBeNull();
+  expect(saves()[1]).toEqual(saves()[0]);
   expect(kept()).toEqual([]);
 });
 
 test("an ended session signs out", async () => {
   request.mockRejectedValueOnce(new RequestError("Sign in required", 401));
   const { signOut } = renderPanel(
-    <GroceryDraftPanel initial={draft} onClose={vi.fn()} />,
+    <GroceryDraftPanel initial={draft} onChange={vi.fn()} onClose={vi.fn()} />,
   );
   await userEvent.click(
     screen.getByRole("button", { name: "Save grocery list" }),
@@ -472,9 +601,25 @@ test("a list kept for its received purchases is not shown as changed", async () 
   request.mockRejectedValueOnce(
     new RequestError("Keep this grocery list.", 409, { code: "blocked" }),
   );
-  renderPanel(<GroceryDraftPanel initial={draft} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel initial={draft} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
   await user.click(screen.getByRole("button", { name: "Remove grocery list" }));
   await user.click(screen.getByRole("button", { name: "Confirm remove list" }));
   await screen.findByText("Keep this grocery list.");
   expect(screen.queryByText(/Your edits are unsynced/)).toBeNull();
+});
+
+test("a removed list is reported so it cannot be opened again", async () => {
+  const user = userEvent.setup();
+  const onChange = vi.fn();
+  renderPanel(
+    <GroceryDraftPanel initial={draft} onChange={onChange} onClose={vi.fn()} />,
+  );
+  await user.click(screen.getByLabelText("Mark for purchase"));
+  request.mockResolvedValueOnce({ id: "draft" });
+  await user.click(screen.getByRole("button", { name: "Remove grocery list" }));
+  await user.click(screen.getByRole("button", { name: "Confirm remove list" }));
+  await waitFor(() => expect(onChange).toHaveBeenLastCalledWith(null));
+  expect(kept()).toEqual([]);
 });

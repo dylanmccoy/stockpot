@@ -389,7 +389,9 @@ test("stale grocery edits require an explicit comparison before a new save", asy
     };
   });
   const user = userEvent.setup();
-  renderPanel(<GroceryDraftPanel initial={draft} onClose={vi.fn()} />);
+  renderPanel(
+    <GroceryDraftPanel initial={draft} onChange={vi.fn()} onClose={vi.fn()} />,
+  );
   await user.clear(screen.getByLabelText("Purchase amount (ml)"));
   await user.type(screen.getByLabelText("Purchase amount (ml)"), "300");
   await user.click(screen.getByRole("button", { name: "Save grocery list" }));

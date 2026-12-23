@@ -64,7 +64,7 @@ type Draft<Saved, Value> = Kept<Value> & {
  *   the save is still unconfirmed.
  * - `start` drops the open draft and edits `saved` as it stands.
  * - `save` sends the draft. After a lost reply it first repeats that save unchanged.
- *   `edited` means the draft changed after the confirmed save was first sent. Those edits
+ *   `edited` means the draft holds changes made after the confirmed save was sent. They
  *   need a review before they can be saved. Null means there is nothing to report.
  * - `review` offers a newer record. Nothing can be saved until `keep` moves the draft
  *   onto it or `start` takes it. Both give up on a save that is still unconfirmed.
@@ -140,19 +140,23 @@ export function useRecoverableDraft<Saved, Value>(
         throw e;
       }
     }
-    /** Moves the later edits of a confirmed save onto what it saved. */
+    /** The draft moved onto what a confirmed save of `sent` saved. */
+    const adopted = (saved: Saved, sent: Value) =>
+      of().adopt(now.current!.value, sent, of().value(saved));
+    /** Keeps the later edits of a confirmed save, to compare with `latest`. */
     function carryOn(saved: Saved, sent: Value, latest: Saved) {
-      const base = of().value(saved);
       update({
         ...at(saved),
-        value: of().adopt(now.current!.value, sent, base),
+        value: adopted(saved, sent),
         record: latest,
         latest: { record: latest },
         confirming: false,
       });
     }
-    const editedSince = (sent: Value) =>
-      !sameValue(of().prepare(now.current!.value), sent);
+    /** Whether the draft still differs from a confirmed save of `sent`. */
+    const editedSince = (saved: Saved, sent: Value) =>
+      !sameValue(of().prepare(now.current!.value), sent) &&
+      !sameValue(adopted(saved, sent), of().value(saved));
 
     /** Settles a save whose reply was lost, when the record has moved since. */
     async function confirm(draft: Open, pending: PendingSave<Value>) {
@@ -160,7 +164,8 @@ export function useRecoverableDraft<Saved, Value>(
         const reply = await deliver(draft, pending);
         if (!reply) return;
         const same = of().revision(reply.saved) === of().revision(draft.record);
-        if (same && !editedSince(pending.value)) start(draft.record);
+        if (same && !editedSince(reply.saved, pending.value))
+          start(draft.record);
         else carryOn(reply.saved, pending.value, draft.record);
       } catch (e) {
         // The latest record is on screen to compare, so a refusal needs no report.
@@ -217,7 +222,7 @@ export function useRecoverableDraft<Saved, Value>(
       update({ value, pending });
       const reply = await deliver(draft, pending);
       if (!reply) return null;
-      const edited = editedSince(pending.value);
+      const edited = editedSince(reply.saved, pending.value);
       if (edited) carryOn(reply.saved, pending.value, reply.saved);
       else start(reply.saved);
       return { saved: reply.saved, edited };
