@@ -49,8 +49,7 @@ test("a committed recipe with a lost response is recovered after reload", async 
   });
   expect(
     (await result.json()).recipes.filter(
-      (r: { document: { title: string } }) =>
-        r.document.title === "Recovered soup",
+      (r: { title: string }) => r.title === "Recovered soup",
     ),
   ).toHaveLength(1);
 });
