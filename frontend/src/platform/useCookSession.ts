@@ -57,7 +57,7 @@ export type NotRecorded =
   | { because: "stock" | "review" }
   /** These parts are recorded already, perhaps by an earlier try that got no answer. */
   | { because: "recorded"; scopes: string[] }
-  /** A food cannot take what was kept, or the name of a new one is taken. */
+  /** A food cannot take what was kept, or a new one of this name cannot be made. */
   | { because: "food"; food_id?: string; name?: string; message: string };
 /** Every dish and batch that is in a cook record. */
 export const recordedIn = (session: Pick<Progress, "cook_records">) =>
@@ -542,7 +542,8 @@ export function useCookSession(id: string) {
     whileOpen<NotRecorded | null>(async () => {
       const before = known.current!;
       const key = requestKey("/complete", fields);
-      const { version } = unanswered.current.get(key) ?? before;
+      const earlier = unanswered.current.get(key);
+      const { version } = earlier ?? before;
       /** What this review holds that is recorded by now, whoever did it. */
       const taken = () => {
         const recorded = recordedIn(known.current!);
@@ -564,7 +565,7 @@ export function useCookSession(id: string) {
           ...(whole && { cook_record_id: cook_record.id }),
         });
         // A repeated one gets its first reply, however much has changed since.
-        if (version !== before.version) await look();
+        if (earlier) await look();
         const credited = cook_record.scopes.some((each) => each.output?.credit);
         setMessage(
           (whole ? "The meal is recorded" : "What you selected is recorded") +
@@ -584,12 +585,15 @@ export function useCookSession(id: string) {
         }
         unanswered.current.delete(key);
         const why = whyRefused(e);
-        if (why?.food_id || why?.code === "already_exists")
+        if (why?.food_id || why?.name)
           return {
             because: "food",
             food_id: why.food_id,
             name: why.name,
-            message: why.message,
+            message:
+              why.code === "already_exists"
+                ? `A food called “${why.name}” already exists, so it cannot be made again. Pick that food if the list has it, or choose another name.`
+                : why.message,
           };
         if (why?.code === "stock_changed") return { because: "stock" };
         if (why?.code === "cook_session_changed") {

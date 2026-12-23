@@ -779,7 +779,7 @@ test("a batch offers what is left and marks what is recorded", async () => {
   expect(screen.getByText(DOUGH + " · Already recorded")).toBeVisible();
   expect(screen.queryByRole("checkbox", { name: DOUGH })).toBeNull();
   expect(button(new RegExp(`^${DOUGH} · .* · Recorded$`))).toBeVisible();
-  await user.click(pick(PIZZA));
+  expect(pick(PIZZA)).toBeChecked();
   await user.click(button("Review and record the rest of this meal"));
   await screen.findByRole("heading", { name: /^Review what this meal takes/ });
   expect(sent(calls, REVIEW)[1].body).toMatchObject({
@@ -811,6 +811,59 @@ test("an unanswered partial record that arrived is shown as recorded", async () 
   const [first, second] = sent(calls, COMPLETE).map((c) => c.body);
   expect(second).toEqual(first);
   expect(document.body).not.toHaveTextContent(/Nothing was recorded/);
+});
+
+test("a repeated partial record shows what happened since", async () => {
+  const { calls, user } = await doughReviewed({
+    [COMPLETE]: inTurn(lost, partial),
+    [READ]: inTurn(
+      pizza(),
+      pizza({ version: 3, state: "abandoned", cook_records: doughRecorded }),
+    ),
+  });
+  await user.click(button("Record what was reviewed"));
+  await screen.findByText(/^No answer came/);
+  await user.click(button("Record what was reviewed"));
+  expect(await screen.findByText("Abandoned.")).toBeVisible();
+  expect(
+    await screen.findByText(
+      "What you selected is recorded, and its stock is updated.",
+    ),
+  ).toBeVisible();
+  expect(sent(calls, READ)).toHaveLength(2);
+});
+
+test("two batches that cannot share a new food both lose that credit", async () => {
+  const both = (id: string) =>
+    reviewOf(id, doughScope(), {
+      ...doughScope({ unit: "ml", stock_unit: "ml" }),
+      scope_id: "one",
+    });
+  const { user } = await doughReviewed({
+    [REVIEW]: inTurn(both("r"), both("r2")),
+    [COMPLETE]: refuse(422, {
+      message: "Spare cannot be counted in both g and ml.",
+      name: "Spare",
+    }),
+  });
+  for (const name of [/^Record how much/, /^Track the new food/])
+    for (const index of [0, 1]) {
+      if (name.source.includes("Track")) {
+        await user.selectOptions(
+          screen.getAllByRole("combobox")[index],
+          "A new food…",
+        );
+        await user.type(
+          screen.getAllByRole("textbox", { name: /^Name of the new/ })[index],
+          index ? "Spare" : " spare ",
+        );
+      }
+      await user.click(screen.getAllByRole("checkbox", { name })[index]);
+    }
+  await user.click(button("Record this meal"));
+  await screen.findByText(/^Spare cannot be counted in both g and ml\./);
+  for (const box of screen.getAllByRole("combobox"))
+    expect(box).toHaveDisplayValue("Do not add it to stock");
 });
 
 test("changing an unanswered partial record never claims that nothing was recorded", async () => {

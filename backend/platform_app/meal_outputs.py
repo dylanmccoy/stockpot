@@ -68,12 +68,16 @@ def _stock_unit(batch):
 
 
 def _foods(connection, actor, unit, linked, kept):
-    """The output's own food, then the ones the plan would keep it as, then every other counted food."""
+    """The output's own food, then the ones the plan would keep it as, then every other one that could take it.
+
+    Foods the household made or has counted come first. A name that is not here can be made as a new food.
+    """
     household = actor["household_id"]
     tracking = stock.tracking_preferences(connection, household)
     named = list(dict.fromkeys(filter(None, [linked, *kept])))
-    others = execute(connection, """SELECT id FROM foods WHERE household_id=:h OR household_id IS NULL AND EXISTS (
-        SELECT 1 FROM stock_balances b WHERE b.household_id=:h AND b.food_id=foods.id) ORDER BY name, id""",
+    others = execute(connection, """SELECT id FROM foods WHERE household_id=:h OR household_id IS NULL
+        ORDER BY household_id IS NULL AND NOT EXISTS (
+            SELECT 1 FROM stock_balances b WHERE b.household_id=:h AND b.food_id=foods.id), name, id""",
         h=household).scalars().all()
     found = []
     for food_id in dict.fromkeys([*named, *others]):
@@ -148,9 +152,20 @@ def _credited(output, batch):
 
 def check_foods(connection, actor, outputs, batches):
     """Refuse a food that cannot take its credit, before anything is deducted."""
+    units = {}
     for scope, output in outputs.items():
-        if output.credit and output.credit.food_id:
-            _target(connection, actor, output.credit.food_id, _credited(output, batches[scope])[1])
+        if not output.credit:
+            continue
+        unit = _credited(output, batches[scope])[1]
+        if output.credit.food_id:
+            _target(connection, actor, output.credit.food_id, unit)
+            continue
+        name = output.credit.new_food.name
+        first = units.setdefault(key(name), unit)
+        if first != unit:
+            # It has no ID yet, so the refusal names it.
+            raise HTTPException(422, {"name": name, "message":
+                                      f"{name} cannot be counted in both {first} and {unit}. Keep each batch as its own food."})
 
 
 def _target(connection, actor, food_id, unit):

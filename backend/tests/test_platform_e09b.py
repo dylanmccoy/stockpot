@@ -149,6 +149,8 @@ def test_the_review_shows_a_batch_as_made(pizza):
     assert foods[pizza.food] == {"id": pizza.food, "name": "Dough", "mode": "quantity", "needs_count": False,
                                  "linked": True, "planned": False, "counted_in": []}
     assert foods[pizza.flour]["counted_in"] == ["g"] and WATER not in foods
+    # A curated food can take a first balance, and comes after what the household counts.
+    assert list(foods)[:2] == [pizza.food, pizza.flour] and foods["food:butter"]["counted_in"] == []
 
 
 def test_one_batch_with_two_uses_has_one_split(platform):
@@ -282,6 +284,23 @@ def test_two_batches_can_be_kept_as_one_new_food(platform):
     assert len({entry["food_id"] for entry in credits}) == 1
     assert [(entry["before"], entry["after"]) for entry in credits] == [("0", "600"), ("600", "1200")]
     assert amount(client, credits[0]["food_id"]) == "1200" and pizza.stock() == ("600", None)
+
+
+def test_two_batches_cannot_share_a_food_in_two_units(platform):
+    client = platform.register()
+    outputs = [{"id": "temp:out", "label": "Out", "yield": {"amount": "500", "unit": unit}} for unit in ("g", "ml")]
+    made = [cook(client, name, outputs=[output]) for name, output in zip(("Dough", "Broth"), outputs)]
+    dishes = [dish_of(cook(client, "Dish " + unit, components=[use(each, "100", unit)]), id=unit)
+              for each, unit in zip(made, ("g", "ml"))]
+    session = cook_session(client, dishes)
+    shown = review(client, session)
+    batches = [scope["scope_id"] for scope in shown["scopes"] if scope["batch_id"]]
+    before = everything(platform)
+    detail = refused(complete(client, session, shown, *(
+        split(batch, "100", "40", "60", credit=named(name)) for batch, name in zip(batches, ("Leftovers", " leftovers ")))),
+        422, "invalid_request")
+    assert detail["name"].strip().lower() == "leftovers" and "food_id" not in detail
+    assert everything(platform) == before
 
 
 @pytest.mark.parametrize("changes", [

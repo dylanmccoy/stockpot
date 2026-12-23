@@ -106,6 +106,13 @@ function taking(line: ReviewLine, edit: Edit, shared: boolean) {
   );
 }
 
+/** Whether the server takes two food names for one. */
+const sameName = (one: string, other: string) => {
+  const [a, b] = [one, other].map((name) =>
+    name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase(),
+  );
+  return a === b;
+};
 /** A list of parts in one sentence. */
 const listOf = (scopes: string[], names: Record<string, string>) =>
   scopes.map((scope) => names[scope]).join("; ");
@@ -278,6 +285,7 @@ export function MealCompletion({
       // Focus goes to the outcome, not back to the button that opened the review.
       opened.current = undefined;
       setReview(null);
+      setLeft([]);
       return onRecorded();
     }
     const nothing = "Nothing was recorded, and nothing was taken from stock. ";
@@ -293,19 +301,14 @@ export function MealCompletion({
         rest,
       );
     } else if (refused.because === "food") {
-      const { food_id, name } = refused;
-      const taken = name?.trim().toLowerCase();
+      const { food_id, name, message } = refused;
       await again(
-        (food_id
-          ? refused.message
-          : `A food called “${name}” already exists, so it cannot be made again. Pick it from the list or choose another name.`) +
-          ` ${nothing}Adding what you kept to it is no longer selected. `,
+        `${message} ${nothing}Adding what you kept to it is no longer selected. `,
         parts,
         (split) =>
           food_id
             ? split.food === food_id
-            : split.food === NEW &&
-              (!taken || split.name.trim().toLowerCase() === taken),
+            : split.food === NEW && sameName(split.name, name!),
       );
     } else
       await again(
