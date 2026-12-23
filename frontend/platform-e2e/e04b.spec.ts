@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 type Seeded = {
   id: string;
@@ -134,6 +135,7 @@ async function openPlan(page: Page, press: (target: Locator) => Promise<void>) {
   await page.reload();
   await press(page.getByRole("button", { name: "Load library" }));
   await press(page.getByRole("button", { name: "Dinner", exact: true }));
+  await recipeLoaded(page);
   await press(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(
     page.getByRole("region", { name: "Linked recipes", exact: true }),

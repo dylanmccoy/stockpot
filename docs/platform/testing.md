@@ -92,6 +92,10 @@ In browser tests press Enter with `pressEnter(control)` from
 [./keyboard](../../frontend/platform-e2e/keyboard.ts), never `control.press("Enter")`.
 A key press does not wait for a disabled button, so it is lost and the test fails later.
 
+After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
+before the first tap or click. Late replies move the page, and the tap lands on another control.
+The comment on the function lists the few loads that it cannot see.
+
 In browser tests import `test` from [./fixtures](../../frontend/platform-e2e/fixtures.ts)
 and request `{ signedInPage: page }`. To set a phone viewport before registration,
 request `{ page }` and call `await register(page)` after resizing. Playwright

@@ -82,7 +82,8 @@ test("a reload and a second device in another zone show the same schedule", asyn
     .getByRole("checkbox", { name: "Step 1 of Dish 1: Potatoes: Boil it." })
     .check();
   await expect(plan(page)).toContainText(/Start at 2:45\sPM/);
-  await expect(plan(page)).not.toContainText("11:30");
+  // Not 11:30 alone: the panel also says when the schedule was saved, on the real clock.
+  await expect(plan(page)).not.toContainText(/11:30\sPM to/);
   await other.context().close();
 });
 

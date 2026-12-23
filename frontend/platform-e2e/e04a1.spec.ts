@@ -1,15 +1,6 @@
-import { expect, test } from "@playwright/test";
-import type { Locator, Page } from "@playwright/test";
-
-async function register(page: Page) {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("e04a1_" + Date.now());
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await page.getByRole("button", { name: "Register" }).click();
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
-}
+import { expect, type Locator, type Page } from "@playwright/test";
+import { register, test } from "./fixtures";
+import { recipeLoaded } from "./loaded";
 
 /** Saves a recipe as the signed-in user, for the parts of a journey that are not under test. */
 async function seed(
@@ -34,7 +25,7 @@ async function seed(
   return (await response.json()) as {
     id: string;
     revision_id: string;
-    document: Record<string, unknown>;
+    document: { outputs?: Array<{ id: string }>; [field: string]: unknown };
   };
 }
 
@@ -97,11 +88,16 @@ async function open(page: Page, title: string) {
   await expect(
     page.getByRole("heading", { name: title, level: 2 }),
   ).toBeVisible();
+  await recipeLoaded(page);
 }
 
-test("a linked child output is reviewed again after the child changes, by keyboard", async ({
+const linksOf = (page: Page) =>
+  page.getByRole("region", { name: "Outputs and linked recipes" });
+
+test("a cook names an output and links it into another recipe, by keyboard", async ({
   page,
 }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await register(page);
   await seed(page, lasagna);
   await seed(page, {
@@ -110,9 +106,7 @@ test("a linked child output is reviewed again after the child changes, by keyboa
   });
   const save = page.getByRole("button", { name: "Save recipe" });
   const edit = page.getByRole("button", { name: "Edit recipe" });
-  const links = page.getByRole("region", {
-    name: "Outputs and linked recipes",
-  });
+  const links = linksOf(page);
 
   await open(page, "Tomato sauce");
   await enter(page, edit);
@@ -135,7 +129,39 @@ test("a linked child output is reviewed again after the child changes, by keyboa
   await enter(page, save);
   await expect(links).toContainText("100 g of Tomato sauce · Red sauce");
   await expect(links).toContainText("Used by Layer");
+  await open(page, "Lasagna");
+  await expect(links).toContainText("100 g of Tomato sauce · Red sauce");
+  await expect(links).toContainText("Used by Layer");
+  await expect(links).not.toContainText("Changed since last review");
+});
 
+test("a linked child output is reviewed again after the child changes, by keyboard", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await register(page);
+  const child = await seed(page, sauce("Simmer briefly.", "400"));
+  // What the journey above saves.
+  await seed(page, {
+    ...lasagna,
+    components: [
+      {
+        label: "Tomato sauce · Red sauce",
+        recipe_id: child.id,
+        revision_id: child.revision_id,
+        output_id: child.document.outputs![0].id,
+        amount: "100",
+        unit: "g",
+        action_id: "layer",
+      },
+    ],
+  });
+  const save = page.getByRole("button", { name: "Save recipe" });
+  const edit = page.getByRole("button", { name: "Edit recipe" });
+  const links = linksOf(page);
+
+  await open(page, "Lasagna");
+  await expect(links).toContainText("Used by Layer");
   await enter(page, links.getByRole("button", { name: "Open Tomato sauce" }));
   await expect(
     page.getByRole("heading", { name: "Tomato sauce", level: 2 }),
@@ -188,9 +214,7 @@ test.describe("on a touch phone", () => {
     await register(page);
     await seed(page, lasagna);
     const child = await seed(page, sauce("Simmer briefly.", "400"));
-    const links = page.getByRole("region", {
-      name: "Outputs and linked recipes",
-    });
+    const links = linksOf(page);
     const reopen = async () => {
       await page.reload();
       await page.getByRole("button", { name: "Load library" }).tap();
@@ -198,6 +222,7 @@ test.describe("on a touch phone", () => {
       await expect(
         page.getByRole("heading", { name: "Lasagna", level: 2 }),
       ).toBeVisible();
+      await recipeLoaded(page);
     };
 
     await reopen();
@@ -213,6 +238,8 @@ test.describe("on a touch phone", () => {
       .selectOption({ label: "Red sauce — 400 g" });
     await page.getByRole("button", { name: "Add link" }).tap();
     await page.getByLabel("Required amount").fill("100");
+    // The review of the link loads above the save button.
+    await expect(page.getByText("Linked method")).toBeVisible();
     await page.getByRole("button", { name: "Save recipe" }).tap();
     await expect(links).toContainText("100 g of Tomato sauce · Red sauce");
 
@@ -231,6 +258,7 @@ test.describe("on a touch phone", () => {
     ).toContainText("Simmer for an hour.");
     await page.getByRole("button", { name: "Edit recipe" }).tap();
     await page.getByRole("button", { name: "Use current revision" }).tap();
+    await expect(page.getByText("Linked method")).toBeVisible();
     await page.getByRole("button", { name: "Save recipe" }).tap();
     await expect(links).not.toContainText("Changed since last review");
 

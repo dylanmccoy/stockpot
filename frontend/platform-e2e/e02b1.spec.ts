@@ -7,6 +7,7 @@ import {
 import { apiUrl } from "./api-url";
 import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 const MOVE = "Move Pasta water from Loosen yolks";
 
@@ -129,6 +130,7 @@ async function open(page: Page) {
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Carbonara" }));
   await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
+  await recipeLoaded(page);
 }
 
 const panel = (page: Page) =>
