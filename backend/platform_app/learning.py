@@ -234,7 +234,7 @@ def learning_events(connection, actor, capability):
     redirects = food_redirects.saved(connection, household)
     for sequence, identity, key, event in observations(connection, household, actor_id):
         if event.action in ACTIONS[capability]:
-            item = extract(connection, household, capability, key, event, identity)
+            item = extract(connection, household, capability, key, event, identity, redirects)
             yield identity, event, as_live(redirects, capability, item).subject if item else None
 
 

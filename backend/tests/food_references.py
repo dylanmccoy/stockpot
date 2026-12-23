@@ -11,6 +11,7 @@ FOOD_ID = {
     "foods": "id",
     "food_aliases": "food_id",
     "food_relations": "source_id target_id",
+    "food_redirects": "source_id target_id",
     "stock_settings": "target",
     "stock_balances": "food_id",
     "purchase_defaults": "food_id",
@@ -127,12 +128,28 @@ INDIRECT = {
         "cook_records.result", "cook_sessions.snapshot", "food_proposals.frozen", "food_proposals.decision",
         "owned_jobs.frozen_input", "observations.envelope", "operations.response"},
     "stock_changes": {
-        "stock_changes.id", "stock_changes.reverses_id", "meal_cook_scopes.credit_change_id", "grocery_lists.data",
+        "stock_changes.id", "stock_changes.reverses_id", "stock_changes.first_id", "meal_cook_scopes.credit_change_id", "grocery_lists.data",
         "cook_records.result", "meal_cook_records.result", "observations.envelope", "operations.response"},
     "measurement_evidence": {
         "measurement_evidence.id", "measurement_evidence.payload", "learning_invalidations.observation_id",
         "learning_invalidations.supersedes", "cook_reviews.snapshot", "cook_records.result", "cook_sessions.snapshot",
         "observations.envelope", "operations.response"},
+}
+
+# What a lookup of each kind of record in a merge preview answers once a food is retired. Also in that ticket.
+LOOKUP = {
+    # Read as the food that stands for it now.
+    "live": (
+        "food category alias relationship setting balance default accounting_unit evidence manual_preference "
+        "learned_preference learning_reset grocery_list cooking_plan meal").split(),
+    # Kept as written. Work that acts on it follows the redirect.
+    "pinned": (
+        "recipe_revision import_draft engineering_conversion prompt_exchange food_proposal cook_review cook_session "
+        "meal_cook_review grocery_meal").split(),
+    # Kept as written and shown with its own food.
+    "historical": (
+        "cook_record meal_cook_record leftover_credit stock_change saved_replies observations learning_runs "
+        "background_jobs").split(),
 }
 
 

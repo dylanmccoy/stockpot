@@ -14,7 +14,7 @@ from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.units import Convention
 from platform_app.engineering import Engineering, normalize_graph
-from platform_app import components as component_links, operations
+from platform_app import components as component_links, food_redirects, operations
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
@@ -403,10 +403,14 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                             context = None
                             if action_name == "food.selected":
                                 from platform_app.catalog_values import key
+                                # A name of a food merged into the chosen one is as good as its own.
+                                foods = food_redirects.alike(
+                                    food_redirects.saved(connection, actor["household_id"]), choice["food_id"])
                                 alias = one(connection, """SELECT a.normalized,f.form FROM food_aliases a
-                                    JOIN foods f ON f.id=a.food_id WHERE a.food_id=:food AND a.normalized=:name
-                                    AND (a.household_id IS NULL OR a.household_id=:h)""",
-                                    food=choice["food_id"], name=key(choice["food"]), h=actor["household_id"])
+                                    JOIN foods f ON f.id=:food WHERE a.food_id IN (SELECT value FROM json_each(:foods))
+                                    AND a.normalized=:name AND (a.household_id IS NULL OR a.household_id=:h) LIMIT 1""",
+                                    food=choice["food_id"], foods=encode(foods), name=key(choice["food"]),
+                                    h=actor["household_id"])
                                 if alias:
                                     context = {"approved_alias": alias["normalized"], "form": alias["form"]}
                             record(connection, operation_id, "food.selected:" + choice["id"], Observation(

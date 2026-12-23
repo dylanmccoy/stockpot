@@ -284,7 +284,8 @@ function FoodPicker({
     let active = true;
     read<Food>("/catalog/foods/" + encodeURIComponent(foodId)).then(
       (food) => {
-        if (active) setKnown(food);
+        // A link to a merged food answers with the one it stands for now.
+        if (active && food) setKnown({ ...food, id: foodId });
       },
       (e) => {
         if (active) setError(errorText(e));

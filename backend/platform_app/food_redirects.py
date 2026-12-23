@@ -73,12 +73,14 @@ def carried(redirects: Mapping[str, str], found: Mapping[K, V], food_of: Callabl
     """
     def distance(place):
         food_id = food_of(place)
-        return alike(redirects, food_id).index(food_id) if food_id in redirects else 0
+        return alike(redirects, food_id).index(food_id) if food_id else 0
 
+    if not redirects:
+        return dict(found)
     result = {}
-    for place in sorted(found, key=distance) if redirects else found:
+    for place in sorted(found, key=distance):
         food_id = food_of(place)
-        result.setdefault(moved(place, resolve(redirects, food_id)) if food_id in redirects else place, found[place])
+        result.setdefault(moved(place, resolve(redirects, food_id)) if food_id else place, found[place])
     return result
 
 
@@ -114,7 +116,7 @@ def picks_as_saved(redirects: Mapping[str, str], sent: Any, stored: Any) -> Any:
 def live_choice(redirects: Mapping[str, str], choice: dict) -> dict:
     """One ingredient choice or recipe output with the food it stands for now. Its wording stays."""
     food_id = choice.get("food_id")
-    return {**choice, "food_id": resolve(redirects, food_id)} if food_id in redirects else choice
+    return {**choice, "food_id": resolve(redirects, food_id)} if food_id and food_id in redirects else choice
 
 
 def live_document(redirects: Mapping[str, str], document: dict) -> dict:

@@ -101,7 +101,7 @@ def as_live(redirects, capability, item):
                    available=None if item.available is None else list(dict.fromkeys(map(food, item.available))))
 
 
-def extract(connection, household, capability, key, event, identity):
+def extract(connection, household, capability, key, event, identity, redirects):
     """One observation as evidence about the foods it names. `as_live` reads it with those they stand for."""
     if capability == "food.choice":
         return food_choice(connection, household, key, event, identity)
@@ -120,10 +120,11 @@ def extract(connection, household, capability, key, event, identity):
                 if choice.get("id") != choice_id or choice.get("food_id") != event.result:
                     continue
                 sub = choice.get("substitution") or {}
-                relation = one(connection, """SELECT target_id FROM food_relations WHERE id=:id
-                    AND source_id=:s AND kind='substitute' AND (household_id IS NULL OR household_id=:h)""",
-                    id=sub.get("relation_id"), s=event.result, h=household)
-                if relation:
+                relation = one(connection, """SELECT source_id,target_id FROM food_relations WHERE id=:id
+                    AND kind='substitute' AND (household_id IS NULL OR household_id=:h)""",
+                    id=sub.get("relation_id"), h=household)
+                # The relationship can still name a food that was merged into the chosen one, or the other way round.
+                if relation and event.result in food_redirects.alike(redirects, relation["source_id"]):
                     return Evidence(relation["target_id"], event.result, event.alternatives, event.suggestion,
                                     event.time, event.choice, identity)
         return None
@@ -260,7 +261,7 @@ def calculate(connection, actor, capability, rule):
             continue
         if event.action not in ACTIONS[capability]:
             continue
-        item = extract(connection, household, capability, key, event, identity)
+        item = extract(connection, household, capability, key, event, identity, redirects)
         if item is None:
             item = Evidence("unknown", None, None, None, event.time, event.choice, identity)
         if any(start < sequence and (end is None or sequence <= end) for start, end in intervals):

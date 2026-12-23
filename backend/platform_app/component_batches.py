@@ -144,8 +144,6 @@ class _Household:
             for side in ("reviewed", "current"):
                 if state[side]:
                     state[side] = {name: state[side][name] for name in ("revision_id", "number", "title", "output")}
-                    if state[side]["output"]:
-                        state[side]["output"] = food_redirects.live_choice(self.redirects, state[side]["output"])
             self._states[key] = state
         return self._states[key]
 

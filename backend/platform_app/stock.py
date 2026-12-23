@@ -140,7 +140,7 @@ def opaque_unit(raw):
     return None
 
 
-def canonical(amount, unit):
+def canonical(amount, unit) -> tuple[Fraction, str]:
     normalized = " ".join(unit.lower().strip().rstrip(".").split())
     explicit = any(normalized.startswith(prefix) for prefix in ("us ", "metric ", "uk ", "imperial "))
     token = ALIASES.get(normalized, normalized)
@@ -159,6 +159,7 @@ def canonical(amount, unit):
     except (ValueError, TypeError, ZeroDivisionError):
         raise HTTPException(422, UNBOUNDED)
     if not info:
+        assert opaque
         return value, opaque
     return value * info[2], {"mass": "g", "volume": "ml", "count": "unit"}[info[1]]
 

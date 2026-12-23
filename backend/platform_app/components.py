@@ -11,6 +11,7 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from platform_app import food_redirects
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.measurements import unit_info
@@ -211,6 +212,9 @@ def _link_state(connection, household, use):
         ("unknown_yield", output and not measure),
         ("incompatible", measure and use.unit.strip() and _kind(use.unit) != _kind(measure["unit"])),
     ) if raised]
+    redirects = food_redirects.saved(connection, household)
+    for side in (reviewed, current):
+        side["output"] = side["output"] and food_redirects.live_choice(redirects, side["output"])
     return {"flags": flags, "reviewed": reviewed, "current": current}
 
 

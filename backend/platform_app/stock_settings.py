@@ -59,7 +59,7 @@ def _target(c, h, p, redirects):
     return food_redirects.resolve(redirects, p.target) if p.scope == "food" else p.target
 
 
-def apply(c, actor, p):
+def apply(c, actor, p) -> dict:
     h = actor["household_id"]
     target = _target(c, h, p, food_redirects.saved(c, h))
     result = preview(c, h, p)

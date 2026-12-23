@@ -150,13 +150,13 @@ def defaults(c, household):
     return {place: {**row, "food_id": place[0]} for place, row in found.items()}
 
 
-def stored_defaults(c, household):
+def stored_defaults(c, household) -> dict[tuple[str, str, str, str], dict]:
     """Every package size as it was saved, also of a retired food."""
     return {(r["food_id"], r["unit"], r["state"], r["basis"]): dict(r) for r in execute(c,
         "SELECT * FROM purchase_defaults WHERE household_id=:h", h=household).mappings()}
 
 
-def save_default(c, actor, food_id, unit, state, basis, size, version, operation):
+def save_default(c, actor, food_id: str, unit, state, basis, size, version, operation):
     visible(c, "foods", food_id, actor["household_id"])
     food_id = food_redirects.resolve(food_redirects.saved(c, actor["household_id"]), food_id)
     size = positive(size)
