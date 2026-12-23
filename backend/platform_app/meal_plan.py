@@ -188,8 +188,8 @@ def _with_stock(group, chosen):
 
 def _shown(plan):
     """The planned lines and method of a dish or batch. Stock is told by the meal's own rows."""
-    return {name: plan[name] for name in ("requirements", "selections", "steps", "adjustments", "engineering_inputs")
-            if name in plan}
+    return {name: plan[name] for name in ("requirements", "selections", "steps", "adjustments", "engineering_inputs",
+                                         "changed_results", "yield_scale") if name in plan}
 
 
 def _dish_view(dish, groups):

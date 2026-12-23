@@ -66,6 +66,7 @@ export function PartProse({
         notes={part.notes}
         scaled={part.scaled}
         scale={(part.batch ?? part.dish).scale ?? "1"}
+        changedResults={(part.batch ?? part.dish).changed_results}
         stepNotes={part.stepNotes}
         level={level}
         lineExtra={(line) =>

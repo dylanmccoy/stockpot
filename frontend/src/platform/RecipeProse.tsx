@@ -22,6 +22,8 @@ export type ProseProps = {
   notes?: Map<string, PlanNote[]>;
   scaled: ScaledInput[] | null;
   scale: string;
+  /** The results `scaled` leaves unresolved. */
+  changedResults?: string[];
   /** What the plan changes in the foods a step names, by step. */
   stepNotes?: Map<string, string[]>;
   /** The heading level of “Ingredients” and “Method”. Group titles are one below. */
@@ -123,7 +125,15 @@ export function RecipeProse({
   /** Follows an ingredient line, such as the state of its stock. */
   lineExtra?: (line: Line) => ReactNode;
 }) {
-  const { document: doc, notes, scaled, scale, stepNotes, level = 2 } = props;
+  const {
+    document: doc,
+    notes,
+    scaled,
+    scale,
+    changedResults,
+    stepNotes,
+    level = 2,
+  } = props;
   const Title = `h${level}` as "h2";
   // Prose has no controls, so it reads as the sheet does.
   const r = useEngineeringRenderer({
@@ -131,6 +141,7 @@ export function RecipeProse({
     notes,
     scaled,
     scale,
+    changedResults,
     print: true,
   });
   const graph = doc.engineering;
@@ -156,6 +167,8 @@ export function RecipeProse({
         user,
         source,
         text: `[${link.reference}] ${label}${amount ? " · " + amount : ""}`,
+        note:
+          link.source === "output" ? r.resultNote(link.sourceId, amount) : null,
       };
     }),
   );
@@ -244,6 +257,7 @@ export function RecipeProse({
               .map((x, n) => (
                 <div key={"to" + n}>
                   {x.text} to {x.user.label}
+                  {x.note && <PlanLine text={x.note} />}
                 </div>
               ))}
             {reserves
@@ -251,6 +265,7 @@ export function RecipeProse({
               .map((x, n) => (
                 <div key={"from" + n}>
                   {x.text} from {x.source?.label ?? r.lineText(x.link.sourceId)}
+                  {x.note && <PlanLine text={x.note} />}
                 </div>
               ))}
           </>

@@ -252,6 +252,36 @@ test("each reserve reads at its own scale", async () => {
   }
 });
 
+test("a changed dish keeps its results as written beside one that only scales", async () => {
+  const plan = twice();
+  plan.dishes[1].changed_results = ["water"];
+  plan.dishes[1].engineering_inputs = plan.dishes[1].engineering_inputs!.map(
+    (i) => (i.source === "output" ? { ...i, resolved_quantity: null } : i),
+  );
+  plan.dishes[0].scale = "3";
+  plan.dishes[0].engineering_inputs = plan.dishes[0].engineering_inputs!.map(
+    (i) =>
+      i.source_id === "water" ? { ...i, resolved_quantity: "450" } : { ...i },
+  );
+  const user = await read(plan, pair);
+  const said =
+    "Plan: Not worked out, because the plan does not simply scale the whole recipe";
+  for (const layout of ["Table", "Vertical"]) {
+    await user.click(button(layout));
+    const [first, second] = ["dish 1: Carbonara", "dish 2: Carbonara"];
+    expect(card(`Boil (${first})`)).toHaveTextContent("Pasta water · 450 ml");
+    expect(card(`Boil (${first})`)).not.toHaveTextContent(said);
+    expect(card(`Boil (${second})`)).toHaveTextContent(
+      "Pasta water · 150 ml" + said,
+    );
+    expect(card(`Emulsify (${second})`)).toHaveTextContent(
+      "Pasta water from Boil · 150 ml" + said,
+    );
+  }
+  await user.click(button("Traditional"));
+  expect(screen.getAllByText(said).length).toBe(2);
+});
+
 const buttered = (title: string, value: string, step: string) =>
   recipeOf(title, { butter: value + " g butter" }, [step]);
 const plain = (title: string, value: string) =>

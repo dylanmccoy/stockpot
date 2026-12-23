@@ -26,6 +26,8 @@ export type ScaledInput = {
   source: string;
   source_id: string;
   resolved_quantity: string | null;
+  quantity?: string;
+  fraction?: string;
   remainder?: boolean;
   omitted?: boolean;
 };
@@ -54,6 +56,9 @@ export const AS_WRITTEN =
   "Steps are as the author wrote them. Their amounts leave out your plan's changes, even where no note says so.";
 /** What paper says for an allocation with no known amount. */
 export const UNRESOLVED = "Amount unresolved";
+/** What a plan makes of a result or a yield when nobody can tell. */
+export const NOT_WORKED_OUT =
+  "Not worked out, because the plan does not simply scale the whole recipe";
 const DURATION =
   /\d\s*(seconds?|minutes?|mins?|hours?|hrs?|days?)\b|overnight/i;
 
@@ -110,6 +115,15 @@ export function formatAmount(raw: string, unit?: string, factor = "1"): string {
   return unit ? text + " " + unit : text;
 }
 
+/** What a plan multiplies a result by, or null when nobody can tell. The server decides which. */
+export const resultScale = (
+  {
+    scale,
+    changed_results,
+  }: { scale?: string | null; changed_results?: string[] },
+  output: string,
+) => (changed_results?.includes(output) ? null : (scale ?? "1"));
+
 /** The unit a share is measured in: its total's, or its result's. */
 export const unitIn = (
   graph: Engineering,
@@ -119,6 +133,24 @@ export const unitIn = (
     ? graph.totals.find((t) => t.ingredient_id === source_id)?.unit
     : graph.actions.flatMap((a) => a.outputs).find((o) => o.id === source_id)
         ?.unit;
+
+/** Whether an input takes a measured share of a result, not all of it or a part nobody measured. */
+export const sharesResult = (
+  graph: Engineering,
+  {
+    source,
+    source_id,
+    quantity,
+    fraction,
+    remainder,
+  }: Pick<ScaledInput, "source" | "source_id"> & Partial<ScaledInput>,
+) =>
+  source === "output" &&
+  (quantity !== undefined ||
+    ((fraction !== undefined || !!remainder) &&
+      graph.actions
+        .flatMap((a) => a.outputs)
+        .some((o) => o.id === source_id && o.quantity !== undefined)));
 
 /** Whether a line asks for several foods, so that a change to one is not a change to the line. */
 export const severalFoods = (doc: Document, line: string) =>
@@ -166,8 +198,8 @@ export function plannedInput(
 export type ReadingScope = {
   /** The dish, and linked recipe if any, that a line, step or action belongs to. */
   owners: Map<string, string>;
-  /** How much each output is scaled by. Every recipe has its own. */
-  scales: Map<string, string>;
+  /** The `resultScale` of each output. Every recipe has its own. */
+  scales: Map<string, string | null>;
   /** Actions that only show where work meets. No recipe gives them a time or a step. */
   points: Set<string>;
   /** Sentences to show under an action. */
@@ -184,6 +216,8 @@ export type EngineeringReadingProps = {
   scope?: ReadingScope;
   scaled?: ScaledInput[] | null;
   scale?: string;
+  /** The results `scaled` leaves unresolved. A `scope` says so in its `scales` instead. */
+  changedResults?: string[];
   notes?: Map<string, PlanNote[]>;
   selection?: Selection | null;
   onSelect?: (selection: Selection | null) => void;
@@ -241,6 +275,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     document: doc,
     scaled,
     scale,
+    changedResults,
     notes,
     selection,
     onSelect,
@@ -318,7 +353,14 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     selection.actionId === use.actionId &&
     selection.position === use.position;
   const scaleOf = (outputId: string) =>
-    scope?.scales.get(outputId) ?? (scaled ? (scale ?? "1") : "1");
+    scope?.scales.has(outputId)
+      ? scope.scales.get(outputId)!
+      : scaled
+        ? resultScale({ scale, changed_results: changedResults }, outputId)
+        : "1";
+  /** Follows a result's written amount when the plan cannot say what becomes of it. */
+  const resultNote = (outputId: string, shown: string | null) =>
+    shown && scaleOf(outputId) === null ? NOT_WORKED_OUT : null;
   /** Tells a line's controls apart from those of an equal line. */
   const lineTag = (id: string) =>
     [`ingredient ${lineIndex(id) + 1}`, ownerOf(id)].filter(Boolean).join(", ");
@@ -371,7 +413,9 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     input: EngineeringInput,
     position: number,
   ): string | null {
-    if (scaled) {
+    const written =
+      input.source === "output" && scaleOf(input.source_id) === null;
+    if (scaled && !written) {
       const planned = plannedInput(doc, scaled, notes, action, position);
       if (planned)
         return input.remainder && planned !== "omitted"
@@ -402,11 +446,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       return formatAmount(
         input.quantity,
         unitIn(graph!, input),
-        scaleOf(input.source_id),
+        scaleOf(input.source_id) ?? "1",
       );
     const output = outputs.get(input.source_id);
     return output?.quantity !== undefined
-      ? formatAmount(output.quantity, output.unit, scaleOf(output.id))
+      ? formatAmount(output.quantity, output.unit, scaleOf(output.id) ?? "1")
       : null;
   }
 
@@ -545,12 +589,14 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
         const output = outputs.get(input.source_id);
         const qty = reserveAmount(action, input, position);
         const link = linkForUse(action.id, position);
+        const note = resultNote(input.source_id, qty);
         return [
           <p key={`use:${position}`}>
             {(output?.label ?? "Result") +
               " from " +
               labelOf(producerOf.get(input.source_id) ?? "", action.id)}
             {qty ? " · " + qty : ""}
+            {note && <span className="plan-note">{"Plan: " + note}</span>}
             {link &&
               referenceUseButton(
                 link,
@@ -626,12 +672,18 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
       const link = linkForOutput(output.id);
       const qty =
         output.quantity !== undefined
-          ? formatAmount(output.quantity, output.unit, scaleOf(output.id))
+          ? formatAmount(
+              output.quantity,
+              output.unit,
+              scaleOf(output.id) ?? "1",
+            )
           : null;
+      const note = resultNote(output.id, qty);
       return [
         <p key={`out:${output.id}`}>
           {output.label}
           {qty ? " · " + qty : ""}
+          {note && <span className="plan-note">{"Plan: " + note}</span>}
           {link &&
             link.uses.map((use) => referenceUseButton(link, use, "source"))}
         </p>,
@@ -899,6 +951,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     renderLoose,
     amount,
     reserveAmount,
+    resultNote,
     links,
     lineText: lineNamed,
     labelOf,

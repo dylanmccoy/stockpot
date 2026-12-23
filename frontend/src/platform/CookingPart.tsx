@@ -181,6 +181,7 @@ export function CookingPart({
     document,
     scaled: plan.engineering_inputs,
     scale,
+    changedResults: plan.changed_results,
     notes,
     selection,
     onSelect: setSelection,
