@@ -75,7 +75,7 @@ def test_optional_preferences_and_pinned_cooks(tmp_path):
     with TestClient(create_app(tmp_path / "optional.sqlite", "fixture")) as client:
         auth = register(client, "alice")
         r = recipe(client, auth, [("100 g butter (optional)", [choice("Butter", "butter")], True)])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         key = next(iter(plan["selections"]))
         assert plan["selections"][key]["included"] is True
@@ -243,7 +243,7 @@ def test_preferences_apply_with_explanations(tmp_path):
             "value": "food:yellow-onion"})
         assert response.status_code == 200
         r = recipe(client, auth, [("100 g onion", [choice("Onion", "onion")], False)])
-        plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
+        plan = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()
         assert plan["stock_check"]["rows"][0]["food_id"] == "food:yellow-onion"
         assert plan["stock_check"]["rows"][0]["food_preference"]["origin"] == "manual"
         assert plan["stock_check"]["rows"][0]["food_preference"]["reason"]

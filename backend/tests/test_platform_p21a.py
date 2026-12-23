@@ -88,9 +88,9 @@ def test_uncertain_only_queues_uncertain_drafts(policy_app, queue):
         complete = capture(client, auth, key="complete", body=PAGE)
         missing = capture(client, auth, key="missing", body=NO_STEPS)
         conflicting = capture(client, auth, key="conflict", body=CONFLICTING)
-        assert check(client, auth, complete)["stage"] is None
-        assert check(client, auth, missing)["stage"]["state"] == "queued"
-        assert check(client, auth, conflicting)["stage"]["state"] == "queued"
+        assert check(client, auth, complete)["check"] is None
+        assert check(client, auth, missing)["check"]["state"] == "queued"
+        assert check(client, auth, conflicting)["check"]["state"] == "queued"
 
 
 def test_disabled_queues_nothing_and_refuses_requests(policy_app, queue):
@@ -100,7 +100,7 @@ def test_disabled_queues_nothing_and_refuses_requests(policy_app, queue):
         draft = capture(client, auth, body=NO_STEPS)
         assert rows(application, "SELECT COUNT(*) AS n FROM import_stages")[0]["n"] == 0
         view = check(client, auth, draft)
-        assert (view["configured"], view["stage"]) == (False, None)
+        assert (view["configured"], view["check"]) == (False, None)
         assert view["verification"] == "disabled"
         response = ask(client, auth, draft, None)
         assert response.status_code == 409
@@ -123,10 +123,10 @@ def test_deliberate_request_works_under_uncertain_policy(policy_app, queue):
     with open_client(application) as client:
         auth = register(client)
         draft = capture(client, auth, body=PAGE)
-        assert check(client, auth, draft)["stage"] is None
+        assert check(client, auth, draft)["check"] is None
         response = ask(client, auth, draft, None)
         assert response.status_code == 200, response.text
-        assert response.json()["stage"]["state"] == "queued"
+        assert response.json()["check"]["state"] == "queued"
 
 
 # --- Baseline comparison ----------------------------------------------------

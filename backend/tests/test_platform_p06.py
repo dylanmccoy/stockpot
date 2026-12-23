@@ -38,14 +38,14 @@ def test_compare_restore_and_fork(client, app):
         revision_id=first["revision_id"], reason="Original").json()
     assert restored["number"] == 4
     assert restored["document"]["ingredients"][0]["text"] == "1 cup salt"
-    fork_response = action(client, auth, restored, "fork", "fork", revision_id=second["revision_id"], title="New soup")
+    fork_response = action(client, auth, restored, "variants", "fork", revision_id=second["revision_id"], title="New soup")
     assert fork_response.status_code == 201
     fork = fork_response.json()
     assert fork["source_revision_id"] == second["revision_id"]
     assert fork["id"] != first["id"]
     assert {l["id"] for l in fork["document"]["ingredients"]}.isdisjoint(
         l["id"] for l in second["document"]["ingredients"])
-    assert action(client, auth, restored, "fork", "fork", revision_id=second["revision_id"], title="New soup").json() == fork
+    assert action(client, auth, restored, "variants", "fork", revision_id=second["revision_id"], title="New soup").json() == fork
     fork["document"]["title"] = "Edited variant"
     assert save(client, auth, "fork-edit", fork["document"], fork["id"], fork["revision_id"]).status_code == 200
     assert client.get(base, headers=auth).json() == restored
@@ -58,7 +58,7 @@ def test_compare_restore_and_fork(client, app):
 def test_archive_purge_dependencies_and_isolation(client):
     alice, bob = register(client), register(client, "bob")
     first = save(client, alice).json()
-    variant = action(client, alice, first, "fork", "fork", revision_id=first["revision_id"]).json()
+    variant = action(client, alice, first, "variants", "fork", revision_id=first["revision_id"]).json()
     assert action(client, bob, first, "archive", "foreign").status_code == 404
     assert client.get("/api/recipes/" + first["id"] + "/history", headers=bob).status_code == 404
     archived = action(client, alice, first, "archive", "archive").json()
@@ -130,9 +130,9 @@ def test_family_reason_observations_and_key_collisions(client, app):
     first = save(client, auth).json()
     edited = save(client, auth, "edit", {"title": "New soup"}, first["id"], first["revision_id"]).json()
     assert action(client, auth, edited, "archive", "edit").status_code == 409
-    variant = action(client, auth, edited, "fork", "fork-reason",
+    variant = action(client, auth, edited, "variants", "fork-reason",
                      revision_id=first["revision_id"], reason="Try the original").json()
-    assert action(client, auth, edited, "fork", "fork-reason",
+    assert action(client, auth, edited, "variants", "fork-reason",
                   revision_id=first["revision_id"], reason="Try the original").json() == variant
     assert save(client, auth, "fork-reason").status_code == 409
     family = client.get("/api/recipes", headers=auth).json()["recipes"]
@@ -203,7 +203,7 @@ def test_grouped_fork_restore_and_interchange_archive(client):
            "instruction_groups": [{"id": "temp:bake", "title": "Bake"}],
            "steps": [{"text": "Bake", "group": "temp:bake", "optional": True}]}
     first = save(client, auth, document=doc).json()
-    fork = action(client, auth, first, "fork", "fork", revision_id=first["revision_id"]).json()
+    fork = action(client, auth, first, "variants", "fork", revision_id=first["revision_id"]).json()
     for groups, lines in (("ingredient_groups", "ingredients"), ("instruction_groups", "steps")):
         old_id = first["document"][groups][0]["id"]
         new_id = fork["document"][groups][0]["id"]
@@ -247,7 +247,7 @@ def test_backup_restores_archived_family(tmp_path):
     with TestClient(app) as client:
         auth = register(client)
         first = save(client, auth).json()
-        fork = action(client, auth, first, "fork", "fork", revision_id=first["revision_id"]).json()
+        fork = action(client, auth, first, "variants", "fork", revision_id=first["revision_id"]).json()
         action(client, auth, first, "archive", "archive")
     app.state.engine.dispose()
     backup = create_platform_backup(tmp_path / "original.sqlite", tmp_path / "backups")

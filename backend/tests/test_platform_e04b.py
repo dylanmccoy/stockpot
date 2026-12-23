@@ -70,7 +70,7 @@ def paths(meal, tart):
 
 
 def plan_url(meal):
-    return f"/api/recipes/{meal['id']}/cook-plan"
+    return f"/api/recipes/{meal['id']}/cooking-plan"
 
 
 def preview(client, meal, version=0, scale="1", **body):
@@ -294,7 +294,7 @@ def test_a_cook_can_scale_a_line_the_recipe_fixes(platform):
     left = (meal["document"]["components"][0]["id"],)
 
     def leaf(selections):
-        plan = client.post(f"/api/recipes/{red['id']}/cook-plan/preview", json={
+        plan = client.post(f"/api/recipes/{red['id']}/cooking-plan/preview", json={
             "base_revision": red["revision_id"], "version": 0, "scale": "1/2", "checked": [], "component_choices": [],
             "selections": selections}).json()
         return next(r["amount"]["value"] for r in plan["requirements"] if r["food"] == "bay leaf")
@@ -642,7 +642,7 @@ def test_review_leaves_parent_and_cooks_unchanged(platform):
     reviews = [client.post(f"/api/recipes/{meal['id']}/cook-reviews", json={"operation_id": name, **body})
                for name in ("finished", "pending")]
     assert [r.status_code for r in reviews] == [201, 201], reviews[0].text
-    done = client.post("/api/cooks", json={
+    done = client.post("/api/cook-records", json={
         "operation_id": "cooked", "review_id": reviews[0].json()["id"], "deduct": False})
     assert done.status_code in (200, 201), done.text
     cooks = rows(platform, "SELECT * FROM cook_records"), rows(platform, "SELECT * FROM cook_reviews")
@@ -724,12 +724,12 @@ def test_confirmed_revision_blocks_purge(platform):
     meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200")]})
     path = (meal["document"]["components"][0]["id"],)
     url = f"/api/recipes/{red['id']}/dependencies"
-    assert "dependent_cook_plans" not in client.get(url).json()
+    assert "dependent_cooking_plan_count" not in client.get(url).json()
     saved(client, meal, 0, [choice(path, red, separate=True)])
 
     found = client.get(url).json()
 
-    assert found["dependent_cook_plans"] == 1
+    assert found["dependent_cooking_plan_count"] == 1
     gone = lifecycle(client, red, "archive")
     refused = client.post(f"/api/recipes/{red['id']}/purge", json={
         "operation_id": "purge", "base_revision": gone["revision_id"],

@@ -45,7 +45,7 @@ export function inTurn(...replies: unknown[]): Handler {
 
 /** Lists that return summaries, with the route that reads one record. */
 const RECORD_ROUTES: Record<string, string> = {
-  engineering_conversions: "GET /conversions/",
+  engineering_conversions: "GET /engineering-conversions/",
   prompt_exchanges: "GET /prompt-exchanges/",
   proposals: "GET /food-proposals/",
 };

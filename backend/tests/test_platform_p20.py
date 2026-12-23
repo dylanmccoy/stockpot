@@ -76,11 +76,11 @@ def drain(worker, clock, ticks=1, step=120):
 
 def test_completes_against_original_broker_contract(client, auth, queue, clock, worker):
     draft = capture(client, auth)
-    assert check(client, auth, draft)["stage"]["state"] == "queued"
+    assert check(client, auth, draft)["check"]["state"] == "queued"
     assert queue.requests == []
 
     drain(worker, clock)
-    assert check(client, auth, draft)["stage"]["state"] == "submitted"
+    assert check(client, auth, draft)["check"]["state"] == "submitted"
     body = queue.submissions[0]
     assert body["priority"] == 0
     assert body["payload"]["stream"] is False
@@ -88,7 +88,7 @@ def test_completes_against_original_broker_contract(client, auth, queue, clock, 
 
     queue.complete(ANSWER)
     drain(worker, clock)
-    stage = check(client, auth, draft)["stage"]
+    stage = check(client, auth, draft)["check"]
     assert stage["state"] == "complete"
     assert stage["result"]["recipes"] == [{
         "title": {"locator": 0, "text": "Soup"},
@@ -99,7 +99,7 @@ def test_completes_against_original_broker_contract(client, auth, queue, clock, 
 
 
 def stage_of(client, auth, draft):
-    return check(client, auth, draft)["stage"]
+    return check(client, auth, draft)["check"]
 
 
 def rows(app, sql, **params):
@@ -130,7 +130,7 @@ def test_stage_declares_inputs_versions_and_policy(client, auth):
     stage = stage_of(client, auth, draft)
     assert stage["task"] == "source-selection" and stage["attempt"] == 1
     assert stage["input_digest"] == draft["source"]["digest"]
-    assert stage["input_revision"] == draft["draft_id"]
+    assert stage["input_draft_id"] == draft["draft_id"]
     assert stage["output_kind"] == "comparison"
     assert stage["versions"] == {"workflow": "source-selection/1", "prompt": "1", "schema": "1",
                                  "validator": "1", "preprocessing": draft["evidence"]["version"]}
@@ -376,12 +376,12 @@ def test_edits_stay_responsive_while_queue_call_blocks(client, auth, queue, cloc
             assert saved.status_code == 200, saved.text
             recipe = saved.json()
             quantity(client, auth, "food:butter" if step == "submit" else "food:flour", "100")
-            plan = client.get(f"/api/recipes/{recipe['id']}/cook-plan", headers=auth).json()
+            plan = client.get(f"/api/recipes/{recipe['id']}/cooking-plan", headers=auth).json()
             reviewed = client.post(f"/api/recipes/{recipe['id']}/cook-reviews", headers=auth, json={
                 "operation_id": "review-" + step, "version": plan["version"],
                 "base_revision": plan["revision_id"], "choices": {}})
             assert reviewed.status_code == 201, reviewed.text
-            cooked = client.post("/api/cooks", headers=auth,
+            cooked = client.post("/api/cook-records", headers=auth,
                                  json={"operation_id": "cook-" + step, "review_id": reviewed.json()["id"]})
             assert cooked.status_code == 201, cooked.text
             assert time.monotonic() - started < 2 and not blocked.done()
@@ -426,7 +426,7 @@ def test_approve_while_waiting(client, auth, queue, clock, worker):
 def test_cancel_before_submit(client, auth, queue, clock, worker):
     draft = capture(client, auth)
     job_id = stage_of(client, auth, draft)["job_id"]
-    assert cancel(client, auth, draft, job_id).json()["stage"]["state"] == "cancelled"
+    assert cancel(client, auth, draft, job_id).json()["check"]["state"] == "cancelled"
     assert cancel(client, auth, draft, job_id).status_code == 200
     drain(worker, clock, 3)
     assert queue.requests == []
@@ -517,14 +517,14 @@ def test_without_provider_draft_is_ready_and_nothing_is_sent(tmp_path, queue):
         draft = capture(client, auth)
         assert [l["text"] for l in draft["document"]["ingredients"]] == ["1 cup water", "Salt"]
         view = check(client, auth, draft)
-        assert (view["configured"], view["stage"]) == (False, None)
+        assert (view["configured"], view["check"]) == (False, None)
         assert ask(client, auth, draft, None).status_code == 409
     app.state.engine.dispose()
     # Configuring a queue later allows the check to be asked for.
     app = create_app(tmp_path / "off.sqlite", "fixture-code", inference=Provider(queue.url))
     with TestClient(app) as client:
-        assert check(client, auth, draft)["stage"] is None
-        assert ask(client, auth, draft, None).json()["stage"]["state"] == "queued"
+        assert check(client, auth, draft)["check"] is None
+        assert ask(client, auth, draft, None).json()["check"]["state"] == "queued"
     app.state.engine.dispose()
     assert queue.requests == []
 
@@ -686,8 +686,8 @@ def test_request_is_idempotent_and_checks_what_was_seen(client, auth, queue, clo
     assert ask(client, auth, draft, first).status_code == 409  # still running
     cancel(client, auth, draft, first)
     assert ask(client, auth, draft, None, "stale").status_code == 409
-    second = ask(client, auth, draft, first).json()["stage"]
-    assert ask(client, auth, draft, first).json()["stage"]["job_id"] == second["job_id"]
+    second = ask(client, auth, draft, first).json()["check"]
+    assert ask(client, auth, draft, first).json()["check"]["job_id"] == second["job_id"]
     assert ask(client, auth, draft, second["job_id"]).status_code == 409  # same key, different input
     assert len(check(client, auth, draft)["attempts"]) == 2
     another = capture(client, auth, key="other", body=PAGE + b"<p>x</p>")
@@ -710,7 +710,7 @@ def test_draft_without_a_provider_gets_no_stage_after_restart_or_restore(tmp_pat
             token = client.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
             after = {"Authorization": "Bearer " + token}
             assert client.get(f"/api/imports/{draft['id']}", headers=after).json() == draft
-            assert check(client, after, draft)["stage"] is None
+            assert check(client, after, draft)["check"] is None
         app.state.engine.dispose()
 
 
@@ -766,7 +766,7 @@ def test_heartbeat_visible_to_api(tmp_path, client, auth, app, queue):
     try:
         assert queue.entered.wait(5)
         view = check(client, auth, draft)
-        assert (view["worker"], view["stage"]["state"]) == ({"alive": True}, "sending")
+        assert (view["worker"], view["check"]["state"]) == ({"alive": True}, "sending")
     finally:
         stop.set()  # The loop ends after the tick that is still sending.
         queue.gate.set()

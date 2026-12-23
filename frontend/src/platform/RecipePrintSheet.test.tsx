@@ -39,19 +39,19 @@ function mockServer(
       };
     if (path.startsWith("/preferences/recipe-view"))
       return { version: 0, format, effective: format };
-    if (path.endsWith("/cook-plan")) return plan;
+    if (path.endsWith("/cooking-plan")) return plan;
     throw new Error("unexpected " + path);
   });
 }
 
 function requirement(
-  line_id: string,
+  ingredient_id: string,
   food: string,
   display: string,
   extra = {},
 ) {
   return {
-    line_id,
+    ingredient_id,
     food,
     display,
     included: true,

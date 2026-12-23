@@ -37,7 +37,7 @@ def test_checklist_is_revision_scoped_idempotent_and_restorable(tmp_path):
     app = create_app(database, "fixture")
     with TestClient(app) as client:
         auth, other, recipe = setup(client)
-        url = "/api/recipes/" + recipe["id"] + "/cook-plan"
+        url = "/api/recipes/" + recipe["id"] + "/cooking-plan"
         initial = client.get(url, headers=auth).json()
         assert initial["checked"] == []
         with app.state.engine.connect() as c:

@@ -460,9 +460,9 @@ def populate(path):
         source = captures.capture(client, auth)
         reads = ["/api/recipes/" + parent["id"], "/api/recipes/" + cooked["id"], "/api/groceries",
                  "/api/groceries/" + current["id"], "/api/stock/history/food:flour",
-                 "/api/cooks/" + completed.json()["id"] + "/proposal", "/api/preferences/display",
+                 "/api/cook-records/" + completed.json()["id"] + "/proposal", "/api/preferences/display",
                  "/api/preferences/recipe-view?recipe_id=" + cooked["id"],
-                 f"/api/recipes/{butter['id']}/conversions", f"/api/imports/{source['id']}/source"]
+                 f"/api/recipes/{butter['id']}/engineering-conversions", f"/api/imports/{source['id']}/source"]
         engine = app.state.engine
         (household,), = rows(path, "SELECT id FROM households")
         uncertain = jobs.run(engine, jobs.enqueue, household=household, owner="O1")["id"]

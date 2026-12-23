@@ -325,7 +325,7 @@ def test_optional_and_accounting_scopes_are_separate(tmp_path):
             "steps": [{"text": "Cook."}]}})
         assert response.status_code == 201, response.text
         recipe = response.json()
-        url = "/api/recipes/" + recipe["id"] + "/cook-plan"
+        url = "/api/recipes/" + recipe["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         req = next(iter(plan["selections"]))
         for included in [False, True, False]:
@@ -741,7 +741,7 @@ def test_optional_scope_survives_required_to_optional_revision(tmp_path):
             "operation_id": op(), "base_revision": original["revision_id"], "document": document})
         assert response.status_code == 200, response.text
         updated = response.json()
-        url = "/api/recipes/" + updated["id"] + "/cook-plan"
+        url = "/api/recipes/" + updated["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         req = next(iter(plan["selections"]))
         plan["selections"][req].update(included=False, inclusion_explicit=True)

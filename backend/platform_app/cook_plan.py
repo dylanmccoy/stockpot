@@ -271,7 +271,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                 practical = f"Buy {(-(-n.numerator // n.denominator))} whole eggs"
         structured = ({"id": choice["id"], "food": food, "amount": amount} if selection.substitute
                       else scale_choice(choice, effective))
-        resolved.append({"id": identity, "line_id": line["id"], "original": line["text"],
+        resolved.append({"id": identity, "ingredient_id": line["id"], "original": line["text"],
                          "food": food, "choices": [{"id": c["id"], "food": choice_label(c)} for c in choices],
                          "optional": optional, "included": selection.included,
                          "explicit": selection.explicit, "stock": "unknown", "amount": amount,
@@ -297,7 +297,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                    for name in adjustment["names"] if name):
                 notes.append(adjustment["description"])
         steps.append({**step, "planned_text": step["text"], "adjustments": notes})
-    unresolved = [{"line_id": line.get("id"), "text": line["text"],
+    unresolved = [{"ingredient_id": line.get("id"), "text": line["text"],
                    "optional": bool(line.get("optional") or ((line.get("interpretation") or {}).get("requirements") and
                        all(r.get("optional") for r in line["interpretation"]["requirements"]))),
                    "fragments": (line.get("interpretation") or {}).get("unresolved") or []}

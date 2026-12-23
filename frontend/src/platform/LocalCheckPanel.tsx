@@ -49,7 +49,7 @@ type Check = {
   configured: boolean;
   verification?: string | null;
   worker: { alive: boolean };
-  stage: Stage | null;
+  check: Stage | null;
   notes?: Notes | null;
   guards?: Guards;
   notes_guards?: Guards;
@@ -259,7 +259,7 @@ export function LocalCheckPanel({
     show: (value) => {
       setCheck(value);
       setLoadError("");
-      return [value.stage, value.notes].some((stage) => stage?.done === false);
+      return [value.check, value.notes].some((stage) => stage?.done === false);
     },
     fail: (e) => setLoadError(errorText(e)),
   });
@@ -285,7 +285,7 @@ export function LocalCheckPanel({
   }
 
   function start(task: Task) {
-    const stage = task === "source-selection" ? check?.stage : check?.notes;
+    const stage = task === "source-selection" ? check?.check : check?.notes;
     void act(path, {
       job_id: stage?.job_id ?? null,
       ...(task === "source-selection" ? {} : { task }),
@@ -297,7 +297,7 @@ export function LocalCheckPanel({
     act(path + "/cancel", { operation_id: undefined, job_id });
 
   function propose(task: Task, budget: Budget) {
-    const stage = task === "source-selection" ? check?.stage : check?.notes;
+    const stage = task === "source-selection" ? check?.check : check?.notes;
     setExtension({
       operation_id: crypto.randomUUID(),
       job_id: stage?.job_id ?? null,
@@ -322,7 +322,7 @@ export function LocalCheckPanel({
     if (await act(path, { ...chosen, continue: true })) keepStopped();
   }
 
-  const stage = check?.stage ?? null;
+  const stage = check?.check ?? null;
   const notes = check?.notes ?? null;
   const owed = !!stage && running(stage);
   const notesOwed = !!notes && running(notes);

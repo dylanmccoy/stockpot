@@ -110,7 +110,9 @@ test("receives checked lines and reuses operation id", async () => {
         outstanding_amount: "0",
         outstanding: false,
         received_packages: 2,
-        receipts: [{ receipt_id: "r1", packages: 2, amount: "1000" }],
+        received_purchases: [
+          { received_purchase_id: "r1", packages: 2, amount: "1000" },
+        ],
       },
     ],
   };
@@ -346,7 +348,9 @@ test("hides removal once receipts exist and flags a line whose tracking changed"
       {
         ...draft.lines[0],
         selected: false,
-        receipts: [{ receipt_id: "r1", packages: 1, amount: "500" }],
+        received_purchases: [
+          { received_purchase_id: "r1", packages: 1, amount: "500" },
+        ],
       },
     ],
   };

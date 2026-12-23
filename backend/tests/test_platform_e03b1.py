@@ -789,7 +789,7 @@ def test_approval_pins_once(platform):
 
 
 def convert(client, recipe):
-    response = client.post(f"/api/recipes/{recipe['id']}/conversions", json={
+    response = client.post(f"/api/recipes/{recipe['id']}/engineering-conversions", json={
         "operation_id": "convert", "base_revision": recipe["revision_id"], "document": recipe["document"]})
     assert response.status_code == 201, response.text
     return response.json()
@@ -799,7 +799,7 @@ def test_conversion_provenance(platform):
     alice = platform.register()
     done = approved(alice, attribution="Nan’s card", origin="https://cook.example/a")
     recipe = alice.get(f"/api/recipes/{done['recipe_id']}").json()
-    assert alice.get(f"/api/recipes/{recipe['id']}/conversions").json()["engineering_conversions"] == []
+    assert alice.get(f"/api/recipes/{recipe['id']}/engineering-conversions").json()["engineering_conversions"] == []
     source = alice.get(f"{URL}/{done['id']}").json()
     found = convert(alice, recipe)["provenance"]
     assert found == {"method": "manual", "source_revision_id": done["revision_id"], "revision_number": 1,
@@ -918,7 +918,7 @@ def test_purge_detaches_image(platform):
     lifecycle(alice, done["recipe_id"], "archive")
     assert remove(alice, done, 2, "archived").status_code == 409
     seen = alice.get(f"/api/recipes/{done['recipe_id']}/dependencies").json()
-    assert seen["preserved_images"] == [done["id"]]
+    assert seen["preserved_image_count"] == [done["id"]]
     assert purge(alice, done["recipe_id"]).status_code == 200
     left = alice.get(f"{URL}/{done['id']}").json()
     assert (left["state"], left["recipe_id"], left["recipe_removed"], left["approved_version"], left["attribution"]) == (
@@ -1011,7 +1011,7 @@ def test_restart_and_restore(tmp_path):
         recipe = alice.get(f"/api/recipes/{done['recipe_id']}").json()
         assert recipe["source_image_id"] == done["id"]
         assert alice.get(f"{URL}/{done['id']}").json()["attribution"] == "Nan’s card"
-        assert alice.get(f"/api/conversions/{conversion['id']}").json()["provenance"] == conversion["provenance"]
+        assert alice.get(f"/api/engineering-conversions/{conversion['id']}").json()["provenance"] == conversion["provenance"]
         assert remove(alice, first, 3).json()["bytes_deleted"] is False
         assert stored(alice, second)
 

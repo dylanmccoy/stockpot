@@ -136,7 +136,7 @@ def test_graph_fork_history_scaling_and_validation(tmp_path):
         changed = {**created["document"], "engineering": {**created["document"]["engineering"], "complete": False}}
         assert any(c.get("field") == "engineering" for c in compare(created["document"], changed))
         url = "/api/recipes/" + created["id"]
-        fork = client.post(url + "/fork", headers=headers, json={"operation_id": "fork",
+        fork = client.post(url + "/variants", headers=headers, json={"operation_id": "fork",
             "base_revision": created["revision_id"], "revision_id": created["revision_id"], "title": "Variant"})
         assert fork.status_code == 201, fork.text
         target = fork.json()["document"]
@@ -285,5 +285,5 @@ def test_a_saved_complete_recipe_opens_its_plan(tmp_path, share, factor, saves):
             doc["engineering"]["complete"] = False
             saved = client.post("/api/recipes", headers=headers, json={"operation_id": "draft", "document": doc})
         assert saved.status_code == 201, saved.text
-        plan = client.get(f"/api/recipes/{saved.json()['id']}/cook-plan", headers=headers)
+        plan = client.get(f"/api/recipes/{saved.json()['id']}/cooking-plan", headers=headers)
         assert plan.status_code == 200, plan.text

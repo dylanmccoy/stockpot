@@ -50,7 +50,7 @@ function server(initial: Partial<StoredLayout> = {}) {
   request.mockImplementation(async (path, method, body) => {
     if (path.startsWith("/preferences/recipe-view"))
       return { version: 1, format: "engineering", effective: "engineering" };
-    if (path.endsWith("/cook-plan")) return { revision_id: "rev1" };
+    if (path.endsWith("/cooking-plan")) return { revision_id: "rev1" };
     if (path.startsWith("/preferences/diagram-layout") && method === "PUT") {
       const sent = body as Sent;
       state.saves.push(sent);

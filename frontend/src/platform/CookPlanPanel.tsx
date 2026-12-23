@@ -141,7 +141,7 @@ function mergeChoices(
 type Requirement = {
   scale_factor: string;
   id: string;
-  line_id: string;
+  ingredient_id: string;
   original: string;
   food: string;
   choices: Array<{ id: string; food: string }>;
@@ -230,7 +230,11 @@ type Plan = PlanExpansion & {
     omitted?: boolean;
   }>;
   adjustments: string[];
-  unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
+  unresolved: Array<{
+    ingredient_id: string;
+    text: string;
+    fragments?: string[];
+  }>;
 };
 
 export function CookPlanPanel({
@@ -264,7 +268,7 @@ export function CookPlanPanel({
   const [draft, setDraft] = useState<GroceryDraft | null>(null);
   const [drafts, setDrafts] = useState<GrocerySummary[] | null>(null);
   const token = sessionStorage.getItem("platform-token");
-  const url = "/recipes/" + recipe.id + "/cook-plan";
+  const url = "/recipes/" + recipe.id + "/cooking-plan";
 
   function accept(next: Plan, asBase = true) {
     if (asBase) {
@@ -1024,7 +1028,7 @@ export function CookPlanPanel({
                   <h4>Unresolved needs</h4>
                   <ul>
                     {plan.unresolved.map((r, i) => (
-                      <li key={r.line_id ?? i}>
+                      <li key={r.ingredient_id ?? i}>
                         {r.text}
                         {r.fragments?.map((fragment, j) => (
                           <span key={j}> · {fragment}</span>

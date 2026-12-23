@@ -42,7 +42,7 @@ def recipe(client, auth, requirements):
 
 
 def review(client, auth, r, key):
-    plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
+    plan = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()
     response = client.post("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth,
         json={"operation_id": key, "version": plan["version"], "base_revision": plan["revision_id"],
               "choices": {r["requirement_id"]: [r["choice_id"], r["food_id"]] for r in plan["stock_check"]["rows"]}})
@@ -51,7 +51,7 @@ def review(client, auth, r, key):
 
 
 def finish(client, auth, reviewed, key, **kwargs):
-    return client.post("/api/cooks", headers=auth,
+    return client.post("/api/cook-records", headers=auth,
         json={"operation_id": key, "review_id": reviewed["id"], **kwargs})
 
 
@@ -72,7 +72,7 @@ def test_cook_clamps_and_retries_and_proposes_without_editing(tmp_path):
         assert later.status_code == 201, later.text
         assert later.json()["effects"][0]["actual"] == "200"
         assert client.get("/api/stock/history/food:flour", headers=auth).json()["changes"][0]["after_value"] == "0"
-        proposal = client.get("/api/cooks/" + response.json()["id"] + "/proposal", headers=auth)
+        proposal = client.get("/api/cook-records/" + response.json()["id"] + "/proposal", headers=auth)
         assert proposal.status_code == 200
         assert proposal.json()["document"]["ingredients"][0]["text"] == "750 g flour"
         assert client.get("/api/recipes/" + r["id"], headers=auth).json()["revision_id"] == r["revision_id"]
@@ -107,7 +107,7 @@ def test_review_is_pinned_and_cancellation_is_scoped(tmp_path):
         other_auth = {"Authorization": "Bearer " + other["token"]}
         stock(client, auth, "butter", "100")
         r = recipe(client, auth, [("butter", "100")])
-        plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
+        plan = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()
         url = "/api/recipes/" + r["id"] + "/cook-reviews"
         wrong = {row["requirement_id"]: [row["choice_id"], "food:flour"] for row in plan["stock_check"]["rows"]}
         assert client.post(url, headers=auth, json={"operation_id": "wrong", "version": 0,
@@ -118,7 +118,7 @@ def test_review_is_pinned_and_cancellation_is_scoped(tmp_path):
         assert client.delete(cancel_url, headers=other_auth).status_code == 200
         assert client.delete(cancel_url, headers=auth).json()["cancelled"]
         assert finish(client, auth, current, "after-cancel").status_code == 404
-        assert client.get("/api/recipes/" + r["id"] + "/cooks", headers=other_auth).status_code == 404
+        assert client.get("/api/recipes/" + r["id"] + "/cook-records", headers=other_auth).status_code == 404
 
 
 def test_failed_second_write_rolls_back_stock_and_completion(tmp_path):
@@ -137,7 +137,7 @@ def test_failed_second_write_rolls_back_stock_and_completion(tmp_path):
         assert finish(client, auth, current, "complete").status_code == 500
         for food in ("butter", "flour"):
             assert client.get("/api/stock/history/food:" + food, headers=auth).json()["changes"][0]["after_value"] == "100"
-        assert client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()["cook_records"] == []
+        assert client.get("/api/recipes/" + r["id"] + "/cook-records", headers=auth).json()["cook_records"] == []
         with sqlite3.connect(db) as c:
             c.execute("DROP TRIGGER fail_cook")
         result = finish(client, auth, current, "complete")
@@ -167,7 +167,7 @@ def test_pinned_measurement_evidence_survives_correction_and_backup(tmp_path):
                 "steps": [{"text": "Mix."}]}})
         assert response.status_code == 201, response.text
         r = response.json()
-        plan_url = "/api/recipes/" + r["id"] + "/cook-plan"
+        plan_url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(plan_url, headers=auth).json()
         for selection in plan["selections"].values():
             selection["measurement_context"] = "level"
@@ -191,7 +191,7 @@ def test_pinned_measurement_evidence_survives_correction_and_backup(tmp_path):
     with TestClient(create_app(restored, "fixture")) as client:
         auth = {"Authorization": "Bearer " + client.post("/api/login", json={
             "username": "alice", "password": "password123"}).json()["token"]}
-        history = client.get("/api/recipes/" + r["id"] + "/cooks", headers=auth).json()["cook_records"]
+        history = client.get("/api/recipes/" + r["id"] + "/cook-records", headers=auth).json()["cook_records"]
         assert history[0]["feedback"] == "Measured before correction"
         assert history[0]["plan"]["revision_id"] == r["revision_id"]
         assert history[0]["effects"][0]["changes"][0]["conversion"]["evidence"]
@@ -281,7 +281,7 @@ def test_cancelled_review_replay_returns_review_specific_410(tmp_path):
         r = recipe(client, auth, [("flour", "100")])
         current = review(client, auth, r, "review-key")
         assert client.delete("/api/cook-reviews/" + current["id"], headers=auth).json()["cancelled"]
-        plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
+        plan = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()
         replay = client.post("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth,
             json={"operation_id": "review-key", "version": plan["version"], "base_revision": plan["revision_id"],
                   "choices": {row["requirement_id"]: [row["choice_id"], row["food_id"]] for row in plan["stock_check"]["rows"]}})
@@ -299,7 +299,7 @@ def test_pending_review_and_completed_cook_block_purge(tmp_path):
             json={"operation_id": "arch", "base_revision": r["revision_id"]})
         assert archived.status_code == 200
         deps = purge_preview(client, "/api/recipes/" + r["id"], headers=auth)
-        assert deps["dependent_cook_reviews"] == 1
+        assert deps["dependent_cook_review_count"] == 1
         blocked = client.post("/api/recipes/" + r["id"] + "/purge", headers=auth,
             json={"operation_id": "purge1", "base_revision": r["revision_id"], "preview_digest": deps["preview_digest"]})
         assert blocked.status_code == 409
@@ -307,8 +307,8 @@ def test_pending_review_and_completed_cook_block_purge(tmp_path):
         completed = finish(client, auth, current, "complete")
         assert completed.status_code == 201
         deps_after = purge_preview(client, "/api/recipes/" + r["id"], headers=auth)
-        assert "dependent_cook_reviews" not in deps_after
-        assert deps_after["dependent_cooks"] == 1
+        assert "dependent_cook_review_count" not in deps_after
+        assert deps_after["dependent_cook_record_count"] == 1
         blocked_after = client.post("/api/recipes/" + r["id"] + "/purge", headers=auth,
             json={"operation_id": "purge2", "base_revision": r["revision_id"], "preview_digest": deps_after["preview_digest"]})
         assert blocked_after.status_code == 409
@@ -336,7 +336,7 @@ def test_empty_amount_rejected_and_edits_and_observation_fidelity(tmp_path):
         assert effect["actual"] == "80" and effect["note"] == "Less oil"
         assert effect["changes"][0]["before"] == "100" and effect["changes"][0]["after"] == "20"
         assert done.json()["discrepancies"] == "Used oil" and done.json()["retained"] == "Saved 20 g"
-        assert client.get("/api/cooks/" + done.json()["id"] + "/proposal", headers=other_auth).status_code == 404
+        assert client.get("/api/cook-records/" + done.json()["id"] + "/proposal", headers=other_auth).status_code == 404
         with sqlite3.connect(db) as c:
             envelopes = [json.loads(row[0]) for row in c.execute(
                 "SELECT envelope FROM observations WHERE operation_id='override' AND event_key LIKE 'cook.consume.%'"

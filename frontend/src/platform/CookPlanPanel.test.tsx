@@ -32,7 +32,7 @@ const plan = {
   requirements: [
     {
       id: "herb",
-      line_id: "line",
+      ingredient_id: "line",
       original: "oregano",
       food: "fresh oregano",
       choices: [
@@ -76,7 +76,7 @@ test("explicit choices and scaling are submitted separately from the recipe", as
   await screen.findByText("Cooking plan saved.");
   await waitFor(() =>
     expect(request).toHaveBeenLastCalledWith(
-      "/recipes/recipe/cook-plan",
+      "/recipes/recipe/cooking-plan",
       "PUT",
       expect.objectContaining({
         scale: "3/2",
@@ -293,7 +293,7 @@ test("a changed child shows both revisions and approval previews without saving"
 
   await waitFor(() =>
     expect(request).toHaveBeenLastCalledWith(
-      "/recipes/recipe/cook-plan/preview",
+      "/recipes/recipe/cooking-plan/preview",
       "POST",
       expect.anything(),
     ),

@@ -19,7 +19,7 @@ type Candidate = {
 export type FoodProposal = {
   id: string;
   revision_id: string;
-  occurrence_id: string;
+  ingredient_id: string;
   choice: Position;
   state: "open" | "approved" | "cancelled" | "superseded";
   stale: boolean;
@@ -68,7 +68,7 @@ export type FoodProposal = {
 /** A comparison as its recipe lists it. */
 type ProposalSummary = Pick<
   FoodProposal,
-  "id" | "state" | "occurrence_id" | "choice"
+  "id" | "state" | "ingredient_id" | "choice"
 >;
 type Selected = { food_id: string; name: string; form: string; how: string };
 
@@ -234,10 +234,10 @@ export function FoodResolutionPanel({
     const found = await read<{
       proposals: ProposalSummary[];
       line: LineChoices;
-    }>(base + "?occurrence_id=" + encodeURIComponent(line.id!));
+    }>(base + "?ingredient_id=" + encodeURIComponent(line.id!));
     if (!found) return;
     const proposals = found.proposals.filter(
-      (p) => p.state === "open" && p.occurrence_id === line.id,
+      (p) => p.state === "open" && p.ingredient_id === line.id,
     );
     const choices = found.line.choices;
     const wantedChoice =
@@ -271,7 +271,7 @@ export function FoodResolutionPanel({
   const create = (rank: boolean) =>
     write<FoodProposal>(base, "POST", {
       base_revision: recipe.revision_id,
-      occurrence_id: line.id,
+      ingredient_id: line.id,
       choice: target
         ? { requirement: target.requirement, choice: target.choice }
         : null,

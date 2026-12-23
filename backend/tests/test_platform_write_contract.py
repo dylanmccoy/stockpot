@@ -39,15 +39,15 @@ UNKEYED = {
     "POST /api/measurements/temperature": "read only",
     "POST /api/measurements/sum": "read only",
     "POST /api/recipes/{recipe_id}/measurements": "read only",
-    "POST /api/recipes/{recipe_id}/cook-plan/preview": "read only",
+    "POST /api/recipes/{recipe_id}/cooking-plan/preview": "read only",
     "POST /api/components/review": "read only",
     "POST /api/meals/review": "read only",
     "POST /api/recipes/{recipe_id}/promote-group/preview": "read only",
     "POST /api/interchange/preview": "read only",
     "POST /api/imports/{import_id}/regenerate/preview": "read only",
     "POST /api/recipes/{recipe_id}/prompt-exchanges/preview": "read only",
-    "POST /api/conversions/{conversion_id}/transfer/preview": "read only",
-    "POST /api/conversions/{conversion_id}/availability": "read only, one question to the local queue",
+    "POST /api/engineering-conversions/{engineering_conversion_id}/transfer/preview": "read only",
+    "POST /api/engineering-conversions/{engineering_conversion_id}/availability": "read only, one question to the local queue",
     "POST /api/stock/settings/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/prompt-exchanges/{exchange_id}/validate": "replaces the pending answer with the one sent",
@@ -67,7 +67,7 @@ STALE = {
     "PUT /api/recipes/{recipe_id}": {"base_revision": "recipe_changed"},
     "POST /api/recipes/{recipe_id}/archive": {"base_revision": "recipe_changed"},
     "POST /api/recipes/{recipe_id}/unarchive": {"base_revision": "recipe_changed"},
-    "POST /api/recipes/{recipe_id}/fork": {"base_revision": "recipe_changed"},
+    "POST /api/recipes/{recipe_id}/variants": {"base_revision": "recipe_changed"},
     "POST /api/recipes/{recipe_id}/restore": {"base_revision": "recipe_changed"},
     "POST /api/recipes/{recipe_id}/purge": {"base_revision": "recipe_changed", "preview_digest": "preview_changed"},
     "PUT /api/recipes/{recipe_id}/interchange": {"base_revision": "recipe_changed"},
@@ -85,22 +85,22 @@ STALE = {
     "POST /api/image-sources/{source_id}/approve": {"version": "transcript_changed"},
     "DELETE /api/image-sources/{source_id}": {"version": "transcript_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
-    "PUT /api/recipes/{recipe_id}/cook-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
-    "DELETE /api/recipes/{recipe_id}/cook-plan": {"version": "cooking_plan_changed"},
-    "POST /api/recipes/{recipe_id}/cook-plan/groceries": {"version": "cooking_plan_changed"},
+    "PUT /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
+    "DELETE /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed"},
+    "POST /api/recipes/{recipe_id}/cooking-plan/groceries": {"version": "cooking_plan_changed"},
     "POST /api/recipes/{recipe_id}/cook-reviews": {
         "version": "cooking_plan_changed", "base_revision": "cooking_plan_changed"},
     "PUT /api/groceries/{identity}": {"version": "grocery_list_changed"},
     "DELETE /api/groceries/{identity}": {"version": "grocery_list_changed"},
     "POST /api/groceries/{identity}/receive": {"version": "grocery_list_changed"},
     "POST /api/groceries/purchase-defaults": {"version": "package_size_changed"},
-    "POST /api/recipes/{recipe_id}/conversions": {"base_revision": "recipe_changed"},
-    "PATCH /api/conversions/{conversion_id}": {"version": "engineering_conversion_changed"},
-    "POST /api/conversions/{conversion_id}/approve": {"version": "engineering_conversion_changed"},
-    "POST /api/conversions/{conversion_id}/reject": {"version": "engineering_conversion_changed"},
-    "POST /api/conversions/{conversion_id}/cancel": {"version": "engineering_conversion_changed"},
-    "POST /api/conversions/{conversion_id}/generate": {"version": "engineering_conversion_changed"},
-    "POST /api/conversions/{conversion_id}/transfer": {
+    "POST /api/recipes/{recipe_id}/engineering-conversions": {"base_revision": "recipe_changed"},
+    "PATCH /api/engineering-conversions/{engineering_conversion_id}": {"version": "engineering_conversion_changed"},
+    "POST /api/engineering-conversions/{engineering_conversion_id}/approve": {"version": "engineering_conversion_changed"},
+    "POST /api/engineering-conversions/{engineering_conversion_id}/reject": {"version": "engineering_conversion_changed"},
+    "POST /api/engineering-conversions/{engineering_conversion_id}/cancel": {"version": "engineering_conversion_changed"},
+    "POST /api/engineering-conversions/{engineering_conversion_id}/generate": {"version": "engineering_conversion_changed"},
+    "POST /api/engineering-conversions/{engineering_conversion_id}/transfer": {
         "version": "engineering_conversion_changed", "preview_digest": "preview_changed"},
     "POST /api/stock/change": {"version": "stock_changed"},
     "POST /api/stock/recalibrate-package": {"version": "stock_changed"},
@@ -116,15 +116,15 @@ STALE = {
 # Fields with one of those names that the stale edit test does not send, and why.
 NOT_STALE = {
     ("POST /api/recipes", "base_revision"): "a new recipe has no earlier revision",
-    ("POST /api/recipes/{recipe_id}/fork", "revision_id"): "names the revision to copy",
+    ("POST /api/recipes/{recipe_id}/variants", "revision_id"): "names the revision to copy",
     ("POST /api/recipes/{recipe_id}/restore", "revision_id"): "names the revision to restore",
     ("POST /api/learning/replay", "version"): "names the rule to replay",
-    ("POST /api/conversions/{conversion_id}/generate/cancel", "job_id"): "names the job to stop",
-    ("POST /api/recipes/{recipe_id}/conversions", "response_digest"): "sent with an exchange, covered by E03A2",
+    ("POST /api/engineering-conversions/{engineering_conversion_id}/generate/cancel", "job_id"): "names the job to stop",
+    ("POST /api/recipes/{recipe_id}/engineering-conversions", "response_digest"): "sent with an exchange, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "base_revision"): "sent with a preview, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "preview_digest"): "sent with a preview, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/food-proposals", "base_revision"): "404 unless it was a revision, covered by P22A2",
-    ("POST /api/conversions/{conversion_id}/transfer", "target_revision"): "404 unless it was a revision, "
+    ("POST /api/engineering-conversions/{engineering_conversion_id}/transfer", "target_revision"): "404 unless it was a revision, "
                                                                           "covered by E03A2",
     ("POST /api/stock/recalibrate-package", "default_version"): "optional, covered by P29",
 }
@@ -173,14 +173,14 @@ class Kitchen:
 
     def plan(self):
         recipe = self.recipe()
-        url = f"/api/recipes/{recipe['id']}/cook-plan"
+        url = f"/api/recipes/{recipe['id']}/cooking-plan"
         view = self.client.get(url).json()
         return recipe, self.send("PUT", url, {"base_revision": view["revision_id"], "version": 0, "scale": "1",
                                               "checked": [], "component_choices": [], "selections": view["selections"]})
 
     def reviewable(self):
         recipe, plan = self.plan()
-        view = self.client.get(f"/api/recipes/{recipe['id']}/cook-plan").json()
+        view = self.client.get(f"/api/recipes/{recipe['id']}/cooking-plan").json()
         rows = {row["requirement_id"]: [row["choice_id"], row["food_id"]] for row in view["stock_check"]["rows"]}
         return recipe, {"version": plan["version"], "base_revision": plan["revision_id"], "choices": rows}
 
@@ -189,7 +189,7 @@ class Kitchen:
         self.send("POST", "/api/groceries/purchase-defaults",
                   {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0})
         recipe, plan = self.plan()
-        draft = self.send("POST", f"/api/recipes/{recipe['id']}/cook-plan/groceries", {"version": plan["version"]})
+        draft = self.send("POST", f"/api/recipes/{recipe['id']}/cooking-plan/groceries", {"version": plan["version"]})
         line = {"id": draft["lines"][0]["id"], "package_size": "500", "packages": 2, "selected": True,
             "unit": None, "purchase_amount": None}
         return self.send("PUT", f"/api/groceries/{draft['id']}", {"version": draft["version"], "lines": [line]})
@@ -208,7 +208,7 @@ class Kitchen:
 
     def conversion(self, *actions):
         recipe = self.recipe()
-        return self.send("POST", f"/api/recipes/{recipe['id']}/conversions",
+        return self.send("POST", f"/api/recipes/{recipe['id']}/engineering-conversions",
                          {"base_revision": recipe["revision_id"], "document": graph(recipe, *actions)})
 
     def image(self):
@@ -279,7 +279,7 @@ def _(k):
 
 
 @sample("POST /api/recipes/{recipe_id}/restore")
-@sample("POST /api/recipes/{recipe_id}/fork")
+@sample("POST /api/recipes/{recipe_id}/variants")
 def _(k):
     first, head = k.edited()
     return {"recipe_id": first["id"]}, {"base_revision": head["revision_id"], "revision_id": first["revision_id"]}, {}
@@ -362,7 +362,7 @@ def _(k):
 @sample("POST /api/imports/{import_id}/check")
 def _(k):
     draft = k.capture()
-    stage = k.client.get(f"/api/imports/{draft['id']}/check").json()["stage"]
+    stage = k.client.get(f"/api/imports/{draft['id']}/check").json()["check"]
     k.send("POST", f"/api/imports/{draft['id']}/check/cancel", {"job_id": stage["job_id"]}, keyed=False)
     return {"import_id": draft["id"]}, {"job_id": stage["job_id"]}, {}
 
@@ -372,8 +372,8 @@ def _(k):
     identity = k.sourced()["source_import_id"]
     draft_id = k.client.get(f"/api/imports/{identity}").json()["draft_id"]
     view = k.client.post(f"/api/imports/{identity}/regenerate/preview",
-                         json={"draft_id": draft_id, "stage": "extraction"}).json()
-    return {"import_id": identity}, {"draft_id": draft_id, "stage": "extraction",
+                         json={"draft_id": draft_id, "task": "extraction"}).json()
+    return {"import_id": identity}, {"draft_id": draft_id, "task": "extraction",
                                       "preview_digest": view["preview_digest"]}, {}
 
 
@@ -419,10 +419,10 @@ def _(k):
 # Plans, shopping and cooking
 
 
-@sample("PUT /api/recipes/{recipe_id}/cook-plan")
+@sample("PUT /api/recipes/{recipe_id}/cooking-plan")
 def _(k):
     recipe = k.recipe()
-    view = k.client.get(f"/api/recipes/{recipe['id']}/cook-plan").json()
+    view = k.client.get(f"/api/recipes/{recipe['id']}/cooking-plan").json()
     chosen = deepcopy(view["selections"])
     next(iter(chosen.values()))["explicit"] = True
     return ({"recipe_id": recipe["id"]},
@@ -432,8 +432,8 @@ def _(k):
              "component_choices": [{"path": ["use"], "revision_id": "v", "output_id": "o"}]})
 
 
-@sample("DELETE /api/recipes/{recipe_id}/cook-plan")
-@sample("POST /api/recipes/{recipe_id}/cook-plan/groceries")
+@sample("DELETE /api/recipes/{recipe_id}/cooking-plan")
+@sample("POST /api/recipes/{recipe_id}/cooking-plan/groceries")
 def _(k):
     recipe, plan = k.plan()
     return {"recipe_id": recipe["id"]}, {"version": plan["version"]}, {}
@@ -445,7 +445,7 @@ def _(k):
     return {"recipe_id": recipe["id"]}, body, {"choices": {}}
 
 
-@sample("POST /api/cooks")
+@sample("POST /api/cook-records")
 def _(k):
     return {}, {"review_id": k.review()["id"]}, {"edits": [{"requirement_id": "line", "amount": "1"}]}
 
@@ -481,56 +481,56 @@ def _(k):
 # Conversions and prompts
 
 
-@sample("POST /api/recipes/{recipe_id}/conversions")
+@sample("POST /api/recipes/{recipe_id}/engineering-conversions")
 def _(k):
     recipe = k.recipe()
     return ({"recipe_id": recipe["id"]}, {"base_revision": recipe["revision_id"], "document": graph(recipe)},
             {"document": titled(graph(recipe)), "passages": passage(recipe["document"])})
 
 
-@sample("PATCH /api/conversions/{conversion_id}")
+@sample("PATCH /api/engineering-conversions/{engineering_conversion_id}")
 def _(k):
     opened = k.conversion()
-    return ({"conversion_id": opened["id"]}, {"version": opened["version"], "document": opened["document"]},
+    return ({"engineering_conversion_id": opened["id"]}, {"version": opened["version"], "document": opened["document"]},
             {"document": titled(opened["document"]), "passages": passage(opened["document"]),
              "resolutions": {"action:none": "discarded"}})
 
 
-@sample("POST /api/conversions/{conversion_id}/approve")
+@sample("POST /api/engineering-conversions/{engineering_conversion_id}/approve")
 def _(k):
     opened = k.conversion("Simmer")
-    return {"conversion_id": opened["id"]}, {"version": opened["version"]}, {}
+    return {"engineering_conversion_id": opened["id"]}, {"version": opened["version"]}, {}
 
 
-@sample("POST /api/conversions/{conversion_id}/reject")
-@sample("POST /api/conversions/{conversion_id}/cancel")
+@sample("POST /api/engineering-conversions/{engineering_conversion_id}/reject")
+@sample("POST /api/engineering-conversions/{engineering_conversion_id}/cancel")
 def _(k):
     opened = k.conversion()
-    return {"conversion_id": opened["id"]}, {"version": opened["version"]}, {}
+    return {"engineering_conversion_id": opened["id"]}, {"version": opened["version"]}, {}
 
 
-@sample("POST /api/conversions/{conversion_id}/transfer")
+@sample("POST /api/engineering-conversions/{engineering_conversion_id}/transfer")
 def _(k):
     opened = k.conversion()
     recipe = k.client.get("/api/recipes/" + opened["recipe_id"]).json()
     head = k.send("PUT", "/api/recipes/" + recipe["id"],
                   {"document": {**recipe["document"], "title": "Stew"}, "base_revision": recipe["revision_id"]})
     body = {"version": opened["version"], "target_revision": head["revision_id"]}
-    preview = k.send("POST", f"/api/conversions/{opened['id']}/transfer/preview", body, keyed=False)
-    return {"conversion_id": opened["id"]}, {**body, "preview_digest": preview["preview_digest"]}, {}
+    preview = k.send("POST", f"/api/engineering-conversions/{opened['id']}/transfer/preview", body, keyed=False)
+    return {"engineering_conversion_id": opened["id"]}, {**body, "preview_digest": preview["preview_digest"]}, {}
 
 
-@sample("POST /api/conversions/{conversion_id}/generate")
+@sample("POST /api/engineering-conversions/{engineering_conversion_id}/generate")
 def _(k):
     opened = k.conversion()
-    return {"conversion_id": opened["id"]}, {"version": opened["version"]}, {}
+    return {"engineering_conversion_id": opened["id"]}, {"version": opened["version"]}, {}
 
 
-@sample("POST /api/conversions/{conversion_id}/generate/cancel")
+@sample("POST /api/engineering-conversions/{engineering_conversion_id}/generate/cancel")
 def _(k):
     opened = k.conversion()
-    asked = k.send("POST", f"/api/conversions/{opened['id']}/generate", {"version": opened["version"]})
-    return {"conversion_id": opened["id"]}, {"job_id": asked["generation"]["job_id"]}, {}
+    asked = k.send("POST", f"/api/engineering-conversions/{opened['id']}/generate", {"version": opened["version"]})
+    return {"engineering_conversion_id": opened["id"]}, {"job_id": asked["generation"]["job_id"]}, {}
 
 
 @sample("POST /api/recipes/{recipe_id}/prompt-exchanges")
@@ -634,7 +634,7 @@ def _(k):
 @sample("POST /api/recipes/{recipe_id}/food-proposals")
 def _(k):
     recipe = k.send("POST", "/api/recipes", {"document": {"title": "Soup", "ingredients": [{"text": "1 onion"}]}})
-    body = {"base_revision": recipe["revision_id"], "occurrence_id": recipe["document"]["ingredients"][0]["id"],
+    body = {"base_revision": recipe["revision_id"], "ingredient_id": recipe["document"]["ingredients"][0]["id"],
             "choice": None, "rank": True}
     return {"recipe_id": recipe["id"]}, body, {"choice": {"requirement": 0, "choice": 0}, "rank": False}
 
@@ -669,7 +669,7 @@ def measured(k):
                                                         "ingredients": [{"text": "2 glugs milk"}]}})
     url = f"/api/recipes/{recipe['id']}/food-proposals"
     view = k.send("POST", url, {"base_revision": recipe["revision_id"], "task": "measurement-spans",
-                                "occurrence_id": recipe["document"]["ingredients"][0]["id"], "choice": None,
+                                "ingredient_id": recipe["document"]["ingredients"][0]["id"], "choice": None,
                                 "rank": True})
     terms = [{"field": "quantity", "start": 0, "end": 1, "kind": "number", "value": "3", "reason": None},
              {"field": "unit", "start": 2, "end": 7, "kind": "unknown", "value": None, "reason": "unfamiliar"},

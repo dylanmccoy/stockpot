@@ -79,13 +79,13 @@ def recipe(client, auth, recipe_id):
 
 def preview(client, auth, draft, stage="extraction", status=200):
     response = post(client, auth, f"/api/imports/{draft['id']}/regenerate/preview",
-                    draft_id=draft["draft_id"], stage=stage)
+                    draft_id=draft["draft_id"], task=stage)
     assert response.status_code == status, response.text
     return response.json()
 
 
 def submission(draft, view, stage="extraction", key="regenerate"):
-    return {"operation_id": key, "draft_id": draft["draft_id"], "stage": stage,
+    return {"operation_id": key, "draft_id": draft["draft_id"], "task": stage,
             "preview_digest": view["preview_digest"]}
 
 
@@ -148,7 +148,7 @@ def test_regenerate_b_keeps_a_and_corrected_sugar(client, auth, monkeypatch):
     assert view["selected"] == {"index": 1, "title": "Glaze"}
     result = regenerate(client, auth, glaze, view=view)
 
-    assert (result["outcome"], result["stage"]) == ("proposed", "extraction")
+    assert (result["outcome"], result["task"]) == ("proposed", "extraction")
     listed = client.get("/api/imports", headers=auth).json()["imports"]
     proposal = client.get(f"/api/imports/{result['proposal_import_id']}", headers=auth).json()
     assert len(listed) == count + 1
@@ -254,7 +254,7 @@ def test_same_interpretation_creates_no_proposal(app, client, auth):
 
     result = regenerate(client, auth, glaze)
 
-    assert result == {"import_id": glaze["id"], "stage": "extraction", "outcome": "no_change", "run_id": None, "job_id": None,
+    assert result == {"import_id": glaze["id"], "task": "extraction", "outcome": "no_change", "run_id": None, "job_id": None,
                       "proposal_import_id": None}
     assert snapshot(app, "imports", "import_runs") == before
 
@@ -479,7 +479,7 @@ def test_notes_regeneration_keeps_core(client, auth, queue, clock, worker):
     assert sent(queue)[0] == GLAZE_EXCERPT
     assert after["notes"]["job_id"] == result["job_id"]
     assert after["notes"]["result"] == {"notes": [{"locator": 12, "text": "Keeps two days."}]}
-    assert (after["stage"], after["attempts"]) == (before["stage"], before["attempts"])
+    assert (after["check"], after["attempts"]) == (before["check"], before["attempts"])
     assert client.get(f"/api/imports/{draft['id']}", headers=auth).json()["document"] == draft["document"]
 
 
@@ -488,13 +488,13 @@ def test_only_changed_stage_inputs_become_stale(monkeypatch, client, auth, queue
     check_post(client, auth, draft, None, "notes", task="supplemental-notes")
     answer(queue, clock, worker, {"notes": [6]})
     view = check(client, auth, draft)
-    assert (view["stage"]["input_changed"], view["notes"]["input_changed"]) == (False, False)
+    assert (view["check"]["input_changed"], view["notes"]["input_changed"]) == (False, False)
 
     monkeypatch.setitem(stages.TASKS[selection.NOTES_TASK], "versions",
                         {**selection.NOTES_VERSIONS, "prompt": "2"})
 
     view = check(client, auth, draft)
-    assert (view["stage"]["input_changed"], view["notes"]["input_changed"]) == (False, True)
+    assert (view["check"]["input_changed"], view["notes"]["input_changed"]) == (False, True)
 
 
 def test_metadata_only_card_sends_nothing(app, client, auth, queue):
@@ -592,12 +592,12 @@ def test_queued_request_is_cancelled_after_checks_are_turned_off(tmp_path, app, 
             session = again.post("/api/login", json={"username": "alice", "password": "password123"})
             headers = {"Authorization": "Bearer " + session.json()["token"]}
             seen = check(again, headers, draft)
-            assert (seen["verification"], seen["stage"]["state"]) == ("disabled", "queued")
+            assert (seen["verification"], seen["check"]["state"]) == ("disabled", "queued")
 
             cancelled = post(again, headers, f"/api/imports/{draft['id']}/check/cancel", job_id=queued["job_id"])
 
             assert cancelled.status_code == 200, cancelled.text
-            assert cancelled.json()["stage"]["state"] == "cancelled"
+            assert cancelled.json()["check"]["state"] == "cancelled"
     finally:
         off.state.engine.dispose()
 
@@ -609,7 +609,7 @@ def test_check_explains_policy_skip(tmp_path, queue):
         with TestClient(application) as client:
             auth = register(client)
             view = check(client, auth, capture(client, auth, body=TWO_CARDS))
-            assert (view["stage"], view["skip_reason"]) == (None, "confident_draft")
+            assert (view["check"], view["skip_reason"]) == (None, "confident_draft")
     finally:
         application.state.engine.dispose()
 
@@ -623,7 +623,7 @@ def failed_check(client, auth, queue, clock, worker, key="capture", **job):
     return draft
 
 
-def latest(client, auth, draft, task="stage"):
+def latest(client, auth, draft, task="check"):
     return check(client, auth, draft)[task]
 
 
@@ -691,7 +691,7 @@ def test_submission_cancelled_in_flight_costs_one(client, auth, queue, clock, wo
     drain(worker, clock)
 
     view = check(client, auth, draft)
-    assert (view["stage"]["state"], view["guards"]["calls"]["used"]) == ("cancelled", 1)
+    assert (view["check"]["state"], view["guards"]["calls"]["used"]) == ("cancelled", 1)
 
 
 def test_call_limit_keeps_partial_result(monkeypatch, client, auth, queue, clock, worker):
@@ -703,14 +703,14 @@ def test_call_limit_keeps_partial_result(monkeypatch, client, auth, queue, clock
     drain(worker, clock)
 
     view = check(client, auth, draft)
-    assert (view["stage"]["state"], view["stage"]["problem"]) == ("needs_attention", "limit_reached")
-    assert [line["locator"] for line in view["stage"]["result"]["recipes"][0]["ingredients"]] == [8, 9]
+    assert (view["check"]["state"], view["check"]["problem"]) == ("needs_attention", "limit_reached")
+    assert [line["locator"] for line in view["check"]["result"]["recipes"][0]["ingredients"]] == [8, 9]
     assert view["guards"]["exhausted"] == ["calls"]
 
-    check_post(client, auth, draft, view["stage"]["job_id"], "more", **{"continue": True})
+    check_post(client, auth, draft, view["check"]["job_id"], "more", **{"continue": True})
     answer(queue, clock, worker, {"recipes": [{"steps": [11]}]})
     done = latest(client, auth, draft)
-    assert (done["state"], done["attempt"]) == ("complete", view["stage"]["attempt"])
+    assert (done["state"], done["attempt"]) == ("complete", view["check"]["attempt"])
     assert [line["locator"] for line in done["result"]["recipes"][0]["ingredients"]] == [8, 9]
     keys = [body["idempotency_key"] for body in queue.submissions]
     assert keys[-1].endswith(":1") and len(keys) == len(set(keys))
@@ -738,7 +738,7 @@ def test_extension_never_restores_retries(monkeypatch, app, client, auth, queue,
     monkeypatch.setattr(stages, "MAX_CALLS", 4)
     view = check_post(client, auth, draft, after, "extend", **{"continue": True})
 
-    assert view["stage"]["job_id"] == after
+    assert view["check"]["job_id"] == after
     assert view["guards"]["calls"] == {"used": 4, "limit": 8}
     assert view["guards"]["attempts"] == {"used": 4, "limit": 4}
     refused = check_post(client, auth, draft, after, "still", status=409)
@@ -758,7 +758,7 @@ def test_time_extension_permits_no_fourth_retry(client, auth, queue, clock, work
 
     view = check_post(client, auth, draft, after, "more-time", budget="active_seconds", **{"continue": True})
 
-    assert view["stage"]["job_id"] == after
+    assert view["check"]["job_id"] == after
     check_post(client, auth, draft, after, "fourth", status=409)
     drain(worker, clock, ticks=3)
     assert len(queue.submissions) == 4
@@ -796,14 +796,14 @@ def test_refused_submission_costs_one_call(client, auth, queue, clock, worker, c
 
     view = check(client, auth, draft)
 
-    assert view["stage"]["state"] == ("cancelled" if cancelled else "failed")
+    assert view["check"]["state"] == ("cancelled" if cancelled else "failed")
     assert (view["guards"]["calls"]["used"], view["guards"]["active_seconds"]) == (1, 0)
 
 
 @pytest.mark.parametrize("ending", ["cancelled", "provider_failed"])
 def test_retry_keeps_feedback_past_a_row_that_judged_nothing(client, auth, queue, clock, worker, ending):
     draft = failed_steps(client, auth, queue, clock, worker)
-    queued = check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "retry")["stage"]
+    queued = check_post(client, auth, draft, latest(client, auth, draft)["job_id"], "retry")["check"]
     if ending == "cancelled":
         response = post(client, auth, f"/api/imports/{draft['id']}/check/cancel", job_id=queued["job_id"])
         assert response.status_code == 200, response.text
@@ -833,7 +833,7 @@ def test_notes_grant_replay_preserves_core_limits(monkeypatch, app, client, auth
     assert rows(app, "SELECT task, budget FROM import_stage_grants") == [
         {"task": "supplemental-notes", "budget": "calls"}]
     assert rows(app, "SELECT COUNT(*) AS n FROM import_stages WHERE task = 'supplemental-notes'") == [{"n": 1}]
-    refused = check_post(client, auth, draft, core["stage"]["job_id"], "core", status=409)
+    refused = check_post(client, auth, draft, core["check"]["job_id"], "core", status=409)
     assert f"{used} queue calls" in refused["detail"]["message"]
     changed = check_post(client, auth, draft, None, "more", status=409, task="supplemental-notes",
                          budget="calls", **{"continue": True})
@@ -894,7 +894,7 @@ def test_extension_reopens_only_named_budget(client, auth, queue, clock, worker)
 
     view = check_post(client, auth, draft, after, "more", budget="active_seconds", **{"continue": True})
 
-    assert view["stage"]["state"] == "queued"
+    assert view["check"]["state"] == "queued"
     assert view["guards"]["active_limit_seconds"] == 7200
     assert view["guards"]["calls"] == {"used": 1, "limit": 100}
     assert view["notes_guards"]["active_limit_seconds"] == 3600
@@ -917,13 +917,13 @@ def test_extension_budget_choice(monkeypatch, app, client, auth, queue, clock, w
 
     view = check_post(client, auth, draft, after, "calls", budget="calls", **{"continue": True})
 
-    assert view["stage"]["job_id"] == after and view["guards"]["exhausted"] == ["active_seconds"]
+    assert view["check"]["job_id"] == after and view["guards"]["exhausted"] == ["active_seconds"]
     assert rows(app, "SELECT budget, allowance FROM import_stage_grants") == [{"budget": "calls", "allowance": 2.0}]
     check_post(client, auth, draft, after, "calls", budget="calls", **{"continue": True})
     assert len(queue.submissions) == 1
     # Only one budget is now used up, so none has to be named.
     last = check_post(client, auth, draft, after, "time", **{"continue": True})
-    assert last["stage"]["state"] == "queued" and last["guards"]["exhausted"] == []
+    assert last["check"]["state"] == "queued" and last["guards"]["exhausted"] == []
 
 
 def test_complete_result_starts_new_lineage(client, auth, queue, clock, worker):
@@ -932,7 +932,7 @@ def test_complete_result_starts_new_lineage(client, auth, queue, clock, worker):
         regenerate(client, auth, draft, stage="source-selection", key=f"regenerate-{number}")
         answer(queue, clock, worker, GLAZE_ANSWER)
     view = check(client, auth, draft)
-    assert (view["stage"]["attempt"], view["guards"]["attempts"]["used"]) == (3, 1)
+    assert (view["check"]["attempt"], view["guards"]["attempts"]["used"]) == (3, 1)
     assert len({body["idempotency_key"] for body in queue.submissions}) == len(queue.submissions)
 
     regenerate(client, auth, draft, stage="source-selection", key="failing")
@@ -1111,7 +1111,7 @@ def test_result_names_frozen_inputs(client, auth, queue, clock, worker):
 
     stage = stage_of(client, auth, draft)
 
-    assert (stage["input_digest"], stage["stage_digest"]) == (draft["source"]["digest"], view["input_digest"])
+    assert (stage["input_digest"], stage["task_digest"]) == (draft["source"]["digest"], view["input_digest"])
     assert (stage["card"], stage["attempt"]) == (1, 2)
     assert stage["versions"] == view["current_version"]
 
@@ -1127,7 +1127,7 @@ def test_regeneration_requires_household(app, client, auth, queue, clock, worker
 
     for who, status in (({}, 401), (bob, 404)):
         responses = [
-            post(client, who, base + "/regenerate/preview", draft_id=glaze["draft_id"], stage="extraction"),
+            post(client, who, base + "/regenerate/preview", draft_id=glaze["draft_id"], task="extraction"),
             post(client, who, base + "/regenerate", **body),
             post(client, who, base + "/check", operation_id="x", job_id=view["previous_id"]),
         ]
@@ -1138,10 +1138,10 @@ def test_regeneration_requires_household(app, client, auth, queue, clock, worker
 
 @pytest.mark.parametrize("url, body", [
     ("/regenerate/preview", {"draft_id": "r"}),
-    ("/regenerate/preview", {"draft_id": "r", "stage": "cards"}),
-    ("/regenerate/preview", {"draft_id": "r", "stage": "extraction", "force": True}),
-    ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "k"}),
-    ("/regenerate", {"draft_id": "r", "stage": "extraction", "operation_id": "internal:k",
+    ("/regenerate/preview", {"draft_id": "r", "task": "cards"}),
+    ("/regenerate/preview", {"draft_id": "r", "task": "extraction", "force": True}),
+    ("/regenerate", {"draft_id": "r", "task": "extraction", "operation_id": "k"}),
+    ("/regenerate", {"draft_id": "r", "task": "extraction", "operation_id": "internal:k",
                      "preview_digest": "d"}),
     ("/check", {"operation_id": "k", "job_id": None, "budget": "attempts", "continue": True}),
     ("/check", {"operation_id": "internal:k", "job_id": None}),

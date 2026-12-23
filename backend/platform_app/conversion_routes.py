@@ -13,55 +13,55 @@ def install(app, authenticate, engine, provider, worker_status):
         return {**view, "local": {**conversion_generate.local(engine, actor, view["id"], provider),
                                   "worker": worker_status()}}
 
-    @app.get("/api/recipes/{recipe_id}/conversions")
+    @app.get("/api/recipes/{recipe_id}/engineering-conversions")
     def list_conversions(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"engineering_conversions": conversion.listing(connection, actor, recipe_id)}
 
-    @app.post("/api/recipes/{recipe_id}/conversions", status_code=201)
+    @app.post("/api/recipes/{recipe_id}/engineering-conversions", status_code=201)
     def open_conversion(recipe_id: str, payload: conversion.Create, actor=Depends(authenticate)):
         return live(actor, conversion.create(engine, actor, recipe_id, payload))
 
-    @app.get("/api/conversions/{conversion_id}")
-    def read_conversion(conversion_id: str, actor=Depends(authenticate)):
+    @app.get("/api/engineering-conversions/{engineering_conversion_id}")
+    def read_conversion(engineering_conversion_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            view = conversion.read(connection, actor, conversion_id)
+            view = conversion.read(connection, actor, engineering_conversion_id)
         return live(actor, view)
 
-    @app.post("/api/conversions/{conversion_id}/generate")
+    @app.post("/api/engineering-conversions/{engineering_conversion_id}/generate")
     def generate_conversion(
-            conversion_id: str, payload: conversion_generate.Generate, actor=Depends(authenticate)):
-        return live(actor, conversion_generate.request(engine, actor, conversion_id, payload, provider))
+            engineering_conversion_id: str, payload: conversion_generate.Generate, actor=Depends(authenticate)):
+        return live(actor, conversion_generate.request(engine, actor, engineering_conversion_id, payload, provider))
 
-    @app.post("/api/conversions/{conversion_id}/generate/cancel")
-    def cancel_generation(conversion_id: str, payload: conversion_generate.Cancel, actor=Depends(authenticate)):
-        return live(actor, conversion_generate.cancel(engine, actor, conversion_id, payload))
+    @app.post("/api/engineering-conversions/{engineering_conversion_id}/generate/cancel")
+    def cancel_generation(engineering_conversion_id: str, payload: conversion_generate.Cancel, actor=Depends(authenticate)):
+        return live(actor, conversion_generate.cancel(engine, actor, engineering_conversion_id, payload))
 
-    @app.post("/api/conversions/{conversion_id}/availability")
-    def check_availability(conversion_id: str, payload: conversion_generate.Probe, actor=Depends(authenticate)):
-        return conversion_generate.availability(engine, actor, conversion_id, provider)
+    @app.post("/api/engineering-conversions/{engineering_conversion_id}/availability")
+    def check_availability(engineering_conversion_id: str, payload: conversion_generate.Probe, actor=Depends(authenticate)):
+        return conversion_generate.availability(engine, actor, engineering_conversion_id, provider)
 
-    @app.patch("/api/conversions/{conversion_id}")
-    def change_conversion(conversion_id: str, payload: conversion.Change, actor=Depends(authenticate)):
-        return live(actor, conversion.change(engine, actor, conversion_id, payload))
+    @app.patch("/api/engineering-conversions/{engineering_conversion_id}")
+    def change_conversion(engineering_conversion_id: str, payload: conversion.Change, actor=Depends(authenticate)):
+        return live(actor, conversion.change(engine, actor, engineering_conversion_id, payload))
 
-    @app.post("/api/conversions/{conversion_id}/transfer/preview")
+    @app.post("/api/engineering-conversions/{engineering_conversion_id}/transfer/preview")
     def preview_conversion_transfer(
-            conversion_id: str, payload: conversion.TransferPreview, actor=Depends(authenticate)):
-        return conversion.preview_transfer(engine, actor, conversion_id, payload)
+            engineering_conversion_id: str, payload: conversion.TransferPreview, actor=Depends(authenticate)):
+        return conversion.preview_transfer(engine, actor, engineering_conversion_id, payload)
 
-    @app.post("/api/conversions/{conversion_id}/transfer", status_code=201)
-    def transfer_conversion(conversion_id: str, payload: conversion.Transfer, actor=Depends(authenticate)):
-        return live(actor, conversion.transfer(engine, actor, conversion_id, payload))
+    @app.post("/api/engineering-conversions/{engineering_conversion_id}/transfer", status_code=201)
+    def transfer_conversion(engineering_conversion_id: str, payload: conversion.Transfer, actor=Depends(authenticate)):
+        return live(actor, conversion.transfer(engine, actor, engineering_conversion_id, payload))
 
-    @app.post("/api/conversions/{conversion_id}/approve")
-    def approve_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
-        return live(actor, conversion.decide(engine, actor, conversion_id, payload, "approve"))
+    @app.post("/api/engineering-conversions/{engineering_conversion_id}/approve")
+    def approve_conversion(engineering_conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+        return live(actor, conversion.decide(engine, actor, engineering_conversion_id, payload, "approve"))
 
-    @app.post("/api/conversions/{conversion_id}/reject")
-    def reject_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
-        return live(actor, conversion.decide(engine, actor, conversion_id, payload, "reject"))
+    @app.post("/api/engineering-conversions/{engineering_conversion_id}/reject")
+    def reject_conversion(engineering_conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+        return live(actor, conversion.decide(engine, actor, engineering_conversion_id, payload, "reject"))
 
-    @app.post("/api/conversions/{conversion_id}/cancel")
-    def cancel_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
-        return live(actor, conversion.decide(engine, actor, conversion_id, payload, "cancel"))
+    @app.post("/api/engineering-conversions/{engineering_conversion_id}/cancel")
+    def cancel_conversion(engineering_conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+        return live(actor, conversion.decide(engine, actor, engineering_conversion_id, payload, "cancel"))

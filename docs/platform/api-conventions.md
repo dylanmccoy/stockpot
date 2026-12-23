@@ -2,7 +2,7 @@
 
 [Plan](README.md) · [Glossary](../../CONTEXT.md) · [Implementation guide](implementation.md) · [Google AIPs](https://google.aip.dev/general)
 
-New platform routes follow these rules. They adapt Google's API Improvement Proposals (AIPs) to a JSON API with one client.
+Every platform route follows these rules. They adapt Google's API Improvement Proposals (AIPs) to a JSON API with one client.
 Change an existing route only in a PR made for that purpose, with its frontend caller and tests.
 
 ## Rules
@@ -128,9 +128,3 @@ Based on [AIP-142](https://google.aip.dev/142) and [AIP-141](https://google.aip.
 | A `view` field that picks summary or full | Lists are always summaries | No caller needs both |
 
 Revisit the version rule before anything outside this repository calls the API.
-
-## Existing routes that differ
-
-| Where | Now | Rule |
-| --- | --- | --- |
-| Routes and fields named `fork`, `cook-plan`, `cooks`, `conversions`, `occurrence_id`, `stage` or `receipts` | Names the glossary avoids | [Names](#names) |

@@ -78,7 +78,7 @@ export function ConversionTransfer({
     null,
   );
   const [target, setTarget] = useState(review.current_revision);
-  const url = "/conversions/" + review.id + "/transfer";
+  const url = "/engineering-conversions/" + review.id + "/transfer";
 
   const run = (action: () => Promise<void>) =>
     runOnce(async () => {
@@ -97,7 +97,9 @@ export function ConversionTransfer({
 
   async function compare(revision: string) {
     // The draft may have been saved elsewhere since this panel opened.
-    const latest = await read<Conversion>("/conversions/" + review.id);
+    const latest = await read<Conversion>(
+      "/engineering-conversions/" + review.id,
+    );
     if (!latest) return;
     const next = await read<Comparison>(url + "/preview", {
       version: latest.version,

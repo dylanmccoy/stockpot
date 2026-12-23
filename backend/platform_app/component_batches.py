@@ -308,11 +308,11 @@ def _batch(recipe_id, members, shelf):
         lines = recipe_inputs(first.document)
         graph = first.document.get("engineering") or {}
         for requirement in planned["requirements"]:
-            used = lines.get(requirement["line_id"], [])
+            used = lines.get(requirement["ingredient_id"], [])
             pending = requirement["id"] in first.pending
             shown = {name: requirement[name] for name in ("amount", "display", "estimated", "scale_factor")}
             inputs.append({
-                "requirement_id": requirement["id"], "line_id": requirement["line_id"],
+                "requirement_id": requirement["id"], "ingredient_id": requirement["ingredient_id"],
                 "original": requirement["original"], "food": requirement["food"],
                 "food_id": requirement["choice"].get("food_id"), "included": requirement["included"],
                 "optional": requirement["optional"], "selection": requirement["selection"],

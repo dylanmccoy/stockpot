@@ -26,7 +26,7 @@ function proposal(
   return {
     id: "p",
     revision_id: "v",
-    occurrence_id: "onion",
+    ingredient_id: "onion",
     choice: { requirement: 0, choice: 0 },
     state: "open",
     stale: false,
@@ -113,7 +113,7 @@ const listed =
     problem: string | null = null,
   ) =>
   () => ({ proposals, line: { choices, problem } });
-const LIST = "GET /recipes/r/food-proposals?occurrence_id=onion";
+const LIST = "GET /recipes/r/food-proposals?ingredient_id=onion";
 const CREATE = "POST /recipes/r/food-proposals";
 const APPROVE = "POST /food-proposals/p/approve";
 
@@ -560,7 +560,7 @@ test("choosing by hand sends no ranking", async () => {
   expect(calls("POST")[0].body).toMatchObject({
     rank: false,
     base_revision: "v",
-    occurrence_id: "onion",
+    ingredient_id: "onion",
     choice: { requirement: 0, choice: 0 },
   });
   expect(calls("POST")[1].body).toMatchObject({ food_id: "food:red-onion" });

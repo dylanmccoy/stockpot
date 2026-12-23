@@ -453,7 +453,7 @@ def test_proposal_queues_only_its_own_verification(tmp_path, monkeypatch):
             remote.body = page(minutes="40 minutes")
             proposal = refresh(client, alice, recipe).json()
             check = client.get(f"/api/imports/{proposal['import']['id']}/check", headers=alice).json()
-            assert check["stage"] is not None
+            assert check["check"] is not None
             assert len(check["attempts"]) == 1
             # Regeneration is per import: the saved recipe and its source's stages are untouched.
             assert client.get(f"/api/imports/{origin}/check", headers=alice).json() == before

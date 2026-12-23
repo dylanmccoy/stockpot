@@ -93,7 +93,11 @@ type PlanBatch = {
   extra?: string | null;
   retained?: Array<{ path: string[]; amount: string; food: string }>;
   inputs: BatchInput[];
-  unresolved: Array<{ line_id: string; text: string; fragments?: string[] }>;
+  unresolved: Array<{
+    ingredient_id: string;
+    text: string;
+    fragments?: string[];
+  }>;
 };
 export type PlanExpansion = {
   component_choices?: ComponentChoice[];
@@ -499,7 +503,7 @@ export function PlanBatches({
                 <p>Unresolved needs</p>
                 <ul>
                   {batch.unresolved.map((line, i) => (
-                    <li key={line.line_id ?? i}>
+                    <li key={line.ingredient_id ?? i}>
                       {line.text}
                       {line.fragments?.map((fragment, j) => (
                         <span key={j}> · {fragment}</span>

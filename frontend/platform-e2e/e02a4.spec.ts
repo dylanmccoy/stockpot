@@ -296,7 +296,7 @@ async function open(
   });
   expect(created.status()).toBe(201);
   const recipe = await created.json();
-  const url = `${apiUrl}/api/recipes/${recipe.id}/cook-plan`;
+  const url = `${apiUrl}/api/recipes/${recipe.id}/cooking-plan`;
   if (scale2) {
     const plan = await (await request.get(url, { headers })).json();
     const saved = await request.put(url, {

@@ -444,7 +444,7 @@ def _holder(connection, exchange_id: str) -> str | None:
 def _require_unheld(connection, exchange_id: str) -> None:
     if holder := _holder(connection, exchange_id):
         raise HTTPException(409, {"message": "A conversion draft holds this response. Finish it there.",
-                                  "conversion_id": holder})
+                                  "engineering_conversion_id": holder})
 
 
 def _purpose(row):
@@ -467,7 +467,7 @@ def _format_exchange(connection, row: dict[str, Any], current_revision: str | No
         "draft_response": draft,
         "draft_format": row["draft_format"],
         "response_digest": None if draft is None else response_digest(row["draft_format"], draft),
-        "conversion_id": _holder(connection, row["id"]),
+        "engineering_conversion_id": _holder(connection, row["id"]),
         "applied_revision": row["applied_revision"],
         "created_at": row["created_at"],
         "providers_enabled": False,
@@ -550,7 +550,7 @@ def list_exchanges(engine, actor, recipe_id: str) -> list[dict[str, Any]]:
             id=recipe_id, household=actor["household_id"]).mappings().all()
         return [{"id": row["id"], "recipe_id": row["recipe_id"], "purpose": _purpose(row), "state": row["state"],
                  "base_revision": row["base_revision"], "stale": row["base_revision"] != current["revision_id"],
-                 "conversion_id": _holder(connection, row["id"]), "created_at": row["created_at"]} for row in rows]
+                 "engineering_conversion_id": _holder(connection, row["id"]), "created_at": row["created_at"]} for row in rows]
 
 
 def _read_response(payload, document, engineering: bool):

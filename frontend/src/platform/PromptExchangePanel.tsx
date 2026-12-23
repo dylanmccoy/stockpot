@@ -38,7 +38,7 @@ type Exchange = {
   draft_response: string | null;
   draft_format: Format | null;
   response_digest: string | null;
-  conversion_id: string | null;
+  engineering_conversion_id: string | null;
   prompt_sha256: string;
   created_at: string;
 };
@@ -64,12 +64,12 @@ function place(path: string) {
 /** An exchange as its recipe lists it. */
 type ExchangeSummary = Pick<
   Exchange,
-  "id" | "purpose" | "state" | "conversion_id"
+  "id" | "purpose" | "state" | "engineering_conversion_id"
 >;
 
 const unfinished = (item: ExchangeSummary) =>
   item.purpose === "engineering" &&
-  !item.conversion_id &&
+  !item.engineering_conversion_id &&
   (item.state === "exported" || item.state === "validated");
 
 export function RelinkWarnings({
@@ -290,7 +290,7 @@ export function PromptExchangePanel({
 
   async function openReview() {
     const review = await write<Conversion>(
-      `/recipes/${recipe.id}/conversions`,
+      `/recipes/${recipe.id}/engineering-conversions`,
       "POST",
       {
         base_revision: exchange!.base_revision,

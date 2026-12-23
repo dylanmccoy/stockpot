@@ -31,10 +31,10 @@ def test_a_cause_the_client_can_act_on_has_its_own_code(platform, alice):  # noq
     reused = alice.post("/api/recipes", json={"operation_id": "one", "document": {"title": "Stew"}})
     assert refused(reused) == (409, "key_reused")
     url, base = f"/api/recipes/{soup['id']}", {"base_revision": soup["revision_id"]}
-    draft = alice.post(url + "/conversions", json={
+    draft = alice.post(url + "/engineering-conversions", json={
         "operation_id": "draft", "document": soup["document"], **base}).json()
     decision = {"version": draft["version"]}
-    path = f"/api/conversions/{draft['id']}/reject"
+    path = f"/api/engineering-conversions/{draft['id']}/reject"
     assert alice.post(path, json={"operation_id": "reject", **decision}).status_code == 200
     assert refused(alice.post(path, json={"operation_id": "again", **decision})) == (409, "already_closed")
     assert alice.post(url + "/archive", json={"operation_id": "archive", **base}).status_code == 200

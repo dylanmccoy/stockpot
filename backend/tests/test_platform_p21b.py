@@ -53,7 +53,7 @@ def test_empty_narrow_answer_expands_once(client, auth, queue, clock, worker):
     queue.complete(PROSE_ANSWER)
     drain(worker, clock)
     view = check(client, auth, draft)
-    assert (view["stage"]["state"], view["stage"]["result"]["abstained"]) == ("complete", False)
+    assert (view["check"]["state"], view["check"]["result"]["abstained"]) == ("complete", False)
     assert [(a["attempt"], a["state"]) for a in view["attempts"]] == [(1, "complete"), (1, "superseded")]
     assert len(queue.submissions) == 2
 
@@ -121,7 +121,7 @@ def test_retry_sends_only_failed_task_with_feedback(client, auth, queue, clock, 
     drain(worker, clock)
 
     view = check(client, auth, draft)
-    assert view["stage"]["state"] == "complete"
+    assert view["check"]["state"] == "complete"
     assert view["notes"]["job_id"] == notes["job_id"] and view["notes"]["state"] == "complete"
     assert [a["attempt"] for a in view["attempts"]] == [2, 1]
 
@@ -295,7 +295,7 @@ def test_notes_do_not_pollute_core_verification(client, auth, queue, clock, work
     drain(worker, clock)
     after = check(client, auth, draft)
     assert after["notes"]["state"] == "complete"
-    assert after["stage"] == before["stage"]
+    assert after["check"] == before["check"]
     assert after["attempts"] == before["attempts"]
 
 

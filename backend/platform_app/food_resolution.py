@@ -75,7 +75,7 @@ class Position(StrictModel):
 
 class Create(Write):
     base_revision: str = Field(min_length=1, max_length=128)
-    occurrence_id: str = Field(min_length=1, max_length=128)
+    ingredient_id: str = Field(min_length=1, max_length=128)
     choice: Position | None = None
     rank: bool = True
     task: Literal["food-rank", "measurement-spans"] = TASK
@@ -405,7 +405,7 @@ def _term_retry_refusal(provider, job, terms):
 
 def _summary(row, recipe):
     return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
-            "occurrence_id": row["occurrence_id"], "choice": _position(row), "task": row["task"], "state": row["state"],
+            "ingredient_id": row["occurrence_id"], "choice": _position(row), "task": row["task"], "state": row["state"],
             "stale": recipe["revision_id"] != row["revision_id"]}
 
 
@@ -421,7 +421,7 @@ def _view(connection, actor, row, provider):
     spans = _spans(row)
     foods = Foods(connection, actor["household_id"])
     view = {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
-            "occurrence_id": row["occurrence_id"],
+            "ingredient_id": row["occurrence_id"],
             "choice": _position(row),
             "task": row["task"], "state": row["state"], "current_revision": recipe["revision_id"], "stale": stale,
             "input_digest": row["digest"], "versions": frozen["versions"],
@@ -454,8 +454,8 @@ def read(engine, actor, proposal_id, provider):
         return _view(connection, actor, _row(connection, actor, proposal_id), provider)
 
 
-def _line(recipe, occurrence_id):
-    line = next((x for x in recipe["document"]["ingredients"] if x["id"] == occurrence_id), None)
+def _line(recipe, ingredient_id):
+    line = next((x for x in recipe["document"]["ingredients"] if x["id"] == ingredient_id), None)
     if not line:
         raise HTTPException(404, "That ingredient is not part of this recipe")
     return line
@@ -481,13 +481,13 @@ def _review_line(line, provider):
     return {"blocked": _no_provider(provider), "problem": span_resolution.blocker(line)}
 
 
-def listing(engine, actor, recipe_id, provider, occurrence_id=None, task=TASK):
+def listing(engine, actor, recipe_id, provider, ingredient_id=None, task=TASK):
     """The recipe's proposals of one task, newest first, and what one of its lines could ask."""
     with read_transaction(engine) as connection:
         recipe = read_recipe(connection, actor, recipe_id)
         line = None
-        if occurrence_id is not None:
-            found = _line(recipe, occurrence_id)
+        if ingredient_id is not None:
+            found = _line(recipe, ingredient_id)
             line = (_review_line(found, provider) if task == span_resolution.TASK
                     else _open_choices(connection, actor["household_id"], found, provider))
         rows = execute(connection, """SELECT * FROM food_proposals WHERE recipe_id = :id AND household_id = :household
@@ -577,7 +577,7 @@ def _supersede(connection, previous, revision_id):
 def _create_review(connection, actor, recipe, payload, provider):
     if payload.choice is not None:
         raise HTTPException(422, "A measurement review takes the whole line")
-    line = _line(recipe, payload.occurrence_id)
+    line = _line(recipe, payload.ingredient_id)
     problem = span_resolution.blocker(line)
     if problem:
         raise HTTPException(422, problem)
@@ -609,7 +609,7 @@ def create(engine, actor, recipe_id, payload, provider):
             raise HTTPException(404, "Revision not found")
         if payload.task == span_resolution.TASK:
             return _create_review(connection, actor, recipe, payload, provider)
-        line = _line(recipe, payload.occurrence_id)
+        line = _line(recipe, payload.ingredient_id)
         reading, saves_reading, (requirement, position) = _target(line, payload.choice)
 
         _supersede(connection, one(connection, """SELECT * FROM food_proposals WHERE recipe_id = :recipe
@@ -920,9 +920,9 @@ def install(app, authenticate, engine, provider, worker_status):
         return live(create(engine, actor, recipe_id, payload, provider))
 
     @app.get("/api/recipes/{recipe_id}/food-proposals")
-    def list_food_proposals(recipe_id: str, occurrence_id: str | None = None,
+    def list_food_proposals(recipe_id: str, ingredient_id: str | None = None,
                             task: Literal["food-rank", "measurement-spans"] = TASK, actor=Depends(authenticate)):
-        return listing(engine, actor, recipe_id, provider, occurrence_id, task)
+        return listing(engine, actor, recipe_id, provider, ingredient_id, task)
 
     @app.get("/api/food-proposals/{proposal_id}")
     def read_food_proposal(proposal_id: str, actor=Depends(authenticate)):

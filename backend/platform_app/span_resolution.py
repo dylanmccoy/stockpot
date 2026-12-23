@@ -575,7 +575,7 @@ def record_challenge(connection, proposal, terms, owner_kind):
 
 
 def challenge(connection, household, proposal_id):
-    row = one(connection, """SELECT id, version, proposal_id, occurrence_id, job_id, input_digest, source_family,
-        reason, parser_version, status FROM challenge_candidates
+    row = one(connection, """SELECT id, version, proposal_id, occurrence_id AS ingredient_id, job_id, input_digest, source_family,
+        reason, parser_version, status AS state FROM challenge_candidates
         WHERE proposal_id = :id AND household_id = :h""", id=proposal_id, h=household)
     return dict(row) if row else None

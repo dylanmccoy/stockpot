@@ -70,19 +70,19 @@ class Bench:
 
     def open(self, recipe=None, document=None):
         recipe = recipe or self.recipe()
-        response = self.alice.post(f"/api/recipes/{recipe['id']}/conversions", json={
+        response = self.alice.post(f"/api/recipes/{recipe['id']}/engineering-conversions", json={
             "operation_id": self.key(), "base_revision": recipe["revision_id"],
             "document": document or recipe["document"]})
         assert response.status_code == 201, response.text
         return response.json()
 
     def view(self, review, client=None):
-        response = (client or self.alice).get(f"/api/conversions/{review['id']}")
+        response = (client or self.alice).get(f"/api/engineering-conversions/{review['id']}")
         assert response.status_code == 200, response.text
         return response.json()
 
     def post(self, review, action, body, client=None):
-        return (client or self.alice).post(f"/api/conversions/{review['id']}/{action}", json=body)
+        return (client or self.alice).post(f"/api/engineering-conversions/{review['id']}/{action}", json=body)
 
     def generate(self, review, client=None, key=None, version=None):
         return self.post(review, "generate", {"operation_id": key or self.key(),
@@ -98,7 +98,7 @@ class Bench:
             "operation_id": key or self.key(), "job_id": job_id or self.view(review)["generation"]["job_id"]})
 
     def edit(self, review, document, **body):
-        response = self.alice.patch(f"/api/conversions/{review['id']}", json={
+        response = self.alice.patch(f"/api/engineering-conversions/{review['id']}", json={
             "operation_id": self.key(), "version": review["version"], "document": document, **body})
         assert response.status_code == 200, response.text
         return response.json()
@@ -202,7 +202,7 @@ def test_opening_never_contacts_the_queue(bench):
     view = bench.view(review)
     assert view["local"] == {"configured": True, "destination": bench.queue.url, "reason": None,
                              "can_generate": True, "worker": view["local"]["worker"]}
-    assert bench.alice.get(f"/api/recipes/{review['recipe_id']}/conversions").status_code == 200
+    assert bench.alice.get(f"/api/recipes/{review['recipe_id']}/engineering-conversions").status_code == 200
     assert bench.queue.requests == []
 
 
@@ -357,10 +357,10 @@ def test_restart_and_restore(tmp_path, queue, clock):
     for target in (path, tmp_path / "restored.sqlite"):
         with fixtures.installation(target, inference=Provider(queue.url)) as platform:
             client = platform.login("alice")
-            after = client.get(f"/api/conversions/{applied['id']}").json()
+            after = client.get(f"/api/engineering-conversions/{applied['id']}").json()
             assert {k: v for k, v in after.items() if k != "local"} == {
                 k: v for k, v in before.items() if k != "local"}
-            kept = client.get(f"/api/conversions/{waiting['id']}").json()["generation"]
+            kept = client.get(f"/api/engineering-conversions/{waiting['id']}").json()["generation"]
             assert (kept["job_id"], kept["state"]) == (jobs[-1]["id"], "submitted")
     assert restored
 
@@ -671,7 +671,7 @@ def test_a_newer_disagreement_has_a_new_id(bench):
     second = renamed("Fold")
     conflict, = second["conflicts"]
     assert conflict["id"] != first["id"] and conflict["previous"]["label"] == "Fold"
-    refused = bench.alice.patch(f"/api/conversions/{second['id']}", json={
+    refused = bench.alice.patch(f"/api/engineering-conversions/{second['id']}", json={
         "operation_id": bench.key(), "version": second["version"], "document": second["document"],
         "resolutions": {first["id"]: "discarded"}})
     assert (refused.status_code, refused.json()["detail"]["message"]) == (422, "That conflict is not part of this draft")
@@ -741,7 +741,7 @@ def test_an_amount_disagreement_keeps_an_action_that_holds_a_share(bench):
 
 def keep(bench, review, document, drafted_from):
     """The reviewer saves the edits they began at `drafted_from` over whatever is saved now."""
-    response = bench.alice.patch(f"/api/conversions/{review['id']}", json={
+    response = bench.alice.patch(f"/api/engineering-conversions/{review['id']}", json={
         "operation_id": bench.key(), "version": bench.view(review)["version"], "document": document,
         "drafted_from": drafted_from})
     assert response.status_code == 200, response.text
@@ -810,7 +810,7 @@ def test_a_draft_built_on_an_answer_another_screen_set_aside(bench):
 def test_a_save_without_drafted_from_keeps_its_fingerprint(bench):
     review = bench.open()
     body = {"operation_id": "save-once", "version": 1, "document": review["document"]}
-    assert bench.alice.patch(f"/api/conversions/{review['id']}", json=body).status_code == 200
+    assert bench.alice.patch(f"/api/engineering-conversions/{review['id']}", json=body).status_code == 200
     stored = bench.rows("SELECT payload_hash FROM operations WHERE operation_id = 'save-once'")[0]["payload_hash"]
     assert stored == fixtures.request_hash("conversion.change", {"version": 1, "document": review["document"]},
                                            conversion_id=review["id"])
@@ -1179,7 +1179,7 @@ def test_ownership(bench):
         assert bench.post(review, action, body, bob).status_code == 404, action
     assert bench.cancel(other, job).status_code == 404
     assert bench.cancel(review, "missing").status_code == 404
-    assert bob.get(f"/api/conversions/{review['id']}").status_code == 404
+    assert bob.get(f"/api/engineering-conversions/{review['id']}").status_code == 404
     assert bench.jobs() == jobs and bench.queue.requests == []
 
 

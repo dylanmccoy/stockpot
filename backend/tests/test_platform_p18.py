@@ -70,7 +70,7 @@ def recipe(client, auth, lines, title="Receipt check"):
 
 
 def draft(client, auth, r):
-    url = "/api/recipes/" + r["id"] + "/cook-plan"
+    url = "/api/recipes/" + r["id"] + "/cooking-plan"
     plan = client.get(url, headers=auth).json()
     saved = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": plan["revision_id"],
         "version": 0, "scale": "1", "checked": [], "component_choices": [], "selections": plan["selections"]})
@@ -272,10 +272,10 @@ def test_receipt_history_names_originating_purchase(tmp_path):
         line = line_for(current, "food:flour")
         response = receive(client, auth, current, [{"id": line["id"], "packages": 2}])
         assert response.status_code == 200, response.text
-        receipt = response.json()["receipt_id"]
+        receipt = response.json()["received_purchase_id"]
         assert latest(client, auth, "food:flour")["reason"] == "Received purchase " + receipt
-        entry = line_for(response.json(), "food:flour")["receipts"][-1]
-        assert (entry["receipt_id"], entry["stock_change_id"]) == (receipt, latest(client, auth, "food:flour")["id"])
+        entry = line_for(response.json(), "food:flour")["received_purchases"][-1]
+        assert (entry["received_purchase_id"], entry["stock_change_id"]) == (receipt, latest(client, auth, "food:flour")["id"])
 
 
 def test_failed_second_credit_rolls_back_everything(tmp_path, monkeypatch):
@@ -313,7 +313,7 @@ def test_failed_second_credit_rolls_back_everything(tmp_path, monkeypatch):
         assert balance(client, auth, "food:butter") == "0"
         unchanged = client.get("/api/groceries/" + current["id"], headers=auth).json()
         assert unchanged["version"] == current["version"]
-        assert all(not row.get("receipts") for row in unchanged["lines"])
+        assert all(not row.get("received_purchases") for row in unchanged["lines"])
         assert observations(db, "purchase.receive") == []
         # The failed key was never remembered, so the same retry succeeds once.
         retry = receive(client, auth, current, [{"id": flour["id"], "packages": 2},
@@ -347,7 +347,7 @@ def test_tracking_change_leaves_line_outstanding_while_others_credit(tmp_path):
         assert balance(client, auth, "food:butter") == "250"
         assert latest(client, auth, "food:flour", "g")["after_value"] == "0"
         kept = line_for(response.json(), "food:flour")
-        assert kept["selected"] is True and kept["receipts"] == []
+        assert kept["selected"] is True and kept["received_purchases"] == []
 
 
 def test_untracked_line_is_skipped_and_nothing_credited_is_rejected(tmp_path):
@@ -665,7 +665,7 @@ def test_received_draft_survives_staged_restore(tmp_path):
         drafts = client.get("/api/groceries", headers=auth).json()["grocery_lists"]
         restored_draft = client.get("/api/groceries/" + drafts[0]["id"], headers=auth).json()
         flour = line_for(restored_draft, "food:flour")
-        assert flour["received_packages"] == 1 and len(flour["receipts"]) == 1
+        assert flour["received_packages"] == 1 and len(flour["received_purchases"]) == 1
         assert balance(client, auth, "food:flour") == "500"
 
 
@@ -765,7 +765,7 @@ def test_line_needing_a_stock_count_is_skipped_while_others_credit(tmp_path):
                                         "reason": "Count this stock before receiving it"}]
         assert balance(client, auth, "food:butter") == "250"
         kept = line_for(received, "food:flour")
-        assert kept["selected"] is True and kept["receipts"] == []
+        assert kept["selected"] is True and kept["received_purchases"] == []
 
         # A tracking change moves the balance version without adding history, so read the live balance.
         stock = client.get("/api/stock?view=all", headers=auth).json()["foods"]

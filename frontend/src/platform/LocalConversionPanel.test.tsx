@@ -125,7 +125,9 @@ const show = () =>
     <ConversionReview recipe={recipe} onClose={vi.fn()} onApproved={vi.fn()} />,
   );
 const opening = (view: Conversion) => ({
-  "GET /recipes/r/conversions": () => ({ engineering_conversions: [view] }),
+  "GET /recipes/r/engineering-conversions": () => ({
+    engineering_conversions: [view],
+  }),
 });
 const panel = () => screen.findByRole("region", { name: "Local conversion" });
 const ask = () =>
@@ -154,7 +156,7 @@ test("testing the connection shows whether the queue answers", async () => {
   let up = true;
   serve({
     ...opening(conversion),
-    "POST /conversions/c/availability": () =>
+    "POST /engineering-conversions/c/availability": () =>
       up
         ? {
             destination: local.destination,
@@ -214,8 +216,8 @@ test("a request shows its progress in the review and applies the answer to a cle
   let server = { ...conversion, generation: generation() };
   serve({
     ...opening(conversion),
-    "POST /conversions/c/generate": () => server,
-    "GET /conversions/c": () => server,
+    "POST /engineering-conversions/c/generate": () => server,
+    "GET /engineering-conversions/c": () => server,
   });
   const user = fakeClock();
   show();
@@ -261,7 +263,7 @@ test("a retry after a lost response keeps its key", async () => {
   let lost = true;
   serve({
     ...opening(conversion),
-    "POST /conversions/c/generate": () => {
+    "POST /engineering-conversions/c/generate": () => {
       if (lost) {
         lost = false;
         throw new TypeError("offline");
@@ -287,8 +289,8 @@ test("cancelling names the running request", async () => {
   };
   serve({
     ...opening(running),
-    "GET /conversions/c": () => running,
-    "POST /conversions/c/generate/cancel": () => ({
+    "GET /engineering-conversions/c": () => running,
+    "POST /engineering-conversions/c/generate/cancel": () => ({
       ...running,
       generation: generation({ state: "submitted", cancelling: true }),
     }),
@@ -457,7 +459,10 @@ test("a proposal never replaces unsaved edits", async () => {
     generated: { ...applied.generated!, input_version: 2 },
   };
   let server: Conversion = running;
-  serve({ ...opening(running), "GET /conversions/c": () => server });
+  serve({
+    ...opening(running),
+    "GET /engineering-conversions/c": () => server,
+  });
   const user = fakeClock();
   show();
   await panel();
@@ -486,7 +491,7 @@ test("late responses are dropped after the account changes", async () => {
   let finish: (value: Conversion) => void = () => {};
   serve({
     ...opening(running),
-    "GET /conversions/c": () =>
+    "GET /engineering-conversions/c": () =>
       new Promise<Conversion>((resolve) => {
         finish = resolve;
       }),
@@ -511,7 +516,7 @@ test("a poll that answers after the review closed updates nothing", async () => 
   let finish: (value: Conversion) => void = () => {};
   serve({
     ...opening(running),
-    "GET /conversions/c": () =>
+    "GET /engineering-conversions/c": () =>
       new Promise<Conversion>((resolve) => {
         finish = resolve;
       }),
@@ -549,7 +554,7 @@ test("an expired session during a poll signs out", async () => {
   };
   serve({
     ...opening(running),
-    "GET /conversions/c": () => {
+    "GET /engineering-conversions/c": () => {
       return refuse(401, "no");
     },
   });
@@ -592,7 +597,7 @@ test.each([
 ])("keep mine or use generated: %s", async (button, label, resolution) => {
   serve({
     ...opening(conflicted),
-    "PATCH /conversions/c": (body) => ({
+    "PATCH /engineering-conversions/c": (body) => ({
       ...conflicted,
       version: 3,
       blockers: [],
@@ -704,7 +709,7 @@ test("keeping mine after trying generated amounts gives the draft's amounts back
   };
   serve({
     ...opening(view),
-    "PATCH /conversions/c": () => ({ ...view, version: 3 }),
+    "PATCH /engineering-conversions/c": () => ({ ...view, version: 3 }),
   });
   const user = userEvent.setup();
   show();
@@ -763,7 +768,7 @@ test("choices about the same amount are undone newest first, giving the draft ba
   };
   serve({
     ...opening(view),
-    "PATCH /conversions/c": () => ({ ...view, version: 3 }),
+    "PATCH /engineering-conversions/c": () => ({ ...view, version: 3 }),
   });
   const user = userEvent.setup();
   show();
@@ -823,8 +828,8 @@ test.each([true, false])(
     };
     serve({
       ...opening(running),
-      "GET /conversions/c": () => next,
-      "PATCH /conversions/c": () => ({ ...next, version: 3 }),
+      "GET /engineering-conversions/c": () => next,
+      "PATCH /engineering-conversions/c": () => ({ ...next, version: 3 }),
     });
     const user = fakeClock();
     show();
@@ -851,8 +856,8 @@ test("keeping my edits twice still names the version they started from", async (
   let behind = true;
   serve({
     ...opening(running),
-    "GET /conversions/c": () => server,
-    "PATCH /conversions/c": () => {
+    "GET /engineering-conversions/c": () => server,
+    "PATCH /engineering-conversions/c": () => {
       if (!behind) return { ...server, version: 4 };
       behind = false;
       server = { ...applied, version: 3 };
@@ -885,9 +890,11 @@ test("a reload after keeping my edits still names the version they started from"
   };
   let server: Conversion = running;
   serve({
-    "GET /recipes/r/conversions": () => ({ engineering_conversions: [server] }),
-    "GET /conversions/c": () => applied,
-    "PATCH /conversions/c": () => ({ ...applied, version: 3 }),
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [server],
+    }),
+    "GET /engineering-conversions/c": () => applied,
+    "PATCH /engineering-conversions/c": () => ({ ...applied, version: 3 }),
   });
   const user = fakeClock();
   const first = show();
@@ -907,12 +914,12 @@ test("a reload after keeping my edits still names the version they started from"
 test("unsaved edits stay when a save finds the review closed on another device", async () => {
   serve({
     ...opening(conversion),
-    "GET /conversions/c": () => ({
+    "GET /engineering-conversions/c": () => ({
       ...conversion,
       version: 2,
       state: "rejected",
     }),
-    "PATCH /conversions/c": () => {
+    "PATCH /engineering-conversions/c": () => {
       return refuse(409, {
         message: "This draft changed elsewhere.",
         version: 2,
@@ -941,7 +948,7 @@ test("unsaved edits stay when the review is closed on another device", async () 
   };
   serve({
     ...opening(running),
-    "GET /conversions/c": () => ({
+    "GET /engineering-conversions/c": () => ({
       ...conversion,
       state: "rejected",
       generation: generation({ state: "cancelled" }),
@@ -974,7 +981,7 @@ test("a choice does not carry to a newer disagreement", async () => {
     ...conflicted,
     generation: generation({ state: "submitted", input_version: 2 }),
   };
-  serve({ ...opening(open), "GET /conversions/c": () => newer });
+  serve({ ...opening(open), "GET /engineering-conversions/c": () => newer });
   const user = fakeClock();
   show();
   await user.click(
@@ -1035,8 +1042,8 @@ test("a request another tab already sent is shown with its cancel button", async
   };
   serve({
     ...opening(conversion),
-    "GET /conversions/c": () => running,
-    "POST /conversions/c/generate": () => {
+    "GET /engineering-conversions/c": () => running,
+    "POST /engineering-conversions/c/generate": () => {
       return refuse(409, {
         message: "A request is already running.",
       });
@@ -1084,10 +1091,10 @@ test("a generated amount disagreement shows the draft's own amounts", async () =
 
 test("a closed review keeps the request's outcome and offers no request", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [{ ...applied, state: "rejected" }],
     }),
-    "GET /conversions/c": () => ({ ...applied, state: "rejected" }),
+    "GET /engineering-conversions/c": () => ({ ...applied, state: "rejected" }),
   });
   const user = userEvent.setup();
   show();

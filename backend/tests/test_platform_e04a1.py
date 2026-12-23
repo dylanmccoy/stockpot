@@ -419,7 +419,7 @@ def test_a_save_made_before_links_existed_still_replays(client, app):
 def test_fork_keeps_links_under_new_identities(client):
     auth = register(client)
     child, parent = kitchen(client, auth)
-    fork = lifecycle(client, auth, parent, "fork", "fork", revision_id=parent["revision_id"])
+    fork = lifecycle(client, auth, parent, "variants", "fork", revision_id=parent["revision_id"])
     assert fork.status_code == 201, fork.text
     document = fork.json()["document"]
     [link], [original] = document["components"], parent["document"]["components"]
@@ -435,11 +435,11 @@ def test_linking_adds_no_shopping_demand_or_stock_effect(client):
     child = create(client, auth, "child", {**made("Sauce"), "ingredients": [{"text": "200 g tomatoes"}]})
     parent = create(client, auth, "parent", {
         "title": "Lasagna", "ingredients": [{"text": "250 g pasta"}], "components": [use(child)]})
-    plan = client.put(url(parent) + "/cook-plan", headers=auth, json={"operation_id": "plan",
+    plan = client.put(url(parent) + "/cooking-plan", headers=auth, json={"operation_id": "plan",
         "base_revision": parent["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [],
         "selections": {}})
     assert plan.status_code == 200, plan.text
-    draft = client.post(url(parent) + "/cook-plan/groceries", headers=auth,
+    draft = client.post(url(parent) + "/cooking-plan/groceries", headers=auth,
                         json={"operation_id": "shop", "version": plan.json()["version"]})
     assert draft.status_code == 201, draft.text
     assert "pasta" in draft.text
@@ -598,7 +598,7 @@ def test_a_copied_output_food_is_not_recorded_as_a_choice(client, app):
     first = create(client, auth, "sauce", sauce(food_id="food:garlic"))
     assert chosen(app) == ["food:garlic"]
 
-    fork = lifecycle(client, auth, first, "fork", "fork", revision_id=first["revision_id"])
+    fork = lifecycle(client, auth, first, "variants", "fork", revision_id=first["revision_id"])
     assert fork.status_code == 201, fork.text
 
     other = deepcopy(first["document"])
