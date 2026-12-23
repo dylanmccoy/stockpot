@@ -1,6 +1,6 @@
 # One module for reading a preference
 
-Status: in review 2026-12-23 · Agreed with Dylan 2026-12-23 · Scope `backend/platform_app/`
+Status: in review 2026-12-23 · Candidate 1 of the 2026-12-23 architecture review · Scope `backend/platform_app/`
 
 A [preference](../../CONTEXT.md) is what a household or person wants for one setting of one
 subject. It can be saved on the setting's own screen, set by hand for one subject, or learned
