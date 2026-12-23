@@ -435,7 +435,8 @@ def _might_cover(option):
 
 
 def _holds_some(option):
-    return any(F(row["value"]) > 0 for row in option.get("stock_detail", []) if row["unit"] != "presence")
+    return any(row["value"] != "out" if row["unit"] == "presence" else F(row["value"]) > 0
+               for row in option.get("stock_detail", []))
 
 
 def _doubtful(options, chosen):
