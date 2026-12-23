@@ -3,18 +3,21 @@
 Preview and export call one `build` over current data, so they refuse the same things and
 the digest of a preview names one exact file. Nothing here writes to the database.
 """
+import argparse
 from collections import defaultdict
 from datetime import datetime
 import hashlib
 import json
 import math
+from pathlib import Path
 import re
+import sys
 from typing import Any, NamedTuple, cast
 
 from fastapi import Depends, HTTPException, Query, Response
 from pydantic import Field, ValidationInfo, field_validator
 
-from platform_app import evaluation, evaluation_runs, imports
+from platform_app import evaluation, evaluation_runs, imports, source_families
 from platform_app.database import one, read_transaction
 from platform_app.lists import capped
 from platform_app.persistence import execute
@@ -46,7 +49,11 @@ _CODES = frozenset({
     "case_id", "split", "source_family", "input.media_type", "verification.review_level",
     "verification.correction_origin", "verification.verified_at", "versions.dataset", "versions.scorer",
     "versions.redaction", "media_type",
+    # Of a measurement line.
+    "task", "expected.terms[].field", "expected.abstain[]", "recorded_answer.terms[].field",
+    "recorded_answer.terms[].kind", "recorded_answer.terms[].reason",
 })
+_POSITION = re.compile(r"\[[0-9]+\]")
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 FAMILY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}")
 _MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
@@ -100,17 +107,23 @@ def _case_page(dataset, case) -> bytes:
 class Sealed(NamedTuple):
     cases: set[tuple[str, str]]
     inputs: set[str]
+    families: set[str]
 
 
-def sealed_cases(datasets, split="held_out") -> Sealed:
+def sealed_cases(datasets, split="held_out", families=source_families.NONE) -> Sealed:
     """Every case related to one of `split` by family or equal input, through any number of steps.
 
-    Only recorded hashes are compared. No held-out file is opened.
+    Only recorded hashes are compared. No held-out file is opened. `families` are the household's own
+    names and pages, which can relate two cases that the datasets keep apart.
     """
     related, waiting = defaultdict(list), []
+    for family, digest in families.pages:
+        links = [("family", families.family(family)), ("input", digest.casefold())]
+        for link in links:
+            related[link].append((None, links))
     for manifest_id, dataset in datasets.items():
         for case in dataset.manifest["cases"]:
-            links = [("family", case["source_family"].casefold().strip())]
+            links = [("family", families.family(case["source_family"]))]
             if isinstance(case.get("input_sha256"), str) and case["input_sha256"]:
                 links.append(("input", case["input_sha256"].casefold()))
             entry = (manifest_id, case["id"]), links
@@ -121,12 +134,14 @@ def sealed_cases(datasets, split="held_out") -> Sealed:
     cases, seen = set(), set()
     while waiting:
         key, links = waiting.pop()
-        cases.add(key)
+        if key:
+            cases.add(key)
         for link in links:
             if link not in seen:
                 seen.add(link)
                 waiting.extend(related[link])
-    return Sealed(cases, {value for kind, value in seen if kind == "input"})
+    return Sealed(cases, {value for kind, value in seen if kind == "input"},
+                  {value for kind, value in seen if kind == "family"})
 
 
 def _ineligible(manifest_id, case, sealed):
@@ -196,7 +211,7 @@ def _redact(value: str, identifiers: Identifiers) -> tuple[str, int, list[str]]:
 def _cleaned(record, identifiers, kind, record_id, removals) -> dict[str, Any]:
     """The record with every text field redacted. Adds what was removed to `removals`."""
     def visit(path, field, value):
-        if path in _CODES:
+        if _POSITION.sub("[]", path) in _CODES:
             return value
         text, count, kinds = _redact(value, identifiers)
         if count:
@@ -424,6 +439,23 @@ def _fitting(cases, dataset, identifiers):
     return entries, exclusions
 
 
+def cleaned_entry(entry, identifiers, removals):
+    """The redacted entry with its hashes. Adds what was removed to `removals`."""
+    # The checks report a path, so each record is named in front of its fields.
+    case_id = entry["case_id"]
+    refuse_split_keys({case_id: entry})
+    entry = _cleaned(entry, identifiers, "case", case_id, removals)
+    refuse_leaks({case_id: entry})
+    entry["input"]["sha256"] = _sha256(entry["input"]["text"].encode())
+    return {**entry, "digest": _sha256(encode_bundle(entry))}
+
+
+def household_identifiers(connection, household):
+    members = execute(connection, "SELECT id, username FROM users WHERE household_id = :household",
+                      household=household).mappings()
+    return Identifiers(household, [dict(row) for row in members])
+
+
 class Built(NamedTuple):
     bundle: dict[str, Any] | None
     data: bytes | None
@@ -440,7 +472,8 @@ def clean_entries(engine, actor, selection: Selection, datasets):
     known = {case["id"]: case for case in dataset.manifest["cases"]}
     if not known.keys() >= set(selection.case_ids):
         raise _not_found()
-    sealed = sealed_cases(datasets)
+    with read_transaction(engine) as connection:
+        sealed = sealed_cases(datasets, families=source_families.read(connection, actor["household_id"]))
 
     chosen, exclusions = [], []
     for case_id in sorted(selection.case_ids):
@@ -453,9 +486,7 @@ def clean_entries(engine, actor, selection: Selection, datasets):
 
     household = actor["household_id"]
     with read_transaction(engine) as connection:
-        members = execute(connection, "SELECT id, username FROM users WHERE household_id = :household",
-                          household=household).mappings()
-        identifiers = Identifiers(household, [dict(row) for row in members])
+        identifiers = household_identifiers(connection, household)
         rows, left_out = _sources(connection, actor, sorted(selection.import_ids), sealed)
         fitting, unfit = _fitting(chosen, dataset, identifiers)
         # Checked before anything large is decompressed or redacted.
@@ -465,14 +496,8 @@ def clean_entries(engine, actor, selection: Selection, datasets):
         stored = {import_id: imports.stored_bytes(connection, household, row["digest"])
                   for import_id, row in rows.items()}
 
-    removals, entries, attachments = [], [], []
-    for case_id, entry in fitting.items():
-        # The checks report a path, so each record is named in front of its fields.
-        refuse_split_keys({case_id: entry})
-        entry = _cleaned(entry, identifiers, "case", case_id, removals)
-        refuse_leaks({case_id: entry})
-        entry["input"]["sha256"] = _sha256(entry["input"]["text"].encode())
-        entries.append({**entry, "digest": _sha256(encode_bundle(entry))})
+    removals, attachments = [], []
+    entries = [cleaned_entry(entry, identifiers, removals) for entry in fitting.values()]
     for import_id, raw in stored.items():
         try:
             source = {"media_type": rows[import_id]["media_type"], "text": raw.decode("utf-8-sig")}
@@ -535,7 +560,8 @@ def choices(engine, actor, chosen=()):
     `chosen` names imports to list even past the limit, so one that is missing no longer exists.
     """
     datasets = read_datasets()
-    sealed = sealed_cases(datasets)
+    with read_transaction(engine) as connection:
+        sealed = sealed_cases(datasets, families=source_families.read(connection, actor["household_id"]))
     manifests = []
     for manifest_id, dataset in datasets.items():
         cases, held_back = [], 0
@@ -587,3 +613,31 @@ def install(app, authenticate, engine):
         return Response(export(engine, actor, payload), media_type="application/json", headers={
             "Content-Disposition": f'attachment; filename="{FILE_NAME}"',
             "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Work with evaluation bundles offline")
+    unpack = parser.add_subparsers(dest="command", required=True).add_parser(
+        "unpack", help="Check a bundle and write its cases to an empty folder for an offline replay")
+    unpack.add_argument("bundle", type=Path)
+    unpack.add_argument("folder", type=Path)
+    args = parser.parse_args(argv)
+    from platform_app import evaluation_import  # It reads this module.
+
+    try:
+        manifest = evaluation_import.unpack(args.bundle, args.folder)
+    except HTTPException as exc:
+        detail: Any = exc.detail
+        lines = [detail["message"], *(f"{item['field']}: {item['message']}" for item in detail.get("fields", []))
+                 ] if isinstance(detail, dict) else [str(detail)]
+        sys.stderr.write("bundle error: " + "\n  ".join(lines) + "\n")
+        return 2
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"bundle error: {exc}\n")
+        return 2
+    sys.stdout.write(f"{manifest}\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

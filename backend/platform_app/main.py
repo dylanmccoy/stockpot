@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app import (
     catalog_routes,
+    challenges,
     conversion_routes,
     cook_routes,
     cook_sessions_routes,
@@ -151,6 +152,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     evaluation_import.install(app, authenticate, engine)
     qualification.install(app, authenticate, engine)
     training_export.install(app, authenticate, engine)
+    challenges.install(app, authenticate, engine)
 
     if frontend_dist is not None:
         if not (frontend_dist / "platform.html").is_file():
