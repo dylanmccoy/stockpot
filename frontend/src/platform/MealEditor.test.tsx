@@ -1285,6 +1285,7 @@ const linkedMash = (over: object = {}) => ({
             scale_mode: "normal",
             custom_factor: "1",
           },
+          recipe_scaling: false,
           set_by_recipe: false,
           pending: null,
           proposed: null,
