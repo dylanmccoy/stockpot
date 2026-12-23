@@ -1,7 +1,7 @@
 import type { RecipeSummary } from "./api";
 
 export type LibraryPanel =
-  "meals" | "catalog" | "stock" | "preferences" | "evaluations";
+  "account" | "meals" | "catalog" | "stock" | "preferences" | "evaluations";
 
 function groupRecipes(recipes: RecipeSummary[]) {
   const groups = new Map<string, { title: string; recipes: RecipeSummary[] }>();
@@ -62,6 +62,9 @@ export function RecipeLibrary({
       </button>
       <button type="button" onClick={() => onPanel("evaluations")}>
         Evaluation runs
+      </button>
+      <button type="button" onClick={() => onPanel("account")}>
+        Account
       </button>
       <label>
         <input

@@ -10,6 +10,19 @@ export async function register(page: Page) {
   await page.getByRole("button", { name: "New recipe" }).waitFor();
 }
 
+/** The sign-in of the person this tab shows. */
+export const tabToken = (page: Page) =>
+  page.evaluate(() => sessionStorage.getItem("platform-token"));
+
+/** All that this browser stores. The random token is left out, as it can hold any text by chance. */
+export const storedText = async (page: Page) => {
+  const token = await tabToken(page);
+  const stored = await page.evaluate(
+    () => JSON.stringify(sessionStorage) + JSON.stringify(localStorage),
+  );
+  return token ? stored.replaceAll(token, "") : stored;
+};
+
 // Playwright owns the page and its fresh context, including teardown on failure.
 export const test = base.extend<{ signedInPage: Page }>({
   signedInPage: async ({ page }, runTest) => {

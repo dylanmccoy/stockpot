@@ -189,7 +189,8 @@ def add_import(connection, actor, source_id, document, evidence):
 
 
 def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None, inference=None,
-            refresh_of=None, selected=0):
+            refresh_of=None, selected=0, also=None):
+    """`also(connection)` runs in the same transaction, once the import is saved."""
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(422, "Source must contain between 1 byte and 20 MB")
     if media_type not in ("text/plain", "text/html"):
@@ -243,6 +244,8 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
                 action="import.source_decision", source=matches[0]["id"], revision=revision,
                 alternatives=["existing", "recheck", "copy"], result=decision, choice="deliberate"))
         queue_new_import(connection, actor, import_id, inference)
+        if also:
+            also(connection)
         return read_import(connection, actor, import_id)
     return operation(engine, actor, key, "import.capture", identity or [digest, media_type, method, origin], action)
 

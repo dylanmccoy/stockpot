@@ -194,24 +194,22 @@ def read_proposal(connection, actor, recipe_id):
     return {"proposal": newest(False), **({"regenerated": regenerated} if regenerated else {})}
 
 
-def _record_check(engine, actor, key, recipe_id, outcome):
+def _record_check(connection, actor, key, recipe_id, outcome):
     """One observation per check request, however often the request is retried."""
-    with write_transaction(engine) as connection:
-        if one(connection, """SELECT id FROM observations WHERE actor_id = :actor AND operation_id = :key
-            AND event_key = 'recipe.refresh_checked'""", actor=actor["id"], key=key):
-            return
-        record(connection, key, "recipe.refresh_checked", Observation(
-            actor_id=actor["id"], household_id=actor["household_id"], time=now(),
-            action="recipe.refresh_checked", source=recipe_id, revision=None,
-            result=outcome, choice="deliberate"))
+    if one(connection, """SELECT id FROM observations WHERE actor_id = :actor AND operation_id = :key
+        AND event_key = 'recipe.refresh_checked'""", actor=actor["id"], key=key):
+        return
+    record(connection, key, "recipe.refresh_checked", Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=now(),
+        action="recipe.refresh_checked", source=recipe_id, revision=None,
+        result=outcome, choice="deliberate"))
 
 
-def _supersede(engine, actor, recipe_id):
+def _supersede(connection, actor, recipe_id):
     """Only the newest open proposal survives. Concurrent refreshes keep the same one, so none is lost."""
-    with write_transaction(engine) as connection:
-        for import_id in _open_proposals(connection, actor, recipe_id)[1:]:
-            execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
-            stop_import(connection, actor, import_id)
+    for import_id in _open_proposals(connection, actor, recipe_id)[1:]:
+        execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
+        stop_import(connection, actor, import_id)
 
 
 def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
@@ -229,6 +227,10 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     with read_transaction(engine) as connection:
         # An unchanged source saves no reply, so refuse a key used elsewhere before the download.
         operations.prior(connection, actor, payload.operation_id, "import.capture", identity)
+
+    def proposed(connection):
+        _record_check(connection, actor, payload.operation_id, recipe_id, "proposed")
+        _supersede(connection, actor, recipe_id)
     try:
         raw, media, final_url = fetch(url)
         if hashlib.sha256(raw).hexdigest() == baseline["source"]["digest"]:
@@ -240,7 +242,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
             else:
                 imported = capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
                                    identity=identity, decision="recheck", inference=inference,
-                                   refresh_of=recipe_id, selected=selected)
+                                   refresh_of=recipe_id, selected=selected, also=proposed)
                 outcome = {"outcome": "proposed", "import_id": imported["id"]}
     except (HTTPException, ValueError) as exc:
         # A key reused for other input is a client error, not an upstream failure.
@@ -249,10 +251,10 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
         message = str(exc.detail) if isinstance(exc, HTTPException) else str(exc)
         record_url_failure(engine, actor, payload.operation_id, url, message)
         raise HTTPException(422, {"message": message, "fallback": "paste"}) from exc
-    _record_check(engine, actor, payload.operation_id, recipe_id, outcome["outcome"])
     if outcome["outcome"] != "proposed":
+        with write_transaction(engine) as connection:
+            _record_check(connection, actor, payload.operation_id, recipe_id, outcome["outcome"])
         return {"outcome": outcome["outcome"]}
-    _supersede(engine, actor, recipe_id)
     with read_transaction(engine) as connection:
         return {"outcome": "proposed", **_proposal_view(connection, actor, recipe_id, outcome["import_id"])}
 

@@ -5,6 +5,7 @@ import {
   removePrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
+import { tabToken } from "./signIn";
 import { isFinal } from "./usePanelRequest";
 
 /** A save the server has not confirmed. Every retry sends exactly this. */
@@ -132,7 +133,7 @@ export function useRecoverableDraft<Saved, Value>(
       ...at(record),
       value: of().value(record),
       opened: Symbol("draft"),
-      owner: sessionStorage.getItem("platform-token"),
+      owner: tabToken(),
       confirming: false,
       stored: true,
     });

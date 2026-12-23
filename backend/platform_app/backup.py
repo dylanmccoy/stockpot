@@ -338,7 +338,8 @@ def backup_status(dest_dir: Path | str) -> dict[str, Any]:
 def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[str, Any]:
     """Validate and restore a backup into a NEW staged path (never over an existing/live DB).
 
-    Clears all `sessions` rows in the staged copy so captured or revoked tokens cannot replay.
+    Clears all `sessions` rows in the staged copy so captured or revoked tokens cannot replay, and
+    cancels open join codes, because one may have been used since the backup.
     """
     target_path = Path(target_path)
     if target_path.exists() or target_path.is_symlink():
@@ -363,6 +364,7 @@ def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[st
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("BEGIN IMMEDIATE")
             cleared_sessions = conn.execute("DELETE FROM sessions").rowcount
+            conn.execute("UPDATE join_codes SET state = 'cancelled' WHERE state = 'open'")
             conn.commit()
         finally:
             conn.close()

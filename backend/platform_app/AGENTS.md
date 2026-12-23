@@ -2,7 +2,7 @@
 
 Use the assigned [roadmap row](../../docs/platform/tickets/README.md), its handoff and the [platform contracts](../../docs/platform/README.md#shared-requirements-for-every-ticket). The parent app’s v1 file map and phase rules apply only to v1.
 
-Start at [main.create_app](main.py) for authentication, feature wiring and the application engine. Routes live in `<feature>_routes` or the feature module's `install`. Add a new feature with one `install` line there. [from_environment](main.py) serves a configured installation. For tests use a temporary SQLite path and registration code.
+Start at [main.create_app](main.py) for feature wiring and the application engine. Routes live in `<feature>_routes` or the feature module's `install`. Add a new feature with one `install` line there. [from_environment](main.py) serves a configured installation. For tests use a temporary SQLite path and registration code.
 
 ## Find a change
 
@@ -10,7 +10,9 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 
 | Requirement | Python modules | Tests |
 | --- | --- | --- |
-| [Sign-in and recipe saves](../../docs/platform/spec.md#capture-and-edit) | [`main`](main.py) (sign-in), [`recipe_routes`](recipe_routes.py), [`recipes`](recipes.py), [`operations`](operations.py) (retries), [`persistence`](persistence.py), [`observations`](observations.py) | [P01](../tests/test_platform_p01.py), [operations](../tests/test_platform_operations.py) |
+| [Accounts, join codes and sessions](../../docs/platform/tickets/H01.md#acceptance) | [`account_routes`](account_routes.py) (`authenticate`), [`accounts`](accounts.py) | [H01](../tests/test_platform_h01.py) |
+| A locked database | [`refusals`](refusals.py) (503 `busy`), [`database`](database.py) (`brief_write_transaction`) | [H01](../tests/test_platform_h01.py) |
+| [Recipe saves](../../docs/platform/spec.md#capture-and-edit) | [`recipe_routes`](recipe_routes.py), [`recipes`](recipes.py), [`operations`](operations.py) (retries), [`persistence`](persistence.py), [`observations`](observations.py) | [P01](../tests/test_platform_p01.py), [operations](../tests/test_platform_operations.py) |
 | [History, forks and purge](../../docs/platform/spec.md#archive-and-restore) | [`recipe_routes`](recipe_routes.py), [`history`](history.py), [`recipes`](recipes.py) | [P06](../tests/test_platform_p06.py) |
 | [Schema and staged restore](../../docs/platform/architecture.md#persistence-and-integrity) | [`database`](database.py) (registry, startup), [`schema`](schema.py) (create, check), `<feature>_schema`, [`backup`](backup.py) | [F03](../tests/test_platform_f03.py), [every table](../tests/test_platform_persistence_contract.py), [P05](../tests/test_platform_p05.py), [P26](../tests/test_platform_p26.py) |
 | [Paste, URL and card review](../../docs/platform/import.md#from-noisy-html-to-a-draft) | [`import_routes`](import_routes.py), [`capture`](capture.py), [`public_url`](public_url.py), [`cards`](cards.py), [`imports`](imports.py) | [P02](../tests/test_platform_p02.py), [P03](../tests/test_platform_p03.py), [P04](../tests/test_platform_p04.py) |
@@ -71,7 +73,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 
 | Owner | Definitions |
 | --- | --- |
-| Accounts in [`main`](main.py) | [`accounts_schema`](accounts_schema.py) |
+| [`accounts`](accounts.py) | [`accounts_schema`](accounts_schema.py) |
 | [`recipes`](recipes.py), [`operations`](operations.py), [`observations`](observations.py), [`history`](history.py) | [`recipes_schema`](recipes_schema.py), [`operations_schema`](operations_schema.py), [`observations_schema`](observations_schema.py), [`history_schema`](history_schema.py) |
 | [`imports`](imports.py), [`stages`](stages.py), [`prompt_exchange`](prompt_exchange.py) | [`imports_schema`](imports_schema.py), [`stage_schema`](stage_schema.py), [`prompt_exchange_schema`](prompt_exchange_schema.py) |
 | [`image_source`](image_source.py) | [`image_source_schema`](image_source_schema.py) |

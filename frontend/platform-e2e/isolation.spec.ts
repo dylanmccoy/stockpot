@@ -56,9 +56,12 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
   await page.getByLabel("One item per line").fill("Private paste");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByLabel("Username")).toBeVisible();
-  expect((await page.request.get("/api/recipes", { headers })).status()).toBe(
-    401,
-  );
+  // The browser forgets the sign-in before the server confirms.
+  await expect
+    .poll(async () =>
+      (await page.request.get("/api/recipes", { headers })).status(),
+    )
+    .toBe(401);
   await register("bob_" + randomUUID());
   // The library has loaded once this can be pressed. Until then it is empty for anyone.
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();

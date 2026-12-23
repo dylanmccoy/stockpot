@@ -6,8 +6,9 @@ import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
 import { listed } from "./recipes.fixture";
-import { refuse, serve } from "./fakeServer";
+import { inTurn, refuse, serve } from "./fakeServer";
 import { forgetMealDrafts } from "./mealDrafts";
+import { startSignIn, tabToken } from "./signIn";
 import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
 
 // The fake server signs a cook in. These tests start signed out.
@@ -1596,4 +1597,124 @@ test("a meal's kitchen view explains missing fullscreen and wake lock", async ()
       "table",
     ),
   ).toBeVisible();
+});
+
+const SHARED = "stockpot.sign-in";
+const inTab = () => ({ ...sessionStorage });
+/** Types into a new recipe, which leaves a private draft in this tab. */
+async function draftSoup(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: "New recipe" }));
+  await user.type(screen.getByLabelText("Title"), "Private soup");
+  expect(JSON.stringify(inTab())).toContain("Private soup");
+}
+
+test("a tab that missed a change of person starts clean", async () => {
+  startSignIn("alice");
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  const first = render(<App />);
+  // Frozen while another tab changed person, then shown again.
+  for (const [next, shown] of [
+    ["bob", "Load library"],
+    [null, "Register"],
+  ] as const) {
+    await draftSoup(user);
+    if (next) localStorage.setItem(SHARED, next);
+    else localStorage.removeItem(SHARED);
+    window.dispatchEvent(new Event("pageshow"));
+    // Without waiting, because a press could come at once.
+    expect(screen.queryByDisplayValue("Private soup")).toBeNull();
+    expect(screen.getByRole("button", { name: shown })).toBeEnabled();
+    expect(JSON.stringify(inTab())).not.toContain("Private soup");
+    expect(tabToken()).toBe(next);
+  }
+  // Closed meanwhile, then reopened with its old tab storage.
+  first.unmount();
+  startSignIn("alice");
+  const second = render(<App />);
+  await draftSoup(user);
+  const kept = inTab();
+  second.unmount();
+  localStorage.setItem(SHARED, "bob");
+  Object.entries(kept).forEach(([k, v]) => sessionStorage.setItem(k, v));
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "New recipe" }));
+  expect(screen.getByLabelText("Title")).toHaveValue("");
+  expect(tabToken()).toBe("bob");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("a renewal keeps unsaved edits", async () => {
+  startSignIn("alice");
+  vi.stubGlobal("fetch", vi.fn());
+  const user = userEvent.setup();
+  render(<App />);
+  await draftSoup(user);
+  // The server renews the same token, so nothing changes hands.
+  for (const name of ["storage", "pageshow", "focus"])
+    window.dispatchEvent(new Event(name));
+  expect(screen.getByLabelText("Title")).toHaveValue("Private soup");
+});
+
+test("a request of the previous person does not hold up the next", async () => {
+  startSignIn("alice");
+  const fetchMock = vi.fn(() => new Promise(() => {}));
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  expect(screen.getByRole("button", { name: "Load library" })).toBeDisabled();
+  localStorage.setItem(SHARED, "bob");
+  window.dispatchEvent(new Event("storage"));
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+test("a join code registers without the registration code, also with Enter", async () => {
+  const calls = serve({
+    "POST /register": inTurn(
+      refuse(403, { code: "invalid_join_code", message: "Not accepted" }),
+      { token: "carol" },
+    ),
+    "GET /recipes": { recipes: [] },
+  });
+  sessionStorage.clear();
+  const user = userEvent.setup();
+  render(<App />);
+  await user.type(screen.getByLabelText("Username"), "carol");
+  await user.type(screen.getByLabelText("Password"), "password123");
+  await user.type(screen.getByLabelText("Join code"), "7k3m-q9zt{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent("Not accepted");
+  expect(screen.getByLabelText("Username")).toHaveValue("carol");
+  expect(screen.getByLabelText("Join code")).toHaveValue("7k3m-q9zt");
+  await user.click(screen.getByRole("button", { name: "Register" }));
+  await screen.findByRole("button", { name: "New recipe" });
+  expect(calls[1].body).toEqual({
+    username: "carol",
+    password: "password123",
+    join_code: "7k3m-q9zt",
+  });
+  expect(localStorage.getItem(SHARED)).toBe("carol");
+});
+
+test("signing out clears this browser before the server answers", async () => {
+  startSignIn("alice");
+  let answer: (value: unknown) => void = () => {};
+  const fetchMock = vi.fn(() => new Promise((resolve) => (answer = resolve)));
+  vi.stubGlobal("fetch", fetchMock);
+  const user = userEvent.setup();
+  render(<App />);
+  await draftSoup(user);
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  expect(sessionStorage).toHaveLength(0);
+  expect(localStorage).toHaveLength(0);
+  expect(fetchMock).toHaveBeenCalledWith(
+    "/api/logout",
+    expect.objectContaining({ headers: { Authorization: "Bearer alice" } }),
+  );
+  await user.type(screen.getByLabelText("Username"), "bob");
+  await act(async () => answer({ ok: false }));
+  expect(screen.getByRole("alert")).toHaveTextContent("could not be confirmed");
+  expect(screen.getByLabelText("Username")).toHaveValue("bob");
 });

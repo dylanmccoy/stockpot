@@ -1,13 +1,22 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 // First, so each component's own styles come after the shared ones.
 import "./platform.css";
+import { AccountPanel } from "./AccountPanel";
 import {
   adoptIdentities,
   prepareDraft,
   reconcileDraftWithLatest,
   request,
   RequestError,
+  revokeSignIn,
   SessionChangedError,
   type Document,
   type Recipe,
@@ -32,6 +41,15 @@ import { RecipeEditor } from "./RecipeEditor";
 import type { CookPlanView } from "./RecipeFormat";
 import { RecipeLibrary, type LibraryPanel } from "./RecipeLibrary";
 import { RecipePage } from "./RecipePage";
+import {
+  endSignIn,
+  followSignIn,
+  followSoon,
+  outOfDate,
+  startSignIn,
+  tabToken,
+  watchSignIn,
+} from "./signIn";
 import { SignIn, type SignInInput } from "./SignIn";
 import { useSteadyPage } from "./steadyPage";
 import { StockPanel } from "./StockPanel";
@@ -103,10 +121,56 @@ const sessionEnded = (e: unknown) =>
   e instanceof SessionChangedError ||
   (e instanceof RequestError && e.status === 401);
 
+type ChangePerson = (change: () => void, next?: Partial<Opening>) => void;
+/** How the page opens for a person. */
+type Opening = {
+  error: string;
+  load: boolean;
+  /** The sign-out just made. */
+  revoked?: Promise<boolean>;
+};
+
+/** Shows one person at a time. Whatever the last one had open goes with their `key`. */
 export function App() {
-  const [signedIn, setSignedIn] = useState(
-    !!sessionStorage.getItem("platform-token"),
+  const [visit, setVisit] = useState<Opening & { number: number }>(() => {
+    // Another tab changed the sign-in while this one was closed.
+    if (outOfDate()) {
+      clearPrivateDrafts();
+      followSignIn();
+    }
+    return { number: 0, error: "", load: false };
+  });
+  const changePerson = useCallback<ChangePerson>((change, next) => {
+    clearPrivateDrafts();
+    forgetMealDrafts();
+    change();
+    // At once, or a press meant for the last person could still reach their screen.
+    flushSync(() =>
+      setVisit(({ number }) => ({
+        number: number + 1,
+        error: "",
+        load: false,
+        ...next,
+      })),
+    );
+  }, []);
+  useLayoutEffect(
+    () => watchSignIn(() => changePerson(followSignIn)),
+    [changePerson],
   );
+  return (
+    <Visit key={visit.number} opening={visit} changePerson={changePerson} />
+  );
+}
+
+function Visit({
+  opening,
+  changePerson,
+}: {
+  opening: Opening;
+  changePerson: ChangePerson;
+}) {
+  const signedIn = !!tabToken();
   const [livePlan, setLivePlan] = useState<{
     key: string;
     plan: CookPlanView;
@@ -116,7 +180,7 @@ export function App() {
   const [current, setCurrent] = useState<Recipe | null>(null);
   const draft = useRecoverableDraft(recipeDraft);
   const document = draft.value?.document ?? null;
-  const [error, setError] = useState("");
+  const [error, setError] = useState(opening.error);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(() => !navigator.onLine);
@@ -160,36 +224,26 @@ export function App() {
     setNotice("");
   }
 
-  function clearSession() {
-    clearPrivateDrafts();
-    forgetMealDrafts();
-    sessionStorage.removeItem("platform-token");
-    clearDraft();
-    setSignedIn(false);
-    setCurrent(null);
-    setLivePlan(null);
-    setRecipes([]);
-    setLoaded(false);
-    setIncludeArchived(false);
-  }
+  /** The server refused the sign-in of this tab. */
+  const expireSession = () =>
+    changePerson(endSignIn, { error: "Sign in required" });
 
-  /** A panel found the sign-in had ended. */
-  function expireSession() {
-    clearSession();
-    setError("Sign in required");
+  /** Clears this browser at once. A server out of reach may take minutes to say so. */
+  function signOut() {
+    // Another tab ended this sign-in first, so this one only follows it.
+    if (outOfDate()) return followSoon();
+    const revoked = revokeSignIn(tabToken()!);
+    changePerson(endSignIn, { revoked });
   }
-
-  async function signOut() {
-    try {
-      await request("/logout", "POST");
-    } catch {
-      throw new Error(
-        "Signed out on this device. Server session revocation could not be confirmed.",
-      );
-    } finally {
-      clearSession();
-    }
-  }
+  useEffect(() => {
+    // Whoever signs in meanwhile gets a page of their own and never sees this.
+    void opening.revoked?.then((confirmed) => {
+      if (!confirmed)
+        setError(
+          "Signed out on this device. Server session revocation could not be confirmed.",
+        );
+    });
+  }, [opening.revoked]);
 
   async function run(action: () => Promise<void>) {
     if (running.current) return;
@@ -204,7 +258,7 @@ export function App() {
       if (e instanceof SessionChangedError) return;
       if (e instanceof TypeError) setConnectionFailed(true);
       if (signedIn && e instanceof RequestError && e.status === 401)
-        clearSession();
+        return expireSession();
       setError(e instanceof Error ? e.message : "Request failed");
     } finally {
       running.current = false;
@@ -221,18 +275,21 @@ export function App() {
     );
     setLoaded(true);
   }
-  async function login({ username, password, code }: SignInInput) {
-    const register = code !== undefined;
-    const result = await request<{ token: string }>(
+  useEffect(() => {
+    if (opening.load) void run(list);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  async function login({ username, password, register }: SignInInput) {
+    const { token } = await request<{ token: string }>(
       register ? "/register" : "/login",
       "POST",
-      { username, password },
-      code,
+      {
+        username,
+        password,
+        ...(register?.joinCode && { join_code: register.joinCode }),
+      },
+      register?.registrationCode,
     );
-    clearPrivateDrafts();
-    sessionStorage.setItem("platform-token", result.token);
-    setSignedIn(true);
-    await list();
+    changePerson(() => startSignIn(token), { load: true });
   }
   function openEditor(recipe: Recipe | null, proposed?: Document, reason = "") {
     clearDraft();
@@ -375,13 +432,15 @@ export function App() {
             />
           )}
           <fieldset disabled={busy} className="session">
-            <button hidden={kitchen} onClick={() => void run(signOut)}>
+            <button hidden={kitchen} onClick={signOut}>
               Sign out
             </button>
             {!loaded && !kitchen && (
               <button onClick={() => void run(list)}>Load library</button>
             )}
-            {screen.at === "evaluations" ? (
+            {screen.at === "account" ? (
+              <AccountPanel onClose={() => leave("account")} />
+            ) : screen.at === "evaluations" ? (
               <EvaluationPanel onClose={() => leave("evaluations")} />
             ) : screen.at === "preferences" ? (
               <PreferencesPanel onClose={() => leave("preferences")} />

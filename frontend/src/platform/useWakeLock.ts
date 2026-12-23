@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { tabToken } from "./signIn";
 
 export type WakeStatus = "off" | "asking" | "held" | "denied" | "lost";
 
@@ -12,7 +13,6 @@ type WakeLockApi = { request: (type: "screen") => Promise<Sentinel> };
 const wakeLockApi = () =>
   (navigator as Navigator & { wakeLock?: WakeLockApi }).wakeLock;
 const hidden = () => document.visibilityState !== "visible";
-const session = () => sessionStorage.getItem("platform-token");
 const drop = (lock: Sentinel) => void lock.release().catch(() => {});
 
 /**
@@ -36,7 +36,7 @@ export function useWakeLock() {
     pending.current = attempt;
     setStatus("asking");
     const stale = () =>
-      pending.current !== attempt || token.current !== session();
+      pending.current !== attempt || token.current !== tabToken();
     const refused = () => {
       if (stale()) return;
       pending.current = null;
@@ -89,7 +89,7 @@ export function useWakeLock() {
 
   const request = useCallback(() => {
     wanted.current = true;
-    token.current = session();
+    token.current = tabToken();
     setRequested(true);
     acquire();
   }, [acquire]);
@@ -98,7 +98,7 @@ export function useWakeLock() {
     const onVisibility = () => {
       if (hidden()) {
         if (pending.current) pending.current.wasHidden = true;
-      } else if (token.current === session()) acquire();
+      } else if (token.current === tabToken()) acquire();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {

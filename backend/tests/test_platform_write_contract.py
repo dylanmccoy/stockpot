@@ -1147,6 +1147,22 @@ def _(k):
     return values, {**body, "source_family": "Family/Porridge"}, {"source_family": None}
 
 
+@sample("POST /api/account/password")
+def _(k):
+    return {}, {"current_password": "password123", "new_password": "password456"}, {}
+
+
+@sample("POST /api/join-codes")
+def _(k):
+    return {}, {"code": "CREATE0000000001"}, {"code": "CREATE0000000002"}
+
+
+@sample("POST /api/join-codes/{join_code_id}/cancel")
+def _(k):
+    made = k.send("POST", "/api/join-codes", {"code": "CANCE10000000001"})
+    return {"join_code_id": made["id"]}, {}, {}
+
+
 @pytest.fixture(scope="module")
 def signed_up(tmp_path_factory):
     """One file with two households, copied per test so accounts are hashed once."""

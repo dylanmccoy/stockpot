@@ -455,3 +455,25 @@ test("an origin in any script fits in a header", () => {
   expect(sent("  ")).toBeNull();
   expect(() => sent("example.com/soup")).toThrow("Enter the full web address");
 });
+
+test("a source still being read is never sent for the next person", async () => {
+  const calls = serve({ "GET /imports": { imports: [] } });
+  let finish: (bytes: ArrayBuffer) => void = () => {};
+  // jsdom can neither read a blob nor hash one.
+  const arrayBuffer = () => new Promise((resolve) => (finish = resolve));
+  Object.assign(Blob.prototype, { arrayBuffer });
+  const digest = async () => new ArrayBuffer(32);
+  vi.stubGlobal("crypto", {
+    subtle: { digest },
+    randomUUID: () => "key",
+  });
+  const user = userEvent.setup();
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId={null} />);
+  await user.type(screen.getByLabelText("Paste source"), "Alice’s soup");
+  await user.click(screen.getByRole("button", { name: "Capture for review" }));
+  sessionStorage.setItem("platform-token", "bob");
+  await act(async () => finish(new ArrayBuffer(8)));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+  expect(sent(calls, "POST /imports")).toEqual([]);
+  delete (Blob.prototype as Partial<Blob>).arrayBuffer;
+});

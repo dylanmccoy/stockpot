@@ -7,6 +7,7 @@ import {
   writePrivateDraft,
 } from "./draftStorage";
 import { REMOVED } from "./redactionText";
+import { tabToken } from "./signIn";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
@@ -97,7 +98,7 @@ export function PromptExchangePanel({
     error,
     setError,
   } = usePanelRequest();
-  const token = sessionStorage.getItem("platform-token");
+  const token = tabToken();
   const scope = "exchange:" + recipe.id;
   const cached = <T,>(name: string) => {
     const found = readPrivateDraft<T>(scope, name, token);

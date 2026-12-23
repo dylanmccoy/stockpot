@@ -88,6 +88,7 @@ NO_FOOD_ID = {
         "lease_token created_at updated_at budget_import_id lineage_id stage_digest scope decisions"),
     "imports": "id state",
     "kitchen_view_preferences": "density theme",
+    "join_codes": "id code_hash state",
     "learning_disabled": "id owner_id capability",
     "learning_invalidations": "observation_id event_time supersedes",
     "learning_overrides": "owner_id capability",

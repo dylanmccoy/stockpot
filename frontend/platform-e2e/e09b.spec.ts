@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { call, make, press, twoDevices } from "./cooking";
-import { register, test } from "./fixtures";
+import { register, storedText, test } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -264,14 +264,7 @@ test("signing out leaves no split behind", async ({ browser, page }) => {
   await entry(page, "Kept").fill("543");
   await credit(page).selectOption({ label: "A new food…" });
   await page.getByRole("textbox", { name: /^Name of the new food/ }).fill("Q7");
-  const kept = () =>
-    page.evaluate(
-      // The random token can hold these characters by chance.
-      () =>
-        JSON.stringify({ ...sessionStorage, "platform-token": "" }) +
-        JSON.stringify(localStorage),
-    );
-  expect(await kept()).not.toMatch(/543|Q7/);
+  expect(await storedText(page)).not.toMatch(/543|Q7/);
   await button(page, "Sign out").click();
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(sessionStorage))).toBe("{}");

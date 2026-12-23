@@ -7,6 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { tabToken } from "./fixtures";
 
 // What the cook session journeys share.
 
@@ -16,8 +17,7 @@ export type Seeded = {
   document: { outputs?: Array<{ id: string }> };
 };
 
-export const token = (page: Page) =>
-  page.evaluate(() => sessionStorage.getItem("platform-token"));
+export { tabToken as token };
 
 /** Calls the API as the signed-in user, for the parts of a journey that are not under test. */
 export async function call<T = Seeded>(
@@ -29,7 +29,7 @@ export async function call<T = Seeded>(
   const response = await page.request.fetch("/api" + path, {
     method,
     data: body && { operation_id: randomUUID(), ...body },
-    headers: { Authorization: "Bearer " + (await token(page)) },
+    headers: { Authorization: "Bearer " + (await tabToken(page)) },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()) as T;

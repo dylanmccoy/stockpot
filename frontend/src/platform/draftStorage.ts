@@ -1,3 +1,5 @@
+import { tabToken } from "./signIn";
+
 // Private drafts live only in this tab and are bound to the current sign-in.
 const prefix = "stockpot.private-draft.";
 
@@ -12,7 +14,7 @@ export function readPrivateDraft<T>(
   revision: string,
   owner: string | null,
 ): { revision: string; value: T } | null {
-  if (!owner || owner !== sessionStorage.getItem("platform-token")) return null;
+  if (!owner || owner !== tabToken()) return null;
   try {
     const exact = key(scope, revision);
     const start = prefix + encodeURIComponent(scope) + "/";
@@ -47,8 +49,7 @@ export function writePrivateDraft<T>(
   owner: string | null,
   value: T,
 ) {
-  if (!owner || owner !== sessionStorage.getItem("platform-token"))
-    return false;
+  if (!owner || owner !== tabToken()) return false;
   try {
     sessionStorage.setItem(
       key(scope, revision),
