@@ -18,7 +18,9 @@ import {
   type Queued,
   type WorkflowChoice,
 } from "./QueuedRun";
+import { BundleImport } from "./BundleImport";
 import { BundlePanel } from "./BundlePanel";
+import { datasetName, namespaceName, useNamespaces } from "./namespaces";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 
@@ -123,7 +125,7 @@ const stateWords: Record<State, string> = {
 const workflowName = (id: string) => workflowNames[id] ?? id;
 
 const runName = (run: Summary) =>
-  `${workflowName(run.baseline)} on ${run.manifest_id}, ${run.run_id.slice(0, 8)}`;
+  `${workflowName(run.baseline)} on ${datasetName(run.manifest_id)}, ${run.run_id.slice(0, 8)}`;
 
 /** A run that will change by itself, or a queue that has not yet answered a cancel. */
 const moving = (run: Run) =>
@@ -324,8 +326,13 @@ function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
   return (
     <>
       <p>State: {stateWords[run.state]}</p>
-      {manifest.synthetic && (
+      {manifest.synthetic ? (
         <p>Synthetic fixture measurement, not household accuracy.</p>
+      ) : (
+        <p>
+          Measured on imported cases, not on household accuracy. Their file says
+          they were verified. Stockpot has not checked that.
+        </p>
       )}
       {run.error && <p role="alert">{run.error.message}</p>}
       {children}
@@ -404,6 +411,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
   const [run, setRun] = useState<Run | null>(null);
   const [prior, setPrior] = useState("");
   const { read, error, setError } = usePanelRequest();
+  const imported = useNamespaces();
   // These may overlap, so each has its own lock. They share the one message above.
   const offlineStart = usePanelRequest();
   const liveStart = usePanelRequest();
@@ -578,10 +586,11 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
         Back to library
       </button>
       <p>
-        Offline replay of synthetic fixtures. The results are fixture
-        measurements, not household accuracy.
+        Offline replay of synthetic fixtures or imported cases. The results
+        measure those cases, not household accuracy.
       </p>
       <BundlePanel />
+      <BundleImport imported={imported} />
       {error && <p role="alert">{error}</p>}
       {!listing ? (
         error ? (
@@ -607,6 +616,11 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
             >
               {listing.manifest_ids.map((id) => (
                 <option key={id}>{id}</option>
+              ))}
+              {imported.items.map((item) => (
+                <option key={item.namespace_id} value={item.namespace_id}>
+                  Imported {namespaceName(item)}
+                </option>
               ))}
             </select>
           </label>
@@ -658,6 +672,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
             onClick={() => {
               setError("");
               void load();
+              void imported.reload();
               // Repeat the last open or comparison, even one still loading.
               const last = requested.current;
               if (last) void show(last.runId, last.compareTo);

@@ -225,6 +225,7 @@ export function LiveRunForm({
   return (
     <fieldset>
       <legend>Live run on local AI</legend>
+      <p>Imported cases replay offline only, so they are not offered here.</p>
       <label>
         Manifest for the live run
         <select value={manifest} onChange={(e) => setManifest(e.target.value)}>

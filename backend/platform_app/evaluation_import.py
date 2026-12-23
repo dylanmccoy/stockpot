@@ -1,8 +1,8 @@
 """Check an evaluation bundle from a file, and import it whole.
 
 Preview and import read the same bytes with one `check`, so they refuse the same things. Nothing in
-the file is followed: a path or an instruction in it is text. Matching digests show that a file is
-intact, not who made it or whether what it says is true.
+the file is followed: a path or an instruction in it is text. Matching digests show that a file
+agrees with itself, not who made it or whether what it says is true.
 """
 import hashlib
 import json

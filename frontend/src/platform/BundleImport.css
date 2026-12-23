@@ -1,0 +1,5 @@
+/* The rest of the look is that of an export, from BundlePanel.css. */
+.evaluation-bundle code,
+.evaluation-bundle li {
+  overflow-wrap: anywhere;
+}

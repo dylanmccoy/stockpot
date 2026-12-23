@@ -27,6 +27,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Saved evaluation runs](../../docs/platform/tickets/P23A1.md#acceptance) | [`evaluation_runs`](evaluation_runs.py), [`evaluation_runs_schema`](evaluation_runs_schema.py), [`evaluation`](evaluation.py) (the child process) | [P23A1](../tests/test_platform_p23a1.py) |
 | [Queued evaluation runs](../../docs/platform/tickets/P23A2.md#build-plan) | [`evaluation_queue`](evaluation_queue.py) (states, handler, view), [`evaluation_workflows`](evaluation_workflows.py) (adapters, recorded-answer replay), [`evaluation_runs`](evaluation_runs.py) (routes, comparison) | [P23A2](../tests/test_platform_p23a2.py) |
 | [Evaluation bundles](../../docs/platform/tickets/P23B1a.md#ready-check-details) | [`evaluation_bundle`](evaluation_bundle.py) (case reader, sealed families, redaction, preview, export), [`session_values`](session_values.py) (session and cookie values in page text) | [P23B1a](../tests/test_platform_p23b1a.py) |
+| [Imported evaluation cases](../../docs/platform/tickets/P23B1b.md#ready-check-details) | [`evaluation_import`](evaluation_import.py) (checks a whole bundle, preview, import), [`evaluation_namespaces`](evaluation_namespaces.py) (storage, the folder a replay reads), [`evaluation_runs`](evaluation_runs.py) (offline replay) | [P23B1b](../tests/test_platform_p23b1b.py) |
 | [Model qualification](../../docs/platform/tickets/P23B4.md#ready-check) | [`qualification`](qualification.py) (`judge` holds every rule and is pure, then the routes), [`evaluation_queue`](evaluation_queue.py) (identity, evidence) | [P23B4](../tests/test_platform_p23b4.py) |
 | [Interchange and manual prompts](../../docs/platform/measurements.md#interchange-v1) | [`interchange_routes`](interchange_routes.py), [`interchange`](interchange.py), [`prompt_exchange_routes`](prompt_exchange_routes.py), [`prompt_exchange`](prompt_exchange.py) | [P08](../tests/test_platform_p08.py), [P28](../tests/test_platform_p28.py), [E03A2](../tests/test_platform_e03a2.py) |
 | [Ingredient choices](../../docs/platform/measurements.md#required-examples) | [`recipe_routes`](recipe_routes.py), [`ingredient_models`](ingredient_models.py), [`ingredient_parser`](ingredient_parser.py) | [P10](../tests/test_platform_p10.py) |
@@ -69,6 +70,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`food_resolution`](food_resolution.py), [`span_resolution`](span_resolution.py) | [`food_resolution_schema`](food_resolution_schema.py), [`span_resolution_schema`](span_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
 | [`evaluation_runs`](evaluation_runs.py), [`evaluation_queue`](evaluation_queue.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |
+| [`evaluation_namespaces`](evaluation_namespaces.py) | [`evaluation_namespaces_schema`](evaluation_namespaces_schema.py) |
 | [`qualification`](qualification.py) | [`qualification_schema`](qualification_schema.py) |
 
 ## Boundaries

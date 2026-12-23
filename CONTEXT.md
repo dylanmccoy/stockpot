@@ -204,6 +204,16 @@ _Avoid_: Prediction, automatic setting
 
 ### Evaluation
 
+**Evaluation bundle**:
+A file that carries reviewed evaluation cases from one installation to another.
+What it says about license and verification is a claim until someone here checks it.
+_Avoid_: export (unqualified), archive
+
+**Evaluation namespace**:
+The cases of one imported evaluation bundle, kept apart from every other case. The
+screen calls them imported cases.
+_Avoid_: dataset (that is a registered one), manifest
+
 **Qualification**:
 A saved judgment of whether repeated runs support reviewing one model against another.
 It is advice and changes no model.

@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { request, requestFile, RequestError } from "./api";
+import { request, requestFile, requestUpload, RequestError } from "./api";
 
 /** Ends the session in this tab. `App` provides it. */
 export const SignOutContext = createContext<() => void>(() => undefined);
@@ -92,8 +92,9 @@ export type Refusal = {
   matches_truncated?: boolean;
   /** Recipe text that could not be read. */
   errors?: Array<{ path: string; message: string; hint: string }>;
-  /** Fields that failed validation. */
+  /** Fields that failed validation, and whether there are more than these. */
   fields?: unknown[];
+  fields_truncated?: boolean;
 };
 
 /** Why the server refused a request, or null when it gave no answer. */
@@ -110,7 +111,7 @@ const sessionToken = () => sessionStorage.getItem("platform-token");
 /**
  * Requests for one open panel.
  *
- * - `read`, `download` and `write` return null when the panel closed or the sign-in changed
+ * - `read`, `download`, `upload` and `write` return null when the panel closed or the sign-in changed
  *   before the reply. A 401 for the panel on screen signs out.
  * - `write` sends an idempotency key. An identical retry repeats the key until the
  *   server settles it. A body with its own `operation_id` keeps that one. `onSaved`
@@ -179,6 +180,13 @@ export function usePanelRequest() {
     [guarded],
   );
 
+  /** The bytes of a file. If that saves anything, the caller keeps the key in its header. */
+  const upload = useCallback(
+    <T>(path: string, bytes: ArrayBuffer, headers?: Record<string, string>) =>
+      guarded(() => requestUpload<T>(path, bytes, headers)),
+    [guarded],
+  );
+
   const write = useCallback(
     <T>(
       path: string,
@@ -228,5 +236,5 @@ export function usePanelRequest() {
     [signOutOn401],
   );
 
-  return { read, download, write, run, busy, error, setError };
+  return { read, download, upload, write, run, busy, error, setError };
 }

@@ -115,8 +115,9 @@ export function serve(routes: Record<string, unknown>) {
  * Like `serve`, for a test that scripts replies in order or holds them back. Call it
  * once at the top of a test file. The mock returned gets the path, method and body of
  * every request, and each test starts with it cleared. Throw a `RequestError` for a refusal.
+ * `fixed` answers a path that these tests are not about, without telling the mock.
  */
-export function scripted() {
+export function scripted(fixed: Record<string, unknown> = {}) {
   const reply =
     vi.fn<(path: string, method?: string, body?: unknown) => unknown>();
   beforeEach(() => {
@@ -124,6 +125,7 @@ export function scripted() {
     vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
       const path = url.replace(/^\/api/, "");
       const { method = "GET", body } = init;
+      if (path in fixed) return new Response(JSON.stringify(fixed[path]));
       try {
         const value = await (body
           ? reply(path, method, JSON.parse(String(body)))
