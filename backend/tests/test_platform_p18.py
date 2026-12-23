@@ -26,7 +26,7 @@ def register(client, name):
 
 def quantity(client, auth, food, value, unit="g"):
     response = client.post("/api/stock/change", headers=auth, json={
-        "operation_id": op(), "food_id": food, "action": "recalibrate", "expected_version": latest_version(client, auth, food, unit),
+        "operation_id": op(), "food_id": food, "action": "recalibrate", "version": latest_version(client, auth, food, unit),
         "amount": value, "unit": unit, "reason": "Count"})
     assert response.status_code == 200, response.text
 
@@ -227,7 +227,7 @@ def test_presence_receipt_sets_available_without_quantity(tmp_path):
     with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
         auth = register(client, "alice")
         response = client.post("/api/stock/change", headers=auth, json={"operation_id": op(),
-            "food_id": "food:salt", "action": "recalibrate", "expected_version": 0,
+            "food_id": "food:salt", "action": "recalibrate", "version": 0,
             "presence": "out", "reason": "Shelf check"})
         assert response.status_code == 200, response.text
         r = recipe(client, auth, [("Salt to taste", [{"food": "Salt", "food_id": "food:salt",
@@ -529,7 +529,7 @@ def test_fraction_recalibration_uses_known_package_size(tmp_path):
         for fraction, amount in expected.items():
             response = client.post("/api/stock/recalibrate-package", headers=auth, json={
                 "operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": fraction, "expected_version": latest_version(client, auth, "food:flour")})
+                "fraction": fraction, "version": latest_version(client, auth, "food:flour")})
             assert response.status_code == 200, response.text
             assert balance(client, auth, "food:flour") == amount
             row = latest(client, auth, "food:flour")
@@ -542,10 +542,10 @@ def test_removing_too_much_is_a_bad_entry_not_a_stale_balance(tmp_path):
         auth = register(client, "alice")
         quantity(client, auth, "food:flour", "1", "lb")
         body = {"food_id": "food:flour", "action": "remove", "unit": "g", "reason": "Used",
-                "expected_version": latest_version(client, auth, "food:flour")}
+                "version": latest_version(client, auth, "food:flour")}
         for amount, version, status in (("454", 0, 422), ("454", -1, 409), ("45359237/100000", 0, 200)):
             response = client.post("/api/stock/change", headers=auth, json={
-                **body, "operation_id": op(), "amount": amount, "expected_version": body["expected_version"] + version})
+                **body, "operation_id": op(), "amount": amount, "version": body["version"] + version})
             assert response.status_code == status, response.text
         assert balance(client, auth, "food:flour") == "0"
 
@@ -558,7 +558,7 @@ def test_removing_too_much_from_an_uncounted_balance_asks_for_a_count(tmp_path):
             connection.exec_driver_sql("UPDATE stock_balances SET stale = 1")
         response = client.post("/api/stock/change", headers=auth, json={
             "operation_id": op(), "food_id": "food:flour", "action": "remove", "unit": "g", "reason": "Used",
-            "amount": "900", "expected_version": latest_version(client, auth, "food:flour")})
+            "amount": "900", "version": latest_version(client, auth, "food:flour")})
         assert (response.status_code, response.json()["detail"]) == (409, "Count this stock before using it again")
 
 
@@ -570,7 +570,7 @@ def test_package_check_history_reads_as_a_number(tmp_path):
         quantity(client, auth, "food:flour", "500")
         response = client.post("/api/stock/recalibrate-package", headers=auth, json={
             "operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-            "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")})
+            "fraction": "1/2", "version": latest_version(client, auth, "food:flour")})
         assert response.status_code == 200, response.text
         row = latest(client, auth, "food:flour")
         assert row["reason"] == "Physical check: 1/2 of a 453.5924 g package"
@@ -582,7 +582,7 @@ def test_fraction_requires_known_package_size(tmp_path):
         auth = register(client, "alice")
         quantity(client, auth, "food:flour", "500")
         body = {"operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")}
+                "fraction": "1/2", "version": latest_version(client, auth, "food:flour")}
         assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 422
         purchase_size(client, auth, "food:flour", "g", "500")
         assert client.post("/api/stock/recalibrate-package", headers=auth,
@@ -600,7 +600,7 @@ def test_fraction_recalibration_retry_records_once(tmp_path):
         quantity(client, auth, "food:flour", "500")
         key = op()
         body = {"operation_id": key, "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": "1/4", "expected_version": latest_version(client, auth, "food:flour")}
+                "fraction": "1/4", "version": latest_version(client, auth, "food:flour")}
         first = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
         count = len(client.get("/api/stock/history/food:flour", headers=auth).json()["changes"])
         again = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
@@ -633,7 +633,7 @@ def test_other_user_cannot_receive(tmp_path):
                              json={"operation_id": op(), "version": current["version"]}).status_code == 404
         # Bob has no remembered size, and his recalibration never touches Alice's balance.
         fraction = {"operation_id": op(), "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                    "fraction": "1/2", "expected_version": 0}
+                    "fraction": "1/2", "version": 0}
         assert client.post("/api/stock/recalibrate-package", headers=other, json=fraction).status_code == 422
         assert balance(client, auth, "food:flour") == "0"
 
@@ -687,7 +687,7 @@ def test_recalibration_retry_records_one_observation(tmp_path):
         quantity(client, auth, "food:flour", "500")
         key = op()
         body = {"operation_id": key, "food_id": "food:flour", "unit": "g", "state": "", "basis": "",
-                "fraction": "1/2", "expected_version": latest_version(client, auth, "food:flour")}
+                "fraction": "1/2", "version": latest_version(client, auth, "food:flour")}
         assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 200
         assert client.post("/api/stock/recalibrate-package", headers=auth, json=body).status_code == 200
         assert len(observations(db, "stock.recalibrate-package")) == 1
@@ -766,7 +766,7 @@ def test_line_needing_a_stock_count_is_skipped_while_others_credit(tmp_path):
         item = next(food for food in stock if food["id"] == "food:flour")
         version = next(b["version"] for b in item["balances"] if b["unit"] == "g")
         counted = client.post("/api/stock/change", headers=auth, json={
-            "operation_id": op(), "food_id": "food:flour", "action": "recalibrate", "expected_version": version,
+            "operation_id": op(), "food_id": "food:flour", "action": "recalibrate", "version": version,
             "amount": "100", "unit": "g", "reason": "Count"})
         assert counted.status_code == 200, counted.text
         assert receive(client, auth, received, [{"id": flour["id"], "packages": 2}]).status_code == 200
@@ -777,7 +777,7 @@ def test_presence_line_needing_a_check_is_skipped_while_others_credit(tmp_path):
     with TestClient(create_app(tmp_path / "p18.sqlite", "fixture")) as client:
         auth = register(client, "alice")
         checked = client.post("/api/stock/change", headers=auth, json={
-            "operation_id": op(), "food_id": "food:salt", "action": "recalibrate", "expected_version": 0,
+            "operation_id": op(), "food_id": "food:salt", "action": "recalibrate", "version": 0,
             "presence": "out", "reason": "Check"})
         assert checked.status_code == 200, checked.text
         quantity(client, auth, "food:butter", "0")

@@ -56,7 +56,7 @@ test("physical check uses the current balance version and refreshes history", as
   expect(sent(calls, CHANGE)[0].body).toMatchObject({
     food_id: "food:butter",
     action: "recalibrate",
-    expected_version: 3,
+    version: 3,
     amount: "400",
     estimated: true,
   });
@@ -169,8 +169,8 @@ test("remembered package sizes offer fraction checks through the recalibration e
     state: "",
     basis: "",
     fraction: "1/2",
-    expected_version: 3,
-    expected_default_version: 1,
+    version: 3,
+    default_version: 1,
   });
 });
 
@@ -231,8 +231,8 @@ test("a changed remembered package requires refresh before retrying", async () =
   await screen.findByText("Half package check saved.");
   expect(calls[calls.length - 1].path).toBe("/stock/history/food%3Abutter");
   expect(sent(calls, PACKAGE)[1].body).toMatchObject({
-    expected_version: 3,
-    expected_default_version: 2,
+    version: 3,
+    default_version: 2,
   });
 });
 

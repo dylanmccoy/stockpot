@@ -234,7 +234,7 @@ def test_replacing_a_dish_requires_its_own_choices(platform):
     assert done.json()["dishes"][0]["id"] == stale["id"] and done.json()["dishes"][0]["selections"] == {}
 
 
-def test_save_checks_the_expected_version(platform):
+def test_save_checks_the_version(platform):
     a = platform.register()
     dishes, _ = dinner(a)
     saved = meal(a, dishes)

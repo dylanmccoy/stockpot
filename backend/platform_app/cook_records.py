@@ -155,7 +155,7 @@ def complete(engine, actor, payload):
                 if amount <= 0:
                     continue
                 changed = stock.change(c, actor, stock.Change(operation_id=payload.operation_id, food_id=food,
-                    action="remove", expected_version=balance["version"], amount=str(amount), unit=key[1],
+                    action="remove", version=balance["version"], amount=str(amount), unit=key[1],
                     state=key[2], basis=key[3], estimated=bool(row["estimated"] or resource.get("estimated")),
                     reason="Cook " + record_id))
                 effect["changes"].append({"id": changed["id"], "unit": key[1], "before": str(before),

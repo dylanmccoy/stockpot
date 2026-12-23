@@ -64,7 +64,7 @@ def test_historical_evidence_uses_captured_availability(tmp_path):
         # Current stock and defaults cannot fill in missing historical alternatives.
         response = client.post("/api/stock/change", headers=auth, json={
             "operation_id": op(), "food_id": "food:red-onion", "action": "recalibrate",
-            "expected_version": 0, "amount": "10", "unit": "unit", "reason": "Count"})
+            "version": 0, "amount": "10", "unit": "unit", "reason": "Count"})
         assert response.status_code == 200, response.text
         run = replay(client, auth)
         assert run["score"]["constrained"] == 1

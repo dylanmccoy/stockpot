@@ -55,7 +55,7 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):  # noqa
             assert saved.status_code == 201, saved.text
 
     assert alice.post("/api/stock/change", json={
-        "operation_id": "recount", "food_id": "food:butter", "action": "recalibrate", "expected_version": 1,
+        "operation_id": "recount", "food_id": "food:butter", "action": "recalibrate", "version": 1,
         "amount": "500", "unit": "g", "reason": "Counted again"}).status_code == 200
 
     replies = (("foods", alice.get("/api/catalog/search", params={"q": "zebra"}).json()),
