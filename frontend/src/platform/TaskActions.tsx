@@ -52,22 +52,82 @@ export function useTaskMemory(): TaskMemory {
   };
 }
 
-/** Says that a task should be going on by the server's clock. It asks the server nothing. */
-export function LateStart({ at, offset }: { at: string; offset: number }) {
+/** Says that a moment has come or gone by the server's clock. It asks the server nothing. */
+function SinceNote({
+  at,
+  offset,
+  now,
+  past,
+}: {
+  /** In milliseconds. */
+  at: number;
+  offset: number;
+  /** Shown in the first minute. */
+  now: ReactNode;
+  past: (ago: string) => ReactNode;
+}) {
   const [, tick] = useState(0);
   useEffect(() => {
     const every = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(every);
   }, []);
-  const late = Math.floor((Date.now() + offset - Date.parse(at)) / 60_000);
-  if (late < 0) return null;
+  const minutes = Math.floor((Date.now() + offset - at) / 60_000);
+  if (minutes < 0) return null;
   return (
-    <p className="cook-flag">
-      <strong>{late ? "Late." : "Due now."}</strong>{" "}
-      {late
-        ? `It should have started ${inWords(late * 60)} ago.`
-        : "It should start."}
-    </p>
+    <p className="cook-flag">{minutes ? past(inWords(minutes * 60)) : now}</p>
+  );
+}
+
+/** Says that an unstarted task should be going on. */
+export function LateStart({ at, offset }: { at: string; offset: number }) {
+  return (
+    <SinceNote
+      at={Date.parse(at)}
+      offset={offset}
+      now={
+        <>
+          <strong>Due now.</strong> It should start.
+        </>
+      }
+      past={(ago) => (
+        <>
+          <strong>Late.</strong> It should have started {ago} ago.
+        </>
+      )}
+    />
+  );
+}
+
+/**
+ * Says that a running task should be over. It counts its minutes from the second it started. The
+ * plan has whole minutes, and moves the end of a task that ran over to the moment of each new plan.
+ */
+export function LateFinish({
+  task,
+  offset,
+}: {
+  task: ScheduledTask;
+  offset: number;
+}) {
+  const { started_at, active_minutes, passive_minutes } = task;
+  if (!started_at || active_minutes === null || passive_minutes === null)
+    return null;
+  const minutes = minutesOf(active_minutes) + minutesOf(passive_minutes);
+  return (
+    <SinceNote
+      at={Date.parse(started_at) + minutes * 60_000}
+      offset={offset}
+      now={
+        <>
+          <strong>Due to end now.</strong> It should be done.
+        </>
+      }
+      past={(ago) => (
+        <>
+          <strong>Overdue.</strong> It should have ended {ago} ago.
+        </>
+      )}
+    />
   );
 }
 

@@ -1394,3 +1394,96 @@ def test_a_change_keeps_what_it_leaves_out(client):
     for name in ("document", "passages", "resolutions", "drafted_from"):
         refused = client.patch(url, headers=auth, json={"operation_id": name, "version": saved["version"], name: None})
         assert refused.status_code == 422, name
+
+
+@pytest.mark.parametrize("step", [
+    # One amount for several places, or for another version of the recipe.
+    "Put 60 g butter in all the tins.", "Put 60 g butter in the tins.",
+    "For a larger cake, use 60 g butter.", "For a crisp crust, use 60 g butter.",
+    "In a larger tin, use 60 g butter.", "Use 60 g butter for the larger cake.",
+    # A second place that is only named.
+    "Put 60 g butter in the first tin. Then the second tin.", "Put 60 g butter in a tin. Now the other one.",
+    "Put 60 g butter in a tin, then another tin.",
+    "Put 60 g butter in the first tin, then the next tin.", "Put 60 g butter in a tin. Then the last tin.",
+    "Put 60 g butter in a tin. Then the remaining tins.", "Put 60 g butter in a tin. Then tin two.",
+    "Put 60 g butter in a tin. Then the 2nd tin.", "Put 60 g butter in a tin. Then one more tin.",
+    "Put 60 g butter in a tin. Then the other.", "Put 60 g butter in a tin, then in another tin.",
+    "Put 60 g butter in a tin. Then the rest of the tins.", "Put 60 g butter in a tin, then your second tin.",
+    # An amount without a food can be more of the same.
+    "Melt 60 g butter and 20 g to finish.", "Melt 60 g butter. Add the remaining 60 g.",
+    "Melt 60 g butter and 20 g before serving.", "Melt 60 g butter. Add the last 20 g gradually.",
+    "Melt 60 g butter. Stir in another 20 g at the end.", "Melt 60 g butter, then 20 g for the top.",
+    "Melt 60 g butter. Finish with 20 g of it.",
+    "Melt 60 g butter. Add the remaining 1.",
+])
+def test_an_amount_the_step_may_mean_differently_is_not_read(client, step):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "60")
+    assert any("is not stated" in reason for reason in conversion["blockers"])
+
+
+@pytest.mark.parametrize("step", [
+    "In a pan, melt 60 g butter. Stir in 25 g sugar.", "Melt 60 g butter for 2 minutes, then the rest.",
+    "Melt another 60 g butter.", "Melt 60 g butter for the next 5 minutes.",
+    "For the sauce, melt 60 g butter.", "For your sauce, melt 60 g butter.", "For 2 minutes, whisk 60 g butter.", "Rub 60 g butter into the all-purpose flour.",
+    "Melt 60 g butter. In another bowl, whisk the eggs.", "Melt 60 g butter. In a second bowl, whisk the eggs.",
+    "Melt 60 g butter. Cook one side, then flip and cook the other side.", "Melt 60 g butter. Chill until the next day.",
+    "Melt 60 g butter. Cook for another minute.", "Melt 60 g butter. Add the remaining butter.",
+    "Melt 60 g butter, then the eggs.", "Melt 60 g butter. Add the other ingredients.",
+    "Melt 60 g butter. Add the sugar (25 g).", "Melt 60 g butter. Add 2 cups of warm milk.",
+    "Melt 60 g butter. Add 25 g (1 oz) sugar.", "Melt 60 g butter. Add 1 cup (about 250 ml) milk.",
+    "Melt 60 g butter. Add 1 tsp. salt.", "Melt 60 g butter. Add 2 cups all-purpose flour.",
+    "Melt 60 g butter. Add a 400 g can of tomatoes.", "Melt 60 g butter. Fry 100 g back bacon.",
+    "Melt 60 g butter. Add the remaining 1/2 cup sugar.", "Melt 60 g butter. Add another 1 cup flour.", "Melt 60 g butter. Add the remaining 1.5 cups flour.",
+    "Melt 60 g butter. Baste for the last 5 to 10 minutes.", "Melt 60 g butter. Whisk the eggs in another bowl.",
+    "Melt 60 g butter. In another bowl whisk the eggs.", "Melt 60 g butter. Ladle into bowls.",
+    "Melt 60 g butter. Leave to cool in the tins for 10 minutes.", "Melt 60 g butter. Fry on one side, then the other.",
+    "Melt 60 g butter. Add 1 tbsp. Dijon mustard.", "Melt 60 g butter. Simmer until reduced to 1 cup.",
+    "Melt 60 g butter. Add enough milk to make 300 ml.", "Melt 60 g butter. Cool in the pan 5 minutes.",
+    "Melt 60 g butter. Grease one 8-inch square pan.", "Melt 60 g butter. Lay a second layer of pastry on top.",
+    "Melt 60 g butter. Cook for 2 minutes on one side and 1 minute on the other.",
+    "Melt 60 g butter. Grease another tin.", "Melt 60 g butter. Line a second tray with paper.",
+    "Melt 60 g butter. Stir in vanilla extract, 1 tsp.", "Melt 60 g butter. Add 100 g cold, cubed cheese.",
+    "Melt 60 g butter with the sugar until all the sugar has dissolved.",
+])
+def test_ordinary_wording_around_an_amount_does_not_block_it(client, step):
+    auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "60")
+    assert conversion["blockers"] == []
+
+
+def marked_among_others(client, step, text):
+    """Butter split 60 g and the rest, in a recipe that also has flour and eggs."""
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Among others", "ingredients": [
+        {"text": "200 g butter"}, {"text": "300 g flour"}, {"text": "3 eggs"}],
+        "steps": [{"text": step}, {"text": "Then add the rest."}]})
+    _split_reasons(client, auth, recipe, "200 g butter", "60")
+    [listed] = client.get(f"/api/recipes/{recipe['id']}/engineering-conversions", headers=auth).json()["engineering_conversions"]
+    conversion = client.get("/api/engineering-conversions/" + listed["id"], headers=auth).json()
+    assert any("60 is not stated" in reason for reason in conversion["blockers"])
+    saved = marked(client, auth, conversion, conversion["document"], [passage(conversion, text)]).json()
+    return [reason for reason in saved["blockers"] if "60 is not stated" in reason]
+
+
+@pytest.mark.parametrize("step,text", [
+    ("Add 60 g butter, then the eggs, 1 at a time.", "60 g butter"),
+    ("Add 60 g butter, then the eggs, one at a time.", "60 g butter"),
+    ("Add 60 g firmly packed butter, then stir again.", "60 g firmly packed butter"),
+])
+def test_a_marked_amount_is_read_past_the_next_food(client, step, text):
+    assert marked_among_others(client, step, text) == []
+
+
+@pytest.mark.parametrize("step,text", [
+    # A range, a ratio to scale, or food for the flour: the wording is the same.
+    ("Add 60 g butter to 80 g.", "60 g butter"), ("Add 60 g butter to 80 g butter.", "60 g butter"),
+    ("Allow 60 g butter to 100 g flour.", "60 g butter"), ("Add 60 g butter to 200 g flour.", "60 g butter"),
+    ("Add 60 g butter, 1 at a time.", "60 g butter"), ("Add 60 g butter, then stir, 1 at a time.", "60 g butter"),
+    ("Add 60 g butter, then the eggs, 1 more at a time.", "60 g butter"),
+    ("Add 60 g butter, then the eggs, 1 at a time, or 80 g.", "60 g butter"),
+    ("Add 60 g butter to the bowls of flour, 1 at a time.", "60 g butter"),
+    # What comes from the butter can be its fat, or what is thrown away.
+    ("Pour off 60 g from the butter.", "60 g from the butter"), ("Take 60 g from the butter.", "60 g from the butter"),
+    ("Add 60 g of Irish butter.", "60 g of Irish butter"),
+])
+def test_a_marked_amount_with_two_meanings_stays_blocked(client, step, text):
+    assert marked_among_others(client, step, text)
