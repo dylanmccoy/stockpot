@@ -161,7 +161,9 @@ export function LinkedReference({
           format="engineering"
         />
       ) : !answer ? (
-        <p role="status">Working out the linked recipes…</p>
+        <p role="status" className="linked-waiting">
+          Working out the linked recipes…
+        </p>
       ) : (
         <>
           <p role="alert">

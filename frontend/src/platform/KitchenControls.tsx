@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePastLimit } from "./steadyPage";
 import { useKitchenSettings, type KitchenSettings } from "./useKitchenSettings";
 import { useWakeLock } from "./useWakeLock";
 import "./KitchenControls.css";
@@ -47,6 +48,9 @@ export function KitchenControls({
   // Bumped when the view closes, so a late fullscreen grant is left again.
   const view = useRef(0);
   const { settings } = display;
+  // The saved text size moves everything but the way out, so the rest waits for it.
+  const waiting = open && display.load === "loading";
+  const late = usePastLimit(waiting);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -66,6 +70,15 @@ export function KitchenControls({
       root.style.fontSize = "";
     };
   }, [open, settings]);
+
+  useLayoutEffect(() => {
+    if (!waiting || late) return;
+    const root = document.documentElement;
+    root.dataset.kitchenLoading = "on";
+    return () => {
+      delete root.dataset.kitchenLoading;
+    };
+  }, [waiting, late]);
 
   useEffect(() => {
     const generation = view;
@@ -133,7 +146,12 @@ export function KitchenControls({
   return (
     <>
       <div className={open ? "kitchen-bar" : undefined}>
-        <button ref={toggle} type="button" onClick={toggleView}>
+        <button
+          ref={toggle}
+          type="button"
+          className="kitchen-toggle"
+          onClick={toggleView}
+        >
           {open ? "Exit kitchen view" : "Kitchen view"}
         </button>
         {open && (
@@ -195,7 +213,9 @@ export function KitchenControls({
               </button>
             </div>
           </details>
-          {display.load === "loading" && <p>Loading your settings…</p>}
+          {display.load === "loading" && (
+            <p role="status">Loading your settings…</p>
+          )}
           {display.load === "failed" && (
             <p role="alert">
               Saved settings could not load, so changes cannot be saved.{" "}

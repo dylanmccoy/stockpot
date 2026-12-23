@@ -12,6 +12,7 @@ import { QuickQuantity } from "./QuickQuantity";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 import { RefreshPanel } from "./RefreshPanel";
 import { SpanReviewPanel } from "./SpanReviewPanel";
+import { OpeningContext, useOpening } from "./steadyPage";
 
 export type EditRequest = {
   draft?: Document;
@@ -40,7 +41,18 @@ type Props = {
   onLibrary: () => void;
 };
 
-export function RecipePage({
+/** The recipe reads at once. Its controls follow when nothing above them can still move them. */
+export function RecipePage(props: Props) {
+  const { opening, begin } = useOpening();
+  return (
+    <OpeningContext.Provider value={begin}>
+      <Page {...props} opening={opening} />
+    </OpeningContext.Provider>
+  );
+}
+
+function Page({
+  opening,
   recipe,
   kitchen,
   plan,
@@ -56,7 +68,7 @@ export function RecipePage({
   onImport,
   onImage,
   onLibrary,
-}: Props) {
+}: Props & { opening: boolean }) {
   const [planShown, setPlanShown] = useState<CookPlanView | null>(null);
   const applied =
     planShown?.revision_id === recipe.revision_id ? planShown : null;
@@ -64,10 +76,17 @@ export function RecipePage({
   const beside = (note: string | null) =>
     note && <span className="plan-note">{"Plan: " + note}</span>;
   return (
-    <article>
+    <article className={opening ? "recipe-opening" : undefined}>
       <h2>{recipe.document.title}</h2>
       <p>Revision {recipe.number}</p>
+      {opening && (
+        <p role="status">
+          Loading your saved view, cooking plan and linked recipes. The buttons
+          appear when they are in.
+        </p>
+      )}
       <RecipeFormat
+        opening={opening}
         recipe={recipe}
         onRecipeRefresh={onReload}
         kitchen={kitchen}

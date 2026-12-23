@@ -86,6 +86,7 @@ export function RecipeFormat({
   onRepair,
   onRecipeRefresh,
   kitchen,
+  opening = false,
   children,
 }: {
   recipe: Recipe;
@@ -97,6 +98,8 @@ export function RecipeFormat({
   onRecipeRefresh?: () => void;
   /** Kitchen view shows the saved layout without its controls. */
   kitchen?: boolean;
+  /** The page is still loading, so the recipe reads as prose until the diagram is complete. */
+  opening?: boolean;
   children: (planNote: (lineId: string) => ReactNode) => ReactNode;
 }) {
   const graph = recipe.document.engineering;
@@ -452,22 +455,23 @@ export function RecipeFormat({
       )}
       {stale}
       {print}
-      {shown === "engineering" ? (
-        linksRecipes ? (
-          <LinkedReference
-            key={"linked:" + recipe.id}
-            recipe={recipe}
-            plan={applies ? current : null}
-            waiting={!current && !planFailed}
-            reading={linkedReading}
-          >
-            {ownDiagram()}
-          </LinkedReference>
-        ) : (
-          ownDiagram()
-        )
-      ) : (
-        children(planNote)
+      {(shown !== "engineering" || opening) && children(planNote)}
+      {shown === "engineering" && (
+        <div hidden={opening}>
+          {linksRecipes ? (
+            <LinkedReference
+              key={"linked:" + recipe.id}
+              recipe={recipe}
+              plan={applies ? current : null}
+              waiting={!current && !planFailed}
+              reading={linkedReading}
+            >
+              {ownDiagram()}
+            </LinkedReference>
+          ) : (
+            ownDiagram()
+          )}
+        </div>
       )}
     </>
   );
