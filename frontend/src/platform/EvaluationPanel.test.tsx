@@ -890,14 +890,10 @@ test("resolves an uncertain request with a key kept until it is answered", async
   );
   expect(lost).toEqual(again);
   expect(lost).toEqual([
-    "/evaluation-runs/live0000/resolve",
-    {
-      operation_id: expect.any(String),
-      attempt_id: "eggs-1",
-      action: "resubmit",
-    },
+    "/evaluation-runs/live0000/attempts/eggs-1/resubmit",
+    { operation_id: expect.any(String) },
   ]);
-  expect(failed[1]).toMatchObject({ action: "fail" });
+  expect(failed[0]).toBe("/evaluation-runs/live0000/attempts/eggs-1/fail");
 });
 
 test("names each control by run and case", async () => {

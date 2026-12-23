@@ -828,9 +828,9 @@ export function ConversionReview({
     if (dirty && !window.confirm("Unsaved edits will be discarded. Continue?"))
       return;
     const next = await write<Conversion>(
-      "/conversions/" + review!.id + "/decision",
+      "/conversions/" + review!.id + "/" + decision,
       "POST",
-      { version: review!.version, decision },
+      { version: review!.version },
     );
     if (!next) return;
     removePrivateDraft("conversion:" + next.id, "draft");

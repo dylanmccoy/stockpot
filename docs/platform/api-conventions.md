@@ -145,4 +145,3 @@ Revisit the version rule before anything outside this repository calls the API.
 | Every job | No `done`, so four panels each keep a list of running states | [Background jobs](#background-jobs) |
 | Stock settings preview and learning removal | Counts called `balances` and `deleted` | [Times and quantities](#times-and-quantities) |
 | Routes and fields named `fork`, `cook-plan`, `cooks`, `conversions`, `occurrence_id`, `stage` or `receipts` | Names the glossary avoids | [Names](#names) |
-| `/conversions/{id}/decision` and `/evaluation-runs/{id}/resolve` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |

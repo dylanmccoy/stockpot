@@ -55,6 +55,14 @@ def install(app, authenticate, engine, provider, worker_status):
     def transfer_conversion(conversion_id: str, payload: conversion.Transfer, actor=Depends(authenticate)):
         return live(actor, conversion.transfer(engine, actor, conversion_id, payload))
 
-    @app.post("/api/conversions/{conversion_id}/decision")
-    def decide_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
-        return live(actor, conversion.decide(engine, actor, conversion_id, payload))
+    @app.post("/api/conversions/{conversion_id}/approve")
+    def approve_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+        return live(actor, conversion.decide(engine, actor, conversion_id, payload, "approve"))
+
+    @app.post("/api/conversions/{conversion_id}/reject")
+    def reject_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+        return live(actor, conversion.decide(engine, actor, conversion_id, payload, "reject"))
+
+    @app.post("/api/conversions/{conversion_id}/cancel")
+    def cancel_conversion(conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+        return live(actor, conversion.decide(engine, actor, conversion_id, payload, "cancel"))

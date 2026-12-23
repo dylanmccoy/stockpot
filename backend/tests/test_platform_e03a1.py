@@ -82,8 +82,8 @@ def change(client, auth, conversion, document, key="edit", version=None):
 
 
 def decide(client, auth, conversion, decision="approve", key="decide", version=None):
-    return client.post(f"/api/conversions/{conversion['id']}/decision", headers=auth, json={
-        "operation_id": key, "version": version or conversion["version"], "decision": decision})
+    return client.post(f"/api/conversions/{conversion['id']}/{decision}", headers=auth, json={
+        "operation_id": key, "version": version or conversion["version"]})
 
 
 def recipe_now(client, auth, recipe):
@@ -978,7 +978,8 @@ def test_every_conversion_route_needs_sign_in(client):
     listing, item = f"/api/recipes/{recipe['id']}/conversions", "/api/conversions/" + conversion["id"]
     body = {"operation_id": "out", "version": 1, "base_revision": recipe["revision_id"], "document": draft(recipe)}
     for response in (client.get(listing), client.post(listing, json=body), client.get(item),
-                     client.patch(item, json=body), client.post(item + "/decision", json=body)):
+                     client.patch(item, json=body), client.post(item + "/approve", json=body),
+                     client.post(item + "/reject", json=body), client.post(item + "/cancel", json=body)):
         assert response.status_code == 401
 
 
@@ -1011,7 +1012,6 @@ def test_invalid_writes_have_no_effect(client, app):
     reworded["title"] = "Other"
     assert change(client, auth, conversion, reworded).status_code == 422
     assert change(client, auth, conversion, butter_split(recipe), key="internal:x").status_code == 422
-    assert decide(client, auth, conversion, "maybe").status_code == 422
     assert counts(app) == before
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).json() == conversion
     assert recipe_now(client, auth, recipe) == recipe

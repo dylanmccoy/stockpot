@@ -65,16 +65,9 @@ class LiveRequest(BaseModel):
     model_policy: Literal["default", "auto", "exact"] = "default"
 
 
-class CancelRequest(BaseModel):
+class DecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     operation_id: str = Field(min_length=1, max_length=128)
-
-
-class ResolveRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    operation_id: str = Field(min_length=1, max_length=128)
-    attempt_id: str = Field(min_length=1, max_length=128)
-    action: Literal["resubmit", "fail"]
 
 
 def now():
@@ -427,17 +420,26 @@ def install(app, authenticate, engine, provider, worker_status):
         return start_live(engine, actor, payload, provider)
 
     @app.post("/api/evaluation-runs/{run_id}/cancel")
-    def cancel_evaluation_run(run_id: str, payload: CancelRequest, actor=Depends(authenticate)):
+    def cancel_evaluation_run(run_id: str, payload: DecisionRequest, actor=Depends(authenticate)):
         return operations.run(engine, actor, payload.operation_id, "evaluation.cancel",
                               operations.sent(payload, run_id=run_id),
                               lambda connection: evaluation_queue.cancel(connection, actor, run_id), about=[])
 
-    @app.post("/api/evaluation-runs/{run_id}/resolve")
-    def resolve_evaluation_attempt(run_id: str, payload: ResolveRequest, actor=Depends(authenticate)):
-        return operations.run(engine, actor, payload.operation_id, "evaluation.resolve",
-                              operations.sent(payload, run_id=run_id),
-                              lambda connection: evaluation_queue.resolve(
-                                  connection, actor, run_id, payload.attempt_id, payload.action), about=[])
+    @app.post("/api/evaluation-runs/{run_id}/attempts/{attempt_id}/resubmit")
+    def resubmit_evaluation_attempt(run_id: str, attempt_id: str, payload: DecisionRequest,
+                                    actor=Depends(authenticate)):
+        return operations.run(engine, actor, payload.operation_id, "evaluation.resubmit",
+                              operations.sent(payload, run_id=run_id, attempt_id=attempt_id),
+                              lambda connection: evaluation_queue.resubmit(connection, actor, run_id, attempt_id),
+                              about=[])
+
+    @app.post("/api/evaluation-runs/{run_id}/attempts/{attempt_id}/fail")
+    def fail_evaluation_attempt(run_id: str, attempt_id: str, payload: DecisionRequest,
+                                actor=Depends(authenticate)):
+        return operations.run(engine, actor, payload.operation_id, "evaluation.fail",
+                              operations.sent(payload, run_id=run_id, attempt_id=attempt_id),
+                              lambda connection: evaluation_queue.fail(connection, actor, run_id, attempt_id),
+                              about=[])
 
     @app.get("/api/evaluation-runs/{run_id}")
     def evaluation_run(run_id: str, compare_to: str | None = Query(default=None, max_length=128),
