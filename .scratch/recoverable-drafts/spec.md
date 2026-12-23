@@ -81,6 +81,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **Late replies**
 
 - A reply for a draft that was closed or replaced changes nothing. The copy stays in this tab and the next `open` settles it.
+- `save` then gives null, so the screen does not learn that the server saved. Both screens are disabled while a save is on its way, Cancel and “Back to library” included. The one way out is signing out of an open import, which ends the session. A screen that lets the cook leave during a save must reload what it shows by itself.
 
 **Refusals**
 

@@ -1245,3 +1245,52 @@ test("saving a recipe archived elsewhere gives the reason, not a newer revision"
   ).toBeNull();
   expect(screen.getByRole("button", { name: "Save recipe" })).toBeEnabled();
 });
+
+test.each(["new", "existing"])(
+  "cancelling cannot lose track of a save on its way (%s recipe)",
+  async (kind) => {
+    sessionStorage.setItem("platform-token", "alice");
+    const soup = {
+      id: "r",
+      revision_id: "rev1",
+      number: 1,
+      document: { version: 1, title: "Soup", ingredients: [], steps: [] },
+    };
+    let library = kind === "new" ? [] : [soup];
+    let answer!: () => void;
+    stubFetch(async (url: string, init: RequestInit) => {
+      const reply = (body: unknown) => ({ ok: true, json: async () => body });
+      if (init.method === "PUT" || init.method === "POST") {
+        const { document } = JSON.parse(String(init.body)) as typeof soup;
+        const saved = { ...soup, revision_id: "rev2", number: 2, document };
+        library = [saved];
+        await new Promise<void>((resolve) => (answer = resolve));
+        return reply(saved);
+      }
+      if (url.endsWith("/preferences/display"))
+        return reply({ mode: "original" });
+      if (url.endsWith("/dependencies")) return reply({});
+      if (url.endsWith("/recipes"))
+        return reply({ recipes: library.map(listed) });
+      if (url.endsWith("/recipes/r")) return reply(library[0]);
+      return reply([]);
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    if (kind === "existing") await openForEditing(user);
+    else {
+      await user.click(screen.getByRole("button", { name: "Load library" }));
+      await user.click(screen.getByRole("button", { name: "New recipe" }));
+    }
+    await user.type(screen.getByLabelText("Title"), " verde");
+    await user.click(screen.getByRole("button", { name: "Save recipe" }));
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toBeDisabled();
+    await user.click(cancel);
+    answer();
+    // The page shows what was saved, and so does the library.
+    expect(await screen.findByText("Revision 2")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Library" }));
+    expect(await screen.findByRole("button", { name: /verde$/ })).toBeVisible();
+  },
+);

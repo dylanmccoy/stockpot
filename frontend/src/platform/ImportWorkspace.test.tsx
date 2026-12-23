@@ -239,6 +239,34 @@ test("no decision is offered while a lost correction is being confirmed", async 
   expect(screen.queryByText("Newer review available")).toBeNull();
 });
 
+test("the screen cannot be left while a correction is on its way", async () => {
+  let answer!: (reply: unknown) => void;
+  serve({
+    [LOAD]: review,
+    [SAVE]: () => new Promise((resolve) => (answer = resolve)),
+  });
+  const onClose = vi.fn();
+  const user = userEvent.setup();
+  renderPanel(<ImportWorkspace onClose={onClose} initialId="import" />);
+  await user.type(await screen.findByLabelText("Reviewed title"), " verde");
+  await user.click(
+    screen.getByRole("button", { name: "Save review corrections" }),
+  );
+  const back = screen.getByRole("button", { name: "Back to library" });
+  expect(back).toBeDisabled();
+  await user.click(back);
+  expect(onClose).not.toHaveBeenCalled();
+  answer({
+    ...review,
+    draft_id: "two",
+    document: { ...soup, title: "Soup verde" },
+  });
+  await waitFor(() => expect(back).toBeEnabled());
+  expect(
+    screen.getByRole("heading", { name: "Review Soup verde" }),
+  ).toBeVisible();
+});
+
 test("keeping edits takes an output food the reader never changed from the latest review", async () => {
   const jar = (food_id: string) => ({
     ...soup,
