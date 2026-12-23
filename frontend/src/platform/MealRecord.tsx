@@ -6,13 +6,10 @@ import {
   type CookRecordSummary,
   type RecordLine,
 } from "./cookSessionApi";
-import { readable } from "./readableAmount";
+import { FreshPortions, OutputRecord } from "./MealOutput";
+import { measured } from "./readableAmount";
 import { usePanelRequest } from "./usePanelRequest";
 import "./MealRecord.css";
-
-/** An amount with its unit. Counted things need none. */
-export const measured = (amount: string, unit: string | null) =>
-  readable(amount, unit) + (unit && unit !== "unit" ? " " + unit : "");
 
 /** The form and package that tell one balance of a food from another. */
 export const kept = (balance: { state: string; basis: string }) =>
@@ -61,17 +58,20 @@ function Recorded({ line }: { line: RecordLine }) {
   );
 }
 
-/** One recorded meal: what every dish and batch asked for and took from stock. */
+/** One cook record: what each dish and batch in it took from stock, and what each batch made. */
 export function MealRecord({
   id,
   saved = null,
   names,
+  title = "Cook record",
   nested = false,
 }: {
   id: string;
   /** The record, when this device just made it. */
   saved?: CookRecord | null;
   names?: Record<string, string>;
+  /** Tells several records on one screen apart. */
+  title?: string;
   /** Shown below a heading of level 4. */
   nested?: boolean;
 }) {
@@ -111,8 +111,8 @@ export function MealRecord({
     ? (["h5", "h6"] as const)
     : (["h3", "h4"] as const);
   return (
-    <section aria-label="Cook record" className="meal-record">
-      <Title>Cook record</Title>
+    <section aria-label={title} className="meal-record">
+      <Title>{title}</Title>
       <p>
         {record.meal_name && record.meal_name + " · "}Recorded{" "}
         {startedAt(record.created_at)} by {record.recorded_by}.
@@ -131,6 +131,8 @@ export function MealRecord({
           ) : (
             <p>It uses nothing from stock.</p>
           )}
+          <FreshPortions fresh={scope.fresh} names={named} />
+          {scope.batch_id && <OutputRecord output={scope.output} />}
         </section>
       ))}
     </section>
@@ -169,7 +171,14 @@ export function MealHistory({ recipeId }: { recipeId: string }) {
         </>
       )}
       {(all ? meals : meals.slice(0, 10)).map((meal) => {
-        const name = `${meal.meal_name ?? meal.dish_titles.join(", ")}, ${startedAt(meal.created_at)}`;
+        const parts = [
+          ...meal.dish_titles,
+          ...meal.batch_titles.map((title) => title + " batch"),
+        ].join(", ");
+        const what = !meal.meal_name
+          ? parts
+          : meal.meal_name + (meal.partial ? `, only ${parts}` : "");
+        const name = `${what}, ${startedAt(meal.created_at)}`;
         return (
           <article key={meal.id}>
             <button
@@ -185,7 +194,8 @@ export function MealHistory({ recipeId }: { recipeId: string }) {
       })}
       {!all && meals.length > 10 && (
         <button type="button" onClick={() => setAll(true)}>
-          Show {meals.length - 10} earlier meals
+          Show {meals.length - 10} earlier{" "}
+          {meals.length === 11 ? "record" : "records"}
         </button>
       )}
     </section>

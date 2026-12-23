@@ -1,13 +1,13 @@
-"""Review and record a whole meal from its cook session, and read the records."""
+"""Review and record a meal, or some of its dishes and batches, from its cook session, and read the records."""
 from fastapi import Depends
 
-from platform_app import cook_sessions, meal_completion
+from platform_app import meal_completion
 from platform_app.database import read_transaction
 
 
 def install(app, authenticate, engine, clock):
     @app.post("/api/cook-sessions/{cook_session_id}/cook-reviews", status_code=201)
-    def review_meal_cook(cook_session_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
+    def review_meal_cook(cook_session_id: str, payload: meal_completion.Review, actor=Depends(authenticate)):
         return meal_completion.review(engine, actor, cook_session_id, payload, clock)
 
     @app.get("/api/cook-sessions/{cook_session_id}/cook-reviews")

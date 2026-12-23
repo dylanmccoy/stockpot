@@ -1,8 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { startedAt, type CookReview, type ReviewLine } from "./cookSessionApi";
-import { kept, measured, TooManyLinks, unusedText } from "./MealRecord";
-import { exact, readable, toNumber } from "./readableAmount";
-import type { useCookSession } from "./useCookSession";
+import {
+  FreshPortions,
+  NEW,
+  OutputReview,
+  problemOf,
+  sentOutput,
+  unusable,
+  type Split,
+} from "./MealOutput";
+import { kept, TooManyLinks, unusedText } from "./MealRecord";
+import { exact, measured, readable, toNumber } from "./readableAmount";
+import { recordedIn, type useCookSession } from "./useCookSession";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 import "./MealCompletion.css";
 
@@ -97,7 +106,18 @@ function taking(line: ReviewLine, edit: Edit, shared: boolean) {
   );
 }
 
-/** Reviews what a cook session takes from stock, then records the whole meal once. */
+/** Whether the server takes two food names for one. */
+const sameName = (one: string, other: string) => {
+  const [a, b] = [one, other].map((name) =>
+    name.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase(),
+  );
+  return a === b;
+};
+/** A list of parts in one sentence. */
+const listOf = (scopes: string[], names: Record<string, string>) =>
+  scopes.map((scope) => names[scope]).join("; ");
+
+/** Picks parts of a cook session, reviews what they take from stock and records each part once. */
 export function MealCompletion({
   cook,
   names,
@@ -107,7 +127,7 @@ export function MealCompletion({
   cook: ReturnType<typeof useCookSession>;
   /** What each dish and batch is called on this screen, by scope. */
   names: Record<string, string>;
-  /** Why the meal cannot be reviewed or recorded now, or nothing. */
+  /** Why nothing can be reviewed or recorded now, or nothing. */
   blocked: string;
   onRecorded: () => void;
 }) {
@@ -115,6 +135,10 @@ export function MealCompletion({
   const [waiting, setWaiting] = useState<CookReview[]>([]);
   const [review, setReview] = useState<CookReview | null>(null);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
+  /** How the cook split what each batch made. A batch without one records no output. */
+  const [splits, setSplits] = useState<Record<string, Split>>({});
+  /** Outstanding parts the cook left out. All others start selected. */
+  const [left, setLeft] = useState<string[]>([]);
   const [deduct, setDeduct] = useState(true);
   /** What each line was going to take in the review this one replaced. */
   const [before, setBefore] = useState<Record<string, ReviewLine>>({});
@@ -124,6 +148,10 @@ export function MealCompletion({
   const opener = useRef<HTMLButtonElement>(null);
   const shown = review?.id;
   const opened = useRef<string | undefined>(undefined);
+  const recorded = recordedIn(cook.session!);
+  const outstanding = cook
+    .session!.snapshot.scopes.map((scope) => scope.scope_id)
+    .filter((scope) => !recorded.has(scope));
   useEffect(() => {
     // Opening, replacing or closing a review removes the control that had focus.
     if (shown) heading.current?.focus();
@@ -134,7 +162,7 @@ export function MealCompletion({
   const latest = useRef(cook.readReviews);
   latest.current = cook.readReviews;
   useEffect(() => {
-    // Another device may have reviewed or discarded one while this one was open.
+    // Another device may have reviewed, recorded or discarded one while this one was open.
     if (shown) return;
     let current = true;
     setBehind("");
@@ -147,27 +175,63 @@ export function MealCompletion({
     return () => {
       current = false;
     };
-  }, [shown]);
+  }, [shown, recorded.size]);
 
   function show(next: CookReview) {
     setReview(next);
     setEdits({});
+    setSplits({});
     setBefore({});
     setDeduct(true);
     setNotice("");
   }
+  const selected = outstanding.filter((scope) => !left.includes(scope));
   const open = async () => {
-    const next = await cook.review();
+    setNotice("");
+    const next = await cook.review(selected);
     if (next) show(next);
+    else setNotice("What you selected is already recorded.");
   };
-  /** A new review in place of the one that went stale. What the cook entered stays. */
-  async function again(why: string) {
+  /**
+   * A new review of the parts still to record, in place of the one that went stale. What the
+   * cook entered for them stays, but for a credit that `refused` says its food cannot take.
+   */
+  async function again(
+    said: string,
+    parts: string[],
+    refused: (split: Split) => boolean = () => false,
+  ) {
     const last = review!;
-    const said =
-      why + " Nothing was recorded, and nothing was taken from stock. ";
+    const lost = parts.filter((id) => splits[id] && refused(splits[id]));
+    const mine = Object.fromEntries(
+      parts
+        .filter((id) => splits[id])
+        .map((id) => [
+          id,
+          lost.includes(id) ? { ...splits[id], food: "" } : splits[id],
+        ]),
+    );
     setNotice(said);
-    const next = await cook.review();
-    if (!next) return;
+    setSplits(mine);
+    const next = parts.length ? await cook.review(parts) : null;
+    // Nothing of it is left to record, or the cook session is closed.
+    if (!next) return setReview(null);
+    // A food can have stopped taking stock since, and a new review says so.
+    for (const { scope_id, output } of next.scopes) {
+      const split = mine[scope_id];
+      if (!output || !split?.food || split.food === NEW) continue;
+      const food = output.foods.find((each) => each.id === split.food);
+      const why = !food
+        ? "it can no longer hold it"
+        : unusable(food, output.stock_unit);
+      if (!why) continue;
+      mine[scope_id] = { ...split, food: "" };
+      const old = last.scopes
+        .find((each) => each.scope_id === scope_id)
+        ?.output?.foods.find((each) => each.id === split.food);
+      said += `What you kept is no longer added to ${(food ?? old)?.name}, because ${why}. `;
+    }
+    setSplits(mine);
     const old = new Map(listed(last).map(({ key, line }) => [key, line]));
     const now = listed(next);
     const moved = now
@@ -190,13 +254,14 @@ export function MealCompletion({
     setReview(next);
     setNotice(
       said +
-        "This is a new review with your changes kept. Check it, then record the meal again." +
+        "This is a new review with your changes kept. Check it, then record it again." +
         moved.map(({ said }) => said).join(""),
     );
   }
   async function complete() {
     setNotice("");
-    const refused = await cook.complete({
+    const parts = review!.scopes.map((scope) => scope.scope_id);
+    const refused = await cook.complete(parts, {
       review_id: review!.id,
       deduct,
       edits: listed(review!)
@@ -210,17 +275,47 @@ export function MealCompletion({
           accept_estimate: !!edits[key].accept,
           note: edits[key].note?.trim() ?? "",
         })),
+      outputs: review!.scopes.flatMap(({ scope_id, output }) =>
+        output && splits[scope_id]
+          ? sentOutput(scope_id, splits[scope_id], output)
+          : [],
+      ),
     });
-    if (!refused) return onRecorded();
+    if (!refused) {
+      // Focus goes to the outcome, not back to the button that opened the review.
+      opened.current = undefined;
+      setReview(null);
+      setLeft([]);
+      return onRecorded();
+    }
+    const nothing = "Nothing was recorded, and nothing was taken from stock. ";
     if (refused.because === "progress")
       setNotice(
-        `Nothing was recorded, because the ${refused.moved} of this cook session changed in the meantime. This screen shows how things are now. Record the meal again if it is still right.`,
+        `Nothing was recorded, because the ${refused.moved} of this cook session changed in the meantime. This screen shows how things are now. Record it again if it is still right.`,
       );
-    else
+    else if (refused.because === "recorded") {
+      const rest = parts.filter((id) => !refused.scopes.includes(id));
       await again(
-        refused.because === "stock"
-          ? "Stock changed after this review."
-          : "This review was replaced or discarded.",
+        `Already recorded, so not recorded again: ${listOf(refused.scopes, names)}. The cook record on this screen shows what was saved. ` +
+          (rest.length ? `Not recorded: ${listOf(rest, names)}. ` : ""),
+        rest,
+      );
+    } else if (refused.because === "food") {
+      const { food_id, name, message } = refused;
+      await again(
+        `${message} ${nothing}Adding what you kept to it is no longer selected. `,
+        parts,
+        (split) =>
+          food_id
+            ? split.food === food_id
+            : split.food === NEW && sameName(split.name, name!),
+      );
+    } else
+      await again(
+        (refused.because === "stock"
+          ? "Stock changed after this review. "
+          : "This review was replaced or discarded. ") + nothing,
+        parts,
       );
   }
   const discard = (id: string) =>
@@ -241,24 +336,69 @@ export function MealCompletion({
   if (!review)
     return (
       <section aria-label="Record this meal" className="meal-completion">
+        {notice && <p role="alert">{notice}</p>}
+        {recorded.size + outstanding.length > 1 && (
+          <fieldset disabled={busy}>
+            <legend>What to record now</legend>
+            {cook.session!.snapshot.scopes.map(({ scope_id }) =>
+              recorded.has(scope_id) ? (
+                <p key={scope_id}>{names[scope_id]} · Already recorded</p>
+              ) : (
+                <label key={scope_id}>
+                  <input
+                    type="checkbox"
+                    checked={!left.includes(scope_id)}
+                    onChange={(e) =>
+                      setLeft((out) =>
+                        e.target.checked
+                          ? out.filter((id) => id !== scope_id)
+                          : [...out, scope_id],
+                      )
+                    }
+                  />{" "}
+                  {names[scope_id]}
+                </label>
+              ),
+            )}
+          </fieldset>
+        )}
+        {!selected.length && (
+          <p id="record-none">Select at least one part to record.</p>
+        )}
         <button
           ref={opener}
           type="button"
-          aria-disabled={busy || !!blocked}
-          aria-describedby={blocked ? "record-blocked" : undefined}
+          aria-disabled={busy || !!blocked || !selected.length}
+          aria-describedby={
+            blocked
+              ? "record-blocked"
+              : selected.length
+                ? undefined
+                : "record-none"
+          }
           onClick={() => {
-            if (!blocked) void run(open);
+            if (!blocked && selected.length) void run(open);
           }}
         >
-          Review and record this meal
+          {selected.length < outstanding.length
+            ? "Review and record what is selected"
+            : recorded.size
+              ? "Review and record the rest of this meal"
+              : "Review and record this meal"}
         </button>
         {status}
         {behind && <p>{behind}</p>}
         {waiting.map((each) => {
+          const parts = each.scopes.map((scope) => scope.scope_id);
+          // It cannot be completed any more.
+          if (parts.some((scope) => recorded.has(scope))) return null;
           const name = `review by ${each.reviewed_by} from ${startedAt(each.reviewed_at)}`;
           return (
             <p key={each.id}>
-              A {name} is waiting.{" "}
+              A {name} is waiting
+              {parts.length < outstanding.length &&
+                ` for ${listOf(parts, names)}`}
+              .{" "}
               <button type="button" disabled={busy} onClick={() => show(each)}>
                 Open<span className="visually-hidden"> the {name}</span>
               </button>{" "}
@@ -276,6 +416,15 @@ export function MealCompletion({
     );
 
   const lines = listed(review);
+  const rest = outstanding.filter(
+    (id) => !review.scopes.some((scope) => scope.scope_id === id),
+  );
+  const wrong = review.scopes
+    .filter(
+      ({ scope_id, output }) =>
+        output && splits[scope_id] && problemOf(splits[scope_id], output),
+    )
+    .map((scope) => scope.scope_id);
   const update = (key: string, patch: Edit) =>
     setEdits((mine) => ({ ...mine, [key]: { ...mine[key], ...patch } }));
   return (
@@ -286,8 +435,18 @@ export function MealCompletion({
       {notice && <p role="alert">{notice}</p>}
       <p>
         Reviewed {startedAt(review.reviewed_at)} by {review.reviewed_by}.
-        Nothing is taken from stock until you record the meal.
+        Nothing is taken from stock until you record it.
       </p>
+      {!!rest.length && (
+        <p>
+          Only{" "}
+          {listOf(
+            review.scopes.map((scope) => scope.scope_id),
+            names,
+          )}{" "}
+          will be recorded. Left for later: {listOf(rest, names)}.
+        </p>
+      )}
       {review.expansion.problem && <TooManyLinks />}
       <fieldset disabled={busy} className="record-lines">
         <legend className="visually-hidden">Cook review</legend>
@@ -342,20 +501,44 @@ export function MealCompletion({
                   )
                 );
               })}
+              <FreshPortions fresh={scope.fresh} names={names} />
+              {scope.output && (
+                <OutputReview
+                  output={scope.output}
+                  name={name}
+                  split={splits[scope.scope_id]}
+                  onSplit={(split) =>
+                    setSplits(({ [scope.scope_id]: _, ...others }) =>
+                      split ? { ...others, [scope.scope_id]: split } : others,
+                    )
+                  }
+                />
+              )}
             </section>
           );
         })}
       </fieldset>
       {status}
+      {!!wrong.length && (
+        <p id="record-wrong">
+          Put the amounts right first for: {listOf(wrong, names)}.
+        </p>
+      )}
       <button
         type="button"
-        aria-disabled={busy || !!blocked}
-        aria-describedby={blocked ? "record-blocked" : undefined}
+        aria-disabled={busy || !!blocked || !!wrong.length}
+        aria-describedby={
+          blocked ? "record-blocked" : wrong.length ? "record-wrong" : undefined
+        }
         onClick={() => {
-          if (!blocked) void run(complete);
+          if (!blocked && !wrong.length) void run(complete);
         }}
       >
-        {deduct ? "Record this meal" : "Record without taking from stock"}
+        {!deduct
+          ? "Record without taking from stock"
+          : rest.length
+            ? "Record what was reviewed"
+            : "Record this meal"}
       </button>{" "}
       <button
         type="button"

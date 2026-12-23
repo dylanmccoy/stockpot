@@ -6,6 +6,7 @@ import {
   type CookReview,
   type Progress,
   type ScopedAction,
+  type SentOutput,
   type StoredCookSession,
   type Timer,
 } from "./cookSessionApi";
@@ -50,9 +51,17 @@ const closedText = (state?: string) =>
   `This cook session was already ${state === "completed" ? "recorded" : "abandoned"}.`;
 const notSaved = (state?: string) =>
   closedText(state) + " Your last change was not saved.";
-/** Why the server did not record a meal. Nothing was taken from stock. */
+/** Why this request recorded nothing. */
 export type NotRecorded =
-  { because: "progress"; moved: string } | { because: "stock" | "review" };
+  | { because: "progress"; moved: string }
+  | { because: "stock" | "review" }
+  /** These parts are recorded already, perhaps by an earlier try that got no answer. */
+  | { because: "recorded"; scopes: string[] }
+  /** A food cannot take what was kept, or a new one of this name cannot be made. */
+  | { because: "food"; food_id?: string; name?: string; message: string };
+/** Every dish and batch that is in a cook record. */
+export const recordedIn = (session: Pick<Progress, "cook_records">) =>
+  new Set(session.cook_records.flatMap((made) => made.scope_ids));
 /** What differs between two states of one cook session, in words. */
 function differences(
   before: StoredCookSession,
@@ -63,6 +72,7 @@ function differences(
     now.checks_version !== checksVersion && "checks",
     !sameValue(now.timers, before.timers) && "timers",
     now.paused_at !== before.paused_at && "pause",
+    !sameValue(now.cook_records, before.cook_records) && "recorded parts",
   ].filter(Boolean);
 }
 /** A longer round trip says too little about when the server read its clock. */
@@ -97,7 +107,7 @@ export function useCookSession(id: string) {
   const [message, setMessage] = useState("");
   const [behind, setBehind] = useState("");
   // What this device recorded, so it need not be asked for again.
-  const [record, setRecord] = useState<CookRecord | null>(null);
+  const [records, setRecords] = useState<Record<string, CookRecord>>({});
   const looks = useRef(0);
   // Whether `offset` came from a reply yet.
   const timed = useRef(false);
@@ -122,6 +132,7 @@ export function useCookSession(id: string) {
       checks_version: why.checks_version!,
       paused_at: why.paused_at!,
       timers: why.timers!,
+      cook_records: why.cook_records!,
     });
 
   /** What the draft was sent with last. */
@@ -442,7 +453,11 @@ export function useCookSession(id: string) {
           if (!progress) return;
           draft.start({ ...before, ...progress });
           learn(progress);
-          setMessage("Cook session abandoned. Nothing was taken from stock.");
+          setMessage(
+            progress.cook_records.length
+              ? "Cook session abandoned. What was recorded stays recorded, and nothing else was taken from stock."
+              : "Cook session abandoned. Nothing was taken from stock.",
+          );
         }
       } catch (e) {
         const why = whyRefused(e);
@@ -475,13 +490,19 @@ export function useCookSession(id: string) {
   const readReviews = async () =>
     (await main.read<{ cook_reviews: CookReview[] }>(url + "/cook-reviews"))
       ?.cook_reviews ?? null;
-  /** Saves what recording would take now. It changes nothing else, so newer progress never stops it. */
-  const review = () =>
+  /**
+   * Saves what recording these parts would take now, without any that is recorded since.
+   * It changes nothing else, so newer progress never stops it. Null when none is left.
+   */
+  const review = (parts: string[]) =>
     whileOpen(async () => {
       for (;;) {
         const { version } = known.current!;
+        const recorded = recordedIn(known.current!);
+        const scope_ids = parts.filter((scope) => !recorded.has(scope));
+        if (!scope_ids.length) return null;
         try {
-          const body = { version };
+          const body = { version, scope_ids };
           return await main.write<CookReview>(
             url + "/cook-reviews",
             "POST",
@@ -505,45 +526,93 @@ export function useCookSession(id: string) {
       ),
     );
   /**
-   * Records the whole meal. Never sent again by itself, because it takes from stock.
-   * Resolves to why it was not recorded, or null when it was or the screen now says how it ended.
+   * Records the parts of one review. Never sent again by itself, because it takes from stock.
+   * The same fields after no answer repeat the first request, which gets its reply if it did arrive.
+   * Resolves to why nothing was recorded, or null when it was or the screen now says how it ended.
    */
-  const complete = (fields: {
-    review_id: string;
-    deduct: boolean;
-    edits: CookEdit[];
-  }) =>
+  const complete = (
+    parts: string[],
+    fields: {
+      review_id: string;
+      deduct: boolean;
+      edits: CookEdit[];
+      outputs: SentOutput[];
+    },
+  ) =>
     whileOpen<NotRecorded | null>(async () => {
       const before = known.current!;
+      const key = requestKey("/complete", fields);
+      const earlier = unanswered.current.get(key);
+      const { version } = earlier ?? before;
+      /** What this review holds that is recorded by now, whoever did it. */
+      const taken = () => {
+        const recorded = recordedIn(known.current!);
+        return parts.filter((scope) => recorded.has(scope));
+      };
       try {
         const made = await main.write<Progress & { cook_record: CookRecord }>(
           url + "/complete",
           "POST",
-          { ...fields, version: before.version },
+          { ...fields, version },
         );
         if (!made) return null;
+        unanswered.current.delete(key);
         const { cook_record, ...progress } = made;
-        setRecord(cook_record);
-        learn({ ...progress, cook_record_id: cook_record.id });
+        setRecords((all) => ({ ...all, [cook_record.id]: cook_record }));
+        const whole = progress.state === "completed";
+        learn({
+          ...progress,
+          ...(whole && { cook_record_id: cook_record.id }),
+        });
+        // A repeated one gets its first reply, however much has changed since.
+        if (earlier) await look();
+        const credited = cook_record.scopes.some((each) => each.output?.credit);
         setMessage(
-          cook_record.deducted
-            ? "The meal is recorded, and its stock is updated."
-            : "The meal is recorded. Nothing was taken from stock.",
+          (whole ? "The meal is recorded" : "What you selected is recorded") +
+            (cook_record.deducted
+              ? ", and its stock is updated."
+              : ". Nothing was taken from stock." +
+                (credited ? " What you kept was added to it." : "")) +
+            (known.current!.state === "active"
+              ? " The rest can be recorded later."
+              : ""),
         );
         return null;
       } catch (e) {
-        if (!isFinal(e)) throw new NoAnswer(e);
+        if (!isFinal(e)) {
+          unanswered.current.set(key, { version, seen: null });
+          throw new NoAnswer(e);
+        }
+        unanswered.current.delete(key);
         const why = whyRefused(e);
+        if (
+          why?.code === "other_unit" ||
+          why?.code === "already_exists" ||
+          (why?.code === "stock_changed" && why.food_id)
+        )
+          return {
+            because: "food",
+            food_id: why.food_id,
+            name: why.name,
+            message:
+              why.code === "already_exists"
+                ? `A food called “${why.name}” already exists, so it cannot be made again. Pick that food if the list has it, or choose another name.`
+                : why.message,
+          };
         if (why?.code === "stock_changed") return { because: "stock" };
         if (why?.code === "cook_session_changed") {
           learnRefusal(why);
+          if (taken().length) return { because: "recorded", scopes: taken() };
           const moved = differences(before, known.current!).join(" and ");
           return { because: "progress", moved: moved || "progress" };
         }
         if (why?.code !== "not_found") throw e;
         // The review may be gone, or the whole cook session.
         await look();
-        return known.current!.state === "active" ? { because: "review" } : null;
+        if (known.current!.state !== "active") return null;
+        return taken().length
+          ? { because: "recorded", scopes: taken() }
+          : { because: "review" };
       }
     });
   const refresh = () =>
@@ -564,7 +633,7 @@ export function useCookSession(id: string) {
     load,
     refresh,
     abandon,
-    record,
+    records,
     readReviews,
     review,
     discardReview,

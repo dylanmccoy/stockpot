@@ -18,6 +18,7 @@ Code = Literal[
     "imported_before",
     "invalid_credentials",
     "key_reused",
+    "other_unit",
     "recipe_archived",
     "review_required",
     "wrong_state",

@@ -20,6 +20,10 @@ export function readable(raw: string, unit?: string | null): string {
   return value < 100 ? String(Number(value.toPrecision(3))) : value.toFixed(0);
 }
 
+/** An amount with its unit. Counted things need none. */
+export const measured = (amount: string, unit: string | null) =>
+  readable(amount, unit) + (unit && unit !== "unit" ? " " + unit : "");
+
 /** The exact amount behind a box the cook left as it was filled in. */
 export function exact(
   shown: string,

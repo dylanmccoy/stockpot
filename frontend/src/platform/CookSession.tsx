@@ -6,7 +6,7 @@ import { keyOf, partsOf, startedAt, type CheckKind } from "./cookSessionApi";
 import { CookTimers } from "./CookTimers";
 import { MealCompletion } from "./MealCompletion";
 import { MealRecord } from "./MealRecord";
-import { useCookSession } from "./useCookSession";
+import { recordedIn, useCookSession } from "./useCookSession";
 import { usePanelRequest } from "./usePanelRequest";
 import { useWakeLock } from "./useWakeLock";
 import "./CookSession.css";
@@ -79,6 +79,8 @@ export function CookSession({
   }, [status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const parts = shown ? partsOf(shown) : [];
+  const records = shown?.cook_records ?? [];
+  const recorded = shown ? recordedIn(shown) : new Set<string>();
   const part = parts.find((p) => p.scope.scope_id === scopeId) ?? parts[0];
   const names = Object.fromEntries(
     parts.map((p) => [p.scope.scope_id, p.name]),
@@ -107,6 +109,21 @@ export function CookSession({
     ].find((l) => l.id === line)?.text;
     return `${changes[key] ? "Check" : "Uncheck"} “${text}” in ${at?.name}`;
   };
+
+  // Below the guidance while anyone still cooks.
+  const history = records.map(({ id: made }, index) => (
+    <MealRecord
+      key={made}
+      id={made}
+      saved={cook.records[made]}
+      names={names}
+      title={
+        records.length > 1
+          ? `Cook record ${index + 1} of ${records.length}`
+          : undefined
+      }
+    />
+  ));
 
   return (
     <section aria-label="Cook session" className="cook-session">
@@ -142,13 +159,7 @@ export function CookSession({
                 <strong>Recorded.</strong> It cannot be resumed, and its checks
                 can no longer change.
               </p>
-              {shown.cook_record_id ? (
-                <MealRecord
-                  id={shown.cook_record_id}
-                  saved={cook.record}
-                  names={names}
-                />
-              ) : (
+              {!shown.cook_record_id && (
                 <button
                   type="button"
                   disabled={busy}
@@ -163,8 +174,11 @@ export function CookSession({
             <p className="cook-flag">
               <strong>Abandoned.</strong> It cannot be resumed, and its checks
               can no longer change.
+              {!!records.length &&
+                " What was recorded stays recorded, with its stock changes. The rest was not recorded."}
             </p>
           )}
+          {!active && history}
           {active && (
             <div role="group" aria-label="While cooking">
               {shown.paused_at && (
@@ -281,12 +295,21 @@ export function CookSession({
                   {plan.document.ingredients.length +
                     plan.document.steps.length}{" "}
                   checked
+                  {shown.state !== "completed" &&
+                    recorded.has(scope.scope_id) &&
+                    " · Recorded"}
                 </button>
               ))}
             </div>
           )}
           <section aria-label={part.name}>
             <h3>{part.name}</h3>
+            {active && recorded.has(part.scope.scope_id) && (
+              <p>
+                <strong>Recorded.</strong> You can go on checking it. That
+                changes no stock.
+              </p>
+            )}
             {part.plan.document.engineering?.complete && (
               <div role="group" aria-label="Format" className="cook-parts">
                 <button
@@ -357,12 +380,13 @@ export function CookSession({
               >
                 Refresh progress
               </button>
+              {history}
               <MealCompletion
                 cook={cook}
                 names={names}
                 blocked={
                   pending.length
-                    ? "A check is not saved yet. Save it or drop it before you record this meal."
+                    ? "A check is not saved yet. Save it or drop it before you record anything."
                     : ""
                 }
                 onRecorded={() => heading.current?.focus()}
@@ -375,8 +399,10 @@ export function CookSession({
                   aria-label="Abandon this cook session?"
                 >
                   <p>
-                    Abandon this cook session? It cannot be resumed. Nothing is
-                    taken from stock and no cook is recorded.
+                    Abandon this cook session? It cannot be resumed.{" "}
+                    {records.length
+                      ? "What you recorded stays recorded, with its stock changes. Nothing else is taken from stock or recorded."
+                      : "Nothing is taken from stock and no cook is recorded."}
                   </p>
                   <button
                     type="button"

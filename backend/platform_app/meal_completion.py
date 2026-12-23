@@ -1,8 +1,9 @@
-"""Review a cook session's deductions, then record the whole meal once.
+"""Review what a cook session takes from stock, then record it, in one go or part by part.
 
-A review saves what recording would take from stock and changes none of it. Completing works that
-out again and refuses if any line would come out differently, so a cook never records deductions
-they have not seen. The deductions, record, observations and closed cook session commit together.
+A review names the dishes and batches to record. It saves what recording them would take from stock
+and changes none of it. Completing works that out again and refuses if any line would come out
+differently, so a cook never records deductions they have not seen. Each part is recorded once, and
+the last one closes the cook session. The deductions, credits, record and observations commit together.
 """
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -11,11 +12,12 @@ import json
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import cook_sessions, draw_down, meal_deductions, meals, operations
+from platform_app import cook_sessions, draw_down, meal_deductions, meal_outputs, meals, operations
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel, read_recipe
+from platform_app.refusals import refuse
 from platform_app.stale import stale_edit
 
 NOT_DEDUCTED = "Recorded without deduction"
@@ -36,21 +38,30 @@ class Edit(StrictModel):
         return self.scope_id, self.line_id
 
 
+class Review(cook_sessions.Change):
+    # Every part that is not recorded yet, when left out.
+    scope_ids: list[meals.Identity] | None = Field(default=None, min_length=1, max_length=1000)
+
+
 class Complete(cook_sessions.Change):
     review_id: meals.Identity
     deduct: bool = Field(strict=True)
     edits: list[Edit] = Field(max_length=15000)
+    outputs: list[meal_outputs.Output] = Field(default_factory=list, max_length=1000)
 
 
 def review(engine, actor, identity, payload, clock):
-    """Save what recording this cook session would take now. It replaces this cook's earlier review."""
+    """Save what recording these parts would take now. It replaces this cook's earlier review."""
     def change(connection):
         row = cook_sessions.opened(connection, actor, identity, payload.version)
         snapshot = json.loads(row["snapshot"])
-        found = meal_deductions.lines(connection, actor, snapshot)
+        chosen = _chosen(snapshot, _recorded_scopes(connection, identity), payload.scope_ids)
+        found = meal_deductions.lines(connection, actor, snapshot, chosen)
+        outputs = {scope: meal_outputs.planned(connection, actor, batch)
+                   for scope, batch in _batches(snapshot).items() if scope in chosen}
         shown = {"id": uid(), "cook_session_id": identity, "reviewed_by": actor["username"],
                  "reviewed_at": cook_sessions.moment(clock).isoformat(),
-                 **_meal(connection, identity, snapshot, meal_deductions.propose(connection, actor, found))}
+                 **_meal(connection, identity, snapshot, chosen, meal_deductions.propose(connection, actor, found), outputs)}
         earlier = one(connection, "SELECT id FROM meal_cook_reviews WHERE cook_session_id=:session AND actor_id=:actor",
                       session=identity, actor=actor["id"])
         if earlier:
@@ -63,16 +74,47 @@ def review(engine, actor, identity, payload, clock):
                           about=lambda shown: [*{pin["recipe_id"] for pin in shown["pins"]}, shown["id"]])
 
 
-def _meal(connection, identity, snapshot, shown):
-    """The dishes and batches of a cook session, each with its lines, as a review and a record show them."""
+def _recorded_scopes(connection, identity):
+    return {scope for made in cook_sessions.cook_records(connection, identity) for scope in made["scope_ids"]}
+
+
+def _chosen(snapshot, recorded, asked):
+    """The scopes to review, or a refusal of any that cannot be recorded."""
+    known = {scope["scope_id"] for scope in snapshot["scopes"]}
+    if asked is None:
+        return known - recorded
+    if len(set(asked)) != len(asked) or set(asked) - known:
+        raise HTTPException(422, "Name each dish or batch of this cook session once")
+    if recorded & set(asked):
+        raise refuse(409, "wrong_state", "A part of this was already recorded. Review only what is left.",
+                     scope_ids=sorted(recorded & set(asked)))
+    return set(asked)
+
+
+def _batches(snapshot):
+    return {scope: batch for dish in snapshot["dishes"] for scope, batch in meal_deductions.batches_of(dish).items()}
+
+
+def _meal(connection, identity, snapshot, chosen, shown, outputs):
+    """The chosen dishes and batches, each with its lines, as a review and a record show them.
+
+    `fresh` lists what a part uses straight from a batch of this meal, which takes nothing from stock.
+    """
+    fresh = meal_deductions.fresh(snapshot)
+    # A record of one batch still says which dish it was for.
+    dishes = {dish["dish_id"]: {"dish_title": dish["title"], "dish_number": number}
+              for number, dish in enumerate(snapshot["dishes"], 1)}
     scales = {scope: part["scale"] for dish in snapshot["dishes"] for scope, part in
               ((dish["dish_id"], dish), *((batch["batch_id"], batch) for batch in dish["batches"]))}
     return {"meal_name": snapshot["meal"] and snapshot["meal"]["name"],
             "pins": cook_sessions.pinned(connection, identity),
-            "scopes": [{**scope, "scale": scales[scope["scope_id"]],
-                        "lines": [line for (scope_id, _), line in shown.items() if scope_id == scope["scope_id"]]}
-                       for scope in snapshot["scopes"]],
-            "warnings": snapshot["warnings"], "expansion": snapshot["expansion"]}
+            "scopes": [{**scope, **dishes[scope["dish_id"]], "scale": scales[scope["scope_id"]],
+                        "lines": [line for (scope_id, _), line in shown.items() if scope_id == scope["scope_id"]],
+                        "fresh": fresh.get(scope["scope_id"], []), "output": outputs.get(scope["scope_id"])}
+                       for scope in snapshot["scopes"] if scope["scope_id"] in chosen],
+            "warnings": [warning for warning in snapshot["warnings"]
+                         if (warning["batch_id"] or warning["dish_id"]) in chosen],
+            "expansion": snapshot["expansion"]}
 
 
 def _lines(meal):
@@ -111,17 +153,21 @@ def _checked(edits, reviewed):
 
 
 def complete(engine, actor, identity, payload, clock):
-    """Record every dish and batch in one go, or refuse and change nothing."""
+    """Record the reviewed dishes and batches in one go, or refuse and change nothing."""
     def change(connection):
         row = cook_sessions.opened(connection, actor, identity, payload.version)
         saved = one(connection, "SELECT review FROM meal_cook_reviews WHERE id=:id AND cook_session_id=:session",
                     id=payload.review_id, session=identity)
         if not saved:
             raise HTTPException(404, "This cook review was replaced or discarded. Review the meal again.")
-        reviewed = _lines(json.loads(saved["review"]))
+        shown = json.loads(saved["review"])
+        reviewed, chosen = _lines(shown), {scope["scope_id"] for scope in shown["scopes"]}
         edits = _checked(payload.edits, reviewed)
         snapshot, record_id = json.loads(row["snapshot"]), uid()
-        found = meal_deductions.lines(connection, actor, snapshot)
+        batches = _batches(snapshot)
+        outputs = meal_outputs.check(payload.outputs, {scope["scope_id"]: scope["output"] for scope in shown["scopes"]}, batches)
+        meal_outputs.check_foods(connection, actor, outputs, batches)
+        found = meal_deductions.lines(connection, actor, snapshot, chosen)
         if payload.deduct:
             if meal_deductions.propose(connection, actor, found) != reviewed:
                 raise stale_edit("stock_changed", "Stock changed since this review. Review the meal again.")
@@ -130,18 +176,35 @@ def complete(engine, actor, identity, payload, clock):
         else:
             taken = {key: _untaken(line, edits.get(key)) for key, line in reviewed.items()}
         effects = {key: _recorded(line, edits.get(key)) for key, line in taken.items()}
+        # After every deduction, or a line of this record could take what was only now put away.
+        kept = meal_outputs.keep(connection, actor, outputs, batches, operation_id=payload.operation_id,
+                                 reason="Kept from cook " + record_id)
         made = {"id": record_id, "cook_session_id": identity, "created_at": cook_sessions.moment(clock).isoformat(),
                 "recorded_by": actor["username"], "deducted": payload.deduct,
-                **_meal(connection, identity, snapshot, effects)}
+                **_meal(connection, identity, snapshot, chosen, effects, kept)}
         execute(connection, "INSERT INTO meal_cook_records VALUES (:id, :session, :actor, :now, :result)",
                 id=record_id, session=identity, actor=actor["id"], now=made["created_at"], result=encode(made))
-        for scope in snapshot["scopes"]:
-            execute(connection, "INSERT INTO meal_cook_scopes VALUES (:session, :scope, :record)",
-                    session=identity, scope=scope["scope_id"], record=record_id)
+        for scope in made["scopes"]:
+            credit = scope["output"] and scope["output"]["credit"]
+            execute(connection, "INSERT INTO meal_cook_scopes VALUES (:session, :scope, :record, :credit)",
+                    session=identity, scope=scope["scope_id"], record=record_id,
+                    credit=credit and credit["stock_change_id"])
         _observe(connection, actor, payload, made, found, _decided(edits, reviewed))
-        cook_sessions.close(connection, identity, "completed")
+        if len(_recorded_scopes(connection, identity)) == len(snapshot["scopes"]):
+            cook_sessions.close(connection, identity, "completed")
+        else:
+            _drop_reviews(connection, identity, chosen)
+            cook_sessions.advance(connection, identity)
         return identity, {"cook_record": made}
     return cook_sessions.write(engine, actor, payload, "cook_session.complete", change, cook_session_id=identity)
+
+
+def _drop_reviews(connection, identity, recorded):
+    """Discard every pending review of a part that is now recorded, whoever made it."""
+    for row in execute(connection, "SELECT id, review FROM meal_cook_reviews WHERE cook_session_id=:id",
+                       id=identity).mappings().all():
+        if recorded & {scope["scope_id"] for scope in json.loads(row["review"])["scopes"]}:
+            cook_sessions.discard_review(connection, row["id"], "A part of this cook review was recorded. Review what is left.")
 
 
 def _untaken(line, edit):
@@ -163,7 +226,7 @@ def _decided(edits, reviewed):
 
 
 def _observe(connection, actor, payload, made, found, decided):
-    """One event per line, scoped by its dish or batch, and one for the meal."""
+    """One event per line, scoped by its dish or batch, one per split and one for the record."""
     scopes = {scope["scope_id"]: scope for scope in made["scopes"]}
     effects = _lines(made)
 
@@ -177,24 +240,34 @@ def _observe(connection, actor, payload, made, found, decided):
         event("cook.consume:" + encode(line.key), scope["recipe_id"], scope["revision_id"],
               "deliberate" if not payload.deduct or line.explicit or line.key in decided else "passive",
               suggestion=line.suggestion, alternatives=line.alternatives, result=encode(effects[line.key]))
+    for scope in made["scopes"]:
+        if scope["output"]:
+            event("cook.output:" + scope["scope_id"], scope["recipe_id"], scope["revision_id"], "deliberate",
+                  result=encode(scope["output"]))
     event("cook.complete", made["cook_session_id"], None, "deliberate",
           result=encode({"cook_record_id": made["id"], "deducted": payload.deduct}))
 
 
 def history(connection, actor, recipe_id=None):
-    """Every recorded meal, latest first. With a recipe, only those that used it, linked or as a dish."""
+    """Every cook record of a meal, latest first. With a recipe, only of meals that used it, linked or as a dish."""
     if recipe_id is not None:
         read_recipe(connection, actor, recipe_id)
     rows = execute(connection, """SELECT r.id, r.cook_session_id, r.created_at, json_extract(r.result, '$.recorded_by') AS recorded_by,
             json_extract(r.result, '$.meal_name') AS meal_name, json_extract(r.result, '$.deducted') AS deducted,
-            json_extract(s.snapshot, '$.scopes') AS scopes
+            json_extract(s.snapshot, '$.scopes') AS scopes,
+            (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.record_id = r.id) AS recorded
         FROM meal_cook_records r JOIN cook_sessions s ON s.id = r.cook_session_id
         WHERE s.household_id=:household AND (:recipe IS NULL OR EXISTS (
             SELECT 1 FROM cook_session_pins p WHERE p.cook_session_id = s.id AND p.recipe_id = :recipe))
         ORDER BY r.created_at DESC, r.rowid DESC""", household=actor["household_id"], recipe=recipe_id).mappings()
+
+    def titles(row, batches):
+        recorded = json.loads(row["recorded"])
+        return [scope["title"] for scope in json.loads(row["scopes"])
+                if bool(scope["batch_id"]) == batches and scope["scope_id"] in recorded]
     return [{**{name: row[name] for name in ("id", "cook_session_id", "created_at", "recorded_by", "meal_name")},
-             "deducted": bool(row["deducted"]),
-             "dish_titles": [scope["title"] for scope in json.loads(row["scopes"]) if not scope["batch_id"]]}
+             "deducted": bool(row["deducted"]), "dish_titles": titles(row, False), "batch_titles": titles(row, True),
+             "partial": len(json.loads(row["recorded"])) < len(json.loads(row["scopes"]))}
             for row in rows]
 
 

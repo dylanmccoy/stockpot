@@ -38,6 +38,8 @@ export type Timer = {
 };
 export type TimerStatus =
   Timer["state"] | "overdue" | "cancelled" | "acknowledged";
+/** One saved cook record and the dishes and batches it holds. */
+export type RecordedParts = { id: string; scope_ids: string[] };
 /** What every write returns. It never tells the time, because a retry gets an old reply. */
 export type Progress = {
   id: string;
@@ -50,6 +52,8 @@ export type Progress = {
   /** When guidance was paused, or null while it goes on. */
   paused_at: string | null;
   timers: Timer[];
+  /** Oldest first. A dish or batch is in one of them at most. */
+  cook_records: RecordedParts[];
 };
 export type PlannedRequirement = {
   id: string;
@@ -91,7 +95,7 @@ export type StoredCookSession = Omit<Progress, "timers"> & {
   timers: Array<Timer & { status?: TimerStatus }>;
   started_at: string;
   started_by: string;
-  /** The record of a completed one. */
+  /** The record that completed it. */
   cook_record_id: string | null;
   /** The server's clock when it was read. */
   read_at: string;
@@ -195,19 +199,85 @@ export type RecordLine = CookLine & {
   note: string;
   estimate_accepted: boolean;
 };
-type CookedMeal<L> = {
+/** What a dish or batch uses straight from a batch of the same meal. It takes nothing from stock. */
+export type FreshPortion = {
+  batch_id: string;
+  label: string;
+  amount: string;
+  unit: string;
+};
+/** A food that what was kept could be added to. */
+export type OutputFood = {
+  id: string;
+  name: string;
+  mode: "untracked" | "presence" | "quantity";
+  /** Nothing can be added until it is counted again. */
+  needs_count: boolean;
+  /** The output of the recipe is linked to it, so a later use can draw on it. */
+  linked: boolean;
+  /** The plan was to keep some as this food. */
+  planned: boolean;
+  counted_in: string[];
+};
+/** What a batch was planned to make, and where what is left could go. */
+export type BatchOutput = {
+  unit: string;
+  /** The unit stock counts it in. Null when stock cannot count it. */
+  stock_unit: string | null;
+  planned_amount: string | null;
+  needed_amount: string | null;
+  foods: OutputFood[];
+};
+type SplitAmounts = {
+  actual_amount: string;
+  used_amount: string;
+  retained_amount: string;
+  discarded_amount: string;
+};
+/** What a recorded batch made, and what of it was added to stock. */
+export type RecordedOutput = SplitAmounts &
+  Pick<BatchOutput, "unit" | "planned_amount" | "needed_amount"> & {
+    credit: {
+      food_id: string;
+      food: string;
+      new_food: boolean;
+      unit: string;
+      amount: string;
+      before: string;
+      after: string;
+      stock_change_id: string;
+    } | null;
+  };
+/** How the cook split what one batch made. The server adds nothing up. */
+export type SentOutput = SplitAmounts & {
+  scope_id: string;
+  credit:
+    | { food_id: string }
+    | { new_food: { name: string; mode: "quantity" } }
+    | null;
+};
+/** A dish or batch of a review or record, which can hold only some of the meal. */
+type CookedScope<L, O> = Scope & {
+  dish_title: string;
+  dish_number: number;
+  lines: L[];
+  fresh: FreshPortion[];
+  /** Null for a dish, and in a record for a batch whose output was not told. */
+  output: O | null;
+};
+type CookedMeal<L, O> = {
   id: string;
   cook_session_id: string;
   meal_name: string | null;
-  scopes: Array<Scope & { lines: L[] }>;
+  scopes: Array<CookedScope<L, O>>;
   expansion: { complete: boolean; problem: "too_many_paths" | null };
 };
-/** What recording a cook session would take from stock. Saving one changes nothing. */
-export type CookReview = CookedMeal<ReviewLine> & {
+/** What recording some or all of a cook session would take from stock. Saving one changes nothing. */
+export type CookReview = CookedMeal<ReviewLine, BatchOutput> & {
   reviewed_by: string;
   reviewed_at: string;
 };
-export type CookRecord = CookedMeal<RecordLine> & {
+export type CookRecord = CookedMeal<RecordLine, RecordedOutput> & {
   recorded_by: string;
   created_at: string;
   deducted: boolean;
@@ -215,7 +285,13 @@ export type CookRecord = CookedMeal<RecordLine> & {
 export type CookRecordSummary = Pick<
   CookRecord,
   "id" | "recorded_by" | "created_at" | "meal_name" | "deducted"
-> & { dish_titles: string[] };
+> & {
+  /** Only what it recorded. */
+  dish_titles: string[];
+  batch_titles: string[];
+  /** Other parts of the meal were not in it. */
+  partial: boolean;
+};
 /** What the cook changed about one reviewed line. */
 export type CookEdit = {
   scope_id: string;
@@ -226,13 +302,11 @@ export type CookEdit = {
   note: string;
 };
 
-/** What to call each dish and batch, by scope, without the rest of the cook session. */
-export function scopeNames(scopes: Scope[]): Record<string, string> {
-  const dishes = scopes.filter((scope) => !scope.batch_id);
+/** What to call each dish and batch of one record, by scope, without the rest of the cook session. */
+export function scopeNames(scopes: CookRecord["scopes"]) {
   const names: Record<string, string> = {};
   for (const scope of scopes) {
-    const dish = dishes.findIndex((d) => d.dish_id === scope.dish_id);
-    const named = `Dish ${dish + 1}: ${dishes[dish]?.title}`;
+    const named = `Dish ${scope.dish_number}: ${scope.dish_title}`;
     const alike = scopes.filter(
       (s) =>
         s.batch_id && s.dish_id === scope.dish_id && s.title === scope.title,

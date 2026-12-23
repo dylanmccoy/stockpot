@@ -282,3 +282,14 @@ label:has(input[type="radio"]) {
 .export-review dd {
   margin: 0;
 }
+
+.line-taking {
+  font-weight: 700;
+}
+
+.line-controls {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}

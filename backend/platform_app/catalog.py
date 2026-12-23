@@ -215,10 +215,10 @@ def create_food(c, actor, payload):
         visible(c, "food_categories", payload.category_id, h)
     if one(c, """SELECT id FROM food_aliases WHERE normalized=:n AND
         (household_id IS NULL OR household_id=:h)""", n=key(name), h=h):
-        raise refuse(409, "already_exists", "Name already belongs to a food alias")
+        raise refuse(409, "already_exists", "Name already belongs to a food alias", name=name)
     if one(c, """SELECT id FROM foods WHERE normalized=:n AND form=:form
         AND (household_id IS NULL OR household_id=:h)""", n=key(name), form=key(payload.form), h=h):
-        raise refuse(409, "already_exists", "Food already exists; select its identity")
+        raise refuse(409, "already_exists", "Food already exists; select its identity", name=name)
     identity = uid()
     execute(c, """INSERT INTO foods(id,household_id,name,normalized,form,category_id,state)
         VALUES (:id,:h,:name,:n,:form,:category,'draft')""", id=identity, h=h, name=name,
