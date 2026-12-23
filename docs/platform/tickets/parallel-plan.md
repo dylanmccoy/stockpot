@@ -29,7 +29,7 @@ Only **E07B → E08A1a** crosses queues. Arrows show the preferred order.
 | --- | --- |
 | Image recognition | [E03B2](E03B2.md) |
 | Evaluation bundles, challenges and training exports | [P23B1a](P23B1a.md) → [P23B1b](P23B1b.md) → [P23B2](P23B2.md) → [P23B3](P23B3.md) |
-| Model qualification, once [P23A2-G1](../followups.md#bugs-and-gaps) is decided | [P23B4](P23B4.md) |
+| Model qualification | [P23B4](P23B4.md) |
 | Schedules, once E07B has merged | [E08A1a](E08A1a.md) → [E08A1b](E08A1b.md) → [E08A2](E08A2.md) → [E08B](E08B.md) |
 
 ## Avoid conflicts
