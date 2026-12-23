@@ -20,6 +20,8 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await page.getByLabel("Food", { exact: true }).fill("Unsalted butter");
   await page.getByRole("button", { name: "Apply interpretation" }).click();
   await page.getByRole("button", { name: "Save recipe" }).click();
+  // The editor shows the same wording, so wait for the saved recipe before the reload.
+  await expect(page.getByText("Revision 1")).toBeVisible();
   await expect(page.getByText("100 g butter, divided")).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Load library" }).click();
