@@ -226,7 +226,8 @@ test("an answer for an older revision keeps its text and says why it cannot open
     "POST /recipes/r/conversions": () => {
       items = [{ ...validated, stale: true }];
       return refuse(409, {
-        message: "Recipe changed",
+        code: "recipe_changed",
+        message: "This recipe changed.",
         current_revision: "w",
       });
     },

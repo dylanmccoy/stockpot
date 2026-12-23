@@ -272,7 +272,7 @@ test("a changed recipe offers a reload and saves against the new revision", asyn
   const { user, rerender } = await open({ onRecipeRefresh });
   await user.click(button("Move branch Whisk dry up"));
   state.saveFailures.push(
-    new RequestError("Changed", 409, { message: "Recipe changed" }),
+    new RequestError("Changed", 409, { code: "recipe_changed" }),
   );
   await user.click(button("Save layout"));
   await user.click(
@@ -505,7 +505,7 @@ test("a save refused because the recipe changed meanwhile says so", async () => 
   await user.click(button("Save layout"));
   rerender(view({ recipe: recipe("r1", "rev2") }));
   state.saveFailures.push(
-    new RequestError("Changed", 409, { message: "Recipe changed" }),
+    new RequestError("Changed", 409, { code: "recipe_changed" }),
   );
   await user.click(
     await screen.findByRole("button", { name: "Retry layout save" }),

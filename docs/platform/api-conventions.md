@@ -23,12 +23,13 @@ Based on [AIP-193](https://google.aip.dev/193).
 - The client checks `code` or the HTTP status, never the text of `message`.
 
 ```json
-{"detail": {"code": "recipe_changed", "message": "Recipe changed", "current_revision": "…"}}
+{"detail": {"code": "recipe_changed", "message": "This recipe changed. …", "current_revision": "…"}}
 ```
 
 ### Stale edits
 
 Based on [AIP-154](https://google.aip.dev/154). Send what the edit started from. If it is no longer current, return 409 with the current value.
+Raise it with `stale_edit` or `recipe_changed` from [stale.py](../../backend/platform_app/stale.py), which lists the codes.
 
 | Started from | Request field | Returned on 409 |
 | --- | --- | --- |
@@ -82,7 +83,8 @@ Revisit the version rule before anything outside this repository calls the API.
 | Where | Now | Rule |
 | --- | --- | --- |
 | Routes and fields named `fork`, `cook-plan`, `cooks`, `conversions`, `occurrence_id`, `stage` or `receipts` | Names the glossary avoids | [Names](#names) |
-| Error replies | No `code`, and many send `detail` as plain text. The client compares the text "Recipe changed" | [Errors](#errors) |
+| Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |
+| Import task checks and food proposals | A stale edit returns no current attempt | [Stale edits](#stale-edits) |
 | Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
 | Stock changes and package counts | `expected_version`, `expected_default_version` | [Stale edits](#stale-edits) |
 | Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |

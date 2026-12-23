@@ -227,7 +227,7 @@ def test_evidence_correction_replays_after_supersession(platform):
         None, original["id"], corrected["id"]]
     assert alice.post(EVIDENCE, json=correction).json() == corrected
     stale = alice.post(EVIDENCE, json={**correction, "operation_id": "stale"})
-    assert stale.status_code == 409 and stale.json() == {"detail": "Evidence changed or belongs to another household"}
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "evidence_changed"
     assert alice.get(EVIDENCE).json()["evidence"] == [latest] and effects(platform) == before
 
 

@@ -26,6 +26,8 @@ export const refusedDetail = (e: unknown) =>
   e instanceof RequestError
     ? (e.detail as
         | {
+            /** Why, in a fixed form. Check this and never `message`, which can be reworded. */
+            code?: string;
             message?: string;
             version?: number;
             state?: string;

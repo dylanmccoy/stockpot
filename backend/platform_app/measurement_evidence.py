@@ -12,6 +12,7 @@ from platform_app.ingredient_models import Amount
 from platform_app.catalog_values import key
 from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
+from platform_app.stale import stale_edit
 
 VERSION = "food-evidence-1"
 
@@ -144,7 +145,7 @@ def save_evidence(engine, actor, payload):
             active = {e["id"]: e for e in list_evidence(connection, actor)}
             old = active.get(payload.supersedes)
             if not old:
-                raise HTTPException(409, "Evidence changed or belongs to another household")
+                raise stale_edit("evidence_changed", "Evidence changed or belongs to another household")
         identity = uid()
         result = {"id": identity, **data, "version": VERSION}
         execute(connection, """INSERT INTO measurement_evidence (id, household_id, actor_id, payload)

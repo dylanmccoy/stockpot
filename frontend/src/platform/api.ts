@@ -398,11 +398,7 @@ export function refusal(response: Response, data: { detail?: unknown }) {
   const detail = data.detail as string | { message?: unknown } | undefined;
   const message = typeof detail === "string" ? detail : detail?.message;
   return new RequestError(
-    message === "Recipe changed"
-      ? "This recipe changed. Your edits are preserved. Reopen the latest version to continue."
-      : typeof message === "string"
-        ? message
-        : "Request failed",
+    typeof message === "string" ? message : "Request failed",
     response.status,
     detail,
   );

@@ -75,7 +75,7 @@ def test_a_stale_move_is_a_conflict(saved):
     assert put(client, recipe, "title", {**recipe["document"], "title": "Tonight"}).status_code == 200
     stale = put(client, recipe, "move", moved(recipe["document"]))
     assert stale.status_code == 409
-    assert stale.json()["detail"]["message"] == "Recipe changed"
+    assert stale.json()["detail"]["code"] == "recipe_changed"
     head = client.get("/api/recipes/" + recipe["id"]).json()
     assert stale.json()["detail"]["current_revision"] == head["revision_id"]
     assert len(history(client, recipe)) == 2

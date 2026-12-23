@@ -105,7 +105,9 @@ test("stale conversions clear results and offer a recipe refresh", async () => {
     refresh = vi.fn();
   request
     .mockResolvedValueOnce(result)
-    .mockRejectedValueOnce(new RequestError("Recipe changed", 409));
+    .mockRejectedValueOnce(
+      new RequestError("This recipe changed.", 409, { code: "recipe_changed" }),
+    );
   renderPanel(<MeasurementPanel recipe={recipe} onRefresh={refresh} />);
   await user.click(screen.getByRole("button", { name: "Update measurements" }));
   expect(await screen.findByText("250 ml")).toBeInTheDocument();

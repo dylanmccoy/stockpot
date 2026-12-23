@@ -16,6 +16,7 @@ from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
+from platform_app.stale import stale_edit
 
 
 NEEDS_COUNT = "Count this stock before receiving it"
@@ -141,7 +142,7 @@ def save_default(c, actor, food_id, unit, state, basis, size, version, operation
     row = one(c, """SELECT * FROM purchase_defaults WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b""", **key)
     current = row["version"] if row else 0
     if current != version:
-        raise HTTPException(409, "Purchase size changed. Reload before saving.")
+        raise stale_edit("package_size_changed", "Purchase size changed. Reload before saving.", version=current)
     if row and F(row["size"]) == amount:
         return {"food_id": food_id, "unit": normalized, "state": state, "basis": basis, "size": str(amount), "version": current}
     execute(c, """INSERT INTO purchase_defaults(household_id,food_id,unit,state,basis,size,version)
@@ -160,7 +161,7 @@ def create(engine, actor, recipe_id, payload):
     def change(c):
         plan = read_plan(c, actor, recipe_id)
         if plan["version"] != payload.version:
-            raise HTTPException(409, "Cooking plan changed. Save and check it again.")
+            raise stale_edit("cooking_plan_changed", "Cooking plan changed. Save and check it again.", version=plan["version"])
         from platform_app.recipes import read_recipe
         if read_recipe(c, actor, recipe_id).get("archived"):
             raise HTTPException(409, "Restore the recipe before creating a grocery draft")
@@ -183,7 +184,7 @@ def update(engine, actor, identity, payload):
     def change(c):
         draft = read(c, actor, identity)
         if draft["version"] != payload.version:
-            raise HTTPException(409, "Grocery draft changed. Reload before editing.")
+            raise stale_edit("grocery_list_changed", "Grocery draft changed. Reload before editing.", version=draft["version"])
         lines = {line["id"]: line for line in draft["lines"]}
         if len({e.id for e in payload.lines}) != len(payload.lines) or set(e.id for e in payload.lines) - lines.keys():
             raise HTTPException(422, "Unknown or duplicate grocery line")
@@ -374,7 +375,7 @@ def receive(engine, actor, identity, payload):
     def change(c):
         draft = read(c, actor, identity)
         if draft["version"] != payload.version:
-            raise HTTPException(409, "Grocery draft changed. Reload before receiving.")
+            raise stale_edit("grocery_list_changed", "Grocery draft changed. Reload before receiving.", version=draft["version"])
         lines = {line["id"]: line for line in draft["lines"]}
         ids = [entry.id for entry in payload.lines]
         if len(set(ids)) != len(ids) or set(ids) - lines.keys():
@@ -416,7 +417,7 @@ def remove(engine, actor, identity, payload):
     def change(c):
         draft = read(c, actor, identity)
         if draft["version"] != payload.version:
-            raise HTTPException(409, "Grocery draft changed. Reload before removing.")
+            raise stale_edit("grocery_list_changed", "Grocery draft changed. Reload before removing.", version=draft["version"])
         if any(line.get("receipts") for line in draft["lines"]):
             raise HTTPException(409, "Received purchases are part of stock history. Keep this draft.")
         execute(c, "DELETE FROM grocery_lists WHERE id=:id", id=identity)
