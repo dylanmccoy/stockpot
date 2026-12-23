@@ -177,7 +177,7 @@ def _wait(done, seconds):
 def end_group(group, database):
     """Stop this installation's worker group, then kill what remains. True when something was signalled.
 
-    A live parent alone gets SIGTERM and stops its child. A second SIGTERM can hang that child.
+    A live parent alone gets SIGTERM and stops its child.
     """
     signalled = False
     for signum, seconds in ((signal.SIGTERM, TERM_SECONDS), (signal.SIGKILL, KILL_SECONDS)):
@@ -250,24 +250,6 @@ def _consumer(database):
 
 # Commands
 
-class _Stop:
-    """A stop request for signal handlers to set. It takes no lock: a second signal deadlocks `Event.set`."""
-
-    requested = False
-
-    def set(self, *_):
-        self.requested = True
-
-    def is_set(self):
-        return self.requested
-
-    def wait(self, seconds):
-        deadline = time.monotonic() + seconds
-        while not self.requested and time.monotonic() < deadline:
-            time.sleep(0.05)
-        return self.requested
-
-
 class _RecordedStop:
     """The stop event `worker.supervise` sees, so that `status` can show the delay it is waiting out."""
 
@@ -285,7 +267,7 @@ class _RecordedStop:
 
 def run(target):
     """Supervise in the foreground until stopped or until the worker exits for good."""
-    stop = _Stop()
+    stop = worker.Stop()
     for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(signum, stop.set)
     os.umask(0o077)  # The worker's heartbeat and lock are created by these processes too.

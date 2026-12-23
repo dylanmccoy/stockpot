@@ -2,6 +2,7 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from platform_app import queue_client
+from platform_app import worker as worker_process
 from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.database import write_transaction
 from platform_app.main import create_app
@@ -757,6 +759,68 @@ def test_supervisor_restarts_with_backoff():
 
     assert supervise(child, Stop(), clock=lambda: now[0]) == ALREADY_RUNNING
     assert waits == [2, 4, 8, 1]
+
+
+@pytest.mark.parametrize("role", [[], ["--child"]])
+def test_signals_never_deadlock_the_stop(tmp_path, monkeypatch, role):
+    """Deliver a signal at every line of the stop, both while it waits and while it handles another signal."""
+    monkeypatch.setenv("STOCKPOT_PLATFORM_DB", str(tmp_path / "platform.sqlite"))
+    monkeypatch.setenv("STOCKPOT_PLATFORM_INFERENCE_URL", "http://127.0.0.1:9")
+    interrupted = []
+
+    def signal_at_each_line(frame, event, _):
+        if event == "line":
+            interrupted.append(frame.f_code.co_name)
+            signal.raise_signal(signal.SIGTERM)
+        return signal_at_each_line
+
+    def deadlocked(*_):
+        raise AssertionError("The stop deadlocked")
+
+    def stopping(*arguments):
+        stop = arguments[-1]
+        signal.alarm(10)
+        sys.settrace(signal_at_each_line)
+        try:
+            signal.raise_signal(signal.SIGINT)
+            stop.wait(1)
+        finally:
+            sys.settrace(None)
+            signal.alarm(0)
+        assert stop.is_set()
+        return 0
+
+    monkeypatch.setattr(worker_process, "supervise", stopping)
+    monkeypatch.setattr(worker_process, "run", stopping)
+    before = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT, signal.SIGALRM)}
+    signal.signal(signal.SIGALRM, deadlocked)
+    try:
+        assert worker_process.main(role) == 0
+    finally:
+        for number, handler in before.items():
+            signal.signal(number, handler)
+    assert {"set", "wait"} <= set(interrupted)
+
+
+def test_second_signal_while_the_worker_exits(tmp_path):
+    """The parent's SIGTERM can reach its child after Python has dropped every handler."""
+    script = """
+import os, runpy, signal, sys
+from platform_app.worker_ticks import Worker
+
+class Late:  # Cleared with this module, which is after the handlers.
+    def __del__(self, kill=os.kill, pid=os.getpid(), signum=signal.SIGTERM):
+        kill(pid, signum)
+
+late = Late()
+Worker.tick = lambda self: os.kill(os.getpid(), signal.SIGTERM)
+sys.argv = ["worker", "--child"]
+runpy.run_module("platform_app.worker", run_name="__main__")
+"""
+    result = subprocess.run([sys.executable, "-c", script], cwd=Path(__file__).parent.parent, timeout=60, env={
+        **os.environ, "STOCKPOT_PLATFORM_DB": str(tmp_path / "platform.sqlite"),
+        "STOCKPOT_PLATFORM_INFERENCE_URL": "http://127.0.0.1:9"})
+    assert result.returncode == 0
 
 
 def test_heartbeat_visible_to_api(tmp_path, client, auth, app, queue):
