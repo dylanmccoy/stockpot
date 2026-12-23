@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { recipeLoaded } from "./loaded";
 import { apiUrl } from "./api-url";
 import { register, test } from "./fixtures";
 
@@ -127,6 +128,19 @@ test.describe("with the local queue", () => {
     await page.screenshot({ path: shot("approved"), fullPage: true });
     await button(page, "Open recipe").click();
     await expect(page.getByText("[unreadable] cup milk")).toBeVisible();
+    await recipeLoaded(page);
+    await expect(
+      page.getByRole("region", { name: "Image source" }),
+    ).toContainText("No attribution recorded.");
+
+    // A conversion starts from what was decided, and keeps where it came from.
+    await button(page, "Convert to engineering").click();
+    await button(page, "Start conversion draft").click();
+    const source = page.getByRole("region", { name: "Source" });
+    await expect(source).toContainText("½ cup sugar");
+    await expect(source).toContainText("[unreadable] cup milk");
+    await expect(source).toContainText("Bake 35 minutes");
+    await expect(page.getByLabel("Image provenance")).toBeVisible();
   });
 
   test("typing during the wait, then cancelling", async ({

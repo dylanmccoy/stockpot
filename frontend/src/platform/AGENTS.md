@@ -60,7 +60,7 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 | [Challenge cases](../../../docs/platform/tickets/P23B2.md#routes) | [`ChallengePanel`](ChallengePanel.tsx) (list, review), [`ChallengeAnswer`](ChallengeAnswer.tsx) (reads and edits an answer), [`ChallengeExport`](ChallengeExport.tsx), with views of [`BundlePanel`](BundlePanel.tsx) | [ChallengePanel](ChallengePanel.test.tsx) · [p23b2](../../platform-e2e/p23b2.spec.ts) |
 | [Model qualification](../../../docs/platform/tickets/P23B4.md#panel) | [`QualificationReport`](QualificationReport.tsx), opened by [`EvaluationPanel`](EvaluationPanel.tsx) | [QualificationReport](QualificationReport.test.tsx) · [p23b4](../../platform-e2e/p23b4.spec.ts) |
 | [Preferences and interaction](../../../docs/platform/spec.md#learning-without-maintenance) | [`PreferencesPanel`](PreferencesPanel.tsx), [`QuickQuantity`](QuickQuantity.tsx) | [PreferencesPanel](PreferencesPanel.test.tsx), [P29Interactions](P29Interactions.test.tsx) · [p25](../../platform-e2e/p25.spec.ts), [p26](../../platform-e2e/p26.spec.ts), [p29](../../platform-e2e/p29.spec.ts) |
-| [Release journeys across features](../../../docs/platform/tickets/R01C1.md) | Several of the above | [r01c1](../../platform-e2e/r01c1.spec.ts) |
+| Release journeys across features: [R01C1](../../../docs/platform/tickets/R01C1.md), [R01C2](../../../docs/platform/tickets/R01C2.md) | Several of the above | [r01c1](../../platform-e2e/r01c1.spec.ts), [r01c2](../../platform-e2e/r01c2.spec.ts) |
 
 ## Boundaries
 

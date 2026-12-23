@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { onEachDevice } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
@@ -473,12 +474,8 @@ test("relink warnings name both uses before approval and after reload", async ({
 });
 
 for (const input of ["keyboard", "touch"] as const) {
-  test.describe(input, () => {
-    test.use({
-      viewport: { width: 390, height: 844 },
-      hasTouch: input === "touch",
-    });
-    const name = input === "keyboard" ? "by keyboard" : "by touch at 390 px";
+  onEachDevice(() => {
+    const name = "by " + input;
 
     test(`${name}: copy a prompt, paste an answer, resolve a conflict and approve`, async ({
       page,
@@ -613,5 +610,5 @@ for (const input of ["keyboard", "touch"] as const) {
       );
       await expect(page.getByText("Revision 3")).toBeVisible();
     });
-  });
+  }, input === "touch");
 }

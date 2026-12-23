@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type PlaywrightTestArgs } from "@playwright/test";
 import {
   action,
   button,
@@ -11,7 +11,7 @@ import {
   recipe,
   twoDevices,
 } from "./cooking";
-import { register, test } from "./fixtures";
+import { onEachDevice, register, test } from "./fixtures";
 
 // The server runs on the real clock, so targets are in 2099 and worked times never depend on now.
 test.use({ timezoneId: "America/New_York" });
@@ -134,9 +134,7 @@ test("a time that comes twice keeps its hour", async ({ page }) => {
   );
 });
 
-test("a schedule by keyboard, with an untimed task to repair", async ({
-  page,
-}) => {
+const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await register(page);
   await cook(page, [...four, salad]);
   await open(page, "Potatoes");
@@ -165,7 +163,10 @@ test("a schedule by keyboard, with an untimed task to repair", async ({
   );
   await expect(plan(page)).toContainText("Hands-on time not recorded");
   await expect(plan(page)).toContainText("Until it glistens");
-  await page.screenshot({ path: "shots/e08a1b/untimed.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e08a1b/untimed-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
   // Cooking goes on without the times.
   const boil = page.getByRole("checkbox", { name: /Boil it\.$/ });
   await boil.focus();
@@ -173,7 +174,7 @@ test("a schedule by keyboard, with an untimed task to repair", async ({
   await expect(button(page, "Dish 1: Potatoes · 1 of 2 checked")).toBeVisible();
   await press(page, button(page, "Open the recipe for Dress in Dish 5: Salad"));
   await expect(page.getByRole("heading", { name: "Salad" })).toBeVisible();
-});
+};
 
 test("signing out leaves no schedule behind", async ({ page }) => {
   await register(page);
@@ -190,14 +191,10 @@ test("signing out leaves no schedule behind", async ({ page }) => {
   ).toBe("[{},{}]");
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
+onEachDevice(() => {
+  test("a schedule by keyboard, with an untimed task to repair", byKeyboard);
 
-  test("a schedule by touch at 390 px", async ({ page }) => {
+  test("a schedule by touch", async ({ page }) => {
     await register(page);
     await cook(page, [...four, salad]);
     await button(page, "Resume cooking").tap();
@@ -208,7 +205,7 @@ test.describe("on a touch phone", () => {
     await expect(plan(page)).toContainText("No finish can be given");
     await fits(page);
     await page.screenshot({
-      path: "shots/e08a1b/start-now-390.png",
+      path: `shots/e08a1b/start-now-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await plan(page).getByText("Change the schedule").scrollIntoViewIfNeeded();
@@ -218,7 +215,7 @@ test.describe("on a touch phone", () => {
     await expect(plan(page)).toContainText("could not be ready by");
     await fits(page);
     await page.screenshot({
-      path: "shots/e08a1b/late-390.png",
+      path: `shots/e08a1b/late-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, "Open the recipe for Dress in Dish 5: Salad").tap();

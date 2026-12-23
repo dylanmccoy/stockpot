@@ -1056,6 +1056,9 @@ def test_a_source_that_no_longer_matches_its_digest(bench):
 
 def test_cancel_after_submission(bench):
     review = bench.open()
+    corrected = review["document"]
+    corrected["engineering"] = graph(review)["engineering"]
+    review = bench.edit(review, corrected)
     asked = bench.ask(review)["generation"]
     bench.submit()
     bench.queue.job()["status"] = "running"
@@ -1066,7 +1069,7 @@ def test_cancel_after_submission(bench):
     assert bench.generate(review).status_code == 409
     assert bench.cancel(review, asked["job_id"]).status_code == 409
 
-    bench.queue.complete(graph(review))
+    bench.queue.complete(graph(review, first="10"))
     bench.tick()
     after = bench.view(review)
     # This broker cannot stop a running job, so the cancellation is recorded as unconfirmed.

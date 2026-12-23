@@ -200,7 +200,7 @@ export const recipe = (
   engineering: { complete: true, totals: [], actions },
 });
 /** Starts cooking one dish of each recipe, away from the screen under test. */
-export async function cook(page: Page, documents: object[]) {
+export async function cook(page: Page, documents: object[], multiplier = "1") {
   const dishes = [];
   for (const [index, document] of documents.entries())
     dishes.push({
@@ -209,7 +209,7 @@ export async function cook(page: Page, documents: object[]) {
       selections: {},
       component_choices: [],
     });
-  const body = { multiplier: "1", dishes };
+  const body = { multiplier, dishes };
   const { preview_digest } = await call<{ preview_digest: string }>(
     page,
     "POST",
