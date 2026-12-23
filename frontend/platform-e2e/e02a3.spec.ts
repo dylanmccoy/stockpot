@@ -4,6 +4,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
+import { onEachDevice } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = process.env.E02A3_SHOTS;
@@ -50,6 +51,48 @@ const visibility = (page: Page, state: "visible" | "hidden") =>
     });
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
+
+/** Every control and step on screen whose words have less than 4.5:1 contrast. */
+const faint = (page: Page) =>
+  page.evaluate(() => {
+    const context = document.createElement("canvas").getContext("2d")!;
+    /** Red, green, blue and alpha, whatever notation the style uses. */
+    const rgba = (color: string) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      return [...context.getImageData(0, 0, 1, 1).data];
+    };
+    const light = (color: number[]) => {
+      const [r, g, b] = color.map((part) => {
+        const share = part / 255;
+        return share <= 0.04045
+          ? share / 12.92
+          : ((share + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const behind = (node: Element | null): number[] => {
+      for (; node; node = node.parentElement) {
+        const color = rgba(getComputedStyle(node).backgroundColor);
+        if (color[3] === 255) return color;
+      }
+      return [255, 255, 255, 255];
+    };
+    return [...document.querySelectorAll<HTMLElement>("button, summary, p")]
+      .filter((node) => node.checkVisibility() && node.innerText.trim())
+      .filter((node) => !(node as HTMLButtonElement).disabled)
+      .flatMap((node) => {
+        const [a, b] = [
+          light(rgba(getComputedStyle(node).color)),
+          light(behind(node)),
+        ].sort((x, y) => y - x);
+        const contrast = (a + 0.05) / (b + 0.05);
+        return contrast < 4.5
+          ? [`${node.innerText.slice(0, 40)} ${contrast.toFixed(2)}`]
+          : [];
+      });
+  });
 
 const plain = {
   title: "Plain porridge",
@@ -419,9 +462,7 @@ test("fullscreen returns to the same recipe and is forgotten on reload", async (
   await expect(button(page, "Sign out")).toBeVisible();
 });
 
-test.describe("on a phone", () => {
-  test.use(phone);
-
+onEachDevice(() => {
   test("settings follow the reader after reload and large text keeps instructions reachable", async ({
     page,
     request,
@@ -445,7 +486,7 @@ test.describe("on a phone", () => {
       "true",
     );
     await expect(button(page, "200%")).toHaveAttribute("aria-pressed", "true");
-    await shot(page, "200-traditional");
+    await shot(page, `200-traditional-${page.viewportSize()!.width}`);
     for (const text of [SOAK, STIR])
       await expect(page.getByText(text).first()).toBeVisible();
     expect(await noOverflow(page)).toBe(true);
@@ -460,7 +501,10 @@ test.describe("on a phone", () => {
         await expect(step).toBeInViewport();
       }
       expect(await noOverflow(page)).toBe(true);
-      await shot(page, "200-" + layout.toLowerCase());
+      await shot(
+        page,
+        `200-${layout.toLowerCase()}-${page.viewportSize()!.width}`,
+      );
     }
     await button(page, "Exit kitchen view").tap();
     expect(await fontSize(page)).toBe("");
@@ -485,7 +529,11 @@ test.describe("on a phone", () => {
         (el) => getComputedStyle(el).outlineStyle,
       );
       expect(focus).toBe("solid");
-      await shot(page, "theme-" + theme.toLowerCase());
+      expect(await faint(page)).toEqual([]);
+      await shot(
+        page,
+        `theme-${theme.toLowerCase()}-${page.viewportSize()!.width}`,
+      );
     }
     await button(page, "Monochrome").tap();
     await expect(button(page, "Monochrome")).toHaveAttribute(
@@ -499,7 +547,7 @@ test.describe("on a phone", () => {
       page.getByRole("button", { name: /\[A\]/ }).first(),
     ).toBeVisible();
     await page.getByRole("button", { name: /\[A\]/ }).first().tap();
-    await shot(page, "monochrome-trace");
+    await shot(page, `monochrome-trace-${page.viewportSize()!.width}`);
     await button(page, "Exit kitchen view").tap();
     expect(
       await page.evaluate(() => getComputedStyle(document.body).filter),

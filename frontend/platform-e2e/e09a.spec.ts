@@ -1,6 +1,6 @@
-import { expect, type Page } from "@playwright/test";
-import { call, dish, make, mash, press, twoDevices } from "./cooking";
-import { register, test } from "./fixtures";
+import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
+import { call, dish, fits, make, mash, press, twoDevices } from "./cooking";
+import { onEachDevice, register, test } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -55,7 +55,7 @@ async function open(page: Page) {
   await expect(button(page, "Review and record this meal")).toBeVisible();
 }
 
-test("review, edit and record a dinner by keyboard", async ({ page }) => {
+const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await register(page);
   await count(page, "80");
   await cook(page);
@@ -93,14 +93,20 @@ test("review, edit and record a dinner by keyboard", async ({ page }) => {
   await expect(panel(page)).toContainText("Changed since your last review.");
   await expect(amount(page, "Dish 1")).toHaveValue("40");
   expect(await butter(page)).toBe("70");
-  await page.screenshot({ path: "shots/e09a/changed.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e09a/changed-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
 
   await press(page, button(page, "Record this meal"));
   await expect(record(page)).toContainText("Stock 70 g → 30 g");
   await expect(record(page)).toContainText("Stock 30 g → 0 g");
   await expect(record(page)).toContainText("Note: Less than usual");
   expect(await butter(page)).toBe("0");
-  await page.screenshot({ path: "shots/e09a/recorded.png", fullPage: true });
+  await page.screenshot({
+    path: `shots/e09a/recorded-${page.viewportSize()!.width}.png`,
+    fullPage: true,
+  });
 
   // It left the list of what can be resumed, and the Stock screen shows what it took.
   await press(page, button(page, "All cook sessions"));
@@ -114,7 +120,7 @@ test("review, edit and record a dinner by keyboard", async ({ page }) => {
     .click();
   const history = page.getByRole("listitem").filter({ hasText: "· Cook " });
   await expect(history).toHaveText([/remove · 30 → 0 g/, /remove · 70 → 30 g/]);
-});
+};
 
 test("signing out leaves no review behind", async ({ browser, page }) => {
   const other = await twoDevices(browser, page);
@@ -140,23 +146,15 @@ test("signing out leaves no review behind", async ({ browser, page }) => {
   await other.context().close();
 });
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
+onEachDevice(() => {
+  test("review, edit and record a dinner by keyboard", byKeyboard);
 
-  test("record by touch at 390 px", async ({ page }) => {
+  test("record by touch", async ({ page }) => {
     await register(page);
     await count(page, "80");
     await cook(page);
     await button(page, "Resume cooking").tap();
     await button(page, /^Resume Mash, Mash/).tap();
-    const fits = async () =>
-      expect(
-        await page.evaluate(() => document.documentElement.scrollWidth),
-      ).toBeLessThanOrEqual(390);
     await button(page, "Review and record this meal").tap();
     await button(page, "Discard this review").tap();
     await button(page, "Review and record this meal").tap();
@@ -165,17 +163,17 @@ test.describe("on a touch phone", () => {
       .tap();
     await expect(panel(page)).toContainText("because you skip it");
     await expect(panel(page)).toContainText("Takes up to 50 g");
-    await fits();
+    await fits(page);
     await page.screenshot({
-      path: "shots/e09a/review-touch.png",
+      path: `shots/e09a/review-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, "Record this meal").tap();
     await expect(record(page)).toContainText("Skipped by the cook");
     await expect(record(page)).toContainText("Stock 80 g → 30 g");
-    await fits();
+    await fits(page);
     await page.screenshot({
-      path: "shots/e09a/record-touch.png",
+      path: `shots/e09a/record-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
   });

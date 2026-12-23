@@ -16,7 +16,7 @@ import {
   steakDinner,
   type Seeded,
 } from "./dinners";
-import { test } from "./fixtures";
+import { onEachDevice, test } from "./fixtures";
 import { settingsLoaded } from "./loaded";
 
 const shots = process.env.E06B_SHOTS;
@@ -193,10 +193,7 @@ test("formats and kitchen view keep the reading state", async ({
   await expectReading(page);
 });
 
-test("amounts are reached by keyboard at 200% text", async ({
-  signedInPage: page,
-}) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+const largeText = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await steakDinner(page);
   await openMeal(page, DINNER);
   const act = (target: Locator) => press(page, target);
@@ -207,7 +204,7 @@ test("amounts are reached by keyboard at 200% text", async ({
     .poll(() => page.evaluate(() => document.documentElement.style.fontSize))
     .toBe("200%");
   await noOverflow(page);
-  await shot(page, "200-traditional");
+  await shot(page, `200-traditional-${page.viewportSize()!.width}`);
   await act(button(page, "Engineering"));
   for (const layout of ["Table", "Vertical"]) {
     await act(button(page, layout));
@@ -220,10 +217,13 @@ test("amounts are reached by keyboard at 200% text", async ({
     await expect(page.getByText(/^Tracing 10 g butter/)).toBeVisible();
     await expect(view(page).getByText("40 g butter").first()).toBeVisible();
     await noOverflow(page);
-    await shot(page, "200-" + layout.toLowerCase());
+    await shot(
+      page,
+      `200-${layout.toLowerCase()}-${page.viewportSize()!.width}`,
+    );
     await page.keyboard.press("Escape");
   }
-});
+};
 
 test("monochrome kitchen view and paper carry meaning in words", async ({
   signedInPage: page,
@@ -626,30 +626,25 @@ async function journey(page: Page, act: (target: Locator) => Promise<void>) {
   await noOverflow(page);
 }
 
-test("formats, kitchen view and print by keyboard", async ({
-  signedInPage: page,
-}) => {
+const byKeyboard = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await steakDinner(page);
   const act = (target: Locator) => press(page, target);
   await openMeal(page, DINNER, act);
   await journey(page, act);
-});
+};
 
-test.describe("on a touch phone", () => {
-  test.use({
-    hasTouch: true,
-    isMobile: true,
-    viewport: { width: 390, height: 844 },
-  });
+onEachDevice(() => {
+  test("formats, kitchen view and print by keyboard", byKeyboard);
+  test("amounts are reached by keyboard at 200% text", largeText);
 
-  test("formats, kitchen view and print by touch at 390 px", async ({
+  test("formats, kitchen view and print by touch", async ({
     signedInPage: page,
   }) => {
     await steakDinner(page);
     const tap = (target: Locator) => target.tap();
     await openMeal(page, DINNER, tap);
     await journey(page, tap);
-    await shot(page, "phone-page");
+    await shot(page, `page-${page.viewportSize()!.width}`);
   });
 });
 

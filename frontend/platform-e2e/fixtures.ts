@@ -17,3 +17,23 @@ export const test = base.extend<{ signedInPage: Page }>({
     await runTest(page);
   },
 });
+
+/** The sizes that the cooking release checks compare. */
+export const DEVICES = {
+  phone: { width: 390, height: 844 },
+  tablet: { width: 768, height: 1024 },
+  desktop: { width: 1280, height: 720 },
+};
+
+/** Runs the tests inside at each of those sizes. */
+export function onEachDevice(define: () => void, hasTouch = true) {
+  for (const [device, viewport] of Object.entries(DEVICES))
+    test.describe(device, () => {
+      test.use({
+        viewport,
+        hasTouch,
+        isMobile: hasTouch && device !== "desktop",
+      });
+      define();
+    });
+}
