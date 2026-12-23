@@ -790,24 +790,42 @@ const asks = (
 });
 
 test("only a decision that can change the stock says so", async () => {
-  const tracking = reply().tracking;
-  const about = "This can change with the decisions above.";
-  const stock = () =>
-    screen.getByRole("region", { name: "Stock after the merge" });
-  await open(
-    inTurn(
-      packs(),
-      reply({ tracking: { ...tracking, open: true } }),
-      reply({ conflicts: [asks("form", foods.rows, ["keep"])] }),
-    ),
-  );
-  expect(stock()).toHaveTextContent("Proposed total · 250 g");
-  expect(stock()).not.toHaveTextContent(about);
-  again();
-  await waitFor(() => expect(stock()).toHaveTextContent(about));
-  again();
-  await screen.findByText(/have different forms/);
-  expect(stock()).toHaveTextContent(about);
+  const tracking = { ...reply().tracking, open: true };
+  const form = [asks("form", foods.rows, ["keep"])];
+  const amounts = "These amounts can change with the decisions above.";
+  const mode = "unchanged. This can change with the decisions above";
+  const cases: Array<[MergePreview, boolean, boolean]> = [
+    [packs()({ decisions: {} }), false, false],
+    [reply({ tracking }), true, true],
+    [reply({ tracking, buckets: [] }), false, true],
+    [reply({ conflicts: form }), false, false],
+    [reply({ conflicts: form, buckets: [] }), false, false],
+    [
+      reply({
+        conflicts: form,
+        buckets: [grams, { ...grams, form: "sliced" }],
+      }),
+      true,
+      false,
+    ],
+  ];
+  await open(inTurn(...cases.map(([each]) => each)));
+  for (const [n, [, changes, moves]] of cases.entries()) {
+    if (n) {
+      again();
+      await waitFor(() =>
+        expect(screen.queryByText("Working out the merge…")).toBeNull(),
+      );
+    }
+    const said = screen.getByRole("region", {
+      name: "Stock after the merge",
+    }).textContent!;
+    expect([n, said.includes(amounts), said.includes(mode)]).toEqual([
+      n,
+      changes,
+      moves,
+    ]);
+  }
 });
 
 test("a row waits only for a decision that can change it", async () => {

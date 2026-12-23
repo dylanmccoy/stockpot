@@ -430,22 +430,28 @@ function MergeRow({
 
 function StockAmounts({
   result,
-  waiting,
+  formOpen,
 }: {
   result: MergePreview;
-  /** An open decision can change what is shown. A package size, for one, cannot. */
-  waiting: boolean;
+  /** The form decision is open. */
+  formOpen: boolean;
 }) {
   const { buckets, survivor, tracking, categories } = result;
   const foods = categories.find(({ kind }) => kind === "food")?.rows ?? [];
   const named = (id: string) =>
     (foods.find((row) => row.id === id)?.name ?? "Merged food") +
     (id === survivor.id ? " (kept)" : " (retired)");
+  // Until a form is decided, an amount of another form is kept apart.
+  const amountsOpen =
+    tracking.open ||
+    (formOpen && buckets.some((bucket) => bucket.form !== survivor.form));
   return (
     <section aria-label="Stock after the merge">
       <h5>Stock after the merge</h5>
       {!buckets.length && <p>Neither food has stock.</p>}
-      {waiting && <p>This can change with the decisions above.</p>}
+      {!!buckets.length && amountsOpen && (
+        <p>These amounts can change with the decisions above.</p>
+      )}
       {buckets.map((bucket) => {
         const about = (value: string, stale: boolean) =>
           (bucket.amounts.some((a) => a.estimated && a.stale === stale)
@@ -513,6 +519,7 @@ function StockAmounts({
         tracking.survivor === tracking.proposed
           ? `${tracking.proposed} for both foods, unchanged`
           : `${tracking.source} (retired) and ${tracking.survivor} (kept) now, ${tracking.proposed} proposed`}
+        {tracking.open && ". This can change with the decisions above"}
       </p>
     </section>
   );
@@ -728,10 +735,9 @@ export function FoodMerge({ food }: { food: Food }) {
               )}
               <StockAmounts
                 result={result}
-                waiting={
-                  result.tracking.open ||
-                  conflicts.some((c) => c.kind === "form" && isWaiting(c))
-                }
+                formOpen={conflicts.some(
+                  (c) => c.kind === "form" && isWaiting(c),
+                )}
               />
               <section aria-label="Records this merge touches">
                 <h5>Records this merge touches</h5>
