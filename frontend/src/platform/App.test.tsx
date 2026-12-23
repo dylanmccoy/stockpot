@@ -1326,7 +1326,7 @@ async function openDinner(routes: Record<string, unknown> = {}) {
   const review = (body: Record<string, unknown>) => ({
     multiplier: "1",
     ready: true,
-    dishes: ((body.dishes as (typeof saved)[]) ?? [saved]).map((dish) => ({
+    dishes: ((body.dishes as Array<typeof saved>) ?? [saved]).map((dish) => ({
       ...dish,
       effective_factor: dish.factor,
       flags: [],
@@ -1389,7 +1389,7 @@ async function openDinner(routes: Record<string, unknown> = {}) {
       name: "Steak dinner",
     },
     "POST /meals/review": review,
-    "POST /meals/preview": (body: { dishes: (typeof saved)[] }) => ({
+    "POST /meals/preview": (body: { dishes: Array<typeof saved> }) => ({
       ...review(body),
       plan: planOf(
         body.dishes.map((dish) =>
