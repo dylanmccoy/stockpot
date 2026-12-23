@@ -6,6 +6,7 @@ import type { ComponentChoice, PlanBatch } from "./PlanBatches";
 import type { CookPlanView } from "./RecipeFormat";
 import { planAsDish } from "./StartCooking";
 import { errorText, usePanelRequest } from "./usePanelRequest";
+import "./LinkedReference.css";
 
 const DISH = "temp:recipe";
 
@@ -161,7 +162,9 @@ export function LinkedReference({
           format="engineering"
         />
       ) : !answer ? (
-        <p role="status">Working out the linked recipes…</p>
+        <p role="status" className="linked-waiting">
+          Working out the linked recipes…
+        </p>
       ) : (
         <>
           <p role="alert">

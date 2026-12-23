@@ -3,12 +3,10 @@ import { expect, type Page } from "@playwright/test";
 /**
  * Wait until a recipe page that was just opened stops moving.
  *
- * The saved view, the cooking plan and the linked recipes arrive after the page and move
- * whatever is below them. A tap is a finger down, a finger up and then a click. A move in
- * between sends the click to another control (F02-G3), so load the page before tapping.
- *
- * The page says nothing while it loads the saved diagram layout, personal units, a waiting
- * source refresh or the image source. A journey that has one of those waits for it itself.
+ * The page keeps its controls back until the replies it asked for on arrival are in, for at
+ * most two seconds (F02-D1). This also waits for a saved view, cooking plan or linked recipe
+ * that takes longer. The page says nothing about a slower saved diagram layout, personal units,
+ * source refresh or image source, so a journey that has one of those waits for it itself.
  */
 export async function recipeLoaded(page: Page) {
   await expect(
@@ -30,7 +28,7 @@ export async function recipeLoaded(page: Page) {
   ).toHaveCount(0);
 }
 
-/** Wait until kitchen view is open with its saved settings. Until then a message sits above the page. */
+/** Wait until kitchen view is open with its saved settings. */
 export async function settingsLoaded(page: Page) {
   await expect(
     page.getByRole("button", { name: "Exit kitchen view" }),
