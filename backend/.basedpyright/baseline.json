@@ -790,14 +790,6 @@
         ],
         "./platform_app/ingredient_parser.py": [
             {
-                "code": "reportOptionalMemberAccess",
-                "range": {
-                    "startColumn": 21,
-                    "endColumn": 27,
-                    "lineCount": 1
-                }
-            },
-            {
                 "code": "reportArgumentType",
                 "range": {
                     "startColumn": 33,
@@ -810,14 +802,6 @@
                 "range": {
                     "startColumn": 82,
                     "endColumn": 89,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 48,
-                    "endColumn": 55,
                     "lineCount": 1
                 }
             }

@@ -183,7 +183,7 @@ def test_request_freezes_comparison(bench):
     assert offered(view) == {ONION: "exact", RED_ONION: "satisfies", YELLOW_ONION: "satisfies"}
     assert refused(view) == {GREEN_ONION: "different"}
     assert view["versions"] == {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1",
-                                "shortlist": "1", "parser": "ingredient-rules-5"}
+                                "shortlist": "1", "parser": "ingredient-rules-6"}
     assert view["ranking"]["state"] == "queued" and view["ranking"]["attempt"] == 1
 
     added = bench.food("Onion flakes")
@@ -225,6 +225,38 @@ def test_eligibility(bench, line, classes, excluded):
     assert {identity: found.get(identity) for identity in classes} == classes
     assert set(found) == set(classes)
     assert {identity: rejected.get(identity) for identity in excluded} == excluded
+
+
+@pytest.mark.parametrize("line", ["2 onions", "2 fresh test cherries"])
+def test_a_plural_names_the_same_food(bench, line):
+    """"2 onions" has to find Onion, and with it the more specific onions."""
+    general, specific = ONION, YELLOW_ONION
+    if "cherries" in line:
+        general, specific = bench.food("Fresh test cherry"), bench.food("Sour cherry")
+        bench.relate(specific, general)
+    recipe, view = bench.propose(line, rank=False)
+    assert (offered(view)[general], offered(view)[specific]) == ("exact", "satisfies")
+    assert bench.approve(view, specific).status_code == 200
+    choice = choice_of(bench.line(recipe))
+    assert (choice["food_id"], choice["amount"]["value"]) == (specific, "2")
+    assert choice["satisfaction"]["relation_id"]
+
+
+def test_a_food_with_the_exact_plural_name_comes_first(bench):
+    onions = bench.food("Onions")
+    _, view = bench.propose("2 onions", rank=False)
+    assert offered(view) == {onions: "exact"}
+
+
+def test_similar_names_do_not_cut_off_a_more_specific_food(bench):
+    for number in range(20):
+        bench.food(f"Onion test {number:02}")
+    for query in ("onion", "onions"):
+        found = bench.alice.get("/api/catalog/search", params={"q": query}).json()
+        assert [food["id"] for food in found["foods"][:3]] == [ONION, RED_ONION, YELLOW_ONION]
+        assert found["foods_truncated"] is True and len(found["foods"]) == 20
+    _, view = bench.propose(rank=False)
+    assert offered(view)[YELLOW_ONION] == "satisfies"
 
 
 def test_generic_never_satisfies_specific(bench):
@@ -632,6 +664,11 @@ def test_manual_choice_without_provider(tmp_path, queue, clock):
     ("2 rings onion", YELLOW_ONION, "2 rings"),
     ("1 garlic head", "food:garlic", "1 head"),
     ("2 splashes", "food:milk", "2 splashes"),
+    ("1 cup milk per person", "food:milk", "1 cup per person"),
+    ("1 cup milk and cream", "food:milk", "1 cup milk and cream"),
+    ("6 slices 1 oz butter", "food:butter", "6 slices 1 oz"),
+    ("1 cup plus 2 tbsp milk and cream", "food:milk", "1 cup + 2 tbsp milk and cream"),
+    ("1 cup milk and jelly", "food:milk", "1 cup milk and jelly"),
 ])
 def test_approval_never_counts_an_unread_unit(bench, line, food, left):
     """The parser leaves an unknown unit in the food name, so the bare number counts something else."""
@@ -655,6 +692,8 @@ def test_approval_never_counts_an_unread_unit(bench, line, food, left):
     ("1 peeled white onion", ONION, "1", None),
     ("3 cloves garlic", "food:garlic", "3", "clove"),
     ("2 cups cold milk", "food:milk", "2", "cup"),
+    ("1 cup peeled and finely diced onion", ONION, "1", "cup"),
+    ("1 cup half and half", "food:cream", "1", "cup"),
 ])
 def test_approval_keeps_an_amount_it_can_read(bench, line, food, value, unit):
     recipe, view = bench.propose(line, rank=False)

@@ -7,7 +7,7 @@ from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.units import unit_info
 
-VERSION = "ingredient-rules-5"
+VERSION = "ingredient-rules-6"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
@@ -53,10 +53,15 @@ CONTAINER = r"((?:can|jar|package|bag|block)s?|box(?:es)?)"
 SIZED = [re.compile(rf"^({NUMBER})\s*\(\s*({NUMBER})[\s-]*{SIZE_UNIT}\s*\)\s*{CONTAINER}\s+(.*)$", re.I | re.S),
          re.compile(rf"^({NUMBER})\s*[×x]\s*({NUMBER})[\s-]*{SIZE_UNIT}\s+{CONTAINER}\s+(.*)$", re.I | re.S),
          re.compile(rf"^(\d+)\s+(\d+(?:\.\d+)?)-{SIZE_UNIT}\s+{CONTAINER}\s+(.*)$", re.I | re.S)]
+# "2 cans 400g chickpeas" puts the size after the container. The groups match the patterns above.
+SIZED_AFTER = re.compile(rf"^(?P<count>{NUMBER})\s+(?P<container>{CONTAINER})\s+(?P<size>{NUMBER})[\s-]*(?P<unit>{SIZE_UNIT})\s+(?P<food>.*)$", re.I | re.S)
 SEASONING = r"(?:(?:kosher|sea|table|flaky|coarse|coarsely|fine|finely|black|white|fresh|freshly|ground|cracked)\s+)*(?:salt|pepper)"
 SEASONINGS = re.compile(rf"({SEASONING})\s+(?:and|&)\s+({SEASONING})(\s+to\s+taste|\s+as\s+needed)?", re.I)
 # Signs of a second amount or food, as in "a pound and a half of beef" or "1 bag of 6 lemons".
 ANOTHER = re.compile(rf"\b(?:and|with|minus|less|per|apiece|half|an?|{'|'.join(WORDS)})\b|[&/\d]", re.I)
+JOINED = re.compile(r",?\s+(?:and|&)\s+", re.I)
+# No food starts with these, as in "1 cup milk or enough to cover" or "2 apples and 2 to serve".
+NOT_A_FOOD = re.compile(r"(?:to|as|for|more|less|extra|enough|until|if|use)\b", re.I)
 HEDGE = re.compile(r"^(?:about|approximately)\s+", re.I)
 
 
@@ -117,6 +122,42 @@ def _or_so(parts):
         part.split(",")[0].strip().casefold() in {*WORDS, "so", "more"} for part in parts)
 
 
+def _each_measured(text):
+    """The parts of "1 cup flour and 2 eggs", when every one states its own amount and food.
+
+    Anything else stays whole, because "and" also joins amounts ("1 cup and 2 tbsp flour"), names
+    ("half and half") and descriptions ("peeled and diced").
+    """
+    parts = JOINED.split(text)
+    if len(parts) < 2 or re.search(r"\bor\b|[()]", text, re.I):
+        return None
+    for part in parts:
+        # Leave out what follows a comma. The caller reads it, or keeps it as unresolved.
+        choice = _choice(part.split(",")[0])
+        if (not choice or choice.amount.kind != "measured" or not choice.food[0].isalpha()
+                or NOT_A_FOOD.match(choice.food)
+                or re.search(r"\d|\b(?:per|apiece)\b", choice.food, re.I)
+                or all(word.casefold() in DESCRIPTIONS for word in choice.food.split())):
+            return None
+    return parts
+
+
+def _share_amount(choices):
+    """Give "plain yogurt" its cup in "1 cup buttermilk or plain yogurt".
+
+    Only a weight or a volume carries over. "2 cloves garlic or garlic powder" and "4 chicken
+    breasts or tofu" do not say how much of the second food to use.
+    """
+    first, *others = choices
+    terms = first.amount.sum or [first.amount]
+    if (first.amount.kind != "measured" or first.package or not all(unit_info(term.unit, "us_customary") for term in terms)
+            or any(other.amount.kind == "measured" for other in others)):
+        return
+    for other in others:
+        if other.amount.kind == "unspecified" and not NOT_A_FOOD.match(other.food):
+            other.amount = first.amount.model_copy(deep=True)
+
+
 def _choice(text):
     text = text.strip(" ,")
     approximate = bool(HEDGE.match(text))
@@ -131,12 +172,15 @@ def _choice(text):
             return None
         amounts = [t.amount for t in terms] + [last.amount]
         infos = [unit_info(a.unit, "us_customary") for a in amounts]
-        if any(a.kind != "measured" or a.sum is not None for a in amounts) or not all(infos) or len({i[1] for i in infos}) != 1:
+        if any(a.kind != "measured" or a.sum is not None for a in amounts) or not all(infos) or len({i[1] for i in infos if i}) != 1:
             return None
         last.amount = Amount(sum=amounts, approximate=approximate)
         return last
     text = _in_digits(text)
     package = None
+    after = SIZED_AFTER.match(text)
+    if after and not ANOTHER.search(after["food"].split(",")[0]):
+        text = f"{after['count']} ({after['size']} {after['unit']}) {after['container']} {after['food']}"
     packed = next(filter(None, (pattern.match(text) for pattern in SIZED)), None)
     if packed:
         if ANOTHER.search(packed[5].split(",")[0]) and (packed.re is SIZED[2] or _counted(packed[4].casefold(), packed[4][-1] in "sS")):
@@ -251,6 +295,8 @@ def _interpret(text: str) -> Interpretation:
     if each:
         chunks = [f"{each[1]} {each[2]} {food.strip()}" for food in re.split(r"\s+and\s+", each[3], flags=re.I)]
         alternatives = [[chunk] for chunk in chunks]
+    elif not (optional or divided) and (joined := _each_measured(working)):
+        alternatives = [[part] for part in joined]
     elif seasonings:
         alternatives = [[seasonings[1] + (seasonings[3] or "")], [seasonings[2] + (seasonings[3] or "")]]
     elif re.search(r"\b(?:salt|pepper)\s+(?:and|&)\s+(?:salt|pepper)\b", working, re.I):
@@ -284,6 +330,7 @@ def _interpret(text: str) -> Interpretation:
                     choices = [choice]
             if any(choice is None for choice in choices):
                 return Interpretation(unresolved=[text])
+        _share_amount(choices)
         requirements.append(Requirement(choices=choices, optional=optional, divided=divided))
     return Interpretation(requirements=requirements, unresolved=unresolved[:30])
 
