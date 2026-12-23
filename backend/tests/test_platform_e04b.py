@@ -12,7 +12,7 @@ from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import (fail_after_write, food, installation, platform, race_writes,  # noqa: F401
-                                     recipe, restore_backup)
+                                     recipe, restore_backup, stock)
 from tests.test_platform_e04a2 import lasagna, promoted
 
 
@@ -386,25 +386,133 @@ def test_a_draft_step_follows_the_cooks_own_factor(platform, shares, steps, scal
     assert leaves(held)[0] == ["3"] and sum(map(Fraction, leaves(held)[1])) == 3
 
 
-def test_a_complete_recipe_keeps_the_amounts_it_fixes(platform):
-    client = platform.register()
-    red = recipe(client, "sauce", fixed_leaves({"quantity": "1"}, {"remainder": True}, complete=True))
-    plan = preview(client, red, scale="2", selections=scaled(red, "3 bay leaves", "custom", custom_factor="3"))
-    assert leaves(plan) == (["9"], ["1", "8"])
+def stocked(client, document, unit="unit"):
+    """The recipe with each food of its second line tracked, and one unit of it in the kitchen."""
+    from tests.test_platform_e04c import quantity_mode
+    for part in document["ingredients"][1]["interpretation"]["requirements"]:
+        option = part["choices"][0]
+        option["food_id"] = food(client, option["food"], "food " + option["food"])["id"]
+        quantity_mode(client, option["food_id"])
+        stock(client, option["food_id"], "1", unit, "stock " + option["food"])
+    return document
 
 
-@pytest.mark.parametrize("mode, changes, needed", [
-    ("custom", {"custom_factor": "3"}, "9"), ("normal", {}, "3/2"), ("fixed", {}, "3")])
-def test_a_draft_batch_step_follows_the_cooks_own_factor(platform, mode, changes, needed):
+def shopping(plan):
+    """What the stock check needs of each known food, and what is left to buy with one in stock."""
+    return ([row["needed"][1] for row in plan["stock_check"]["rows"] if row["food_id"]],
+            [entry["shortfall"] for entry in plan["stock_check"]["suggestions"] if entry["food_id"]])
+
+
+@pytest.mark.parametrize("shares, steps", [
+    (({"quantity": "3"},), ["9"]),
+    (({"quantity": "1"}, {"remainder": True}), ["3", "6"]),
+    (({"quantity": "1"}, {"remainder": True, "scale_mode": "proportional"}), ["3", "6"]),
+    (({"quantity": "1"}, {"quantity": "2", "scale_mode": "custom", "custom_factor": "2"}), ["3", "6"]),
+    (({"quantity": "3", "scale_mode": "custom", "custom_factor": "2"},), ["9"]),
+])
+@pytest.mark.parametrize("scale", ["1", "2", "1/2"])
+def test_the_cooks_own_factor_wins_in_a_complete_recipe(platform, shares, steps, scale):
+    """E04B-G6. "Keep original amount" is the cook's own factor too, and "normal" is the recipe's scaling."""
     client = platform.register()
-    red = recipe(client, "sauce", fixed_leaves({"quantity": "3"}))
+    red = recipe(client, "sauce", stocked(client, fixed_leaves(*shares, complete=True)))
+    plan = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "custom", custom_factor="3"))
+    assert leaves(plan) == (["9"], steps) and shopping(plan) == (["9"], ["8"])
+    kept = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "fixed"))
+    assert leaves(kept) == (["3"], [str(Fraction(step) / 3) for step in steps]) and shopping(kept) == (["3"], ["2"])
+    for plan in (plan, kept):
+        assert not any("keeps this amount" in d for r in plan["requirements"] for d in r["details"])
+    usual = preview(client, red, scale=scale, selections=scaled(red, "3 bay leaves", "normal"))
+    assert leaves(usual) == leaves(preview(client, red, scale=scale))
+
+
+MIXED = ({"quantity": "1"}, {"quantity": "2", "scale_mode": "proportional"})
+TRIPLE = {"scale_mode": "custom", "custom_factor": "3"}
+
+
+@pytest.mark.parametrize("complete", [True, False])
+@pytest.mark.parametrize("shares, scale, needed, steps", [
+    (MIXED, "2", "5", ["1", "4"]),
+    (MIXED, "1/2", "2", ["1", "1"]),
+    (({"quantity": "1"}, {"fraction": "2/3", "scale_mode": "proportional"}), "2", "5", ["1", "4"]),
+    (({"quantity": "1"}, {"quantity": "2", **TRIPLE}), "2", "7", ["1", "6"]),
+    (({"quantity": "1"}, {"remainder": True, "scale_mode": "proportional"}), "2", "6", ["1", "5"]),
+    (({"quantity": "3", **TRIPLE},), "2", "9", ["9"]),
+    (({"quantity": "3", **TRIPLE},), "1", "9", ["9"]),
+    (({"remainder": True, **TRIPLE},), "2", "9", ["9"]),
+    (({"quantity": "1", **TRIPLE}, {"remainder": True, **TRIPLE}), "1/2", "9", ["3", "6"]),
+    ((TRIPLE,), "2", "9", [None]),
+    (({"quantity": "1", "scale_mode": "proportional"}, {"quantity": "2", "scale_mode": "proportional"}), "2", "6", ["2", "4"]),
+])
+def test_the_plan_needs_what_the_recipes_own_shares_add_up_to(platform, complete, shares, scale, needed, steps):
+    """E04B-G5. A draft and a complete graph, alone, as a linked batch and in a meal."""
+    client = platform.register()
+    red = recipe(client, "sauce", stocked(client, fixed_leaves(*shares, complete=complete)))
+    plan = preview(client, red, scale=scale)
+    assert leaves(plan) == ([needed], steps) and shopping(plan) == ([needed], [str(int(needed) - 1)])
+    assert not any("keeps this amount" in d for r in plan["requirements"] for d in r["details"])
+
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [
+        use(red, str(400 * Fraction(scale)), identity="temp:left")]})
+    left = (meal["document"]["components"][0]["id"],)
+    waiting = next(i for b in view(client, meal)["batches"] for i in b["inputs"] if i["original"] == "3 bay leaves")
+    shown = waiting["proposed"] if waiting["pending"] else waiting
+    # The panel confirms the selection it was shown, which must not move the amount.
+    chosen = choice(left, red, selections={waiting["requirement_id"]: waiting["selection"]})
+    confirmed = preview(client, meal, component_choices=[chosen])
+    assert shown["amount"]["value"] == needed == batches(confirmed, red)[(left,)][3]["bay leaves"]
+    dishes = [{**fixtures.dish_of(red, factor=scale), "id": "temp:0"},
+              {**fixtures.dish_of(meal, component_choices=[chosen]), "id": "temp:1"}]
+    dinner_ = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": dishes}).json()["plan"]["dishes"]
+    assert leaves(dinner_[0]) == leaves(dinner_[1]["batches"][0]) == ([needed], steps)
+
+
+@pytest.mark.parametrize("shares, total, needed, steps", [
+    (({"quantity": "1"}, {"quantity": "1", "scale_mode": "proportional"}), "3", "6", ["1", "2"]),
+    (({"quantity": "1"}, {"scale_mode": "proportional"}), "3", "6", ["1", None]),
+    (({"quantity": "4"}, {"remainder": True, "scale_mode": "proportional"}), "3", "6", ["4", "2"]),
+    (({"quantity": "7"}, {"remainder": True, "scale_mode": "proportional"}), "3", "6", ["7", None]),
+    (MIXED, None, "6", ["1", "4"]),
+    # The line was edited after its total, so the shares no longer cover it.
+    (({"quantity": "1"}, {"quantity": "1", "scale_mode": "proportional"}), "2", "6", ["1", "2"]),
+    (({"quantity": "1", **TRIPLE},), "3", "9", ["3"]),
+])
+def test_a_draft_that_leaves_some_unassigned_scales_the_line(platform, shares, total, needed, steps):
+    client = platform.register()
+    document = fixed_leaves(*shares)
+    if total is None:
+        document["engineering"]["totals"] = []
+    else:
+        document["engineering"]["totals"][0]["quantity"] = total
+    assert leaves(preview(client, recipe(client, "sauce", document), scale="2")) == ([needed], steps)
+
+
+def test_a_food_the_cook_leaves_alone_keeps_the_recipes_scaling(platform):
+    """E04B-G5. 4 g fixed and 6 g proportional make 16 g of 10 g at scale 2, so 8 g of each food."""
+    client = platform.register()
+    red = recipe(client, "sauce", nutty({"quantity": "4", "scale_mode": "fixed"}, {"quantity": "6"}))
+    assert leaves(preview(client, red, scale="2"), NUTS) == (["8", "8"], ["4", "12"])
+    walnuts = left_out(red, "walnuts")
+    assert leaves(preview(client, red, scale="2", selections=walnuts), NUTS) == (["8", "8"], [None, None])
+    for selection in walnuts.values():
+        selection.update(included=True, scale_mode="custom", custom_factor="3")
+    assert leaves(preview(client, red, scale="2", selections=walnuts), NUTS) == (["15", "8"], [None, None])
+
+
+@pytest.mark.parametrize("complete, mode, changes, needed", [
+    (False, "custom", {"custom_factor": "3"}, "9"), (False, "normal", {}, "3/2"), (False, "fixed", {}, "3"),
+    (True, "custom", {"custom_factor": "3"}, "9"), (True, "normal", {}, "3"), (True, "fixed", {}, "3")])
+@pytest.mark.parametrize("shares", [({"quantity": "3"},), ({"quantity": "1"}, {"quantity": "2"})])
+def test_a_batch_step_follows_the_cooks_own_factor(platform, shares, complete, mode, changes, needed):
+    client = platform.register()
+    red = recipe(client, "sauce", fixed_leaves(*shares, complete=complete))
     meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200", identity="temp:left")]})
     left = (meal["document"]["components"][0]["id"],)
     chosen = choice(left, red, selections=scaled(red, "3 bay leaves", mode, **changes))
     dish = {**fixtures.dish_of(meal, component_choices=[chosen]), "id": "temp:0"}
     shown = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": [dish]}).json()
     (batch,) = shown["plan"]["dishes"][0]["batches"]
-    assert leaves(batch) == ([needed], [needed])
+    needs_, steps = leaves(batch)
+    assert needs_ == [needed] and sum(map(Fraction, steps)) == Fraction(needed)
 
 
 def test_a_draft_step_is_unknown_when_its_foods_scale_apart(platform):
@@ -476,11 +584,25 @@ def test_foods_left_out_at_different_factors_are_omitted_not_unknown(platform):
     assert nut_steps(preview(client, red, scale="2", selections=chosen)) == [(True, None)]
 
 
-@pytest.mark.parametrize("shares, step", [((), None), (({"quantity": "10"},), "20")])
-def test_leaving_out_one_of_two_foods_does_not_omit_the_line(platform, shares, step):
+@pytest.mark.parametrize("shares", [(), ({"quantity": "10"},), ({"quantity": "4"}, {"remainder": True}),
+                                    ({"quantity": "10", "scale_mode": "fixed"},)])
+def test_leaving_out_one_of_two_foods_makes_the_step_unknown(platform, shares):
+    """E08A1a-G2. The line is not omitted, and its whole amount is no longer true."""
     client = platform.register()
-    red = recipe(client, "sauce", nutty(*shares))
-    assert nut_steps(preview(client, red, scale="2", selections=left_out(red, "walnuts"))) == [(False, step)]
+    red = recipe(client, "sauce", stocked(client, nutty(*shares), "g"))
+    unknown = [(False, None)] * max(len(shares), 1)
+    plan = preview(client, red, scale="2", selections=left_out(red, "walnuts"))
+    assert nut_steps(plan) == unknown
+    needed = "5" if any("scale_mode" in share for share in shares) else "10"
+    assert [(r["amount"]["value"], r["included"]) for r in plan["requirements"][1:]] == [(needed, False), (needed, True)]
+    assert shopping(plan)[1] == [str(int(needed) - 1)]
+
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "800", identity="temp:left")]})
+    chosen = choice((meal["document"]["components"][0]["id"],), red, selections=left_out(red, "walnuts"))
+    dishes = [{**fixtures.dish_of(red, factor="2", selections=left_out(red, "walnuts")), "id": "temp:0"},
+              {**fixtures.dish_of(meal, component_choices=[chosen]), "id": "temp:1"}]
+    shown = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": dishes}).json()["plan"]["dishes"]
+    assert nut_steps(shown[0]) == nut_steps(shown[1]["batches"][0]) == unknown
 
 
 def test_a_required_food_beside_an_optional_one_cannot_be_left_out(platform):
