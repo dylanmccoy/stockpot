@@ -20,7 +20,11 @@ async function call<T = Seeded>(
   );
   const response = await page.request.fetch("/api" + path, {
     method,
-    data: body && { operation_id: crypto.randomUUID(), ...body },
+    // A preview writes nothing, so it takes no key.
+    data:
+      body && !path.endsWith("/preview")
+        ? { operation_id: crypto.randomUUID(), ...body }
+        : body,
     headers: { Authorization: "Bearer " + token },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
