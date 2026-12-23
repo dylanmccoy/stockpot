@@ -29,7 +29,7 @@ test("joint stock choices and editable grocery packages survive reload", async (
   expect(preview.ok()).toBeTruthy();
   const setting = await request.post("/api/stock/settings", {
     headers,
-    data: { ...mode, preview_token: (await preview.json()).token },
+    data: { ...mode, preview_digest: (await preview.json()).preview_digest },
   });
   expect(setting.ok()).toBeTruthy();
   for (const food of ["food:butter", "food:olive-oil"]) {

@@ -206,7 +206,7 @@ def test_candidates_deduplicate_and_remain_private_after_purge(tmp_path):
         assert '"value": "121"' not in exported["content"] and '"source": "scale"' not in exported["content"]
         archived = action(client, alice, first, "archive", "archive").json()
         preview = client.get(f"/api/recipes/{first['id']}/dependencies", headers=alice).json()
-        assert action(client, alice, archived, "purge", "purge", confirmation=preview["confirmation"]).status_code == 200
+        assert action(client, alice, archived, "purge", "purge", preview_digest=preview["preview_digest"]).status_code == 200
         assert len(client.get("/api/measurements/evidence", headers=alice).json()) == 1
         assert len(client.get("/api/measurements/candidates", headers=alice).json()[0]["sources"]) == 1
     app.state.engine.dispose()

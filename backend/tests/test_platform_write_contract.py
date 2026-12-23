@@ -59,9 +59,8 @@ UNKEYED = {
 ID_ONLY = ("/api/imports", "/api/meals")
 SAMPLES = {}
 # Fields that say what an edit started from.
-STARTING_POINTS = {"after", "after_attempt", "base_revision", "confirmation", "expected_default_version",
-                   "expected_version", "input_digest", "preview_digest", "preview_token", "previous_id",
-                   "response_digest", "revision", "revision_id", "target_revision", "version"}
+STARTING_POINTS = {"after", "after_attempt", "base_revision", "expected_default_version", "expected_version",
+                   "preview_digest", "response_digest", "revision", "revision_id", "target_revision", "version"}
 # The code each one is refused with, as {route: {field: code}}.
 STALE = {
     "PUT /api/recipes/{recipe_id}": {"base_revision": "recipe_changed"},
@@ -69,7 +68,7 @@ STALE = {
     "POST /api/recipes/{recipe_id}/unarchive": {"base_revision": "recipe_changed"},
     "POST /api/recipes/{recipe_id}/fork": {"base_revision": "recipe_changed"},
     "POST /api/recipes/{recipe_id}/restore": {"base_revision": "recipe_changed"},
-    "POST /api/recipes/{recipe_id}/purge": {"base_revision": "recipe_changed", "confirmation": "preview_changed"},
+    "POST /api/recipes/{recipe_id}/purge": {"base_revision": "recipe_changed", "preview_digest": "preview_changed"},
     "PUT /api/recipes/{recipe_id}/interchange": {"base_revision": "recipe_changed"},
     "POST /api/recipes/{recipe_id}/promote-group": {
         "base_revision": "recipe_changed", "preview_digest": "preview_changed"},
@@ -80,8 +79,7 @@ STALE = {
     "POST /api/imports/{import_id}/merge": {"revision": "import_changed", "base_revision": "recipe_changed"},
     "POST /api/imports/{import_id}/check": {"after": "import_task_changed"},
     "POST /api/imports/{import_id}/regenerate": {
-        "revision": "import_changed", "input_digest": "preview_changed", "previous_id": "preview_changed",
-        "base_revision": "preview_changed"},
+        "revision": "import_changed", "preview_digest": "preview_changed"},
     "PATCH /api/image-sources/{source_id}/transcript": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/approve": {"version": "transcript_changed"},
     "DELETE /api/image-sources/{source_id}": {"version": "transcript_changed"},
@@ -103,7 +101,7 @@ STALE = {
         "version": "engineering_conversion_changed", "preview_digest": "preview_changed"},
     "POST /api/stock/change": {"expected_version": "stock_changed"},
     "POST /api/stock/recalibrate-package": {"expected_version": "stock_changed"},
-    "POST /api/stock/settings": {"preview_token": "preview_changed"},
+    "POST /api/stock/settings": {"preview_digest": "preview_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"after_attempt": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
     "POST /api/food-proposals/{proposal_id}/retry-term": {"after_attempt": "proposal_changed"},
@@ -120,6 +118,7 @@ NOT_STALE = {
     ("POST /api/learning/replay", "version"): "names the rule to replay",
     ("POST /api/recipes/{recipe_id}/conversions", "response_digest"): "sent with an exchange, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/prompt-exchanges", "base_revision"): "sent with a preview, covered by E03A2",
+    ("POST /api/recipes/{recipe_id}/prompt-exchanges", "preview_digest"): "sent with a preview, covered by E03A2",
     ("POST /api/recipes/{recipe_id}/food-proposals", "revision_id"): "404 unless it was a revision, covered by P22A2",
     ("POST /api/conversions/{conversion_id}/transfer", "target_revision"): "404 unless it was a revision, "
                                                                           "covered by E03A2",
@@ -283,7 +282,7 @@ def _(k):
     k.send("POST", f"/api/recipes/{recipe['id']}/archive", {"base_revision": recipe["revision_id"]})
     seen = k.client.get(f"/api/recipes/{recipe['id']}/dependencies").json()
     return ({"recipe_id": recipe["id"]},
-            {"base_revision": recipe["revision_id"], "confirmation": seen["confirmation"]}, {})
+            {"base_revision": recipe["revision_id"], "preview_digest": seen["preview_digest"]}, {})
 
 
 @sample("POST /api/recipes/{recipe_id}/refresh")
@@ -360,8 +359,8 @@ def _(k):
     revision = k.client.get(f"/api/imports/{identity}").json()["revision"]
     view = k.client.post(f"/api/imports/{identity}/regenerate/preview",
                          json={"revision": revision, "stage": "extraction"}).json()
-    previewed = {name: view[name] for name in ("input_digest", "previous_id", "base_revision")}
-    return {"import_id": identity}, {"revision": revision, "stage": "extraction", **previewed}, {}
+    return {"import_id": identity}, {"revision": revision, "stage": "extraction",
+                                      "preview_digest": view["preview_digest"]}, {}
 
 
 # Images
@@ -568,7 +567,7 @@ def _(k):
 def _(k):
     body = {"operation_id": "key", "scope": "food", "target": "food:butter", "mode": "quantity"}
     preview = k.client.post("/api/stock/settings/preview", json=body).json()
-    return {}, {**body, "preview_token": preview["token"]}, {}
+    return {}, {**body, "preview_digest": preview["preview_digest"]}, {}
 
 
 @sample("POST /api/measurements/evidence")

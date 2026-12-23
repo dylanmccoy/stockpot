@@ -10,7 +10,7 @@ const CONFIRM = "POST /imports/imp/regenerate";
 const preview = (over: Record<string, unknown> = {}) => ({
   selected: { index: 1, title: "Glaze" },
   input_digest: "abc123",
-  previous_id: "run-1",
+  preview_digest: "shown",
   previous_version: { extractor: "recipe-cards/1" },
   previous_result: {
     title: "Glaze",
@@ -18,7 +18,6 @@ const preview = (over: Record<string, unknown> = {}) => ({
     steps: [{ text: "Whisk" }],
   },
   current_version: { extractor: "recipe-cards/2" },
-  base_revision: "head",
   blocked_reason: null,
   ...over,
 });
@@ -102,9 +101,7 @@ test("says what is sent and confirms with what was previewed", async () => {
     operation_id: expect.any(String),
     revision: "r1",
     stage: "source-selection",
-    input_digest: "abc123",
-    previous_id: "run-1",
-    base_revision: "head",
+    preview_digest: "shown",
   });
   expect(onRegenerated).toHaveBeenCalledOnce();
 });

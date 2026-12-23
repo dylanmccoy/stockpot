@@ -58,7 +58,7 @@ def export(client, auth, recipe, key="export", purpose="engineering", instructio
     """Preview, then release exactly the previewed prompt."""
     shown = preview(client, auth, recipe, purpose, instructions)
     assert shown.status_code == 200, shown.text
-    pinned = {key_: shown.json()[key_] for key_ in ("base_revision", "prompt_sha256")}
+    pinned = {key_: shown.json()[key_] for key_ in ("base_revision", "preview_digest")}
     response = client.post(f"/api/recipes/{recipe['id']}/prompt-exchanges", headers=auth, json={
         "operation_id": key, "instructions": instructions,
         **({"purpose": purpose, **pinned} if purpose else {})})
@@ -248,7 +248,7 @@ def test_export_matches_reviewed_prompt(client, app):
 
     exchange = export(client, auth, recipe, instructions="Call 555-123-4567.")
     assert exchange["redacted_prompt"] == shown["redacted_prompt"]
-    assert exchange["prompt_sha256"] == shown["prompt_sha256"]
+    assert exchange["prompt_sha256"] == shown["preview_digest"]
     assert exchange["purpose"] == "engineering"
     assert export(client, auth, recipe, instructions="Call 555-123-4567.") == exchange
     [listed] = client.get(url, headers=auth).json()
@@ -258,7 +258,7 @@ def test_export_matches_reviewed_prompt(client, app):
     assert unpinned.status_code == 422
     drifted = client.post(url, headers=auth, json={
         "operation_id": "drift", "purpose": "engineering", "base_revision": recipe["revision_id"],
-        "prompt_sha256": "0" * 64})
+        "preview_digest": "0" * 64})
     assert drifted.status_code == 409 and drifted.json()["detail"]["code"] == "preview_changed"
     assert "butter" not in drifted.text.lower()
 
@@ -268,7 +268,7 @@ def test_export_matches_reviewed_prompt(client, app):
     assert edited.status_code == 200
     stale = client.post(url, headers=auth, json={
         "operation_id": "stale", "purpose": "engineering",
-        "base_revision": shown["base_revision"], "prompt_sha256": shown["prompt_sha256"]})
+        "base_revision": shown["base_revision"], "preview_digest": shown["preview_digest"]})
     assert stale.status_code == 409
     assert stale.json()["detail"]["code"] == "recipe_changed"
     assert stale.json()["detail"]["current_revision"] == edited.json()["revision_id"]
@@ -1264,7 +1264,7 @@ def test_exchange_after_preview_blocks_purge(client, app):
     client.post(url + "/archive", headers=auth, json={
         "operation_id": "archive-again", "base_revision": recipe["revision_id"]})
     purged = client.post(url + "/purge", headers=auth, json={
-        "operation_id": "purge", "base_revision": recipe["revision_id"], "confirmation": shown["confirmation"]})
+        "operation_id": "purge", "base_revision": recipe["revision_id"], "preview_digest": shown["preview_digest"]})
     assert purged.status_code == 409, purged.text
     assert client.get(url, headers=auth).status_code == 200
 

@@ -335,7 +335,7 @@ def test_tracking_change_leaves_line_outstanding_while_others_credit(tmp_path):
         body = {"operation_id": op(), "scope": "food", "target": "food:flour", "mode": "presence"}
         preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
         assert client.post("/api/stock/settings", headers=auth,
-                           json={**body, "preview_token": preview.json()["token"]}).status_code == 200
+                           json={**body, "preview_digest": preview.json()["preview_digest"]}).status_code == 200
         response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}, {"id": butter["id"], "packages": 1}])
         assert response.status_code == 200, response.text
         assert response.json()["skipped"] == [{"id": flour["id"], "food": "Wheat flour",
@@ -357,7 +357,7 @@ def test_untracked_line_is_skipped_and_nothing_credited_is_rejected(tmp_path):
         body = {"operation_id": op(), "scope": "food", "target": "food:flour", "mode": "untracked"}
         preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
         assert client.post("/api/stock/settings", headers=auth,
-                           json={**body, "preview_token": preview.json()["token"]}).status_code == 200
+                           json={**body, "preview_digest": preview.json()["preview_digest"]}).status_code == 200
         response = receive(client, auth, current, [{"id": flour["id"], "packages": 2}])
         assert response.status_code == 422
         assert "Not stock-tracked" in response.json()["detail"]
@@ -733,7 +733,7 @@ def test_unresolved_line_is_skipped_with_a_reason_while_others_credit(tmp_path):
 def set_mode(client, auth, food, mode):
     body = {"operation_id": op(), "scope": "food", "target": food, "mode": mode}
     preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
-    response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_token": preview.json()["token"]})
+    response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_digest": preview.json()["preview_digest"]})
     assert response.status_code == 200, response.text
 
 

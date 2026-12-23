@@ -1291,11 +1291,11 @@ def test_purge(bench):
     queued = bench.post(recipe, 1).json()
     assert bench.alice.post(url + "/archive", json={"operation_id": "archive-again", **head}).status_code == 200
     stale = bench.alice.post(url + "/purge", json={
-        "operation_id": "purge", "confirmation": seen["confirmation"], **head})
+        "operation_id": "purge", "preview_digest": seen["preview_digest"], **head})
     assert stale.status_code == 409
     seen = bench.alice.get(url + "/dependencies").json()
     purged = bench.alice.post(url + "/purge", json={
-        "operation_id": "purge", "confirmation": seen["confirmation"], **head})
+        "operation_id": "purge", "preview_digest": seen["preview_digest"], **head})
     assert purged.status_code == 200, purged.text
 
     assert bench.count("food_proposals") == 0

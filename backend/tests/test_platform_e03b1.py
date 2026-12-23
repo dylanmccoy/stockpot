@@ -816,7 +816,7 @@ def lifecycle(client, recipe_id, action, key=None, **values):
 
 def purge(client, recipe_id, key="purge"):
     seen = client.get(f"/api/recipes/{recipe_id}/dependencies").json()
-    return lifecycle(client, recipe_id, "purge", key, confirmation=seen["confirmation"])
+    return lifecycle(client, recipe_id, "purge", key, preview_digest=seen["preview_digest"])
 
 
 def test_pin_and_attribution_outlive_recipe_changes(platform):
@@ -936,7 +936,7 @@ def test_conversion_opened_after_preview_blocks_purge(platform):
     convert(alice, alice.get(f"/api/recipes/{done['recipe_id']}").json())
     lifecycle(alice, done["recipe_id"], "archive")
     before = rows(platform)
-    assert lifecycle(alice, done["recipe_id"], "purge", confirmation=seen["confirmation"]).status_code == 409
+    assert lifecycle(alice, done["recipe_id"], "purge", preview_digest=seen["preview_digest"]).status_code == 409
     assert purge(alice, done["recipe_id"], "again").status_code == 409
     assert rows(platform) == before
 

@@ -18,7 +18,7 @@ def stock(client, auth, food, amount):
         mode = {"operation_id": "oil-mode", "scope": "food", "target": "food:olive-oil", "mode": "quantity"}
         preview = client.post("/api/stock/settings/preview", headers=auth, json=mode)
         assert preview.status_code == 200, preview.text
-        setting = client.post("/api/stock/settings", headers=auth, json={**mode, "preview_token": preview.json()["token"]})
+        setting = client.post("/api/stock/settings", headers=auth, json={**mode, "preview_digest": preview.json()["preview_digest"]})
         assert setting.status_code == 200, setting.text
     r = client.post("/api/stock/change", headers=auth, json={"operation_id": "count-" + food,
         "food_id": "food:" + food, "action": "recalibrate", "expected_version": 0,
@@ -299,7 +299,7 @@ def test_pending_review_and_completed_cook_block_purge(tmp_path):
         deps = client.get("/api/recipes/" + r["id"] + "/dependencies", headers=auth).json()
         assert deps["dependent_cook_reviews"] == 1
         blocked = client.post("/api/recipes/" + r["id"] + "/purge", headers=auth,
-            json={"operation_id": "purge1", "base_revision": r["revision_id"], "confirmation": deps["confirmation"]})
+            json={"operation_id": "purge1", "base_revision": r["revision_id"], "preview_digest": deps["preview_digest"]})
         assert blocked.status_code == 409
         assert "cook reviews" in blocked.json()["detail"]
         completed = finish(client, auth, current, "complete")
@@ -308,7 +308,7 @@ def test_pending_review_and_completed_cook_block_purge(tmp_path):
         assert "dependent_cook_reviews" not in deps_after
         assert deps_after["dependent_cooks"] == 1
         blocked_after = client.post("/api/recipes/" + r["id"] + "/purge", headers=auth,
-            json={"operation_id": "purge2", "base_revision": r["revision_id"], "confirmation": deps_after["confirmation"]})
+            json={"operation_id": "purge2", "base_revision": r["revision_id"], "preview_digest": deps_after["preview_digest"]})
         assert blocked_after.status_code == 409
 
 

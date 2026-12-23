@@ -1269,7 +1269,7 @@ def test_purge(bench):
         preview = bench.alice.get(f"/api/recipes/{recipe['id']}/dependencies").json()
         return bench.alice.post(f"/api/recipes/{recipe['id']}/purge", json={
             "operation_id": bench.key(), "base_revision": current["revision_id"],
-            "confirmation": preview["confirmation"]})
+            "preview_digest": preview["preview_digest"]})
 
     archived = bench.alice.post(f"/api/recipes/{recipe['id']}/archive", json={
         "operation_id": bench.key(), "base_revision": recipe["revision_id"]})

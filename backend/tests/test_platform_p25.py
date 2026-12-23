@@ -215,7 +215,7 @@ def test_explicit_choices_and_category_overrides_win(tmp_path):
             body = {"operation_id": op(), "scope": scope, "target": target, "mode": mode}
             preview = client.post("/api/stock/settings/preview", headers=auth, json=body).json()
             response = client.post("/api/stock/settings", headers=auth,
-                                   json={**body, "preview_token": preview["token"]})
+                                   json={**body, "preview_digest": preview["preview_digest"]})
             assert response.status_code == 200, response.text
         tracking = explain(client, auth, "stock.tracking", "food:onion")
         assert (tracking["value"], tracking["origin"]) == ("quantity", "explicit_food")
@@ -459,7 +459,7 @@ def test_category_learning_remains_visible_after_inheriting(tmp_path):
         for mode in ("presence", "presence", None):
             body = {"operation_id": op(), "scope": "category", "target": "category:produce", "mode": mode}
             preview = client.post("/api/stock/settings/preview", headers=auth, json=body).json()
-            response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_token": preview["token"]})
+            response = client.post("/api/stock/settings", headers=auth, json={**body, "preview_digest": preview["preview_digest"]})
             assert response.status_code == 200, response.text
         tracking = explain(client, auth, "stock.tracking", "food:red-onion")
         assert (tracking["value"], tracking["origin"]) == ("presence", "learned_category")

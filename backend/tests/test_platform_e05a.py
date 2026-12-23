@@ -273,7 +273,7 @@ def test_missing_link_needs_repair(platform):
     archive(a, soup)
     seen = a.get(f"/api/recipes/{soup['id']}/dependencies").json()
     assert a.post(f"/api/recipes/{soup['id']}/purge", json={"operation_id": "purge",
-                  "base_revision": soup["revision_id"], "confirmation": seen["confirmation"]}).status_code == 200
+                  "base_revision": soup["revision_id"], "preview_digest": seen["preview_digest"]}).status_code == 200
     gone = review(a, [dish_of(soup)])
     assert gone["dishes"][0]["flags"] == ["missing"] and gone["ready"] is False
     kept = cook(a, "kept", "Kept")
@@ -308,7 +308,7 @@ def removal(client, target):
 
 def purge(client, target, confirmation, key):
     return client.post(f"/api/recipes/{target['id']}/purge", json={
-        "operation_id": key, "base_revision": target["revision_id"], "confirmation": confirmation})
+        "operation_id": key, "base_revision": target["revision_id"], "preview_digest": confirmation})
 
 
 def test_meal_links_block_purge(platform):
@@ -319,21 +319,21 @@ def test_meal_links_block_purge(platform):
     assert "dependent_meals" not in earlier
     # A meal saved after the preview is still found when the removal commits.
     saved = meal(a, [dish_of(soup, included=False), dish_of(bread)])
-    assert purge(a, soup, earlier["confirmation"], "stale").status_code == 409
+    assert purge(a, soup, earlier["preview_digest"], "stale").status_code == 409
     preview = removal(a, soup)
     assert preview["dependent_meals"] == [{"id": saved["id"], "name": "Steak dinner"}]
-    refused = purge(a, soup, preview["confirmation"], "blocked")
+    refused = purge(a, soup, preview["preview_digest"], "blocked")
     assert refused.status_code == 409 and "meals" in refused.json()["detail"]
     dropped = put(a, saved, "drop", dishes=saved["dishes"][1:])
     assert dropped.status_code == 200
-    assert purge(a, soup, removal(a, soup)["confirmation"], "done").status_code == 200
+    assert purge(a, soup, removal(a, soup)["preview_digest"], "done").status_code == 200
     # Replacing the last dish frees its recipe the same way.
     stew = cook(a, "stew", "Stew")
     archive(a, bread)
     assert "dependent_meals" in removal(a, bread)
     swapped = {**dropped.json()["dishes"][0], "recipe_id": stew["id"], "revision_id": stew["revision_id"]}
     assert put(a, dropped.json(), "swap", dishes=[swapped]).status_code == 200
-    assert purge(a, bread, removal(a, bread)["confirmation"], "freed").status_code == 200
+    assert purge(a, bread, removal(a, bread)["preview_digest"], "freed").status_code == 200
 
 
 def test_saving_a_meal_changes_nothing_else(platform):

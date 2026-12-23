@@ -25,7 +25,7 @@ type Format = "yaml" | "json";
 type Preview = {
   base_revision: string;
   redacted_prompt: string;
-  prompt_sha256: string;
+  preview_digest: string;
   prompt_version: string;
   redactions: Array<{ path: string; categories: string[]; count: number }>;
 };
@@ -200,7 +200,7 @@ export function PromptExchangePanel({
         purpose: "engineering",
         instructions,
         base_revision: preview!.base_revision,
-        prompt_sha256: preview!.prompt_sha256,
+        preview_digest: preview!.preview_digest,
       },
     );
     if (!next) return;

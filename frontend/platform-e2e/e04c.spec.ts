@@ -56,7 +56,7 @@ async function kitchen(page: Page) {
   });
   const mode = { scope: "food", target: food.id, mode: "quantity" };
   const operation = crypto.randomUUID();
-  const preview = await call<{ token: string }>(
+  const preview = await call<{ preview_digest: string }>(
     page,
     "POST",
     "/stock/settings/preview",
@@ -65,7 +65,7 @@ async function kitchen(page: Page) {
   await call(page, "POST", "/stock/settings", {
     ...mode,
     operation_id: operation,
-    preview_token: preview.token,
+    preview_digest: preview.preview_digest,
   });
   await call(page, "POST", "/stock/change", {
     food_id: food.id,

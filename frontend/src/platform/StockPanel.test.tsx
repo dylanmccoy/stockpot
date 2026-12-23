@@ -68,7 +68,7 @@ test("category changes require a preview and explicit confirmation", async () =>
     [AVAILABLE]: [butter],
     [CATEGORIES]: [{ id: "category:dairy", name: "Dairy" }],
     "POST /stock/settings/preview": {
-      token: "snapshot",
+      preview_digest: "snapshot",
       affected: [
         { id: "food:butter", name: "Butter", mode: "quantity", balances: 1 },
       ],
@@ -94,7 +94,7 @@ test("category changes require a preview and explicit confirmation", async () =>
     scope: "category",
     target: "category:dairy",
     mode: "untracked",
-    preview_token: "snapshot",
+    preview_digest: "snapshot",
   });
 });
 

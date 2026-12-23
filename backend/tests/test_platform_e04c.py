@@ -21,7 +21,7 @@ def quantity_mode(client, food_id):
     body = {"operation_id": "mode-" + food_id, "scope": "food", "target": food_id, "mode": "quantity"}
     previewed = client.post("/api/stock/settings/preview", json=body)
     assert previewed.status_code == 200, previewed.text
-    response = client.post("/api/stock/settings", json={**body, "preview_token": previewed.json()["token"]})
+    response = client.post("/api/stock/settings", json={**body, "preview_digest": previewed.json()["preview_digest"]})
     assert response.status_code == 200, response.text
 
 
@@ -301,14 +301,14 @@ def recount(client, food_id):
     """Change how the food is tracked and back, which leaves its balances stale."""
     for index, mode in enumerate(("untracked", "quantity")):
         body = {"operation_id": f"recount-{index}-{food_id}", "scope": "food", "target": food_id, "mode": mode}
-        token = client.post("/api/stock/settings/preview", json=body).json()["token"]
-        assert client.post("/api/stock/settings", json={**body, "preview_token": token}).status_code == 200
+        token = client.post("/api/stock/settings/preview", json=body).json()["preview_digest"]
+        assert client.post("/api/stock/settings", json={**body, "preview_digest": token}).status_code == 200
 
 
 def track(client, food_id, mode):
     body = {"operation_id": mode + food_id, "scope": "food", "target": food_id, "mode": mode}
-    token = client.post("/api/stock/settings/preview", json=body).json()["token"]
-    assert client.post("/api/stock/settings", json={**body, "preview_token": token}).status_code == 200
+    token = client.post("/api/stock/settings/preview", json=body).json()["preview_digest"]
+    assert client.post("/api/stock/settings", json={**body, "preview_digest": token}).status_code == 200
 
 
 def presence(client, food_id, state):
