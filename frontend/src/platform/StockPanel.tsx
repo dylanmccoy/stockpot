@@ -233,6 +233,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             "Stock change unconfirmed. Retry safely after reconnecting. " +
               errorText(e),
           );
+        // The food's tracking may have changed elsewhere, so show it as it is now.
+        if (why.code === "blocked") await load().catch(() => undefined);
         throw e;
       }
     });

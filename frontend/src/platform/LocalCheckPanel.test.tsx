@@ -502,7 +502,10 @@ test("a reply for an earlier version of the review is not shown", async () => {
   move("r2");
   await act(async () =>
     reply(
-      refuse(409, { code: "import_changed", message: "The review changed." }),
+      refuse(409, {
+        code: "import_task_changed",
+        message: "The review changed.",
+      }),
     ),
   );
   expect(screen.queryByText("The review changed.")).toBeNull();

@@ -1063,6 +1063,25 @@ test("a request another tab already sent is shown with its cancel button", async
   );
 });
 
+test("a recipe archived elsewhere stops further requests", async () => {
+  const reason = "Unarchive the recipe before converting it.";
+  serve({
+    ...opening(conversion),
+    "GET /engineering-conversions/c": () => ({
+      ...conversion,
+      local: { ...local, can_generate: false, reason },
+    }),
+    "POST /engineering-conversions/c/generate": () =>
+      refuse(409, { code: "recipe_archived", message: reason }),
+  });
+  const user = userEvent.setup();
+  show();
+  await panel();
+  await user.click(ask());
+  await waitFor(() => expect(ask()).toBeDisabled());
+  expect(screen.getByRole("alert")).toHaveTextContent(reason);
+});
+
 test("a generated amount disagreement shows the draft's own amounts", async () => {
   serve(
     opening({

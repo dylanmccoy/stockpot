@@ -239,7 +239,13 @@ test("a failed reload is reported apart from the save", async () => {
 test("a refusal keeps the selection", async () => {
   for (const [status, detail] of [
     [422, "Resolve “cups” before saving the amount."],
-    [409, "This choice already has a food."],
+    [
+      409,
+      {
+        code: "recipe_archived",
+        message: "Unarchive the recipe before choosing a food",
+      },
+    ],
   ] as const) {
     const { user, view } = await open(review(), {
       [APPROVE]: () => {
@@ -248,7 +254,9 @@ test("a refusal keeps the selection", async () => {
     });
     await tick(user, "Amount “2”", "Food “flour”");
     await user.click(screen.getByRole("button", { name: APPROVE_BUTTON }));
-    expect((await screen.findByRole("alert")).textContent).toBe(detail);
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      typeof detail === "string" ? detail : detail.message,
+    );
     expect(
       (screen.getByRole("checkbox", { name: "Amount “2”" }) as HTMLInputElement)
         .checked,

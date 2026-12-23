@@ -410,4 +410,6 @@ test("a recipe archived elsewhere is not reported as changed", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe(
     "Unarchive the recipe before editing",
   );
+  // Once it is unarchived, the same save can be sent again.
+  expect(screen.getByRole("button", { name: "Approve save" })).toBeEnabled();
 });

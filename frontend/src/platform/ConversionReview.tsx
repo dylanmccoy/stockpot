@@ -1120,9 +1120,13 @@ export function ConversionReview({
                   );
                   if (next) receive(next);
                 } catch (e) {
-                  // Another tab or device may have asked first. Show its request, which can be cancelled here.
+                  // Another tab or device may have asked first, or closed or archived this. Show how it is now.
                   const code = whyRefused(e)?.code;
-                  if (code === "blocked" || code === "already_closed") {
+                  if (
+                    code === "blocked" ||
+                    code === "already_closed" ||
+                    code === "recipe_archived"
+                  ) {
                     const latest = await read<Conversion>(
                       "/engineering-conversions/" + review.id,
                     ).catch(() => null);

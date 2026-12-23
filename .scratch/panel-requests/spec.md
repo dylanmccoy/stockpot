@@ -71,8 +71,9 @@ private drafts or “recipe moved” handling.
 
 - The panel decides what to do about a refusal. It catches the error inside its action, reads the cause with `whyRefused`, then rethrows it.
 - Check `code` or `stale`. Never test a bare 409, cast `detail` or match the text of `message`.
-- Only a `stale` refusal may say something changed, or offer to compare or reload. An archived recipe is not stale. Any other refusal shows the server's reason and keeps the panel usable.
-- A panel may still quietly fetch what it shows again after another cause, such as a proposal closed on another device.
+- Only a `stale` refusal means the edit is out of date, so only it may lock a save until the cook compares or reloads. An archived recipe is not stale. Any other refusal shows the server's reason and keeps the panel usable.
+- A record closed or approved on another device is not stale either. ImageReview, Food and Span say so, and offer the approved text or the latest recipe.
+- After any other cause a panel may quietly fetch again what it shows.
 - CookPlan, Food and Span each act on a refusal differently on purpose.
 - The code lists live in `usePanelRequest.ts`. A test compares them with `stale.py` and `refusals.py` on the server.
 

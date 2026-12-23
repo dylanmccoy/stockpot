@@ -75,18 +75,21 @@ export function InterchangePanel<TRecipe>({
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const [conflictMessage, setConflictMessage] = useState("");
+  const [archivedMessage, setArchivedMessage] = useState("");
   const { read, write, run, busy } = usePanelRequest();
 
   function resetPreview() {
     setPreview(null);
     setErrors([]);
     setConflictMessage("");
+    setArchivedMessage("");
     setStatusMessage("");
   }
 
   async function validate() {
     setErrors([]);
     setConflictMessage("");
+    setArchivedMessage("");
     setStatusMessage("");
     try {
       const result = await read<PreviewResponse>("/interchange/preview", {
@@ -119,6 +122,7 @@ export function InterchangePanel<TRecipe>({
   async function approve() {
     setErrors([]);
     setConflictMessage("");
+    setArchivedMessage("");
     setStatusMessage("");
     try {
       let saved: TRecipe | null;
@@ -156,7 +160,7 @@ export function InterchangePanel<TRecipe>({
           "This recipe changed. Your edits are preserved. Reopen the latest version to continue.",
         );
       } else if (why?.code === "recipe_archived") {
-        setConflictMessage(why.message);
+        setArchivedMessage(why.message);
       } else if (why?.errors) {
         setErrors(why.errors);
       } else {
@@ -280,9 +284,9 @@ export function InterchangePanel<TRecipe>({
         />
       </label>
 
-      {conflictMessage && (
+      {(conflictMessage || archivedMessage) && (
         <p role="alert" className="interchange-conflict">
-          {conflictMessage}
+          {conflictMessage || archivedMessage}
         </p>
       )}
 

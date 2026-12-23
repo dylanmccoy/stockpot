@@ -363,3 +363,27 @@ test("a refusal that a refresh cannot fix only gives its reason", async () => {
   ).toBeEnabled();
   expect(screen.getByLabelText("Reason")).toHaveValue("Used some");
 });
+
+test("a food whose tracking changed elsewhere is shown as it is now", async () => {
+  const user = userEvent.setup();
+  serve({
+    [AVAILABLE]: inTurn(
+      { foods: [butter] },
+      { foods: [{ ...butter, mode: "presence", balances: [] }] },
+    ),
+    [HISTORY]: { changes: [] },
+    [CHANGE]: refuse(409, "This food does not track a balance"),
+  });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
+  await user.click(
+    await screen.findByRole("button", { name: /Butter.*quantity/ }),
+  );
+  await user.type(screen.getByLabelText("Quantity"), "5");
+  await user.type(screen.getByLabelText("Reason"), "Used some");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "This food does not track a balance",
+  );
+  expect(screen.getByText(/Tracking presence/)).toBeVisible();
+  expect(screen.getByLabelText("Reason")).toHaveValue("Used some");
+});
