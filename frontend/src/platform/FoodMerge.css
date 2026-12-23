@@ -4,7 +4,8 @@
   overflow-wrap: anywhere;
 }
 
-.food-merge details > ul {
+.food-merge details > ul,
+.merge-effects {
   list-style: none;
   padding: 0;
 }
@@ -24,6 +25,14 @@
 
 .merge-row[data-group="immutable"] {
   border-inline-start: 6px double #4b5563;
+}
+
+.merge-row[data-group="stays"] {
+  border-inline-start-style: dashed;
+}
+
+.merge-row[data-group="blocks"] {
+  border-inline-start: 6px double #9b1c1c;
 }
 
 .merge-row small {

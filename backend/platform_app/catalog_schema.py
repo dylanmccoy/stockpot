@@ -45,6 +45,16 @@ SCHEMA = Feature(ddl=(
         BEGIN SELECT RAISE(ABORT,'A food merge is immutable'); END""",
     """CREATE TRIGGER immutable_merge_delete BEFORE DELETE ON food_merges
         BEGIN SELECT RAISE(ABORT,'A food merge is immutable'); END""",
+    # A merge that was undone. Its redirect is gone, and `effects` holds what the undo changed, like the merge's own.
+    """CREATE TABLE food_merge_undos (
+        merge_id TEXT PRIMARY KEY NOT NULL REFERENCES food_merges(id), household_id TEXT NOT NULL REFERENCES households(id),
+        actor_id TEXT NOT NULL REFERENCES users(id), created_at TEXT NOT NULL,
+        effects TEXT NOT NULL, stock_sequence INTEGER NOT NULL
+    )""",
+    """CREATE TRIGGER immutable_merge_undo_update BEFORE UPDATE ON food_merge_undos
+        BEGIN SELECT RAISE(ABORT,'An undone food merge is immutable'); END""",
+    """CREATE TRIGGER immutable_merge_undo_delete BEFORE DELETE ON food_merge_undos
+        BEGIN SELECT RAISE(ABORT,'An undone food merge is immutable'); END""",
     # A relationship that one household stopped using in a merge. The merge is saved after its effects.
     """CREATE TABLE retired_relations (
         household_id TEXT NOT NULL REFERENCES households(id),

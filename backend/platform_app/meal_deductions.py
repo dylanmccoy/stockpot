@@ -16,6 +16,8 @@ from fastapi import HTTPException
 
 from platform_app import draw_down, food_redirects, stock, stock_check
 from platform_app.database import one
+from platform_app.food_uses import Pick
+from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import usable_evidence
 from platform_app.measurements import trusted_estimates
 from platform_app.persistence import encode
@@ -141,6 +143,34 @@ def prepared_lines(dish):
             if amount != "0":
                 yield Line(scope, _view(_identity(name, use["path"]), "prepared", use["label"], food["name"],
                                         unit=supply["unit"], requested=amount), path=tuple(use["path"]), reason=reason)
+
+
+def prepared_picks(dish, scopes=None):
+    """The food of each linked use that takes prepared stock, for these scopes of the dish or for all of them."""
+    users = _users(dish) if scopes is not None else {}
+    return [Pick(use["supply"]["food"]["id"], use["revision_id"], output=use["output_id"]) for use in dish["uses"]
+            if use["supply"]["food"] and use["supply"]["shares"]
+            and (scopes is None or users.get(tuple(use["path"][:-1])) in scopes)]
+
+
+def picks(snapshot, recorded):
+    """Every food that the parts of a meal still to be recorded will take from stock or add to it.
+
+    A line can take any food that fits its frozen text, not only the one that was planned.
+    """
+    found = []
+    for dish in snapshot["dishes"]:
+        parts = {scope: part for scope, part in _parts(dish).items() if scope not in recorded}
+        found += prepared_picks(dish, parts)
+        found += [Pick(row["food_id"], parts[scope]["revision_id"], row["requirement_id"], row["choice_id"])
+                  for row in snapshot["rows"] if row["food_id"] and (scope := row["batch_id"] or row["dish_id"]) in parts]
+        for part in parts.values():
+            document, revision = part["document"], part["revision_id"]
+            found += [Pick(choice["food_id"], revision, requirement["id"], choice["id"])
+                      for _, requirement in requirements(document) for choice in requirement["choices"] if choice.get("food_id")]
+            found += [Pick(output["food_id"], revision, output=output["id"])
+                      for output in document.get("outputs") or [] if output.get("food_id")]
+    return found
 
 
 def _raw(connection, actor, snapshot, prepared, chosen_scopes):

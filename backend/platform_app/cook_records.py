@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import cook_plan, draw_down, food_redirects, meal_deductions, operations, stock_check
 from platform_app.database import one, write_transaction
-from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
+from platform_app.food_uses import IMMUTABLE, PINNED, Pick, Use, reading
 from platform_app.measurements import trusted_estimates
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -234,14 +234,23 @@ def pending(c, actor, recipe_id):
     return [json.loads(row["snapshot"])["review"] for row in rows]
 
 
+def _picks(snapshot, revision):
+    """What recording a review will take from stock."""
+    rows = snapshot["review"]["rows"]
+    picks = [Pick(row["food_id"], revision, row["requirement_id"], row["choice_id"])
+             for row in rows if row["food_id"] and not row.get("prepared")]
+    return picks + (meal_deductions.prepared_picks(snapshot["plan"]) if any(row.get("prepared") for row in rows) else [])
+
+
 def naming(c, household, wanted):
     """Every cook review and cook record that names a wanted food. Until it is recorded, a review is its author's alone."""
-    rows = execute(c, """SELECT r.id,r.actor_id,r.snapshot,k.id AS record_id,k.result,json_extract(v.document,'$.title') AS title
+    rows = execute(c, """SELECT r.id,r.actor_id,r.revision_id,r.snapshot,k.id AS record_id,k.result,json_extract(v.document,'$.title') AS title
         FROM cook_reviews r JOIN revisions v ON v.id=r.revision_id LEFT JOIN cook_records k ON k.review_id=r.id
         WHERE r.household_id=:h ORDER BY r.rowid DESC""", h=household).mappings().all()
     for row, uses in reading(rows, wanted, "snapshot"):
         recorded = row["record_id"] is not None
         yield Use("cook_review", IMMUTABLE if recorded else PINNED, row["id"], row["title"], content=row["snapshot"],
-                  uses=uses, owner=None if recorded else row["actor_id"])
+                  uses=uses, owner=None if recorded else row["actor_id"],
+                  picks=[] if recorded else _picks(json.loads(row["snapshot"]), row["revision_id"]))
     for row, uses in reading(rows, wanted, "result"):
         yield Use("cook_record", IMMUTABLE, row["record_id"], row["title"], content=row["result"], uses=uses)

@@ -7,8 +7,10 @@ through the redirect.
 The journal in `food_merges` is all that a later undo or split may go by. `effects` holds
 
 - `mode`: how each food was tracked, and how the survivor is tracked now
-- `rows`: each stored row the merge changed, before and after, or null where there is none
+- `rows`: each stored row of either food, before and after, or null where there is none. One that stayed the
+  same is there too, or nobody could tell later whether it changed since. A category is there only if it changed
 - `references`: the open records that still name the retired food, with their version or a hash
+- `known`: the IDs of the aliases, relationships and measurements that either food had
 
 It names other members' records, which no reply may show. It never holds what a record says.
 """
@@ -64,6 +66,53 @@ class Row(NamedTuple):
     values: dict
 
 
+def stored_rows(connection, household, saved, foods):
+    """The rows of one table about any of these foods, also those of other members."""
+    if saved is CHOICES:
+        return [Row(choice.food, (choice.owner, choice.capability, *choice.rest),
+                    {"owner_id": choice.owner, "capability": choice.capability, "subject": choice.subject}, {"value": choice.value})
+                for choice in preferences.every_override(connection, household) if choice.food and choice.food in foods]
+    named = {name_in(saved, food): food for food in foods}
+    # The names come from the constants above.
+    return [Row(named[row[saved.food]], tuple(row[name] for name in saved.place),
+                {name: row[name] for name in (saved.food, *saved.place)}, {name: row[name] for name in saved.values})
+            for row in execute(connection, f"""SELECT * FROM {saved.table} WHERE household_id=:h
+                AND {saved.food} IN (SELECT value FROM json_each(:named))""", h=household, named=encode(list(named))).mappings()]
+
+
+def name_in(saved, food):
+    """How a table spells a food's ID."""
+    return "id:" + food if saved.table == "measurement_preferences" else food
+
+
+def everything(connection, household, foods, survivor):
+    """Every row that a merge of these foods can change, as its values by table and key."""
+    found = {(saved.table, encode(row.key)): row.values
+             for saved in (BALANCES, *SETTLED) for row in stored_rows(connection, household, saved, foods)}
+    category = one(connection, "SELECT category_id FROM foods WHERE id=:id", id=survivor)
+    return {**found, ("foods", encode({"id": survivor})): dict(category)}
+
+
+def journaled(before, after):
+    """What `everything` was and is, as a journal keeps it."""
+    rows = []
+    for table, key in sorted(before.keys() | after.keys()):
+        was, now = (then.get((table, key)) for then in (before, after))
+        if was != now or table != "foods":
+            rows.append({"table": table, "key": json.loads(key), "before": was, "after": now})
+    return rows
+
+
+def remove_row(connection, household, saved, key):
+    execute(connection, f"DELETE FROM {saved.table} WHERE household_id=:h AND "
+            + " AND ".join(f"{name}=:{name}" for name in key), h=household, **key)
+
+
+def insert_row(connection, household, saved, key, values):
+    new = {"household_id": household, **key, **values}
+    execute(connection, f"INSERT INTO {saved.table}({','.join(new)}) VALUES ({','.join(':' + name for name in new)})", **new)
+
+
 def commit(connection, actor, payload):
     """Apply the merge that was previewed, and return its reply."""
     changed = stale_edit("preview_changed", "These foods changed. Preview the merge again.")
@@ -85,7 +134,7 @@ class _Commit:
         self.id, self.time = uid(), datetime.now(timezone.utc).isoformat()
 
     def save(self, decisions):
-        before = self._stored()
+        before = self._everything()
         moved = stock.transfer(
             self.connection, self.actor, self.merge.members,
             {(bucket["unit"], bucket["state"], bucket["basis"]): bucket["needs_count"] for bucket in self.shown["buckets"]},
@@ -102,7 +151,8 @@ class _Commit:
                 h=self.household, s=self.source["id"], t=self.survivor["id"])
         effects = {
             "mode": {"source": tracking["source"], "survivor": tracking["survivor"], "after": tracking["proposed"]},
-            "rows": self._changed(before, self._stored()),
+            "rows": journaled(before, self._everything()),
+            "known": sorted(row["id"] for row in self.merge.rows if row["kind"] in ("alias", "relationship", "evidence")),
             "references": [self._reference(use) for use in self.uses
                            # A recipe revision never changes, and a recipe can have hundreds of them.
                            if use.group != IMMUTABLE and use.kind != "recipe_revision"]}
@@ -114,46 +164,15 @@ class _Commit:
         return {"id": self.id, "created_at": self.time, "source_id": self.source["id"], "survivor_id": self.survivor["id"],
                 "version": 1, "transfer_count": moved}
 
-    @staticmethod
-    def _changed(before, after):
-        rows = []
-        for table, key in sorted(before.keys() | after.keys()):
-            was, now = (rows_then.get((table, key)) for rows_then in (before, after))
-            if was != now:
-                rows.append({"table": table, "key": json.loads(key), "before": was, "after": now})
-        return rows
-
-    def _stored(self):
-        """Every row this merge can change, as its values by table and key."""
-        found = {(saved.table, encode(row.key)): row.values
-                 for saved in (BALANCES, *SETTLED) for row in self._rows(saved)}
-        food = one(self.connection, "SELECT category_id FROM foods WHERE id=:id", id=self.survivor["id"])
-        return {**found, ("foods", encode({"id": self.survivor["id"]})): dict(food)}
-
-    def _rows(self, saved):
-        """The rows of one table about either food, also those of other members."""
-        if saved is CHOICES:
-            choices = preferences.every_override(self.connection, self.household)
-            return [Row(choice.food, (choice.owner, choice.capability, *choice.rest),
-                        {"owner_id": choice.owner, "capability": choice.capability, "subject": choice.subject}, {"value": choice.value})
-                    for choice in choices if choice.food and choice.food in self.merge.members]
-        named = {self._named(saved, food): food for food in self.merge.members}
-        # The names come from the constants above.
-        return [Row(named[row[saved.food]], tuple(row[name] for name in saved.place),
-                    {name: row[name] for name in (saved.food, *saved.place)}, {name: row[name] for name in saved.values})
-                for row in execute(self.connection, f"""SELECT * FROM {saved.table} WHERE household_id=:h
-                    AND {saved.food} IN (SELECT value FROM json_each(:named))""", h=self.household, named=encode(list(named))).mappings()]
-
-    @staticmethod
-    def _named(saved, food):
-        return "id:" + food if saved.table == "measurement_preferences" else food
+    def _everything(self):
+        return everything(self.connection, self.household, self.merge.members, self.survivor["id"])
 
     def _settle_values(self):
         """Leave the value that counts in each place under the survivor, and none under any other food."""
         chosen = {(row["kind"], encode(row["key"])) for row in self.merge.rows if row["proposed"] and "key" in row}
         for saved in SETTLED:
             places = {}
-            for row in self._rows(saved):
+            for row in stored_rows(self.connection, self.household, saved, self.merge.members):
                 places.setdefault(row.place, {})[row.food] = row
             for rows in places.values():
                 if rows.keys() == {self.survivor["id"]}:
@@ -167,18 +186,16 @@ class _Commit:
 
     def _keep(self, saved, rows, winner):
         for row in rows.values():
-            execute(self.connection, f"DELETE FROM {saved.table} WHERE household_id=:h AND "
-                    + " AND ".join(f"{name}=:{name}" for name in row.key), h=self.household, **row.key)
+            remove_row(self.connection, self.household, saved, row.key)
         if winner is None:
             return  # The survivor goes on without a tracking setting of its own.
         key = {**winner.key, saved.food: with_food(winner.key["capability"], winner.key["subject"], self.survivor["id"])
-               if saved is CHOICES else self._named(saved, self.survivor["id"])}
+               if saved is CHOICES else name_in(saved, self.survivor["id"])}
         values = dict(winner.values)
         if "version" in values:
             # Above every version anyone read, for whichever of the foods.
             values["version"] = sum(row.values["version"] for row in rows.values()) + 1
-        new = {"household_id": self.household, **key, **values}
-        execute(self.connection, f"INSERT INTO {saved.table}({','.join(new)}) VALUES ({','.join(':' + name for name in new)})", **new)
+        insert_row(self.connection, self.household, saved, key, values)
 
     def _set_category(self):
         if self.merge.category != self.survivor["category_id"]:

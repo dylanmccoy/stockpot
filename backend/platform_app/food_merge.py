@@ -218,7 +218,7 @@ class Merge:
                     row["proposed"] = None  # An earlier merge already closed it on itself, so it is no longer used.
                 else:
                     self._retire_if_decided("self_link", row)
-            elif self.source.id in now[identity] and _returns(used_after, identity) and not _returns(used_now, identity):
+            elif self.source.id in now[identity] and returns_to_itself(used_after, identity) and not returns_to_itself(used_now, identity):
                 self._retire_if_decided("cycle", row)
             else:
                 alike.setdefault((relation["kind"], *after[identity]), []).append(row)
@@ -409,7 +409,7 @@ def _ends(source, target):
     return {"source_id": source, "target_id": target}
 
 
-def _returns(relations, identity):
+def returns_to_itself(relations, identity):
     """Whether following relationships from the end of this one leads back to its start."""
     start, end = relations[identity]
     pending, seen = [end], set()

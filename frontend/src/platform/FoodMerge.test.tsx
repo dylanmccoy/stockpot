@@ -471,7 +471,7 @@ test("merging waits for every decision and says why", async () => {
   again();
   await canConfirm();
   expect(confirm()).toHaveAccessibleDescription(
-    "Retires Scallions and moves its stock and saved choices to Green onions. A merge cannot be undone yet.",
+    "Retires Scallions and moves its stock and saved choices to Green onions. Later changes can prevent an undo.",
   );
   fireEvent.click(confirm());
   fireEvent.click(confirm());

@@ -22,7 +22,7 @@ from typing import NamedTuple
 from fastapi import HTTPException
 
 from platform_app import food_redirects, learning_evidence
-from platform_app.catalog import live_relations, visible
+from platform_app.catalog import live_relations, stands_in, visible
 from platform_app.catalog_values import default_tracking
 from platform_app.database import one
 from platform_app.persistence import execute
@@ -293,6 +293,12 @@ class Tracking(Preferences):
         return {row["target"]: (row["mode"], row["version"]) for row in execute(self.connection,
             "SELECT target,mode,version FROM stock_settings WHERE household_id=:h", h=self.household).mappings()}
 
+    def with_redirects(self, redirects):
+        """These preferences as they would be if other foods stood for each other."""
+        changed = copy(self)
+        changed.redirects = redirects
+        return changed
+
     def with_category(self, food, category):
         """These preferences as they would be with the food in another category."""
         changed = copy(self)
@@ -418,7 +424,4 @@ def permitted_food(connection, household, requested, actual):
     visible(connection, "foods", requested, household)
     visible(connection, "foods", actual, household)
     redirects = food_redirects.saved(connection, household)
-    requested, actual = (food_redirects.resolve(redirects, food) for food in (requested, actual))
-    return requested == actual or any(
-        (relation["source_id"], relation["target_id"], relation["kind"]) == (actual, requested, "satisfies")
-        for relation in live_relations(connection, household, redirects))
+    return stands_in(redirects, live_relations(connection, household, redirects), requested, actual)

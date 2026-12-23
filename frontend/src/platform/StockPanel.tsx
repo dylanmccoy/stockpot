@@ -2,9 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { exact, readable } from "./readableAmount";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
-/** What a line of stock history did. A transfer is half of a food merge, and its reason names the other food. */
-export const stockAction = (action: string) =>
-  action === "transfer" ? "moved by a food merge" : action;
+/** Each is half of moving stock between two foods. Its reason names the other food. */
+const MOVES: Record<string, string> = {
+  transfer: "moved by a food merge",
+  transfer_back: "moved back by undoing a food merge",
+};
+/** What a line of stock history did. */
+export const stockAction = (action: string) => MOVES[action] ?? action;
 
 type View = "available" | "low" | "out" | "unknown" | "all";
 type Mode = "quantity" | "presence" | "always" | "untracked";

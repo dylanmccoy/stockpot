@@ -14,7 +14,7 @@ from sqlalchemy.engine import Connection
 from platform_app import component_batches, food_redirects, operations, preferences, prepared_stock, stock_check
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
-from platform_app.food_uses import EDITABLE, Use, reading
+from platform_app.food_uses import EDITABLE, Use, reading, selected
 from platform_app.ingredient_models import requirements
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
@@ -377,5 +377,7 @@ def naming(connection, household, wanted):
         JOIN recipes r ON r.id = p.recipe_id JOIN revisions v ON v.id = p.revision_id
         WHERE r.household_id = :household ORDER BY title, p.recipe_id, p.actor_id""", household=household).mappings()
     for row, uses in reading(rows, wanted, "data"):
+        data = json.loads(row["data"])
         yield Use("cooking_plan", EDITABLE, {"recipe_id": row["recipe_id"]}, row["title"], version=row["version"],
-                  uses=uses, owner=row["actor_id"])
+                  uses=uses, owner=row["actor_id"],
+                  picks=selected(row["revision_id"], data["selections"], data.get("component_choices", ())))

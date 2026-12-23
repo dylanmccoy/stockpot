@@ -1,7 +1,7 @@
 """Authenticated catalog HTTP boundary."""
 from fastapi import Depends, Query
 
-from platform_app import catalog, food_merge_commit, food_redirects, merge_preview, preferences, stock
+from platform_app import catalog, food_merge_commit, food_merge_undo, food_redirects, merge_preview, preferences, stock
 from platform_app.database import read_transaction
 from platform_app.groceries import defaults
 from platform_app.lists import capped
@@ -70,6 +70,21 @@ def install(app, authenticate, engine):
     def merge(payload: food_merge_commit.Commit, actor=Depends(authenticate)):
         return catalog.mutate(engine, actor, payload, "catalog.food.merged",
                               lambda c: food_merge_commit.commit(c, actor, payload))
+
+    @app.get("/api/foods/merges")
+    def merges(food_id: str = Query(min_length=1, max_length=128), actor=Depends(authenticate)):
+        with read_transaction(engine) as c:
+            return food_merge_undo.listed(c, actor, food_id)
+
+    @app.post("/api/foods/merges/{merge_id}/undo/preview")
+    def preview_undo(merge_id: str, payload: food_merge_undo.Preview, actor=Depends(authenticate)):
+        with read_transaction(engine) as c:
+            return food_merge_undo.preview(c, actor, merge_id)
+
+    @app.post("/api/foods/merges/{merge_id}/undo")
+    def undo_merge(merge_id: str, payload: food_merge_undo.Undo, actor=Depends(authenticate)):
+        return catalog.mutate(engine, actor, payload, "catalog.food.merge_undone",
+                              lambda c: food_merge_undo.undo(c, actor, merge_id, payload), merge_id=merge_id)
 
     @app.get("/api/catalog/attention")
     def attention(actor=Depends(authenticate)):
