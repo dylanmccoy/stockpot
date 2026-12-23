@@ -690,6 +690,8 @@ def test_partial_records_stay_in_their_household(platform, pizza):
         yield discard(caller, pizza.session, shown)
     assert {response.status_code for response in every(platform.client())} == {401}
     assert {response.status_code for response in every(bob)} == {404}
+    for url in (RECORDS, RECORDS + "/any", f"{URL}/{pizza.session['id']}/cook-reviews"):
+        assert platform.client().get(url).status_code == 401
     # A batch of another household's cook session is no part of theirs.
     own = cook_session(bob, [dish_of(cook(bob, "Toast"), id="dish")], "cook-bob")
     before = everything(platform)
