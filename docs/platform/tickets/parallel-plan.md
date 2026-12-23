@@ -1,11 +1,11 @@
 # Remaining order
 
-One feature ticket and three household tickets come before the five release checks. The [roadmap](README.md) defines prerequisites and says what is ready. The [implementer guide](../implementation-audit.md) says how hard each ticket is.
+Two feature tickets and three household tickets come before the five release checks. The [roadmap](README.md) defines prerequisites and says what is ready. The [implementer guide](../implementation-audit.md) says how hard each ticket is.
 
 | Stage | Order | Done when |
 | --- | --- | --- |
-| Feature | [P13B2](P13B2.md) | It has merged |
-| Household use | [H01](H01.md) → [H02](H02.md) → [H03](H03.md). H02 also waits for P13B2 | R01B1 can pin the candidate |
+| Feature | [P13B2](P13B2.md) → [P23A3](P23A3.md) | Both have merged |
+| Household use | [H01](H01.md) → [H02](H02.md) → [H03](H03.md). H02 also waits for P13B2 and P23A3 | R01B1 can pin the candidate |
 | Release | [R01B1](R01B1.md) → [R01B2](R01B2.md) → [R01C1](R01C1.md) → [R01C2](R01C2.md) → [R01D](R01D.md), with one candidate and one report | R01D gives its verdict |
 | Conditional | [P24](P24.md), [P27A](P27A.md) → [P27B](P27B.md), [P30](P30.md), [P31A](P31A.md) → [P31B](P31B.md), [H04](H04.md) | Each [trigger](README.md#deferred-within-this-backlog) is checked by itself |
 
