@@ -336,47 +336,52 @@ function BundleForm({ onClose }: { onClose: () => void }) {
     setError("");
   }
 
-  /** Reads the choices. Whatever no longer exists leaves the selection. */
-  const load = useCallback(async () => {
-    const ticket = ++latestList.current;
-    try {
-      // The list is cut short, so the chosen sources are asked for by ID.
-      const wanted = shown.current.picked.imports
-        .slice(0, 100)
-        .map((id) => "import_id=" + encodeURIComponent(id));
-      const next = await read<Choices>(
-        "/evaluation-bundles/choices" +
-          (wanted.length ? "?" + wanted.join("&") : ""),
-      );
-      if (!next || ticket !== latestList.current) return;
-      const { choices: before, picked: now } = shown.current;
-      const manifest =
-        next.manifests.find((m) => m.manifest_id === now.manifest) ??
-        next.manifests[0];
-      const cases = now.cases.filter(
-        (id) =>
-          manifest?.manifest_id === now.manifest &&
-          manifest.cases.some((c) => c.case_id === id),
-      );
-      const imports = now.imports.filter((id) =>
-        next.imports.some((s) => s.import_id === id),
-      );
-      const names = sourceNames(before?.imports ?? []);
-      const gone = [
-        ...now.cases.filter((id) => !cases.includes(id)),
-        ...now.imports
-          .filter((id) => !imports.includes(id))
-          .map((id) => names.get(id) ?? id),
-      ];
-      setChoices(next);
-      setPicked({ manifest: manifest?.manifest_id ?? "", cases, imports });
-      if (gone.length > 0)
-        setDropped(`No longer available, so not selected: ${gone.join("; ")}.`);
-    } catch (e) {
-      if (ticket === latestList.current)
-        setError("The cases could not be loaded. " + errorText(e));
-    }
-  }, [read, setError]);
+  /** Reads the choices. Whatever no longer exists leaves the selection. A refusal on screen stays. */
+  const load = useCallback(
+    async (afterRefusal = false) => {
+      const ticket = ++latestList.current;
+      try {
+        // The list is cut short, so the chosen sources are asked for by ID.
+        const wanted = shown.current.picked.imports
+          .slice(0, 100)
+          .map((id) => "import_id=" + encodeURIComponent(id));
+        const next = await read<Choices>(
+          "/evaluation-bundles/choices" +
+            (wanted.length ? "?" + wanted.join("&") : ""),
+        );
+        if (!next || ticket !== latestList.current) return;
+        const { choices: before, picked: now } = shown.current;
+        const manifest =
+          next.manifests.find((m) => m.manifest_id === now.manifest) ??
+          next.manifests[0];
+        const cases = now.cases.filter(
+          (id) =>
+            manifest?.manifest_id === now.manifest &&
+            manifest.cases.some((c) => c.case_id === id),
+        );
+        const imports = now.imports.filter((id) =>
+          next.imports.some((s) => s.import_id === id),
+        );
+        const names = sourceNames(before?.imports ?? []);
+        const gone = [
+          ...now.cases.filter((id) => !cases.includes(id)),
+          ...now.imports
+            .filter((id) => !imports.includes(id))
+            .map((id) => names.get(id) ?? id),
+        ];
+        setChoices(next);
+        setPicked({ manifest: manifest?.manifest_id ?? "", cases, imports });
+        if (gone.length > 0)
+          setDropped(
+            `No longer available, so not selected: ${gone.join("; ")}.`,
+          );
+      } catch (e) {
+        if (ticket === latestList.current && !afterRefusal)
+          setError("The cases could not be loaded. " + errorText(e));
+      }
+    },
+    [read, setError],
+  );
 
   useEffect(() => {
     heading.current?.focus();
@@ -437,7 +442,7 @@ function BundleForm({ onClose }: { onClose: () => void }) {
       if (isFinal(e) || (e instanceof RequestError && e.status === 503)) {
         forget();
         previewButton.current?.focus();
-        void load();
+        void load(true);
       }
       let reason = errorText(e);
       for (const id of picked.imports)

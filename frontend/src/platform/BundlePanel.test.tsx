@@ -401,12 +401,13 @@ test("a refusal names the source as the list does", async () => {
 
 test("an export that cannot be built clears the review", async () => {
   const { user } = await readyToDownload({
-    [CHOICES + "?import_id=import-a"]: choices(),
+    [CHOICES + "?import_id=import-a"]: refuse(503, "Not now."),
     [EXPORT]: refuse(503, "The registered manifest cannot be read"),
   });
   await user.click(button("Download bundle"));
+  await act(async () => undefined);
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "The registered manifest cannot be read",
+    "The bundle could not be downloaded. The registered manifest cannot be read",
   );
   expect(shown()).toBeNull();
 });
