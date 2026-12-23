@@ -31,7 +31,7 @@ Each ticket has approved acceptance criteria and gets its [Ready check](implemen
 | [E07B](tickets/E07B.md) · Timers | Guided | 22 | Write a clock-driven transition table for guidance pause, timer pause, expiry, acknowledgement and cross-device reload. |
 | [E09A](tickets/E09A.md) · Meal completion | Expert | 29 | Design the transaction around replay before version checks and one effect per batch across actors. Race different keys and inject failure. |
 | [E09B](tickets/E09B.md) · Partial completion | Expert | 27 | Prove conservation and exactly one credit through partial, retry and final completion. Separate fresh handoffs from later stock use. |
-| [E05C](tickets/E05C.md) · Meal shopping | Guided | 31 | Pin both grocery owner shapes and uniqueness rules. Test stale digests, retry, received purchases and restart for both. |
+| [E05C](tickets/E05C.md) · Meal shopping | Guided | 51 | Pin both grocery owner shapes and uniqueness rules. Test stale digests, retry, received purchases and restart for both. |
 | [E06A](tickets/E06A.md) · Meal views | Glimmer | 28 | Render server totals. Test repeated dishes, one shared batch, a collapsed destination and a late preview. |
 | [E06B](tickets/E06B.md) · Meal display and print | Glimmer | 22 | Reuse the kitchen and print controls. Inspect repeated headers, one copy per batch and unchanged on-screen state. |
 | [P13A1a](tickets/P13A1a.md) · Food impact | Guided | 22 | Recheck its list of food references against E05C and E09B. Specify compatible buckets and prove a read-only result without a route. |
