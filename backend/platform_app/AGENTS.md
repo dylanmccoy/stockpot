@@ -46,6 +46,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | [Prepared stock for linked uses](../../docs/platform/tickets/E04C.md) | [`prepared_stock`](prepared_stock.py), [`component_batches`](component_batches.py), [`stock_check`](stock_check.py) | [E04C](../tests/test_platform_e04c.py) |
 | [Quantities and stock for a meal](../../docs/platform/tickets/E05B.md) | [`meal_plan`](meal_plan.py) (preview, combined needs, digest), [`component_batches`](component_batches.py), [`stock_check`](stock_check.py) (`check_parts`) | [E05B](../tests/test_platform_e05b.py) |
 | [Named and one-off meals](../../docs/platform/tickets/E05A.md) | [`meals`](meals.py), [`meals_routes`](meals_routes.py), [`meals_schema`](meals_schema.py) | [E05A](../tests/test_platform_e05a.py) |
+| [Cook sessions](../../docs/platform/tickets/E07A.md) | [`cook_sessions`](cook_sessions.py) (start, frozen snapshot, checks, abandon), [`cook_sessions_routes`](cook_sessions_routes.py), [`cook_sessions_schema`](cook_sessions_schema.py), [`meal_plan`](meal_plan.py) (the reviewed plan), [`history`](history.py) (removal) | [E07A](../tests/test_platform_e07a.py) |
 | [Reading a preference](../../.scratch/preferences/spec.md) | [`preferences`](preferences.py) (value, origin and reason for every setting), [`preference_subjects`](preference_subjects.py) (owners and subject names), [`learning_evidence`](learning_evidence.py) (what was learned) | [Preferences](../tests/test_platform_preferences.py) |
 | [Learning and overrides](../../docs/platform/spec.md#learning-without-maintenance) | [`observations`](observations.py), [`learning`](learning.py) (routes and writes), [`learning_schema`](learning_schema.py), [`learning_scoring`](learning_scoring.py) | [P25](../tests/test_platform_p25.py), [P26](../tests/test_platform_p26.py) |
 
@@ -65,6 +66,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 | [`catalog`](catalog.py), [`stock`](stock.py), [`groceries`](groceries.py) | [`catalog_schema`](catalog_schema.py) with [`catalog_seed`](catalog_seed.py), [`stock_schema`](stock_schema.py), [`grocery_schema`](grocery_schema.py) |
 | [`cook_plan`](cook_plan.py), [`cook_records`](cook_records.py) | [`cook_plan_schema`](cook_plan_schema.py), [`cook_records_schema`](cook_records_schema.py) |
 | [`meals`](meals.py) | [`meals_schema`](meals_schema.py) |
+| [`cook_sessions`](cook_sessions.py) | [`cook_sessions_schema`](cook_sessions_schema.py) |
 | [`food_resolution`](food_resolution.py), [`span_resolution`](span_resolution.py) | [`food_resolution_schema`](food_resolution_schema.py), [`span_resolution_schema`](span_resolution_schema.py) |
 | [`view_preferences`](view_preferences.py), [`learning`](learning.py) | [`view_schema`](view_schema.py), [`learning_schema`](learning_schema.py) |
 | [`evaluation_runs`](evaluation_runs.py), [`evaluation_queue`](evaluation_queue.py) | [`evaluation_runs_schema`](evaluation_runs_schema.py) |
