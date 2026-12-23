@@ -1,0 +1,27 @@
+/* The browser's own h5 and h6 are smaller than the text they head. */
+.qualification h5,
+.qualification h6 {
+  font-size: 1rem;
+  margin-block: 1rem 0.5rem;
+}
+
+.qualification-verdict {
+  border-inline-start: 4px solid #285b9e;
+  background: #eff6ff;
+  padding: 0.75rem;
+  margin: 0.75rem 0;
+}
+
+.qualification-verdict h4 {
+  margin: 0;
+}
+
+/* The verdict is always written out, so this color only repeats it. */
+.qualification-verdict[data-verdict="blocked"] {
+  border-color: #9b1c1c;
+  background: #fef2f2;
+}
+
+.qualification-finding {
+  border: 1px solid #6b7280;
+}

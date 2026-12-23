@@ -76,11 +76,11 @@ def _expand_unicode_fractions(value: str) -> str:
     return text
 
 
-def _normalize_text(value: str) -> str:
+def normalize_text(value: str) -> str:
     return _WS_RE.sub(" ", _expand_unicode_fractions(value).casefold().strip())
 
 
-def _extract_numbers(value: str) -> list[str]:
+def extract_numbers(value: str) -> list[str]:
     text = _expand_unicode_fractions(value)
     normalized: list[str] = []
     for match in _NUMBER_RE.finditer(text):
@@ -370,8 +370,8 @@ def _align_lines(
     used_exp: set[int] = set()
     used_act: set[int] = set()
 
-    exp_norm = [_normalize_text(item["text"]) for item in expected_lines]
-    act_norm = [_normalize_text(item["text"]) for item in actual_lines]
+    exp_norm = [normalize_text(item["text"]) for item in expected_lines]
+    act_norm = [normalize_text(item["text"]) for item in actual_lines]
 
     for i, e_text in enumerate(exp_norm):
         for j, a_text in enumerate(act_norm):
@@ -418,15 +418,15 @@ def score_case(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, An
 
     # Exact text match counts for precision/recall (number mismatches count as wrong, not exact)
     exact_ing = sum(
-        1 for i, j in ing_pairs if _normalize_text(exp_ing[i]["text"]) == _normalize_text(act_ing[j]["text"])
+        1 for i, j in ing_pairs if normalize_text(exp_ing[i]["text"]) == normalize_text(act_ing[j]["text"])
     )
     exact_steps = sum(
-        1 for i, j in step_pairs if _normalize_text(exp_steps[i]["text"]) == _normalize_text(act_steps[j]["text"])
+        1 for i, j in step_pairs if normalize_text(exp_steps[i]["text"]) == normalize_text(act_steps[j]["text"])
     )
 
     # Duplicate ingredient errors
-    exp_ing_counts = Counter(_normalize_text(x["text"]) for x in exp_ing)
-    act_ing_counts = Counter(_normalize_text(x["text"]) for x in act_ing)
+    exp_ing_counts = Counter(normalize_text(x["text"]) for x in exp_ing)
+    act_ing_counts = Counter(normalize_text(x["text"]) for x in act_ing)
     duplicate_errors: list[dict[str, Any]] = []
     for text in sorted(set(exp_ing_counts) | set(act_ing_counts)):
         e_c, a_c = exp_ing_counts[text], act_ing_counts[text]
@@ -440,8 +440,8 @@ def score_case(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, An
         ("steps", exp_steps, act_steps, step_pairs),
     ):
         for i, j in pairs:
-            e_nums = _extract_numbers(exp_list[i]["text"])
-            a_nums = _extract_numbers(act_list[j]["text"])
+            e_nums = extract_numbers(exp_list[i]["text"])
+            a_nums = extract_numbers(act_list[j]["text"])
             if e_nums != a_nums:
                 wrong_numbers.append(
                     {
@@ -479,7 +479,7 @@ def score_case(expected: dict[str, Any], actual: dict[str, Any]) -> dict[str, An
             if item.get("group"):
                 grouped_total += 1
                 j = pair_map.get(i)
-                if j is not None and _normalize_text(act_list[j].get("group") or "") == _normalize_text(item["group"]):
+                if j is not None and normalize_text(act_list[j].get("group") or "") == normalize_text(item["group"]):
                     grouped_retained += 1
 
     group_retention = _ratio(grouped_retained, grouped_total)

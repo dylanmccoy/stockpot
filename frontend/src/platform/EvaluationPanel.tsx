@@ -5,12 +5,13 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { QualificationReport } from "./QualificationReport";
 import {
   awaitingCancel,
   LiveRunForm,
-  policyNames,
   QueuedRunDetails,
   ran,
+  requestedModel,
   workflowNames,
   type Identity,
   type PolicyChoice,
@@ -29,6 +30,8 @@ type Summary = {
   state: State;
   started_at: string;
   finished_at: string | null;
+  /** The name an exact run asked for. */
+  model?: string | null;
 };
 type Listing = {
   manifest_ids: string[];
@@ -283,7 +286,7 @@ function ProvenanceView({
       "Requested",
       (run) =>
         run.identity
-          ? policyNames[run.identity.requested.model_policy]
+          ? requestedModel(run.identity)
           : "No model, offline replay",
     ],
     [
@@ -404,7 +407,15 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
   const offlineStart = usePanelRequest();
   const liveStart = usePanelRequest();
   const decision = usePanelRequest();
+  const [comparingModels, setComparingModels] = useState(false);
   const stateLine = useRef<HTMLHeadingElement>(null);
+  // The run a report led to. It is opened far below, so focus follows once it is shown.
+  const followed = useRef("");
+  useEffect(() => {
+    if (!run || followed.current !== run.run_id) return;
+    followed.current = "";
+    stateLine.current?.focus();
+  }, [run]);
   const latest = useRef(0);
   // The last thing the user chose to see. A re-read is not a choice.
   const choice = useRef(0);
@@ -468,6 +479,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
   /** A user's own open or comparison. It outranks a start that is still in flight. */
   function choose(runId: string, compareTo?: string) {
     choice.current++;
+    followed.current = "";
     setError("");
     void show(runId, compareTo);
   }
@@ -665,11 +677,34 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
                 >
                   Open {runName(item)}
                 </button>{" "}
+                {item.model ? `${item.model} · ` : ""}
                 {stateWords[item.state]} ·{" "}
                 {new Date(item.started_at).toLocaleString()}
               </li>
             ))}
           </ul>
+          <button
+            type="button"
+            aria-expanded={comparingModels}
+            onClick={() => setComparingModels((open) => !open)}
+          >
+            Compare two models
+          </button>
+          {comparingModels && (
+            <QualificationReport
+              runs={listing.runs
+                .filter((item) => item.kind === "queued")
+                .map((item) => ({
+                  run_id: item.run_id,
+                  name: `${runName(item)}, ${item.model ?? "no exact model"}`,
+                  state: stateWords[item.state],
+                }))}
+              onOpenRun={(runId) => {
+                choose(runId);
+                followed.current = runId;
+              }}
+            />
+          )}
           {run && (
             <section aria-label="Opened run">
               <h3 ref={stateLine} tabIndex={-1}>
