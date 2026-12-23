@@ -1,61 +1,23 @@
 """Conventional measurements for presentation. Food-dependent factors belong to P14."""
+from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from fractions import Fraction as F
 import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from platform_app import operations, stock
+from platform_app.database import one
 from platform_app.ingredient_models import Amount
+from platform_app.measurement_evidence import available_units, choice_conversion, food_scope
+from platform_app.observations import Observation, record
+from platform_app.persistence import execute
+from platform_app.preference_subjects import PERSONAL_UNITS, UNIT_MODES, DisplayMode, display_subjects
+from platform_app.units import COUNT, MASS, METRIC, UK, US, VOLUME, Convention, unit_info
 
-Convention = Literal["us_customary", "metric", "uk"]
-Mode = Literal["original", "metric", "us", "weight_first", "personal"]
-DisplayMode = Literal["original", "metric", "us", "weight_first"]
+Mode = Literal[DisplayMode, "personal"]
 VERSION = "conventional-1"
-
-MASS = {"g": F(1), "kg": F(1000), "mg": F(1, 1000),
-        "oz": F("28.349523125"), "lb": F("453.59237")}
-VOLUME = {"ml": F(1), "l": F(1000)}
-US = {"cup": F("236.5882365"), "tbsp": F("14.78676478125"),
-      "tsp": F("4.92892159375"), "fl oz": F("29.5735295625"),
-      "pint": F("473.176473"), "quart": F("946.352946"), "gallon": F("3785.411784")}
-METRIC = {"cup": F(250), "tbsp": F(15), "tsp": F(5)}
-UK = {"cup": F("284.130625"), "tbsp": F("14.20653125"), "tsp": F("28.4130625") / 6,
-      "fl oz": F("28.4130625"), "pint": F("568.26125"),
-      "quart": F("1136.5225"), "gallon": F("4546.09")}
-COUNT = {"unit": F(1), "dozen": F(12)}
-ALIASES = {"gram": "g", "grams": "g", "kilogram": "kg", "kilograms": "kg",
-           "milligram": "mg", "milligrams": "mg", "milliliter": "ml", "milliliters": "ml",
-           "millilitre": "ml", "millilitres": "ml", "liter": "l", "liters": "l",
-           "litre": "l", "litres": "l", "ounce": "oz", "ounces": "oz",
-           "pound": "lb", "pounds": "lb", "lbs": "lb", "cups": "cup",
-           "tablespoon": "tbsp", "tablespoons": "tbsp", "tbs": "tbsp",
-           "teaspoon": "tsp", "teaspoons": "tsp", "fluid ounce": "fl oz",
-           "fluid ounces": "fl oz", "pints": "pint", "quarts": "quart",
-           "gallons": "gallon", "units": "unit", "pint": "pint", "quart": "quart",
-           "gallon": "gallon", "dozens": "dozen", "unit": "unit"}
-
-
-def unit_info(raw, convention):
-    if not raw:
-        return None
-    token = " ".join(raw.lower().strip().rstrip(".").split())
-    explicit = convention
-    for prefix, region in (("us ", "us_customary"), ("metric ", "metric"), ("uk ", "uk"), ("imperial ", "uk")):
-        if token.startswith(prefix):
-            token, explicit = token[len(prefix):], region
-            break
-    token = ALIASES.get(token, token)
-    if token in MASS:
-        return token, "mass", MASS[token]
-    if token in VOLUME:
-        return token, "volume", VOLUME[token]
-    regional = {"us_customary": US, "metric": METRIC, "uk": UK}[explicit]
-    if token in regional:
-        return token, "volume", regional[token]
-    if token in COUNT:
-        return token, "count", COUNT[token]
-    return None
-
 
 def number_text(value, fractions=True):
     """Preserve simple fractions and identify rounded decimal output."""
@@ -179,12 +141,12 @@ def scale_factor(raw):
         raise ValueError("Scale must be a positive fraction or number up to 1000") from exc
 
 
-def present(document, options, records=(), accounting=(), display_preferences=None, categories=None):
-    from platform_app.measurement_evidence import available_units, choice_conversion, food_scope
+def present(document, options, records=(), accounting=(), display=None):
+    """Show a recipe's amounts. `display` holds the reader's own units for the personal view."""
     scale = scale_factor(options.scale)
     explicit = document.get("convention")
     convention = options.override or explicit or options.fallback
-    mode = (options.personal or "original") if options.mode == "personal" else options.mode
+    mode = "original" if options.mode == "personal" else options.mode
     lines = {}
     for line in document.get("ingredients", []):
         results = []
@@ -200,26 +162,13 @@ def present(document, options, records=(), accounting=(), display_preferences=No
                 amount = choice["amount"]
                 preferred = next((p["unit"] for p in accounting if p["food_key"] == food_scope(choice)
                     and p["state"] == (choice.get("state") or "") and p["basis"] == options.basis), None)
-                from platform_app.learning import subject_key
-                from platform_app.catalog_values import key
-                food_id = choice.get("food_id")
-                category = (categories or {}).get(food_id)
-                food_kind, food_target = ("food", food_id) if food_id else ("name", key(choice["food"]))
-                subjects = {"food": subject_key("display", options.activity, food_kind, food_target)}
-                if category:
-                    subjects["category"] = subject_key("display", options.activity, "category", category)
-                scoped = None
-                if options.mode == "personal" and display_preferences:
-                    food_id = choice.get("food_id")
-                    category = (categories or {}).get(food_id)
-                    scoped = (display_preferences.get((options.activity, food_kind, food_target)) or
-                              display_preferences.get((options.activity, "category", category)))
-                choice_mode = mode
-                scoped_unit = None
-                if scoped in ("original", "metric", "us", "weight_first"):
-                    choice_mode = scoped
-                elif scoped:
-                    scoped_unit = scoped
+                subjects = (display.subjects(options.activity, choice) if display
+                            else display_subjects(options.activity, choice))
+                choice_mode, scoped_unit = mode, None
+                if options.mode == "personal" and display:
+                    wanted = display.choose(subjects["food"])["value"]
+                    # A food or category can have a unit of its own instead of a system of units.
+                    choice_mode, scoped_unit = (wanted, None) if wanted in UNIT_MODES else (mode, wanted)
                 target = options.units.get(identity) or scoped_unit or preferred
                 if choice_mode == "weight_first" and not target:
                     unit = amount.get("unit") or ((amount.get("sum") or [{}])[0].get("unit"))
@@ -278,27 +227,6 @@ def present(document, options, records=(), accounting=(), display_preferences=No
             "lines": lines}
 
 
-def sum_amounts(amounts, convention, target):
-    """Sum compatible measured terms once; never combine mass and volume."""
-    estimated = any(a.approximate or any(t.approximate for t in (a.sum or [])) for a in amounts)
-    amounts = [term for amount in amounts for term in (amount.sum or [amount])]
-    if not amounts or any(a.kind != "measured" for a in amounts):
-        raise ValueError("Only measured terms can be summed")
-    dest = unit_info(target, convention)
-    if not dest:
-        raise ValueError("Unknown target unit")
-    lows, highs = [], []
-    for amount in amounts:
-        source = unit_info(amount.unit, convention)
-        if not source or source[1] != dest[1]:
-            raise ValueError("Sum requires compatible units")
-        ratio = source[2] / dest[2]
-        lows.append(F(amount.value or amount.min) * ratio)
-        highs.append(F(amount.value or amount.max) * ratio)
-    low, high = sum(lows, F(0)), sum(highs, F(0))
-    return {"min": str(low), "max": str(high), "unit": target,
-            "estimated": estimated}
-
 class Temperature(BaseModel):
     model_config = ConfigDict(extra="forbid")
     value: str = Field(min_length=1, max_length=20)
@@ -331,24 +259,7 @@ class PersonalUnits(BaseModel):
     mode: DisplayMode
 
 
-def read_personal_units(connection, actor):
-    from platform_app.database import one
-    row = one(connection, """SELECT mode FROM personal_display_preferences
-        WHERE user_id = :actor""", actor=actor["id"])
-    result = {"mode": row["mode"] if row else "original"}
-    from platform_app.learning import overrides, scope
-    household, owner = scope(actor, "display.personal_units")
-    if any(s.startswith("display:") for s in overrides(connection, household, owner, "display.personal_units")):
-        result["scoped"] = True
-    return result
-
-
 def remember_personal_units(engine, actor, payload):
-    from datetime import datetime, timezone
-    from platform_app import operations
-    from platform_app.observations import Observation, record
-    from platform_app.recipes import execute
-
     def change(connection):
         execute(connection, """INSERT INTO personal_display_preferences (user_id, mode)
             VALUES (:actor, :mode) ON CONFLICT(user_id) DO UPDATE SET mode = excluded.mode""",
@@ -356,8 +267,8 @@ def remember_personal_units(engine, actor, payload):
         result = {"mode": payload.mode}
         record(connection, payload.operation_id, "display.personal_units", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
-            action="display.personal_units", source="personal.units", revision=None,
-            alternatives=["original", "metric", "us", "weight_first"], result=payload.mode, choice="deliberate"))
+            action="display.personal_units", source=PERSONAL_UNITS, revision=None,
+            alternatives=list(UNIT_MODES), result=payload.mode, choice="deliberate"))
         return result
 
     return operations.run(engine, actor, payload.operation_id, "display.personal_units", operations.sent(payload), change,
@@ -371,32 +282,14 @@ class TrustedEstimates(BaseModel):
 
 
 def trusted_estimates(connection, household):
-    from platform_app.database import one
     row = one(connection, "SELECT trusted_estimates FROM household_measurement_settings WHERE household_id=:h", h=household)
     return {"enabled": bool(row and row["trusted_estimates"])}
 
 
 def save_trusted_estimates(engine, actor, payload):
-    from platform_app import stock
-    from platform_app.persistence import execute
     def save(connection):
         execute(connection, """INSERT INTO household_measurement_settings VALUES (:h,:enabled)
             ON CONFLICT(household_id) DO UPDATE SET trusted_estimates=excluded.trusted_estimates""",
             h=actor["household_id"], enabled=int(payload.enabled))
         return {"enabled": payload.enabled}
     return stock.mutate(engine, actor, payload, "measurement.trust", save)
-
-
-def scoped_display_preferences(connection, actor):
-    import json
-    from platform_app.learning import overrides, scope
-    from platform_app.persistence import execute
-    household, owner = scope(actor, "display.personal_units")
-    preferences = {}
-    for subject, value in overrides(connection, household, owner, "display.personal_units").items():
-        if subject.startswith("display:"):
-            activity, kind, target = json.loads(subject[len("display:"):])
-            preferences[(activity, kind, target)] = value
-    categories = dict(execute(connection, """SELECT id,category_id FROM foods
-        WHERE household_id IS NULL OR household_id=:h""", h=household).all())
-    return preferences, categories

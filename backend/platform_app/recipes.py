@@ -11,7 +11,7 @@ from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
-from platform_app.measurements import Convention
+from platform_app.units import Convention
 from platform_app.engineering import Engineering, normalize_graph
 from platform_app import components as component_links, operations
 from platform_app.refusals import refuse

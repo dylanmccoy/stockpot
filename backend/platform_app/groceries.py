@@ -99,6 +99,7 @@ def read(c, actor, identity):
         raise HTTPException(404, "Grocery list not found")
     lines = json.loads(row["data"])
     current_defaults = defaults(c, actor["household_id"])
+    tracking = stock.tracking_preferences(c, actor["household_id"])
     for line in lines:
         default = current_defaults.get((line.get("food_id"), line.get("unit"), line.get("state") or "", line.get("basis") or ""))
         line["default_version"] = default["version"] if default else 0
@@ -109,7 +110,7 @@ def read(c, actor, identity):
             if food == line.get("food_id") and state == (line.get("state") or "")
             and basis == (line.get("basis") or "")]
         derive_received_state(line)
-        line["tracking"] = stock.setting(c, actor["household_id"], line["food_id"])[0] if line.get("food_id") else None
+        line["tracking"] = stock.setting(c, actor["household_id"], line["food_id"], tracking)[0] if line.get("food_id") else None
     return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "plan_version": row["plan_version"], "version": row["version"], "created_at": row["created_at"],
             "lines": lines}
@@ -118,19 +119,6 @@ def read(c, actor, identity):
 def defaults(c, household):
     return {(r["food_id"], r["unit"], r["state"], r["basis"]): dict(r) for r in execute(c,
         "SELECT * FROM purchase_defaults WHERE household_id=:h", h=household).mappings()}
-
-
-def effective_defaults(c, actor):
-    """Saved package sizes take precedence over comparable learned choices."""
-    from platform_app.learning import effective_preferences, parse_subject
-    result = {}
-    for subject, entry in effective_preferences(c, actor, "purchase.size").items():
-        food, unit, state, basis = parse_subject(subject, "purchase", 4)
-        result[(food, unit, state, basis)] = {
-            "size": entry["value"], "version": 0, "origin": entry["origin"], "reason": entry["reason"]}
-    for key, entry in defaults(c, actor["household_id"]).items():
-        result[key] = {**entry, "origin": "household", "reason": "Saved household purchase size"}
-    return result
 
 
 def save_default(c, actor, food_id, unit, state, basis, size, version, operation):

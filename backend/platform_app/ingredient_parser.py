@@ -5,7 +5,7 @@ import re
 
 from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
-from platform_app.measurements import unit_info
+from platform_app.units import unit_info
 
 VERSION = "ingredient-rules-4"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"

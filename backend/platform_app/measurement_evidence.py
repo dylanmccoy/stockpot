@@ -8,11 +8,13 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from platform_app import operations
-from platform_app.ingredient_models import Amount
+from platform_app.catalog import visible
 from platform_app.catalog_values import key
+from platform_app.ingredient_models import Amount
 from platform_app.persistence import encode, execute, uid
 from platform_app.observations import Observation, record
 from platform_app.stale import stale_edit
+from platform_app.units import sum_amounts, unit_info
 
 VERSION = "food-evidence-1"
 
@@ -137,7 +139,6 @@ def save_evidence(engine, actor, payload):
 
     def mutate(connection):
         if payload.food_id:
-            from platform_app.catalog import visible
             food = visible(connection, "foods", payload.food_id, actor["household_id"])
             if key(payload.food) != food["normalized"]:
                 raise HTTPException(422, "Food wording does not match the selected identity")
@@ -204,14 +205,12 @@ def proportional_ratio(a, b):
 
 
 def token(unit, convention):
-    from platform_app.measurements import unit_info
     info = unit_info(unit, convention)
     return (info[1], info[2]) if info else ("opaque:" + key(unit or ""), F(1))
 
 
 def comparable_measurement_ratio(record):
     """Return a normalized mass/volume ratio for an actual comparable measurement."""
-    from platform_app.measurements import unit_info
     source, target = record["from_amount"], record["to_amount"]
     src = unit_info(source.get("unit"), record["convention"])
     dst = unit_info(target.get("unit"), record["convention"])
@@ -311,8 +310,6 @@ def normalize_sum(amount, convention):
     """Reduce compatible sum terms to a single range before applying food evidence."""
     if not amount.get("sum"):
         return amount
-    from platform_app.measurements import sum_amounts
-    from platform_app.ingredient_models import Amount
     terms = [Amount.model_validate(t) for t in amount["sum"]]
     target = terms[0].unit
     total = sum_amounts(terms, convention, target)
@@ -344,7 +341,6 @@ def choice_evidence(choice):
         depth += 1
     if choice.get("per_item"):
         part = choice["per_item"]
-        from platform_app.measurements import unit_info
         info = unit_info(original.get("unit"), "us_customary")
         item_unit = "unit" if info and info[1] == "count" else original.get("unit")
         edge("per-item", {"value": "1", "unit": item_unit}, part,
@@ -371,7 +367,6 @@ def choice_conversion(choice, target, convention, records, basis="consumption", 
             continue
         # An estimate alone cannot establish the volume of an informal vessel.
         import re
-        from platform_app.measurements import unit_info
         units = [record.get(field, {}).get("unit") for field in ("from_amount", "to_amount")]
         if record["provenance"] == "derived" and any(
             re.search(r"\b(?:wine\s*glass(?:es)?|handfuls?|pinch(?:es)?)\b", key(u or "")) for u in units):
@@ -454,12 +449,6 @@ class AccountingPreference(BaseModel):
     unit: str = Field(min_length=1, max_length=80)
 
 
-def read_accounting(connection, actor):
-    rows = execute(connection, """SELECT food_key, state, basis, unit FROM measurement_preferences
-        WHERE household_id=:h ORDER BY food_key, state, basis""", h=actor["household_id"]).mappings().all()
-    return [dict(row) for row in rows]
-
-
 def save_accounting(engine, actor, payload):
     data = payload.model_dump(exclude={"operation_id"})
     if not key(payload.food) or not payload.unit.strip():
@@ -467,7 +456,6 @@ def save_accounting(engine, actor, payload):
 
     def mutate(connection):
         if payload.food_id:
-            from platform_app.catalog import visible
             food = visible(connection, "foods", payload.food_id, actor["household_id"])
             if key(payload.food) != food["normalized"]:
                 raise HTTPException(422, "Food wording does not match the selected identity")

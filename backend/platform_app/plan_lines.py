@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app.engineering import resolved_inputs
+from platform_app.ingredient_models import requirements
 from platform_app.measurements import convert_amount, scale_factor
 
 
@@ -78,17 +79,6 @@ def scale_choice(choice, multiplier):
     if choice.get("yield"):
         result["yield"] = {**choice["yield"], "amount": scale_amount(choice["yield"]["amount"], multiplier)}
     return result
-
-
-def requirements(document):
-    for line in document.get("ingredients", []):
-        interpretation = line.get("interpretation") or {}
-        if line.get("unresolved") or interpretation.get("needs_review") or (
-            interpretation.get("source_text") and interpretation["source_text"] != line["text"]
-        ):
-            continue
-        for requirement in interpretation.get("requirements", []):
-            yield line, requirement
 
 
 def choice_label(choice):

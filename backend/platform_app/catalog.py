@@ -310,17 +310,10 @@ def detail(c, household, identity):
         if any(ch.get("food_id") == identity for line in doc.get("ingredients", [])
                for req in (line.get("interpretation") or {}).get("requirements", []) for ch in req["choices"]):
             usage.append({"id": row["id"], "title": doc["title"]})
-    from platform_app.measurement_evidence import list_evidence, read_accounting
-    from platform_app.groceries import defaults
-    actor = {"household_id": household}
-    evidence = [e for e in list_evidence(c, actor) if e.get("food_id") == identity]
-    accounting = [r for r in read_accounting(c, actor) if r["food_key"] == "id:" + identity]
-    purchases = [r for r in defaults(c, household).values() if r["food_id"] == identity]
     balances = [dict(r) for r in execute(c, """SELECT unit,state,basis,value,estimated,stale FROM stock_balances
         WHERE household_id=:h AND food_id=:id ORDER BY unit,state,basis""", h=household, id=identity).mappings()]
     history = [dict(r) for r in execute(c, """SELECT id,action,unit,after_value,created_at FROM stock_changes
         WHERE household_id=:h AND food_id=:id ORDER BY sequence DESC LIMIT :limit""", h=household, id=identity,
         limit=HISTORY_LIMIT + 1).mappings()]
     return {**food, "aliases": [dict(a) for a in aliases], "relations": [dict(r) for r in relations], "recipes": usage,
-            "knowledge": {"evidence": evidence, "accounting": accounting, "purchase_defaults": purchases,
-                          "stock": balances, **capped("history", history, HISTORY_LIMIT)}}
+            "knowledge": {"stock": balances, **capped("history", history, HISTORY_LIMIT)}}

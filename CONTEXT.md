@@ -184,6 +184,24 @@ _Avoid_: receipt
 The proof of purchase a shop gives.
 _Avoid_: receipt for a received purchase or a saved reply
 
+### Preferences
+
+**Preference**:
+What a household or a person wants for one setting of one subject, such as how a food is
+tracked or which units someone reads. A saved setting wins over a manual preference, which
+wins over a learned one.
+_Avoid_: Default for a saved value, override (that is the manual kind only)
+
+**Manual preference**:
+A value someone set by hand for one subject, on the learning screen or by remembering a
+food's unit on a recipe. It ranks below a value saved on the setting's own screen.
+_Avoid_: Explicit choice (that is made for one cook)
+
+**Learned preference**:
+A value worked out from comparable past choices. It applies only while learning is on for that
+setting. Some learned values are only suggested and wait for a person to confirm them.
+_Avoid_: Prediction, automatic setting
+
 ### Signing in and saving
 
 **Session**:

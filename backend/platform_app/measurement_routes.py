@@ -1,24 +1,24 @@
 """Household measurement evidence and accounting routes."""
 from fastapi import Depends, HTTPException, Query
 
+from platform_app import preferences
 from platform_app.database import read_transaction
 from platform_app.measurement_evidence import (
-    AccountingPreference, ObservationInput, list_evidence, read_accounting, recipe_candidates, save_accounting,
+    AccountingPreference, ObservationInput, list_evidence, recipe_candidates, save_accounting,
     save_evidence,
 )
-from platform_app.measurements import (
-    Presentation, SumRequest, Temperature, present, present_temperature, read_personal_units,
-    scoped_display_preferences, sum_amounts,
-)
+from platform_app.measurements import Presentation, SumRequest, Temperature, present, present_temperature
+from platform_app.preference_subjects import PERSONAL_UNITS
 from platform_app.recipes import read_recipe
 from platform_app.stale import recipe_changed
+from platform_app.units import sum_amounts
 
 
 def install(app, authenticate, engine):
     @app.get("/api/measurements/accounting")
     def accounting_preferences(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return {"preferences": read_accounting(connection, actor)}
+            return {"preferences": preferences.accounting_units(connection, actor)}
 
     @app.post("/api/measurements/accounting")
     def remember_accounting(payload: AccountingPreference, actor=Depends(authenticate)):
@@ -59,11 +59,12 @@ def install(app, authenticate, engine):
             if payload.base_revision is not None and payload.base_revision != recipe["revision_id"]:
                 raise recipe_changed(recipe)
             records = list_evidence(connection, actor)
-            accounting = read_accounting(connection, actor) if payload.accounting else []
-            display, categories = scoped_display_preferences(connection, actor)
-            if payload.mode == "personal" and payload.personal is None:
-                payload = payload.model_copy(update={"personal": read_personal_units(connection, actor)["mode"]})
-        try:
-            return present(recipe["document"], payload, records, accounting, display, categories)
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
+            accounting = preferences.accounting_units(connection, actor) if payload.accounting else []
+            display = preferences.read(connection, actor, "display.personal_units")
+            if payload.personal is not None:
+                # Units being tried out stand in for the ones this person saved.
+                display = display.with_saved(PERSONAL_UNITS, payload.personal)
+            try:
+                return present(recipe["document"], payload, records, accounting, display)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc

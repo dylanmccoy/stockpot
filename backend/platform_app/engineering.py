@@ -5,6 +5,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from platform_app.units import unit_info
+
 
 class GraphModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -127,7 +129,6 @@ def validate_graph(graph, ingredients, steps, document=None):
         if output.get("quantity") is not None:
             totals[("output", key)] = Fraction(output["quantity"])
     if complete and document:
-        from platform_app.measurements import unit_info
         convention = document.get("convention") or "us_customary"
         lines = {l["id"]: l for l in document.get("ingredients", [])}
         for total in graph["totals"]:

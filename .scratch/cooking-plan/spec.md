@@ -76,5 +76,4 @@ None of these is built here.
 - How preferences are read. That is candidate 1 of the same review.
 - `resolve_checked` and `resolve_linked`, which only `cook_plan` calls.
 - The observations a completed cook records.
-- `learning.py` still imports `requirements` through `cook_plan`. Candidate 1 owns that file.
 - Browser code. `CookPlanPanel` offers to compare the latest plan on any 409 without `paths`. `CookReviewPanel` shows the message.

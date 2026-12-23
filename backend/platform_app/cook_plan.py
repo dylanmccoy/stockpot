@@ -11,12 +11,14 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from sqlalchemy.engine import Connection
 
-from platform_app import component_batches, operations, prepared_stock, stock_check
+from platform_app import component_batches, operations, preferences, prepared_stock, stock_check
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
+from platform_app.ingredient_models import requirements
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
-from platform_app.plan_lines import Selection, factor, requirements, resolve_plan
+from platform_app.plan_lines import Selection, factor, resolve_plan
+from platform_app.preference_subjects import subject_key
 from platform_app.recipes import read_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
@@ -113,13 +115,12 @@ def resolve_checked(connection, actor, document, scale="1", selections=None, *, 
                 raise HTTPException(422, "A personal substitution must be explicit")
             selection = selection.model_copy(update={"choice_id": by_id[identity]["choices"][0]["id"]})
         supplied[identity] = selection
-    from platform_app.learning import effective_preferences, subject_key
     optional = {req["id"]: req for line, req in requirements(document) if req.get("optional") or line.get("optional")}
-    preferences = effective_preferences(connection, actor, "cook.optional") if optional and recipe_id else {}
+    inclusion = preferences.read(connection, actor, "cook.optional")
     explanations = {}
     for identity, req in optional.items():
-        preference = preferences.get(subject_key("optional", recipe_id, identity)) if recipe_id else None
-        preference = preference or {"value": "include", "origin": "curated", "reason": "Optional ingredients start selected"}
+        subject = subject_key("optional", recipe_id, identity)
+        preference = inclusion.choose(subject) if recipe_id else inclusion.default(subject)
         selection = supplied.get(identity) or Selection(choice_id=req["choices"][0]["id"])
         explanations[identity] = ({"origin": "explicit", "reason": "Explicit inclusion choice"} if selection.inclusion_explicit
             else {"origin": "pinned", "reason": "Saved cooking plan"} if identity in (pinned or {}) else preference)

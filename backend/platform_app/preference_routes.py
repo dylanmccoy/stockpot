@@ -1,11 +1,10 @@
 """Personal view, unit and estimate preference routes."""
 from fastapi import Depends, Query
 
-from platform_app import view_preferences
+from platform_app import preferences, view_preferences
 from platform_app.database import read_transaction
 from platform_app.measurements import (
-    PersonalUnits, TrustedEstimates, read_personal_units, remember_personal_units, save_trusted_estimates,
-    trusted_estimates,
+    PersonalUnits, TrustedEstimates, remember_personal_units, save_trusted_estimates, trusted_estimates,
 )
 
 
@@ -40,7 +39,7 @@ def install(app, authenticate, engine):
     @app.get("/api/preferences/display")
     def personal_display(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return read_personal_units(connection, actor)
+            return preferences.personal_units(connection, actor)
 
     @app.post("/api/preferences/display")
     def save_personal_display(payload: PersonalUnits, actor=Depends(authenticate)):

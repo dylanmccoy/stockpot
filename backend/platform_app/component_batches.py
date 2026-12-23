@@ -14,10 +14,11 @@ from fastapi import HTTPException
 from platform_app import components, prepared_stock
 from platform_app.catalog import visible
 from platform_app.database import one
+from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import choice_conversion, list_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode
-from platform_app.plan_lines import Selection, factor, held_scale, recipe_inputs, requirements, resolve_plan
+from platform_app.plan_lines import Selection, factor, held_scale, recipe_inputs, resolve_plan
 from platform_app.stale import stale_edit
 
 MAX_PATHS = 1000
