@@ -9,7 +9,9 @@ import sqlite3
 
 import pytest
 
+from platform_app import database
 from tests import platform_fixtures as fixtures
+from tests.food_references import FOOD_ID, INDIRECT, NO_FOOD_ID, named
 from tests.test_platform_p07 import Remote
 from tests.test_platform_write_contract import PROVIDER, SAMPLES, Kitchen
 from tests.platform_fixtures import purge_preview
@@ -29,6 +31,29 @@ def dump(path):
         names = [name for name, in db.execute(
             "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'")]
         return {name: sorted(map(repr, db.execute(f'SELECT * FROM "{name}"'))) for name in names}
+
+
+def columns(path):
+    """Every `table.column`, with its type and the table it references, if any."""
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+        return {f"{table}.{name}": (kind, target) for table, name, kind, target in db.execute("""
+            SELECT t.name, c.name, c.type, k."table" FROM sqlite_schema t JOIN pragma_table_info(t.name) c
+            LEFT JOIN pragma_foreign_key_list(t.name) k ON k."from" = c.name
+            WHERE t.type = 'table' AND t.name NOT GLOB 'sqlite_*'""")}
+
+
+def holders(path, table):
+    """Every column with the ID of a row of `table` somewhere in its text."""
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
+        wanted = {identity for identity, in db.execute(f'SELECT id FROM "{table}"')}
+        assert wanted, table
+        found = set()
+        for place in columns(path):
+            owner, column = place.split(".")
+            text = "\n".join(str(value) for value, in db.execute(f'SELECT "{column}" FROM "{owner}"'))
+            if any(identity in text for identity in wanted):
+                found.add(place)
+        return found
 
 
 @pytest.fixture(scope="module")
@@ -92,3 +117,80 @@ def test_purge_removes_or_refuses_every_recipe(full, tmp_path):
     assert outcomes == {200, 409}
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_every_text_column_is_classified(tmp_path):
+    """A new column fails here until someone has read what is written to it."""
+    path = tmp_path / "platform.sqlite"
+    database.open_database(path).dispose()
+    can_hold_a_food = {place for place, (kind, target) in columns(path).items()
+                       if kind not in ("INTEGER", "REAL") and target in (None, "foods")}
+    listed = named(FOOD_ID) + named(NO_FOOD_ID)
+    assert len(listed) == len(set(listed)), "A column is listed twice"
+    assert set(listed) == can_hold_a_food, "Classify new columns in tests/food_references.py, and remove old ones"
+
+
+def test_no_food_reference_is_unlisted(full):
+    """What the writes really stored agrees with the lists."""
+    path, _ = full
+    listed = set(named(FOOD_ID))
+    found = holders(path, "foods")
+    assert found - listed == set()
+    assert {"stock_balances.food_id", "revisions.document", "cook_sessions.snapshot", "meal_cook_records.result",
+            "grocery_meals.needs", "observations.event_key"} <= found, "The scan must be able to see a reference"
+    for table, places in INDIRECT.items():
+        assert holders(path, table) - places == set(), table
+
+
+def test_what_belongs_to_a_food_is_listed_wherever_it_is_kept(tmp_path):
+    """One recipe that uses a relationship and measured evidence, taken through every feature that copies it."""
+    flour = "food:all-purpose-flour"
+    choice = {"food": "All-purpose flour", "food_id": flour, "amount": {"value": "1", "unit": "cup"},
+              "satisfaction": {"requested_food": "Wheat flour", "relation_id": "relation:all-purpose-flour"}}
+    path = tmp_path / "platform.sqlite"
+    with fixtures.installation(path, PROVIDER) as instance:
+        client = instance.register()
+        kitchen = Kitchen(client, Remote())
+        first = fixtures.measurement(client, {"id": flour, "name": "All-purpose flour"})
+        fixtures.measurement(client, {"id": flour, "name": "All-purpose flour"}, "again", supersedes=first["id"])
+        counted = fixtures.stock(client, flour, "90", operation="counted")
+        kitchen.send("POST", "/api/stock/change", {"food_id": flour, "action": "reverse", "reverse_id": counted["id"],
+                                                   "version": 1, "reason": "Miscounted"})
+        fixtures.stock(client, flour, "1000", version=2)
+        recipe = kitchen.send("POST", "/api/recipes", {"document": {
+            "title": "Bread", "convention": "metric", "steps": [{"text": "Mix."}], "ingredients": [
+                {"text": "1 cup flour", "interpretation": {"requirements": [{"choices": [choice]}]}}]}})
+        url = f"/api/recipes/{recipe['id']}"
+        kitchen.send("POST", url + "/engineering-conversions",
+                     {"base_revision": recipe["revision_id"], "document": recipe["document"]})
+        selections = client.get(url + "/cooking-plan").json()["selections"]
+        for selection in selections.values():
+            selection["measurement_context"] = "level"
+        plan = {"base_revision": recipe["revision_id"], "scale": "1", "checked": [], "component_choices": [],
+                "selections": selections}
+        saved = kitchen.send("PUT", url + "/cooking-plan", {**plan, "version": 0})
+        shown = client.get(url + "/cooking-plan").json()["stock_check"]["rows"]
+        choices = {row["requirement_id"]: [row["choice_id"], row["food_id"]] for row in shown}
+        reviews = [kitchen.send("POST", url + "/cook-reviews", {
+            "version": saved["version"], "base_revision": recipe["revision_id"], "choices": choices}) for _ in range(2)]
+        kitchen.send("POST", "/api/cook-records", {"review_id": reviews[0]["id"]})
+        for number in range(2):
+            session = fixtures.cook_session(client, [
+                fixtures.dish_of(recipe, id="dish", selections=selections)], f"cook-{number}")
+            review = kitchen.send("POST", f"/api/cook-sessions/{session['id']}/cook-reviews", {"version": 1})
+        kitchen.send("POST", f"/api/cook-sessions/{session['id']}/complete", {
+            "version": 1, "review_id": review["id"], "deduct": True, "edits": []})
+        larger = kitchen.send("PUT", url + "/cooking-plan", {**plan, "version": saved["version"], "scale": "50"})
+        kitchen.send("POST", url + "/cooking-plan/groceries", {"version": larger["version"]})
+    copied = {
+        "food_relations": {"revisions.document", "conversions.document", "cook_reviews.snapshot", "cook_records.result",
+                           "cook_sessions.snapshot", "operations.response"},
+        "stock_changes": {"stock_changes.reverses_id", "cook_records.result", "meal_cook_records.result",
+                          "observations.envelope", "operations.response"},
+        "measurement_evidence": {"measurement_evidence.payload", "cook_reviews.snapshot", "cook_records.result",
+                                 "cook_sessions.snapshot", "observations.envelope", "operations.response"},
+    }
+    for table, places in INDIRECT.items():
+        found = holders(path, table)
+        assert found - places == set(), table
+        assert copied[table] <= found, table
