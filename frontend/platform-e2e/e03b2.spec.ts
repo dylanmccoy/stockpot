@@ -95,9 +95,9 @@ test.describe("with the local queue", () => {
     });
     expect(spare).toBeGreaterThanOrEqual(0);
 
-    // The crop shows the part of the page the reading came from.
-    const crop = await part(page, 3).getByRole("img").boundingBox();
-    expect(crop!.width / crop!.height).toBeCloseTo(60 / 48, 1);
+    // The picture shows the full width and a tenth of the page above and below the box.
+    const strip = await part(page, 3).getByRole("img").boundingBox();
+    expect(strip!.width / strip!.height).toBeCloseTo(1200 / 368, 1);
     await part(page, 3).screenshot({ path: shot("part-3") });
 
     await choice(page, "Correct it for part 3").check();
@@ -203,6 +203,10 @@ test.describe("with the local queue", () => {
       await button(page, "Read this page").tap();
       await expect(page.getByText(/^The page was read/)).toBeVisible();
       expect(await fits(page)).toBe(true);
+      // The words stay large enough to read, so the picture scrolls instead of shrinking.
+      const strip = await part(page, 12).getByRole("img").boundingBox();
+      expect(strip!.width).toBeGreaterThanOrEqual(570);
+      await part(page, 12).screenshot({ path: shot("part-12-390") });
       const label = page.locator("label", {
         has: choice(page, "Mark as unreadable for part 5"),
       });

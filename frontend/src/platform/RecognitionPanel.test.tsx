@@ -15,6 +15,7 @@ import {
   type Call,
 } from "./fakeServer";
 import { assemble, type Decisions, type Span } from "./pageReading";
+import { rowsAround } from "./StoredPicture";
 
 const span = (
   id: string,
@@ -285,15 +286,22 @@ test("spans follow page order beside their regions", async () => {
   });
   const parts = within(reading).getAllByRole("group", { name: /^Part/ });
   expect(parts).toHaveLength(12);
-  await screen.findByRole("img", { name: "The page at part 1" }); // The picture arrives after the reading.
+  await screen.findByRole("img", { name: "The page around part 1" }); // The picture arrives after the reading.
   parts.forEach((element, i) => {
     expect(element).toHaveAccessibleName(new RegExp(`^Part ${i + 1} ·`));
+    // One picture for each line, and one for every part that needs a decision.
+    const pictured = SPANS[i].needs_decision || ![4, 6, 10].includes(i + 1);
     expect(
-      within(element).getByRole("img", { name: `The page at part ${i + 1}` }),
-    ).toBeVisible();
+      within(element).queryAllByRole("img", {
+        name: `The page around part ${i + 1}`,
+      }),
+    ).toHaveLength(pictured ? 1 : 0);
   });
+  expect(reading).toHaveTextContent("Find the words in it before you decide.");
   expect(part(3)).toHaveTextContent("Part 3 · amount");
-  expect(part(3)).toHaveTextContent("Line 3 · 10–15% across, 20–23% down");
+  expect(part(3)).toHaveTextContent(
+    "Line 3 · about 10–15% across, 20–23% down",
+  );
   expect(part(3)).toHaveTextContent("Reading: 1½");
   expect(part(5)).toHaveTextContent("No reading. The model could not read");
   expect(within(part(5)).queryByLabelText(/^Keep/)).toBeNull();
@@ -308,6 +316,30 @@ test("spans follow page order beside their regions", async () => {
   );
   expect(parseFloat(marks[2].style.left)).toBeCloseTo(10);
   expect(parseFloat(marks[2].style.height)).toBeCloseTo(3);
+});
+
+// Where the real model placed its boxes on two test pages, and where the words are printed.
+test.each([
+  ["75 g", 0.195, 0.22, 0.179],
+  ["35 minutes", 0.585, 0.61, 0.533],
+  ["two thirds of the", 0.615, 0.66, 0.56],
+  ["half of the", 0.74, 0.76, 0.677],
+  ["3 days", 0.885, 0.91, 0.821],
+  ["170°C.", 0.52, 0.545, 0.551],
+  ["the remaining", 0.71, 0.735, 0.738],
+])(
+  "the picture shows “%s”, which the model misplaced",
+  (_, top, bottom, printed) => {
+    const rows = rowsAround({ left: 0.1, top, right: 0.2, bottom });
+    const line = 0.015; // Half a printed line, and some room.
+    expect(rows.top).toBeLessThan(printed - line);
+    expect(rows.bottom).toBeGreaterThan(printed + line);
+  },
+);
+
+test("the picture stays inside the page", () => {
+  const rows = rowsAround({ left: 0, top: 0.02, right: 1, bottom: 0.97 });
+  expect(rows).toEqual({ top: 0, bottom: 1 });
 });
 
 test("accept waits for every decision and shows both texts", async () => {
