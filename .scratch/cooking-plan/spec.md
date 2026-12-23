@@ -43,7 +43,7 @@ draw_down.take(connection, actor, rows, edits, operation_id=…, reason=…, ded
 
 **Refusals**
 
-- The order is archived, plan version, then revision.
+- The order is archived, plan version, then revision. Linked choices, the checklist and the line choices follow, in that order for preview and save.
 - With a saved plan, `base_revision` must be the revision it is pinned to. Without one, it must be the latest.
 - A plan on an earlier revision still previews and saves. Moving it to the latest means discarding it.
 - Preview and save share every check but one. A linked recipe that moved since its review stops a save only ([E04B](../../docs/platform/tickets/E04B.md#request)). Preview is how the cook reviews it.
