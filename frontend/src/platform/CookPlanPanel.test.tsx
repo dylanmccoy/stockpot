@@ -79,6 +79,39 @@ test("an action's omitted line does not read as an unknown quantity", async () =
   ]);
 });
 
+test("a share of a result reads as not worked out in a changed plan", async () => {
+  const share = {
+    action_id: "stir",
+    action_label: "Stir",
+    source: "output",
+    source_id: "bowl",
+    source_label: "Bowl",
+    resolved_quantity: null,
+  };
+  request.mockResolvedValueOnce({
+    ...plan,
+    changed_results: ["bowl"],
+    engineering_inputs: [{ ...share, quantity: "60" }, share],
+  });
+  const graph = { complete: false, totals: [], actions: [] };
+  renderPanel(
+    <CookPlanPanel
+      recipe={{
+        ...recipe,
+        document: { ...recipe.document, engineering: graph },
+      }}
+    />,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Open cooking plan" }),
+  );
+  const lines = await screen.findAllByText(/^Stir · /);
+  expect(lines.map((line) => line.textContent)).toEqual([
+    "Stir · Bowl Not worked out, because the plan does not simply scale the whole recipe",
+    "Stir · Bowl Unknown quantity",
+  ]);
+});
+
 test("explicit choices and scaling are submitted separately from the recipe", async () => {
   const user = userEvent.setup();
   request
@@ -181,6 +214,7 @@ const input = (
   display,
   estimated: false,
   selection: { ...selection, choice_id: id + "-choice" },
+  recipe_scaling: false,
   set_by_recipe: false,
   pending: null,
   proposed: null,
@@ -201,7 +235,10 @@ const batch = {
   unresolved: [],
   inputs: [
     input("tomato", "tomatoes", "100 g"),
-    input("leaf", "bay leaf", "1 unit", { set_by_recipe: true }),
+    input("leaf", "bay leaf", "1 unit", {
+      recipe_scaling: true,
+      set_by_recipe: true,
+    }),
   ],
 };
 const linked = {
@@ -286,7 +323,6 @@ test("a shared batch names both paths, keeps the fixed leaf and says what linked
   );
   expect(shared).toHaveTextContent("100 g tomatoes");
   expect(shared).toHaveTextContent("1 unit bay leaf · Set by the recipe");
-  expect(within(shared).queryByLabelText("Scaling for bay leaf")).toBeNull();
 });
 
 test("a changed child shows both revisions and approval previews without saving", async () => {
@@ -374,6 +410,7 @@ test("a custom allocation waits until it is confirmed by name", async () => {
         inputs: [
           input("leaf", "bay leaf", "", {
             display: null,
+            recipe_scaling: true,
             set_by_recipe: true,
             pending: "custom_scale",
             proposed: { display: "3 unit", estimated: false },
@@ -396,6 +433,98 @@ test("a custom allocation waits until it is confirmed by name", async () => {
         selections: {
           leaf: expect.objectContaining({ choice_id: "leaf-choice" }),
         },
+      }),
+    ),
+  );
+});
+
+test("a cook can replace the factor the recipe sets in a batch", async () => {
+  const leaf = {
+    recipe_scaling: true,
+    set_by_recipe: true,
+    pending: "custom_scale",
+    proposed: { display: "3 unit", estimated: false },
+  };
+  const user = await open({
+    ...linked,
+    batches: [{ ...batch, inputs: [input("leaf", "bay leaf", "", leaf)] }],
+  });
+  const scaling = screen.getByLabelText("Scaling for bay leaf");
+  expect(within(scaling).getAllByRole("option")[0]).toHaveTextContent(
+    "Use the recipe’s scaling",
+  );
+  await user.selectOptions(scaling, "custom");
+  const factor = screen.getByLabelText("Custom multiplier for bay leaf");
+  await user.clear(factor);
+  await user.type(factor, "5");
+
+  const sent = (selection: Record<string, unknown>) =>
+    expect(lastBody().component_choices).toEqual(
+      [["left"], ["pie", "filling"]].map((path) =>
+        expect.objectContaining({
+          path,
+          selections: { leaf: expect.objectContaining(selection) },
+        }),
+      ),
+    );
+  request.mockResolvedValueOnce({
+    ...linked,
+    batches: [
+      {
+        ...batch,
+        inputs: [
+          input("leaf", "bay leaf", "5 unit", {
+            recipe_scaling: true,
+            selection: {
+              ...selection,
+              choice_id: "leaf-choice",
+              scale_mode: "custom",
+              custom_factor: "5",
+            },
+          }),
+        ],
+      },
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Preview plan" }));
+  expect(await screen.findByText(/5 unit bay leaf/)).not.toHaveTextContent(
+    "Set by the recipe",
+  );
+  sent({ scale_mode: "custom", custom_factor: "5" });
+  expect(screen.getByLabelText("Scaling for bay leaf")).toHaveValue("custom");
+});
+
+test("confirming the recipe's amount drops a factor typed beside it", async () => {
+  const user = await open({
+    ...linked,
+    batches: [
+      {
+        ...batch,
+        inputs: [
+          input("leaf", "bay leaf", "", {
+            recipe_scaling: true,
+            set_by_recipe: true,
+            pending: "custom_scale",
+            proposed: { display: "3 unit", estimated: false },
+          }),
+        ],
+      },
+    ],
+  });
+  await user.selectOptions(
+    screen.getByLabelText("Scaling for bay leaf"),
+    "custom",
+  );
+  request.mockResolvedValueOnce(linked);
+  await user.click(
+    screen.getByRole("button", { name: "Confirm 3 unit bay leaf" }),
+  );
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(2));
+  expect(lastBody().component_choices).toEqual(
+    [["left"], ["pie", "filling"]].map((path) =>
+      expect.objectContaining({
+        path,
+        selections: { leaf: expect.objectContaining({ scale_mode: "normal" }) },
       }),
     ),
   );

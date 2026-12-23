@@ -39,6 +39,10 @@ type ViewPreference = {
 export type CookPlanView = {
   revision_id: string;
   scale?: string;
+  /** The outputs of actions whose amounts nobody can tell in this plan. */
+  changed_results?: string[];
+  /** Null when nobody can tell what the plan makes of the recipe's yields. */
+  yield_scale?: string | null;
   engineering_inputs?: ScaledInput[];
   /** Every choice of the plan, for a view that works its linked recipes out again. */
   selections?: Record<string, PlanSelection>;
@@ -315,6 +319,7 @@ export function RecipeFormat({
       document: recipe.document,
       scaled: notes ? current!.engineering_inputs : null,
       scale: current?.scale,
+      changedResults: current?.changed_results,
       notes,
       selection: reading.selection,
       onSelect: (next: Selection | null) => reading.select(next),

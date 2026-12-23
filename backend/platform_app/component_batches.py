@@ -19,7 +19,7 @@ from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode
-from platform_app.plan_lines import Selection, factor, held_scale, recipe_inputs, resolve_plan
+from platform_app.plan_lines import Selection, factor, held_by_steps, held_scale, recipe_inputs, resolve_plan
 from platform_app.stale import stale_edit
 
 MAX_PATHS = 1000
@@ -52,16 +52,14 @@ class Batch:
 
     document: dict
     selections: dict
-    factors: dict
     pending: set
     # The planned lines, or None when the batch has a problem.
     planned: dict | None
     view: dict = field(default_factory=dict)
 
     def plan_again(self, selections):
-        """The same batch with other alternatives. Its scale and its recipe's factors stay."""
-        return resolve_plan(self.document, self.view["scale"], selections, allow_inherited=True,
-                            recipe_factors=self.factors)
+        """The same batch with other alternatives. Its scale stays."""
+        return resolve_plan(self.document, self.view["scale"], selections, allow_inherited=True, batch=True)
 
 
 @dataclass(eq=False)
@@ -90,7 +88,6 @@ class _Use:
     # Demand on the child, in its yield unit, for one whole parent batch.
     need: Fraction | None = None
     selections: dict = field(default_factory=dict)
-    factors: dict = field(default_factory=dict)
     pending: set = field(default_factory=set)
     children: list = field(default_factory=list)
     key: str = ""
@@ -177,31 +174,21 @@ class _Household:
         return Fraction(result["amount"]["value"])
 
 
-def _fixed_without_amount(inputs):
-    return bool(inputs) and all(
-        item.get("scale_mode") == "fixed" and item.get("quantity") is None and item.get("fraction") is None
-        and not item.get("remainder") for item in inputs)
-
-
 def _digest(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
 
 
 def _selections(document, chosen):
-    """The selections to plan a batch with, the factors its recipe sets, the lines awaiting review and a key."""
+    """The selections to plan a batch with, the lines awaiting review and a key."""
     inputs = recipe_inputs(document)
-    planned, factors, pending, key = dict(chosen), {}, set(), []
+    planned, pending, key = dict(chosen), set(), []
     for line, requirement in requirements(document):
         identity, used = requirement["id"], inputs.get(line["id"], [])
         held, named = held_scale(used), identity in chosen
         selection = (Selection.model_validate(chosen[identity]) if named
                      else Selection(choice_id=requirement["choices"][0]["id"]))
-        if isinstance(held, Fraction):
-            factors[identity] = held
-            selection = selection.model_copy(update={"scale_mode": "normal", "custom_factor": "1"})
-        elif held == "fixed" and not named:
+        if held == "fixed" and not named:
             selection = selection.model_copy(update={"scale_mode": "fixed"})
-        if held is not None:
             planned[identity] = selection.model_dump()
         if not named and any(item.get("scale_mode") == "custom" for item in used):
             pending.add(identity)
@@ -209,7 +196,7 @@ def _selections(document, chosen):
                     selection.substitute, str(factor(selection.substitution_factor)), selection.scale_mode,
                     str(factor(selection.custom_factor)) if selection.scale_mode == "custom" else None,
                     selection.measurement_context, identity in pending])
-    return planned, factors, pending, sorted(key)
+    return planned, pending, sorted(key)
 
 
 def _walk(household, ancestors, document, prefix, choices, found, above=()):
@@ -237,7 +224,7 @@ def _walk(household, ancestors, document, prefix, choices, found, above=()):
             continue
         use.children = _walk(household, [*ancestors, child], use.document, path, choices, found,
                              (*above, entry["label"]))
-        use.selections, use.factors, use.pending, selected = _selections(use.document, choice.get("selections") or {})
+        use.selections, use.pending, selected = _selections(use.document, choice.get("selections") or {})
         use.height = 1 + max((below.height for below in use.children), default=0)
         # Each child key is a digest, so the text does not double at every level.
         use.key = _digest([child, use.revision_id, use.output_id, selected,
@@ -291,22 +278,22 @@ def _writable(*values):
 def batch_inputs(batch, planned):
     """The batch's ingredients as the cook reviews them, from its planned lines."""
     lines = recipe_inputs(batch.document)
-    graph = batch.document.get("engineering") or {}
+    held = {requirement["id"]: held_by_steps(batch.document, line, lines.get(line["id"], []))
+            for line, requirement in requirements(batch.document)}
     result = []
     for requirement in planned["requirements"]:
-        used = lines.get(requirement["ingredient_id"], [])
         pending = requirement["id"] in batch.pending
+        # Under "normal" the steps set the amount if they hold the line. A line they fix arrives as "fixed".
+        mode, recipe_scaling = requirement["selection"]["scale_mode"], held[requirement["id"]]
+        fixed = held_scale(lines.get(requirement["ingredient_id"], [])) == "fixed"
         shown = {name: requirement[name] for name in ("amount", "display", "estimated", "scale_factor")}
         result.append({
             "requirement_id": requirement["id"], "ingredient_id": requirement["ingredient_id"],
             "original": requirement["original"], "food": requirement["food"],
             "food_id": requirement["choice"].get("food_id"), "included": requirement["included"],
             "optional": requirement["optional"], "selection": requirement["selection"],
-            # A custom factor of the whole line always applies. Otherwise an incomplete graph only
-            # changes the amount through a fixed line without one.
-            "set_by_recipe": requirement["id"] in batch.factors or (
-                bool(used) and all(i.get("scale_mode") in ("fixed", "custom") for i in used)
-                and bool(graph.get("complete") or _fixed_without_amount(used))),
+            "recipe_scaling": recipe_scaling,
+            "set_by_recipe": recipe_scaling if mode == "normal" else fixed and mode == "fixed",
             "pending": "custom_scale" if pending else None,
             "proposed": shown if pending else None,
             **({name: None for name in shown} if pending else shown)})
@@ -354,8 +341,7 @@ def _batch(root, members, shelf):
             problem = "scale_limit"
         else:
             try:
-                planned = resolve_plan(first.document, str(scale), first.selections,
-                                       recipe_factors=first.factors)
+                planned = resolve_plan(first.document, str(scale), first.selections, batch=True)
             except HTTPException:
                 problem = "scale_conflict"
     if not problem:
@@ -374,7 +360,7 @@ def _batch(root, members, shelf):
             # Nothing below is reached, so nothing stays set aside for it.
             for below in _flatten(use.children):
                 shelf.release(below.supply)
-    batch = Batch(first.document, first.selections, first.factors, first.pending, planned)
+    batch = Batch(first.document, first.selections, first.pending, planned)
     batch.view = {
         "batch_id": batch_id, "recipe_id": first.entry["recipe_id"], "revision_id": first.revision_id,
         "output_id": first.output_id, "title": first.reviewed["title"], "output_label": first.output["label"],

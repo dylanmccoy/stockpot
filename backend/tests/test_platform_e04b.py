@@ -8,6 +8,7 @@ import tracemalloc
 
 import pytest
 
+from platform_app import meal_plan
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode
 from tests import platform_fixtures as fixtures
@@ -605,6 +606,157 @@ def test_leaving_out_one_of_two_foods_makes_the_step_unknown(platform, shares):
     assert nut_steps(shown[0]) == nut_steps(shown[1]["batches"][0]) == unknown
 
 
+def porridge(complete=True, oats=None, share=None, **first_line):
+    """A 90 g bowl of oats and nuts. One action takes 60 g of it and the next takes the rest."""
+    lines = [line("80 g oats", "temp:oats"), line("10 g nuts", "temp:nuts")]
+    for each in lines:
+        each["optional"] = True
+    choices = lines[0]["interpretation"]["requirements"][0]["choices"]
+    choices.append({**deepcopy(choices[0]), "food": "barley"})
+    lines[0]["interpretation"].update(first_line)
+    bowl = {"source": "output", "source_id": "temp:bowl"}
+    return {"title": "Porridge", "ingredients": lines,
+            "outputs": [{"id": "temp:porridge", "label": "Porridge", "yield": {"amount": "90", "unit": "g"}}],
+            "steps": [{"id": "temp:" + name, "text": name} for name in ("soak", "stir", "top")],
+            "engineering": {"complete": complete, "totals": [], "actions": [
+                {"id": "soak", "step_id": "temp:soak", "label": "Soak",
+                 "outputs": [{"id": "temp:bowl", "label": "Bowl", "quantity": "90", "unit": "g"}], "inputs": [
+                     {"source": "ingredient", "source_id": "temp:oats", **(oats or {})},
+                     {"source": "ingredient", "source_id": "temp:nuts"}]},
+                {"id": "stir", "step_id": "temp:stir", "label": "Stir", "inputs": [{**bowl, "quantity": "60", **(share or {})}]},
+                {"id": "top", "step_id": "temp:top", "label": "Top", "inputs": [{**bowl, "remainder": True}]}]}}
+
+
+def result_shares(plan):
+    return [i["resolved_quantity"] for i in plan["engineering_inputs"] if i["source"] == "output"]
+
+
+def bowls(plan):
+    """What the plan multiplies the yield by, and the shares of the bowl."""
+    shares = result_shares(plan)
+    assert bool(plan["changed_results"]) == (shares == [None, None])
+    return plan["yield_scale"], shares
+
+
+NOT_WORKED_OUT = (None, [None, None])
+
+
+@pytest.mark.parametrize("document, scale, oats, expected", [
+    ({}, "1", {}, ("1", ["60", "30"])),
+    ({}, "2", {}, ("2", ["120", "60"])),
+    ({"complete": False}, "2", {}, ("2", ["120", "60"])),
+    ({}, "2", {"included": False, "inclusion_explicit": True}, NOT_WORKED_OUT),
+    ({}, "1", {"included": False, "inclusion_explicit": True}, NOT_WORKED_OUT),
+    ({"complete": False}, "2", {"included": False, "inclusion_explicit": True}, NOT_WORKED_OUT),
+    ({}, "2", {"substitute": "millet", "explicit": True}, NOT_WORKED_OUT),
+    ({}, "1", {"substitute": "millet", "explicit": True, "substitution_factor": "3/2"}, NOT_WORKED_OUT),
+    ({}, "2", {"other": True, "explicit": True}, NOT_WORKED_OUT),
+    ({}, "2", {"scale_mode": "custom", "custom_factor": "3"}, NOT_WORKED_OUT),
+    ({}, "2", {"scale_mode": "custom", "custom_factor": "2"}, ("2", ["120", "60"])),
+    ({}, "2", {"scale_mode": "fixed"}, NOT_WORKED_OUT),
+    # The cook's own factor replaces the one the recipe's steps have.
+    ({"oats": {"scale_mode": "fixed"}}, "2", {"scale_mode": "custom", "custom_factor": "2"}, ("2", ["120", "60"])),
+    # What the recipe itself holds, for a line or for a share of the bowl.
+    ({"oats": {"scale_mode": "fixed"}}, "2", {}, NOT_WORKED_OUT),
+    ({"oats": {"scale_mode": "custom", "custom_factor": "3"}}, "1", {}, NOT_WORKED_OUT),
+    # The bowl still holds 180 g, so what a fixed share takes and leaves is known.
+    ({"share": {"scale_mode": "fixed"}}, "2", {}, (None, ["60", "120"])),
+    ({"share": {"scale_mode": "fixed"}}, "1", {}, ("1", ["60", "30"])),
+    # Lines nobody could read count, except at the recipe's own size.
+    ({"unresolved": ["plus 1 tbsp for greasing"]}, "2", {}, NOT_WORKED_OUT),
+    ({"unresolved": ["plus 1 tbsp for greasing"]}, "1", {}, ("1", ["60", "30"])),
+    ({"requirements": []}, "2", {}, NOT_WORKED_OUT),
+    ({"requirements": []}, "1", {}, ("1", ["60", "30"])),
+])
+def test_results_scale_only_with_the_whole_recipe(platform, document, scale, oats, expected):
+    """E02A4-G5. Alone, as a dish and as a linked batch."""
+    client = platform.register()
+    made = recipe(client, "porridge", porridge(**document))
+    chosen = {}
+    if oats:
+        asked = made["document"]["ingredients"][0]["interpretation"]["requirements"][0]
+        pick = asked["choices"][1 if oats.get("other") else 0]["id"]
+        chosen = {asked["id"]: {"choice_id": pick, **{k: v for k, v in oats.items() if k != "other"}}}
+    plan = preview(client, made, scale=scale, selections=chosen)
+    assert bowls(plan) == expected
+
+    meal = recipe(client, "breakfast", {"title": "Breakfast", "components": [
+        use(made, str(90 * Fraction(scale)), identity="temp:left")]})
+    linked = choice((meal["document"]["components"][0]["id"],), made, selections=chosen)
+    dishes = [{**fixtures.dish_of(made, factor=scale, selections=chosen), "id": "temp:0"},
+              {**fixtures.dish_of(meal, component_choices=[linked]), "id": "temp:1"}]
+    shown = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": dishes}).json()["plan"]["dishes"]
+    assert bowls(shown[0]) == bowls(shown[1]["batches"][0]) == expected
+    # A linked recipe's own changes do not alter how much of it the plan needs.
+    assert shown[1]["yield_scale"] == "1"
+
+
+@pytest.mark.parametrize("complete, change, water, sauce_", [
+    (True, None, "300", "160"), (True, "pepper", "300", None), (True, "unread", "300", None),
+    (True, "pasta", None, "160"), (True, "fixed share", "150", "160"),
+    # Nobody knows where these go: the garnish has no action, and a draft may miss a link.
+    (True, "parsley", None, None), (False, "pepper", None, None)])
+def test_a_change_reaches_only_the_results_made_from_it(platform, complete, change, water, sauce_):
+    """E02A4-G5. E02A4-A10 keeps 300 ml of pasta water at scale 2 beside a line nobody read."""
+    client = platform.register()
+    lines = [{**line(f"100 g {name}", "temp:" + name), "optional": True} for name in ("pasta", "pepper", "parsley")]
+    if change == "unread":
+        lines[1] = {"id": "temp:pepper", "text": "black pepper"}
+    results = {"pasta": ("water", "150", "ml"), "pepper": ("sauce", "80", "g")}
+    made = recipe(client, "pasta", {"title": "Pasta", "ingredients": lines,
+        "steps": [{"id": "temp:do-" + name, "text": name} for name in (*results, "toss", "serve")],
+        "engineering": {"complete": complete, "totals": [], "actions": [
+            *({"id": name, "step_id": "temp:do-" + name, "label": name,
+               "inputs": [{"source": "ingredient", "source_id": "temp:" + name}],
+               "outputs": [{"id": "temp:" + output, "label": output, "quantity": quantity, "unit": unit}]}
+              for name, (output, quantity, unit) in results.items()),
+            {"id": "toss", "step_id": "temp:do-toss", "label": "toss", "outputs": [
+                {"id": "temp:dish", "label": "dish", "quantity": "300", "unit": "g"}], "inputs": [
+                {"source": "output", "source_id": "temp:water", "quantity": "150",
+                 "scale_mode": "fixed" if change == "fixed share" else "proportional"},
+                {"source": "output", "source_id": "temp:sauce", "quantity": "80"}]},
+            {"id": "serve", "step_id": "temp:do-serve", "label": "serve", "inputs": [
+                {"source": "output", "source_id": "temp:dish", "quantity": "300"}]}]}})
+    asked = [each["interpretation"]["requirements"][0] for each in made["document"]["ingredients"]
+             if each["text"] == f"100 g {change}"]
+    plan = preview(client, made, scale="2", selections={
+        each["id"]: {"choice_id": each["choices"][0]["id"], "included": False, "inclusion_explicit": True}
+        for each in asked})
+    assert result_shares(plan) == [water, sauce_, None if change else "600"]
+    assert plan["yield_scale"] == (None if change else "2")
+
+
+def test_a_change_reaches_a_result_whose_action_names_no_input(platform):
+    client = platform.register()
+    document = porridge()
+    soak = document["engineering"]["actions"][0]
+    document["steps"].insert(1, {"id": "temp:press", "text": "press"})
+    document["engineering"]["actions"].insert(1, {
+        "id": "press", "step_id": "temp:press", "label": "Press", "prerequisites": ["soak"], "outputs": soak.pop("outputs")})
+    made = recipe(client, "porridge", document)
+    assert bowls(preview(client, made, scale="2")) == ("2", ["120", "60"])
+    asked = made["document"]["ingredients"][0]["interpretation"]["requirements"][0]
+    without = {asked["id"]: {"choice_id": asked["choices"][0]["id"], "included": False, "inclusion_explicit": True}}
+    assert bowls(preview(client, made, scale="2", selections=without)) == NOT_WORKED_OUT
+
+
+def test_shares_larger_than_their_result_are_not_worked_out(platform):
+    """At half size the bowl holds 45 g, which cannot give a fixed 60 g."""
+    client = platform.register()
+    document = porridge(share={"scale_mode": "fixed"})
+    document["engineering"]["actions"][2]["inputs"][0] = {"source": "output", "source_id": "temp:bowl", "quantity": "30"}
+    made = recipe(client, "porridge", document)
+    assert bowls(preview(client, made, scale="2")) == (None, ["60", "60"])
+    assert bowls(preview(client, made, scale="1/2")) == NOT_WORKED_OUT
+
+
+def test_the_cook_can_undo_the_recipes_own_factor(platform):
+    client = platform.register()
+    made = recipe(client, "porridge", porridge(oats={"scale_mode": "custom", "custom_factor": "3"}))
+    assert bowls(preview(client, made)) == NOT_WORKED_OUT
+    assert bowls(preview(client, made, selections=scaled(made, "80 g oats", "fixed"))) == ("1", ["60", "30"])
+
+
 def test_a_required_food_beside_an_optional_one_cannot_be_left_out(platform):
     client = platform.register()
     document = nutty(optional="each food")
@@ -681,16 +833,108 @@ def test_custom_scale_waits_for_review(platform, quantity, complete, factor, cou
     assert batches(view(client, meal), red)[together][3]["bay leaf"] == counted
 
 
+def bay(plan):
+    return next(i for b in plan["batches"] for i in b["inputs"] if "bay" in i["original"])
+
+
 @pytest.mark.parametrize("complete", [True, False])
-@pytest.mark.parametrize("mode, changes", [("normal", {}), ("fixed", {}), ("custom", {"custom_factor": "5"})])
-def test_naming_a_custom_line_keeps_the_recipes_factor(platform, complete, mode, changes):
+@pytest.mark.parametrize("mode, changes, counted", [
+    ("normal", {}, "3"), ("fixed", {}, "1"), ("custom", {"custom_factor": "5"}, "5")])
+def test_the_cooks_factor_wins_over_the_recipes_in_a_batch(platform, complete, mode, changes, counted):
+    """E04B-D5. As in the recipe's own plan."""
     client = platform.register()
     red, meal, both = custom_dinner(client, "3", None, complete)
+    chosen = scaled(red, "1 bay leaf", mode, **changes)
+    alone = preview(client, red, selections=chosen)
+    assert next(r["amount"]["value"] for r in alone["requirements"] if r["food"] == "bay leaf") == counted
 
+    plan = saved(client, meal, 0, [choice(p, red, selections=chosen) for p in both])
+
+    for shown in (plan, view(client, meal)):
+        assert batches(shown, red)[tuple(sorted(both))][3] == {"tomatoes": "100", "bay leaf": counted}
+        assert shown["expansion"]["complete"]
+        assert (bay(shown)["recipe_scaling"], bay(shown)["set_by_recipe"]) == (True, mode == "normal")
+
+
+def test_uses_with_different_factors_make_their_own_batches(platform):
+    client = platform.register()
+    red, meal, (left, filling) = custom_dinner(client, "3", None, True)
     plan = preview(client, meal, component_choices=[
-        choice(p, red, selections=scaled(red, "1 bay leaf", mode, **changes)) for p in both])
+        choice(left, red, selections=scaled(red, "1 bay leaf", "custom", custom_factor="5")),
+        choice(filling, red, selections=scaled(red, "1 bay leaf", "normal"))])
+    assert [batches(plan, red)[(path,)][3]["bay leaf"] for path in (left, filling)] == ["5", "3"]
 
-    assert batches(plan, red)[tuple(sorted(both))][3]["bay leaf"] == "3"
+
+def test_the_cooks_factor_wins_in_a_meal_and_its_steps(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", stocked(client, fixed_leaves({"quantity": "3", **TRIPLE}, complete=True)))
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "400", identity="temp:left")]})
+    left = (meal["document"]["components"][0]["id"],)
+    five = choice(left, red, selections=scaled(red, "3 bay leaves", "custom", custom_factor="5"))
+    dish = {**fixtures.dish_of(meal, component_choices=[five]), "id": "temp:0"}
+    dinner_ = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": [dish]}).json()["plan"]
+    assert leaves(dinner_["dishes"][0]["batches"][0]) == (["15"], ["15"])
+
+
+@pytest.mark.parametrize("leaf, complete, default, normal", [
+    # A complete graph keeps the amount it states, so "normal" is the recipe's own amount.
+    ({"scale_mode": "fixed", "quantity": "1"}, True, (True, True, "1"), (True, True, "1")),
+    # Otherwise "normal" is the batch scale, which is the cook's choice.
+    ({"scale_mode": "fixed"}, True, (False, True, "1"), (False, False, "1/2")),
+    ({"scale_mode": "fixed"}, False, (False, True, "1"), (False, False, "1/2")),
+    ({"scale_mode": "fixed", "quantity": "1"}, False, (False, True, "1"), (False, False, "1/2")),
+])
+def test_a_batch_says_whether_the_recipe_or_the_cook_scales_a_line(platform, leaf, complete, default, normal):
+    client = platform.register()
+    document = sauce(leaf)
+    document["engineering"]["complete"] = complete
+    red = recipe(client, "sauce", document)
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200", identity="temp:left")]})
+    left = (meal["document"]["components"][0]["id"],)
+
+    def shown(mode=None, **changes):
+        selections = scaled(red, "1 bay leaf", mode, **changes) if mode else {}
+        found = bay(preview(client, meal, component_choices=[choice(left, red, selections=selections)]))
+        return found["recipe_scaling"], found["set_by_recipe"], found["amount"]["value"]
+
+    assert shown() == shown("fixed") == default
+    assert shown("normal") == normal
+    assert shown("custom", custom_factor="5") == (default[0], False, "5")
+
+
+@pytest.mark.parametrize("shares, complete, recipes", [
+    (({"quantity": "1", "scale_mode": "fixed"}, {"quantity": "2", **TRIPLE}), False, True),
+    (({"quantity": "1", "scale_mode": "fixed"}, {"quantity": "2", **TRIPLE}), True, True),
+    (({"quantity": "1", "scale_mode": "custom", "custom_factor": "2"}, {"quantity": "2", **TRIPLE}), False, True),
+    # A remainder does not say how much it takes, so the line follows the batch.
+    (({"quantity": "1", "scale_mode": "fixed"}, {"remainder": True, **TRIPLE}), True, False),
+    # A share on the batch scale moves the line with it.
+    (({"quantity": "1", "scale_mode": "proportional"}, {"quantity": "2", **TRIPLE}), True, False),
+])
+def test_only_steps_that_hold_a_line_make_it_the_recipes(platform, shares, complete, recipes):
+    """`recipe_scaling` means that a batch of any size gives the line the same amount."""
+    client = platform.register()
+    red = recipe(client, "sauce", fixed_leaves(*shares, complete=complete))
+    found = []
+    for scale in ("1/2", "2"):
+        meal = recipe(client, "dinner-" + scale, {"title": "Dinner", "components": [
+            use(red, str(400 * Fraction(scale)), identity="temp:left")]})
+        left = (meal["document"]["components"][0]["id"],)
+        plan = preview(client, meal, component_choices=[choice(left, red, selections=scaled(red, "3 bay leaves", "normal"))])
+        found.append(bay(plan))
+    assert (found[0]["amount"] == found[1]["amount"]) is recipes
+    assert all((each["recipe_scaling"], each["set_by_recipe"]) == (recipes, recipes) for each in found)
+
+
+def test_what_the_panel_says_about_a_line_is_not_part_of_a_dinners_fingerprint(platform):
+    """E05C-D2. A list made before these fields existed is still found by its fingerprint."""
+    client = platform.register()
+    red, meal, _ = custom_dinner(client, "3", None, True)
+    dish = {**fixtures.dish_of(meal), "id": "temp:0"}
+    dinner_ = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": [dish]}).json()["plan"]
+    told = ("recipe_scaling", "changed_results", "yield_scale")
+    assert all(name in json.dumps(dinner_) for name in told)
+    assert not any(name in json.dumps(meal_plan._facts(dinner_)) for name in told)
 
 
 def primes_below(limit):
