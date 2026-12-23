@@ -763,7 +763,7 @@ def test_supervisor_restarts_with_backoff():
 
 @pytest.mark.parametrize("role", [[], ["--child"]])
 def test_signals_never_deadlock_the_stop(tmp_path, monkeypatch, role):
-    """Deliver a signal at every line of the stop, both while it waits and while it handles another signal."""
+    """Deliver a signal at every line of the stop, including while it handles another signal."""
     monkeypatch.setenv("STOCKPOT_PLATFORM_DB", str(tmp_path / "platform.sqlite"))
     monkeypatch.setenv("STOCKPOT_PLATFORM_INFERENCE_URL", "http://127.0.0.1:9")
     interrupted = []
