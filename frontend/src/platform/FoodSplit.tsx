@@ -1,0 +1,608 @@
+import { useEffect, useRef, useState } from "react";
+import { oneOf, sum } from "./FoodMerge";
+import {
+  between,
+  capital,
+  Effects,
+  laterOf,
+  stockIn,
+  type Later,
+  type Side,
+  type UndoPreview,
+} from "./foodMergeEffects";
+import { capabilities } from "./PreferencesPanel";
+import {
+  errorText,
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+} from "./usePanelRequest";
+import "./FoodSplit.css";
+
+/** What each food had when they were merged, by its ID. */
+type Had = Record<string, string | null>;
+type BalanceQuestion = {
+  id: string;
+  kind: "balance";
+  unit: string;
+  state: string;
+  basis: string;
+  now: string;
+  estimated: boolean;
+  needs_count: boolean;
+  had: Had;
+  later: Later[];
+  later_truncated: boolean;
+  foods: string[];
+  required: boolean;
+  shares: Record<string, string> | null;
+  /** What no food has yet. Below 0 when they were given too much, and null for a word. */
+  left: string | null;
+};
+type FoodQuestion = {
+  id: string;
+  kind: string;
+  name: string;
+  /** Those of the two foods it can be about. */
+  foods: string[];
+  /** A guess to look at. It is no answer. */
+  proposed: string | null;
+  required: boolean;
+  food_id: string | null;
+  line?: string;
+  now?: string | null;
+  had?: Had;
+  /** What kind of preference it taught, and how often. */
+  capability?: string;
+  count?: number;
+  /** A later measurement took its place. */
+  replaced?: boolean;
+};
+export type SplitQuestion = BalanceQuestion | FoodQuestion;
+export type SplitPreview = UndoPreview & {
+  confirmable: boolean;
+  missing: string[];
+  questions: SplitQuestion[];
+};
+/** A share as it was typed, or the food that is meant. Null is neither food. */
+type Answer = Record<string, string> | string | null;
+type Answers = Record<string, Answer>;
+type Parted = { source_id: string; survivor_id: string };
+
+const WORDS = ["available", "low", "out", "unknown"];
+const VALUES = ["default", "accounting_unit", "setting"];
+const NUMBER = /^(\d+(\.\d+)?|\d+\/0*[1-9]\d*)$/;
+/** The radio button for neither food. */
+const NEITHER = "";
+
+const isBalance = (question: SplitQuestion): question is BalanceQuestion =>
+  question.kind === "balance";
+const isShares = (
+  answer: Answer | undefined,
+): answer is Record<string, string> =>
+  typeof answer === "object" && answer !== null;
+const fits = (share: string, unit: string) =>
+  unit === "presence" ? WORDS.includes(share) : NUMBER.test(share.trim());
+
+const titleOf = (question: SplitQuestion) =>
+  isBalance(question)
+    ? stockIn(question)
+    : [
+        `${capital(oneOf(question.kind))} ${question.name}`,
+        question.line,
+        capabilities.find(([id]) => id === question.capability)?.[1],
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+type Assignment = { id: string } & (
+  { shares: Record<string, string> } | { food_id: string | null }
+);
+
+/** The answers that can be sent: shares that are amounts, and foods the question still offers. */
+function sendable(questions: SplitQuestion[], answers: Answers) {
+  return questions.flatMap((question): Assignment[] => {
+    const answer = answers[question.id];
+    if (answer === undefined) return [];
+    if (isBalance(question)) {
+      if (!isShares(answer)) return [];
+      const shares = Object.entries(answer)
+        .map(([food, share]) => [food, share.trim()])
+        .filter(([, share]) => fits(share, question.unit));
+      return shares.length
+        ? [{ id: question.id, shares: Object.fromEntries(shares) }]
+        : [];
+    }
+    if (isShares(answer)) return [];
+    const offered =
+      answer === null ? !question.required : question.foods.includes(answer);
+    return offered ? [{ id: question.id, food_id: answer }] : [];
+  });
+}
+/** What a question is about, apart from its answer. */
+const aboutOf = (question: SplitQuestion) =>
+  JSON.stringify({ ...question, shares: 0, left: 0, food_id: 0 });
+
+/** Asks what belongs to which food of a merge that cannot be undone, and splits it once that is confirmed. */
+export function FoodSplit({
+  merge,
+  onSplit,
+  onClosed,
+}: {
+  merge: { id: string; source: Side; survivor: Side };
+  onSplit: (source: string, survivor: string) => void;
+  /** Someone else ended the merge first. */
+  onClosed: (message: string) => void;
+}) {
+  const { read, write, run, busy, error } = usePanelRequest();
+  const [shown, setShown] = useState<SplitPreview | null>(null);
+  const [answers, setAnswers] = useState<Answers>({});
+  /** The questions that changed after they were first shown. */
+  const [changed, setChanged] = useState<ReadonlySet<string>>(new Set());
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  // The server may have split it although no reply came.
+  const [unanswered, setUnanswered] = useState(false);
+  // An answer can be given while the one before is still on its way.
+  const latest = useRef<{ answers: Answers; shown: SplitPreview | null }>({
+    answers: {},
+    shown: null,
+  });
+  /** The answers that `shown` includes. */
+  const checked = useRef<Assignment[]>([]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const url = `/foods/merges/${encodeURIComponent(merge.id)}/split`;
+  const foods = [merge.source, merge.survivor];
+  const nameOf = (id: string) => foods.find((food) => food.id === id)!.name;
+
+  const waiting = () =>
+    sendable(latest.current.shown?.questions ?? [], latest.current.answers);
+  const isChecked = () =>
+    JSON.stringify(waiting()) === JSON.stringify(checked.current);
+
+  async function ask(assignments: Assignment[]) {
+    const result = await read<SplitPreview>(url + "/preview", { assignments });
+    if (!result) return false;
+    const before = latest.current.shown;
+    if (before && before.preview_digest !== result.preview_digest) {
+      const old = new Map(before.questions.map((q) => [q.id, aboutOf(q)]));
+      const differs = result.questions.filter(
+        (q) => old.get(q.id) !== aboutOf(q),
+      );
+      setChanged((known) => new Set([...known, ...differs.map((q) => q.id)]));
+    }
+    checked.current = assignments;
+    latest.current.shown = result;
+    setShown(result);
+    return true;
+  }
+
+  /** Sends the answers until the preview includes the newest. */
+  async function catchUp() {
+    while (!latest.current.shown || !isChecked())
+      if (!(await ask(waiting()))) return;
+  }
+
+  /** Reads the questions again and keeps every answer that still fits one. */
+  async function askAgain() {
+    const given = Object.keys(latest.current.answers);
+    if (!(await ask([]))) return "";
+    const open = new Set(latest.current.shown!.questions.map((q) => q.id));
+    const kept = new Set(waiting().map(({ id }) => id));
+    const dropped = given.filter((id) => {
+      const answer = latest.current.answers[id];
+      // A share that is still being typed stays in its box.
+      return !open.has(id) || !(kept.has(id) || isShares(answer));
+    });
+    give((all) =>
+      Object.fromEntries(
+        Object.entries(all).filter(([id]) => !dropped.includes(id)),
+      ),
+    );
+    await catchUp();
+    return dropped.length
+      ? ` ${dropped.length} of your answers no longer ${dropped.length === 1 ? "applies" : "apply"}.`
+      : "";
+  }
+
+  const refused = (e: unknown) => {
+    const why = whyRefused(e);
+    if (why?.code === "already_closed") onClosed(why.message);
+    throw e;
+  };
+
+  function check() {
+    // Leaving a box that nobody changed says nothing new.
+    if (latest.current.shown && isChecked()) return;
+    void run(async () => {
+      setNote("");
+      setUnanswered(false);
+      try {
+        await catchUp();
+      } catch (e) {
+        if (whyRefused(e)?.code !== "invalid_request") return refused(e);
+        // A question can be gone since, and then the server refuses its answer.
+        setNote(
+          "These foods changed. Check the questions." + (await askAgain()),
+        );
+      }
+    });
+  }
+
+  useEffect(() => {
+    // The button that opened this is gone.
+    heading.current?.focus();
+    check();
+    // Only once: the parent gives each merge a panel of its own.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function give(change: (all: Answers) => Answers) {
+    latest.current.answers = change(latest.current.answers);
+    setAnswers(latest.current.answers);
+  }
+
+  function choose(question: SplitQuestion, answer: Answer) {
+    give((all) => ({ ...all, [question.id]: answer }));
+    check();
+  }
+
+  const share = (question: SplitQuestion, food: string, value: string) =>
+    give((all) => {
+      const before = all[question.id];
+      return {
+        ...all,
+        [question.id]: { ...(isShares(before) ? before : {}), [food]: value },
+      };
+    });
+
+  const ready = !!shown?.confirmable && isChecked();
+
+  // A repeat of the same request is the same split, so it can follow a lost reply.
+  const split = () =>
+    void run(async () => {
+      if (!shown || !ready) return;
+      setSaving(true);
+      setNote("");
+      setUnanswered(false);
+      try {
+        const done = await write<Parted>(url, "POST", {
+          assignments: checked.current,
+          preview_digest: shown.preview_digest,
+        });
+        if (done) onSplit(done.source_id, done.survivor_id);
+      } catch (e) {
+        if (whyRefused(e)?.code === "preview_changed") {
+          const nothing = "Nothing was split, because these foods changed. ";
+          try {
+            const dropped = await askAgain();
+            setNote(nothing + "Check your answers and split again." + dropped);
+          } catch (failed) {
+            throw new Error(
+              nothing + "The new preview failed: " + errorText(failed),
+            );
+          }
+          return;
+        }
+        setUnanswered(!isFinal(e));
+        refused(e);
+      } finally {
+        setSaving(false);
+      }
+    });
+
+  /** Whether the server has an answer, there is one still to finish, or none. */
+  function stateOf(question: SplitQuestion) {
+    const answered = isBalance(question)
+      ? !shown!.missing.includes(question.id)
+      : checked.current.some(({ id }) => id === question.id);
+    if (answered) return "Assigned";
+    return question.required ? "Open" : "Open, can stay open";
+  }
+
+  const questions = shown?.questions ?? [];
+  const proposals = questions.filter(
+    (question): question is FoodQuestion =>
+      !isBalance(question) &&
+      question.proposed !== null &&
+      answers[question.id] === undefined,
+  );
+  const open = shown?.missing.length ?? 0;
+
+  function why() {
+    if (!shown) return "";
+    if (shown.blockers.length)
+      return "A later merge has to be undone or split first.";
+    if (!ready)
+      return open === 1
+        ? "One question still needs an answer."
+        : open
+          ? `${open} questions still need an answer.`
+          : "Your last answer is not checked yet.";
+    return `${merge.source.name} becomes a food of its own again, with what you gave it.`;
+  }
+
+  const list = (required: boolean, title: string, about: string) => {
+    const some = questions.filter((question) => question.required === required);
+    if (!some.length) return null;
+    return (
+      <section aria-label={title}>
+        <h5>{title}</h5>
+        <p>{about}</p>
+        <ul className="merge-effects">
+          {some.map((question) => (
+            <li key={question.id} data-state={stateOf(question)}>
+              <fieldset className="split-question">
+                <legend>{titleOf(question)}</legend>
+                <span className="merge-tags">
+                  <span className="merge-tag">{stateOf(question)}</span>
+                  {changed.has(question.id) && (
+                    <strong className="merge-tag">
+                      Changed since you opened it
+                    </strong>
+                  )}
+                </span>
+                {isBalance(question) ? (
+                  <Shares
+                    question={question}
+                    nameOf={nameOf}
+                    given={answers[question.id]}
+                    onType={(food, value) => share(question, food, value)}
+                    onCheck={check}
+                  />
+                ) : (
+                  <Choice
+                    question={question}
+                    nameOf={nameOf}
+                    given={answers[question.id]}
+                    onChoose={(answer) => choose(question, answer)}
+                  />
+                )}
+              </fieldset>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  };
+
+  return (
+    <section aria-label={"Split " + between(merge)} className="food-split">
+      <h4 ref={heading} tabIndex={-1}>
+        What belongs to which food?
+      </h4>
+      {shown && (
+        <>
+          {/* Only while it is saved. A check must not take the focus away. */}
+          <fieldset className="merge-picker" disabled={saving}>
+            {proposals.length > 0 && (
+              <p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    give((all) => ({
+                      ...all,
+                      ...Object.fromEntries(
+                        proposals.map((q) => [q.id, q.proposed]),
+                      ),
+                    }));
+                    heading.current?.focus();
+                    check();
+                  }}
+                >
+                  Use all proposed foods ({proposals.length})
+                </button>{" "}
+                Until you choose, a proposal is no answer.
+              </p>
+            )}
+            {list(
+              true,
+              "Needs your answer",
+              "These changed while the foods were one. Only you can say which food they are about.",
+            )}
+            {list(
+              false,
+              "Saved while they were one food",
+              "What you leave open counts for neither food.",
+            )}
+          </fieldset>
+          <p>
+            What other members’ own choices taught since the merge counts for
+            neither food.
+          </p>
+          <Effects result={shown} asked />
+          <button
+            type="button"
+            // A disabled button would lose the focus and could not say why.
+            aria-disabled={busy || !ready}
+            aria-describedby="food-split-reason"
+            onClick={split}
+          >
+            Split into two foods
+          </button>
+          <p id="food-split-reason">{why()}</p>
+        </>
+      )}
+      <p role="status">
+        {busy
+          ? saving
+            ? "Splitting the foods…"
+            : "Checking your answers…"
+          : error
+            ? ""
+            : note}
+      </p>
+      {error && (
+        <p role="alert">
+          {error}
+          {unanswered
+            ? " It is not known whether the foods were split. Split them again to find out. It cannot happen twice."
+            : shown && " Your answers are still here."}
+        </p>
+      )}
+      {!shown && !busy && (
+        <button type="button" onClick={check}>
+          Try again
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Shares({
+  question,
+  nameOf,
+  given,
+  onType,
+  onCheck,
+}: {
+  question: BalanceQuestion;
+  nameOf: (id: string) => string;
+  given: Answer | undefined;
+  onType: (food: string, share: string) => void;
+  onCheck: () => void;
+}) {
+  const boxes = useRef<Record<string, HTMLInputElement | null>>({});
+  const { unit, now, left, foods, had } = question;
+  const shares = isShares(given) ? given : {};
+  const words = unit === "presence";
+  const place = stockIn(question).toLowerCase();
+  const later = laterOf(question);
+  const empty = foods.filter((food) => !shares[food]?.trim());
+  const over = !!left?.startsWith("-");
+  return (
+    <>
+      <span>
+        {words ? now : sum(now, unit)} now
+        {question.estimated && " (estimated)"}
+        {question.needs_count && " (needs a count)"}. When they were merged,{" "}
+        {foods
+          .map(
+            (food) =>
+              `${nameOf(food)} had ${had[food] === null ? "nothing" : sum(had[food], unit)}`,
+          )
+          .join(" and ")}
+        .
+      </span>
+      {later && <span>{later}</span>}
+      <div className="split-shares">
+        {foods.map((food) => {
+          const share = shares[food] ?? "";
+          const wrong = !!share.trim() && !fits(share, unit);
+          const label = `${nameOf(food)}, share of ${place}`;
+          return (
+            <label key={food}>
+              {nameOf(food)}
+              {words ? (
+                <select
+                  aria-label={label}
+                  value={share}
+                  onChange={(e) => {
+                    onType(food, e.target.value);
+                    onCheck();
+                  }}
+                >
+                  <option value="">Choose</option>
+                  {WORDS.map((word) => (
+                    <option key={word}>{word}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  ref={(box) => {
+                    boxes.current[food] = box;
+                  }}
+                  aria-label={label}
+                  aria-invalid={wrong}
+                  autoComplete="off"
+                  value={share}
+                  onChange={(e) => onType(food, e.target.value)}
+                  onBlur={onCheck}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") onCheck();
+                  }}
+                />
+              )}
+              {wrong && (
+                <span>Give an amount of 0 or more, such as 12.5 or 1/3.</span>
+              )}
+            </label>
+          );
+        })}
+      </div>
+      {left !== null && (
+        <span>
+          {over
+            ? `${sum(left.slice(1), unit)} too much`
+            : left === "0"
+              ? "Nothing left to assign"
+              : `${sum(left, unit)} left to assign`}
+        </span>
+      )}
+      {left !== null && !over && empty.length === 1 && (
+        <button
+          type="button"
+          onClick={() => {
+            onType(empty[0], left);
+            boxes.current[empty[0]]?.focus();
+            onCheck();
+          }}
+        >
+          Give {nameOf(empty[0])} the {sum(left, unit)} left
+        </button>
+      )}
+    </>
+  );
+}
+
+function Choice({
+  question,
+  nameOf,
+  given,
+  onChoose,
+}: {
+  question: FoodQuestion;
+  nameOf: (id: string) => string;
+  given: Answer | undefined;
+  onChoose: (food: string | null) => void;
+}) {
+  const { kind, foods, proposed, required, now, had, count } = question;
+  const title = titleOf(question);
+  const options = [...foods, ...(required ? [] : [NEITHER])];
+  return (
+    <>
+      {VALUES.includes(kind) && had && (
+        <span>
+          {now ? `${now} now` : "Cleared since"}. When they were merged,{" "}
+          {foods
+            .map((food) => `${nameOf(food)} had ${had[food] ?? "none"}`)
+            .join(" and ")}
+          . The food you choose gets what is saved now, and the other gets back
+          what it had.
+        </span>
+      )}
+      {!!count && (
+        <span>Taught {count === 1 ? "once" : `${count} times`} since.</span>
+      )}
+      {question.replaced && <span>A later measurement replaced it.</span>}
+      <div className="split-foods">
+        {options.map((food) => {
+          const name = food === NEITHER ? "Neither food" : nameOf(food);
+          return (
+            <label key={food}>
+              <input
+                type="radio"
+                name={question.id}
+                aria-label={`${name}${food === proposed ? " (proposed)" : ""} for ${title}`}
+                checked={given !== undefined && (given ?? NEITHER) === food}
+                onChange={() => onChoose(food === NEITHER ? null : food)}
+              />
+              {name}
+              {food === proposed && " (proposed)"}
+            </label>
+          );
+        })}
+      </div>
+    </>
+  );
+}

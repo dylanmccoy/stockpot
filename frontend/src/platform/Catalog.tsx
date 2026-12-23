@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState } from "react";
 import { FoodMerge } from "./FoodMerge";
-import { PastMerges } from "./FoodMergeUndo";
+import { PastMerges, type Ending } from "./FoodMergeUndo";
 import { readable } from "./readableAmount";
 import { stockAction } from "./StockPanel";
 import { usePanelRequest } from "./usePanelRequest";
@@ -439,6 +439,7 @@ export function CatalogPanel({
   const [merged, setMerged] = useState("");
   /** The food that undoing a merge parted from the one that is open. */
   const [parted, setParted] = useState<Detail | null>(null);
+  const [ending, setEnding] = useState<Ending>("undo");
   const [undos, setUndos] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const [attention, setAttention] = useState<Attention[] | null>(null);
@@ -475,8 +476,8 @@ export function CatalogPanel({
       // The button that had the focus is gone with the retired food.
       heading.current?.focus();
     });
-  /** Shows both foods of an undone merge, with the one that was kept open. */
-  const showParted = (source: string, survivor: string) =>
+  /** Shows both foods of a merge that ended, with the one that was kept open. */
+  const showParted = (source: string, survivor: string, how: Ending) =>
     void run(async () => {
       const other = await read<Detail>(
         "/catalog/foods/" + encodeURIComponent(source),
@@ -484,6 +485,7 @@ export function CatalogPanel({
       if (!other) return;
       await open(survivor);
       setParted(other);
+      setEnding(how);
       setUndos((count) => count + 1);
       // The button that had the focus is gone with the preview.
       heading.current?.focus();
@@ -553,9 +555,10 @@ export function CatalogPanel({
             </p>
           )}
           {parted && (
-            <section aria-label="Foods after the undo">
+            <section aria-label={"Foods after the " + ending}>
               <p role="status">
-                The merge was undone. These are two foods again.
+                The merge was {ending === "split" ? "split" : "undone"}. These
+                are two foods again.
               </p>
               {[parted, detail].map((food) => (
                 <section key={food.id} aria-label={food.name}>

@@ -6,6 +6,7 @@ import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 const MOVES: Record<string, string> = {
   transfer: "moved by a food merge",
   transfer_back: "moved back by undoing a food merge",
+  split: "moved by splitting a food merge",
 };
 /** What a line of stock history did. */
 export const stockAction = (action: string) => MOVES[action] ?? action;
