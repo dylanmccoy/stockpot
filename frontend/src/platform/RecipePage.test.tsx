@@ -378,8 +378,8 @@ test.each([true, false])(
       view.rerender(page({ recipe, kitchen }));
       expect(inputs()).toEqual([
         lines[0] + "Plan: 60 g",
-        lines[1] + "Plan: 10 g",
-        lines[2] + "Plan: 100 g",
+        lines[1] + (complete ? "Plan: 10 g" : "Plan: amount unknown"),
+        lines[2] + (complete ? "Plan: 100 g" : "Plan: amount unknown"),
         lines[3] + "Plan: 120 g",
         lines[4],
       ]);
@@ -500,7 +500,12 @@ const cases: Record<string, Case> = {
     changes: {
       nuts1: { food: "almonds", selection: { substitute: "almonds" } },
     },
-    notes: ["", "Plan: 5 g, with almonds (substitute)", "", UNSCALED],
+    notes: [
+      "",
+      "Plan: amount unknown, with almonds (substitute)",
+      "",
+      UNSCALED,
+    ],
     made: UNSCALED,
   },
   "with a stronger substitute for one of two foods": {
@@ -609,45 +614,47 @@ test("a line that has no amount to scale gets no note", async () => {
   expect(yields()[0]).toBe("Porridge — 500 gPlan: 1000 g");
 });
 
-const held = { scale_mode: "fixed" } as const;
-test.each<
-  [string, string, number, Partial<EngineeringInput>, string[], string[]]
->([
-  [
-    "always takes 30 g of the oats",
-    "2",
-    0,
-    held,
-    ["30", "10", "130", "120"],
-    ["", "Plan: 10 g", "Plan: 130 g", UNSCALED, UNSCALED],
-  ],
-  [
-    "always takes 60 g of the bowl",
-    "2",
-    3,
-    held,
-    ["60", "10", "100", "60"],
-    ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", "", UNSCALED],
-  ],
-  [
-    "takes the bowl by a factor of its own",
-    "2",
-    3,
-    { scale_mode: "custom", custom_factor: "3/2" },
-    ["60", "10", "100", "90"],
-    ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", UNSCALED, UNSCALED],
-  ],
-  [
-    "doubles the nuts at its own size",
-    "1",
-    1,
-    { scale_mode: "custom", custom_factor: "2" },
-    ["30", "10", "50", "60"],
-    ["", "Plan: 10 g", "", UNSCALED, UNSCALED],
-  ],
-])(
-  "a recipe that %s, at scale %s",
-  async (_, scale, position, share, amounts, notes) => {
+type Held = {
+  scale: string;
+  /** Which of the five inputs the recipe holds, and how. */
+  position: number;
+  share: Partial<EngineeringInput>;
+  amounts: string[];
+  notes: string[];
+};
+const holding: Record<string, Held> = {
+  "always takes 30 g of the oats": {
+    scale: "2",
+    position: 0,
+    share: { scale_mode: "fixed" },
+    amounts: ["30", "10", "130", "120"],
+    notes: ["", "Plan: 10 g", "Plan: 130 g", UNSCALED],
+  },
+  "always takes 60 g of the bowl": {
+    scale: "2",
+    position: 3,
+    share: { scale_mode: "fixed" },
+    amounts: ["60", "10", "100", "60"],
+    notes: ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", UNSCALED],
+  },
+  "takes the bowl by a factor of its own": {
+    scale: "2",
+    position: 3,
+    share: { scale_mode: "custom", custom_factor: "3/2" },
+    amounts: ["60", "10", "100", "90"],
+    notes: ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", UNSCALED],
+  },
+  "doubles the nuts at its own size": {
+    scale: "1",
+    position: 1,
+    share: { scale_mode: "custom", custom_factor: "2" },
+    amounts: ["30", "10", "50", "60"],
+    notes: ["", "Plan: 10 g", "", UNSCALED],
+  },
+};
+test.each(Object.entries(holding))(
+  "a recipe that %s does not say what it makes",
+  async (_, { scale, position, share, amounts, notes }) => {
     const recipe = porridge(true);
     const lines = written(recipe);
     const all = recipe.document.engineering!.actions.flatMap((a) => a.inputs);
@@ -658,9 +665,20 @@ test.each<
     expect(inputs().slice(0, 4)).toEqual(
       lines.slice(0, 4).map((text, i) => text + notes[i]),
     );
-    expect(yields()[0]).toBe("Porridge — 500 g" + notes[4]);
+    expect(yields()[0]).toBe("Porridge — 500 g" + UNSCALED);
   },
 );
+
+test("a draft works nothing out from a total that may disagree with its line", async () => {
+  const recipe = porridge(false);
+  // The line grew after its total was written, so 100 g is not what is left of 200 g.
+  recipe.document.ingredients[0] = lineOf("oats", "100 g oats", ["100 g oats"]);
+  saved = porridgePlan(recipe, "2", DOUBLED);
+  renderPanel(page({ recipe }));
+  await loaded();
+  expect(inputs()[0]).toBe("100 g oats 30Plan: 60 g");
+  expect(inputs()[2]).toBe("100 g oats (remainder)Plan: amount unknown");
+});
 
 test("actions follow a preview at once, and never a plan for an earlier revision", async () => {
   const recipe = porridge(true);

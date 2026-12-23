@@ -165,7 +165,7 @@ const NOT_WORKED_OUT =
 const inputsOf = (document: Document) =>
   (document.engineering?.actions ?? []).flatMap((action) => action.inputs);
 
-/** The factor the recipe holds a share at, whatever the cooking scale. */
+/** The factor the recipe holds a share at, or undefined when it follows the cooking scale. */
 const heldAt = ({ scale_mode, custom_factor }: EngineeringInput) =>
   scale_mode === "fixed"
     ? "1"
@@ -184,7 +184,7 @@ function onlyScales(
     requirements = [],
   }: Pick<CookPlanView, "scale" | "requirements">,
 ) {
-  const follows = (factor = scale) => toNumber(factor) === toNumber(scale);
+  const follows = (factor: string) => toNumber(factor) === toNumber(scale);
   const unread = document.ingredients.some(
     ({ id, interpretation }) =>
       !requirements.some((req) => req.ingredient_id === id) ||
@@ -195,7 +195,7 @@ function onlyScales(
     requirements.every(
       (req) => req.included && !foodOf(req) && follows(req.scale_factor),
     ) &&
-    inputsOf(document).every((input) => follows(heldAt(input)))
+    inputsOf(document).every((input) => follows(heldAt(input) ?? scale))
   );
 }
 
@@ -226,8 +226,7 @@ export function inputNote(
     formatAmount(input.quantity, unitIn(graph, input));
   if (input.source === "output") {
     // Using a whole result, or a share of an unmeasured one, is not an unknown amount.
-    if (!planned || (input.scale_mode === "fixed" && planned === written))
-      return null;
+    if (!planned) return null;
     if (!onlyScales(document, plan)) return NOT_WORKED_OUT;
     return planned === written ? null : planned;
   }
@@ -242,11 +241,13 @@ export function inputNote(
     !input.remainder
   )
     return changes.map((note) => note.text).join(", ") || null;
-  const amount = planned ?? "amount unknown";
+  // A draft's total can disagree with its line, so only a share with its own amount is sure.
+  const sure = graph.complete || input.quantity !== undefined ? planned : null;
+  const amount = sure ?? "amount unknown";
   const foods = changes.flatMap((note) => note.food ?? []).join(" and ");
   if (foods && severalFoods(document, input.source_id))
     return `${amount}, with ${foods}`;
-  if (foods) return planned ? `${amount} ${foods}` : `${foods}, ${amount}`;
+  if (foods) return sure ? `${amount} ${foods}` : `${foods}, ${amount}`;
   // A share the recipe holds can differ from what is written even at the recipe's own size.
   const changed =
     toNumber(plan.scale ?? "1") !== 1 ||
