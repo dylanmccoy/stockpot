@@ -109,7 +109,9 @@ test("stale 409 conflict preserves edited content", async () => {
         unresolved_count: 0,
       },
     })
-    .mockRejectedValueOnce(new RequestError("Recipe changed", 409));
+    .mockRejectedValueOnce(
+      new RequestError("This recipe changed.", 409, { code: "recipe_changed" }),
+    );
   const user = userEvent.setup();
 
   renderPanel(

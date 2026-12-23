@@ -13,6 +13,7 @@ from platform_app.database import one
 from platform_app.measurements import ALIASES, US, METRIC, UK, unit_info
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
+from platform_app.stale import stale_edit
 
 Mode = Literal["quantity", "presence", "always", "untracked"]
 Presence = Literal["available", "low", "out", "unknown"]
@@ -147,7 +148,7 @@ def change(c, actor, p):
     row = one(c, "SELECT * FROM stock_balances WHERE " + where, **key)
     version = row["version"] if row else 0
     if version != p.expected_version:
-        raise HTTPException(409, "Stock changed. Reload the current balance.")
+        raise stale_edit("stock_changed", "Stock changed. Reload the current balance.", version=version)
     before = row["value"] if row else ("0" if mode == "quantity" else "unknown")
     before_est = bool(row["estimated"]) if row else False
     if target:

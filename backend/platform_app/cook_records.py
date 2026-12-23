@@ -11,6 +11,7 @@ from platform_app import cook_plan, operations, stock
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
+from platform_app.stale import stale_edit
 
 
 class Strict(BaseModel):
@@ -50,10 +51,11 @@ def review(engine, actor, recipe_id, payload):
             raise HTTPException(409, "Restore the recipe before reviewing a new cook")
         plan = cook_plan.read_plan(c, actor, recipe_id)
         if plan["version"] != payload.version or plan["revision_id"] != payload.revision_id:
-            raise HTTPException(409, "Plan changed. Reload before reviewing.")
+            raise stale_edit("cooking_plan_changed", "Plan changed. Reload before reviewing.", version=plan["version"])
         actual = {r["requirement_id"]: (r["choice_id"], r["food_id"]) for r in plan["stock_check"]["rows"]}
         if actual != payload.choices:
-            raise HTTPException(409, "Cooking choices changed. Reload the plan before reviewing.")
+            raise stale_edit("cooking_plan_changed", "Cooking choices changed. Reload the plan before reviewing.",
+                             version=plan["version"])
         rows = []
         for row in plan["stock_check"]["rows"]:
             needed = row.get("needed")

@@ -20,6 +20,7 @@ from platform_app.image_copy import MAX_UPLOAD_BYTES, ImageRefused, check_type, 
 from platform_app.imports import keep_bytes, origin_url, release_bytes, stored_bytes
 from platform_app.observations import Observation, record
 from platform_app.recipes import Document, Save, StrictModel, execute, uid, write_recipe
+from platform_app.stale import stale_edit
 
 
 class Edit(StrictModel):
@@ -156,7 +157,7 @@ def _changed(row, message):
 def _current(connection, actor, source_id, version):
     row = _row(connection, actor, source_id)
     if row["version"] != version:
-        raise _changed(row, "This transcript changed elsewhere.")
+        raise stale_edit("transcript_changed", "This transcript changed elsewhere.", version=row["version"])
     return row
 
 

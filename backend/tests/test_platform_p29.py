@@ -19,6 +19,7 @@ def test_package_check_rejects_changed_default_and_replays_confirmed_operations(
         purchase_size(client, auth, food, "g", "1000", version=1)
         rejected = client.post("/api/stock/recalibrate-package", headers=auth, json=body)
         assert rejected.status_code == 409
+        assert (rejected.json()["detail"]["code"], rejected.json()["detail"]["version"]) == ("package_size_changed", 2)
         assert balance(client, auth, food) == "400"
         updated = {**body, "expected_default_version": 2}
         saved = client.post("/api/stock/recalibrate-package", headers=auth, json=updated)
