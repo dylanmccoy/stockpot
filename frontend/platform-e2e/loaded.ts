@@ -30,6 +30,10 @@ export async function recipeLoaded(page: Page) {
   ).toHaveCount(0);
 }
 
-/** Wait until kitchen view has its saved settings. Until then a message sits above the page. */
-export const settingsLoaded = (page: Page) =>
-  expect(page.getByText("Loading your settings…")).toHaveCount(0);
+/** Wait until kitchen view is open with its saved settings. Until then a message sits above the page. */
+export async function settingsLoaded(page: Page) {
+  await expect(
+    page.getByRole("button", { name: "Exit kitchen view" }),
+  ).toBeVisible();
+  await expect(page.getByText("Loading your settings…")).toHaveCount(0);
+}
