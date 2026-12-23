@@ -74,7 +74,13 @@ export type MergePreview = {
   survivor: Side;
   categories: Category[];
   buckets: Bucket[];
-  tracking: { source: string; survivor: string; proposed: string };
+  tracking: {
+    source: string;
+    survivor: string;
+    proposed: string;
+    /** The mode if the survivor keeps its own, in the category chosen so far. */
+    kept: string;
+  };
   conflicts: Conflict[];
   not_listed: string[];
   confirmable: boolean;
@@ -290,15 +296,20 @@ function question(conflict: Conflict, result: MergePreview) {
         help: "",
         answers: answers(category(survivor), category(source)),
       };
-    case "tracking":
+    case "tracking": {
+      // Without a setting of its own, the rows after the first are of categories.
+      const mode = own?.record?.scope === "food" && own.record.mode;
       return {
         title: `${other?.name ?? retired} is tracked in another way`,
         help: "",
         answers: answers(
-          own ? valueOf(own) : tracking.survivor,
+          mode
+            ? valueOf(own)
+            : `no setting of its own, which gives ${tracking.kept}`,
           other ? valueOf(other) : tracking.source,
         ),
       };
+    }
     case "duplicate":
       return {
         title: `${other?.name} would be saved twice`,
@@ -336,7 +347,11 @@ function treatmentText(row: Row, survivor: string, asked: boolean) {
       return row.private ? "Carries over" : "Carries over to " + survivor;
     case "retire":
       if (row.private) return "Their choice for the surviving food stays";
-      return row.kind === "food" ? "Would be retired" : "No longer used";
+      if (row.kind === "food") return "Would be retired";
+      // A category and its setting still serve its other foods.
+      return row.kind === "category" || row.record?.scope === "category"
+        ? "Not used by " + survivor
+        : "No longer used";
     case "outranked":
       return row.kind === "setting"
         ? `Does not decide, because ${row.outranked_by} has its own setting`
@@ -571,9 +586,19 @@ export function FoodMerge({ food }: { food: Food }) {
   }
 
   const result = shown?.result;
-  const undecided = result?.conflicts.filter((c) => !decisions[c.id]) ?? [];
+  const conflicts = result?.conflicts ?? [];
+  const impossible = conflicts.some((c) => !c.allowed.length);
+  const undecided = conflicts.filter(
+    (c) => c.allowed.length && !decisions[c.id],
+  );
+  // The rows follow the last reply, which may not have taken the decision on screen yet.
   const waiting = new Set(
-    undecided.flatMap((c) => c.rows.map((row) => placeOf(row.kind, row.ref))),
+    conflicts
+      .filter(
+        (c) =>
+          c.allowed.length && (!c.decision || c.decision !== decisions[c.id]),
+      )
+      .flatMap((c) => c.rows.map((row) => placeOf(row.kind, row.ref))),
   );
   const changed = new Set(shown?.changes.map((change) => change.place));
   const kept = result ? foodName(result.survivor) : "";
@@ -646,7 +671,9 @@ export function FoodMerge({ food }: { food: Food }) {
                       <fieldset key={conflict.id}>
                         <legend>
                           {title}
-                          {!decisions[conflict.id] && " · not decided"}
+                          {!conflict.allowed.length
+                            ? " · cannot be merged"
+                            : !decisions[conflict.id] && " · not decided"}
                         </legend>
                         {help && <p>{help}</p>}
                         {conflict.allowed.map((choice) => (
@@ -710,9 +737,11 @@ export function FoodMerge({ food }: { food: Food }) {
                 Merge foods
               </button>
               <p id="merge-reason">
-                {undecided.length
-                  ? `Decide ${undecided.length} more first. Merging is also not available yet.`
-                  : "Merging is not available yet. This only previews it."}
+                {impossible
+                  ? "These foods cannot be merged, because their forms are different."
+                  : undecided.length
+                    ? `Decide ${undecided.length} more first. Merging is also not available yet.`
+                    : "Merging is not available yet. This only previews it."}
               </p>
             </>
           )}

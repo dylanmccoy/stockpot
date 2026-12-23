@@ -841,3 +841,44 @@ def test_rows_in_a_conflict_are_never_cut(kitchen):
     asked = {row["ref"] for conflict in result["conflicts"] for row in conflict["rows"]}
     assert len(asked) == 2 and asked <= {row["ref"] for row in found["rows"]}
     assert found["row_count"] == 56 and found["rows_truncated"] and len(found["rows"]) > 50
+
+
+# Found by the attack pass
+
+
+def test_a_replaced_measurement_is_listed(kitchen):
+    a, b = kitchen.pair()
+    food = {"id": a, "name": "Scallions A"}
+    before = measurement(kitchen.client, food, "old", source="old scale")
+    listed = kitchen.preview(a, b)
+    measurement(kitchen.client, food, "new", source="new scale", supersedes=before["id"])
+    after = kitchen.preview(a, b)
+    assert [(row["record"]["source"], row["treatment"]) for row in rows(after, "evidence")] == [
+        ("old scale", "unchanged"), ("new scale", "resolve")]
+    assert ("evidence", before["id"]) in changed(listed, after)
+
+
+def test_keeping_a_mode_names_the_one_it_gives(kitchen):
+    a, b = kitchen.food("Scallions A", HERBS), kitchen.food("Scallions B", PRODUCE)
+    kitchen.track(a, "quantity")
+    tracking = "tracking:" + a
+    for category_choice in ("keep", "redirect"):
+        named = kitchen.preview(a, b, category=category_choice)["tracking"]["kept"]
+        kept = kitchen.preview(a, b, category=category_choice, **{tracking: "keep"})
+        assert kept["tracking"]["proposed"] == named
+
+
+def test_a_category_setting_behind_a_mode_is_part_of_the_conflict(kitchen):
+    a, b = kitchen.pair()
+    kitchen.track(a, "presence")
+    before = only(conflicts(kitchen.preview(a, b), "tracking"))
+    kitchen.track(PRODUCE, "always", "category")
+    after = only(conflicts(kitchen.preview(a, b), "tracking"))
+    assert before["rows"] != after["rows"], "The browser asks again when these differ"
+
+
+def test_an_unknown_decision_never_fails(kitchen):
+    a, b = kitchen.pair()
+    body = json.dumps({"source_id": a, "survivor_id": b, "decisions": {"\ud800": "keep"}})
+    refused = kitchen.client.post(URL, content=body, headers={"Content-Type": "application/json"})
+    assert refused.status_code == 422, refused.text

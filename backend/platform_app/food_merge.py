@@ -68,8 +68,8 @@ def work_out(connection, actor, source_id, survivor_id, *, redirects, decisions)
     merge.resets()
     merge.evidence()
     buckets = merge.balances(tracking)
-    if unknown := sorted(decisions.keys() - {conflict["id"] for conflict in merge.conflicts}):
-        raise HTTPException(422, f"There is no such conflict to decide: {unknown[0]}")
+    if decisions.keys() - {conflict["id"] for conflict in merge.conflicts}:
+        raise HTTPException(422, "A decision names a conflict that does not exist. Preview again.")
     return merge, {"source": _named(asked[0], source), "survivor": _named(asked[1], survivor), "rows": merge.rows,
                    "buckets": buckets, "tracking": tracking, "conflicts": merge.conflicts,
                    "confirmable": all(conflict["decision"] for conflict in merge.conflicts)}
@@ -128,10 +128,13 @@ class Merge:
                                "allowed": list(allowed), "decision": decision})
         return decision
 
-    def _pick(self, kind, own, others):
-        """Ask about each row that disagrees with `own`, and return the one that counts."""
-        chosen = [row for name, row in others
-                  if self._decide(f"{kind}:{name}", kind, [row, own] if own else [row], (KEEP, REDIRECT)) == REDIRECT]
+    def _pick(self, kind, own, others, behind=()):
+        """Ask about each row that disagrees with `own`, and return the one that counts.
+
+        `behind` holds rows that can decide what keeping means, so a change to one asks again.
+        """
+        chosen = [row for name, row in others if self._decide(
+            f"{kind}:{name}", kind, [row, *([own] if own else []), *behind], (KEEP, REDIRECT)) == REDIRECT]
         if len(chosen) > 1:
             raise HTTPException(422, "Only one value can replace the survivor's")
         return chosen[0] if chosen else own
@@ -217,7 +220,9 @@ class Merge:
         own = rows.get(self.survivor.id)
         others = [(food, row) for food, row in rows.items() if row is not own and row["record"]["mode"]]
         alike = [row for _, row in others if possible == {row["record"]["mode"]}]
-        winner = self._pick("tracking", own, [(food, row) for food, row in others if row not in alike])
+        kept = tracking.with_category(self.survivor.id, self.category).choose(self.survivor.id)["value"]
+        winner = self._pick("tracking", own, [(food, row) for food, row in others if row not in alike],
+                            behind=() if own and own["record"]["mode"] else shared)
         if winner is own and alike and not (own and own["record"]["mode"]):
             winner = alike[0]  # The mode stays the same, so a setting that only another food has carries over.
         if winner:
@@ -229,6 +234,8 @@ class Merge:
                     row["outranked_by"] = reference(winner)
         proposed = tracking.with_category(self.survivor.id, self.category).choose(self.survivor.id)["value"]
         return {"source": source_mode, "survivor": survivor_mode, "proposed": proposed,
+                # What the survivor would do without a setting from the source, in the category chosen so far.
+                "kept": kept,
                 "changed": [side.id for side, mode in ((self.source, source_mode), (self.survivor, survivor_mode))
                             if mode != proposed]}
 
@@ -313,9 +320,10 @@ class Merge:
         return winners
 
     def evidence(self):
-        for entry in measurement_evidence.list_evidence(self.connection, self.actor):
-            if entry.get("food_id") in self.members:
-                self._add("evidence", entry, entry["food_id"], self.survivor.id)
+        """One that a later measurement replaced is never read again, so it stays with its own food."""
+        for entry in measurement_evidence.every_entry(self.connection, self.actor):
+            if (food := entry.get("food_id")) in self.members:
+                self._add("evidence", entry, food, food if entry["superseded"] else self.survivor.id)
 
     def balances(self, tracking):
         """Add amounts only where unit, state and basis are equal. Every amount stays in some bucket."""

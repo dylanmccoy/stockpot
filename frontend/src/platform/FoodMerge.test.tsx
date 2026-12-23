@@ -103,6 +103,7 @@ function reply(changes: Partial<MergePreview> = {}): MergePreview {
       source: "quantity",
       survivor: "quantity",
       proposed: "quantity",
+      kept: "quantity",
     },
     conflicts: [],
     not_listed: [
@@ -596,10 +597,70 @@ test("each kind of conflict says what its answers do", async () => {
   for (const label of [
     "Keep the surviving food’s: Herbs",
     "Use the retired food’s: no category",
-    "Keep the surviving food’s: quantity",
+    "Keep the surviving food’s: no setting of its own, which gives quantity",
     "Use the retired food’s: always",
     "Stop using it",
   ])
     expect(within(decisions).getByLabelText(label)).toBeVisible();
   expect(decisions).toHaveTextContent("it would link the food to itself");
+});
+
+test("foods that cannot be merged ask for no decision", async () => {
+  await open(
+    reply({
+      confirmable: false,
+      conflicts: [
+        {
+          id: "form",
+          kind: "form",
+          rows: [
+            { kind: "food", ref: "a" },
+            { kind: "food", ref: "b" },
+          ],
+          allowed: [],
+          decision: null,
+        },
+      ],
+    }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Merge foods" }),
+  ).toHaveAccessibleDescription(
+    "These foods cannot be merged, because their forms are different.",
+  );
+  expect(screen.queryByText(/not decided|Depends on a decision/)).toBeNull();
+});
+
+test("a decision that was not sent says so on its rows", async () => {
+  let fail = false;
+  const answer = packs();
+  await open((body: Record<string, unknown>) => (fail ? lost() : answer(body)));
+  fail = true;
+  fireEvent.click(screen.getByLabelText(/Use the retired food’s: 50 g/));
+  await screen.findByRole("alert");
+  expect(
+    within(records()).getAllByText("Depends on a decision above"),
+  ).toHaveLength(2);
+});
+
+test("a category and its setting are never called unused", async () => {
+  await open(
+    reply({
+      categories: [
+        foods,
+        category([row("category", "Herbs", { treatment: "retire" })]),
+        category([
+          row("setting", "s", {
+            name: "Herbs",
+            treatment: "retire",
+            record: { scope: "category", mode: "presence" },
+          }),
+        ]),
+      ],
+    }),
+  );
+  expect(
+    within(records()).getAllByText("Not used by Green onions"),
+  ).toHaveLength(2);
+  expect(within(records()).queryByText("No longer used")).toBeNull();
 });

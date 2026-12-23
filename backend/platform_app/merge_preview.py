@@ -92,6 +92,8 @@ class _Preview:
         """What would happen to a row of the household or this member."""
         if winner:
             return "outranked"
+        if row["kind"] == "evidence" and row["record"]["superseded"]:
+            return "unchanged"
         if row["proposed"] is None or row["kind"] == "food" and row["binding"] != self.survivor:
             return "retire"
         if row["binding"] == row["proposed"]:
