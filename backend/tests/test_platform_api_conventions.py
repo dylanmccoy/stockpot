@@ -95,7 +95,8 @@ def test_a_list_summarises_records_the_get_route_returns_whole(platform):
     assert listed[fork["id"]] == {
         "id": fork["id"], "revision_id": fork["revision_id"], "number": 1, "title": "Soup (variant)", "archived": False,
         "outputs": fork["document"]["outputs"], "source_revision_id": soup["revision_id"], "family_id": soup["id"],
-        "family_title": "Soup"}
+        "family_title": "Soup",
+        "picture": {"kind": None, "version": 0, "updated_at": None, "photo": None, "drawing": None}}
 
 
 # What a `PUT` may leave out, because it is not part of the record.

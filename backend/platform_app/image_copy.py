@@ -46,14 +46,16 @@ def check_type(media_type):
         raise ImageRefused(415, "Use a JPEG or PNG image.")
 
 
-def sanitize(data, media_type):
-    """An upright still copy holding pixels only, or ImageRefused."""
+def sanitize(data, media_type, max_side=None):
+    """An upright still copy holding pixels only, or ImageRefused. `max_side` shrinks a larger one to fit."""
     check_type(media_type)
     if not data.startswith(SIGNATURES[media_type]):
         raise ImageRefused(415, "This file is not the image type it claims to be.")
     try:
         with _decoding:
             image, options = _upright(data, media_type)
+            if max_side and max(image.size) > max_side:
+                image = _shrunk(image, max_side)
             target = io.BytesIO()
             image.save(target, **options)
     except ImageRefused:
@@ -93,6 +95,13 @@ def _upright(data, media_type):
     image = image.copy()
     image.info = {}  # Encoders write comments, profiles and resolution found here.
     return image, options
+
+
+def _shrunk(image, max_side):
+    """Blending needs real shades, which a palette or one bit cannot hold."""
+    image = image.convert({"1": "L", "P": "RGB"}.get(image.mode, image.mode))
+    image.thumbnail((max_side, max_side), Image.Resampling.LANCZOS)
+    return image
 
 
 def _check_rows(data):

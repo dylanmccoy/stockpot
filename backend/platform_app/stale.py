@@ -22,6 +22,7 @@ Code = Literal[
     "linked_recipe_changed",
     "meal_changed",
     "package_size_changed",
+    "picture_changed",
     "preview_changed",
     "proposal_changed",
     "recipe_changed",

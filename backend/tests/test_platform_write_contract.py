@@ -69,6 +69,7 @@ UNKEYED = {
     "DELETE /api/cook-sessions/{cook_session_id}/cook-reviews/{review_id}": "names the review, which is cancelled once",
     "POST /api/imports": "the key is the X-Operation-Key header, covered by P02",
     "POST /api/image-sources": "the key is the X-Operation-Key header, covered by E03B1",
+    "PUT /api/recipes/{recipe_id}/picture/photo": "the key is the X-Operation-Key header, covered by H05",
     "POST /api/evaluation-bundles/import": "the key is the X-Operation-Key header, covered by P23B1b",
 }
 # Their replies name a recipe by id only, and still replay after it is removed.
@@ -101,6 +102,8 @@ STALE = {
     "DELETE /api/image-sources/{source_id}": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/recognize": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/recognize/accept": {"version": "transcript_changed"},
+    "PUT /api/recipes/{recipe_id}/picture/drawing": {"version": "picture_changed"},
+    "DELETE /api/recipes/{recipe_id}/picture": {"version": "picture_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
     "DELETE /api/meals/{meal_id}": {"version": "meal_changed"},
     "POST /api/meals/groceries": {"version": "meal_changed", "preview_digest": "preview_changed"},
@@ -263,14 +266,25 @@ class Kitchen:
         return self.send("POST", f"/api/recipes/{recipe['id']}/engineering-conversions",
                          {"base_revision": recipe["revision_id"], "document": graph(recipe, *actions)})
 
-    def image(self):
+    def upload(self, method, url, **headers):
         self.keys += 1
         picture = io.BytesIO()
         Image.new("RGB", (2, 2), "white").save(picture, "PNG")
-        response = self.client.post("/api/image-sources", content=picture.getvalue(), headers={
-            "Content-Type": "image/png", "X-Operation-Key": f"setup-{self.keys}"})
+        response = self.client.request(method, url, content=picture.getvalue(), headers={
+            "Content-Type": "image/png", "X-Operation-Key": f"setup-{self.keys}", **headers})
         assert response.is_success, response.text
         return response.json()
+
+    def image(self):
+        return self.upload("POST", "/api/image-sources")
+
+    def photo(self, recipe):
+        return self.upload("PUT", f"/api/recipes/{recipe['id']}/picture/photo", **{"X-Picture-Version": "0"})
+
+    def drawing(self):
+        recipe = self.recipe()
+        return recipe, self.send("PUT", f"/api/recipes/{recipe['id']}/picture/drawing", {
+            "version": 0, "dish_type": "soup", "color": "orange", "ingredients": ["squash"]})
 
     def exchange(self, answered=False):
         recipe = self.recipe()
@@ -435,6 +449,19 @@ def _(k):
 
 
 # Images
+
+
+@sample("PUT /api/recipes/{recipe_id}/picture/drawing")
+def choose_a_drawing(k):
+    recipe, picture = k.drawing()
+    return ({"recipe_id": recipe["id"]}, {"version": picture["version"], "dish_type": "stew", "color": "red",
+                                          "ingredients": ["tomato", "beans"]}, {"ingredients": ["beans", "tomato"]})
+
+
+@sample("DELETE /api/recipes/{recipe_id}/picture")
+def clear_a_picture(k):
+    recipe, picture = k.drawing()
+    return {"recipe_id": recipe["id"]}, {"version": picture["version"]}, {}
 
 
 @sample("PATCH /api/image-sources/{source_id}/transcript")
