@@ -270,7 +270,7 @@ def test_backup_status_staged_restore_and_never_overwrites_live(tmp_path):
             assert login.status_code == 200
             fresh_auth = {"Authorization": "Bearer " + login.json()["token"]}
 
-            recipes = client.get("/api/recipes", headers=fresh_auth).json()
+            recipes = client.get("/api/recipes", headers=fresh_auth).json()["recipes"]
             assert len(recipes) == 2
             # P03 groups and P08 revision 2 survive restore
             grouped = next(r for r in recipes if r["id"] == state["app1"]["recipe_id"])

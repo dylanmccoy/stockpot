@@ -247,7 +247,7 @@ def install(app, authenticate, engine):
     @app.get("/api/image-sources")
     def list_images(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return listing(connection, actor)
+            return {"image_sources": listing(connection, actor)}
 
     @app.get("/api/image-sources/{source_id}")
     def read_image_source(source_id: str, actor=Depends(authenticate)):

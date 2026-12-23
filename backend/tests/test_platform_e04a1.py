@@ -77,7 +77,7 @@ def test_invalid_yield_and_foreign_identities_change_nothing(client):
     document["outputs"] = [{"id": "temp:a", "label": "One"}, {"id": "temp:a", "label": "Two"}]
     assert edit(client, alice, recipe, "duplicate", document).status_code == 422
     assert client.get(url(recipe), headers=alice).json() == recipe
-    assert [r["id"] for r in client.get("/api/recipes", headers=alice).json()] == [recipe["id"]]
+    assert [r["id"] for r in client.get("/api/recipes", headers=alice).json()["recipes"]] == [recipe["id"]]
 
 
 def use(child, identity="temp:use", **fields):
@@ -142,7 +142,7 @@ def test_foreign_and_mismatched_links_are_rejected(client):
             ("duplicate", 422, use(mine, identity="someone-elses-use"))):
         response = save(client, alice, key, made("Parent", link))
         assert response.status_code == expected, (key, response.text)
-    assert len(client.get("/api/recipes", headers=alice).json()) == 2
+    assert len(client.get("/api/recipes", headers=alice).json()["recipes"]) == 2
     # Editing an existing parent is refused the same way and writes no revision.
     document = {**mine["document"], "components": [use(theirs)]}
     assert edit(client, alice, mine, "foreign-edit", document).status_code == 404
@@ -274,7 +274,7 @@ def test_links_survive_a_staged_backup_restore(client, app, tmp_path):
 def review(client, auth, *components):
     response = client.post("/api/components/review", headers=auth, json={"components": list(components)})
     assert response.status_code == 200, response.text
-    return response.json()
+    return response.json()["links"]
 
 
 def test_review_shows_both_revisions_without_editing_the_parent(client):
@@ -394,13 +394,13 @@ def test_link_edits_are_revisions_and_retries_replay(client, app):
     assert edit(client, auth, parent, "amount", document).json() == second
     assert edit(client, auth, parent, "stale", document).status_code == 409
     changes = client.get(url(parent) + "/compare", headers=auth, params={
-        "before": parent["revision_id"], "after": second["revision_id"]}).json()
+        "before": parent["revision_id"], "after": second["revision_id"]}).json()["changes"]
     assert [(c["field"], c["kind"], c["after"]["amount"]) for c in changes] == [("components", "replaced", "150")]
     removed = deepcopy(second["document"])
     del removed["components"], removed["outputs"]
     third = edit(client, auth, second, "removed", removed).json()
     changes = client.get(url(parent) + "/compare", headers=auth, params={
-        "before": second["revision_id"], "after": third["revision_id"]}).json()
+        "before": second["revision_id"], "after": third["revision_id"]}).json()["changes"]
     assert sorted((c["field"], c["kind"]) for c in changes) == [("components", "removed"), ("outputs", "removed")]
 
 

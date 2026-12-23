@@ -21,7 +21,7 @@ def test_authenticated_devices_and_households(platform):
 
 def test_fresh_installations_are_isolated(platform):
     alice = platform.register()
-    assert alice.get("/api/recipes").json() == []
+    assert alice.get("/api/recipes").json()["recipes"] == []
     child, parent = fixtures.linked_recipes(alice)
     output, = child["document"]["outputs"]
     link, = parent["document"]["components"]
@@ -36,7 +36,7 @@ def test_fresh_installations_are_isolated(platform):
         "title": "Foreign", "components": [{k: v for k, v in link.items() if k != "id"}]}})
     assert foreign.status_code == 404
     assert "Sauce" not in foreign.text
-    assert bob.get("/api/recipes").json() == []
+    assert bob.get("/api/recipes").json()["recipes"] == []
 
 
 def test_public_seed_records(platform):
@@ -105,7 +105,7 @@ def test_failed_save_rolls_back(platform):
     with fixtures.fail_after_write(platform.app.state.engine):
         with pytest.raises(IntegrityError, match="fixture failure"):
             fixtures.recipe(alice)
-    assert alice.get("/api/recipes").json() == []
+    assert alice.get("/api/recipes").json()["recipes"] == []
     assert save_counts(platform) == empty
     assert fixtures.recipe(alice)["number"] == 1
 
@@ -133,7 +133,7 @@ def test_populated_fixture_restart_and_restore(tmp_path):
         headers = {"Authorization": alice.headers["Authorization"]}
 
     def check_records(client):
-        assert sorted(r["id"] for r in client.get("/api/recipes").json()) == sorted(
+        assert sorted(r["id"] for r in client.get("/api/recipes").json()["recipes"]) == sorted(
             [child["id"], parent["id"]])
         for recipe in (child, parent):
             assert client.get("/api/recipes/" + recipe["id"]).json() == recipe
@@ -190,4 +190,4 @@ def test_fixture_cleanup_after_failure(tmp_path):
     assert failed.app.state.engine.pool is not pool
     assert client.portal is None
     with fixtures.temporary_platform(tmp_path) as clean:
-        assert clean.register().get("/api/recipes").json() == []
+        assert clean.register().get("/api/recipes").json()["recipes"] == []

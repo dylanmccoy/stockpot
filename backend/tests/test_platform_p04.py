@@ -177,7 +177,7 @@ def test_url_review_duplicates_retry_and_household_isolation(tmp_path, monkeypat
             copy = client.post("/api/imports/url", headers=alice,
                                json={**payload, "operation_id": "copy", "decision": "copy"})
             assert copy.status_code == 201 and copy.json()["id"] != draft["id"]
-            assert len(client.get("/api/recipes", headers=alice).json()) == 1
+            assert len(client.get("/api/recipes", headers=alice).json()["recipes"]) == 1
             assert client.post("/api/imports/url", headers=bob, json=payload).status_code == 201
             assert client.get(f"/api/imports/{draft['id']}", headers=bob).status_code == 404
             other = client.post("/api/imports/url", headers=alice,
@@ -199,7 +199,7 @@ def test_fetch_failure_offers_paste_without_mutation(tmp_path, monkeypatch):
                                    json={"operation_id": "blocked", "url": "https://example.org"})
             assert response.status_code == 422
             assert response.json()["detail"]["fallback"] == "paste"
-            assert client.get("/api/imports", headers=auth).json() == []
+            assert client.get("/api/imports", headers=auth).json()["imports"] == []
     finally:
         app.state.engine.dispose()
 
@@ -272,7 +272,7 @@ def test_challenge_page_offers_paste(tmp_path, monkeypatch):
                                  json={"operation_id": "challenge", "url": "https://example.org"})
             assert result.status_code == 422
             assert result.json()["detail"]["fallback"] == "paste"
-            assert client.get("/api/imports", headers=auth).json() == []
+            assert client.get("/api/imports", headers=auth).json()["imports"] == []
     finally:
         app.state.engine.dispose()
 
@@ -337,7 +337,7 @@ def test_pasted_origin_and_approved_review_preferred(tmp_path, monkeypatch):
             recheck = client.post("/api/imports/url", headers=auth,
                                   json={**payload, "operation_id": "recheck", "decision": "recheck"}).json()
             assert recheck["evidence"]["recheck_of"] == pasted["id"]
-            assert len(client.get("/api/recipes", headers=auth).json()) == 1
+            assert len(client.get("/api/recipes", headers=auth).json()["recipes"]) == 1
     finally:
         app.state.engine.dispose()
 

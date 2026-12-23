@@ -155,7 +155,7 @@ def test_personal_display_is_scoped(tmp_path):
         bob = client.post(url, headers=other, json={"mode": "personal"}).json()
         assert next(iter(alice["lines"].values()))[0]["text"] == "1/5 kg"
         assert next(iter(bob["lines"].values()))[0]["text"] == "200 g"
-        assert client.get("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth).json() == [pinned]
+        assert client.get("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth).json()["cook_reviews"] == [pinned]
         assert client.get("/api/recipes/" + r["id"], headers=other).json() == r
 
 

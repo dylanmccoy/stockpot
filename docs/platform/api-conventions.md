@@ -138,7 +138,6 @@ Revisit the version rule before anything outside this repository calls the API.
 | Prompt exchanges | `prompt_sha256` for the previewed prompt | [Stale edits](#stale-edits) |
 | `/conversions/{id}/decision` and `/evaluation-runs/{id}/resolve` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |
 | Foods | Lifecycle called `status` | [Approvals and states](#approvals-and-states) |
-| Lists of recipes, meals, cook records, cook reviews, engineering conversions, prompt exchanges, imports and image sources, and `/components/review` | Bare arrays | [Lists](#lists) |
 | Evaluation runs and food proposals | Stop at 50 without saying so | [Lists](#lists) |
 | Catalog search, a food's stock history in the catalog, and earlier imports of the same address | Stop at 20 without saying so | [Lists](#lists) |
 | Starting an import | Key sent as `X-Import-Key` | [Retried writes](#retried-writes) |
