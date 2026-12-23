@@ -224,6 +224,69 @@ for (const [name, document] of kinds) {
   });
 }
 
+for (const [size, viewport] of [
+  ["phone", phone.viewport],
+  ["desktop", { width: 1280, height: 800 }],
+] as const) {
+  test(`a plain recipe shows its planned amounts in kitchen view: ${size}`, async ({
+    page,
+    request,
+  }) => {
+    await page.setViewportSize(viewport);
+    const document = {
+      ...plain,
+      ingredients: [
+        graphed.ingredients[0],
+        { text: "A little honey to serve", unresolved: true },
+      ],
+    };
+    const { headers, title } = await setUp(page, request, document);
+    const { recipes } = await (
+      await request.get("/api/recipes", { headers })
+    ).json();
+    const url = "/api/recipes/" + recipes[0].id;
+    const recipe = await (await request.get(url, { headers })).json();
+    const saved = await request.put(url + "/cooking-plan", {
+      headers,
+      data: {
+        operation_id: "double",
+        base_revision: recipe.revision_id,
+        version: 0,
+        scale: "2",
+        selections: {},
+        checked: [],
+        component_choices: [],
+      },
+    });
+    expect(saved.ok(), await saved.text()).toBe(true);
+    await openRecipe(page, title);
+    await button(page, "Kitchen view").click();
+    await expect(page.getByText("Plan: 160 g oats")).toBeVisible();
+    await expect(
+      page.getByText("Plan: Not scaled, amount not recognised"),
+    ).toBeVisible();
+    expect(await noOverflow(page)).toBe(true);
+    await shot(page, "plain-plan-" + size);
+
+    const edited = await request.put(url, {
+      headers,
+      data: {
+        operation_id: "edit",
+        base_revision: recipe.revision_id,
+        document: { ...recipe.document, steps: [{ text: SOAK }] },
+      },
+    });
+    expect(edited.ok(), await edited.text()).toBe(true);
+    await openRecipe(page, title);
+    await button(page, "Kitchen view").click();
+    await expect(
+      page.getByText(/plan is for an earlier revision/),
+    ).toBeVisible();
+    await expect(page.getByText(/^Plan:/)).toHaveCount(0);
+    await shot(page, "plain-earlier-plan-" + size);
+  });
+}
+
 test("errors stay visible in kitchen view", async ({ page, request }) => {
   const { title } = await setUp(page, request, graphed);
   await openRecipe(page, title);
