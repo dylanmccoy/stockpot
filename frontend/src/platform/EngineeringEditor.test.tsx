@@ -4,6 +4,7 @@ import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 import type { Document } from "./api";
+import { carbonara } from "./connections.fixture";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -91,6 +92,63 @@ test("renaming an inline reference updates its prose and linked inputs", async (
   expect(screen.getByTestId("prose")).toHaveTextContent(
     "Reserve [B]. Use [B]. See literal [A].",
   );
+});
+
+/** Relinks the marked pasta water that Loosen yolks uses. Returns the link it leaves. */
+async function relinkReserve(doc: Document, source: string) {
+  let latest = doc;
+  function Editor() {
+    const [value, setValue] = useState(doc);
+    latest = value;
+    return <EngineeringEditor document={value} onChange={setValue} />;
+  }
+  render(<Editor />);
+  await userEvent
+    .setup()
+    .selectOptions(screen.getAllByLabelText("Linked source")[2], source);
+  expect(latest.steps).toEqual(doc.steps);
+  // As it would be sent.
+  return JSON.parse(JSON.stringify(latest.engineering!.actions[1].inputs[1]));
+}
+
+test.each([
+  ["a result", "output:drained", { source: "output", source_id: "drained" }],
+  [
+    "an ingredient",
+    "ingredient:pepper",
+    { source: "ingredient", source_id: "pepper" },
+  ],
+])(
+  "relinking to %s drops a reference that still marks the old source",
+  async (_, option, source) => {
+    expect(await relinkReserve(carbonara(), option)).toEqual({
+      ...source,
+      quantity: "150",
+    });
+  },
+);
+
+test("relinking keeps a reference that nothing else uses", async () => {
+  const doc = carbonara();
+  delete doc.engineering!.actions[0].outputs[1].reference;
+  expect(await relinkReserve(doc, "output:drained")).toEqual({
+    source: "output",
+    source_id: "drained",
+    quantity: "150",
+    reference: "A",
+  });
+});
+
+test("relinking drops the reference when the new source has its own", async () => {
+  const doc = carbonara();
+  const [boil, , toss] = doc.engineering!.actions;
+  delete boil.outputs[1].reference;
+  toss.inputs[0].reference = "B";
+  expect(await relinkReserve(doc, "output:drained")).toEqual({
+    source: "output",
+    source_id: "drained",
+    quantity: "150",
+  });
 });
 
 test.each([

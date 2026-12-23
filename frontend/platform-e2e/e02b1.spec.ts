@@ -262,6 +262,31 @@ test("drag and keyboard move the reserve to the same links", async ({
   );
 });
 
+test("relinking a marked input in the form can be saved", async ({
+  page,
+  request,
+}) => {
+  const { read } = await seed(page, request);
+  await open(page);
+  await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
+  // The new link gives a share of a result that has no total, so this is a draft.
+  await page.getByLabel("Complete graph").uncheck();
+  await page
+    .getByRole("group", { name: "Loosen yolks" })
+    .last()
+    .getByLabel("Linked source")
+    .last()
+    .selectOption("output:drained");
+  await pressEnter(page.getByRole("button", { name: "Save recipe" }));
+  await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
+  const saved = await read();
+  expect(
+    saved.document.engineering.actions.find((a) => a.id === "loosen")!
+      .inputs[1],
+  ).toMatchObject({ source_id: "drained", quantity: "150" });
+  expect(saved.document.steps[1].text).toBe("Loosen the yolks with [A].");
+});
+
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
