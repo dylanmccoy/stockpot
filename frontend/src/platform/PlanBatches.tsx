@@ -154,12 +154,18 @@ export function pathNames(uses: PlanUse[]) {
 export function PlanBatches({
   plan,
   choices,
+  dish,
+  outdated,
   onChange,
   onPreview,
   onMessage,
 }: {
   plan: PlanExpansion;
   choices: ComponentChoice[];
+  /** The dish of a meal these belong to. Every control then carries its name. */
+  dish?: string;
+  /** Whether the dish or its meal changed after these amounts were worked out. */
+  outdated?: boolean;
   /** Keep the edit for the next preview or save. */
   onChange: (next: ComponentChoice[]) => void;
   /** Keep the edit and recalculate now, because it regroups batches. */
@@ -170,7 +176,10 @@ export function PlanBatches({
   const batches = plan.batches ?? [];
   if (!uses.length && !plan.expansion?.problem) return null;
   const names = pathNames(uses);
-  const name = (path: string[]) => names.get(key(path)) ?? "Linked recipe";
+  const inDish = dish ? " in " + dish : "";
+  const name = (path: string[]) =>
+    (names.get(key(path)) ?? "Linked recipe") + inDish;
+  const Heading = dish ? "h5" : "h4";
   const chosen = (path: string[]) =>
     choices.find((c) => key(c.path) === key(path));
 
@@ -244,12 +253,18 @@ export function PlanBatches({
     );
 
   return (
-    <section aria-label="Linked recipes">
-      <h4>Linked recipes</h4>
+    <section aria-label={"Linked recipes" + inDish}>
+      <Heading>Linked recipes</Heading>
       <p>
-        Linked ingredients are not yet in stock readiness, grocery lists or cook
-        records. Portions you choose to buy are added to the grocery list.
+        {dish
+          ? "What these recipes need is part of the meal totals."
+          : "Linked ingredients are not yet in stock readiness, grocery lists or cook records. Portions you choose to buy are added to the grocery list."}
       </p>
+      {outdated && (
+        <p className="meal-flag">
+          Out of date: these amounts are from before the last change.
+        </p>
+      )}
       {plan.expansion?.problem && (
         <p role="status">
           This plan links too many paths to expand, so no linked batches are
@@ -392,11 +407,13 @@ export function PlanBatches({
           );
         })}
       </ul>
-      {!!plan.prepared_stock?.length && (
+      {!dish && !!plan.prepared_stock?.length && (
         <PreparedBalances balances={plan.prepared_stock} />
       )}
       {batches.map((batch) => {
         const used = batch.paths.map(name).join(", ");
+        // One food can be in several batches of a dinner.
+        const inBatch = dish ? " for " + used : "";
         return (
           <fieldset key={batch.batch_id}>
             <legend>
@@ -459,6 +476,7 @@ export function PlanBatches({
                           {input.proposed &&
                             readableText(input.proposed.display)}{" "}
                           {input.food}
+                          {inBatch}
                         </button>
                       </p>
                     )}
@@ -466,6 +484,7 @@ export function PlanBatches({
                       <>
                         <label>
                           Scaling for {input.food}
+                          {inBatch}
                           <select
                             value={selection.scale_mode}
                             onChange={(e) =>
@@ -483,6 +502,7 @@ export function PlanBatches({
                         {selection.scale_mode === "custom" && (
                           <label>
                             Custom multiplier for {input.food}
+                            {inBatch}
                             <input
                               value={selection.custom_factor}
                               maxLength={20}

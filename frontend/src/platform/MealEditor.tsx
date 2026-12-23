@@ -10,14 +10,24 @@ import {
   newDishId,
   type MealDish,
   type MealPlan,
+  type MealPreview,
   type MealSelection,
   type MealSummary,
+  type PlannedDish,
   type Requirement,
   type Review,
   type ReviewedDish,
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
-import { errorText, SignOutContext, usePanelRequest } from "./usePanelRequest";
+import { MealTotals } from "./MealTotals";
+import { PlanBatches, type ComponentChoice } from "./PlanBatches";
+import { typedChoices } from "./PreparedStock";
+import {
+  errorText,
+  SignOutContext,
+  usePanelRequest,
+  whyRefused,
+} from "./usePanelRequest";
 import "./MealEditor.css";
 
 type Change = {
@@ -25,6 +35,25 @@ type Change = {
   field?: string;
   before?: unknown;
   after?: unknown;
+};
+
+/** What stock decided for a line the cook left open, or that nothing has yet. */
+const automatic = (
+  planned: PlannedDish | undefined,
+  requirement: Requirement,
+) => {
+  const line = planned?.requirements.find((r) => r.id === requirement.id);
+  return line && !line.explicit
+    ? `Planned with ${line.food}, going by stock.`
+    : "Stock decides when you show totals.";
+};
+
+const planKey = (plan: MealPlan) =>
+  JSON.stringify([plan.multiplier, plan.dishes]);
+
+const without = (choices: ComponentChoice[], paths: string[][]) => {
+  const gone = new Set(paths.map((path) => JSON.stringify(path)));
+  return choices.filter((c) => !gone.has(JSON.stringify(c.path)));
 };
 
 const wording = (value: unknown) => {
@@ -73,6 +102,15 @@ export function MealEditor({
   // Kept apart from a refused save, which a later review must not erase.
   const [reviewError, setReviewError] = useState("");
   const [message, setMessage] = useState("");
+  const [totals, setTotals] = useState<{
+    plan: string;
+    result: MealPreview;
+  } | null>(null);
+  const [totalsError, setTotalsError] = useState("");
+  const [working, setWorking] = useState(false);
+  // Only the last request for totals may answer.
+  const asked = useRef(0);
+  const loads = useRef(0);
   const mounted = useRef(true);
   const token = sessionStorage.getItem("platform-token");
 
@@ -86,11 +124,13 @@ export function MealEditor({
   const reviewPlan = (multiplier: string, dishes: MealDish[]) =>
     read<Review>("/meals/review", { multiplier, dishes });
   async function load() {
+    const turn = ++loads.current;
     const [saved, library] = await Promise.all([
       read<{ meals: MealSummary[] }>("/meals"),
       read<{ recipes: RecipeSummary[] }>("/recipes"),
     ]);
-    if (!saved || !library) return;
+    // A list asked for before a save would hide the meal it made.
+    if (!saved || !library || turn !== loads.current) return;
     setMeals(saved.meals);
     setRecipes(library.recipes);
   }
@@ -104,7 +144,10 @@ export function MealEditor({
   // Whichever screen sent it, an acknowledged save can change the list.
   useEffect(() => {
     const after = saves !== seen.current;
+    // Signing out clears the count. There is no list to load without a sign-in.
+    const cleared = saves < seen.current;
     seen.current = saves;
+    if (cleared) return;
     void load().catch((e) =>
       setError(
         after
@@ -114,6 +157,12 @@ export function MealEditor({
     );
   }, [saves]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  function forgetTotals() {
+    asked.current++;
+    setTotals(null);
+    setTotalsError("");
+    setWorking(false);
+  }
   /** Shows a meal from the start, or the list. */
   function show(key?: string) {
     shown.current = key;
@@ -122,6 +171,7 @@ export function MealEditor({
     setKnown({});
     setChanges(null);
     setReplacing(null);
+    forgetTotals();
     setReviewError("");
     setError("");
     // The plan may read the same as the last one reviewed.
@@ -132,7 +182,7 @@ export function MealEditor({
   const unsaved =
     !!work && (drafts.isDirty(work) || !!work.newer || !work.base);
 
-  const plan = draft ? JSON.stringify([draft.multiplier, draft.dishes]) : "";
+  const plan = draft ? planKey(draft) : "";
   useEffect(() => {
     if (!draft) return;
     let active = true;
@@ -153,6 +203,59 @@ export function MealEditor({
       active = false;
     };
   }, [plan, reviewRound]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Works out the dinner against stock. Nothing reads stock before the cook asks for this. */
+  async function showTotals() {
+    const held = () => drafts.mealDrafts().works.find((w) => w.key === openKey);
+    const sent = held();
+    if (!sent) return;
+    const turn = ++asked.current;
+    const { multiplier, dishes } = sent.draft;
+    // An answer for a plan edited since is dropped. Leaving the meal ends the turn.
+    const wanted = () => {
+      const now = held();
+      return (
+        turn === asked.current &&
+        !!now &&
+        planKey(now.draft) === planKey(sent.draft)
+      );
+    };
+    setWorking(true);
+    setTotalsError("");
+    try {
+      const result = await read<MealPreview>("/meals/preview", {
+        multiplier,
+        dishes,
+        ...(sent.base && {
+          meal_id: sent.base.id,
+          version: sent.base.version,
+        }),
+      });
+      if (!result || turn !== asked.current) return;
+      if (!wanted()) {
+        setTotalsError("The plan changed while they were worked out.");
+        return;
+      }
+      const key = planKey(sent.draft);
+      setTotals({ plan: key, result });
+      setReview({ plan: key, result });
+      setKnown((before) => ({
+        ...before,
+        ...Object.fromEntries(result.dishes.map((d) => [d.id, d])),
+      }));
+    } catch (e) {
+      if (!current() || !wanted()) return;
+      const refusal = whyRefused(e);
+      const at = dishes.findIndex((d) => d.id === refusal?.dish_id);
+      setTotalsError(
+        (at < 0 ? "" : `${dishName(dishes[at], at)}: `) + errorText(e),
+      );
+      if (refusal?.code === "meal_changed" && openKey)
+        await drafts.showNewer(openKey).catch(() => undefined);
+    } finally {
+      if (turn === asked.current) setWorking(false);
+    }
+  }
 
   function update(fields: Partial<MealPlan>) {
     setMessage("");
@@ -193,17 +296,18 @@ export function MealEditor({
           included: true,
           factor: "1",
           selections: {},
+          component_choices: [],
         },
       ],
     });
   }
-  /** Requirement IDs belong to one recipe, so another recipe keeps none of the choices. */
+  /** Requirement and use IDs belong to one recipe, so another recipe keeps none of the choices. */
   function replace(id: string, recipeId: string) {
     const recipe = pinned(recipeId);
     if (!recipe) return;
     setReplacing(null);
     setChanges(null);
-    updateDish(id, { ...recipe, selections: {} });
+    updateDish(id, { ...recipe, selections: {}, component_choices: [] });
   }
   function choose(
     dish: MealDish,
@@ -233,23 +337,24 @@ export function MealEditor({
     const result = await reviewPlan("1", [{ ...moved, factor: "1" }]);
     if (!result) return;
     const gone = result.dishes[0].incompatible;
+    const lost = result.dishes[0].incompatible_components;
     updateDish(dish.id, {
       revision_id: moved.revision_id,
       selections: Object.fromEntries(
         Object.entries(dish.selections).filter(([id]) => !gone.includes(id)),
       ),
+      component_choices: without(dish.component_choices, lost),
     });
     setChanges(null);
-    if (gone.length)
-      setMessage(
-        "Cleared choices that no longer fit: " +
-          gone
-            .map(
-              (id) =>
-                state.requirements.find((r) => r.id === id)?.original ?? id,
-            )
-            .join(", "),
+    const cleared = gone.map(
+      (id) => state.requirements.find((r) => r.id === id)?.original ?? id,
+    );
+    if (lost.length)
+      cleared.push(
+        lost.length === 1 ? "1 linked recipe" : `${lost.length} linked recipes`,
       );
+    if (cleared.length)
+      setMessage("Cleared choices that no longer fit: " + cleared.join(", "));
   }
   async function restore(state: ReviewedDish) {
     const restored = await write(
@@ -258,6 +363,8 @@ export function MealEditor({
       { base_revision: state.current!.revision_id },
     );
     if (!restored) return;
+    // The plan reads the same, but totals for it may now differ.
+    forgetTotals();
     setReviewRound((n) => n + 1);
     await load();
   }
@@ -298,6 +405,16 @@ export function MealEditor({
       return (state.current ?? state.reviewed)?.title ?? "Missing recipe";
     return recipes.find((r) => r.id === dish.recipe_id)?.title ?? "Recipe";
   };
+  const dishName = (dish: MealDish, index: number) =>
+    `dish ${index + 1}: ${title(dish)}`;
+  /** The dish as it was last worked out, unless it is another recipe or revision by now. */
+  const worked = (dish: MealDish) =>
+    totals?.result.plan?.dishes.find(
+      (d) =>
+        d.dish_id === dish.id &&
+        d.recipe_id === dish.recipe_id &&
+        d.revision_id === dish.revision_id,
+    );
   const fresh = review?.plan === plan ? review.result : null;
   const problems =
     fresh && !fresh.ready
@@ -316,6 +433,11 @@ export function MealEditor({
                 ),
                 ...(dish.incompatible.length
                   ? [`dish ${i + 1}: ${title(dish)} needs a new choice`]
+                  : []),
+                ...(dish.incompatible_components.length
+                  ? [
+                      `dish ${i + 1}: ${title(dish)} needs its linked recipe choices cleared`,
+                    ]
                   : []),
               ],
         )
@@ -445,7 +567,9 @@ export function MealEditor({
             </label>
             <ol className="meal-dishes">
               {draft.dishes.map((dish, index) => {
-                const name = `dish ${index + 1}: ${title(dish)}`;
+                const name = dishName(dish, index);
+                const planned = worked(dish);
+                const outdated = totals?.plan !== plan;
                 const state =
                   known[dish.id]?.recipe_id === dish.recipe_id &&
                   known[dish.id].revision_id === dish.revision_id
@@ -544,16 +668,18 @@ export function MealEditor({
                               Choice for {requirement.original} in {name}
                               <select
                                 value={
-                                  selection?.choice_id ??
-                                  requirement.choices[0].id
+                                  selection?.explicit ? selection.choice_id : ""
                                 }
                                 onChange={(e) =>
                                   choose(dish, requirement, {
-                                    choice_id: e.target.value,
-                                    explicit: true,
+                                    choice_id:
+                                      e.target.value ||
+                                      requirement.choices[0].id,
+                                    explicit: !!e.target.value,
                                   })
                                 }
                               >
+                                <option value="">Choose automatically</option>
                                 {requirement.choices.map((c) => (
                                   <option key={c.id} value={c.id}>
                                     {c.food}
@@ -562,11 +688,24 @@ export function MealEditor({
                               </select>
                             </label>
                           )}
+                          {requirement.choices.length > 1 &&
+                            !selection?.explicit && (
+                              <p>
+                                {automatic(
+                                  outdated ? undefined : planned,
+                                  requirement,
+                                )}
+                              </p>
+                            )}
                           {requirement.optional && (
                             <label>
                               <input
                                 type="checkbox"
-                                checked={selection?.included ?? true}
+                                checked={
+                                  selection?.inclusion_explicit
+                                    ? (selection.included ?? true)
+                                    : requirement.included
+                                }
                                 onChange={(e) =>
                                   choose(dish, requirement, {
                                     included: e.target.checked,
@@ -580,6 +719,43 @@ export function MealEditor({
                         </div>
                       );
                     })}
+                    {!!state?.incompatible_components.length && (
+                      <p className="meal-flag">
+                        Choices for its linked recipes no longer fit.
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDish(dish.id, {
+                              component_choices: without(
+                                dish.component_choices,
+                                state.incompatible_components,
+                              ),
+                            })
+                          }
+                        >
+                          Clear the choices that do not fit in {name}
+                        </button>
+                      </p>
+                    )}
+                    {dish.included && !!planned?.uses?.length && (
+                      <PlanBatches
+                        dish={name}
+                        outdated={outdated}
+                        plan={{
+                          ...planned,
+                          prepared_stock: totals?.result.plan?.prepared_stock,
+                        }}
+                        choices={typedChoices(dish.component_choices)}
+                        onChange={(component_choices) =>
+                          updateDish(dish.id, { component_choices })
+                        }
+                        onPreview={(component_choices) => {
+                          updateDish(dish.id, { component_choices });
+                          void showTotals();
+                        }}
+                        onMessage={setMessage}
+                      />
+                    )}
                     <button
                       type="button"
                       disabled={index === 0}
@@ -636,6 +812,26 @@ export function MealEditor({
                   ? "Ready to use."
                   : "Not ready: " + problems.join("; ") + "."}
               </p>
+            )}
+            {!!draft.dishes.length && (
+              <button type="button" onClick={() => void showTotals()}>
+                {totals && totals.plan !== plan
+                  ? "Update totals"
+                  : "Show totals"}
+              </button>
+            )}
+            {working && <p role="status">Working out the totals…</p>}
+            {totalsError && (
+              <p role="alert">Totals not worked out. {totalsError}</p>
+            )}
+            {totals && (
+              <MealTotals
+                result={totals.result}
+                current={totals.plan === plan}
+                names={Object.fromEntries(
+                  totals.result.dishes.map((d, i) => [d.id, dishName(d, i)]),
+                )}
+              />
             )}
             <button type="button" onClick={() => void save(false)}>
               Save meal

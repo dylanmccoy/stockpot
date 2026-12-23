@@ -42,6 +42,7 @@ UNKEYED = {
     "POST /api/recipes/{recipe_id}/cooking-plan/preview": "read only",
     "POST /api/components/review": "read only",
     "POST /api/meals/review": "read only",
+    "POST /api/meals/preview": "read only",
     "POST /api/recipes/{recipe_id}/promote-group/preview": "read only",
     "POST /api/interchange/preview": "read only",
     "POST /api/evaluation-runs/compare": "read only",
@@ -431,20 +432,28 @@ def _(k):
 # Meals
 
 
+def linked_dish(k):
+    """A dish with a choice for its linked recipe."""
+    child, parent = fixtures.linked_recipes(k.client)
+    choice = {"path": [parent["document"]["components"][0]["id"]], "revision_id": child["revision_id"],
+              "output_id": child["document"]["outputs"][0]["id"], "extra_amount": "50"}
+    return fixtures.dish_of(parent, component_choices=[choice])
+
+
 @sample("POST /api/meals")
 def _(k):
-    recipe = k.recipe()
-    return {}, {"name": "Dinner", "multiplier": "1", "dishes": [fixtures.dish_of(recipe)]}, {
-        "multiplier": "2", "dishes": [fixtures.dish_of(recipe, "2")]}
+    dish = linked_dish(k)
+    return {}, {"name": "Dinner", "multiplier": "1", "dishes": [dish]}, {
+        "multiplier": "2", "dishes": [{**dish, "component_choices": []}]}
 
 
 @sample("PUT /api/meals/{meal_id}")
 def _(k):
-    recipe = k.recipe()
-    saved = fixtures.meal(k.client, [(recipe,)], "setup-meal")
+    saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
+    dish, = saved["dishes"]
     return ({"meal_id": saved["id"]},
-            {"version": 1, "name": "Dinner", "multiplier": "1", "dishes": saved["dishes"]},
-            {"multiplier": "2", "dishes": [fixtures.dish_of(recipe, "2")]})
+            {"version": 1, "name": "Dinner", "multiplier": "1", "dishes": [dish]},
+            {"multiplier": "2", "dishes": [{**dish, "component_choices": []}]})
 
 
 # Plans, shopping and cooking

@@ -413,7 +413,7 @@ def test_a_replacement_names_every_field(platform):
     saved = meal(client, dinner(client)[0])
     body = {"operation_id": "partial", **body_of(saved)}
     partial = [{name: value for name, value in body.items() if name != left_out} for left_out in body]
-    for left_out in ("id", "included", "factor", "selections"):
+    for left_out in ("id", "included", "factor", "selections", "component_choices"):
         dishes = [{name: value for name, value in dish.items() if name != left_out} for dish in saved["dishes"]]
         partial.append({**body, "dishes": dishes})
     for sent in partial:
