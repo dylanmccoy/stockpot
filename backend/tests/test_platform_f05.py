@@ -273,7 +273,7 @@ def test_applying_accounting_is_read_only(platform):
     before = effects(platform)
     url = "/api/recipes/" + recipe["id"]
     response = alice.post(url + "/measurements", json={
-        "revision_id": recipe["revision_id"], "context": "level", "accounting": True})
+        "base_revision": recipe["revision_id"], "context": "level", "accounting": True})
     assert response.status_code == 200
     line, = response.json()["lines"].values()
     assert line[0]["text"] == "120 g"

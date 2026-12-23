@@ -56,7 +56,7 @@ def install(app, authenticate, engine):
     def recipe_measurements(recipe_id: str, payload: Presentation, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)
-            if payload.revision_id is not None and payload.revision_id != recipe["revision_id"]:
+            if payload.base_revision is not None and payload.base_revision != recipe["revision_id"]:
                 raise recipe_changed(recipe)
             records = list_evidence(connection, actor)
             accounting = read_accounting(connection, actor) if payload.accounting else []

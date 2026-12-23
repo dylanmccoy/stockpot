@@ -62,7 +62,7 @@ def test_joint_choices_and_explicit_overrides_in_either_order(tmp_path):
             selections = plan["selections"]
             for req in plan["requirements"]:
                 selections[req["id"]].update(choice_id=req["choices"][0]["id"], explicit=True)
-            preview = client.post(url + "/preview", headers=auth, json={"revision_id": plan["revision_id"],
+            preview = client.post(url + "/preview", headers=auth, json={"base_revision": plan["revision_id"],
                 "version": 0, "scale": "1", "selections": selections})
             assert preview.status_code == 200, preview.text
             checked = preview.json()["stock_check"]
@@ -85,7 +85,7 @@ def test_shortfall_rounds_packages_and_edits_persist_without_stock_mutation(tmp_
         suggestion = plan["stock_check"]["suggestions"][0]
         assert (suggestion["shortfall"], suggestion["package_size"], suggestion["packages"],
                 suggestion["purchase_amount"]) == ("800", "500", 2, "1000")
-        saved = client.put(url, headers=auth, json={"operation_id": "plan", "revision_id": plan["revision_id"],
+        saved = client.put(url, headers=auth, json={"operation_id": "plan", "base_revision": plan["revision_id"],
             "version": 0, "scale": "1", "selections": plan["selections"]})
         assert saved.status_code == 200, saved.text
         body = {"operation_id": "groceries", "version": saved.json()["version"]}
@@ -174,7 +174,7 @@ def test_direct_qualifying_choice_is_pinned_and_observation_records_real_options
         assert {"food:yellow-onion", "food:red-onion"} <= {o["food_id"] for o in options if o["available"]}
         selection = next(iter(plan["selections"].values()))
         selection.update(explicit=True, stock_food_id="food:red-onion")
-        body = {"operation_id": "pin", "revision_id": plan["revision_id"], "version": 0,
+        body = {"operation_id": "pin", "base_revision": plan["revision_id"], "version": 0,
                 "scale": "1", "selections": plan["selections"]}
         saved = client.put(url, headers=auth, json=body)
         assert saved.status_code == 200, saved.text
@@ -198,7 +198,7 @@ def test_recipe_packages_and_remembered_size_and_draft_dependencies(tmp_path):
         suggestion = plan["stock_check"]["suggestions"][0]
         assert (suggestion["shortfall"], suggestion["unit"], suggestion["package_size"],
                 suggestion["packages"], suggestion["purchase_amount"]) == ("1000", "g", "500", 2, "1000")
-        saved = client.put(url, headers=auth, json={"operation_id": "plan", "revision_id": plan["revision_id"],
+        saved = client.put(url, headers=auth, json={"operation_id": "plan", "base_revision": plan["revision_id"],
             "version": 0, "scale": "1", "selections": plan["selections"]}).json()
         draft = client.post(url + "/groceries", headers=auth, json={"operation_id": "draft", "version": saved["version"]}).json()
         line = draft["lines"][0]
@@ -223,7 +223,7 @@ def test_grocery_draft_survives_backup_and_restore(tmp_path):
         r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
         url = "/api/recipes/" + r["id"] + "/cook-plan"
         plan = client.get(url, headers=auth).json()
-        saved = client.put(url, headers=auth, json={"operation_id": "plan", "revision_id": plan["revision_id"],
+        saved = client.put(url, headers=auth, json={"operation_id": "plan", "base_revision": plan["revision_id"],
             "version": 0, "scale": "1", "selections": plan["selections"]}).json()
         draft = client.post(url + "/groceries", headers=auth,
             json={"operation_id": "draft", "version": saved["version"]}).json()
@@ -264,7 +264,7 @@ def test_scaled_equivalents_unitless_parser_counts_and_package_bases(tmp_path):
         ])
         url = "/api/recipes/" + r["id"] + "/cook-plan"
         plan = client.get(url, headers=auth).json()
-        scaled = client.post(url + "/preview", headers=auth, json={"revision_id": plan["revision_id"],
+        scaled = client.post(url + "/preview", headers=auth, json={"base_revision": plan["revision_id"],
             "version": 0, "scale": "2", "selections": plan["selections"]}).json()["stock_check"]["rows"]
         assert (scaled[0]["unit"], scaled[0]["needed"], scaled[0]["shortfall"]) == ("g", ["240", "240"], "120")
         assert scaled[1]["status"] == "sufficient" and scaled[1]["unit"] == "unit"
@@ -313,7 +313,7 @@ def test_grocery_unit_conversion_default_conflict_and_concurrent_edits(tmp_path)
                                   ("unknown ingredient", [{"food": "Unknown", "amount": {"kind": "unspecified"}}], False)])
         url = "/api/recipes/" + r["id"] + "/cook-plan"
         plan = client.get(url, headers=auth).json()
-        saved = client.put(url, headers=auth, json={"operation_id": "plan", "revision_id": plan["revision_id"],
+        saved = client.put(url, headers=auth, json={"operation_id": "plan", "base_revision": plan["revision_id"],
             "version": 0, "scale": "1", "selections": plan["selections"]}).json()
         draft = client.post(url + "/groceries", headers=auth,
             json={"operation_id": "draft", "version": saved["version"]}).json()
@@ -407,7 +407,7 @@ def test_unresolved_unit_can_recover_existing_purchase_default(tmp_path):
             "amount": {"kind": "unspecified"}}], False)])
         url = "/api/recipes/" + r["id"] + "/cook-plan"
         plan = client.get(url, headers=auth).json()
-        saved = client.put(url, headers=auth, json={"operation_id": "plan", "revision_id": plan["revision_id"],
+        saved = client.put(url, headers=auth, json={"operation_id": "plan", "base_revision": plan["revision_id"],
             "version": 0, "scale": "1", "selections": plan["selections"]}).json()
         draft = client.post(url + "/groceries", headers=auth,
             json={"operation_id": "draft", "version": saved["version"]}).json()

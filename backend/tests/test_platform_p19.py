@@ -43,7 +43,7 @@ def recipe(client, auth, requirements):
 def review(client, auth, r, key):
     plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
     response = client.post("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth,
-        json={"operation_id": key, "version": plan["version"], "revision_id": plan["revision_id"],
+        json={"operation_id": key, "version": plan["version"], "base_revision": plan["revision_id"],
               "choices": {r["requirement_id"]: [r["choice_id"], r["food_id"]] for r in plan["stock_check"]["rows"]}})
     assert response.status_code == 201, response.text
     return response.json()
@@ -110,7 +110,7 @@ def test_review_is_pinned_and_cancellation_is_scoped(tmp_path):
         url = "/api/recipes/" + r["id"] + "/cook-reviews"
         wrong = {row["requirement_id"]: [row["choice_id"], "food:flour"] for row in plan["stock_check"]["rows"]}
         assert client.post(url, headers=auth, json={"operation_id": "wrong", "version": 0,
-            "revision_id": r["revision_id"], "choices": wrong}).status_code == 409
+            "base_revision": r["revision_id"], "choices": wrong}).status_code == 409
         current = review(client, auth, r, "review")
         assert finish(client, other_auth, current, "other").status_code == 404
         cancel_url = "/api/cook-reviews/" + current["id"]
@@ -171,7 +171,7 @@ def test_pinned_measurement_evidence_survives_correction_and_backup(tmp_path):
         for selection in plan["selections"].values():
             selection["measurement_context"] = "level"
         saved_plan = client.put(plan_url, headers=auth, json={"operation_id": "plan",
-            "version": 0, "revision_id": plan["revision_id"], "scale": "1", "selections": plan["selections"]})
+            "version": 0, "base_revision": plan["revision_id"], "scale": "1", "selections": plan["selections"]})
         assert saved_plan.status_code == 200, saved_plan.text
         current = review(client, auth, r, "review")
         correction = client.post("/api/measurements/evidence", headers=auth, json={**evidence,
@@ -281,7 +281,7 @@ def test_cancelled_review_replay_returns_review_specific_410(tmp_path):
         assert client.delete("/api/cook-reviews/" + current["id"], headers=auth).json()["cancelled"]
         plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
         replay = client.post("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth,
-            json={"operation_id": "review-key", "version": plan["version"], "revision_id": plan["revision_id"],
+            json={"operation_id": "review-key", "version": plan["version"], "base_revision": plan["revision_id"],
                   "choices": {row["requirement_id"]: [row["choice_id"], row["food_id"]] for row in plan["stock_check"]["rows"]}})
         assert replay.status_code == 410
         assert replay.json()["detail"] == "This cook review was cancelled"

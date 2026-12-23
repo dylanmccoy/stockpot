@@ -44,7 +44,7 @@ def test_checklist_is_revision_scoped_idempotent_and_restorable(tmp_path):
             observations = c.execute(text("SELECT count(*) FROM observations")).scalar_one()
         ingredient = "ingredient:" + recipe["document"]["ingredients"][0]["id"]
         step = "step:" + recipe["document"]["steps"][0]["id"]
-        body = {"revision_id": recipe["revision_id"], "version": 0, "scale": "1",
+        body = {"base_revision": recipe["revision_id"], "version": 0, "scale": "1",
                 "selections": initial["selections"], "checked": [ingredient, step]}
         assert client.post(url + "/preview", headers=auth, json={**body, "checked": ["step:foreign"]}).status_code == 422
         assert client.put(url, headers=auth, json={**body, "operation_id": "bad",

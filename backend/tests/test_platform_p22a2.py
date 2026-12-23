@@ -74,7 +74,7 @@ class Bench:
         return self.read(recipe)["document"]["ingredients"][index]
 
     def post(self, recipe, index=0, client=None, **body):
-        payload = {"operation_id": self.key(), "revision_id": recipe["revision_id"],
+        payload = {"operation_id": self.key(), "base_revision": recipe["revision_id"],
                    "occurrence_id": recipe["document"]["ingredients"][index]["id"], **body}
         return (client or self.alice).post(f"/api/recipes/{recipe['id']}/food-proposals", json=payload)
 
@@ -282,11 +282,11 @@ def test_request_refusals(bench):
     assert bench.post(chosen, choice={"requirement": 0, "choice": 0}).status_code == 409
     recipe = bench.recipe()
     assert bench.post(recipe, occurrence_id="missing").status_code == 404
-    assert bench.post(recipe, revision_id=chosen["revision_id"]).status_code == 404
+    assert bench.post(recipe, base_revision=chosen["revision_id"]).status_code == 404
     for body in ({"choice": {"requirement": -1, "choice": 0}}, {"choice": {"requirement": 0, "choice": 4}},
                  {"operation_id": "internal:1"}, {"operation_id": ""}, {"extra": 1}):
         assert bench.post(recipe, **body).status_code == 422, body
-    keyless = {"revision_id": recipe["revision_id"], "occurrence_id": recipe["document"]["ingredients"][0]["id"]}
+    keyless = {"base_revision": recipe["revision_id"], "occurrence_id": recipe["document"]["ingredients"][0]["id"]}
     assert bench.alice.post(f"/api/recipes/{recipe['id']}/food-proposals", json=keyless).status_code == 422
     assert bench.count("food_proposals") == 0
 
@@ -732,7 +732,7 @@ def test_approval_replays(bench):
 
 def test_writes_replay_after_the_recipe_moved_on(bench):
     recipe = bench.recipe()
-    create = {"operation_id": "create", "revision_id": recipe["revision_id"], "rank": False,
+    create = {"operation_id": "create", "base_revision": recipe["revision_id"], "rank": False,
               "occurrence_id": recipe["document"]["ingredients"][0]["id"]}
     made = bench.alice.post(f"/api/recipes/{recipe['id']}/food-proposals", json=create)
     base = f"/api/food-proposals/{made.json()['id']}"
@@ -830,7 +830,7 @@ def test_observations(bench):
 
     recipe = bench.recipe()
     view = twice(f"/api/recipes/{recipe['id']}/food-proposals", operation_id="request", rank=False,
-                 revision_id=recipe["revision_id"], occurrence_id=recipe["document"]["ingredients"][0]["id"])
+                 base_revision=recipe["revision_id"], occurrence_id=recipe["document"]["ingredients"][0]["id"])
     twice(f"/api/food-proposals/{view['id']}/rank", operation_id="rank", after_attempt=0)
     ranked = bench.ranked(view, YELLOW_ONION, ONION)
     body = {"operation_id": "approve", "base_revision": view["revision_id"], "food_id": ONION}
@@ -1133,7 +1133,7 @@ def test_concurrent_writes(bench):
 
     def request():
         return bench.alice.post(f"/api/recipes/{recipe['id']}/food-proposals", json={
-            "operation_id": "request", "revision_id": recipe["revision_id"], "occurrence_id": line})
+            "operation_id": "request", "base_revision": recipe["revision_id"], "occurrence_id": line})
 
     first, second = fixtures.race_writes(bench.engine, request, request)
     assert first.status_code == second.status_code == 201 and first.json() == second.json()
@@ -1178,7 +1178,7 @@ def test_ownership(bench):
     base = {"operation_id": "x"}
     calls = [
         ("post", f"/api/recipes/{recipe['id']}/food-proposals",
-         {**base, "revision_id": recipe["revision_id"], "occurrence_id": view["occurrence_id"]}),
+         {**base, "base_revision": recipe["revision_id"], "occurrence_id": view["occurrence_id"]}),
         ("get", f"/api/recipes/{recipe['id']}/food-proposals", None),
         ("get", f"/api/food-proposals/{view['id']}", None),
         ("post", f"/api/food-proposals/{view['id']}/rank", {**base, "after_attempt": 1}),
@@ -1276,7 +1276,7 @@ def test_restart_and_restore(bench, tmp_path):
 
 def test_purge(bench):
     recipe = bench.recipe("1 onion", "1 red onion")
-    request = {"operation_id": "purged", "revision_id": recipe["revision_id"],
+    request = {"operation_id": "purged", "base_revision": recipe["revision_id"],
                "occurrence_id": recipe["document"]["ingredients"][0]["id"]}
     url = f"/api/recipes/{recipe['id']}"
     view = bench.alice.post(url + "/food-proposals", json=request).json()

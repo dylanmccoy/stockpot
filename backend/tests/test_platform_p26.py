@@ -80,7 +80,7 @@ def test_optional_preferences_and_pinned_cooks(tmp_path):
         for included in (False, True, False):
             selections = plan["selections"]
             selections[key].update(included=included, inclusion_explicit=True)
-            response = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": r["revision_id"],
+            response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": r["revision_id"],
                 "version": plan["version"], "selections": selections})
             assert response.status_code == 200, response.text
             plan = response.json()
@@ -89,7 +89,7 @@ def test_optional_preferences_and_pinned_cooks(tmp_path):
         plan = client.get(url, headers=auth).json()
         assert plan["selections"][key]["included"] is False
         assert plan["requirements"][0]["optional_preference"]["origin"] == "learned"
-        response = client.put(url, headers=auth, json={"operation_id": op(), "revision_id": r["revision_id"],
+        response = client.put(url, headers=auth, json={"operation_id": op(), "base_revision": r["revision_id"],
             "version": 0, "selections": plan["selections"]})
         assert response.status_code == 200, response.text
         pinned = response.json()

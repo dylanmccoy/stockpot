@@ -111,7 +111,7 @@ test("quick conversion is a separate keyboard control and retains original evide
     expect(request).toHaveBeenLastCalledWith(
       "/recipes/r/measurements",
       "POST",
-      expect.objectContaining({ mode: "metric", revision_id: "v1" }),
+      expect.objectContaining({ mode: "metric", base_revision: "v1" }),
     ),
   );
   expect(screen.getByText(/Measurement evidence/)).toBeVisible();

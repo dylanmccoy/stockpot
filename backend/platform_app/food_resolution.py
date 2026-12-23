@@ -73,7 +73,7 @@ class Position(StrictModel):
 
 
 class Create(Write):
-    revision_id: str = Field(min_length=1, max_length=128)
+    base_revision: str = Field(min_length=1, max_length=128)
     occurrence_id: str = Field(min_length=1, max_length=128)
     choice: Position | None = None
     rank: bool = True
@@ -589,9 +589,9 @@ def create(engine, actor, recipe_id, payload, provider):
     def mutate(connection):
         recipe = read_recipe(connection, actor, recipe_id)
         _editable(recipe)
-        if payload.revision_id != recipe["revision_id"]:
+        if payload.base_revision != recipe["revision_id"]:
             if one(connection, "SELECT id FROM revisions WHERE id = :id AND recipe_id = :recipe",
-                   id=payload.revision_id, recipe=recipe_id):
+                   id=payload.base_revision, recipe=recipe_id):
                 raise recipe_changed(recipe)
             raise HTTPException(404, "Revision not found")
         if payload.task == span_resolution.TASK:
