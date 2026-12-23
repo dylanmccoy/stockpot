@@ -148,6 +148,7 @@ def test_preparation_wording_is_not_a_second_food(line, food):
 @pytest.mark.parametrize("line", [
     "2 cups flour and 1/4 cup set aside", "2 cups flour and 1/4 cup reserved", "1 cup oil and 1 for greasing",
     "1 can chickpeas and 1/4 cup liquid reserved", "4 tbsp butter and 2 tbsp at room temperature",
+    "2 cups flour and 1/4 cup additional", "2 cups flour and 2 tbsp on the side", "1 lb pasta and 1/4 cup reserved water",
 ])
 def test_a_kept_back_amount_is_not_a_second_food(line):
     assert len(interpret(line).requirements) == 1
@@ -155,7 +156,7 @@ def test_a_kept_back_amount_is_not_a_second_food(line):
 
 @pytest.mark.parametrize("line", [
     "1 cup broth or a splash of wine", "1/4 cup lemon juice or juice of 2 lemons", "1 tsp thyme or a few sprigs rosemary", "1 tbsp butter or a drizzle of olive oil",
-    "2 lb potatoes and 1 lb carrots or parsnips", "1 cup white wine or none", "1 cup milk or a little more",
+    "2 lb potatoes and 1 lb carrots or parsnips", "1 cup white wine or none", "1 cup milk or a little more", "1/2 cup water or thereabouts",
     "1 tsp garlic powder or several cloves garlic", "1 tbsp fresh thyme or dried thyme", "1 tbsp vegetable oil or cooking spray", "1 cup rice per person or quinoa",
     "1 tsp dried thyme or fresh thyme", "1 tsp ground ginger or fresh ginger", "1 tsp garlic powder or garlic",
     "1 cup milk powder or milk", "2 tbsp tomato paste or tomatoes", "1 tbsp fresh ginger or ground ginger",

@@ -52,7 +52,7 @@ _DESCRIBES = re.compile(r"(?:(?<!e)ed|-(?:in|on|off|free))$")
 _DESCRIBING = {*DESCRIPTIONS, *PREPS, "pureed", "cut", "dry", "cold", "warm", "hot", "crisp", "thin", "thick", "lean",
                "leaves", "stems", "stalks", "tops", "tender", "torn", "simmering", "finely", "thinly", "thickly", "roughly", "coarsely", "lightly", "freshly"}
 # No food starts with these, as in "1 cup milk or enough to cover" or "2 apples and 2 to serve".
-NOT_A_FOOD = re.compile(r"(?:to|as|at|for|more|less|enough|until|if|use|set|none|omit|skip|leave|not|slightly|possibly"
+NOT_A_FOOD = re.compile(r"(?:to|as|at|on|for|more|less|additional|thereabouts|enough|until|if|use|set|none|omit|skip|leave|not|slightly|possibly"
                         r"|whatever|any|cut(?=\s+(?:in|into|up|to|on|crosswise|lengthwise|\d+)\b|\s*$)|extra(?=\s+(?:for|to|if|as)\b|\s*$))\b", re.I)
 # "1/4 cup liquid reserved" is part of a food the line already named. "Reserved juice" is a food of its own.
 KEPT_BACK = re.compile(r"\b(?:reserved(?!\s+\w)|removed|discarded)\b", re.I)
