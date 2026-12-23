@@ -1,0 +1,25 @@
+import { expect, type Page } from "@playwright/test";
+
+/**
+ * Wait until a recipe page that was just opened stops moving.
+ *
+ * The saved view, the cooking plan and the linked recipes arrive after the page and move
+ * whatever is below them. A tap is a finger down, a finger up and then a click. A move in
+ * between sends the click to another control (F02-G3), so load the page before tapping.
+ */
+export async function recipeLoaded(page: Page) {
+  await expect(
+    page.getByRole("button", { name: "History and lifecycle" }),
+  ).toBeVisible();
+  await expect(page.getByText("Loading your saved view…")).toHaveCount(0);
+  await expect(
+    page.getByText("Loading your cooking plan for print…"),
+  ).toHaveCount(0);
+  // A link gets its list of flags with the reply, even when the list is empty.
+  await expect(
+    page
+      .getByRole("region", { name: "Outputs and linked recipes" })
+      .locator(":scope > div")
+      .filter({ hasNot: page.locator("ul") }),
+  ).toHaveCount(0);
+}

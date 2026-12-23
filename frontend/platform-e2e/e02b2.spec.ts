@@ -8,6 +8,7 @@ import {
 import { apiUrl } from "./api-url";
 import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 
 const LINES = {
   egg: "1 egg",
@@ -131,6 +132,7 @@ async function open(page: Page) {
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Pancakes" }));
   await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
+  await recipeLoaded(page);
 }
 
 async function secondDevice(browser: Browser, username: string) {
