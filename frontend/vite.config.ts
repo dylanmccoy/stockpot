@@ -15,7 +15,12 @@ export default defineConfig({
     },
   },
   test: {
-    environment: "jsdom",
+    // Each file still gets its own modules and window, but a worker loads jsdom only once.
+    pool: "vmThreads",
+    // More only wait for the longest file.
+    maxWorkers: 8,
+    minWorkers: 1,
+    environment: "./src/test/vmEnvironment.ts",
     globals: true,
     setupFiles: ["./src/setupTests.ts"],
     css: false,

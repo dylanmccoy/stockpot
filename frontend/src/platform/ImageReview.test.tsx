@@ -263,7 +263,7 @@ test("an upload without a reply is retried with the same key and never names the
     "secret-name",
   );
   // The review shows the stored copy, not the chosen file.
-  expect(shown[shown.length - 1]).toBe("stored");
+  await waitFor(() => expect(shown[shown.length - 1]).toBe("stored"));
   expect(screen.getByText("Attribution · Nan’s card")).toBeVisible();
 });
 
