@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import resource
 import signal
 import subprocess
@@ -36,6 +37,8 @@ MANIFESTS = {"p09": BACKEND / "tests/fixtures/p09/manifest.json"}
 TIME_LIMIT, GRACE, MAX_REPORT = 60.0, 15.0, 5_000_000
 # The most address space a child can take. A case within every import limit can ask for far more.
 MEMORY_LIMIT = 1024 ** 3
+ADDRESS_LIMIT = 4 * MEMORY_LIMIT
+WATCH_EVERY = 0.05
 LIST_LIMIT = 50
 ACTION = "evaluation.run"
 # The child gets no database path, registration code or queue setting.
@@ -129,11 +132,39 @@ def _matches(report, run_id, baseline, frozen):
         return False
 
 
-def _limit_memory(pid):
+def _limit_addresses(pid):
+    """A backstop for a server that dies during a replay, and so no longer watches it."""
     try:
-        resource.prlimit(pid, resource.RLIMIT_AS, (MEMORY_LIMIT, MEMORY_LIMIT))
+        resource.prlimit(pid, resource.RLIMIT_AS, (ADDRESS_LIMIT, ADDRESS_LIMIT))
     except ProcessLookupError:
         pass  # It has already ended.
+
+
+def _most_memory(pid):
+    """The most memory that this process has held at once, in bytes. 0 once it has ended."""
+    try:
+        status = Path(f"/proc/{pid}/status").read_text()
+    except OSError:
+        return 0
+    found = re.search(r"^VmHWM:\s*([0-9]+) kB", status, re.M)
+    return int(found[1]) * 1024 if found else 0
+
+
+def _watch(child):
+    """Wait for the child. Return its exit code, or None as soon as it has used too much memory.
+
+    A limit that makes its allocations fail would not do. The HTML readers swallow such a failure and
+    carry on, so the run would score a page as empty that they had only read in part.
+    """
+    deadline = time.monotonic() + TIME_LIMIT
+    while True:
+        try:
+            return child.wait(timeout=WATCH_EVERY)
+        except subprocess.TimeoutExpired:
+            if time.monotonic() >= deadline:
+                raise
+        if _most_memory(child.pid) > MEMORY_LIMIT:
+            return None
 
 
 def _replay(run_id, baseline, frozen, manifest):
@@ -152,8 +183,8 @@ def _replay(run_id, baseline, frozen, manifest):
         except OSError:
             return {"error": "launch_failed"}
         try:
-            _limit_memory(child.pid)
-            code = child.wait(timeout=TIME_LIMIT)
+            _limit_addresses(child.pid)
+            code = _watch(child)
         except subprocess.TimeoutExpired:
             return {"error": "timed_out"}
         finally:
@@ -214,9 +245,9 @@ def start(engine, actor, payload):
 def _start(engine, actor, payload, path, *, synthetic):
     """`path` is the manifest to replay, or None if this household can use none with that name."""
     selection = {"manifest_id": payload.manifest_id, "baseline": payload.baseline}
-    registered = path is not None and payload.baseline in evaluation.BASELINES
+    runnable = path is not None and payload.baseline in evaluation.BASELINES
     frozen = None
-    if registered:
+    if runnable:
         try:
             frozen, _ = _freeze(payload.manifest_id, path, {
                 "baseline": evaluation.BASELINES[payload.baseline][0], "python": platform.python_version(),
@@ -228,10 +259,11 @@ def _start(engine, actor, payload, path, *, synthetic):
     def mutate(connection):
         if path is None and not synthetic:
             raise namespaces.not_found()
-        if not registered:
+        if not runnable:
             raise HTTPException(422, "Choose a registered manifest and baseline")
         if frozen is None:
-            raise HTTPException(503, "The registered manifest cannot be read")
+            raise HTTPException(503, "The registered manifest cannot be read" if synthetic
+                                else "The imported cases cannot be read")
         _expire(connection, actor["household_id"])
         if one(connection, """SELECT id FROM evaluation_runs WHERE household_id = :household AND kind = 'offline'
                AND state = 'running'""", household=actor["household_id"]):

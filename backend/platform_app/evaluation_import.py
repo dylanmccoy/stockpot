@@ -18,6 +18,7 @@ from platform_app.evaluation_bundle import (
     BYTE_LIMIT, CASE_LIMIT, FAMILY, FORMAT, IMPORT_LIMIT, NAME, REASONS, VERSION, Dataset, encode_bundle, is_moment,
     read_datasets, sealed_cases,
 )
+from platform_app.lists import capped
 
 SPLITS = ("representative", "challenge", "regression")
 PROBLEM_LIMIT = 100
@@ -30,9 +31,9 @@ def _sha256(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _refused(fields, truncated=False):
+def _refused(problems):
     return HTTPException(422, {"message": "This file cannot be imported. Nothing was saved.",
-                               "fields": fields, "fields_truncated": truncated})
+                               **capped("fields", problems, PROBLEM_LIMIT)})
 
 
 # --- Reading ----------------------------------------------------------------------
@@ -304,7 +305,7 @@ def check(data: bytes) -> dict[str, Any]:
     _refuse_sealed(cases, sources, datasets, problems)
     if problems.found:
         listed = problems.listed(bundle)
-        raise _refused(listed[:PROBLEM_LIMIT], len(listed) > PROBLEM_LIMIT)
+        raise _refused(listed)
     return bundle
 
 

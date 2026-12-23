@@ -159,7 +159,7 @@ test("a lost reply is retried with the same key", async () => {
   await cases();
   await user.click(button("Import 2 cases"));
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "bundle.json could not be imported. Failed to fetch Import again. If the first import was saved, it is not saved twice.",
+    "bundle.json could not be imported. Failed to fetch Import again before you leave this screen. If the first import was saved, it is then not saved twice.",
   );
   await user.click(button("Import 2 cases"));
   await waitFor(() => expect(uploads(IMPORT)).toHaveLength(2));
@@ -299,7 +299,7 @@ test("late replies change nothing", async () => {
   expect(sent(calls, IMPORT)).toEqual([]);
 });
 
-test.each(["another file", "cancelling", "another account"])(
+test.each(["another file", "cancelling", "closing", "another account"])(
   "a late import reply changes nothing after %s",
   async (how) => {
     const late = deferred<object>();
@@ -312,8 +312,9 @@ test.each(["another file", "cancelling", "another account"])(
       await user.upload(picker(), file("b", "newer.json"));
       await screen.findByText("Cases in newer.json");
     } else if (how === "cancelling") await user.click(button("Cancel import"));
+    else if (how === "closing") await user.click(button("Close import"));
     else sessionStorage.setItem("platform-token", "bob");
-    if (how !== "another account")
+    if (how === "another file" || how === "cancelling")
       expect(
         screen.getByText(
           "The import of bundle.json had already been sent, so it may be saved. Refresh the imported cases to see.",

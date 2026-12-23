@@ -13,7 +13,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from platform_app import cards, evaluation, evaluation_runs
+from platform_app import evaluation_runs
 from platform_app.database import write_transaction
 from platform_app.queue_client import Provider
 from tests import platform_fixtures as fixtures
@@ -155,16 +155,28 @@ def test_a_replay_cannot_take_all_memory(platform, folders):
     assert alice.get(NAMESPACES).status_code == 200 and list(folders.iterdir()) == []
 
 
-def test_running_out_of_memory_is_not_a_result(monkeypatch):
-    """A case that could not be read must not be scored as if its page had no recipe."""
-    def exhausted(raw, media_type, origin):
-        raise MemoryError
-    monkeypatch.setitem(evaluation.BASELINES, "platform_cards", ("test/1", exhausted))
-    with pytest.raises(MemoryError):
-        evaluation.replay_manifest(evaluation_runs.MANIFESTS["p09"], baseline="platform_cards")
-    monkeypatch.setattr(cards, "scrape_html", lambda *args, **more: exhausted(None, None, None))
-    with pytest.raises(MemoryError):
-        cards.extract_cards(b"<h1>Soup</h1>", "text/html", None)
+RECIPE = ("<div itemscope itemtype='https://schema.org/Recipe'><h1 itemprop='name'>Soup</h1>"
+          "<p itemprop='recipeIngredient'>1 cup oats</p><p itemprop='recipeInstructions'>Stir.</p>{}</div>")
+PAGES = {  # Both are scored right with enough memory. Refused an allocation, their readers carry on without the recipe.
+    "library_recipe_scrapers": RECIPE.format("<div itemprop='description'>" * 250 + "x" * 1_500_000 + "</div>" * 250),
+    "platform_cards": RECIPE.format("") + "<i></i>" * 300_000,
+}
+
+
+@pytest.mark.parametrize("baseline", PAGES)
+def test_running_out_of_memory_is_not_a_result(platform, monkeypatch, baseline):
+    """A page that could not be read whole must not be scored as if it had no recipe."""
+    alice = platform.register()
+    answer = {"title": "Soup", "ingredients": [{"text": "1 cup oats", "group": None}],
+              "steps": [{"text": "Stir.", "group": None}]}
+    created = publish(alice, bundle(entry(page=PAGES[baseline], expected=answer)))
+    assert created.status_code == 201, created.text
+    name = created.json()["namespace_id"]
+    whole = run(alice, name, baseline, "enough")
+    assert whole["state"] == "complete" and whole["report"]["cases"][0]["score"]["passed"]
+    monkeypatch.setattr(evaluation_runs, "MEMORY_LIMIT", 250 * 1024 ** 2)
+    ended = run(alice, name, baseline, "too little")
+    assert (ended["state"], ended["report"], ended["error"]["code"]) == ("failed", None, "evaluator_exited")
 
 
 # --- Checking a file --------------------------------------------------------------
@@ -557,6 +569,14 @@ def test_claims_grant_nothing(platform):
     assert preview_export(alice, manifest_id=name).status_code == 404
     assert export(alice, {"bundle": None, "preview_digest": "x", "attachment_import_ids": []}, manifest_id=name,
                   reviewed_case_ids=TWO).status_code == 404
+    # Nor can anyone allow training on an imported case, whatever the file says.
+    allowed = alice.post("/api/training-consents/allow", json={
+        "operation_id": "allow", "manifest_id": name, "case_id": TWO[0], "version": 0, "reason": claim})
+    shown = alice.post("/api/training-exports/preview", json={"manifest_id": name, "case_ids": TWO})
+    assert (allowed.status_code, shown.status_code) == (404, 404)
+    choices = alice.get("/api/training-exports/choices").json()
+    assert [item["manifest_id"] for item in choices["manifests"]] == ["p09"]
+    assert not any(case["consent"] for case in choices["manifests"][0]["cases"])
 
 
 WATCHED, READ = set(), []

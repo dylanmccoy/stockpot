@@ -410,7 +410,7 @@ function ImportForm({
           `${file.name} could not be imported. ${errorText(e)}` +
             (isFinal(e)
               ? ""
-              : " Import again. If the first import was saved, it is not saved twice."),
+              : " Import again before you leave this screen. If the first import was saved, it is then not saved twice."),
         );
     }
     setWorking(null);
@@ -430,7 +430,7 @@ function ImportForm({
   return (
     <section
       aria-label="Import evaluation bundle"
-      className="evaluation-bundle"
+      className="export-review bundle-import"
     >
       <h3 ref={heading} tabIndex={-1}>
         Import cases
