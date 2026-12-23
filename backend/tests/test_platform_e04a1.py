@@ -500,10 +500,10 @@ def test_outputs_and_links_added_during_import_review_reach_the_recipe(client):
     document = {**draft["document"], "components": [use(child)],
                 "outputs": [{"id": "temp:dish", "label": "Dish"}]}
     corrected = client.put(f"/api/imports/{draft['id']}", headers=auth, json={
-        "operation_id": "correct", "revision": draft["revision"], "document": document})
+        "operation_id": "correct", "draft_id": draft["draft_id"], "document": document})
     assert corrected.status_code == 200, corrected.text
     approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                           json={"operation_id": "approve", "revision": corrected.json()["revision"]})
+                           json={"operation_id": "approve", "draft_id": corrected.json()["draft_id"]})
     assert approved.status_code == 200, approved.text
     saved = client.get("/api/recipes/" + approved.json()["recipe_id"], headers=auth).json()["document"]
     assert saved["components"][0]["recipe_id"] == child["id"]

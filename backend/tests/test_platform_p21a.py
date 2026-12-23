@@ -114,7 +114,7 @@ def test_approval_never_waits_for_any_policy(policy_app, verification):
         auth = register(client)
         draft = capture(client, auth, body=NO_STEPS)
         approved = client.post(f"/api/imports/{draft['id']}/approve", headers=auth,
-                               json={"operation_id": "approve", "revision": draft["revision"]})
+                               json={"operation_id": "approve", "draft_id": draft["draft_id"]})
         assert approved.status_code == 200, approved.text
 
 

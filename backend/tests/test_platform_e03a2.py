@@ -1218,7 +1218,7 @@ def test_restart_and_restore(tmp_path):
             headers={"Content-Type": "text/html", "X-Operation-Key": "paste",
                      "X-Source-Origin": "https://example.org/soup"}).json()
         saved = client.post(f"/api/imports/{draft['id']}/approve", json={
-            "operation_id": "approve-import", "revision": draft["revision"]}).json()
+            "operation_id": "approve-import", "draft_id": draft["draft_id"]}).json()
         recipe = client.get("/api/recipes/" + saved["recipe_id"]).json()
         exchange, review = reviewing(client, {}, recipe, split())
         assert review["provenance"]["origin"] == "https://example.org/soup"

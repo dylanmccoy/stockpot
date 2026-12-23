@@ -130,7 +130,6 @@ Revisit the version rule before anything outside this repository calls the API.
 | --- | --- | --- |
 | Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |
 | Import task checks and food proposals | A stale edit returns no current attempt | [Stale edits](#stale-edits) |
-| Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
 | Lists of recipes, engineering conversions, food proposals and prompt exchanges | Every record in full | [Lists](#lists) |
 | Saving a cooking plan | `PUT`. `scale` and `selections` left out are reset, but `checked` and `component_choices` keep their saved values | [Updates](#updates) |
 | Saving a grocery list or the recipe view | `PUT` that keeps the saved value of anything left out | [Updates](#updates) |

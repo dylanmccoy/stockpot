@@ -58,8 +58,8 @@ UNKEYED = {
 ID_ONLY = ("/api/imports", "/api/meals")
 SAMPLES = {}
 # Fields that say what an edit started from.
-STARTING_POINTS = {"after", "after_attempt", "base_revision", "default_version", "preview_digest",
-                   "response_digest", "revision", "revision_id", "target_revision", "version"}
+STARTING_POINTS = {"after", "after_attempt", "base_revision", "default_version", "draft_id",
+                   "preview_digest", "response_digest", "revision_id", "target_revision", "version"}
 # The code each one is refused with, as {route: {field: code}}.
 STALE = {
     "PUT /api/recipes/{recipe_id}": {"base_revision": "recipe_changed"},
@@ -71,14 +71,14 @@ STALE = {
     "PUT /api/recipes/{recipe_id}/interchange": {"base_revision": "recipe_changed"},
     "POST /api/recipes/{recipe_id}/promote-group": {
         "base_revision": "recipe_changed", "preview_digest": "preview_changed"},
-    "PUT /api/imports/{import_id}": {"revision": "import_changed"},
-    "POST /api/imports/{import_id}/approve": {"revision": "import_changed"},
-    "POST /api/imports/{import_id}/reject": {"revision": "import_changed"},
-    "POST /api/imports/{import_id}/candidate": {"revision": "import_changed"},
-    "POST /api/imports/{import_id}/merge": {"revision": "import_changed", "base_revision": "recipe_changed"},
+    "PUT /api/imports/{import_id}": {"draft_id": "import_changed"},
+    "POST /api/imports/{import_id}/approve": {"draft_id": "import_changed"},
+    "POST /api/imports/{import_id}/reject": {"draft_id": "import_changed"},
+    "POST /api/imports/{import_id}/candidate": {"draft_id": "import_changed"},
+    "POST /api/imports/{import_id}/merge": {"draft_id": "import_changed", "base_revision": "recipe_changed"},
     "POST /api/imports/{import_id}/check": {"after": "import_task_changed"},
     "POST /api/imports/{import_id}/regenerate": {
-        "revision": "import_changed", "preview_digest": "preview_changed"},
+        "draft_id": "import_changed", "preview_digest": "preview_changed"},
     "PATCH /api/image-sources/{source_id}/transcript": {"version": "transcript_changed"},
     "POST /api/image-sources/{source_id}/approve": {"version": "transcript_changed"},
     "DELETE /api/image-sources/{source_id}": {"version": "transcript_changed"},
@@ -197,7 +197,7 @@ class Kitchen:
 
     def sourced(self):
         draft = self.capture()
-        saved = self.send("POST", f"/api/imports/{draft['id']}/approve", {"revision": draft["revision"]})
+        saved = self.send("POST", f"/api/imports/{draft['id']}/approve", {"draft_id": draft["draft_id"]})
         return self.client.get(f"/api/recipes/{saved['recipe_id']}").json()
 
     def conversion(self):
@@ -317,7 +317,7 @@ def _(k):
 @sample("PUT /api/imports/{import_id}")
 def _(k):
     draft = k.capture()
-    return ({"import_id": draft["id"]}, {"revision": draft["revision"], "document": titled(draft["document"])},
+    return ({"import_id": draft["id"]}, {"draft_id": draft["draft_id"], "document": titled(draft["document"])},
             {"document": titled(draft["document"], "Other")})
 
 
@@ -325,7 +325,7 @@ def _(k):
 @sample("POST /api/imports/{import_id}/reject")
 def _(k):
     draft = k.capture()
-    return {"import_id": draft["id"]}, {"revision": draft["revision"]}, {}
+    return {"import_id": draft["id"]}, {"draft_id": draft["draft_id"]}, {}
 
 
 @sample("DELETE /api/imports/{import_id}")
@@ -336,7 +336,7 @@ def _(k):
 @sample("POST /api/imports/{import_id}/candidate")
 def _(k):
     draft = k.capture()
-    return {"import_id": draft["id"]}, {"revision": draft["revision"], "index": 0}, {}
+    return {"import_id": draft["id"]}, {"draft_id": draft["draft_id"], "index": 0}, {}
 
 
 @sample("POST /api/imports/{import_id}/merge")
@@ -345,7 +345,7 @@ def _(k):
     k.remote.body = page(minutes="45 minutes")
     found = k.send("POST", f"/api/recipes/{recipe['id']}/refresh", {})
     return ({"import_id": found["import"]["id"]},
-            {"revision": found["import"]["revision"], "base_revision": found["preview"]["base_revision"]},
+            {"draft_id": found["import"]["draft_id"], "base_revision": found["preview"]["base_revision"]},
             {"choices": {"steps": "household"}})
 
 
@@ -360,10 +360,10 @@ def _(k):
 @sample("POST /api/imports/{import_id}/regenerate")
 def _(k):
     identity = k.sourced()["source_import_id"]
-    revision = k.client.get(f"/api/imports/{identity}").json()["revision"]
+    draft_id = k.client.get(f"/api/imports/{identity}").json()["draft_id"]
     view = k.client.post(f"/api/imports/{identity}/regenerate/preview",
-                         json={"revision": revision, "stage": "extraction"}).json()
-    return {"import_id": identity}, {"revision": revision, "stage": "extraction",
+                         json={"draft_id": draft_id, "stage": "extraction"}).json()
+    return {"import_id": identity}, {"draft_id": draft_id, "stage": "extraction",
                                       "preview_digest": view["preview_digest"]}, {}
 
 
@@ -935,8 +935,10 @@ def test_a_stale_edit_is_refused_with_its_code(installed, route, name):
     detail = refused.json()["detail"]
     code = STALE[route][name]
     assert detail["code"] == code and detail["message"]
-    if code in ("recipe_changed", "import_changed"):
+    if code == "recipe_changed":
         assert detail["current_revision"] == body[name]
+    elif code == "import_changed":
+        assert detail["current_draft_id"] == body[name]
     elif code not in ("preview_changed", "import_task_changed", "proposal_changed"):
         assert detail["version"] == body.get("version")
     assert installed.dump() == start

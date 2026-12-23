@@ -69,7 +69,7 @@ def test_independent_approval_and_privacy(tmp_path):
             draft = capture(client, alice, body=page()).json()
             assert decision(client, alice, draft, "approve", "no-confirm").status_code == 422
             path = f"/api/imports/{draft['id']}/candidate"
-            payload = {"operation_id": "choose", "revision": draft["revision"], "index": 1}
+            payload = {"operation_id": "choose", "draft_id": draft["draft_id"], "index": 1}
             assert client.post(path, headers=bob, json=payload).status_code == 404
             chosen = client.post(path, headers=alice, json=payload).json()
             assert chosen["document"]["title"] == "Soup"
@@ -77,7 +77,7 @@ def test_independent_approval_and_privacy(tmp_path):
             assert client.post(path, headers=alice, json=payload).json() == chosen
             assert decision(client, alice, chosen, "approve", "approve-soup").status_code == 200
             response = client.post(f"/api/imports/{draft['id']}/approve", headers=alice,
-                json={"operation_id": "approve-bread", "revision": draft["revision"],
+                json={"operation_id": "approve-bread", "draft_id": draft["draft_id"],
                       "reviewed_conflicts": True})
             assert response.status_code == 200
             assert len(client.get("/api/recipes", headers=alice).json()["recipes"]) == 2
@@ -110,13 +110,13 @@ def test_candidate_navigation_reuses_current_review(tmp_path):
             bread = capture(client, auth, body=page()).json()
             def choose(draft, index, key):
                 return client.post(f"/api/imports/{draft['id']}/candidate", headers=auth,
-                    json={"operation_id": key, "revision": draft["revision"], "index": index})
+                    json={"operation_id": key, "draft_id": draft["draft_id"], "index": index})
             soup = choose(bread, 1, "soup").json()
             back = choose(soup, 0, "back").json()
             assert back["id"] == bread["id"]
             assert choose(soup, 0, "soup").status_code == 409
             approved = client.post(f"/api/imports/{soup['id']}/approve", headers=auth,
-                json={"operation_id": "approve", "revision": soup["revision"]}).json()
+                json={"operation_id": "approve", "draft_id": soup["draft_id"]}).json()
             assert choose(bread, 1, "again").json()["state"] == approved["state"]
     finally:
         app.state.engine.dispose()
