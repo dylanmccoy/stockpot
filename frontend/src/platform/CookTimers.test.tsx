@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
 import type { Part, Timer } from "./cookSessionApi";
 import { clockTime, CookTimers, inWords } from "./CookTimers";
+import { NoAnswer } from "./useCookSession";
 import { renderPanel } from "./fakeServer";
 
 const at = (time: string) => `2026-12-23T${time}+00:00`;
@@ -36,9 +37,9 @@ beforeEach(() => {
 afterEach(() => void vi.useRealTimers());
 
 function show(timers: Timer[], over: object = {}) {
-  const change = vi.fn(async (_: Timer, _action: string) => true);
+  const change = vi.fn(async (_: Timer, _action: string) => {});
   const start = vi.fn(async (_: object) => true);
-  const forget = vi.fn();
+  const confirm = vi.fn(async (_: object) => true);
   const panel = (now: Timer[]) => (
     <CookTimers
       timers={now}
@@ -46,7 +47,7 @@ function show(timers: Timer[], over: object = {}) {
       parts={parts}
       change={change}
       start={start}
-      forget={forget}
+      confirm={confirm}
       {...over}
     />
   );
@@ -54,7 +55,7 @@ function show(timers: Timer[], over: object = {}) {
   return {
     change,
     start,
-    forget,
+    confirm,
     user: userEvent.setup(),
     update: (now: Timer[]) => view.rerender(panel(now)),
   };
@@ -113,23 +114,23 @@ test("timers read without color and are announced once", async () => {
 });
 
 test("a pause button keeps the focus while it changes, and is pressed once", async () => {
-  let settle!: (made: boolean) => void;
+  let settle!: () => void;
   const change = vi.fn(
-    () => new Promise<boolean>((resolve) => (settle = resolve)),
+    () => new Promise<void>((resolve) => (settle = resolve)),
   );
   const { user, update } = show([timer()], { change });
   await user.dblClick(button("Pause Boil"));
   expect(change).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("status")).toHaveTextContent("Sending…");
   update([timer({ state: "paused", deadline_at: null, remaining_seconds: 2 })]);
-  await act(async () => settle(true));
+  await act(async () => settle());
   expect(button("Resume Boil")).toHaveFocus();
 });
 
 test("a refused or unanswered start keeps the form and claims nothing", async () => {
   const start = vi
     .fn<(timer: object) => Promise<boolean>>()
-    .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    .mockRejectedValueOnce(new NoAnswer(new TypeError("Failed to fetch")))
     .mockRejectedValueOnce(new RequestError("Not of this cook session", 422))
     .mockResolvedValueOnce(true);
   const { user } = show([], { start });

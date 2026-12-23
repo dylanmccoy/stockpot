@@ -8,6 +8,7 @@ import {
 } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
 import {
+  errorText,
   isFinal,
   usePanelRequest,
   whyRefused,
@@ -23,14 +24,29 @@ export type NewTimer = {
   action: ScopedAction | null;
 };
 export type TimerAction = "pause" | "resume" | "cancel" | "acknowledge";
+/** The reply to a change. A start also names its timer. */
+type Made = Progress & { timer_id?: string };
 /** A change the server never answered. It may have been made. */
 type Unanswered = { version: number; seen: unknown };
 
+/** The change may have been made. Doing it again repeats the same request. */
+export class NoAnswer extends Error {
+  constructor(cause: unknown) {
+    super(
+      "No answer came, so it may or may not have been done. Do it again to make sure. " +
+        errorText(cause),
+    );
+  }
+}
 const requestKey = (path: string, fields: object) =>
   JSON.stringify([path, fields]);
 const UNCHANGED: Record<string, boolean> = {};
+/** What a write is told once the cook session, or a recipe in it, was removed. */
+const GONE: string[] = ["not_found", "removed"];
 const CLOSED = "This cook session was already abandoned.";
 const NOT_SAVED = CLOSED + " Your last change was not saved.";
+/** A longer round trip says too little about when the server read its clock. */
+const SLOW_MS = 5000;
 
 /**
  * One cook session as this device knows it, and every change made to it here.
@@ -51,7 +67,6 @@ export function useCookSession(id: string) {
   const main = usePanelRequest();
   // Apart from `main`, so a line can be checked while an earlier check is on its way.
   const saver = usePanelRequest();
-  const watcher = usePanelRequest();
   const [session, setSession] = useState<StoredCookSession | null>(null);
   // Ahead of `session` between a reply and its render.
   const known = useRef<StoredCookSession | null>(null);
@@ -60,6 +75,10 @@ export function useCookSession(id: string) {
   const unanswered = useRef(new Map<string, Unanswered>());
   const [offset, setOffset] = useState(0);
   const [message, setMessage] = useState("");
+  const [behind, setBehind] = useState("");
+  const looks = useRef(0);
+  // Whether `offset` came from a reply yet.
+  const timed = useRef(false);
 
   function learn(next: Omit<Progress, "id" | "state"> & Partial<Progress>) {
     const { checks_version, version } = next;
@@ -139,29 +158,60 @@ export function useCookSession(id: string) {
     }
   }, [session, draft, saver.busy, differing.length, changes, latest]);
 
-  /** Reads what the server has, and what time it is there. */
-  async function reread(read: typeof main.read) {
-    const asked = Date.now();
-    const found = await read<StoredCookSession>(url);
-    if (!found) return null;
-    setOffset(Date.parse(found.read_at) - (asked + Date.now()) / 2);
-    watcher.setError("");
-    learn(found);
-    return found;
+  /** Reads what the server has, and what time it is there. Null when there is nothing new to show. */
+  async function reread() {
+    let slow: StoredCookSession | null = null;
+    for (;;) {
+      const asked = Date.now();
+      let found: StoredCookSession | null;
+      try {
+        found = await main.read<StoredCookSession>(url);
+      } catch (e) {
+        if (slow) {
+          setBehind(errorText(e));
+          return slow;
+        }
+        if (!known.current || whyRefused(e)?.code !== "not_found") throw e;
+        // Only an abandoned one can go, with a recipe that was removed.
+        learn({ ...known.current, state: "abandoned" });
+        setMessage(CLOSED + " It has since been removed.");
+        return null;
+      }
+      if (!found) return null;
+      setBehind("");
+      // Only a read says what a timer has come to. Writes do not, so leave it out to compare them.
+      const timers = found.timers.map(({ status: _, ...timer }) => timer);
+      learn({ ...found, timers });
+      const took = Date.now() - asked;
+      // The device may have slept while it waited, so ask once more before trusting the time.
+      const trusted = took <= SLOW_MS || !!slow;
+      if (trusted || !timed.current)
+        setOffset(Date.parse(found.read_at) - asked - took / 2);
+      timed.current = true;
+      if (trusted) return found;
+      slow = found;
+    }
+  }
+  /** Reads it again beside whatever else goes on. A failure only says that this screen may be old. */
+  async function look() {
+    if (known.current?.state !== "active") return;
+    const turn = ++looks.current;
+    try {
+      await reread();
+    } catch (e) {
+      if (turn === looks.current) setBehind(errorText(e));
+    }
   }
   /** Another device abandoned it, so nothing sent from here can be saved. */
   async function closed() {
-    try {
-      await reread(main.read);
-    } finally {
-      if (known.current!.state === "active")
-        learn({ ...known.current!, state: "abandoned" });
-    }
+    await look();
+    if (known.current!.state === "active")
+      learn({ ...known.current!, state: "abandoned" });
   }
 
   const load = () =>
     main.run(async () => {
-      const found = await reread(main.read);
+      const found = await reread();
       if (!found) return;
       if (found.state !== "active") draft.start(found);
       // Only this tab's own check came between, so there is nothing to compare.
@@ -169,13 +219,11 @@ export function useCookSession(id: string) {
     });
   useEffect(() => {
     void load();
-    const look = () => {
-      if (document.visibilityState !== "visible") return;
-      if (known.current?.state !== "active") return;
-      void watcher.run(async () => void (await reread(watcher.read)));
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void look();
     };
-    document.addEventListener("visibilitychange", look);
-    return () => document.removeEventListener("visibilitychange", look);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Sends every check made here. False when that is no longer this screen's to do. */
@@ -192,7 +240,10 @@ export function useCookSession(id: string) {
           await closed();
           return false;
         }
-        if (why?.code !== "cook_session_changed") throw e;
+        if (why?.code !== "cook_session_changed") {
+          if (why && GONE.includes(why.code)) await look();
+          throw e;
+        }
         const { revision, version } = attempt.current;
         learnRefusal(why);
         if (String(why.checks_version) !== revision) {
@@ -207,7 +258,10 @@ export function useCookSession(id: string) {
   const save = () =>
     saver.run(async () => {
       setMessage("");
+      const repeated = draft.unconfirmed;
       await flush();
+      // A repeated save gets its first reply, however much has changed since.
+      if (repeated) await look();
     });
   function check(key: string, checked: boolean) {
     const lines = { ...changes, [key]: checked };
@@ -219,14 +273,14 @@ export function useCookSession(id: string) {
 
   /**
    * Makes one change of a timer or the pause. `about` picks what the cook acted on.
-   * Resolves to whether it was made, and throws when that is not known.
+   * Resolves to its reply, or null when it was not made. Throws what to tell the cook beside the control.
    */
   async function change(
     path: string,
     fields: object,
     about: (now: StoredCookSession) => unknown,
     moved: string,
-  ): Promise<boolean> {
+  ): Promise<Made | null> {
     setMessage("");
     const key = requestKey(path, fields);
     const seen = about(known.current!);
@@ -239,73 +293,118 @@ export function useCookSession(id: string) {
       unanswered.current.set(key, { version, seen });
       try {
         const body = { ...fields, version };
-        const progress = await main.write<Progress>(url + path, "POST", body);
-        if (!progress) return false;
+        const progress = await main.write<Made>(url + path, "POST", body);
+        if (!progress) return null;
         unanswered.current.delete(key);
         learn(progress);
-        return true;
+        // A repeated change gets its first reply, however much has changed since.
+        if (version === earlier?.version) await look();
+        return progress;
       } catch (e) {
-        if (!isFinal(e)) throw e;
+        if (!isFinal(e)) throw new NoAnswer(e);
         unanswered.current.delete(key);
         const why = whyRefused(e);
         if (why?.code === "already_closed") {
           setMessage(NOT_SAVED);
           await closed();
-          return false;
+          return null;
         }
         if (why?.code === "wrong_state") {
           setMessage(why.message);
-          await reread(main.read);
-          return false;
+          await look();
+          return null;
         }
-        if (why?.code !== "cook_session_changed") throw e;
+        if (why?.code !== "cook_session_changed") {
+          if (why && GONE.includes(why.code)) await look();
+          throw new Error("It was not done. " + errorText(e));
+        }
         learnRefusal(why);
         if (!sameValue(about(known.current!), seen)) {
           setMessage(moved);
-          return false;
+          return null;
         }
-        if (why.version! <= version) throw e;
+        if (why.version! <= version)
+          throw new Error("It was not done. " + errorText(e));
         version = known.current!.version;
       }
     }
   }
-  const startTimer = (timer: NewTimer) =>
-    change("/timers", timer, () => null, "");
-  /** Its timer is on screen, so starting the same one again is a new timer. */
-  const forgetStart = (timer: NewTimer) =>
-    void unanswered.current.delete(requestKey("/timers", timer));
-  const changeTimer = (timer: Timer, action: TimerAction) =>
-    change(
+  /** Whether it started. A repeated start can find that its timer has ended since. */
+  function started(timer: NewTimer, made: Made | null) {
+    const { state, timers } = known.current!;
+    if (
+      made &&
+      state === "active" &&
+      !timers.some((t) => t.id === made.timer_id)
+    )
+      setMessage(`“${timer.label}” had started, and has ended since.`);
+    return !!made;
+  }
+  const startTimer = async (timer: NewTimer) =>
+    started(timer, await change("/timers", timer, () => null, ""));
+  /**
+   * Finds out whether an unanswered start was made, once a timer like it is on screen. By
+   * then its version is old, so repeating it gets its own reply or a refusal, never a new timer.
+   */
+  async function confirmStart(timer: NewTimer): Promise<boolean> {
+    const key = requestKey("/timers", timer);
+    const { version } = unanswered.current.get(key)!;
+    try {
+      const body = { ...timer, version };
+      const progress = await main.write<Made>(url + "/timers", "POST", body);
+      if (!progress) return false;
+      unanswered.current.delete(key);
+      learn(progress);
+      return started(timer, progress);
+    } catch (e) {
+      if (!isFinal(e)) throw new NoAnswer(e);
+      unanswered.current.delete(key);
+      throw new Error(
+        "It did not start. The timer like it was started elsewhere. Start yours again if you still want it.",
+      );
+    }
+  }
+  const changeTimer = async (timer: Timer, action: TimerAction) =>
+    void (await change(
       `/timers/${encodeURIComponent(timer.id)}/${action}`,
       {},
       (now) => now.timers.find((t) => t.id === timer.id) ?? null,
       `“${timer.label}” had changed in the meantime, so your change was not made. The timers are shown as they are now.`,
-    );
-  const setPaused = (paused: boolean) =>
-    change(
+    ));
+  const setPaused = async (paused: boolean) =>
+    void (await change(
       paused ? "/pause" : "/resume",
       {},
       (now) => now.paused_at,
       "The pause had changed in the meantime, so your change was not made. It is shown as it is now.",
-    );
+    ));
 
   /** Never sent again by itself. The cook confirms after seeing what changed. */
   const abandon = (done: () => void) =>
     main.run(async () => {
       setMessage("");
-      let before = known.current!;
+      const before = known.current!;
+      let checksVersion = before.checks_version;
+      /** What differs from the screen the cook confirmed, apart from checks saved here. */
+      const moved = () => {
+        const now = known.current!;
+        return [
+          now.checks_version !== checksVersion && "checks",
+          !sameValue(now.timers, before.timers) && "timers",
+          now.paused_at !== before.paused_at && "pause",
+        ].filter(Boolean);
+      };
       try {
         // A check with no answer may have been saved, which moves the version.
         const settled = !draft.unconfirmed || !!latest || (await flush());
-        if (settled) {
-          before = known.current!;
-          const { version } = before;
+        if (settled) checksVersion = known.current!.checks_version;
+        if (settled && !moved().length) {
+          const { version } = known.current!;
+          const body = { version };
           const progress = await main.write<Progress>(
             url + "/abandon",
             "POST",
-            {
-              version,
-            },
+            body,
           );
           if (!progress) return;
           draft.start({ ...before, ...progress });
@@ -320,22 +419,16 @@ export function useCookSession(id: string) {
         } else if (why?.code === "cook_session_changed") learnRefusal(why);
         else throw e;
       }
-      const now = known.current!;
-      const moved = [
-        now.checks_version !== before.checks_version && "checks",
-        !sameValue(now.timers, before.timers) && "timers",
-        now.paused_at !== before.paused_at && "pause",
-      ].filter(Boolean);
-      if (now.state === "active")
+      if (known.current!.state === "active")
         setMessage(
-          `The ${moved.join(" and ") || "progress"} changed, so it was not abandoned. Abandon it again if you still want to.`,
+          `The ${moved().join(" and ") || "progress"} changed, so it was not abandoned. Abandon it again if you still want to.`,
         );
       done();
     });
   const refresh = () =>
     main.run(async () => {
       setMessage("");
-      if (await reread(main.read)) setMessage("Progress is up to date.");
+      if (await reread()) setMessage("Progress is up to date.");
     });
 
   return {
@@ -346,7 +439,7 @@ export function useCookSession(id: string) {
     busy: main.busy,
     error: main.error,
     /** Why the progress on screen may be old. */
-    behind: watcher.error,
+    behind,
     load,
     refresh,
     abandon,
@@ -369,7 +462,7 @@ export function useCookSession(id: string) {
       drop: () => draft.start(known.current!),
     },
     startTimer,
-    forgetStart,
+    confirmStart,
     changeTimer,
     setPaused,
   };

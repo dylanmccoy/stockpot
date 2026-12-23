@@ -149,19 +149,13 @@ export function CookSession({
                 type="button"
                 aria-disabled={guidance.busy}
                 onClick={() =>
-                  void guidance.run(
-                    async () => void (await cook.setPaused(!shown.paused_at)),
-                  )
+                  void guidance.run(() => cook.setPaused(!shown.paused_at))
                 }
               >
                 {shown.paused_at ? "Resume cooking" : "Pause cooking"}
               </button>
               {guidance.busy && <p role="status">Sending…</p>}
-              {guidance.error && (
-                <p role="alert">
-                  Not confirmed. {guidance.error} Press the button again.
-                </p>
-              )}
+              {guidance.error && <p role="alert">{guidance.error}</p>}
               <button
                 type="button"
                 aria-pressed={wake.requested}
@@ -190,7 +184,7 @@ export function CookSession({
               parts={parts}
               change={cook.changeTimer}
               start={cook.startTimer}
-              forget={cook.forgetStart}
+              confirm={cook.confirmStart}
             />
           )}
           {conflict && (

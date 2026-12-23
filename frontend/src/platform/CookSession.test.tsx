@@ -97,7 +97,6 @@ const session = (
   checks_version: over.version ?? 1,
   state: "active",
   paused_at: null,
-  timers: [] as Timer[],
   read_at: new Date().toISOString(),
   started_at: "2026-12-23T10:00:00+00:00",
   started_by: "alice",
@@ -111,6 +110,8 @@ const session = (
     ...snapshot,
   },
   ...over,
+  // Only a read adds this.
+  timers: (over.timers ?? []).map((t) => ({ ...t, status: t.state })),
 });
 const step = (line_id: string, scope_id = "one"): Checked => ({
   scope_id,
@@ -793,11 +794,11 @@ test("a lost pause that did arrive stops asking for another press", async () => 
     "POST /cook-sessions/k/pause": lost,
   });
   await user.click(button("Pause cooking"));
-  expect(await screen.findByText(/^Not confirmed/)).toBeVisible();
+  expect(await screen.findByText(/^No answer came/)).toBeVisible();
   expect(screen.queryByText("Cooking is paused")).toBeNull();
   show("visible");
   expect(await screen.findByText("Cooking is paused")).toBeVisible();
-  expect(screen.queryByText(/^Not confirmed/)).toBeNull();
+  expect(screen.queryByText(/^No answer came/)).toBeNull();
 });
 
 test("a timer action keeps a conflicting check pending", async () => {
@@ -882,7 +883,7 @@ test("a timer start with no answer is repeated once", async () => {
   });
   await fillTimer(user);
   await user.click(button("Start timer"));
-  await screen.findByText(/Not confirmed, so it may not be running/);
+  await screen.findByText(/No answer came, so it may or may not/);
   expect(screen.getByText("No timers.")).toBeVisible();
   await user.click(box(melt));
   await screen.findByRole("button", { name: /1 of 3 checked/ });
@@ -903,7 +904,11 @@ test("a start that did arrive clears its form as soon as its timer shows", async
   setClock("12:00");
   const second = timer({ id: "t2" });
   const { calls, user } = await open({
-    [TIMERS]: inTurn(lost, timed(4, [timer(), second])),
+    [TIMERS]: inTurn(
+      lost,
+      { ...timed(2, [timer()]), timer_id: "t1" },
+      { ...timed(4, [timer(), second]), timer_id: "t2" },
+    ),
     [CHECK]: inTurn(moved(timed(2, [timer()])), {
       ...progress(3, step("s1")),
       timers: [timer()],
@@ -911,11 +916,13 @@ test("a start that did arrive clears its form as soon as its timer shows", async
   });
   await fillTimer(user);
   await user.click(button("Start timer"));
-  await screen.findByText(/Not confirmed, so it may not be running/);
+  await screen.findByText(/No answer came, so it may or may not/);
   await user.click(box(melt));
   expect(await screen.findByText("10:00 left")).toBeVisible();
-  expect(screen.getByLabelText("Timer name")).toHaveValue("");
-  expect(screen.queryByText(/Not confirmed/)).toBeNull();
+  await waitFor(() =>
+    expect(screen.getByLabelText("Timer name")).toHaveValue(""),
+  );
+  expect(screen.queryByText(/No answer came/)).toBeNull();
   // The same timer again is a new one.
   await user.type(screen.getByLabelText("Timer name"), "Boil");
   await user.type(screen.getByLabelText("Minutes"), "10");
@@ -923,7 +930,10 @@ test("a start that did arrive clears its form as soon as its timer shows", async
   await waitFor(() =>
     expect(screen.getAllByText("10:00 left")).toHaveLength(2),
   );
-  expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([[1, 3], 2]);
+  expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([
+    [1, 1, 3],
+    2,
+  ]);
 });
 
 test("an unanswered timer action is repeated unchanged, unless the timer moved", async () => {
@@ -934,7 +944,7 @@ test("an unanswered timer action is repeated unchanged, unless the timer moved",
     [CHECK]: { ...progress(3, step("s1")), timers: [later] },
   });
   await user.click(button("Pause Boil"));
-  expect(await screen.findByText(/Not confirmed/)).toBeVisible();
+  expect(await screen.findByText(/No answer came/)).toBeVisible();
   expect(screen.getByText("7:00 left")).toBeVisible();
   await user.click(button("Pause Boil"));
   await waitFor(() => expect(sent(calls, PAUSE)).toHaveLength(2));
@@ -944,7 +954,122 @@ test("an unanswered timer action is repeated unchanged, unless the timer moved",
   await user.click(button("Pause Boil"));
   expect(await screen.findByText("Paused with 7:00 left")).toBeVisible();
   expect([versions(calls, PAUSE), keys(calls, PAUSE)]).toEqual([[1, 1, 3], 2]);
-  expect(screen.queryByText(/Not confirmed/)).toBeNull();
+  expect(screen.queryByText(/No answer came/)).toBeNull();
+});
+
+test("a timer like an unanswered start is not taken for it", async () => {
+  setClock("12:00");
+  const theirs = [timer({ id: "b1" })];
+  const { calls, user } = await open({
+    [READ]: inTurn(session(), session({ version: 2, timers: theirs })),
+    [TIMERS]: inTurn(lost, moved(timed(2, theirs)), {
+      ...timed(3, [...theirs, timer()]),
+      timer_id: "t1",
+    }),
+  });
+  await fillTimer(user);
+  await user.click(button("Start timer"));
+  await screen.findByText(/No answer came/);
+  show("visible");
+  expect(await screen.findByText(/^It did not start/)).toBeVisible();
+  expect(screen.getByLabelText("Timer name")).toHaveValue("Boil");
+  expect(screen.getAllByText("10:00 left")).toHaveLength(1);
+  await user.click(button("Start timer"));
+  await waitFor(() =>
+    expect(screen.getAllByText("10:00 left")).toHaveLength(2),
+  );
+  expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([
+    [1, 1, 2],
+    2,
+  ]);
+});
+
+test("a repeated start says when its timer has ended since", async () => {
+  setClock("12:00");
+  const { user } = await open({
+    [READ]: inTurn(session(), session({ version: 3 })),
+    [TIMERS]: inTurn(lost, { ...timed(2, [timer()]), timer_id: "t1" }),
+  });
+  await fillTimer(user);
+  await user.click(button("Start timer"));
+  await screen.findByText(/No answer came/);
+  await user.click(button("Start timer"));
+  expect(
+    await screen.findByText("“Boil” had started, and has ended since."),
+  ).toBeVisible();
+  expect(screen.getByText("No timers.")).toBeVisible();
+  expect(screen.getByLabelText("Timer name")).toHaveValue("");
+});
+
+test("a repeated change shows what happened after it", async () => {
+  const later = timer({ deadline_at: at("12:20") });
+  const { user } = await open({
+    [READ]: inTurn(
+      withTimer("12:03"),
+      session({ version: 3, checks_version: 1, timers: [later] }),
+    ),
+    // It was paused, and another device then resumed it.
+    [PAUSE]: inTurn(lost, timed(2, [paused])),
+  });
+  await user.click(button("Pause Boil"));
+  await screen.findByText(/No answer came/);
+  await user.click(button("Pause Boil"));
+  expect(await screen.findByText("17:00 left")).toBeVisible();
+  expect(button("Pause Boil")).toBeVisible();
+});
+
+test("a look that slept on its way asks for the time again", async () => {
+  let answer!: (reply: object) => void;
+  const { calls } = await open({
+    [READ]: inTurn(
+      withTimer("12:04", { read_at: at("12:04") }),
+      () => new Promise((resolve) => (answer = resolve)),
+      session({ timers: [timer()], read_at: at("12:12") }),
+    ),
+  });
+  show("visible");
+  await waitFor(() => expect(sent(calls, READ)).toHaveLength(2));
+  setClock("12:12");
+  await act(async () =>
+    answer(session({ timers: [timer()], read_at: at("12:04") })),
+  );
+  expect(await screen.findByText("Finished · 2 minutes overdue")).toBeVisible();
+  expect(sent(calls, READ)).toHaveLength(3);
+});
+
+test("abandoning after an unsaved check still asks about a timer it finds", async () => {
+  setClock("12:03");
+  const { calls, user } = await open({
+    [CHECK]: inTurn(lost, moved(timed(2, [timer()])), {
+      ...progress(3, step("s1")),
+      timers: [timer()],
+    }),
+    [ABANDON]: timed(4, [], { state: "abandoned" }),
+  });
+  await user.click(box(melt));
+  await screen.findByRole("button", { name: "Save checks again" });
+  await user.click(button("Abandon cook session"));
+  await user.click(button("Confirm abandon"));
+  expect(
+    await screen.findByText(/^The timers changed, so it was not abandoned/),
+  ).toBeVisible();
+  expect(sent(calls, ABANDON)).toEqual([]);
+  expect(screen.getByText("7:00 left")).toBeVisible();
+  expect(box(melt)).toBeChecked();
+  await user.click(button("Abandon cook session"));
+  await user.click(button("Confirm abandon"));
+  expect(await screen.findByText("Abandoned.")).toBeVisible();
+});
+
+test("a cook session removed elsewhere stops here too", async () => {
+  const { user } = await open({
+    [READ]: inTurn(withTimer("12:03"), refuse(404, "Cook session not found")),
+    [PAUSE]: refuse(404, "Cook session not found"),
+  });
+  await user.click(button("Pause Boil"));
+  expect(await screen.findByText("Abandoned.")).toBeVisible();
+  expect(screen.getByText(/It has since been removed/)).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Timers" })).toBeNull();
 });
 
 test("an older reply replaces nothing", async () => {
@@ -962,12 +1087,12 @@ test("an older reply replaces nothing", async () => {
   expect(box(melt)).toBeChecked();
 });
 
-test("a timer that finished while its button was pressed says so", async () => {
+test.each([
+  ["and shows it", session({ timers: [timer()], read_at: at("12:10") })],
+  ["when it cannot look again", lost],
+])("a timer that finished while pressed says so, %s", async (_, reply) => {
   const { user } = await open({
-    [READ]: inTurn(
-      session({ timers: [timer()], read_at: at("12:09") }),
-      session({ timers: [timer()], read_at: at("12:10") }),
-    ),
+    [READ]: inTurn(session({ timers: [timer()], read_at: at("12:09") }), reply),
     [PAUSE]: refuse(409, {
       code: "wrong_state",
       message: "Nothing changed, because this timer is overdue.",
@@ -976,9 +1101,11 @@ test("a timer that finished while its button was pressed says so", async () => {
     }),
   });
   await user.click(button("Pause Boil"));
-  expect(await screen.findByText(/^Finished · /)).toBeVisible();
-  expect(screen.getByText(/this timer is overdue/)).toBeVisible();
-  expect(button("Acknowledge Boil")).toBeVisible();
+  expect(await screen.findByText(/this timer is overdue/)).toBeVisible();
+  expect(screen.queryByText(/No answer came/)).toBeNull();
+  if (reply === lost)
+    expect(await screen.findByText(/may be out of date/)).toBeVisible();
+  else expect(await screen.findByText(/^Finished · /)).toBeVisible();
 });
 
 test("returning to the page keeps or reports an unsaved check", async () => {

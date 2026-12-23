@@ -7,7 +7,7 @@ import {
 } from "react";
 import type { Part, ScopedAction, Timer } from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
-import type { NewTimer, TimerAction } from "./useCookSession";
+import { NoAnswer, type NewTimer, type TimerAction } from "./useCookSession";
 import { usePanelRequest } from "./usePanelRequest";
 import "./CookTimers.css";
 
@@ -43,7 +43,7 @@ const actionsOf = (parts: Part[]) =>
     })),
   );
 
-type Change = (timer: Timer, action: TimerAction) => Promise<boolean>;
+type Change = (timer: Timer, action: TimerAction) => Promise<void>;
 
 function TimerRow({
   timer,
@@ -82,8 +82,7 @@ function TimerRow({
       ? timer.remaining_seconds!
       : Math.ceil((Date.parse(timer.deadline_at) - now) / 1000);
   const overdue = timer.state === "running" && left <= 0;
-  const act = (action: TimerAction) =>
-    void run(async () => void (await change(timer, action)));
+  const act = (action: TimerAction) => void run(() => change(timer, action));
   const button = (action: TimerAction, text: string) => (
     <button
       type="button"
@@ -121,12 +120,7 @@ function TimerRow({
           : button("pause", "Pause")}
       {!overdue && button("cancel", "Cancel")}
       {busy && <p role="status">Sending…</p>}
-      {error && (
-        <p role="alert">
-          Not confirmed, so this shows the timer as it was. {error} Press the
-          button again.
-        </p>
-      )}
+      {error && <p role="alert">{error}</p>}
     </li>
   );
 }
@@ -135,14 +129,14 @@ function StartTimer({
   parts,
   timers,
   start,
-  forget,
+  confirm,
 }: {
   parts: Part[];
   timers: Timer[];
   start: (timer: NewTimer) => Promise<boolean>;
-  forget: (timer: NewTimer) => void;
+  confirm: (timer: NewTimer) => Promise<boolean>;
 }) {
-  const { run, busy, error, setError } = usePanelRequest();
+  const { run, busy, error } = usePanelRequest();
   const [label, setLabel] = useState("");
   const [minutes, setMinutes] = useState("");
   const [seconds, setSeconds] = useState("");
@@ -152,52 +146,62 @@ function StartTimer({
   // The start with no answer yet, and the timers there were before it.
   const sent = useRef<{ timer: NewTimer; before: string[] } | null>(null);
   const actions = actionsOf(parts);
-
-  function clear() {
-    sent.current = null;
-    setLabel("");
-    setMinutes("");
-    setSeconds("");
-    setLinked("");
-  }
-  // Its reply was lost, but another one shows that it did start.
+  const whole = (text: string) => (/^\d*$/.test(text) ? Number(text) : NaN);
+  const typed: NewTimer = {
+    label: label.trim(),
+    duration_seconds: whole(minutes) * 60 + whole(seconds),
+    action: linked ? (JSON.parse(linked) as ScopedAction) : null,
+  };
+  const latest = useRef(typed);
+  latest.current = typed;
+  /** Empties the form once its timer did start, unless it holds another one by now. */
+  const settle = (timer: NewTimer, request: typeof start) =>
+    run(async () => {
+      try {
+        if ((await request(timer)) && sameValue(latest.current, timer)) {
+          setLabel("");
+          setMinutes("");
+          setSeconds("");
+          setLinked("");
+        }
+        sent.current = null;
+      } catch (e) {
+        if (!(e instanceof NoAnswer)) sent.current = null;
+        throw e;
+      }
+    });
+  // Its reply was lost, but there is now a timer like it. Another device may have started that.
   useEffect(() => {
     if (busy || !sent.current) return;
     const { timer, before } = sent.current;
-    const { label, duration_seconds, action } = timer;
-    const started = timers.some(
+    const found = timers.some(
       (t) =>
         !before.includes(t.id) &&
         sameValue(
           [t.label, t.duration_seconds, t.action],
-          [label, duration_seconds, action],
+          [timer.label, timer.duration_seconds, timer.action],
         ),
     );
-    if (!started) return;
-    forget(timer);
-    clear();
-    setError("");
-  }, [timers, busy, forget, setError]);
+    if (!found) return;
+    sent.current.before = timers.map((t) => t.id);
+    void settle(timer, confirm);
+  }); // Reads only what changed since the start, and does nothing without one.
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const whole = (text: string) => (/^\d*$/.test(text) ? Number(text) : NaN);
-    const duration_seconds = whole(minutes) * 60 + whole(seconds);
     const valid =
-      !!label.trim() && duration_seconds >= 1 && duration_seconds <= WEEK;
+      !!typed.label &&
+      typed.duration_seconds >= 1 &&
+      typed.duration_seconds <= WEEK;
     setInvalid(!valid);
-    if (!valid) return;
-    const timer: NewTimer = {
-      label: label.trim(),
-      duration_seconds,
-      action: linked ? (JSON.parse(linked) as ScopedAction) : null,
-    };
-    void run(async () => {
-      if (!sent.current || !sameValue(sent.current.timer, timer))
-        sent.current = { timer, before: timers.map((t) => t.id) };
-      if (!(await start(timer))) return;
-      clear();
-      labelInput.current?.focus();
+    if (!valid || busy) return;
+    // The first one of an unanswered start stays, so a timer it made still counts as new.
+    if (!sameValue(sent.current?.timer, typed))
+      sent.current = { timer: typed, before: timers.map((t) => t.id) };
+    void settle(typed, async (timer) => {
+      const started = await start(timer);
+      if (started) labelInput.current?.focus();
+      return started;
     });
   }
   return (
@@ -251,12 +255,7 @@ function StartTimer({
           Name the timer and give it whole minutes or seconds, up to 7 days.
         </p>
       )}
-      {error && (
-        <p role="alert">
-          Not confirmed, so it may not be running. {error} Press Start timer
-          again.
-        </p>
-      )}
+      {error && <p role="alert">{error}</p>}
     </form>
   );
 }
@@ -271,7 +270,7 @@ export function CookTimers({
   parts,
   change,
   start,
-  forget,
+  confirm,
 }: {
   timers: Timer[];
   /** What to add to this device's clock to get the server's, in milliseconds. */
@@ -279,7 +278,7 @@ export function CookTimers({
   parts: Part[];
   change: Change;
   start: (timer: NewTimer) => Promise<boolean>;
-  forget: (timer: NewTimer) => void;
+  confirm: (timer: NewTimer) => Promise<boolean>;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [, tick] = useState(0);
@@ -325,7 +324,7 @@ export function CookTimers({
           parts={parts}
           timers={timers}
           start={start}
-          forget={forget}
+          confirm={confirm}
         />
       </details>
     </section>

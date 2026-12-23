@@ -86,7 +86,9 @@ export type Scope = {
   batch_id: string | null;
   title: string;
 };
-export type StoredCookSession = Progress & {
+export type StoredCookSession = Omit<Progress, "timers"> & {
+  /** With what each has come to at `read_at`. */
+  timers: Array<Timer & { status?: TimerStatus }>;
   started_at: string;
   started_by: string;
   /** The server's clock when it was read. */
