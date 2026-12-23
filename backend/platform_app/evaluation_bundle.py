@@ -24,11 +24,11 @@ from platform_app.persistence import execute
 from platform_app.prompt_exchange import REDACTED, redact_text, refuse_leaks, refuse_split_keys, walk
 from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
-from platform_app.session_values import SessionValues
+from platform_app.session_values import LONG_TOKEN, NESTED_SESSIONS, SESSIONS, UUID, mark
 from platform_app.stale import stale_edit
 
 FORMAT, VERSION = "stockpot-evaluation-bundle", 1
-# Names the rules of `_redact`. A change to them, or to `redact_text`, needs a new name.
+# Names the rules of `_redact`. A change to them, to `redact_text` or to `session_values`, needs a new name.
 REDACTION = "bundle-redaction/1"
 CASE_LIMIT, IMPORT_LIMIT, BYTE_LIMIT = 500, 10, 10 * 1024 * 1024
 LISTED_CASES, LISTED_IMPORTS = 1000, 100
@@ -58,14 +58,6 @@ NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 FAMILY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,199}")
 _MOMENT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,6})?)?"
                      r"(?:Z|[+-][0-9]{2}:[0-9]{2})?")
-
-_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
-_RUN = re.compile(r"[A-Za-z0-9_-]{24,}")
-_MIXED = re.compile(r"[A-Za-z][0-9]|[0-9][A-Za-z]|[a-z][A-Z]")
-# A signed or encrypted web token. Its parts can be short, and hold what it says about a person.
-_JWT = re.compile(r"(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*){0,3}\.[A-Za-z0-9_-]+")
-# Standard base64, whose `+`, `/` and `=` would cut a run in pieces.
-_BASE64 = re.compile(r"(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/]{24,}+(?![_-])={0,2}")
 
 
 def encode_bundle(value) -> bytes:
@@ -163,37 +155,11 @@ class Identifiers:
         self.names_or_mark = re.compile(rf"{re.escape(REDACTED)}|{self.names.pattern}", re.I)
 
 
-def _token(match):
-    run = match[0]
-    if any(len(piece) >= 12 and re.search("[A-Za-z]", piece) and re.search("[0-9]", piece)
-           for piece in re.split("[-_]", run)) or (len(run) >= 40 and _MIXED.search(run)):
-        return REDACTED
-    return run
-
-
-def _mark(match):
-    return REDACTED
-
-
-def _base64(match):
-    run = match[0]
-    # A web address has slashes too, but seldom a plus sign or an equals sign at its end.
-    looks_encoded = "+" in run or "/" in run and run.endswith("=")
-    if all(re.fullmatch("[A-Z]?[a-z]*|[0-9]+", word) for word in re.split("[+/]", run)):
-        return run  # Words of a web address, as in `Easy+Chicken+Tacos`.
-    return REDACTED if looks_encoded and all(re.search(kind, run) for kind in ("[a-z]", "[A-Z]", "[0-9]")) else run
-
-
-# Sessions and web tokens, which `redact_text` does not know.
-_NESTED_SESSIONS = (("token", SessionValues(plain=False), _mark),)
-_SESSIONS = (("token", SessionValues(plain=True), _mark), ("token", _JWT, _mark), ("token", _BASE64, _base64))
-
-
 def _redact(value: str, identifiers: Identifiers) -> tuple[str, int, list[str]]:
     """The text without credentials, contact details and household identifiers, and what was removed."""
     text, count, kinds = redact_text(value, (
-        *_SESSIONS, ("identifier", identifiers.ids, _mark), ("identifier", _UUID, _mark), ("token", _RUN, _token)),
-        first=_NESTED_SESSIONS)
+        *SESSIONS, ("identifier", identifiers.ids, mark), ("identifier", UUID, mark), LONG_TOKEN),
+        first=NESTED_SESSIONS)
     # Usernames go last, so that an address holding one is removed whole.
     named = 0
 
@@ -257,9 +223,10 @@ def _code(field, value, allowed):
 def _written_code(field, value, form, identifiers):
     """A code that someone wrote. It leaves unchanged, so one that would need redaction is refused."""
     _code(field, value, form.fullmatch)
-    unnamed = _UUID.sub("", value)
+    unnamed = UUID.sub("", value)
     # Numbers in a name can look like a phone number, so that finding says nothing here.
-    if set(redact_text(value, _SESSIONS, _NESTED_SESSIONS)[2]) - {"phone"} or _RUN.sub(_token, unnamed) != unnamed:
+    _, long_token, replace = LONG_TOKEN
+    if set(redact_text(value, SESSIONS, NESTED_SESSIONS)[2]) - {"phone"} or long_token.sub(replace, unnamed) != unnamed:
         raise _Unsupported(f"{field} looks like it holds a secret or an address")
     if identifiers.ids.search(value) or identifiers.names.search(value):
         raise _Unsupported(f"{field} holds a name or an ID of this household")
