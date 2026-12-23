@@ -88,6 +88,14 @@ def recipe_factor(line, inputs, total, multiplier, convention):
     return sum((amount * share_factor(item, multiplier) for amount, item in shares), Fraction()) / whole
 
 
+def scales_itself(line, inputs, total, convention):
+    """Whether the recipe gives a line another factor than the cooking scale, at any size.
+
+    A factor grows evenly with the scale, so one that equals it at two sizes always does.
+    """
+    return any(recipe_factor(line, inputs, total, size, convention) != size for size in (Fraction(2), Fraction(3)))
+
+
 def held_by_steps(document, line, inputs):
     """Whether a line's steps give it the same amount in a batch of any size, unless the cook scales it."""
     if not inputs or any(item.get("scale_mode") not in ("fixed", "custom") for item in inputs):
@@ -216,6 +224,8 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
     totals = {total["ingredient_id"]: total for total in (graph or {}).get("totals", [])}
     # What the recipe gives each line, then the factors the steps use where that is not the cooking scale.
     line_factors, source_factors = {}, {}
+    # Lines that "normal" gives the recipe's scaling and not simply the cooking scale.
+    self_scaled = set()
     # Lines the cook scales, and those whose steps are unknown because their foods are scaled or left out apart.
     cook_scaled, split_lines = set(), set()
     omitted_sources, held_lines = set(), set()
@@ -227,6 +237,9 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
             (omitted_sources if all(left_out) else split_lines).add(identity)
         held, own = held_scale(inputs), [cook_factor(choice) for choice in chosen]
         usual = recipe_factor(line, inputs, totals.get(identity), multiplier, convention)
+        if (scales_itself(line, inputs, totals.get(identity), convention)
+                and not (batch and held == "fixed" and not states_shares(graph, inputs))):
+            self_scaled.add(identity)
         if held == "fixed" and batch:
             # The recipe's own fixed lines reach a batch as "fixed" selections, so "normal" is the cook's.
             if not states_shares(graph, inputs):
@@ -327,7 +340,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                          "optional": optional, "included": selection.included,
                          "explicit": selection.explicit, "stock": "unknown", "amount": amount,
                          "display": display["text"], "estimated": display["estimated"], "practical": practical,
-                         "scale_factor": str(effective * subfactor),
+                         "scale_factor": str(effective * subfactor), "recipe_scaling": line["id"] in self_scaled,
                          "details": details, "choice": structured, "source_choice": choice,
                          "selection": selection.model_dump()})
         if (not selection.included or choice != choices[0] or selection.substitute
