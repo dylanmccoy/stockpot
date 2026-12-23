@@ -263,9 +263,6 @@ export function RecipePage({
           recipe={recipe}
           onRefresh={onReload}
         />
-        {!recipe.source_import_id && (
-          <p>No saved source, so nothing can be regenerated.</p>
-        )}
         {recipe.source_import_id && !recipe.archived && (
           <RefreshPanel
             key={"refresh:" + recipe.id}
