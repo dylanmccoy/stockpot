@@ -35,6 +35,7 @@ type Dependencies = {
   dependent_grocery_list_count?: number;
   dependent_cook_session_count?: number;
   abandoned_cook_session_count?: number;
+  finished_prompt_exchange_count?: number;
   variants: string[];
   preserved_imports: string[];
   preserved_image_count?: string[];
@@ -533,8 +534,16 @@ export function HistoryPanel({
                 )}
                 {!!deps.dependent_prompt_exchanges.length && (
                   <p>
-                    Linked prompt exchanges block removal (
-                    {deps.dependent_prompt_exchanges.length}).
+                    Unfinished prompt exchanges block removal (
+                    {deps.dependent_prompt_exchanges.length}). Unarchive the
+                    recipe, then use Convert to engineering to finish or discard
+                    them.
+                  </p>
+                )}
+                {!!deps.finished_prompt_exchange_count && (
+                  <p>
+                    Its finished prompt exchanges are removed with it (
+                    {deps.finished_prompt_exchange_count}).
                   </p>
                 )}
                 {deps.blocked_reason && <p>{deps.blocked_reason}.</p>}
