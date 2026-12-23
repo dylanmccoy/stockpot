@@ -438,7 +438,9 @@ test("display changes keep unsaved plan edits and start no cook", async ({
   expect(recipes[0].number).toBe(1);
   expect(
     await (
-      await request.get(`/api/recipes/${recipes[0].id}/cooks`, { headers })
+      await request.get(`/api/recipes/${recipes[0].id}/cook-records`, {
+        headers,
+      })
     ).json(),
   ).toEqual({ cook_records: [] });
   expect(

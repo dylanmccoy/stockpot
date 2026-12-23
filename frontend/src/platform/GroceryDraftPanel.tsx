@@ -37,8 +37,8 @@ export type GroceryLine = {
   outstanding?: boolean;
   outstanding_packages?: number | null;
   outstanding_amount?: string | null;
-  receipts?: Array<{
-    receipt_id: string;
+  received_purchases?: Array<{
+    received_purchase_id: string;
     packages: number | null;
     amount: string | null;
   }>;
@@ -569,7 +569,7 @@ export function GroceryDraftPanel({
                   {line.packages && " · " + line.packages + " packages"}
                 </p>
               )}
-              {line.receipts?.length ? (
+              {line.received_purchases?.length ? (
                 <p>
                   {line.outstanding
                     ? "Still outstanding · " + outstandingLabel(line)
@@ -639,11 +639,11 @@ export function GroceryDraftPanel({
             </button>
           </fieldset>
         )}
-        {draft.lines.some((line) => line.receipts?.length) && (
+        {draft.lines.some((line) => line.received_purchases?.length) && (
           <p>
             Received purchases so far ·{" "}
             {draft.lines.reduce(
-              (n, line) => n + (line.receipts?.length ?? 0),
+              (n, line) => n + (line.received_purchases?.length ?? 0),
               0,
             )}
           </p>
@@ -662,7 +662,7 @@ export function GroceryDraftPanel({
         >
           Reload grocery list
         </button>
-        {draft.lines.some((line) => line.receipts?.length) ? (
+        {draft.lines.some((line) => line.received_purchases?.length) ? (
           <p>Received purchases keep this list as stock history.</p>
         ) : confirmDelete ? (
           <>

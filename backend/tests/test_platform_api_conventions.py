@@ -28,7 +28,7 @@ def test_every_list_is_named(platform):  # noqa: F811
             bare.add(route.path)
     assert not bare
     assert {"/api/stock", "/api/stock/history/{food_id}", "/api/groceries", "/api/catalog/search", "/api/recipes",
-            "/api/meals", "/api/imports", RECIPE + "/cooks", RECIPE + "/conversions", RECIPE + "/compare"} <= answered
+            "/api/meals", "/api/imports", RECIPE + "/cook-records", RECIPE + "/engineering-conversions", RECIPE + "/compare"} <= answered
 
 
 @pytest.mark.parametrize("limit, truncated", [(1, True), (2, False)])
@@ -49,7 +49,7 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):  # noqa
         for path, body in (
                 ("/api/evaluation-runs", {"manifest_id": "p09", "baseline": "platform_cards"}),
                 (f"/api/recipes/{soup['id']}/food-proposals",
-                 {"base_revision": soup["revision_id"], "occurrence_id": line["id"], "rank": False}),
+                 {"base_revision": soup["revision_id"], "ingredient_id": line["id"], "rank": False}),
                 ("/api/imports/url", {**url, "decision": "copy"})):
             saved = alice.post(path, json={"operation_id": f"{path[-9:]}-{n}", **body})
             assert saved.status_code == 201, saved.text
@@ -76,11 +76,11 @@ def test_a_list_summarises_records_the_get_route_returns_whole(platform):  # noq
     shown = alice.post(base + "/prompt-exchanges/preview", json={"purpose": "engineering"}).json()
     line = soup["document"]["ingredients"][0]["id"]
     records = {
-        "conversions": ("engineering_conversions", {"operation_id": "two", "base_revision": soup["revision_id"],
-                                                    "document": soup["document"]}),
+        "engineering-conversions": ("engineering_conversions", {
+            "operation_id": "two", "base_revision": soup["revision_id"], "document": soup["document"]}),
         "prompt-exchanges": ("prompt_exchanges", {**pinned, "preview_digest": shown["preview_digest"]}),
         "food-proposals": ("proposals", {"operation_id": "three", "base_revision": soup["revision_id"],
-                                         "occurrence_id": line, "rank": False}),
+                                         "ingredient_id": line, "rank": False}),
     }
     for path, (name, body) in records.items():
         saved = alice.post(f"{base}/{path}", json=body)
@@ -89,7 +89,7 @@ def test_a_list_summarises_records_the_get_route_returns_whole(platform):  # noq
         whole = alice.get(f"/api/{path}/{listed['id']}").json()
         assert listed.items() <= whole.items() and len(listed) <= 9 < len(whole), name
 
-    fork = alice.post(base + "/fork", json={"operation_id": "fork", "base_revision": soup["revision_id"],
+    fork = alice.post(base + "/variants", json={"operation_id": "fork", "base_revision": soup["revision_id"],
                                             "revision_id": soup["revision_id"]}).json()
     listed = {entry["id"]: entry for entry in alice.get("/api/recipes").json()["recipes"]}
     assert listed[fork["id"]] == {

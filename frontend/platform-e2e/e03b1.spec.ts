@@ -145,7 +145,7 @@ test("photo to recipe", async ({ signedInPage: page }, testInfo) => {
     "POST /api/image-sources",
     "PATCH /api/image-sources/{id}/transcript",
     "POST /api/image-sources/{id}/approve",
-    "POST /api/recipes/{id}/conversions",
+    "POST /api/recipes/{id}/engineering-conversions",
   ]);
 });
 

@@ -79,7 +79,7 @@ def install(app, authenticate, engine):
     def restore_revision(recipe_id: str, payload: lifecycle.Restore, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "restore", payload)
 
-    @app.post("/api/recipes/{recipe_id}/fork", status_code=201)
+    @app.post("/api/recipes/{recipe_id}/variants", status_code=201)
     def fork_revision(recipe_id: str, payload: lifecycle.Fork, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "fork", payload)
 

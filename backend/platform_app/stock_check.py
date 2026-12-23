@@ -455,7 +455,7 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
         need = option.get("need")
         available = used if need else None
         low_short = max(F(0), need[0] - used) if need else None
-        row = {"requirement_id": req["id"], "line_id": req["line_id"], "original": req["original"],
+        row = {"requirement_id": req["id"], "ingredient_id": req["ingredient_id"], "original": req["original"],
                "choice_id": option["choice_id"], "food_id": option.get("food_id"), "food": option["food"],
                "optional": req["optional"], "included": req["included"], "status": status,
                "unit": option.get("unit"), "state": option.get("state") or "", "basis": option.get("basis") or "", "needed": [str(v) for v in need] if need else None,
@@ -529,7 +529,7 @@ def grocery_suggestions(rows, unresolved, defaults):
         group["uncertain"] |= row["status"] in ("unknown", "unresolved")
         group["requirements"].append(row["requirement_id"])
     for line in unresolved:
-        groups[("unresolved", line["line_id"])] = {"food_id": None, "food": line["text"], "unit": None,
+        groups[("unresolved", line["ingredient_id"])] = {"food_id": None, "food": line["text"], "unit": None,
             "shortfall": None, "package_size": None, "optional": bool(line.get("optional")), "estimated": False,
             "uncertain": True, "original": line["text"], "requirements": []}
     for group in groups.values():

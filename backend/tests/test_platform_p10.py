@@ -66,7 +66,7 @@ def test_review_save_roundtrip_and_isolation(tmp_path):
         unchanged = client.put(f"/api/recipes/{recipe['id']}/interchange", headers=auth, json={
             "operation_id": "unchanged", "format": "json", "content": exported, "base_revision": recipe["revision_id"]})
         assert unchanged.status_code == 200 and unchanged.json()["revision_id"] == recipe["revision_id"]
-        copied = client.post(f"/api/recipes/{recipe['id']}/fork", headers=auth, json={
+        copied = client.post(f"/api/recipes/{recipe['id']}/variants", headers=auth, json={
             "operation_id": "fork", "revision_id": recipe["revision_id"], "base_revision": recipe["revision_id"], "title": "Toast variant"})
         assert copied.status_code == 201, copied.text
         assert copied.json()["document"]["ingredients"][0]["interpretation"]["requirements"][0]["id"] != saved["requirements"][0]["id"]

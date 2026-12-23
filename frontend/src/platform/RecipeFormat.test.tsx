@@ -64,7 +64,7 @@ const plan = (revision_id = "rev1"): CookPlanView => ({
   ],
   requirements: [
     {
-      line_id: "flour",
+      ingredient_id: "flour",
       food: "flour",
       display: "250 g",
       included: true,
@@ -115,7 +115,7 @@ function mockServer(options: Options = {}) {
         widths: {},
         labels: {},
       };
-    if (path === "/recipes/r1/cook-plan") return options.plan ?? plan();
+    if (path === "/recipes/r1/cooking-plan") return options.plan ?? plan();
     throw new Error("unexpected " + path);
   });
 }
@@ -290,7 +290,7 @@ test("a late response for a previous recipe is dropped", async () => {
         recipe_override: null,
         effective: "traditional",
       };
-    if (path.endsWith("/cook-plan")) return plan();
+    if (path.endsWith("/cooking-plan")) return plan();
     throw new Error("unexpected " + path);
   });
   const user = userEvent.setup();
@@ -1058,7 +1058,7 @@ test("a plan that cannot load is explained on the sheet", async () => {
   mockServer();
   const served = request.getMockImplementation()!;
   request.mockImplementation(async (path, ...rest) => {
-    if (path.endsWith("/cook-plan")) throw new Error("offline");
+    if (path.endsWith("/cooking-plan")) throw new Error("offline");
     return served(path, ...rest);
   });
   const plain = recipe();
@@ -1087,7 +1087,7 @@ test("a late plan for an earlier revision never reaches the printed sheet", asyn
   let late!: (value: CookPlanView) => void;
   let calls = 0;
   request.mockImplementation(async (path, ...rest) => {
-    if (!path.endsWith("/cook-plan")) return served(path, ...rest);
+    if (!path.endsWith("/cooking-plan")) return served(path, ...rest);
     if (calls++ === 0) return new Promise((resolve) => (late = resolve));
     return { revision_id: "rev2", scale: "1", requirements: [] };
   });
@@ -1109,7 +1109,7 @@ test("a late plan for another account never reaches the printed sheet", async ()
   const served = request.getMockImplementation()!;
   let late!: (value: CookPlanView) => void;
   request.mockImplementation(async (path, ...rest) =>
-    path.endsWith("/cook-plan")
+    path.endsWith("/cooking-plan")
       ? new Promise((resolve) => (late = resolve))
       : served(path, ...rest),
   );

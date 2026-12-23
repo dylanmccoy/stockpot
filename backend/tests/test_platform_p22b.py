@@ -146,7 +146,7 @@ def test_review_returns_terms(bench):
     assert view["versions"] == {"workflow": "measurement-spans/1", "prompt": "1", "schema": "1", "validator": "1",
                                 "parser": "ingredient-rules-4"}
     listed = bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals",
-                             params={"task": SPANS, "occurrence_id": view["occurrence_id"]}).json()
+                             params={"task": SPANS, "ingredient_id": view["ingredient_id"]}).json()
     assert [x["id"] for x in listed["proposals"]] == [view["id"]]
     assert listed["line"] == {"blocked": None, "problem": None}
     assert bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals").json()["proposals"] == []
@@ -375,7 +375,7 @@ def test_weight_does_not_satisfy_a_count(bench):
     line["interpretation"]["requirements"][0]["choices"][0]["food_id"] = food
     edit(bench, recipe, ingredients=[line])
     fixtures.stock(bench.alice, food_id=food, amount="600", unit="g")
-    url = f"/api/recipes/{recipe['id']}/cook-plan"
+    url = f"/api/recipes/{recipe['id']}/cooking-plan"
     plan = bench.alice.get(url).json()
     saved = bench.alice.put(url, json={"operation_id": bench.key(), "base_revision": plan["revision_id"], "version": 0,
                                        "scale": "1", "checked": [], "component_choices": [],
@@ -541,7 +541,7 @@ def test_candidate_recorded_once(bench, tmp_path):
     assert jobs[0]["input_digest"] != jobs[1]["input_digest"]
     [kept] = bench.candidates()
     assert kept["input_digest"] == view["input_digest"] and kept["job_id"] == jobs[0]["id"]
-    assert after["challenge"]["id"] == kept["id"] and after["challenge"]["status"] == "unverified"
+    assert after["challenge"]["id"] == kept["id"] and after["challenge"]["state"] == "unverified"
 
     target = tmp_path / "restored.sqlite"
     fixtures.restore_backup(bench.platform.path, target)
@@ -559,8 +559,8 @@ def test_candidate_provenance(bench):
     challenge = view["challenge"]
     [job] = bench.jobs(view)
     [proposal] = bench.table("food_proposals")
-    assert (challenge["version"], challenge["proposal_id"], challenge["occurrence_id"], challenge["job_id"]) == (
-        1, view["id"], view["occurrence_id"], job["id"])
+    assert (challenge["version"], challenge["proposal_id"], challenge["ingredient_id"], challenge["job_id"]) == (
+        1, view["id"], view["ingredient_id"], job["id"])
     for frozen in (job["frozen_input"], proposal["frozen"]):
         assert hashlib.sha256(frozen.encode()).hexdigest() == challenge["input_digest"]
     assert (challenge["reason"], challenge["parser_version"]) == ("unfamiliar", "ingredient-rules-4")
@@ -568,7 +568,7 @@ def test_candidate_provenance(bench):
 
     # A variant counts with its original.
     recipe = bench.read({"id": view["recipe_id"]})
-    fork = bench.alice.post(f"/api/recipes/{recipe['id']}/fork", json={
+    fork = bench.alice.post(f"/api/recipes/{recipe['id']}/variants", json={
         "operation_id": bench.key(), "base_revision": recipe["revision_id"], "revision_id": recipe["revision_id"]})
     assert fork.status_code in (200, 201), fork.text
     variant = bench.request(fork.json(), rank=True).json()
@@ -655,7 +655,7 @@ def test_lines_that_cannot_be_reviewed(bench):
         refused = bench.request(recipe)
         assert (refused.status_code, refused.json()["detail"]["message"]) == (422, reason)
         listed = bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals", params={
-            "task": SPANS, "occurrence_id": recipe["document"]["ingredients"][0]["id"]}).json()
+            "task": SPANS, "ingredient_id": recipe["document"]["ingredients"][0]["id"]}).json()
         assert listed["line"]["problem"] == reason
     assert bench.count("food_proposals") == 0
 
@@ -699,7 +699,7 @@ def test_ownership(bench):
     base = {"operation_id": "x"}
     calls = [
         ("post", f"/api/recipes/{recipe['id']}/food-proposals",
-         {**base, "base_revision": recipe["revision_id"], "occurrence_id": view["occurrence_id"], "task": SPANS}),
+         {**base, "base_revision": recipe["revision_id"], "ingredient_id": view["ingredient_id"], "task": SPANS}),
         ("get", f"/api/recipes/{recipe['id']}/food-proposals?task={SPANS}", None),
         ("get", f"/api/food-proposals/{view['id']}", None),
         ("post", f"/api/food-proposals/{view['id']}/retry-term", {**base, "job_id": bench.job_id(view, 1), "term": 0}),
@@ -723,7 +723,7 @@ def writes(bench):
     """Each new write once: (url, body, first response)."""
     recipe = bench.recipe(CUPS)
     request = {"operation_id": "request", "base_revision": recipe["revision_id"], "task": SPANS,
-               "occurrence_id": recipe["document"]["ingredients"][0]["id"]}
+               "ingredient_id": recipe["document"]["ingredients"][0]["id"]}
     url = f"/api/recipes/{recipe['id']}/food-proposals"
     made = bench.alice.post(url, json=request)
     view = made.json()
@@ -836,7 +836,7 @@ def test_without_a_provider(tmp_path, queue, clock):  # noqa: F811
             recipe = bench.recipe(GLUGS)
             line = recipe["document"]["ingredients"][0]
             listed = bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals",
-                                     params={"task": SPANS, "occurrence_id": line["id"]}).json()
+                                     params={"task": SPANS, "ingredient_id": line["id"]}).json()
             assert listed["line"] == {"blocked": reason, "problem": None}
             view = bench.request(recipe).json()
             assert bool(view["ranking"]) is bool(provider and not reason)
@@ -929,7 +929,7 @@ def test_purge(bench):
     head = {"base_revision": recipe["revision_id"]}
     assert bench.alice.post(url + "/archive", json={"operation_id": "archive", **head}).status_code == 200
     seen = purge_preview(bench.alice, url)
-    assert seen["food_proposals"] == 1 and "challenge_candidates" not in seen
+    assert seen["food_proposal_count"] == 1 and "challenge_candidate_count" not in seen
     # The worker still publishes for an archived recipe, so the preview goes stale.
     bench.complete(*GLUGS_TERMS)
     assert len(bench.candidates()) == 1
@@ -937,7 +937,7 @@ def test_purge(bench):
         "operation_id": "purge", "preview_digest": seen["preview_digest"], **head})
     assert stale.status_code == 409
     seen = purge_preview(bench.alice, url)
-    assert seen["challenge_candidates"] == 1
+    assert seen["challenge_candidate_count"] == 1
     purged = bench.alice.post(url + "/purge", json={
         "operation_id": "purge", "preview_digest": seen["preview_digest"], **head})
     assert purged.status_code == 200, purged.text

@@ -118,8 +118,10 @@ beforeEach(() => {
 
 test("opening creates nothing until the cook starts a draft", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({ engineering_conversions: [] }),
-    "POST /recipes/r/conversions": () => conversion,
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [],
+    }),
+    "POST /recipes/r/engineering-conversions": () => conversion,
   });
   const user = userEvent.setup();
   show();
@@ -140,7 +142,7 @@ test("opening creates nothing until the cook starts a draft", async () => {
 
 test("shows source beside the proposal with provenance, field flags and the remainder", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
   });
@@ -164,10 +166,10 @@ test("shows source beside the proposal with provenance, field flags and the rema
 test("saves edits before approval, keeps them across reload and reuses the retry key", async () => {
   let fail = true;
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "PATCH /conversions/c": (body) => {
+    "PATCH /engineering-conversions/c": (body) => {
       if (fail) {
         fail = false;
         throw new TypeError("offline");
@@ -204,10 +206,10 @@ test("saves edits before approval, keeps them across reload and reuses the retry
 
 test("approval of a changed source keeps the edits and explains the next step", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "POST /conversions/c/approve": () => {
+    "POST /engineering-conversions/c/approve": () => {
       return refuse(409, {
         code: "recipe_changed",
         message: "This recipe changed.",
@@ -235,10 +237,10 @@ test("approval reloads the saved recipe", async () => {
     document: proposal,
   };
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "POST /conversions/c/approve": () => ({
+    "POST /engineering-conversions/c/approve": () => ({
       ...conversion,
       state: "approved",
     }),
@@ -258,10 +260,10 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
   const other = { ...conversion, version: 2 };
   let patched = 0;
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "PATCH /conversions/c": (body) => {
+    "PATCH /engineering-conversions/c": (body) => {
       if (!patched++)
         return refuse(409, {
           message: "x",
@@ -273,7 +275,7 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
         document: (body as { document: Document }).document,
       };
     },
-    "GET /conversions/c": () => other,
+    "GET /engineering-conversions/c": () => other,
   });
   const user = userEvent.setup();
   show();
@@ -292,7 +294,7 @@ test("a draft saved elsewhere lets the cook keep their edits", async () => {
 test("reloading before choosing still warns about the draft saved elsewhere", async () => {
   let current = conversion;
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [current],
     }),
   });
@@ -312,10 +314,10 @@ test("reloading before choosing still warns about the draft saved elsewhere", as
 
 test("a recipe that will not reload after approval is not reported as a failed save", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "POST /conversions/c/approve": () => ({
+    "POST /engineering-conversions/c/approve": () => ({
       ...conversion,
       state: "approved",
     }),
@@ -339,7 +341,7 @@ test("a recipe that will not reload after approval is not reported as a failed s
 
 test("an expired session signs out", async () => {
   serve({
-    "GET /recipes/r/conversions": () => {
+    "GET /recipes/r/engineering-conversions": () => {
       return refuse(401, "Sign in required");
     },
   });
@@ -364,10 +366,10 @@ const twoButters: Conversion = {
 
 test("a cook chooses the occurrence and the passage that states an amount", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [twoButters],
     }),
-    "PATCH /conversions/c": (body) => ({
+    "PATCH /engineering-conversions/c": (body) => ({
       ...twoButters,
       version: 2,
       passages: (body as { passages: unknown[] }).passages,
@@ -429,7 +431,9 @@ test("a saved passage shows on reopening, and removing it survives a reload befo
     ],
   };
   serve({
-    "GET /recipes/r/conversions": () => ({ engineering_conversions: [marked] }),
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [marked],
+    }),
   });
   const user = userEvent.setup();
   const view = show();
@@ -451,7 +455,7 @@ test("a saved passage shows on reopening, and removing it survives a reload befo
 
 test("shows the saved version and how the last review ended", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [{ ...conversion, version: 4 }],
     }),
   });
@@ -461,7 +465,7 @@ test("shows the saved version and how the last review ended", async () => {
   ).toBeInTheDocument();
   view.unmount();
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [{ ...conversion, state: "rejected" }],
     }),
   });
@@ -474,10 +478,10 @@ test("shows the saved version and how the last review ended", async () => {
 test("a save that answers after sign-out or an account switch changes nothing", async () => {
   let finish: (value: unknown) => void = () => {};
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "PATCH /conversions/c": () =>
+    "PATCH /engineering-conversions/c": () =>
       new Promise((resolve) => {
         finish = resolve;
       }),
@@ -498,7 +502,7 @@ test("a save that answers after sign-out or an account switch changes nothing", 
 
 test("signing out removes the unsaved conversion draft from the browser", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
   });
@@ -518,7 +522,7 @@ test("signing out removes the unsaved conversion draft from the browser", async 
 
 test("every control is named and state is said in words", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [
         { ...conversion, stale: true, blockers: ["Add at least one action."] },
       ],
@@ -542,10 +546,10 @@ test("every control is named and state is said in words", async () => {
 test("an approval that answers after the review closed updates nothing", async () => {
   let finish: (value: unknown) => void = () => {};
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "POST /conversions/c/approve": () =>
+    "POST /engineering-conversions/c/approve": () =>
       new Promise((resolve) => {
         finish = resolve;
       }),
@@ -561,8 +565,8 @@ test("an approval that answers after the review closed updates nothing", async (
   await Promise.resolve();
   expect(onApproved).not.toHaveBeenCalled();
   expect(calls("GET").map((call) => call.path)).toEqual([
-    "/recipes/r/conversions",
-    "/conversions/c",
+    "/recipes/r/engineering-conversions",
+    "/engineering-conversions/c",
   ]);
   expect(
     screen.queryByRole("region", { name: "Prompt exchange" }),
@@ -571,11 +575,11 @@ test("an approval that answers after the review closed updates nothing", async (
 
 test("the last state follows the draft that was just closed", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [{ ...conversion, state: "rejected" }],
     }),
-    "POST /recipes/r/conversions": () => conversion,
-    "POST /conversions/c/cancel": () => ({
+    "POST /recipes/r/engineering-conversions": () => conversion,
+    "POST /engineering-conversions/c/cancel": () => ({
       ...conversion,
       state: "cancelled",
     }),
@@ -596,7 +600,7 @@ test("the last state follows the draft that was just closed", async () => {
 
 test("marking the same passage twice keeps one", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [twoButters],
     }),
   });
@@ -626,7 +630,7 @@ test("marking the same passage twice keeps one", async () => {
 test("a marked passage is highlighted inside its whole source step", async () => {
   const text = "Melt twenty grams of butter in each tin.";
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [
         {
           ...twoButters,
@@ -677,7 +681,7 @@ test("a conversion from an image names its image, attribution, capture time and 
     approved_revision: "revision-1",
   };
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [{ ...conversion, provenance }],
     }),
   });
@@ -731,7 +735,7 @@ const transferred: Conversion = {
   current_revision: "w",
   source: changed,
   document: unlinked,
-  origin_conversion_id: "c",
+  origin_engineering_conversion_id: "c",
   conflicts: [conflict],
   blockers: ["Resolve every conflict."],
   provenance: { method: "manual", revision_number: 2 },
@@ -747,10 +751,12 @@ const comparison = {
 
 test("a stale review is compared, cancelled, then carried to a new draft without touching the original", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({ engineering_conversions: [stale] }),
-    "GET /conversions/c": () => stale,
-    "POST /conversions/c/transfer/preview": () => comparison,
-    "POST /conversions/c/transfer": () => transferred,
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [stale],
+    }),
+    "GET /engineering-conversions/c": () => stale,
+    "POST /engineering-conversions/c/transfer/preview": () => comparison,
+    "POST /engineering-conversions/c/transfer": () => transferred,
   });
   const user = userEvent.setup();
   show();
@@ -808,9 +814,11 @@ test("a stale review is compared, cancelled, then carried to a new draft without
 test("unsaved edits are saved before comparing, and a newer revision asks for a new comparison", async () => {
   let previews = 0;
   serve({
-    "GET /recipes/r/conversions": () => ({ engineering_conversions: [stale] }),
-    "GET /conversions/c": () => stale,
-    "POST /conversions/c/transfer/preview": () => {
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [stale],
+    }),
+    "GET /engineering-conversions/c": () => stale,
+    "POST /engineering-conversions/c/transfer/preview": () => {
       if (!previews++)
         return refuse(409, {
           code: "recipe_changed",
@@ -856,10 +864,12 @@ test("unsaved edits are saved before comparing, and a newer revision asks for a 
 test("a transfer that answers after the account changed opens nothing", async () => {
   let finish: (value: unknown) => void = () => {};
   serve({
-    "GET /recipes/r/conversions": () => ({ engineering_conversions: [stale] }),
-    "GET /conversions/c": () => stale,
-    "POST /conversions/c/transfer/preview": () => comparison,
-    "POST /conversions/c/transfer": () =>
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [stale],
+    }),
+    "GET /engineering-conversions/c": () => stale,
+    "POST /engineering-conversions/c/transfer/preview": () => comparison,
+    "POST /engineering-conversions/c/transfer": () =>
       new Promise((resolve) => {
         finish = resolve;
       }),
@@ -887,10 +897,10 @@ test("a transfer that answers after the account changed opens nothing", async ()
 
 test("a conflict is put back or discarded, survives a reload and is saved with the draft", async () => {
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [transferred],
     }),
-    "PATCH /conversions/t": (body) => ({
+    "PATCH /engineering-conversions/t": (body) => ({
       ...transferred,
       version: 2,
       blockers: [],
@@ -1119,10 +1129,10 @@ test("a closed review is listed and read only", async () => {
     },
   };
   serve({
-    "GET /recipes/r/conversions": () => ({
+    "GET /recipes/r/engineering-conversions": () => ({
       engineering_conversions: [approved],
     }),
-    "GET /conversions/old": () => approved,
+    "GET /engineering-conversions/old": () => approved,
   });
   const user = userEvent.setup();
   show();

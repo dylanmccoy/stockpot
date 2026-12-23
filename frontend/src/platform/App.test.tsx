@@ -226,7 +226,7 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
               effective: "traditional",
             }),
           })
-        : url.endsWith("/cook-plan")
+        : url.endsWith("/cooking-plan")
           ? Promise.resolve({
               ok: true,
               json: async () => ({ revision_id: "rev1", requirements: [] }),
@@ -806,7 +806,7 @@ test("signing out clears the pasted response", async () => {
   const answers: Record<string, unknown> = {
     "/api/recipes": { recipes: [listed(recipe)] },
     "/api/recipes/r": recipe,
-    "/api/recipes/r/conversions": { engineering_conversions: [] },
+    "/api/recipes/r/engineering-conversions": { engineering_conversions: [] },
     "/api/recipes/r/prompt-exchanges": { prompt_exchanges: [exchange] },
     "/api/logout": { ok: true },
   };
@@ -905,7 +905,7 @@ test("signing out discards an unsaved diagram arrangement", async () => {
         widths: {},
         labels: {},
       });
-    if (url.endsWith("/cook-plan"))
+    if (url.endsWith("/cooking-plan"))
       return reply({ revision_id: "rev1", requirements: [] });
     return reply({ ok: true });
   });

@@ -118,7 +118,7 @@ function StageRerun({ importId, draftId, stage, onRegenerated }: Props) {
       if (!head) return;
       const value = await read<Preview>(`${base}/regenerate/preview`, {
         draft_id: head,
-        stage,
+        task: stage,
       });
       if (value) setShown({ draft_id: head, preview: value });
     });
@@ -128,7 +128,7 @@ function StageRerun({ importId, draftId, stage, onRegenerated }: Props) {
       if (!shown) return;
       const result = await write<Regenerated>(`${base}/regenerate`, "POST", {
         draft_id: shown.draft_id,
-        stage,
+        task: stage,
         preview_digest: shown.preview.preview_digest,
       });
       if (!result) return;

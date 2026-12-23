@@ -100,7 +100,7 @@ test("says what is sent and confirms with what was previewed", async () => {
   expect(first.body).toEqual({
     operation_id: expect.any(String),
     draft_id: "r1",
-    stage: "source-selection",
+    task: "source-selection",
     preview_digest: "shown",
   });
   expect(onRegenerated).toHaveBeenCalledOnce();

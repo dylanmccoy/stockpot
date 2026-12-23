@@ -24,7 +24,7 @@ export type CookPlanView = {
   scale?: string;
   engineering_inputs?: ScaledInput[];
   requirements?: Array<{
-    line_id: string;
+    ingredient_id: string;
     food: string;
     display: string;
     estimated?: boolean;
@@ -153,7 +153,7 @@ export function RecipeFormat({
     setPlanFailed(false);
     let current = true;
     read<CookPlanView>(
-      "/recipes/" + encodeURIComponent(recipe.id) + "/cook-plan",
+      "/recipes/" + encodeURIComponent(recipe.id) + "/cooking-plan",
     ).then(
       (p) => {
         if (current) setSavedPlan(p);

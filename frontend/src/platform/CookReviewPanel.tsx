@@ -99,7 +99,7 @@ export function CookReviewPanel({
           if (latest()) setError(errorText(e));
         },
       );
-    void load<{ cook_records: Result[] }>("/cooks", (saved) =>
+    void load<{ cook_records: Result[] }>("/cook-records", (saved) =>
       setHistory(saved.cook_records),
     );
     void load<{ cook_reviews: Review[] }>("/cook-reviews", (saved) =>
@@ -179,7 +179,7 @@ export function CookReviewPanel({
       discrepancies,
       retained,
     };
-    const data = await write<Result>("/cooks", "POST", body);
+    const data = await write<Result>("/cook-records", "POST", body);
     if (!data) return;
     changes.current++;
     setResult(data);
@@ -193,7 +193,7 @@ export function CookReviewPanel({
       document: Document;
       reason: string;
       base_revision: string;
-    }>("/cooks/" + id + "/proposal");
+    }>("/cook-records/" + id + "/proposal");
     if (!draft) return;
     if (draft.base_revision !== currentRevision)
       throw new Error("Recipe changed. Reload before proposing a revision.");

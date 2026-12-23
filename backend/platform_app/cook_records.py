@@ -226,7 +226,7 @@ def proposal(c, actor, cook_id):
     document = current["document"]
     original = json.loads(row["original"])
     review = one(c, "SELECT snapshot FROM cook_reviews WHERE id=:id", id=row["review_id"])
-    lines = {r["requirement_id"]: r["line_id"] for r in json.loads(review["snapshot"])["review"]["rows"]}
+    lines = {r["requirement_id"]: r["ingredient_id"] for r in json.loads(review["snapshot"])["review"]["rows"]}
     original_lines = {line["id"]: line for line in original["ingredients"]}
     effects = json.loads(row["result"])
     for effect in effects["effects"]:

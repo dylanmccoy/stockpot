@@ -73,7 +73,7 @@ export type Conversion = {
     response_digest?: string;
   };
   exchange_id?: string | null;
-  origin_conversion_id?: string | null;
+  origin_engineering_conversion_id?: string | null;
   conflicts?: Conflict[];
   unlinked_components?: Array<{ id: string; label: string }>;
   document: Document;
@@ -96,7 +96,7 @@ export type Conversion = {
 /** A draft as its recipe lists it. */
 type ConversionSummary = Pick<
   Conversion,
-  "id" | "state" | "provenance" | "origin_conversion_id"
+  "id" | "state" | "provenance" | "origin_engineering_conversion_id"
 >;
 
 /** Marks a disagreement between the reviewer's draft and a local answer. */
@@ -663,9 +663,9 @@ export function ConversionReview({
         : errorText(e),
     );
     if (!review || !(moved || detail?.version)) return;
-    const latest = await read<Conversion>("/conversions/" + review.id).catch(
-      () => null,
-    );
+    const latest = await read<Conversion>(
+      "/engineering-conversions/" + review.id,
+    ).catch(() => null);
     if (!latest) return;
     if (moved)
       setReview((current) =>
@@ -753,12 +753,12 @@ export function ConversionReview({
     void run(async () => {
       const saved = await read<{
         engineering_conversions: ConversionSummary[];
-      }>("/recipes/" + recipe.id + "/conversions");
+      }>("/recipes/" + recipe.id + "/engineering-conversions");
       if (!saved) return;
       const items = saved.engineering_conversions;
       const listed = items.find((item) => item.state === "review");
       const unfinished = listed
-        ? await read<Conversion>("/conversions/" + listed.id)
+        ? await read<Conversion>("/engineering-conversions/" + listed.id)
         : null;
       if (listed && !unfinished) return;
       setReviews(items);
@@ -799,7 +799,7 @@ export function ConversionReview({
 
   async function start() {
     const next = await write<Conversion>(
-      "/recipes/" + recipe.id + "/conversions",
+      "/recipes/" + recipe.id + "/engineering-conversions",
       "POST",
       {
         base_revision: recipe.revision_id,
@@ -818,7 +818,7 @@ export function ConversionReview({
 
   async function save() {
     const next = await write<Conversion>(
-      "/conversions/" + review!.id,
+      "/engineering-conversions/" + review!.id,
       "PATCH",
       {
         version: review!.version,
@@ -838,7 +838,7 @@ export function ConversionReview({
     if (dirty && !window.confirm("Unsaved edits will be discarded. Continue?"))
       return;
     const next = await write<Conversion>(
-      "/conversions/" + review!.id + "/" + decision,
+      "/engineering-conversions/" + review!.id + "/" + decision,
       "POST",
       { version: review!.version },
     );
@@ -910,11 +910,11 @@ export function ConversionReview({
     document?.engineering?.totals.find((t) => t.ingredient_id === id)?.unit ??
     "";
   const originOf = (item: ConversionSummary) =>
-    reviews.find((other) => other.id === item.origin_conversion_id);
+    reviews.find((other) => other.id === item.origin_engineering_conversion_id);
   const reviewName = (item: ConversionSummary) =>
     `Revision ${item.provenance.revision_number} · ${item.state === "review" ? "draft" : item.state}` +
     (item.provenance.exchange_id ? " · from a pasted response" : "") +
-    (item.origin_conversion_id
+    (item.origin_engineering_conversion_id
       ? ` · carried from revision ${originOf(item)?.provenance.revision_number ?? "?"}`
       : "");
   const conflicts = review?.conflicts ?? [];
@@ -953,7 +953,7 @@ export function ConversionReview({
                   onClick={() =>
                     void run(async () => {
                       const next = await read<Conversion>(
-                        "/conversions/" + item.id,
+                        "/engineering-conversions/" + item.id,
                       );
                       if (next) open(next);
                     })
@@ -1048,7 +1048,7 @@ export function ConversionReview({
               <dd>{review.provenance.response_digest}</dd>
             </dl>
           )}
-          {review.origin_conversion_id && (
+          {review.origin_engineering_conversion_id && (
             <p>
               Corrections carried from the draft of revision{" "}
               {originOf(review)?.provenance.revision_number ?? "unknown"}.{" "}
@@ -1057,7 +1057,8 @@ export function ConversionReview({
                 onClick={() =>
                   void run(async () => {
                     const next = await read<Conversion>(
-                      "/conversions/" + review.origin_conversion_id,
+                      "/engineering-conversions/" +
+                        review.origin_engineering_conversion_id,
                     );
                     if (next) open(next);
                   })
@@ -1113,7 +1114,7 @@ export function ConversionReview({
               void run(async () => {
                 try {
                   const next = await write<Conversion>(
-                    "/conversions/" + review.id + "/generate",
+                    "/engineering-conversions/" + review.id + "/generate",
                     "POST",
                     { version: review.version },
                   );
@@ -1128,7 +1129,7 @@ export function ConversionReview({
                     detail?.code !== "recipe_changed"
                   ) {
                     const latest = await read<Conversion>(
-                      "/conversions/" + review.id,
+                      "/engineering-conversions/" + review.id,
                     ).catch(() => null);
                     if (latest) receive(latest);
                   }
@@ -1139,7 +1140,7 @@ export function ConversionReview({
             onCancel={(jobId) =>
               void run(async () => {
                 const next = await write<Conversion>(
-                  "/conversions/" + review.id + "/generate/cancel",
+                  "/engineering-conversions/" + review.id + "/generate/cancel",
                   "POST",
                   { job_id: jobId },
                 );

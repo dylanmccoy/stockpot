@@ -154,7 +154,7 @@ test("choosing a source previews at once and names its use", async () => {
   await user.selectOptions(source, "Buy remainder");
   await screen.findByText("Preview updated. Save to keep these choices.");
   expect(request).toHaveBeenLastCalledWith(
-    "/recipes/recipe/cook-plan/preview",
+    "/recipes/recipe/cooking-plan/preview",
     "POST",
     expect.anything(),
   );

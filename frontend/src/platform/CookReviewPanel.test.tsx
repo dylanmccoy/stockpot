@@ -166,7 +166,7 @@ test("clears send empty string, results show before/after balances, and archived
     screen.getByRole("button", { name: "Propose a recipe revision" }),
   ).toBeDisabled();
   expect(request).toHaveBeenCalledWith(
-    "/cooks",
+    "/cook-records",
     "POST",
     expect.objectContaining({
       edits: [expect.objectContaining({ requirement_id: "flour", amount: "" })],
@@ -243,7 +243,7 @@ test("a rounded amount left alone records the exact one", async () => {
     await screen.findByText(/Requested 473 · Actual 473 ml/),
   ).toBeVisible();
   expect(request).toHaveBeenLastCalledWith(
-    "/cooks",
+    "/cook-records",
     "POST",
     expect.objectContaining({
       edits: [expect.objectContaining({ amount: cups })],

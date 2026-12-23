@@ -383,7 +383,7 @@ def read(connection, actor, conversion_id):
             "blockers": (_open_conflicts(conflicts) + blockers(source, document, passages)
                          if row["state"] == "review" else []),
             "allocations": allocations(source, document, passages), "applied_revision": row["applied_revision"],
-            "exchange_id": row["exchange_id"], "origin_conversion_id": row["origin_conversion_id"],
+            "exchange_id": row["exchange_id"], "origin_engineering_conversion_id": row["origin_conversion_id"],
             "conflicts": conflicts, "unlinked_components": unlinked_uses(document),
             "generated": merge_base(merge_bases(row), row["version"]),
             "generation": conversion_jobs.view(connection, actor["household_id"], conversion_id)}
@@ -391,7 +391,8 @@ def read(connection, actor, conversion_id):
 
 def listing(connection, actor, recipe_id):
     current = read_recipe(connection, actor, recipe_id)
-    rows = execute(connection, """SELECT id, recipe_id, state, version, base_revision, provenance, origin_conversion_id
+    rows = execute(connection, """SELECT id, recipe_id, state, version, base_revision, provenance,
+        origin_conversion_id AS origin_engineering_conversion_id
         FROM conversions WHERE recipe_id = :id AND household_id = :household ORDER BY rowid DESC""",
         id=recipe_id, household=actor["household_id"]).mappings().all()
     return [{**row, "stale": row["base_revision"] != current["revision_id"],
@@ -435,7 +436,7 @@ def _linked(connection, actor, recipe, payload):
     holder = one(connection, "SELECT id FROM conversions WHERE exchange_id = :id", id=row["id"])
     if holder:
         raise HTTPException(409, {"message": "A conversion draft already holds this response.",
-                                  "conversion_id": holder["id"]})
+                                  "engineering_conversion_id": holder["id"]})
     if row["state"] != "validated":
         raise HTTPException(409, {"message": "Validate the response before starting its conversion draft."})
     if row["base_revision"] != recipe["revision_id"]:
@@ -578,7 +579,7 @@ def transfer(engine, actor, conversion_id, payload):
         if view["preview_digest"] != payload.preview_digest:
             raise stale_edit("preview_changed", "The comparison changed. Compare the versions again.")
         provenance = {**_provenance(connection, actor, recipe), "method": "transfer",
-                      "origin_conversion_id": row["id"]}
+                      "origin_engineering_conversion_id": row["id"]}
         identity = _insert(connection, household=actor["household_id"], recipe_id=recipe["id"],
             base=recipe["revision_id"], actor_id=actor["id"], provenance=provenance, document=document,
             passages=passages, source=recipe["document"], origin=row["id"], conflicts=conflicts)

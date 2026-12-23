@@ -35,7 +35,7 @@ export type Term = {
 export type SpanReview = {
   id: string;
   revision_id: string;
-  occurrence_id: string;
+  ingredient_id: string;
   state: "open" | "approved" | "cancelled" | "superseded";
   stale: boolean;
   frozen: {
@@ -67,7 +67,7 @@ export type SpanReview = {
 };
 
 /** A review as its recipe lists it. */
-type ReviewSummary = Pick<SpanReview, "id" | "state" | "occurrence_id">;
+type ReviewSummary = Pick<SpanReview, "id" | "state" | "ingredient_id">;
 type LineReview = { blocked: string | null; problem: string | null };
 
 const TASK = "measurement-spans";
@@ -227,11 +227,11 @@ export function SpanReviewPanel({
 
   async function load() {
     const found = await read<{ proposals: ReviewSummary[]; line: LineReview }>(
-      base + "?task=" + TASK + "&occurrence_id=" + encodeURIComponent(line.id!),
+      base + "?task=" + TASK + "&ingredient_id=" + encodeURIComponent(line.id!),
     );
     if (!found) return;
     const listed = found.proposals.find(
-      (p) => p.state === "open" && p.occurrence_id === line.id,
+      (p) => p.state === "open" && p.ingredient_id === line.id,
     );
     const shown = listed
       ? await read<SpanReview>("/food-proposals/" + listed.id)
@@ -264,7 +264,7 @@ export function SpanReviewPanel({
     run(async () => {
       const next = await write<SpanReview>(base, "POST", {
         base_revision: recipe.revision_id,
-        occurrence_id: line.id,
+        ingredient_id: line.id,
         task: TASK,
         choice: null,
         rank: true,

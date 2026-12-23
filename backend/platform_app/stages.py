@@ -388,8 +388,9 @@ def present(stage, source, evidence):
              for locator in side}
     return {
         **describe(stage),
-        **{key: stage[key] for key in ("task", "attempt", "provider_status", "input_digest", "input_revision",
-                                       "output_kind", "external_id", "created_at", "stage_digest")},
+        **{key: stage[key] for key in ("task", "attempt", "provider_status", "input_digest", "output_kind",
+                                       "external_id", "created_at")},
+        "input_draft_id": stage["input_revision"], "task_digest": stage["stage_digest"],
         "card": scope["card"],
         "versions": json.loads(stage["versions"]),
         "requested": json.loads(stage["requested"]),
@@ -437,7 +438,7 @@ def read_check(connection, actor, import_id, provider=None):
     notes = [row for row in rows if row["task"] == selection.NOTES_TASK]
     household, budget = actor["household_id"], budget_of(evidence, import_id)
     return {
-        "stage": present(core[0], source, evidence) if core else None,
+        "check": present(core[0], source, evidence) if core else None,
         "attempts": [{**describe(row), "attempt": row["attempt"]} for row in core],
         "notes": present(notes[0], source, evidence) if notes else None,
         "guards": _guards(connection, household, budget, selection.TASK, core[0] if core else None),

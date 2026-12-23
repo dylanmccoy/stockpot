@@ -72,6 +72,30 @@ it("ignores a delayed lifecycle response after sign-out", async () => {
   expect(onChange).not.toHaveBeenCalled();
 });
 
+it("creates a variant from the chosen revision", async () => {
+  const variant = { ...recipe, id: "variant" };
+  const calls = serve({
+    ...routes(),
+    "POST /recipes/r/variants": variant,
+  });
+  const onChange = vi.fn();
+  renderPanel(
+    <HistoryPanel
+      recipe={recipe}
+      onChange={onChange}
+      onRemoved={vi.fn()}
+      onOpen={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await screen.findByLabelText("Revision to use");
+  fireEvent.click(screen.getByRole("button", { name: "Create variant" }));
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith(variant));
+  expect(sent(calls, "POST /recipes/r/variants")).toMatchObject([
+    { body: { base_revision: "v", revision_id: "v" } },
+  ]);
+});
+
 it("explains linked prompt exchanges and blocks permanent removal", async () => {
   serve(
     routes(
@@ -101,7 +125,12 @@ it("explains linked prompt exchanges and blocks permanent removal", async () => 
 });
 
 it("explains an open conversion review and blocks permanent removal", async () => {
-  serve(routes({ dependent_conversions: 1 }, "Finish the conversion draft"));
+  serve(
+    routes(
+      { dependent_engineering_conversion_count: 1 },
+      "Finish the conversion draft",
+    ),
+  );
   renderPanel(
     <HistoryPanel
       recipe={{ ...recipe, archived: true }}
@@ -166,7 +195,7 @@ it("gives the reason removal is blocked and confirms with the preview's digest",
 });
 
 it("says that a source image is kept", async () => {
-  serve(routes({ preserved_images: ["i"] }));
+  serve(routes({ preserved_image_count: ["i"] }));
   renderPanel(
     <HistoryPanel
       recipe={{ ...recipe, archived: true }}

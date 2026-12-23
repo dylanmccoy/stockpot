@@ -173,7 +173,7 @@ class Bench:
         return response.json()
 
     def import_state(self, draft):
-        return self.alice.get(f"/api/imports/{draft['id']}/check").json()["stage"]["state"]
+        return self.alice.get(f"/api/imports/{draft['id']}/check").json()["check"]["state"]
 
 
 @pytest.fixture
@@ -309,8 +309,8 @@ def test_import_tasks_complete_beside_owner_jobs(bench, queue):
     first = bench.start()
     bench.drain(worker, 4)
     view = check(bench.alice, {}, draft)
-    assert (view["stage"]["state"], view["notes"]) == ("complete", None)
-    assert view["stage"]["result"]["recipes"][0]["title"]["text"] == "Soup"
+    assert (view["check"]["state"], view["notes"]) == ("complete", None)
+    assert view["check"]["result"]["recipes"][0]["title"]["text"] == "Soup"
     asked = bench.alice.post(f"/api/imports/{draft['id']}/check",
                              json={"operation_id": "notes", "job_id": None, "task": "supplemental-notes"})
     assert asked.status_code == 200, asked.text
@@ -318,7 +318,7 @@ def test_import_tasks_complete_beside_owner_jobs(bench, queue):
     bench.drain(worker, 4)
     after = check(bench.alice, {}, draft)
     assert after["notes"]["state"] == "complete" and after["notes"]["task"] == "supplemental-notes"
-    assert after["stage"] == view["stage"]
+    assert after["check"] == view["check"]
     assert [bench.state(job)[0] for job in (first, second)] == ["complete", "complete"]
 
 

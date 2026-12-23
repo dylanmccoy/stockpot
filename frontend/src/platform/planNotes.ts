@@ -10,13 +10,13 @@ export function planNotes(recipe: Recipe, plan: CookPlanView) {
     notes.set(line, [...(notes.get(line) ?? []), note]);
   const requirements = plan.requirements ?? [];
   const count = (line: string) =>
-    requirements.filter((r) => r.line_id === line).length;
+    requirements.filter((r) => r.ingredient_id === line).length;
   for (const req of requirements) {
     const original = req.choices[0];
     const { substitute, choice_id, substitution_factor } = req.selection;
     if (!req.included)
-      add(req.line_id, {
-        text: count(req.line_id) > 1 ? "Omitted " + req.food : "Omitted",
+      add(req.ingredient_id, {
+        text: count(req.ingredient_id) > 1 ? "Omitted " + req.food : "Omitted",
         omitted: true,
         factor: "1",
       });
@@ -26,7 +26,7 @@ export function planNotes(recipe: Recipe, plan: CookPlanView) {
       (original?.food && req.food !== original.food) ||
       toNumber(req.scale_factor) !== 1
     )
-      add(req.line_id, {
+      add(req.ingredient_id, {
         text:
           (req.estimated ? "Approximately " : "") +
           readableText(req.display) +

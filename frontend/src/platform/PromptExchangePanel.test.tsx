@@ -36,7 +36,7 @@ const exported = {
   draft_response: null as string | null,
   draft_format: null as "yaml" | "json" | null,
   response_digest: null as string | null,
-  conversion_id: null,
+  engineering_conversion_id: null,
   prompt_sha256: "digest",
   created_at: "2026-12-22",
 };
@@ -201,7 +201,10 @@ test("an uploaded JSON file is checked as JSON and an oversize one is never sent
 
 test("a second device sees the saved answer and opens its review", async () => {
   const review = { id: "c" };
-  serve({ ...list([validated]), "POST /recipes/r/conversions": () => review });
+  serve({
+    ...list([validated]),
+    "POST /recipes/r/engineering-conversions": () => review,
+  });
   const onOpened = vi.fn();
   const user = userEvent.setup();
   show({ onOpened });
@@ -223,7 +226,7 @@ test("an answer for an older revision keeps its text and says why it cannot open
   let items = [validated];
   serve({
     "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
-    "POST /recipes/r/conversions": () => {
+    "POST /recipes/r/engineering-conversions": () => {
       items = [{ ...validated, stale: true }];
       return refuse(409, {
         code: "recipe_changed",
@@ -321,7 +324,10 @@ test("late validation and opening replies change nothing once the account or pan
   sessionStorage.clear();
   sessionStorage.setItem("platform-token", "alice");
 
-  serve({ ...list([validated]), "POST /recipes/r/conversions": later });
+  serve({
+    ...list([validated]),
+    "POST /recipes/r/engineering-conversions": later,
+  });
   const onOpened = vi.fn();
   const second = show({ onOpened });
   await waitFor(() => expect(button("Open draft")).toBeEnabled());

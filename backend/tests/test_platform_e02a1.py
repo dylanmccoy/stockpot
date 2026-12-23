@@ -285,7 +285,7 @@ def test_reading_views_creates_no_effects(tmp_path):
     with TestClient(create_app(path, "fixture")) as client:
         headers = register(client, "alice")
         recipe = create_recipe(client, headers)
-        client.put("/api/recipes/" + recipe["id"] + "/cook-plan", headers=headers, json={
+        client.put("/api/recipes/" + recipe["id"] + "/cooking-plan", headers=headers, json={
             "operation_id": "plan", "base_revision": recipe["revision_id"], "version": 0, "scale": "2",
             "selections": {}, "checked": [], "component_choices": []})
         def snapshot():
@@ -294,8 +294,8 @@ def test_reading_views_creates_no_effects(tmp_path):
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
                 return {name: conn.execute(f'SELECT count(*) FROM "{name}"').fetchone()[0] for name in tables}
         before = snapshot()
-        for url in ["/api/recipes/" + recipe["id"], "/api/recipes/" + recipe["id"] + "/cook-plan",
-                    "/api/recipes/" + recipe["id"] + "/cooks", "/api/preferences/recipe-view"]:
+        for url in ["/api/recipes/" + recipe["id"], "/api/recipes/" + recipe["id"] + "/cooking-plan",
+                    "/api/recipes/" + recipe["id"] + "/cook-records", "/api/preferences/recipe-view"]:
             assert client.get(url, headers=headers).status_code == 200
         assert client.get("/api/preferences/recipe-view", params={"recipe_id": recipe["id"]}, headers=headers).status_code == 200
         assert snapshot() == before

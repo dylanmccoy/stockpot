@@ -56,7 +56,7 @@ def test_joint_choices_and_explicit_overrides_in_either_order(tmp_path):
                     {"text": text, "interpretation": {"requirements": [{"choices": choices, "optional": optional}]}}
                     for text, choices, optional in lines], "steps": [{"text": "Cook."}]}})
             assert response.status_code == 201, response.text
-            url = "/api/recipes/" + response.json()["id"] + "/cook-plan"
+            url = "/api/recipes/" + response.json()["id"] + "/cooking-plan"
             plan = client.get(url, headers=auth).json()
             assert plan["stock_check"]["required"] == "ready"
             assert sorted(r["food_id"] for r in plan["stock_check"]["rows"]) == ["food:butter", "food:olive-oil"]
@@ -81,7 +81,7 @@ def test_shortfall_rounds_packages_and_edits_persist_without_stock_mutation(tmp_
             "operation_id": "size", "food_id": "food:flour", "unit": "g", "size": "500", "version": 0})
         assert default.status_code == 200, default.text
         r = recipe(client, auth, [("800 g wheat flour", [choice("Wheat flour", "flour", "800", "g")], False)])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         suggestion = plan["stock_check"]["suggestions"][0]
         assert (suggestion["shortfall"], suggestion["package_size"], suggestion["packages"],
@@ -126,7 +126,7 @@ def test_specific_food_presence_unresolved_and_distinct_units(tmp_path):
             ("Salt to taste", [{"food": "Salt", "food_id": "food:salt", "amount": {"kind": "to_taste"}}], False),
             ("Garnish", [choice("Butter", "butter", "10")], True),
         ])
-        plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
+        plan = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()
         check = plan["stock_check"]
         assert check["required"] == "short"
         assert check["optional"] == "short"
@@ -150,7 +150,7 @@ def test_repeated_needs_ranges_and_incompatible_units_remain_visible(tmp_path):
                 "amount": {"min": "80", "max": "120", "unit": "g"}}], False),
             ("3 cloves garlic", [choice("Garlic", "garlic", "3", "cloves")], False),
         ])
-        plan = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()
+        plan = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()
         rows = plan["stock_check"]["rows"]
         assert [r["allocated"] for r in rows[:2]] == ["400", "200"]
         flour = next(s for s in plan["stock_check"]["suggestions"] if s["food_id"] == "food:flour")
@@ -170,7 +170,7 @@ def test_direct_qualifying_choice_is_pinned_and_observation_records_real_options
         quantity(client, auth, "food:yellow-onion", "2", "unit")
         quantity(client, auth, "food:red-onion", "2", "unit")
         r = recipe(client, auth, [("2 fresh onions", [choice("Onion", "onion", "2", "unit", state="fresh")], False)])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         options = plan["stock_check"]["rows"][0]["options"]
         assert {"food:yellow-onion", "food:red-onion"} <= {o["food_id"] for o in options if o["available"]}
@@ -195,7 +195,7 @@ def test_recipe_packages_and_remembered_size_and_draft_dependencies(tmp_path):
         auth = register(client, "alice")
         r = recipe(client, auth, [("2 bags flour", [choice("Wheat flour", "flour", "2", "bag",
             package={"value": "500", "unit": "g"})], False)])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         suggestion = plan["stock_check"]["suggestions"][0]
         assert (suggestion["shortfall"], suggestion["unit"], suggestion["package_size"],
@@ -212,12 +212,12 @@ def test_recipe_packages_and_remembered_size_and_draft_dependencies(tmp_path):
         assert edit.status_code == 200, edit.text
         assert client.get(url, headers=auth).json()["stock_check"]["suggestions"][0]["package_size"] == "1000"
         deps = client.get("/api/recipes/" + r["id"] + "/dependencies", headers=auth).json()
-        assert deps["dependent_grocery_drafts"] == 1
+        assert deps["dependent_grocery_list_count"] == 1
         delete = client.request("DELETE", "/api/groceries/" + draft["id"], headers=auth,
             json={"operation_id": "remove", "version": edit.json()["version"]})
         assert delete.status_code == 200
         assert client.post(url + "/groceries", headers=auth, json={"operation_id": "draft", "version": saved["version"]}).status_code == 410
-        assert "dependent_grocery_drafts" not in client.get("/api/recipes/" + r["id"] + "/dependencies", headers=auth).json()
+        assert "dependent_grocery_list_count" not in client.get("/api/recipes/" + r["id"] + "/dependencies", headers=auth).json()
 def test_grocery_draft_survives_backup_and_restore(tmp_path):
     from platform_app.backup import create_platform_backup, stage_restore
 
@@ -225,7 +225,7 @@ def test_grocery_draft_survives_backup_and_restore(tmp_path):
     with TestClient(create_app(db, "fixture")) as client:
         auth = register(client, "alice")
         r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         saved = client.put(url, headers=auth, json={"operation_id": "plan", "base_revision": plan["revision_id"],
             "version": 0, "scale": "1", "checked": [], "component_choices": [],
@@ -250,7 +250,7 @@ def test_usable_basis_without_state_and_optional_unresolved_do_not_claim_readine
                 {"text": "garnish to taste", "optional": True, "unresolved": True}
             ], "steps": [{"text": "Mix."}]}})
         assert response.status_code == 201, response.text
-        plan = client.get("/api/recipes/" + response.json()["id"] + "/cook-plan", headers=auth).json()
+        plan = client.get("/api/recipes/" + response.json()["id"] + "/cooking-plan", headers=auth).json()
         assert plan["stock_check"]["required"] == "uncertain"
         assert plan["stock_check"]["optional"] == "uncertain"
         assert plan["stock_check"]["rows"][0]["status"] == "unknown"
@@ -267,7 +267,7 @@ def test_scaled_equivalents_unitless_parser_counts_and_package_bases(tmp_path):
             ("1 red onion", [{"food": "Red onion", "food_id": "food:red-onion", "amount": {"value": "1"}}], False),
             ("2 cans cream", [choice("Cream", "cream", "2", "can", package={"value": "400", "unit": "g"})], False),
         ])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         scaled = client.post(url + "/preview", headers=auth, json={"base_revision": plan["revision_id"],
             "version": 0, "scale": "2", "checked": [], "component_choices": [],
@@ -287,7 +287,7 @@ def test_unknown_package_size_cannot_satisfy_weight_and_compatible_balances_comb
             ("2 cans cream", [choice("Cream", "cream", "2", "can", package={"value": "400", "unit": "g"})], False),
             ("650 g flour", [choice("Wheat flour", "flour", "650", "g")], False),
         ])
-        rows = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]["rows"]
+        rows = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()["stock_check"]["rows"]
         assert rows[0]["status"] == "unknown" and rows[0]["shortfall"] == "800"
         assert rows[1]["status"] == "sufficient" and rows[1]["allocated"] == "650"
 
@@ -302,7 +302,7 @@ def test_required_and_optional_shortages_round_together(tmp_path):
             ("300 g flour", [choice("Wheat flour", "flour", "300")], False),
             ("100 g flour garnish", [choice("Wheat flour", "flour", "100")], True),
         ])
-        suggestions = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]["suggestions"]
+        suggestions = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()["stock_check"]["suggestions"]
         assert len(suggestions) == 1
         assert (suggestions[0]["shortfall"], suggestions[0]["packages"], suggestions[0]["purchase_amount"]) == ("400", 1, "500")
         assert (suggestions[0]["required_shortfall"], suggestions[0]["optional_shortfall"]) == ("300", "100")
@@ -317,7 +317,7 @@ def test_grocery_unit_conversion_default_conflict_and_concurrent_edits(tmp_path)
         assert client.post("/api/groceries/purchase-defaults", headers=auth, json=default).status_code == 200
         r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False),
                                   ("unknown ingredient", [{"food": "Unknown", "amount": {"kind": "unspecified"}}], False)])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         saved = client.put(url, headers=auth, json={"operation_id": "plan", "base_revision": plan["revision_id"],
             "version": 0, "scale": "1", "checked": [], "component_choices": [],
@@ -365,7 +365,7 @@ def test_500g_stock_and_purchase_package_for_800g_need(tmp_path):
         assert first.status_code == second.status_code == 200
         assert first.json() == second.json()
         r = recipe(client, auth, [("800 g flour", [choice("Wheat flour", "flour", "800")], False)])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         check = client.get(url, headers=auth).json()["stock_check"]
         suggestion = check["suggestions"][0]
         assert (suggestion["shortfall"], suggestion["packages"], suggestion["purchase_amount"]) == ("800", 2, "1000")
@@ -382,7 +382,7 @@ def test_recorded_package_contents_match_and_do_not_assume_size(tmp_path):
         quantity(client, auth, "food:cream", "1", "can", basis="400 g can")
         r = recipe(client, auth, [("2 cans cream", [choice("Cream", "cream", "2", "can",
             package={"value": "400", "unit": "g"})], False)])
-        row = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]["rows"][0]
+        row = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()["stock_check"]["rows"][0]
         assert (row["unit"], row["allocated"], row["shortfall"]) == ("g", "400", "400")
 
 def test_competing_compatible_resources_and_distinct_state_keys(tmp_path):
@@ -395,7 +395,7 @@ def test_competing_compatible_resources_and_distinct_state_keys(tmp_path):
                 equivalents=[{"amount": {"value": "100", "unit": "ml"}}])], False)
             fixed = ("100 g flour", [choice("Wheat flour", "flour", "100", "g")], False)
             r = recipe(client, auth, [fixed, flexible] if reverse else [flexible, fixed])
-            check = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]
+            check = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()["stock_check"]
             assert check["required"] == "ready", check
             assert not check["suggestions"]
     with TestClient(create_app(tmp_path / "states.sqlite", "fixture")) as client:
@@ -404,7 +404,7 @@ def test_competing_compatible_resources_and_distinct_state_keys(tmp_path):
         quantity(client, auth, "food:flour", "50", state="fresh", operation_id="lower")
         r = recipe(client, auth, [("100 g fresh flour", [choice("Wheat flour", "flour", "100", state="fresh")], False),
                                   ("50 g fresh flour", [choice("Wheat flour", "flour", "50", state="fresh")], False)])
-        rows = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]["rows"]
+        rows = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()["stock_check"]["rows"]
         assert sum(int(row["allocated"]) for row in rows) == 100
         assert sum(int(row["shortfall"]) for row in rows) == 50
 
@@ -416,7 +416,7 @@ def test_unresolved_unit_can_recover_existing_purchase_default(tmp_path):
         assert client.post("/api/groceries/purchase-defaults", headers=auth, json=default).status_code == 200
         r = recipe(client, auth, [("flour to taste", [{"food": "Wheat flour", "food_id": "food:flour",
             "amount": {"kind": "unspecified"}}], False)])
-        url = "/api/recipes/" + r["id"] + "/cook-plan"
+        url = "/api/recipes/" + r["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         saved = client.put(url, headers=auth, json={"operation_id": "plan", "base_revision": plan["revision_id"],
             "version": 0, "scale": "1", "checked": [], "component_choices": [],
@@ -441,7 +441,7 @@ def test_required_shortfall_is_prioritized_over_optional_coverage(tmp_path):
             ("100 g butter or oil", [choice("Butter", "butter"), choice("Olive oil", "olive-oil")], False),
             ("90 g oil garnish", [choice("Olive oil", "olive-oil", "90")], True),
         ])
-        row = client.get("/api/recipes/" + r["id"] + "/cook-plan", headers=auth).json()["stock_check"]["rows"][0]
+        row = client.get("/api/recipes/" + r["id"] + "/cooking-plan", headers=auth).json()["stock_check"]["rows"][0]
         assert (row["food_id"], row["shortfall"]) == ("food:olive-oil", "10")
 
 

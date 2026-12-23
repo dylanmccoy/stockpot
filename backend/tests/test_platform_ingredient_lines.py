@@ -104,7 +104,7 @@ class Kitchen:
                 recipe = self.read(recipe)
                 proposal = self.post(
                     f"/api/recipes/{recipe['id']}/food-proposals", (201, 422), base_revision=recipe["revision_id"],
-                    occurrence_id=recipe["document"]["ingredients"][0]["id"], rank=False,
+                    ingredient_id=recipe["document"]["ingredients"][0]["id"], rank=False,
                     choice={"requirement": position, "choice": choice})
                 if "id" in proposal:
                     self.post(f"/api/food-proposals/{proposal['id']}/approve", base_revision=recipe["revision_id"],
@@ -112,15 +112,15 @@ class Kitchen:
         return self.read(recipe)
 
     def plan(self, recipe, scale):
-        return self.post(f"/api/recipes/{recipe['id']}/cook-plan/preview", base_revision=recipe["revision_id"],
+        return self.post(f"/api/recipes/{recipe['id']}/cooking-plan/preview", base_revision=recipe["revision_id"],
                          version=0, scale=scale, selections={}, checked=[], component_choices=[])
 
     def draft(self, recipe, scale):
-        saved = self.client.put(f"/api/recipes/{recipe['id']}/cook-plan", json={
+        saved = self.client.put(f"/api/recipes/{recipe['id']}/cooking-plan", json={
             "operation_id": self.key(), "base_revision": recipe["revision_id"], "version": 0, "scale": scale,
             "checked": [], "component_choices": [], "selections": {}})
         assert saved.status_code == 200, saved.text
-        return self.post(f"/api/recipes/{recipe['id']}/cook-plan/groceries", version=saved.json()["version"])
+        return self.post(f"/api/recipes/{recipe['id']}/cooking-plan/groceries", version=saved.json()["version"])
 
 
 @pytest.fixture(scope="module")

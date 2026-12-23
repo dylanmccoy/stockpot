@@ -62,7 +62,7 @@ function review(
   return {
     id: "p",
     revision_id: "v",
-    occurrence_id: "flour",
+    ingredient_id: "flour",
     state: "open",
     stale: false,
     worker: { alive: true },
@@ -91,7 +91,7 @@ const posted = () =>
     .filter((call) => call.method === "POST")
     .map((call) => [call.path, call.body] as const);
 const LIST =
-  "GET /recipes/r/food-proposals?task=measurement-spans&occurrence_id=flour";
+  "GET /recipes/r/food-proposals?task=measurement-spans&ingredient_id=flour";
 const APPROVE = "POST /food-proposals/p/approve-terms";
 const listed =
   (proposals: SpanReview[] = [], blocked: string | null = null) =>

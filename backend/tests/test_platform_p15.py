@@ -43,7 +43,7 @@ def test_choices_scale_instructions_persistence_and_isolation(tmp_path):
     app = create_app(tmp_path / "platform.sqlite", "fixture")
     with TestClient(app) as client:
         auth, other, recipe = setup(client)
-        url = "/api/recipes/" + recipe["id"] + "/cook-plan"
+        url = "/api/recipes/" + recipe["id"] + "/cooking-plan"
         assert client.get(url).status_code == 401
         assert client.get(url, headers=other).status_code == 404
         plan = client.get(url, headers=auth).json()
@@ -110,7 +110,7 @@ def test_concurrent_save_backup_and_discard(tmp_path):
     app = create_app(tmp_path / "platform.sqlite", "fixture")
     with TestClient(app) as client:
         auth, _, recipe = setup(client)
-        url = "/api/recipes/" + recipe["id"] + "/cook-plan"
+        url = "/api/recipes/" + recipe["id"] + "/cooking-plan"
         body = {"base_revision": recipe["revision_id"], "version": 0, "scale": "2",
             "checked": [], "component_choices": [], "selections": {}}
         def save(i):
@@ -154,7 +154,7 @@ def test_structured_forms_packages_partial_needs_and_unicode():
     assert plan["requirements"][0]["amount"]["value"] == "1/2"
     assert "Package contents: 400 g" in plan["requirements"][1]["details"]
     assert "Additional as needed for greasing" in plan["requirements"][1]["details"]
-    assert {r["line_id"] for r in plan["unresolved"]} == {"can", "unknown"}
+    assert {r["ingredient_id"] for r in plan["unresolved"]} == {"can", "unknown"}
     assert plan["steps"][0]["text"] == "Add fresh oregano and spİnach."
     assert any("Use dried oregano" in n for n in plan["steps"][0]["adjustments"])
 
@@ -163,7 +163,7 @@ def test_scaling_does_not_pin_or_record_food_choice(tmp_path):
     app = create_app(tmp_path / "platform.sqlite", "fixture")
     with TestClient(app) as client:
         auth, _, recipe = setup(client)
-        url = "/api/recipes/" + recipe["id"] + "/cook-plan"
+        url = "/api/recipes/" + recipe["id"] + "/cooking-plan"
         plan = client.get(url, headers=auth).json()
         selections = plan["selections"]
         herb = plan["requirements"][1]
@@ -182,30 +182,30 @@ def test_pinned_revision_archive_and_purge_dependency(tmp_path):
     with TestClient(app) as client:
         auth, _, recipe = setup(client)
         base = "/api/recipes/" + recipe["id"]
-        plan = client.get(base + "/cook-plan", headers=auth).json()
-        saved = client.put(base + "/cook-plan", headers=auth, json={"operation_id": "plan",
+        plan = client.get(base + "/cooking-plan", headers=auth).json()
+        saved = client.put(base + "/cooking-plan", headers=auth, json={"operation_id": "plan",
             "base_revision": plan["revision_id"], "version": 0, "scale": "2", "checked": [], "component_choices": [],
             "selections": {}}).json()
         updated = client.put(base, headers=auth, json={"operation_id": "edit", "base_revision": recipe["revision_id"],
             "document": {**recipe["document"], "title": "Updated omelette"}})
         assert updated.status_code == 200, updated.text
         latest = updated.json()
-        pinned = client.get(base + "/cook-plan", headers=auth).json()
+        pinned = client.get(base + "/cooking-plan", headers=auth).json()
         assert pinned["revision_id"] == recipe["revision_id"] and pinned["current_revision"] == latest["revision_id"]
         assert pinned["scale"] == "2"
         archived = client.post(base + "/archive", headers=auth, json={"operation_id": "archive",
             "base_revision": latest["revision_id"]}).json()
-        assert client.put(base + "/cook-plan", headers=auth, json={"operation_id": "archived",
+        assert client.put(base + "/cooking-plan", headers=auth, json={"operation_id": "archived",
             "base_revision": pinned["revision_id"], "version": saved["version"], "scale": "3",
             "selections": {}, "checked": [], "component_choices": []}).status_code == 409
-        assert client.post(base + "/cook-plan/preview", headers=auth, json={
+        assert client.post(base + "/cooking-plan/preview", headers=auth, json={
             "base_revision": pinned["revision_id"], "version": saved["version"], "scale": "3",
             "selections": {}, "checked": [], "component_choices": []}).status_code == 409
         deps = purge_preview(client, base, headers=auth)
-        assert deps["dependent_cook_plans"] == 1
+        assert deps["dependent_cooking_plan_count"] == 1
         purge = {"operation_id": "purge", "base_revision": archived["revision_id"], "preview_digest": deps["preview_digest"]}
         assert client.post(base + "/purge", headers=auth, json=purge).status_code == 409
-        assert client.request("DELETE", base + "/cook-plan", headers=auth,
+        assert client.request("DELETE", base + "/cooking-plan", headers=auth,
             json={"operation_id": "discard", "version": saved["version"]}).status_code == 200
         deps = purge_preview(client, base, headers=auth)
         assert client.post(base + "/purge", headers=auth, json={**purge, "preview_digest": deps["preview_digest"]}).status_code == 200

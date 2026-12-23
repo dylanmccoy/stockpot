@@ -35,7 +35,7 @@ const view = (
 ) => ({
   configured: true,
   worker: { alive: true },
-  stage: over === null ? null : stage(over),
+  check: over === null ? null : stage(over),
   ...extra,
 });
 

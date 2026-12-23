@@ -309,7 +309,7 @@ def test_import_saves_while_supervision_is_stopped(installation, queue, app, cli
     installation.start()
     assert installation.stop() == "stopped"
     draft = capture(client, auth)
-    assert check(client, auth, draft)["stage"]["state"] == "queued"
+    assert check(client, auth, draft)["check"]["state"] == "queued"
     assert approve(client, auth, draft)["state"] == "approved"
     assert installation.gone()
     assert queue.requests == []
@@ -447,7 +447,7 @@ def test_parent_loss_leaves_one_consumer(installation, queue, app, client, auth)
     queue.complete(ANSWER)
     poll_now(app)
     until(lambda: stage(app)["state"] == "complete", message="the result")
-    assert check(client, auth, draft)["stage"]["state"] == "complete"
+    assert check(client, auth, draft)["check"]["state"] == "complete"
     assert outcomes(app) == ["complete"]
 
     assert installation.stop() == "stopped"
@@ -484,7 +484,7 @@ def test_second_delivery_applies_once(installation, queue, app, client, auth):
     assert rows(app, "SELECT * FROM import_stages") == applied
     assert outcomes(app) == ["complete"]
     assert polls(queue) == seen + 2 and submissions(queue) == 1
-    assert check(client, auth, draft)["stage"]["state"] == "complete"
+    assert check(client, auth, draft)["check"]["state"] == "complete"
 
 
 def test_lost_acknowledgement_stays_uncertain(installation, queue, app, client, auth):
@@ -501,7 +501,7 @@ def test_lost_acknowledgement_stays_uncertain(installation, queue, app, client, 
     assert (stage(app)["state"], submissions(queue)) == ("needs_attention", 1)
 
     queue.lose_acknowledgement = False
-    first = check(client, auth, draft)["stage"]
+    first = check(client, auth, draft)["check"]
     assert ask(client, auth, draft, first["job_id"]).status_code == 200
     until(lambda: stage(app)["state"] == "submitted", message="the explicit retry")
     assert submissions(queue) == 2 and len(queue.jobs) == 1  # The broker saw the same client key twice.

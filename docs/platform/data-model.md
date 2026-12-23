@@ -110,8 +110,8 @@ gets fresh IDs and requires explicit local relinking. Never join by label.
 An optional output `food_id` maps prepared stock. Missing yield stays unknown.
 
 [E03A1](tickets/E03A1.md) stores a household review, attributed to its actor.
-POST `/api/recipes/{id}/conversions` pins `base_revision`. PATCH
-`/api/conversions/{id}` checks draft `version` and keeps the edited `document`,
+POST `/api/recipes/{id}/engineering-conversions` pins `base_revision`. PATCH
+`/api/engineering-conversions/{id}` checks draft `version` and keeps the edited `document`,
 marked `passages`, `provenance` and `warnings` separate from source. All writes
 carry `operation_id`. Only an explicit approve decision against a current base
 and valid complete graph can apply the edit and record `applied_revision`.
@@ -136,7 +136,7 @@ review version from which the saved draft was built on it. The base of the next
 merge is the record for the draft's version, and a save naming `drafted_from`
 brings back the base of that version. The request is an `owned_jobs` row with
 owner `conversion`, the review ID, task `graph-conversion` and the review
-`version` as `input_version`. POST `/api/conversions/{id}/generate`,
+`version` as `input_version`. POST `/api/engineering-conversions/{id}/generate`,
 `/generate/cancel` and `/availability` drive it. A review view adds
 `generation`, `generated` (the current base) and, outside the saved reply,
 `local`. An answer applies only while the review, its version, its source and
@@ -198,7 +198,7 @@ and all four. Kitchen view, fullscreen and the screen wake request are never sto
 [Cook plans](../../backend/platform_app/cook_plan.py) pin actor and recipe
 choices, scale and checks to a revision. Preview is read-only. Save checks
 `revision_id` and `version`. P19 freezes that plan and selected choices in
-an actor's review. POST `/api/cooks` takes `operation_id`, `review_id`, optional
+an actor's review. POST `/api/cook-records` takes `operation_id`, `review_id`, optional
 edits and deduction flag. A unique review produces one record containing
 requested and actual amounts and linked stock changes. `retained` is text only.
 Keep this independent of future session progress and completion keys.

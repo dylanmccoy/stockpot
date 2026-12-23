@@ -89,8 +89,8 @@ def test_the_record_in_the_url_is_part_of_the_request(platform):  # noqa: F811
     assert other.status_code == 409 and other.json()["detail"]["message"] == operations.REUSED
 
 
-@pytest.mark.parametrize("route", ["restore", "fork"])
-def test_a_save_inside_another_write_saves_no_reply_of_its_own(platform, route):  # noqa: F811
+@pytest.mark.parametrize("route, event", [("restore", "recipe.restore"), ("variants", "recipe.fork")])
+def test_a_save_inside_another_write_saves_no_reply_of_its_own(platform, route, event):  # noqa: F811
     alice = platform.register()
     recipe = fixtures.recipe(alice)
     body = {"operation_id": "outer", "base_revision": recipe["revision_id"], "revision_id": recipe["revision_id"]}
@@ -99,6 +99,6 @@ def test_a_save_inside_another_write_saves_no_reply_of_its_own(platform, route):
     assert saved_keys(platform) == ["create", "outer"]
     with platform.app.state.engine.connect() as db:
         events = db.exec_driver_sql("SELECT event_key FROM observations WHERE operation_id = 'outer'").scalars().all()
-        assert {"recipe.saved", f"recipe.{route}"} <= set(events)
+        assert {"recipe.saved", event} <= set(events)
         assert not db.exec_driver_sql("SELECT 1 FROM observations WHERE operation_id LIKE 'internal:%'").all()
     assert alice.post(f"/api/recipes/{recipe['id']}/{route}", json=body).json() == done.json()

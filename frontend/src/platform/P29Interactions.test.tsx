@@ -221,7 +221,7 @@ test("stale cooking progress is kept until the user compares and retries", async
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
   await screen.findByText("Cooking plan saved.");
   expect(request).toHaveBeenLastCalledWith(
-    "/recipes/r/cook-plan",
+    "/recipes/r/cooking-plan",
     "PUT",
     expect.objectContaining({
       version: 2,
@@ -245,7 +245,7 @@ test("same-requirement edits merge and competing values require acknowledgment a
   };
   const requirement = {
     id: "q",
-    line_id: "i",
+    ingredient_id: "i",
     original: "Milk",
     food: "Milk",
     choices: [{ id: "c", food: "Milk" }],
@@ -326,7 +326,7 @@ test("same-requirement edits merge and competing values require acknowledgment a
   ).toBeEnabled();
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
   expect(request).toHaveBeenLastCalledWith(
-    "/recipes/r/cook-plan",
+    "/recipes/r/cooking-plan",
     "PUT",
     expect.objectContaining({
       selections: {

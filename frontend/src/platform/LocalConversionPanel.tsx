@@ -148,7 +148,7 @@ export function LocalConversionPanel({
 
   usePoll({
     watch: live ? review.id : null,
-    ask: () => read<Conversion>("/conversions/" + review.id),
+    ask: () => read<Conversion>("/engineering-conversions/" + review.id),
     show: onPolled,
   });
 
@@ -157,7 +157,7 @@ export function LocalConversionPanel({
       setAvailability(null);
       setAvailability(
         await read<Availability>(
-          "/conversions/" + review.id + "/availability",
+          "/engineering-conversions/" + review.id + "/availability",
           {},
         ),
       );

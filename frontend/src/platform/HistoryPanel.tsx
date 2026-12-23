@@ -25,16 +25,16 @@ type Family = { id: string; title: string; archived: boolean };
 type History = { current: string; revisions: Revision[]; related: Family[] };
 type Parent = { id: string; title: string; current: boolean };
 type Dependencies = {
-  food_proposals?: number;
-  challenge_candidates?: number;
-  dependent_conversions?: number;
+  food_proposal_count?: number;
+  challenge_candidate_count?: number;
+  dependent_engineering_conversion_count?: number;
   dependent_recipes?: Parent[];
   dependent_meals?: Array<{ id: string; name: string }>;
-  dependent_cook_plans?: number;
-  dependent_grocery_drafts?: number;
+  dependent_cooking_plan_count?: number;
+  dependent_grocery_list_count?: number;
   variants: string[];
   preserved_imports: string[];
-  preserved_images?: string[];
+  preserved_image_count?: string[];
   dependent_prompt_exchanges: Array<{ id: string; state: string }>;
 };
 type Removal = Dependencies & {
@@ -344,7 +344,7 @@ export function HistoryPanel({
               disabled={!!recipe.archived}
               onClick={() =>
                 void run(() =>
-                  act("fork", {
+                  act("variants", {
                     revision_id: selected,
                     title: title || null,
                     reason: reason || null,
@@ -450,22 +450,22 @@ export function HistoryPanel({
                   {deps.preserved_imports.length} source imports will be
                   preserved.
                 </p>
-                {!!deps.preserved_images?.length && (
+                {!!deps.preserved_image_count?.length && (
                   <p>
                     Its source image and transcription stay until you remove
                     them.
                   </p>
                 )}
-                {!!deps.food_proposals && (
+                {!!deps.food_proposal_count && (
                   <p>
                     Its food and measurement reviews are removed with it (
-                    {deps.food_proposals}).
+                    {deps.food_proposal_count}).
                   </p>
                 )}
-                {!!deps.challenge_candidates && (
+                {!!deps.challenge_candidate_count && (
                   <p>
                     Its saved examples of unknown wording are removed with it (
-                    {deps.challenge_candidates}).
+                    {deps.challenge_candidate_count}).
                   </p>
                 )}
                 {!!deps.dependent_recipes && (
@@ -485,15 +485,16 @@ export function HistoryPanel({
                     {mealList(deps.dependent_meals)}
                   </>
                 )}
-                {!!deps.dependent_cook_plans && (
+                {!!deps.dependent_cooking_plan_count && (
                   <p>
-                    Cooking plans block removal ({deps.dependent_cook_plans}).
-                    Discard them first.
+                    Cooking plans block removal (
+                    {deps.dependent_cooking_plan_count}). Discard them first.
                   </p>
                 )}
-                {!!deps.dependent_grocery_drafts && (
+                {!!deps.dependent_grocery_list_count && (
                   <p>
-                    Grocery lists block removal ({deps.dependent_grocery_drafts}
+                    Grocery lists block removal (
+                    {deps.dependent_grocery_list_count}
                     ). Remove them first.
                   </p>
                 )}
@@ -502,10 +503,11 @@ export function HistoryPanel({
                     Removal is blocked while variants depend on this recipe.
                   </p>
                 )}
-                {!!deps.dependent_conversions && (
+                {!!deps.dependent_engineering_conversion_count && (
                   <p>
                     Open conversion drafts block removal (
-                    {deps.dependent_conversions}). Finish or cancel them first.
+                    {deps.dependent_engineering_conversion_count}). Finish or
+                    cancel them first.
                   </p>
                 )}
                 {!!deps.dependent_prompt_exchanges.length && (

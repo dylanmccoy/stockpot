@@ -212,15 +212,15 @@ def dependencies(connection, actor, recipe_id):
     parents = components.dependents(connection, actor["household_id"], recipe_id)
     used_in = meals.uses(connection, actor["household_id"], recipe_id)
     return {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
-            **({"dependent_conversions": conversions} if conversions else {}),
+            **({"dependent_engineering_conversion_count": conversions} if conversions else {}),
             **({"dependent_recipes": parents} if parents else {}),
             **({"dependent_meals": used_in} if used_in else {}),
-            **({"dependent_cook_plans": plans} if plans else {}), **({"dependent_cooks": cooks} if cooks else {}),
-            **({"dependent_cook_reviews": reviews} if reviews else {}),
-            **({"dependent_grocery_drafts": drafts} if drafts else {}),
-            **({"preserved_images": images} if images else {}),
-            **({"food_proposals": proposals} if proposals else {}),
-            **({"challenge_candidates": examples} if examples else {}),
+            **({"dependent_cooking_plan_count": plans} if plans else {}), **({"dependent_cook_record_count": cooks} if cooks else {}),
+            **({"dependent_cook_review_count": reviews} if reviews else {}),
+            **({"dependent_grocery_list_count": drafts} if drafts else {}),
+            **({"preserved_image_count": images} if images else {}),
+            **({"food_proposal_count": proposals} if proposals else {}),
+            **({"challenge_candidate_count": examples} if examples else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
 
 
@@ -229,11 +229,11 @@ REMOVAL_BLOCKS = (
     ("variants", "Variants still depend on this recipe"),
     ("dependent_recipes", "Other recipes link to this recipe"),
     ("dependent_meals", "Replace or remove this recipe in its meals before permanent removal"),
-    ("dependent_cooks", "Cook records retain this recipe and its revision"),
-    ("dependent_cook_reviews", "Discard dependent cook reviews before permanent removal"),
-    ("dependent_cook_plans", "Discard dependent cooking plans before permanent removal"),
-    ("dependent_grocery_drafts", "Remove dependent grocery lists before permanent removal"),
-    ("dependent_conversions", "Finish or cancel the conversion draft before permanent removal"),
+    ("dependent_cook_record_count", "Cook records retain this recipe and its revision"),
+    ("dependent_cook_review_count", "Discard dependent cook reviews before permanent removal"),
+    ("dependent_cooking_plan_count", "Discard dependent cooking plans before permanent removal"),
+    ("dependent_grocery_list_count", "Remove dependent grocery lists before permanent removal"),
+    ("dependent_engineering_conversion_count", "Finish or cancel the conversion draft before permanent removal"),
     ("dependent_prompt_exchanges", "Prompt exchanges still depend on this recipe"),
 )
 

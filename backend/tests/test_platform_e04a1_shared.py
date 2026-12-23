@@ -394,7 +394,7 @@ def test_a_fork_or_restore_records_no_ingredient_food_choice(client, app):
 
     before = selections()
     assert before
-    assert lifecycle(client, auth, second, "fork", "fork", revision_id=first["revision_id"]).status_code == 201
+    assert lifecycle(client, auth, second, "variants", "fork", revision_id=first["revision_id"]).status_code == 201
     restored = lifecycle(client, auth, second, "restore", "restore", revision_id=first["revision_id"])
     assert restored.status_code == 200, restored.text
     assert selections() == before

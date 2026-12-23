@@ -26,7 +26,7 @@ SAME_CARD = 0.5
 
 class Preview(StrictModel):
     draft_id: str = Field(min_length=1, max_length=128)
-    stage: Literal["extraction", "source-selection", "supplemental-notes"]
+    task: Literal["extraction", "source-selection", "supplemental-notes"]
 
 
 class Submit(Preview):
@@ -177,14 +177,14 @@ def _record(connection, actor, operation_id, import_id, revision, outcome):
 def _propose(connection, actor, payload, view, context, document, evidence):
     imported, recipe = context["imported"], context["recipe"]
     import_id = imported["id"]
-    response = {"import_id": import_id, "stage": EXTRACTION, "outcome": "no_change", "run_id": None, "job_id": None,
+    response = {"import_id": import_id, "task": EXTRACTION, "outcome": "no_change", "run_id": None, "job_id": None,
                 "proposal_import_id": None}
     if not refresh.upstream_changed(imported["original_document"], document):
         _record(connection, actor, payload.operation_id, import_id, imported["draft_id"], "no_change")
         return response
     retained = imported["evidence"]
     link = {"source_import_id": import_id, "budget_import_id": stages.budget_of(retained, import_id),
-            "baseline_import_id": import_id, "stage_digest": view["input_digest"]}
+            "baseline_import_id": import_id, "task_digest": view["input_digest"]}
     kept = {"url_identity": retained["url_identity"]} if "url_identity" in retained else {}
     proposal_id, revision, run_id = add_import(
         connection, actor, imported["source"]["source_id"], document,
@@ -196,7 +196,7 @@ def _propose(connection, actor, payload, view, context, document, evidence):
 
 def preview(engine, actor, import_id, payload, provider):
     with read_transaction(engine) as connection:
-        return _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)[0]
+        return _inspect(connection, actor, import_id, payload.draft_id, payload.task, provider)[0]
 
 
 def submit(engine, actor, import_id, payload, provider):
@@ -205,22 +205,22 @@ def submit(engine, actor, import_id, payload, provider):
     with read_transaction(engine) as connection:
         read_import(connection, actor, import_id)  # A removed or foreign import replays nothing.
         replay = operations.prior(connection, actor, payload.operation_id, "regenerate", request)
-        if not replay and payload.stage == EXTRACTION:
-            view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)
+        if not replay and payload.task == EXTRACTION:
+            view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.task, provider)
             _require_current(view, payload)
             prepared = context["imported"], source_bytes(connection, actor, import_id)
     if prepared:
         prepared = _extract(prepared[1], prepared[0])
 
     def mutate(connection):
-        view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.stage, provider)
+        view, context = _inspect(connection, actor, import_id, payload.draft_id, payload.task, provider)
         _require_current(view, payload)
         if prepared:
             return _propose(connection, actor, payload, view, context, *prepared)
         job_id = stages.queue_check(
             connection, actor, import_id, provider, request_key="internal:regenerate:" + payload.operation_id,
-            choice="deliberate", previous=context["previous"], task=payload.stage, planned=context["planned"])
-        return {"import_id": import_id, "stage": payload.stage, "outcome": "queued", "run_id": None, "job_id": job_id,
+            choice="deliberate", previous=context["previous"], task=payload.task, planned=context["planned"])
+        return {"import_id": import_id, "task": payload.task, "outcome": "queued", "run_id": None, "job_id": job_id,
                 "proposal_import_id": None}
 
     result = operations.run(engine, actor, payload.operation_id, "regenerate", request, mutate,
