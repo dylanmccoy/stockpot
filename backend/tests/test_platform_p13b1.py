@@ -402,6 +402,10 @@ def test_a_manual_choice_its_owner_changed_is_left_alone(kitchen, mia, stocked, 
     else:
         mia.send("/learning/reset", {"capability": "display.personal_units", "subject": subject})
     hers = kitchen.query("SELECT subject,value FROM learning_overrides WHERE owner_id=?", mia.actor["id"])
+    # She is told that what she chose for A does not return. Nobody else is.
+    seen, = [row for row in mia.bound(merged, "manual_preference") if not row.get("private")]
+    assert (seen["label"], seen["source"], seen["lost"]) == ("independent", None, "oz")
+    assert not any("lost" in row for row in kitchen.bound(merged, "manual_preference"))
     kitchen.part(merged)
     assert kitchen.query("SELECT subject,value FROM learning_overrides WHERE owner_id=?", mia.actor["id"]) == hers
     assert kitchen.query("SELECT subject,value FROM learning_overrides WHERE owner_id=?", kitchen.actor["id"]) == [
@@ -742,6 +746,31 @@ def test_a_foreign_merge_is_not_found(platform, kitchen, stocked, merged):  # no
     assert kitchen.query("SELECT * FROM food_redirects") and not kitchen.query("SELECT * FROM food_merge_undos")
     assert {name: rows for name, rows in kitchen.dump().items() if name.startswith(("food_", "stock_"))} == {
         name: rows for name, rows in before.items() if name.startswith(("food_", "stock_"))}
+
+
+def test_every_later_change_counts_when_only_the_newest_are_listed(kitchen, stocked, merged):
+    a, b = stocked
+    for _ in range(50):
+        kitchen.buy(b, "1", "can")
+    cans = only([row for row in kitchen.undoable(merged)["balances"] if row["unit"] == "can"])
+    assert (len(cans["later"]), cans["later_truncated"]) == (50, False)
+    newest = kitchen.buy(b, "1", "can")
+    cans = only([row for row in kitchen.undoable(merged)["balances"] if row["unit"] == "can"])
+    assert (len(cans["later"]), cans["later_truncated"], cans["later"][-1]["ref"]) == (50, True, newest["id"])
+
+
+def test_another_members_records_come_last_in_no_telling_order(kitchen, mia, stocked):
+    """Plans are read by recipe title, so a place between two of them would name hers."""
+    a, b = stocked
+    merged = kitchen.merge(a, b)
+    for title in ("Broth", "Pie", "Soup"):
+        made = kitchen.cook(title, (a, "10"))
+        kitchen.plan(made, b)
+        if title != "Soup":
+            mia.plan(made, b)
+    blockers = kitchen.blocked(merged, *["cooking_plan"] * 5)
+    assert [row.get("name") for row in blockers] == ["Broth", "Pie", "Soup", None, None]
+    assert blockers[3]["ref"] < blockers[4]["ref"]
 
 
 def test_blockers_name_records_but_not_another_members(kitchen, mia, stocked):

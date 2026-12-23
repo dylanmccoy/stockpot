@@ -146,9 +146,9 @@ class _Place:
 class _Undo:
     """One merge, what changed since, and what undoing it would leave."""
 
-    def __init__(self, connection, actor, merge, later, merges):
+    def __init__(self, connection, actor, merge, later, merge_count):
         self.connection, self.actor, self.household, self.merge = connection, actor, actor["household_id"], merge
-        self.merges, self.names = merges, Names(connection, self.household)
+        self.merge_count, self.names = merge_count, Names(connection, self.household)
         self.hidden = Hidden(connection, merge.source, merge.survivor)
         self.redirects = food_redirects.saved(connection, self.household)
         # Which food stands for which once this merge is undone.
@@ -180,10 +180,11 @@ class _Undo:
 
     def reply(self):
         source, survivor = ({"id": food, "name": self.names.foods[food]} for food in (self.merge.source, self.merge.survivor))
-        shown = {"id": self.merge.id, "source": source, "survivor": survivor, "separable": not self.blockers,
-                 "balances": self.balances, "bindings": self.bindings, "blockers": self.blockers[:LIMIT],
-                 "blocker_count": len(self.blockers)}
-        return {**shown, "preview_digest": digest_of([shown, self.blockers, self.marks])}
+        blockers = _private_last(self.blockers)
+        shown = {"id": self.merge.id, "source": source, "survivor": survivor, "separable": not blockers,
+                 "balances": self.balances, "bindings": _private_last(self.bindings), "blockers": blockers[:LIMIT],
+                 "blocker_count": len(blockers)}
+        return {**shown, "preview_digest": digest_of([shown, blockers, self.marks])}
 
     def _block(self, kind, ref, name, reason, mark):
         self.blockers.append({"kind": kind, "ref": ref, "name": name, "reason": reason})
@@ -264,9 +265,11 @@ class _Undo:
             return
         ref, name = self._named(saved, row)
         self.marks.append([ref, [[food, each.values] for food, each in sorted(place.now.items())]])
-        source = _value(theirs) if theirs and label == SEPARABLE else None
-        self.bindings.append({**shown, "ref": ref, "name": name, "source": self._worded(saved, theirs, source),
-                              "survivor": None if label == SHARED else self._worded(saved, ours, ours and _value(ours))})
+        earlier = self._worded(saved, theirs, theirs and _value(theirs))
+        self.bindings.append({**shown, "ref": ref, "name": name, "source": earlier if label == SEPARABLE else None,
+                              "survivor": None if label == SHARED else self._worded(saved, ours, ours and _value(ours)),
+                              # Only a manual choice can be lost: its owner changed the one that took its place.
+                              **({"lost": earlier} if earlier and label == INDEPENDENT else {})})
         if label == SHARED:
             self._block(saved.kind, ref, name, "It was changed after the merge, and both foods had one.",
                         [each.values for each in place.now.values()])
@@ -368,8 +371,8 @@ class _Undo:
                 self.counted[place] = int(stale)
                 self.balances.append({**shown, "label": INDEPENDENT if changes else SEPARABLE,
                                       "survivor": {**_amount(held), "needs_count": bool(stale)},
-                                      **({"later": [{"ref": entry["id"], "name": _entry_name(entry)} for entry in changes[-LIMIT:]]}
-                                         if changes else {})})
+                                      **({"later": [{"ref": entry["id"], "name": _entry_name(entry)} for entry in changes[-LIMIT:]],
+                                          "later_truncated": len(changes) > LIMIT} if changes else {})})
 
     def _restored(self, place, was, held):
         """The rows to leave in a place. The survivor keeps an empty one, or an old change to it would pass."""
@@ -480,7 +483,7 @@ class _Undo:
         after = food_merge_commit.everything(self.connection, self.household, self.foods, survivor)
         execute(self.connection, """INSERT INTO food_merge_undos(merge_id,household_id,actor_id,created_at,effects,stock_sequence)
             VALUES (:id,:h,:a,:time,:effects,:sequence)""", id=self.merge.id, h=self.household, a=self.actor["id"], time=time,
-            effects=encode({"rows": food_merge_commit.journaled(self.current, after), "merges": self.merges}), sequence=last["sequence"])
+            effects=encode({"rows": food_merge_commit.journaled(self.current, after), "merges": self.merge_count}), sequence=last["sequence"])
         return {"id": self.merge.id, "source_id": source, "survivor_id": survivor, "undone_at": time, "transfer_count": moved}
 
     def _name(self, food):
@@ -527,6 +530,12 @@ class _Asked:
         else:
             choices = [each for each in document.get("outputs") or [] if output in (None, each["id"])]
         return [choice["food_id"] for choice in choices if choice.get("food_id")]
+
+
+def _private_last(rows):
+    """What belongs to other members comes last, in an order that says nothing about it."""
+    return [row for row in rows if not row.get("private")] + sorted(
+        (row for row in rows if row.get("private")), key=lambda row: (row["kind"], row["ref"]))
 
 
 def _value(row):

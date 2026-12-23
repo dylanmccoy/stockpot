@@ -133,6 +133,7 @@ test("says what returns and what stays without color", async () => {
           source: null,
           survivor: held("2"),
           later: [{ ref: "x", name: "add · 2026-12-23" }],
+          later_truncated: true,
         },
         { ...grams, unit: "ml", now: "20", source: null, survivor: held("20") },
       ],
@@ -174,6 +175,7 @@ test("says what returns and what stays without color", async () => {
           label: "independent",
           source: null,
           survivor: null,
+          lost: "50 g",
         },
       ],
     }),
@@ -190,14 +192,14 @@ test("says what returns and what stays without color", async () => {
     "Another member’s manual preferenceReturnsAs before the merge, unless they changed it since",
   ]);
   expect(await said("Stays as it is")).toEqual([
-    "Stock in canStaysGreen onions: 2 canChanged since: add · 2026-12-23",
+    "Stock in canStaysGreen onions: 2 canChanged since, only the newest 1 shown: add · 2026-12-23",
     "Stock in mlStaysGreen onions: 20 ml",
     "Alias NegiStaysSaved after the merge. Stays with Green onions",
-    "Manual preference Package sizeStaysCleared after the merge",
+    "Manual preference Package sizeStaysCleared after the mergeScallions had 50 g before the merge and does not get it back",
   ]);
   expect(screen.queryByRole("region", { name: "Blocks the undo" })).toBeNull();
   expect(confirm()).toHaveAccessibleDescription(
-    "Scallions becomes a food of its own again, with its stock and saved choices.",
+    "Scallions becomes a food of its own again, with what is listed above.",
   );
 });
 
@@ -273,7 +275,7 @@ test("previews an undo again when the foods changed", async () => {
   await choose();
   fireEvent.click(confirm());
   await screen.findByText(
-    "Nothing was undone, because these foods changed. Check the new preview and undo again.",
+    "Nothing was undone, because these foods changed. Check the new preview.",
   );
   expect(sent(calls, UNDO)).toHaveLength(1);
   expect(onUndone).not.toHaveBeenCalled();

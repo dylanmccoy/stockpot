@@ -439,6 +439,7 @@ export function CatalogPanel({
   const [merged, setMerged] = useState("");
   /** The food that undoing a merge parted from the one that is open. */
   const [parted, setParted] = useState<Detail | null>(null);
+  const [undos, setUndos] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const [attention, setAttention] = useState<Attention[] | null>(null);
   const [categories, setCategories] = useState<Category[] | null>(null);
@@ -483,6 +484,7 @@ export function CatalogPanel({
       if (!other) return;
       await open(survivor);
       setParted(other);
+      setUndos((count) => count + 1);
       // The button that had the focus is gone with the preview.
       heading.current?.focus();
     });
@@ -693,7 +695,7 @@ export function CatalogPanel({
               </li>
             ))}
           </ul>
-          <Fragment key={detail.id + " " + (parted?.id ?? "")}>
+          <Fragment key={detail.id + " " + undos}>
             <FoodMerge
               food={detail}
               onMerged={(survivor) => showMerged(detail.id, survivor)}

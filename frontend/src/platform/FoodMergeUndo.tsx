@@ -32,6 +32,8 @@ type Balance = {
   survivor: Amount | null;
   /** The changes since the merge that stay. */
   later?: Array<{ ref: string; name: string }>;
+  /** Only the newest are in `later`. */
+  later_truncated?: boolean;
 };
 type Binding = {
   kind: string;
@@ -42,6 +44,8 @@ type Binding = {
   name?: string;
   source?: string | null;
   survivor?: string | null;
+  /** What the retired food had and does not get back. */
+  lost?: string;
 };
 type Blocker = {
   kind: string;
@@ -63,7 +67,7 @@ export type UndoPreview = {
 };
 type Undone = { source_id: string; survivor_id: string };
 type Group = "returns" | "stays" | "blocks";
-type Line = { key: string; title: string; said: string; more?: string[] };
+type Line = { key: string; title: string; said: string; more?: string };
 
 const GROUPS: Record<Group, [string, string]> = {
   returns: ["Returns to each food", "Returns"],
@@ -92,6 +96,15 @@ function amount(held: Amount | null, unit: string) {
   );
 }
 
+function laterOf({ later, later_truncated }: Balance) {
+  if (!later?.length) return undefined;
+  return (
+    (later_truncated
+      ? `Changed since, only the newest ${later.length} shown: `
+      : "Changed since: ") + later.map(({ name }) => name).join(", ")
+  );
+}
+
 function balanceLine(
   balance: Balance,
   { source, survivor }: UndoPreview,
@@ -113,10 +126,7 @@ function balanceLine(
   }
   const kept = `${survivor.name}: ${amount(balance.survivor, unit)}`;
   if (label === "independent" || !balance.source)
-    return [
-      "stays",
-      { ...line, said: kept, more: balance.later?.map(({ name }) => name) },
-    ];
+    return ["stays", { ...line, said: kept, more: laterOf(balance) }];
   return [
     "returns",
     {
@@ -148,7 +158,10 @@ function bindingLine(
       : binding.survivor
         ? `Changed after the merge. ${survivor.name}: ${binding.survivor}`
         : "Cleared after the merge";
-    return ["stays", { key, title, said: stays }];
+    const lost =
+      binding.lost &&
+      `${source.name} had ${binding.lost} before the merge and does not get it back`;
+    return ["stays", { key, title, said: stays, more: lost }];
   }
   const said =
     kind === "relationship"
@@ -193,7 +206,7 @@ function Effects({ result }: { result: UndoPreview }) {
     if (!lines[group].length) return null;
     return (
       <section key={group} aria-label={title}>
-        <h6>{title}</h6>
+        <h5>{title}</h5>
         <ul className="merge-effects">
           {lines[group].map((line) => (
             <li key={line.key} className="merge-row" data-group={group}>
@@ -202,9 +215,7 @@ function Effects({ result }: { result: UndoPreview }) {
                 <span className="merge-tag">{tag}</span>
               </span>
               <span>{line.said}</span>
-              {!!line.more?.length && (
-                <span>Changed since: {line.more.join(", ")}</span>
-              )}
+              {line.more && <span>{line.more}</span>}
             </li>
           ))}
         </ul>
@@ -306,7 +317,7 @@ export function PastMerges({
           try {
             await preview(
               chosen,
-              "Nothing was undone, because these foods changed. Check the new preview and undo again.",
+              "Nothing was undone, because these foods changed. Check the new preview.",
             );
           } catch (failed) {
             throw new Error(
@@ -408,7 +419,7 @@ export function PastMerges({
                   </button>
                   <p id="merge-undo-reason">
                     {shown.separable
-                      ? `${shown.source.name} becomes a food of its own again, with its stock and saved choices.`
+                      ? `${shown.source.name} becomes a food of its own again, with what is listed above.`
                       : shown.blockers.every((b) => b.kind === "food_merge")
                         ? "A later merge has to be undone first."
                         : "This merge cannot be undone, because of the later changes listed above."}
