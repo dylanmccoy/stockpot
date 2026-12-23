@@ -572,12 +572,14 @@ def test_execution_identity_and_timing(client, auth, queue, clock, worker):
     assert stage["requested"]["model_policy"] == "default"
     # The broker's fingerprint is a hash of the configured file, not proof of what ran.
     assert stage["execution"] == {"executed_model": None, "reported_model": "Qwen", "fingerprint": "sha256:ab",
+                                  "model_revision": None, "sha256": None, "runtime_build": None,
                                   "queue_seconds": 30.0, "compute_seconds": 4.5}
 
 
 def test_unverified_execution_is_unknown(client, auth, queue, clock, worker):
     stage = finish(client, auth, queue, clock, worker, provenance={"model_alias": "Qwen"})
     assert stage["execution"] == {"executed_model": None, "reported_model": "Qwen", "fingerprint": None,
+                                  "model_revision": None, "sha256": None, "runtime_build": None,
                                   "queue_seconds": None, "compute_seconds": None}
 
 

@@ -63,6 +63,7 @@ class LiveRequest(BaseModel):
     repetitions: int = Field(ge=1, le=10)
     uncached: bool = True
     model_policy: Literal["default", "auto", "exact"] = "default"
+    model: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class DecisionRequest(BaseModel):
@@ -249,11 +250,12 @@ def start_live(engine, actor, payload, provider):
     def mutate(connection):
         if not registered:
             raise HTTPException(422, "Choose a registered manifest and workflow")
+        if payload.model_policy != "exact" and payload.model is not None:
+            raise HTTPException(422, "Only an exact run names a model")
+        if payload.model_policy == "exact" and (payload.model is None or payload.model != payload.model.strip()):
+            raise HTTPException(422, "Name the model as the queue lists it")
         if prepared is None:
             raise HTTPException(503, "The registered manifest cannot be read")
-        refusals = evaluation_queue.refusals()
-        if payload.model_policy == "exact" and refusals:
-            raise HTTPException(409, {"message": "An exact model run cannot be promised", "reasons": refusals})
         reason = unavailable_reason(provider)
         if reason:
             raise HTTPException(409, reason)
@@ -262,6 +264,8 @@ def start_live(engine, actor, payload, provider):
             raise HTTPException(422, f"A live run can send at most {owned_jobs.CALL_LIMIT} requests. "
                                      "Choose fewer passes.")
         settings = {name: selection[name] for name in ("workflow", "repetitions", "uncached", "model_policy")}
+        if payload.model is not None:
+            settings["model"] = payload.model
         return {"run_id": evaluation_queue.create(
             connection, actor, manifest=manifest, cases=cases,
             settings={**settings, "priority": provider.priority})}
@@ -272,7 +276,8 @@ def start_live(engine, actor, payload, provider):
 
 def _summary(row):
     return {"run_id": row["id"], **{name: row[name] for name in
-            ("kind", "manifest_id", "baseline", "state", "started_at", "finished_at")}}
+            ("kind", "manifest_id", "baseline", "state", "started_at", "finished_at")},
+            "model": json.loads(row["settings"]).get("model") if row["settings"] else None}
 
 
 def _run(connection, row):
@@ -309,7 +314,7 @@ def _case_side(case):
                for name, total in METRICS.items()}}
 
 
-def _split_side(report, split):
+def split_side(report, split):
     """Counts are pooled over the split's cases. The value is the scorer's mean per case."""
     sides = [_case_side(case) for case in report["cases"] if case["split"] == split]
     return {name: _metric(report["splits"][split][name], sum(side[name]["total"] for side in sides),
@@ -370,7 +375,7 @@ def compare(connection, prior, current):
                    "deterministic": all(result["deterministic"] for result in results)},
         "cases": [case_change(case_id) for case_id in
                   dict.fromkeys(case["id"] for report in (pairs[0][1], pairs[0][0]) for case in report["cases"])],
-        "splits": {split: {"prior": _split_side(pairs[0][0], split), "current": _split_side(pairs[0][1], split)}
+        "splits": {split: {"prior": split_side(pairs[0][0], split), "current": split_side(pairs[0][1], split)}
                    for split in evaluation.ALLOWED_SPLITS},
         "passes_compared": len(pairs),
         "provenance": {"prior": _provenance(prior), "current": _provenance(current)},
@@ -401,13 +406,11 @@ def install(app, authenticate, engine, provider, worker_status):
                 limit=LIST_LIMIT + 1).mappings()
             runs = [_summary(row) for row in rows]
         reason = unavailable_reason(provider)
-        refusals = evaluation_queue.refusals()
         return {"manifest_ids": sorted(MANIFESTS), "baselines": sorted(evaluation.BASELINES),
                 **capped("runs", runs, LIST_LIMIT),
                 "workflows": [{"id": name, "label": label, "available": reason is None, "reason": reason}
                               for name, label in workflows.WORKFLOWS.items()],
-                "model_policies": [{"id": name, "available": name != "exact" or not refusals,
-                                    "reasons": refusals if name == "exact" else []}
+                "model_policies": [{"id": name, "available": True, "reasons": []}
                                    for name in ("default", "auto", "exact")],
                 "eligible_cases": _eligible_cases(), "configured": reason is None, "worker": worker_status()}
 

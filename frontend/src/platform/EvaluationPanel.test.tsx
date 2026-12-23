@@ -37,12 +37,12 @@ const workflows = [
 }));
 const refusals = [
   {
-    code: "selection_not_enforced",
-    message: "The local queue cannot be made to run one chosen model.",
+    code: "not_exact",
+    message: "This run did not ask for one exact model.",
   },
   {
-    code: "fingerprint_unverified",
-    message: "No model fingerprint can be verified.",
+    code: "identity_missing",
+    message: "At least one request reported no model revision or file hash.",
   },
 ];
 
@@ -55,7 +55,7 @@ const listing = (...runs: Array<ReturnType<typeof summary>>) => ({
   model_policies: [
     { id: "default", available: true, reasons: [] },
     { id: "auto", available: true, reasons: [] },
-    { id: "exact", available: false, reasons: refusals },
+    { id: "exact", available: true, reasons: [] },
   ],
   eligible_cases: { p09: 5 } as Record<string, number | null>,
   configured: true,
@@ -569,8 +569,60 @@ const identity = (models: string[] = []) => ({
   requested: { model_policy: "default", priority: 0 },
   reported_models: models,
   executed_model: null,
+  model_revision: null,
+  sha256: null,
   exact: { supported: false, reasons: refusals },
 });
+
+const savedRow = {
+  qualification_id: "q1000000",
+  variable: "model",
+  verdict: "insufficient_evidence",
+  created_at: "2026-12-23T10:00:00+00:00",
+  baseline_run_ids: ["live0000"],
+  candidate_run_ids: ["live0001"],
+};
+const emptySet = (run_id: string) => ({
+  model: null,
+  runtime_builds: [],
+  runs: [
+    {
+      run_id,
+      state: "complete",
+      requested_model: null,
+      verified: false,
+      reasons: [],
+    },
+  ],
+  measurements: {
+    independent_pass_count: 0,
+    independent_answer_count: 0,
+    saved_answer_count: 0,
+    call_count: 0,
+    failures: { rejected: 0, no_answer: 0, not_sent: 0 },
+    active: spread(null, null, 0),
+    queue: spread(null, null, 0),
+    correction_effort: null,
+  },
+});
+const emptyReport = {
+  verdict: "insufficient_evidence",
+  rules: "r/1",
+  dataset: null,
+  workflow: null,
+  versions: null,
+  baseline: emptySet("live0000"),
+  candidate: emptySet("live0001"),
+  failed_prerequisites: [],
+  blockers: [],
+  drops: [],
+  findings: [],
+  cautions: [],
+  not_measured: [],
+  not_sent: [],
+  cases: [],
+  splits: null,
+};
 
 const attempt = (case_id: string, repetition: number, extra: object = {}) => ({
   id: `${case_id}-${repetition}`,
@@ -717,17 +769,124 @@ test("only the live button starts a live run", async () => {
   ]);
 });
 
-test("explains unavailable workflows and exact mode", async () => {
+test("asks for a model name in exact mode", async () => {
   const user = userEvent.setup();
   serveLive();
   mount();
-  await user.selectOptions(
-    await screen.findByLabelText("Model policy for the live run"),
-    "exact",
+  const name = "Model name, as the queue lists it";
+  const policy = await screen.findByLabelText("Model policy for the live run");
+  expect(screen.queryByLabelText(name)).toBeNull();
+  await user.selectOptions(policy, "exact");
+  const start = screen.getByRole("button", { name: "Start live run" });
+  expect(start).toBeDisabled();
+  expect(screen.getByText("Write the name of the exact model.")).toBeVisible();
+  expect(
+    screen.getByText("The queue waits until it can load this model."),
+  ).toBeVisible();
+
+  await user.type(screen.getByLabelText(name), " model-a ");
+  await user.click(start);
+  expect(posts()[0][2]).toMatchObject({
+    model_policy: "exact",
+    model: "model-a",
+  });
+
+  // A name typed earlier is not sent with another policy.
+  await user.selectOptions(policy, "auto");
+  await user.click(start);
+  expect(posts()[1][2]).toMatchObject({ model_policy: "auto" });
+  expect(posts()[1][2]).not.toHaveProperty("model");
+});
+
+test("names the model of a verified run as the queue's own report", async () => {
+  const user = userEvent.setup();
+  serveLive("complete", {
+    identity: {
+      requested: { model_policy: "exact", model: "model-a", priority: 0 },
+      reported_models: ["model-a"],
+      executed_model: "model-a",
+      model_revision: "model-a:1",
+      sha256: "a".repeat(64),
+      exact: { supported: true, reasons: [] },
+    },
+  });
+  mount();
+  const opened = await openLive(user);
+  for (const line of [
+    "Requested: one exact model, model-a",
+    "Ran: model-a, file aaaaaaaaaaaa, as the queue reported.",
+    "Exact verdict: supported.",
+  ])
+    expect(within(opened).getByText(line)).toBeVisible();
+});
+
+test("an exact run has no verdict on its model before it ends", async () => {
+  const user = userEvent.setup();
+  const identity = {
+    requested: { model_policy: "exact", model: "model-a", priority: 0 },
+    reported_models: ["model-a"],
+    executed_model: null,
+    model_revision: null,
+    sha256: null,
+    exact: {
+      supported: false,
+      reasons: [
+        {
+          code: "identity_missing",
+          message: "At least one request reported no file hash.",
+        },
+      ],
+    },
+  };
+  serveLive("running", { identity });
+  mount();
+  const opened = await openLive(user);
+  expect(
+    within(opened).getByText("Exact verdict: not known until the run ends."),
+  ).toBeVisible();
+  expect(within(opened).queryByText(/reported no file hash/)).toBeNull();
+});
+
+test("opens a run from the comparison and moves to it", async () => {
+  const user = userEvent.setup();
+  const served = serveLive();
+  const answer = request.getMockImplementation()!;
+  request.mockImplementation(async (path, method, body) =>
+    path === "/evaluation-qualifications"
+      ? { qualifications: [{ ...savedRow }], qualifications_truncated: false }
+      : path === "/evaluation-qualifications/q1000000"
+        ? {
+            ...savedRow,
+            created_by: "alice",
+            rationale: null,
+            saved: { verdict: "insufficient_evidence", rules: "r/1" },
+            report: emptyReport,
+          }
+        : answer(path, method, body),
   );
-  for (const reason of refusals)
-    expect(screen.getByText(reason.message)).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "Start live run" })).toBeDisabled();
+  mount();
+  await user.click(
+    await screen.findByRole("button", { name: "Compare two models" }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: /^Open qualification/ }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: /^Open baseline run live0000/ }),
+  );
+  expect(served.run.run_id).toBe("live0000");
+  await waitFor(() =>
+    expect(
+      within(screen.getByRole("region", { name: "Opened run" })).getByRole(
+        "heading",
+        { level: 3 },
+      ),
+    ).toHaveFocus(),
+  );
+  // The comparison stays open beside the run.
+  expect(
+    screen.getByRole("region", { name: "Saved qualification" }),
+  ).toBeVisible();
 });
 
 test("says why no live workflow is available", async () => {

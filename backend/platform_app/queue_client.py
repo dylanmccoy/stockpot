@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 
 MAX_RESPONSE_BYTES = 1_000_000
 JOB_ID = re.compile(r"[A-Za-z0-9._-]{1,128}")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+# What an installation can choose. Only one evaluation run can ask for `exact`, because it names its model.
 # Substitution of another model is permitted only by choosing "auto".
 MODEL_POLICIES = ("default", "auto")
 # always: check every import. uncertain: check only drafts that need a second opinion. disabled: no checks.
@@ -58,7 +60,7 @@ class Provider:
         if parsed.scheme != "http" or not loopback or parsed.username or parsed.password or parsed.path not in ("", "/"):
             raise ValueError("The inference queue must be a loopback http:// address")
         if self.model_policy not in MODEL_POLICIES:
-            raise ValueError("Model policy must be default or auto. Exact selection cannot be enforced or verified.")
+            raise ValueError("Model policy must be default or auto. Exact selection belongs to one evaluation run.")
         if self.verification not in VERIFICATIONS:
             raise ValueError("Verification must be always, uncertain or disabled.")
 
@@ -78,13 +80,16 @@ def retry_delay(backoff):
 
 
 def submission(messages, requested, *, task, group_id, idempotency_key):
-    """One nonstreaming submission. `requested` holds the frozen model policy and priority."""
+    """One nonstreaming submission. `requested` holds the frozen model policy, its model if exact, and priority."""
+    policy = {"mode": requested["model_policy"]}
+    if requested["model_policy"] == "exact":
+        policy["model"] = requested["model"]
     return {
         "payload": {"stream": False, "temperature": 0, "response_format": {"type": "json_object"},
                     "messages": messages},
         "priority": requested["priority"], "client": "recipe", "task": task,
         "group_id": group_id, "idempotency_key": idempotency_key,
-        "model_policy": {"mode": requested["model_policy"]},
+        "model_policy": policy,
     }
 
 
@@ -162,10 +167,14 @@ def _reported(view):
     return value if isinstance(value, dict) else {}
 
 
-def substituted(view, model_policy):
-    """Whether the queue reports another model than it selected, which only `auto` permits."""
-    resolved, reported = view.get("resolved_model"), _reported(view).get("model_alias")
-    return bool(model_policy == "default" and resolved and reported and resolved != reported)
+def substituted(view, requested):
+    """Whether the queue reports another model than it selected, or than the one an exact request named.
+
+    Only `auto` permits it. A model that is not reported is unknown, not substituted.
+    """
+    policy, reported = requested["model_policy"], _reported(view).get("model_alias")
+    selected = requested["model"] if policy == "exact" else view.get("resolved_model")
+    return bool(policy != "auto" and selected and reported and selected != reported)
 
 
 def execution(view):
@@ -180,12 +189,19 @@ def execution(view):
             return None
         return seconds if seconds is not None and math.isfinite(seconds) else None
 
-    alias = reported.get("model_alias") if isinstance(reported.get("model_alias"), str) else None
-    fingerprint = reported.get("artifact_fingerprint")
+    def words(name):
+        return reported[name] if isinstance(reported.get(name), str) else None
+
+    # The broker describes the model file as an object. Its hash is null until the file has been read.
+    artifact = reported.get("artifact_fingerprint")
+    sha256 = artifact.get("sha256") if isinstance(artifact, dict) else None
     return {
         "executed_model": None,
-        "reported_model": alias,
-        "fingerprint": fingerprint if isinstance(fingerprint, str) else None,
+        "reported_model": words("model_alias"),
+        "fingerprint": words("artifact_fingerprint"),
+        "model_revision": words("model_revision"),
+        "sha256": sha256 if isinstance(sha256, str) and SHA256.fullmatch(sha256) else None,
+        "runtime_build": words("runtime_build"),
         "queue_seconds": elapsed("created_at", "started_at"),
         "compute_seconds": elapsed("started_at", "finished_at"),
     }
