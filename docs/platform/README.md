@@ -42,7 +42,7 @@ and the [testing guide](testing.md) to choose fixtures, run checks and record ev
 - Cover changed user journeys with Vitest and signed-in Playwright against an isolated backend. Check saved state after reload, keyboard and phone use. Add deliberate visual inspection for diagrams, print and sticky layouts. Extend backup fixtures when persistence changes.
 - Include examples and a replayable scorer for each new AI capability. Keep evaluation effects separate from household data. Do not promote a parser rule based only on model agreement.
 - Capture the [observation contract](spec.md#learning-without-maintenance) wherever an action first ships. Test that retries record it once. Scoring and personalization arrive later.
-- Record changed contracts, evidence and dependencies in the ticket. Record decisions, limitations and pre-existing bugs in the [register](followups.md) and link their IDs. A ticket is finished only when every acceptance criterion is met, no blocking review finding is open and its PR is ready. There are no waivers. The implementation session owns its review and revisions. Planning artifacts confer no permission to start development or reset data.
+- Record changed contracts, evidence and dependencies in the ticket. Record limitations, pre-existing bugs and [decisions that qualify](followups.md#what-to-log) in the [register](followups.md) and link their IDs. A ticket is finished only when every acceptance criterion is met, no blocking review finding is open and its PR is ready. There are no waivers. The implementation session owns its review and revisions. Planning artifacts confer no permission to start development or reset data.
 
 ## Release checks
 

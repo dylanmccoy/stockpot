@@ -313,6 +313,27 @@ def test_register_id_appears_once(tracker):
     assert lines_with(output, "followups.md", "F04-D1", "2 rows")
 
 
+def test_retired_register_id_can_be_cited_but_has_no_row(tracker):
+    """A merge can bring back a row that main has retired."""
+    path = tracker.path("F05")
+    path.write_text(
+        path.read_text(encoding="utf-8") + "\nSee F05-D8 and F05-D9.\n",
+        encoding="utf-8",
+    )
+    register = path.parent.parent / "followups.md"
+    text = register.read_text(encoding="utf-8").replace("\n## Retired\n", "\n## Old\n")
+    register.write_text(f"{text}\n## Retired\n\nF05-D8 · F05-D9\n", encoding="utf-8")
+    assert not lines_with(tracker.run("--check")[1], "F05-D")
+    register.write_text(
+        f"{text}\n| F05-D8 | Back |\n\n## Retired\n\nF05-D8 · F05-D9\n",
+        encoding="utf-8",
+    )
+    code, output = tracker.run("--check")
+    assert code == 1
+    assert lines_with(output, "followups.md", "F05-D8", "retired")
+    assert not lines_with(output, "F05-D9")
+
+
 def test_unreadable_row_is_reported(tracker):
     tracker.replace(
         tracker.roadmap,
@@ -1795,9 +1816,9 @@ def test_documented_result_forms_are_grouped(tracker):
     example = guide.split("### Record a result")[1].split("```md\n")[1].split("```")[0]
     output = evidence(tracker, example.replace("E05A-", "F04-"), exit_code=1)
     assert grouped(output) == {
-        "Passed with evidence": ["F04-A1", "F04-A2"],
-        "Failed": ["F04-A3"],
-        "Partial": ["F04-A4"],
-        "Unverified": ["F04-A5"],
+        "Passed with evidence": ["F04-A1", "F04-A2", "F04-A3"],
+        "Failed": ["F04-A4"],
+        "Partial": ["F04-A5"],
+        "Unverified": ["F04-A6"],
     }
-    assert "two rows" in group(output, "Passed with evidence")
+    assert "by touch" in group(output, "Passed with evidence")
