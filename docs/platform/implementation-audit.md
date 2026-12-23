@@ -18,6 +18,7 @@ The [roadmap](tickets/README.md) says which tickets are ready. A ticket marked �
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
 | [P13B2](tickets/P13B2.md) · Food split | Expert | 23 | Prove exact allocation per bucket, stale rejection and routing of old evidence while keeping history and pending work interpretable. |
+| [P23A3](tickets/P23A3.md) · Evaluation records | Expert | 9 | Keep raw answers out of every reply and export. Show that a late answer to a removed recipe is not stored. |
 
 ## Household use
 
