@@ -418,6 +418,28 @@ test("a meal saved elsewhere makes no list and offers its saved version", async 
   expect(lists).toEqual([]);
 });
 
+test("a draft kept against a newer saved version makes its list at once", async () => {
+  const { user } = await planned();
+  meals[0] = { ...meals[0], version: 2, name: "Sunday" };
+  request.mockImplementation((async (
+    path: string,
+    method?: string,
+    body?: any,
+  ) => {
+    if (body?.version === 1)
+      throw new RequestError("This meal changed.", 409, {
+        code: "meal_changed",
+        version: 2,
+      });
+    return fake(path, method, body);
+  }) as typeof request);
+  await press(user, "Save meal");
+  await press(user, "Keep my draft");
+  await press(user, "Create grocery list");
+  await panel();
+  expect(creates().map((c) => c.body.version)).toEqual([2]);
+});
+
 test("pressing again opens the same list", async () => {
   const { user, list } = await shopping();
   // Another member has changed it since.

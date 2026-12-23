@@ -93,6 +93,11 @@ export function MealGroceries({
     try {
       const made = await write<GroceryDraft>("/meals/groceries", "POST", {
         ...totals!.body,
+        // “Keep my draft” moves the same plan onto a newer saved version.
+        ...(work.base && {
+          meal_id: work.base.id,
+          version: work.base.version,
+        }),
         name: work.draft.name.trim() || null,
         preview_digest: totals!.result.preview_digest,
       });
