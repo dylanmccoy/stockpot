@@ -140,11 +140,11 @@ export function PromptExchangePanel({
     });
 
   async function load() {
-    const items = await read<Exchange[]>(
+    const saved = await read<{ prompt_exchanges: Exchange[] }>(
       `/recipes/${recipe.id}/prompt-exchanges`,
     );
-    if (!items) return;
-    const found = items.find(unfinished) ?? null;
+    if (!saved) return;
+    const found = saved.prompt_exchanges.find(unfinished) ?? null;
     setExchange(found);
     if (found?.draft_response) {
       // Text typed here and not yet checked wins over the saved answer.

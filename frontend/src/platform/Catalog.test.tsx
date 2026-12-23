@@ -5,33 +5,35 @@ import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
 
 test("shows satisfaction and substitution separately with distinguishable names", async () => {
   serve({
-    "GET /catalog/search?q=onion": [
-      {
-        id: "yellow",
-        name: "Onion",
-        form: "yellow",
-        status: "curated",
-        relationships: [
-          {
-            id: "s",
-            kind: "satisfies",
-            target_name: "Onion",
-            target_form: "fresh",
-            note: "Specific",
-          },
-          {
-            id: "t",
-            kind: "substitute",
-            target_name: "Onion",
-            target_form: "fresh",
-            quantity_factor: "1",
-            requested_unit: "g",
-            substitute_unit: "g",
-            note: "Choice",
-          },
-        ],
-      },
-    ],
+    "GET /catalog/search?q=onion": {
+      foods: [
+        {
+          id: "yellow",
+          name: "Onion",
+          form: "yellow",
+          status: "curated",
+          relationships: [
+            {
+              id: "s",
+              kind: "satisfies",
+              target_name: "Onion",
+              target_form: "fresh",
+              note: "Specific",
+            },
+            {
+              id: "t",
+              kind: "substitute",
+              target_name: "Onion",
+              target_form: "fresh",
+              quantity_factor: "1",
+              requested_unit: "g",
+              substitute_unit: "g",
+              note: "Choice",
+            },
+          ],
+        },
+      ],
+    },
   });
   const select = vi.fn();
   renderPanel(<FoodPicker initial="onion" onSelect={select} />);
@@ -76,46 +78,48 @@ test("retries a draft creation with the same idempotency key", async () => {
 
 test("offers each relationship to a distinct target form", async () => {
   serve({
-    "GET /catalog/search?q=mint": [
-      {
-        id: "blend",
-        name: "Mint blend",
-        form: "",
-        status: "draft",
-        relationships: [
-          {
-            id: "fresh-s",
-            kind: "satisfies",
-            target_name: "Mint",
-            target_form: "fresh",
-            note: "Fresh",
-          },
-          {
-            id: "dried-s",
-            kind: "satisfies",
-            target_name: "Mint",
-            target_form: "dried",
-            note: "Dried",
-          },
-          {
-            id: "fresh-t",
-            kind: "substitute",
-            target_name: "Mint",
-            target_form: "fresh",
-            note: "Fresh",
-            quantity_factor: "1",
-          },
-          {
-            id: "dried-t",
-            kind: "substitute",
-            target_name: "Mint",
-            target_form: "dried",
-            note: "Dried",
-            quantity_factor: "2",
-          },
-        ],
-      },
-    ],
+    "GET /catalog/search?q=mint": {
+      foods: [
+        {
+          id: "blend",
+          name: "Mint blend",
+          form: "",
+          status: "draft",
+          relationships: [
+            {
+              id: "fresh-s",
+              kind: "satisfies",
+              target_name: "Mint",
+              target_form: "fresh",
+              note: "Fresh",
+            },
+            {
+              id: "dried-s",
+              kind: "satisfies",
+              target_name: "Mint",
+              target_form: "dried",
+              note: "Dried",
+            },
+            {
+              id: "fresh-t",
+              kind: "substitute",
+              target_name: "Mint",
+              target_form: "fresh",
+              note: "Fresh",
+              quantity_factor: "1",
+            },
+            {
+              id: "dried-t",
+              kind: "substitute",
+              target_name: "Mint",
+              target_form: "dried",
+              note: "Dried",
+              quantity_factor: "2",
+            },
+          ],
+        },
+      ],
+    },
   });
   const select = vi.fn();
   renderPanel(<FoodPicker initial="mint" onSelect={select} />);
@@ -162,7 +166,7 @@ const mint = {
 test("approving a food shows its new state, and a refusal gets a new key", async () => {
   const approve = "POST /catalog/foods/mint/approve";
   const calls = serve({
-    "GET /catalog/search?q=mint": [mint],
+    "GET /catalog/search?q=mint": { foods: [mint] },
     "GET /catalog/foods/mint": inTurn(mint, { ...mint, status: "curated" }),
     [approve]: inTurn(refuse(409, "Food changed"), {}),
   });
@@ -185,7 +189,7 @@ test("approving a food shows its new state, and a refusal gets a new key", async
 
 test("a food names its accounting unit apart from its package default", async () => {
   serve({
-    "GET /catalog/search?q=mint": [mint],
+    "GET /catalog/search?q=mint": { foods: [mint] },
     "GET /catalog/foods/mint": {
       ...mint,
       knowledge: {
@@ -218,4 +222,20 @@ test("an ended session signs out from the catalog and from a food search", async
   const picker = renderPanel(<FoodPicker initial="mint" onSelect={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
   await waitFor(() => expect(picker.signOut).toHaveBeenCalledOnce());
+});
+
+test("a search cut short says how many foods it shows", async () => {
+  const onion = { id: "onion", name: "Onion", form: "", status: "curated" };
+  serve({
+    "GET /catalog/search?q=onion": inTurn(
+      { foods: [onion], foods_truncated: true },
+      { foods: [onion], foods_truncated: false },
+    ),
+  });
+  renderPanel(<FoodPicker initial="onion" onSelect={vi.fn()} />);
+  const cut = /Showing the closest 1 foods/;
+  fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
+  expect(await screen.findByText(cut)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
+  await waitFor(() => expect(screen.queryByText(cut)).toBeNull());
 });

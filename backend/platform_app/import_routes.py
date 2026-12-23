@@ -9,7 +9,8 @@ from platform_app import operations, refresh, stages
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
-    Approval, Candidate, Correction, Review, capture, delete_import, existing_url_matches, list_imports,
+    Approval, Candidate, Correction, Review, capture, delete_import, existing_url_matches, imported_before,
+    list_imports,
     read_import, record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
 from platform_app.public_url import FetchError, destination, fetch_public
@@ -69,7 +70,7 @@ def install(app, authenticate, engine, path, inference):
             if payload.decision is None:
                 matches = existing_url_matches(engine, actor, url)
                 if matches:
-                    raise HTTPException(409, {"message": "This source was imported before.", "matches": matches})
+                    raise imported_before(matches)
             raw, media, final_url = fetch_public(url)
             return capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
                            identity=identity, decision=payload.decision, inference=inference)
@@ -85,7 +86,7 @@ def install(app, authenticate, engine, path, inference):
     @app.get("/api/imports")
     def imports_list(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return list_imports(connection, actor)
+            return {"imports": list_imports(connection, actor)}
 
     @app.get("/api/imports/{import_id}")
     def import_detail(import_id: str, actor=Depends(authenticate)):

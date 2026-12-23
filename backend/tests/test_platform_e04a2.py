@@ -292,7 +292,7 @@ def test_failure_after_child_rolls_back_promotion(platform):
         promote(client, parent, preview_digest=digest)
 
     assert everything(platform.app) == before
-    [only] = client.get("/api/recipes").json()
+    [only] = client.get("/api/recipes").json()["recipes"]
     assert only["revision_id"] == parent["revision_id"]
     assert len(only["document"]["ingredients"]) == 3
     assert len(only["document"]["engineering"]["actions"]) == 3
@@ -423,7 +423,7 @@ def test_lost_success_replays_the_same_ids(platform):
     assert replay.status_code == 201 and replay.json() == saved.json()
     assert saved.json()["parent_revision_id"] == head["revision_id"]
     assert saved.json()["child_revision_id"] == child["revision_id"]
-    assert len(client.get("/api/recipes").json()) == 2
+    assert len(client.get("/api/recipes").json()["recipes"]) == 2
     assert everything(platform.app) == before
 
 
@@ -442,7 +442,7 @@ def test_two_devices_promote_once(platform, keys):
     assert statuses == ([201, 201] if keys[0] == keys[1] else [201, 409])
     if keys[0] == keys[1]:
         assert first.json() == second.json()
-    recipes = phone.get("/api/recipes").json()
+    recipes = phone.get("/api/recipes").json()["recipes"]
     assert sorted(r["number"] for r in recipes) == [1, 2]
 
 
@@ -548,7 +548,7 @@ def test_promoted_child_archive_restore_and_purge(platform, removed_parent):
 
     assert lifecycle(client, child, "unarchive", "unarchive").status_code == 200
     [used] = (second, parent)[removed_parent]["document"]["components"]
-    [state] = client.post("/api/components/review", json={"components": [used]}).json()
+    [state] = client.post("/api/components/review", json={"components": [used]}).json()["links"]
     assert state["flags"] == [] and state["current"]["title"] == "Tomato sauce"
 
 
@@ -603,7 +603,7 @@ def test_promotion_survives_restart_and_staged_restore(tmp_path):
         assert opened(client, parent["id"]) == parent
         assert opened(client, child["id"]) == child
         [used] = parent["document"]["components"]
-        [state] = client.post("/api/components/review", json={"components": [used]}).json()
+        [state] = client.post("/api/components/review", json={"components": [used]}).json()["links"]
         assert state["flags"] == []
         assert state["current"]["steps"] == list(STEPS[:2])
 
@@ -631,7 +631,7 @@ def edit_preview(client, recipe, content, fmt="json"):
 
 
 def review(client, *uses):
-    return client.post("/api/components/review", json={"components": list(uses)}).json()
+    return client.post("/api/components/review", json={"components": list(uses)}).json()["links"]
 
 
 def test_promoted_use_survives_edit_but_copy_needs_relink(platform):

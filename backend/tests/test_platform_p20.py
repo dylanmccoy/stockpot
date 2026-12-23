@@ -420,7 +420,7 @@ def test_approve_while_waiting(client, auth, queue, clock, worker):
     queue.complete(ANSWER)
     drain(worker, clock)
     assert (stage_of(client, auth, draft)["state"], stage_of(client, auth, draft)["stale"]) == ("complete", True)
-    assert len(client.get("/api/recipes", headers=auth).json()) == 1
+    assert len(client.get("/api/recipes", headers=auth).json()["recipes"]) == 1
 
 
 def test_cancel_before_submit(client, auth, queue, clock, worker):

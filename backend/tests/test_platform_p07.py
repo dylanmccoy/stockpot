@@ -240,9 +240,9 @@ def test_unchanged_response_creates_nothing(world):
     client, _, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    imports = len(client.get("/api/imports", headers=alice).json())
+    imports = len(client.get("/api/imports", headers=alice).json()["imports"])
     assert refresh(client, alice, recipe).json()["outcome"] == "unchanged"
-    assert len(client.get("/api/imports", headers=alice).json()) == imports
+    assert len(client.get("/api/imports", headers=alice).json()["imports"]) == imports
 
 
 def test_check_observation_recorded_once_per_request(world):
@@ -258,17 +258,17 @@ def test_no_upstream_change_stores_nothing(world):
     client, _, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    imports = len(client.get("/api/imports", headers=alice).json())
+    imports = len(client.get("/api/imports", headers=alice).json()["imports"])
     remote.body = page(extra="<!-- rotated ad slot -->")
     assert refresh(client, alice, recipe).json()["outcome"] == "no_source_change"
-    assert len(client.get("/api/imports", headers=alice).json()) == imports
+    assert len(client.get("/api/imports", headers=alice).json()["imports"]) == imports
 
 
 def test_refresh_queues_only_proposal_stages(world):
     client, _, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    origin = client.get("/api/imports", headers=alice).json()[0]["id"]
+    origin = client.get("/api/imports", headers=alice).json()["imports"][0]["id"]
     before = client.get(f"/api/imports/{origin}/check", headers=alice).json()
     remote.body = page(minutes="40 minutes")
     proposal = refresh(client, alice, recipe).json()
@@ -281,14 +281,14 @@ def test_upstream_failure_keeps_head(world):
     client, app, remote, people = world
     alice = people["alice"]
     recipe = approved_recipe(client, alice, remote)
-    imports = len(client.get("/api/imports", headers=alice).json())
+    imports = len(client.get("/api/imports", headers=alice).json()["imports"])
     remote.error = "The page is blocked. Paste it instead."
     for _ in range(2):
         failed = refresh(client, alice, recipe, key="blocked")
         assert failed.status_code == 422
         assert failed.json()["detail"]["fallback"] == "paste"
     assert observations(app, "import.url_failed") == 1
-    assert len(client.get("/api/imports", headers=alice).json()) == imports
+    assert len(client.get("/api/imports", headers=alice).json()["imports"]) == imports
     assert client.get("/api/recipes/" + recipe["id"], headers=alice).json()["revision_id"] == recipe["revision_id"]
 
 

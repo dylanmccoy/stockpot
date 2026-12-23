@@ -143,13 +143,13 @@ def test_regenerate_b_keeps_a_and_corrected_sugar(client, auth, monkeypatch):
     before = recipe(client, auth, cake["recipe_id"])
 
     newer_extractor(monkeypatch)
-    count = len(client.get("/api/imports", headers=auth).json())
+    count = len(client.get("/api/imports", headers=auth).json()["imports"])
     view = preview(client, auth, glaze)
     assert view["selected"] == {"index": 1, "title": "Glaze"}
     result = regenerate(client, auth, glaze, view=view)
 
     assert (result["outcome"], result["stage"]) == ("proposed", "extraction")
-    listed = client.get("/api/imports", headers=auth).json()
+    listed = client.get("/api/imports", headers=auth).json()["imports"]
     proposal = client.get(f"/api/imports/{result['proposal_import_id']}", headers=auth).json()
     assert len(listed) == count + 1
     assert (proposal["document"]["title"], lines(proposal["document"])) == ("Glaze", ["30 g sugar", "1 egg"])

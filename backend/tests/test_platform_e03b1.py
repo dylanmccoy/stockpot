@@ -597,7 +597,7 @@ def test_upload_retry(platform):
     again = upload(alice, attribution="Nan’s card, ½ page", origin="https://cook.example/a?token=x")
     assert rows(platform) == saved
     assert (again["version"], again["state"]) == (1, "review")
-    assert alice.get(URL).json() == [{**{k: again[k] for k in ("id", "state", "version")}, "recipe_id": None,
+    assert alice.get(URL).json()["image_sources"] == [{**{k: again[k] for k in ("id", "state", "version")}, "recipe_id": None,
                                       "attribution": "Nan’s card, ½ page", "recipe_removed": False,
                                       "captured_at": alice.get(f"{URL}/{again['id']}").json()["captured_at"]}]
     assert alice.get(f"{URL}/{again['id']}").json()["origin"] == "https://cook.example/a"
@@ -634,7 +634,7 @@ def test_transcript_versions(platform):
     stale = edit(phone, source, "Other", 1, "phone")
     assert (stale.status_code, stale.json()["detail"]["version"]) == (409, 2)
     assert (transcript(phone, source)["text"], transcript(phone, source)["version"]) == (text, 2)
-    assert phone.get(URL).json()[0]["version"] == 2
+    assert phone.get(URL).json()["image_sources"][0]["version"] == 2
     assert edit(alice, source, text, 2, "same").json()["version"] == 2
     assert edit(alice, source, "Later", 2, "later").json()["version"] == 3
     assert edit(alice, source, text, 1).json() == first.json()  # a lost reply, replayed after a later edit
@@ -681,7 +681,7 @@ def test_household_access(platform):
         options = {} if method == "GET" else {"json": body}
         assert guest.request(method, url, **options).status_code == 401
         response = bob.request(method, url, **options)
-        assert response.json() == ([] if not path else {"detail": "Image source not found"})
+        assert response.json() == ({"image_sources": []} if not path else {"detail": "Image source not found"})
         assert response.status_code == (200 if not path else 404)
     assert rows(platform) == before
     with closing(sqlite3.connect(platform.path)) as db:
@@ -700,7 +700,7 @@ def test_concurrent_writes(platform):
     left, right = race(lambda client: edit(client, source, PANCAKES, 1))
     assert left.json() == right.json() and transcript(alice, source)["version"] == 2
     left, right = race(lambda client: approve(client, source, 2))
-    assert left.json() == right.json() and len(alice.get("/api/recipes").json()) == 1
+    assert left.json() == right.json() and len(alice.get("/api/recipes").json()["recipes"]) == 1
 
 
 def fail_late(*_):
@@ -738,7 +738,7 @@ def test_reading_matches_saved_recipe(platform, text, unused):
     lines = {field: [line["text"] for line in seen["document"][field]] for field in ("ingredients", "steps")}
     assert (seen["document"]["title"], lines) == ("Pancakes", {"ingredients": ["½ cup sugar"], "steps": ["Mix"]})
     assert (seen["unassigned"], seen["warnings"]) == (unused, [])
-    assert alice.get("/api/recipes").json() == []
+    assert alice.get("/api/recipes").json()["recipes"] == []
     done = approve(alice, source, 2).json()
     recipe = alice.get(f"/api/recipes/{done['recipe_id']}").json()
     assert recipe["document"]["title"] == "Pancakes" and recipe["source_image_id"] == source["id"]
@@ -776,7 +776,7 @@ def test_approval_pins_once(platform):
     assert set(done.json()) == {"id", "state", "version", "recipe_id", "revision_id"}
     saved = rows(platform, "operations")
     assert approve(alice, source, 3).json() == approve(phone, source, 3, "another").json() == done.json()
-    assert rows(platform, "operations") == saved and len(alice.get("/api/recipes").json()) == 1
+    assert rows(platform, "operations") == saved and len(alice.get("/api/recipes").json()["recipes"]) == 1
     late = edit(alice, source, "Changed", 3, "late")
     assert late.status_code == 409 and transcript(alice, source)["text"] == PANCAKES
     pinned = alice.get(f"{URL}/{source['id']}").json()
@@ -798,7 +798,7 @@ def test_conversion_provenance(platform):
     alice = platform.register()
     done = approved(alice, attribution="Nan’s card", origin="https://cook.example/a")
     recipe = alice.get(f"/api/recipes/{done['recipe_id']}").json()
-    assert alice.get(f"/api/recipes/{recipe['id']}/conversions").json() == []
+    assert alice.get(f"/api/recipes/{recipe['id']}/conversions").json()["engineering_conversions"] == []
     source = alice.get(f"{URL}/{done['id']}").json()
     found = convert(alice, recipe)["provenance"]
     assert found == {"method": "manual", "source_revision_id": done["revision_id"], "revision_number": 1,
@@ -849,7 +849,7 @@ def test_recipes_from_one_picture_are_one_source(platform):
         response = alice.put(url, json={"operation_id": f"weigh-{number}", "base_revision": recipe["revision_id"],
                                         "document": recipe["document"]})
         assert response.status_code == 200, response.text
-    found = alice.get("/api/measurements/candidates").json()
+    found = alice.get("/api/measurements/candidates").json()["candidates"]
     assert [len(item["sources"]) for item in found] == [2]
 
 
@@ -925,7 +925,7 @@ def test_purge_detaches_image(platform):
     assert stored(alice, done) == image and transcript(alice, done)["text"] == PANCAKES
     assert approve(alice, done, 2).status_code == 410
     assert approve(alice, done, 2, "again").status_code == 409
-    assert alice.get("/api/recipes?include_archived=true").json() == []
+    assert alice.get("/api/recipes?include_archived=true").json()["recipes"] == []
     assert remove(alice, done, 2, "gone").json()["bytes_deleted"] is True
 
 
@@ -987,7 +987,7 @@ def test_restart_and_restore(tmp_path):
 
     def seen(client):
         return [(client.get(f"{URL}/{item['id']}").json(), transcript(client, item), stored(client, item))
-                for item in client.get(URL).json()]
+                for item in client.get(URL).json()["image_sources"]]
     with fixtures.installation(path) as instance:
         alice = instance.register()
         first, second = upload(alice, key="one"), upload(alice, key="two")

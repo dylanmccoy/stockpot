@@ -605,7 +605,7 @@ def test_manual_choice_without_provider(tmp_path, queue, clock):
             recipe, view = bench.propose()
             assert view["ranking"]["reason"] == reason
             assert view["configured"] is (reason is None)
-            assert bench.alice.get("/api/catalog/search?q=yellow").json()[0]["id"] == YELLOW_ONION
+            assert bench.alice.get("/api/catalog/search?q=yellow").json()["foods"][0]["id"] == YELLOW_ONION
             approved = bench.approve(view, YELLOW_ONION).json()
             assert approved["decision"]["origin"] == "manual" and approved["decision"]["rank"] is None
             assert bench.read(recipe)["number"] == 2
