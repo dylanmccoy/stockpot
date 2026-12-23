@@ -24,6 +24,7 @@ export const isFinal = (e: unknown) =>
 
 /** The edit started from something no longer current. `stale.py` on the server lists them. */
 export const STALE_CODES = [
+  "challenge_changed",
   "cook_session_changed",
   "cooking_plan_changed",
   "engineering_conversion_changed",

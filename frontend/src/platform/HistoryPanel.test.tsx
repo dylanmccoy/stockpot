@@ -380,7 +380,8 @@ it("repeats an unanswered change and signs out when the session has ended", asyn
 it.each([
   [{ dependent_cook_session_count: 2 }, "Abandon them", "block removal (2)"],
   [{ abandoned_cook_session_count: 1 }, undefined, "are removed with it (1)"],
-])("says what removal does to cook sessions: %o", async (counts, why, text) => {
+  [{ challenge_review_count: 3 }, undefined, "are removed too (3)"],
+])("says what removal does to other records: %o", async (counts, why, text) => {
   serve(routes(counts, why));
   renderPanel(
     <HistoryPanel
