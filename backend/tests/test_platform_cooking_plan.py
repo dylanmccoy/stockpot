@@ -133,26 +133,68 @@ def test_a_plan_on_an_earlier_revision_names_that_revision(kitchen):
     assert kitchen.preview().is_success and kitchen.save().is_success
 
 
-def test_a_review_saved_before_this_module_still_completes(kitchen):
-    """The stored shape is fixed: a balance is named by food, unit, state and basis, in that order."""
+def test_a_plan_on_an_earlier_revision_still_shops_and_cooks(kitchen):
+    first = kitchen.recipe["revision_id"]
+    assert kitchen.save().is_success
+    kitchen.edit()
+
+    for action in (kitchen.groceries, kitchen.review):
+        made = action()
+        assert made.is_success, made.text
+        assert made.json()["revision_id"] == first
+
+
+def cook(kitchen, review):
+    done = kitchen.client.post("/api/cook-records", json={"operation_id": "cook", "review_id": review["id"]})
+    assert done.status_code == 201, done.text
+    return done.json()["effects"][0]
+
+
+def test_the_stored_shape_of_a_review_is_fixed(kitchen):
+    """Reviews outlive a release, so each source keeps its key order: food, unit, state, basis."""
     fixtures.stock(kitchen.client, "food:flour", "500", operation="count")
     review = kitchen.review().json()
-    engine = kitchen.platform.app.state.engine
-    with engine.begin() as connection:
+    with kitchen.platform.app.state.engine.begin() as connection:
         snapshot = json.loads(connection.execute(text("SELECT snapshot FROM cook_reviews")).scalar_one())
         row = snapshot["review"]["rows"][0]
         assert row["deduction_priority"] == 0
-        assert [{k: r[k] for k in ("key", "factor", "estimated")} for r in row["deduction_resources"]] == [
-            {"key": ["food:flour", "g", "", ""], "factor": "1", "estimated": False}]
+        assert row["deduction_resources"] == [{
+            "key": ["food:flour", "g", "", ""], "factor": "1", "estimated": False,
+            "conversion": {"basis": "consumption", "evidence": [], "path": [], "state": "",
+                           "version": "food-evidence-1"}}]
         # A row without an order, a conversion or a certainty has always been accepted.
         del row["deduction_priority"], row["deduction_resources"][0]["estimated"]
         del row["deduction_resources"][0]["conversion"]
         connection.execute(text("UPDATE cook_reviews SET snapshot=:s"), {"s": json.dumps(snapshot)})
 
-    done = kitchen.client.post("/api/cook-records", json={"operation_id": "cook", "review_id": review["id"]})
+    effect = cook(kitchen, review)
 
-    assert done.status_code == 201, done.text
-    effect = done.json()["effects"][0]
     assert (effect["requested"], effect["actual"]) == ("800", "500")
-    assert effect["changes"][0]["before"] == "500" and effect["changes"][0]["after"] == "0"
+    assert [(c["before"], c["after"]) for c in effect["changes"]] == [("500", "0")]
     assert effect["reason"] == "Current stock limited deduction"
+
+
+@pytest.mark.parametrize("left, actual, jar_after, reason", [
+    ("440", "800", "280", "Deducted"),
+    ("20", "520", "0", "Current stock limited deduction"),
+])
+def test_a_line_draws_on_its_balances_in_turn(kitchen, left, actual, jar_after, reason):
+    """800 g, or 1600 ml, from a bag weighed in g and then a jar measured in ml. The bag shrinks after the review."""
+    head = kitchen.client.get(kitchen.url).json()
+    document = head["document"]
+    choice = document["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]
+    choice["equivalents"] = [{"amount": {"value": "1600", "unit": "ml"}}]
+    kitchen.done("PUT", "", {"document": document, "base_revision": head["revision_id"]})
+    fixtures.stock(kitchen.client, "food:flour", "500", operation="bag")
+    fixtures.stock(kitchen.client, "food:flour", "1000", unit="ml", operation="jar")
+    review = kitchen.review().json()
+    recount = kitchen.client.post("/api/stock/change", json={
+        "operation_id": "recount", "food_id": "food:flour", "action": "recalibrate", "version": 1,
+        "amount": left, "unit": "g", "reason": "Baked something else"})
+    assert recount.status_code == 200, recount.text
+
+    effect = cook(kitchen, review)
+
+    assert effect["actual"] == actual and effect["reason"] == reason
+    assert [(c["unit"], c["before"], c["after"], c["factor"]) for c in effect["changes"]] == [
+        ("g", left, "0", "1"), ("ml", "1000", jar_after, "1/2")]

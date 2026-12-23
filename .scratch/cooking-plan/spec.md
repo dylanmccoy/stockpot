@@ -27,7 +27,9 @@ plan = cook_plan.open_plan(connection, actor, recipe_id, before="changing its pl
 plan.show()                          # the saved plan, against current stock
 plan.show(asked, confirming=False)   # other choices in its place
 
+draw_down.stored_sources(resources, order)  # what a stock row keeps about its balances
 draw_down.proposed(rows)             # what a cook review shows
+draw_down.edited(row, edit)          # whether the cook decided anything about a line
 draw_down.take(connection, actor, rows, edits, operation_id=…, reason=…, deduct=True)
 ```
 
@@ -35,7 +37,7 @@ draw_down.take(connection, actor, rows, edits, operation_id=…, reason=…, ded
 - `before` names the action in the archived refusal. Leave it out for an action an archived recipe allows, which is reading or discarding the plan.
 - `show` runs the resolution steps in order: check linked choices, supply linked uses, allocate what is left to the recipe's own lines.
 - `take` deducts reviewed rows on the caller's connection and returns one effect per row.
-- `plan_lines.py` holds the pure rules that scale lines and apply choices. It needs no database, so linked batches, the stock check and meals import it directly instead of from inside functions.
+- `plan_lines.py` holds the pure rules that scale lines and apply choices. It needs no database, so linked batches and the stock check no longer import it from inside functions.
 
 ## Rules
 
@@ -74,4 +76,5 @@ None of these is built here.
 - How preferences are read. That is candidate 1 of the same review.
 - `resolve_checked` and `resolve_linked`, which only `cook_plan` calls.
 - The observations a completed cook records.
-- Browser code. `CookPlanPanel` already offers to compare the latest plan on both codes.
+- `learning.py` still imports `requirements` through `cook_plan`. Candidate 1 owns that file.
+- Browser code. `CookPlanPanel` offers to compare the latest plan on any 409 without `paths`. `CookReviewPanel` shows the message.

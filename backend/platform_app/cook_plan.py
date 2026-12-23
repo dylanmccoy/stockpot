@@ -224,7 +224,7 @@ def open_plan(connection, actor, recipe_id, *, before=None, version=None, base_r
         raise stale_edit("cooking_plan_changed", "The cooking plan changed. Reload it and try again.", version=current)
     if base_revision is not None and base_revision != revision_id:
         if not row:
-            raise recipe_changed(recipe, "Recipe changed. Reload before planning.")
+            raise recipe_changed(recipe, "This recipe changed. Reload it and try again.")
         raise stale_edit("cooking_plan_changed", "The saved cooking plan uses another revision of this recipe. "
                          "Reload the plan, or discard it to plan the latest revision.",
                          version=current, revision_id=revision_id)

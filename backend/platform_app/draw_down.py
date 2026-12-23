@@ -61,7 +61,7 @@ def edited(row, edit):
                               Fraction(edit.amount) != Fraction(row["requested"])))))
 
 
-def quantity(value):
+def _quantity(value):
     if not value or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", value):
         raise HTTPException(422, "Enter a bounded nonnegative quantity")
     try:
@@ -88,7 +88,7 @@ def take(connection, actor, rows, edits, *, operation_id, reason, deduct=True):
     for row in sorted(rows, key=lambda r: r.get("deduction_priority", 0)):
         edit = by_requirement.get(row["requirement_id"])
         raw = edit.amount if edit and edit.amount is not None else row["requested"]
-        requested = quantity(raw) if raw is not None else None
+        requested = _quantity(raw) if raw is not None else None
         effect = {"requirement_id": row["requirement_id"], "food_id": row["food_id"],
                   "food": row["food"], "unit": row["unit"], "requested": str(requested) if requested is not None else None,
                   "actual": "0", "changes": [], "reason": "", "note": edit.note if edit else "",

@@ -490,7 +490,7 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
 
 
 # A status that says something about stock. The others mean nobody has looked, or cannot tell.
-KNOWN = ("sufficient", "short", "out", "low", "available", "always")
+_KNOWN = ("sufficient", "short", "out", "low", "available", "always")
 
 
 def available(row, name):
@@ -500,7 +500,7 @@ def available(row, name):
 
 def availability_known(row):
     """Whether stock says anything about this row, so having nothing available means something."""
-    return any(o["food_id"] and o["status"] in KNOWN for o in row["options"])
+    return any(o["food_id"] and o["status"] in _KNOWN for o in row["options"])
 
 
 def grocery_suggestions(rows, unresolved, defaults):
