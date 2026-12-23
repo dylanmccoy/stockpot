@@ -94,8 +94,8 @@ In browser tests press Enter with `pressEnter(control)` from
 A key press does not wait for a disabled button, so it is lost and the test fails later.
 
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
-before the first tap or click. Late replies move the page, and the tap lands on another control.
-The comment on the function lists the few loads that it cannot see.
+before the first tap or click. The buttons come when the first replies are in, and a slower reply
+can still change what the page says.
 
 To run one journey at the release sizes, loop over `SCREENS` from
 [./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).

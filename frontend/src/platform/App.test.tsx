@@ -233,12 +233,14 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
               effective: "traditional",
             }),
           })
-        : url.endsWith("/cooking-plan")
-          ? Promise.resolve({
-              ok: true,
-              json: async () => ({ revision_id: "rev1", requirements: [] }),
-            })
-          : fetchMock(url, init),
+        : url.endsWith("/preferences/kitchen-view")
+          ? Promise.resolve({ ok: true, json: async () => ({ version: 0 }) })
+          : url.endsWith("/cooking-plan")
+            ? Promise.resolve({
+                ok: true,
+                json: async () => ({ revision_id: "rev1", requirements: [] }),
+              })
+            : fetchMock(url, init),
   );
   const user = userEvent.setup();
   render(<App />);

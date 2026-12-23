@@ -51,6 +51,7 @@ import {
   watchSignIn,
 } from "./signIn";
 import { SignIn, type SignInInput } from "./SignIn";
+import { useSteadyPage } from "./steadyPage";
 import { StockPanel } from "./StockPanel";
 import { SignOutContext, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft, type DraftKind } from "./useRecoverableDraft";
@@ -399,6 +400,7 @@ function Visit({
         : null;
   // Kitchen view hides these rather than unmounting them, so unsaved work stays.
   const kitchen = !!reading && kitchenFor === reading;
+  useSteadyPage(reading);
   useEffect(() => setKitchenFor(null), [reading]);
   return (
     <main>
@@ -600,6 +602,7 @@ function Visit({
               />
             ) : current ? (
               <RecipePage
+                key={current.id}
                 recipe={current}
                 kitchen={kitchen}
                 plan={livePlan?.key === planKey ? livePlan.plan : null}

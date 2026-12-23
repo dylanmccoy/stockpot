@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { request, requestFile, requestUpload, RequestError } from "./api";
+import { OpeningContext, pressOver } from "./steadyPage";
 import type {
   Checked,
   Guidance,
@@ -151,7 +152,7 @@ export function whyRefused(e: unknown): Refusal | null {
  * Requests for one open panel.
  *
  * - `read`, `download`, `upload` and `write` return null when the panel closed or the sign-in changed
- *   before the reply. A 401 for the panel on screen signs out.
+ *   before the reply. A 401 for the panel on screen signs out. A reply waits for a tap to finish.
  * - `write` sends an idempotency key. An identical retry repeats the key until the
  *   server settles it. A body with its own `operation_id` keeps that one. `onSaved`
  *   runs once the save is acknowledged, even if the panel has closed since. Use it
@@ -169,6 +170,7 @@ export function usePanelRequest() {
   latestSignOut.current = signOut;
   /** Who opened this panel. It never sends anything as someone else. */
   const owner = useRef(tabToken()).current;
+  const begin = useContext(OpeningContext);
   const mounted = useRef(false);
   const running = useRef(false);
   const keys = useRef(new Map<string, string>());
@@ -199,8 +201,10 @@ export function usePanelRequest() {
       const current = () => mounted.current && owner === tabToken();
       try {
         const result = await send();
+        if (pressOver()) await pressOver();
         return current() ? result : null;
       } catch (e) {
+        if (pressOver()) await pressOver();
         if (!current()) return null;
         signOutOn401(e);
         throw e;
@@ -211,9 +215,17 @@ export function usePanelRequest() {
 
   /** A body asks the server for a preview. Nothing is saved either way. */
   const read = useCallback(
-    <T>(path: string, body?: object) =>
-      guarded(() => (body ? request<T>(path, "POST", body) : request<T>(path))),
-    [guarded],
+    async <T>(path: string, body?: object) => {
+      const answered = begin();
+      try {
+        return await guarded(() =>
+          body ? request<T>(path, "POST", body) : request<T>(path),
+        );
+      } finally {
+        answered();
+      }
+    },
+    [guarded, begin],
   );
 
   /** A file the server builds from the body. It adds no key, so a body that saves something brings one. */

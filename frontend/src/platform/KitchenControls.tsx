@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { tabToken } from "./signIn";
+import { usePastLimit } from "./steadyPage";
 import { useKitchenSettings, type KitchenSettings } from "./useKitchenSettings";
 import { useWakeLock } from "./useWakeLock";
 import "./KitchenControls.css";
@@ -39,7 +40,7 @@ export function KitchenControls({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const display = useKitchenSettings(open);
+  const display = useKitchenSettings();
   const wake = useWakeLock();
   const [fullscreen, setFullscreen] = useState(false);
   const [refused, setRefused] = useState(false);
@@ -47,6 +48,12 @@ export function KitchenControls({
   // Bumped when the view closes, so a late fullscreen grant is left again.
   const view = useRef(0);
   const { settings } = display;
+  // The saved text size moves everything, so kitchen view is offered once it is known.
+  const loading = display.load === "loading";
+  const late = usePastLimit(loading);
+  // Once it has been offered it stays, also while the settings load again.
+  const [offered, setOffered] = useState(false);
+  if (!offered && (!loading || late)) setOffered(true);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -132,7 +139,11 @@ export function KitchenControls({
 
   return (
     <>
-      <div className={open ? "kitchen-bar" : undefined}>
+      <div
+        className={
+          open ? "kitchen-bar" : offered ? undefined : "controls-later"
+        }
+      >
         <button ref={toggle} type="button" onClick={toggleView}>
           {open ? "Exit kitchen view" : "Kitchen view"}
         </button>
@@ -147,6 +158,7 @@ export function KitchenControls({
             {fullscreen ? "Exit fullscreen" : "Fullscreen"}
           </button>
         )}
+        {!open && !offered && <span role="status">Loading kitchen view…</span>}
       </div>
       {open && (
         <div className="kitchen-settings">
@@ -195,7 +207,9 @@ export function KitchenControls({
               </button>
             </div>
           </details>
-          {display.load === "loading" && <p>Loading your settings…</p>}
+          {display.load === "loading" && (
+            <p role="status">Loading your settings…</p>
+          )}
           {display.load === "failed" && (
             <p role="alert">
               Saved settings could not load, so changes cannot be saved.{" "}

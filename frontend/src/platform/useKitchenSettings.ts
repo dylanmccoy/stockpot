@@ -34,10 +34,10 @@ const same = (a: KitchenSettings, b: KitchenSettings) =>
   JSON.stringify(settingsOf(a)) === JSON.stringify(settingsOf(b));
 
 /**
- * The reader's saved kitchen settings. Adjustments apply at once and are written
- * one at a time, each against the version the last reply confirmed.
+ * The reader's saved kitchen settings, loaded before kitchen view opens. Adjustments apply at
+ * once and are written one at a time, each against the version the last reply confirmed.
  */
-export function useKitchenSettings(open: boolean) {
+export function useKitchenSettings() {
   const [settings, setSettings] = useState<KitchenSettings>(DEFAULT_SETTINGS);
   const [load, setLoad] = useState<"loading" | "ready" | "failed">("loading");
   const [status, setStatus] = useState<SaveStatus>("idle");
@@ -72,9 +72,7 @@ export function useKitchenSettings(open: boolean) {
     }
   }, [read]);
 
-  useEffect(() => {
-    if (open && !saved.current) void reload();
-  }, [open, reload]);
+  useEffect(() => void reload(), [reload]);
 
   async function flush(retry?: Write) {
     if (busy.current || !saved.current) return;

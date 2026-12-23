@@ -41,6 +41,7 @@ html[data-kitchen] .print-controls {
 
   html:has(.print-sheet) body {
     margin: 0 !important;
+    padding: 0 !important;
     color: #000 !important;
     background: #fff !important;
     filter: none !important;
