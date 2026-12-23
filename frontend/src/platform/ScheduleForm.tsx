@@ -86,6 +86,7 @@ export function ScheduleForm({
         ready_by_at: shown.mode === "ready_by" ? readyBy.toISOString() : null,
         time_zone: zone,
         plating_minutes: shown.plating.trim(),
+        equipment_answers: schedule?.equipment_answers ?? [],
       });
       if (done && sameValue(latest.current, shown)) setTyped(null);
     });

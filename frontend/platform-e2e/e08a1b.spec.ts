@@ -1,39 +1,21 @@
-import { expect, type Page } from "@playwright/test";
-import { call, dish, make, press, twoDevices } from "./cooking";
+import { expect } from "@playwright/test";
+import {
+  action,
+  button,
+  call,
+  cook,
+  fits,
+  open,
+  plan,
+  press,
+  recipe,
+  twoDevices,
+} from "./cooking";
 import { register, test } from "./fixtures";
 
 // The server runs on the real clock, so targets are in 2099 and worked times never depend on now.
 test.use({ timezoneId: "America/New_York" });
 
-type Session = { id: string; version: number; schedule: object | null };
-const button = (page: Page, name: string | RegExp) =>
-  page.getByRole("button", { name });
-const plan = (page: Page) => page.getByRole("region", { name: "Schedule" });
-
-const action = (
-  id: string,
-  active_minutes: string | undefined,
-  passive_minutes: string | undefined,
-  after: string[] = [],
-) => ({
-  id,
-  step_id: `temp:${id}`,
-  label: id[0].toUpperCase() + id.slice(1),
-  prerequisites: after,
-  active_minutes,
-  passive_minutes,
-});
-const recipe = (
-  title: string,
-  ...actions: Array<ReturnType<typeof action>>
-) => ({
-  title,
-  steps: actions.map(({ step_id, label }) => ({
-    id: step_id,
-    text: label + " it.",
-  })),
-  engineering: { complete: true, totals: [], actions },
-});
 const four = [
   recipe(
     "Potatoes",
@@ -48,40 +30,6 @@ const salad = recipe("Salad", {
   ...action("dress", undefined, "0"),
   cue: "Until it glistens",
 });
-
-/** Starts cooking one dish of each recipe, away from the screen under test. */
-async function cook(page: Page, documents: object[]) {
-  const dishes = [];
-  for (const [index, document] of documents.entries())
-    dishes.push({
-      ...dish(await make(page, document)),
-      id: `dish-${index}`,
-      selections: {},
-      component_choices: [],
-    });
-  const body = { multiplier: "1", dishes };
-  const { preview_digest } = await call<{ preview_digest: string }>(
-    page,
-    "POST",
-    "/meals/preview",
-    { ...body, operation_id: undefined },
-  );
-  const { id } = await call<{ id: string }>(page, "POST", "/cook-sessions", {
-    ...body,
-    preview_digest,
-  });
-  return (device = page) =>
-    call<Session>(device, "GET", "/cook-sessions/" + id);
-}
-async function open(page: Page, title: string) {
-  await button(page, "Resume cooking").click();
-  await button(page, new RegExp("^Resume " + title)).click();
-  await expect(plan(page)).toBeVisible();
-}
-const fits = async (page: Page) =>
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(page.viewportSize()!.width);
 
 test("a reload and a second device in another zone show the same schedule", async ({
   browser,
@@ -169,6 +117,7 @@ test("a time that comes twice keeps its hour", async ({ page }) => {
     ready_by_at: "2099-11-01T06:30:00Z",
     time_zone: "America/New_York",
     plating_minutes: "0",
+    equipment_answers: [],
   });
   await page.reload();
   await open(page, "Stew");

@@ -535,9 +535,10 @@ def _(k):
     started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
     return ({"cook_session_id": started["id"]},
             {"version": 1, "mode": "ready_by", "ready_by_at": "2099-01-01T18:30:00+00:00", "time_zone": "America/New_York",
-             "plating_minutes": "5"},
+             "plating_minutes": "5", "equipment_answers": []},
             {"mode": "start_now", "ready_by_at": "2099-01-01T18:31:00+00:00", "time_zone": "Europe/Paris",
-             "plating_minutes": "6"})
+             "plating_minutes": "6", "equipment_answers": [
+                 {"task_ids": ["dish:action:bake", "dish:action:roast"], "tool": "Oven", "use": "exclusive", "temperature": None}]})
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/cook-reviews")

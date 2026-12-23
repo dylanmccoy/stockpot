@@ -4,6 +4,9 @@ Pure: `solve` reads a snapshot and returns a reply that `cook_sessions` can stor
 database. A task is active first, when it needs the cook, and passive after that, when it does not.
 Missing minutes are never guessed. They count as nothing in the lower bound only, and nothing that
 waits for them gets a time.
+
+Tasks can be kept `apart`, because they need the same tool. Each then holds it from start to finish. Which of
+them goes first is part of the search, also for a task that needs no hands.
 """
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -21,6 +24,11 @@ class ScheduleError(ValueError):
     def __init__(self, code, message):
         super().__init__(message)
         self.code = code
+
+
+def task_id(scope_id, kind, line_id):
+    """What names one task of a cook session, also after it is recorded."""
+    return ":".join(quote(part, safe="") for part in (scope_id, kind, line_id) if part is not None)
 
 
 @dataclass(eq=False)
@@ -53,8 +61,13 @@ class _Task:
         return self.starts and self.passive is not None
 
     @property
+    def takes_time(self):
+        """Whether it may. One without any time, or left out, holds no tool."""
+        return not self.left_out and (self.active != 0 or self.passive != 0)
+
+    @property
     def id(self):
-        return ":".join(quote(part, safe="") for part in (self.scope_id, self.kind, self.line_id) if part is not None)
+        return task_id(self.scope_id, self.kind, self.line_id)
 
 
 @dataclass(eq=False)
@@ -218,9 +231,13 @@ def _tasks(snapshot, plating, recorded):
 
 
 class _Kitchen:
-    """What the cook has started, in whole units of time, with one pair of hands."""
+    """What the cook has started, in whole units of time, with one pair of hands and one of each tool.
 
-    def __init__(self, tasks, unit):
+    A task with hands-on time, or one that is kept apart from another, waits for its turn. Any other
+    starts by itself.
+    """
+
+    def __init__(self, tasks, unit, groups):
         def units(task, minutes):
             return 0 if task.left_out or minutes is None else int(minutes * unit)
 
@@ -242,6 +259,21 @@ class _Kitchen:
         self.rank = {index: n for n, index in enumerate(sorted(place.values(), key=lambda i: tasks[i].id))}
         self.hands_on = sorted((i for i, task in enumerate(tasks) if task.starts and task.active),
                                key=lambda i: self.active[i] - self.path[i])
+        self.apart = [set() for _ in tasks]
+        for group in groups:
+            members = {place[task] for task in group if task.starts}
+            for index in members:
+                self.apart[index] |= members - {index}
+        # How long starting a task keeps something from the others.
+        self.held = [span if apart else active for span, apart, active in zip(self.span, self.apart, self.active)]
+        # Each of these tools takes one task at a time. No task is in two of them, which keeps `bound` quick.
+        self.tools = []
+        for index in sorted((i for i, apart in enumerate(self.apart) if apart), key=lambda i: self.span[i] - self.path[i]):
+            tool = next((tool for tool in self.tools if self.apart[index].issuperset(tool)), None)
+            if tool is None:
+                self.tools.append([index])
+            else:
+                tool.append(index)
         self.start = [0] * len(tasks)
         self.free = self.reach = 0
         self.ready, self.log = set(), []
@@ -249,8 +281,8 @@ class _Kitchen:
             self._open(index)
 
     def _open(self, index):
-        """Everything before this task is done. Without hands-on time it starts by itself."""
-        if self.active[index]:
+        """Everything before this task is done. If it takes nothing from the others, it starts by itself."""
+        if self.held[index]:
             self.ready.add(index)
         else:
             self._begin(index)
@@ -268,7 +300,7 @@ class _Kitchen:
                     self.start[later] = done
                 self.waiting[later] -= 1
                 if not self.waiting[later]:
-                    if self.active[later]:
+                    if self.held[later]:
                         self.ready.add(later)
                     else:
                         ahead.append(later)
@@ -278,9 +310,22 @@ class _Kitchen:
         """The cook starts this ready task next. Returns what `undo` needs."""
         before = (len(self.log), self.free, self.reach, (index, self.start[index]))
         self.ready.remove(index)
-        self.start[index] = max(self.start[index], self.free)
-        self.free = self.start[index] + self.active[index]
-        return before, self._begin(index)
+        self.start[index] = self._soonest(index)
+        if self.active[index]:
+            self.free = self.start[index] + self.active[index]
+        done, moved = self.start[index] + self.span[index], []
+        for other in self.apart[index]:
+            if done > self.start[other] and self._left(other):
+                moved.append((other, self.start[other]))
+                self.start[other] = done
+        return before, moved + self._begin(index)
+
+    def _soonest(self, index):
+        """When a ready task can start. `start` already waits for what comes before it and for its tools."""
+        return max(self.start[index], self.free) if self.active[index] else self.start[index]
+
+    def _left(self, index):
+        return bool(self.waiting[index]) or index in self.ready
 
     def undo(self, begun):
         (count, self.free, self.reach, own), moved = begun
@@ -298,8 +343,8 @@ class _Kitchen:
 
         One that starts only after another could be over is left out. That other one fits before it for free.
         """
-        soonest = {index: max(self.start[index], self.free) for index in self.ready}
-        over = min(start + self.active[index] for index, start in soonest.items())
+        soonest = {index: self._soonest(index) for index in self.ready}
+        over = min(start + self.held[index] for index, start in soonest.items())
         return sorted((index for index, start in soonest.items() if start < over),
                       key=lambda i: (soonest[i], -self.path[i], self.rank[i]))
 
@@ -312,11 +357,17 @@ class _Kitchen:
                 if self.waiting[index] or index in self.ready:
                     work += self.active[index]
                     least = max(least, work + self.path[index] - self.active[index])
+        for tool in self.tools:
+            left = [index for index in tool if self._left(index)]
+            work = min((self.start[index] for index in left), default=0)
+            for index in left:
+                work += self.span[index]
+                least = max(least, work + self.path[index] - self.span[index])
         return least
 
     def _repeats(self, seen):
         """Whether the same tasks were begun in another order that left everything at least as early."""
-        left = [i for i, count in enumerate(self.waiting) if count or i in self.ready]
+        left = [i for i in range(len(self.waiting)) if self._left(i)]
         now = [self.free, self.reach, *(self.start[i] for i in left)]
         others = seen.setdefault(tuple(left), [])
         if any(all(a <= b for a, b in zip(other, now)) for other in others):
@@ -332,7 +383,7 @@ class _Kitchen:
         least, begun = self.bound(), []
         while self.ready:
             begun.append(self.begin(self.choices()[0]))
-        best, order = self.reach, [index for index in self.log if self.active[index]]
+        best, order = self.reach, [index for index in self.log if self.held[index]]
         while begun:
             self.undo(begun.pop())
         nodes, stopped, seen = 0, False, {}
@@ -354,7 +405,7 @@ class _Kitchen:
                 levels.append(iter(self.choices() if worth else ()))
                 continue
             if self.reach < best:
-                best, order = self.reach, [index for index in self.log if self.active[index]]
+                best, order = self.reach, [index for index in self.log if self.held[index]]
             self.undo(begun.pop())
             if best == least:
                 break
@@ -366,11 +417,13 @@ class _Kitchen:
 
     def latest(self, finish):
         """The latest start of every task in the same order that still ends at `finish`."""
-        starts, hands_from = self.start[:], finish
+        starts, hands_from, placed = self.start[:], finish, set()
         for index in reversed(self.log):
-            starts[index] = min((starts[later] for later in self.after[index]), default=finish) - self.span[index]
+            followed = {*self.after[index], *(self.apart[index] & placed)}
+            starts[index] = min((starts[later] for later in followed), default=finish) - self.span[index]
             if self.active[index]:
                 hands_from = starts[index] = min(starts[index], hands_from - self.active[index])
+            placed.add(index)
         return starts
 
 
@@ -424,25 +477,42 @@ def _unit(values):
     return unit
 
 
-def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded=frozenset()):
+def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded=frozenset(), apart=()):
     """Schedule one frozen cook session. See the module and E08A1a for what each field promises.
 
     `plating_minutes` and `target` are texts such as "5", "1/2" or "-30". Times count from the
     earliest moment work can start, and `target` is when plating should be over. At most
-    `node_limit` tasks are placed while looking for a better order than the first. `recorded` holds
-    the scope IDs of the dishes and batches that are done. They get no tasks.
+    `node_limit` tasks are placed while looking for a better order than the first, and as many again for the
+    least that any order takes when a task in `apart` has no firm finish. `recorded` holds
+    the scope IDs of the dishes and batches that are done. They get no tasks. `apart` holds groups of
+    task IDs, and no two tasks of one group ever overlap. An ID that is no task here holds nothing.
     """
     plating, aim = _minutes(plating_minutes), None if target is None else _signed(target)
     tasks = _in_order(_tasks(snapshot, plating, recorded))
+    named = {task.id: task for task in tasks if task.takes_time}
+    groups = [group for group in ({named[name] for name in names if name in named} for names in apart) if len(group) > 1]
     firm = _find_times(tasks)
     unit = _unit([minutes for task in tasks for minutes in (task.active, task.passive) if minutes]
                  + ([aim] if aim else []))
-    kitchen = _Kitchen(tasks, unit)
+    # Without a firm finish nobody knows until when a task holds its tool, so it gets no turn, and no start.
+    # What its recorded minutes take is certain all the same. A first search counts that.
+    turnless, with_turnless = {task for group in groups for task in group if task.starts and task.reason}, 0
+    if turnless:
+        trial = _Kitchen(tasks, unit, [{task for task in group if task.finishes} for group in groups])
+        _, stopped = trial.arrange(node_limit)
+        with_turnless = 0 if stopped else trial.reach
+        for task in tasks:
+            if task in turnless or not all(prior.finishes or prior.loose for prior in task.waits_for):
+                task.starts = False
+    kitchen = _Kitchen(tasks, unit, groups)
     nodes, stopped = kitchen.arrange(node_limit)
     starts, least, total = kitchen.start, max(kitchen.path), kitchen.reach if firm else None
-    # No order is over sooner, whatever the missing minutes are. The cook has one pair of hands for all of them.
-    proven = (max(least, sum(kitchen.active), 0 if stopped else kitchen.reach) if total is None else
-              least if stopped else total)
+    # No order is over sooner, whatever the missing minutes are. The cook has one pair of hands for all of them,
+    # and each group has one tool.
+    spans = dict(zip(tasks, kitchen.span))
+    in_turn = max((sum(spans[task] for task in group) for group in groups), default=0)
+    proven = (max(least, in_turn, with_turnless, sum(kitchen.active), 0 if stopped else kitchen.reach) if total is None else
+              max(least, in_turn) if stopped else total)
     begin, outcome = 0, None
     if aim is not None:
         wanted = int(aim * unit)
@@ -452,7 +522,7 @@ def solve(snapshot, *, plating_minutes, target=None, node_limit=10_000, recorded
     def told(value):
         return None if value is None else str(Fraction(value, unit))
 
-    ends = [start + span if task.finishes else None for task, start, span in zip(tasks, starts, kitchen.span)]
+    ends = [start + span if task.finishes else None for (task, span), start in zip(spans.items(), starts)]
     # Ready is when the dish itself is done. A batch that is only a planned extra still delays serving.
     late = {task.dish_id for task in tasks if not task.finishes}
     ready = {dish["dish_id"]: None if dish["dish_id"] in late else

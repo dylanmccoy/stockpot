@@ -164,3 +164,71 @@ export async function press(page: Page, control: Locator) {
   }
   throw new Error("Tab never reached " + control.toString());
 }
+
+// What the schedule journeys share.
+
+type Session = { id: string; version: number; schedule: object | null };
+export const button = (page: Page, name: string | RegExp) =>
+  page.getByRole("button", { name });
+export const plan = (page: Page) =>
+  page.getByRole("region", { name: "Schedule" });
+
+export const action = (
+  id: string,
+  active_minutes: string | undefined,
+  passive_minutes: string | undefined,
+  after: string[] = [],
+  tool: { equipment?: string; temperature?: string } = {},
+) => ({
+  id,
+  step_id: `temp:${id}`,
+  label: id[0].toUpperCase() + id.slice(1),
+  prerequisites: after,
+  active_minutes,
+  passive_minutes,
+  ...tool,
+});
+export const recipe = (
+  title: string,
+  ...actions: Array<ReturnType<typeof action>>
+) => ({
+  title,
+  steps: actions.map(({ step_id, label }) => ({
+    id: step_id,
+    text: label + " it.",
+  })),
+  engineering: { complete: true, totals: [], actions },
+});
+/** Starts cooking one dish of each recipe, away from the screen under test. */
+export async function cook(page: Page, documents: object[]) {
+  const dishes = [];
+  for (const [index, document] of documents.entries())
+    dishes.push({
+      ...dish(await make(page, document)),
+      id: `dish-${index}`,
+      selections: {},
+      component_choices: [],
+    });
+  const body = { multiplier: "1", dishes };
+  const { preview_digest } = await call<{ preview_digest: string }>(
+    page,
+    "POST",
+    "/meals/preview",
+    { ...body, operation_id: undefined },
+  );
+  const { id } = await call<{ id: string }>(page, "POST", "/cook-sessions", {
+    ...body,
+    preview_digest,
+  });
+  return (device = page) =>
+    call<Session>(device, "GET", "/cook-sessions/" + id);
+}
+export async function open(page: Page, title: string) {
+  await button(page, "Resume cooking").click();
+  await button(page, new RegExp("^Resume " + title)).click();
+  await expect(plan(page)).toBeVisible();
+}
+export const fits = async (page: Page) =>
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(page.viewportSize()!.width);

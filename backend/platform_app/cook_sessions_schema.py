@@ -50,7 +50,7 @@ SCHEMA = Feature(ddl=(
         CHECK(state != 'paused' OR remaining_seconds IS NOT NULL)
     )""",
     "CREATE INDEX cook_session_timers_session ON cook_session_timers(cook_session_id)",
-    # The request, and the solver's reply in minutes from `from_at`. A new schedule replaces the row.
+    # The request with the cook's answers about shared tools, and the solver's reply in minutes from `from_at`. A new schedule replaces the row.
     # `version` is the cook session's when it was saved. `outcome` is what the target came to.
     """CREATE TABLE cook_session_schedules (
         cook_session_id TEXT PRIMARY KEY NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
@@ -61,6 +61,7 @@ SCHEMA = Feature(ddl=(
         ready_by_at TEXT,
         time_zone TEXT NOT NULL,
         plating_minutes TEXT NOT NULL,
+        equipment_answers TEXT NOT NULL,
         outcome TEXT CHECK(outcome IN ('met','impossible','unproven')),
         solution TEXT NOT NULL,
         CHECK((mode = 'ready_by') = (ready_by_at IS NOT NULL)),

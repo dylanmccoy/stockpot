@@ -57,12 +57,29 @@ export type Progress = {
   /** The version that last saved a schedule, or null before the first. */
   schedule_version: number | null;
 };
+/** What the cook said about one tool that these tasks need: one at a time, or room for all at once. */
+export type EquipmentAnswer = {
+  task_ids: string[];
+  tool: string;
+  use: "exclusive" | "shared";
+  /** An oven's, for the tasks whose own is unclear. */
+  temperature: string | null;
+};
+/** Tasks that need one tool at one moment, which no answer covers. The times are when all of them do. */
+export type EquipmentConflict = {
+  cause: "temperature" | "unclear_temperature" | "capacity" | "same_tool";
+  task_ids: string[];
+  dish_ids: string[];
+  start_at: string | null;
+  finish_at: string | null;
+};
 /** When to cook. `ready_by_at` is null to start now. */
 export type ScheduleRequest = {
   mode: "start_now" | "ready_by";
   ready_by_at: string | null;
   time_zone: string;
   plating_minutes: string;
+  equipment_answers: EquipmentAnswer[];
 };
 /** Why a task has no firm time. Times beside a reason are only the earliest. */
 export type NoTime =
@@ -81,6 +98,9 @@ export type ScheduledTask = {
   line_id: string | null;
   label: string;
   cue: string | null;
+  /** In the recipe's words. */
+  equipment: string | null;
+  temperature: string | null;
   optional: boolean;
   depends_on: string[];
   active_minutes: string | null;
@@ -115,6 +135,9 @@ export type Schedule = ScheduleRequest & {
     hold_minutes: string | null;
   }>;
   tasks: ScheduledTask[];
+  conflicts: EquipmentConflict[];
+  /** Every oven task of the cook session whose temperature is not one clear number with its unit. */
+  unclear_task_ids: string[];
 };
 export type PlannedRequirement = {
   id: string;
