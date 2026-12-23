@@ -40,7 +40,7 @@ test.each([
 ])("a session that %s drops every late outcome", async (_, change) => {
   for (const settle of [
     () => answer(reply(200, { private: "soup" })),
-    () => answer(reply(401, { detail: "Sign in required" })),
+    () => answer(reply(401, { detail: { message: "Sign in required" } })),
     () => refuse(new TypeError("offline")),
   ]) {
     sessionStorage.setItem("platform-token", "alice");
@@ -74,7 +74,7 @@ test("an unchanged session keeps results, refusals and network failures", async 
   await expect(saved).resolves.toEqual({ id: "a" });
 
   const refused = request("/recipes").catch((e: unknown) => e);
-  answer(reply(401, { detail: "Sign in required" }));
+  answer(reply(401, { detail: { message: "Sign in required" } }));
   const error = await refused;
   expect(error).toBeInstanceOf(RequestError);
   expect(error).toMatchObject({ status: 401, message: "Sign in required" });
@@ -112,7 +112,7 @@ test("an image keeps the same session guard and reports refusals as text", async
   await expect(loaded).resolves.toBe(image);
 
   const missing = requestImage("/image-sources/a/image");
-  answer(reply(404, { detail: "Image source not found" }));
+  answer(reply(404, { detail: { message: "Image source not found" } }));
   await expect(missing).rejects.toMatchObject({
     status: 404,
     message: "Image source not found",

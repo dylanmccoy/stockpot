@@ -8,9 +8,14 @@ type Body = Record<string, unknown>;
 type Handler = (body: Body) => unknown;
 export type Call = { method: string; path: string; body: Body };
 
-/** The server's refusal. Return it from a route. */
+/** The server's refusal, from its message or its whole `detail`. Return it from a route. */
 export const refuse = (status: number, detail: unknown = "Refused") =>
-  new Response(JSON.stringify({ detail }), { status });
+  new Response(
+    JSON.stringify({
+      detail: typeof detail === "string" ? { message: detail } : detail,
+    }),
+    { status },
+  );
 
 /** The request may have arrived, but its reply never did. */
 export const lost = () => Promise.reject(new TypeError("Failed to fetch"));

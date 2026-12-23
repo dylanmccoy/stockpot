@@ -395,8 +395,8 @@ export async function requestImage(path: string): Promise<Blob> {
 }
 
 export function refusal(response: Response, data: { detail?: unknown }) {
-  const detail = data.detail as string | { message?: unknown } | undefined;
-  const message = typeof detail === "string" ? detail : detail?.message;
+  const detail = data.detail as { message?: unknown } | undefined;
+  const message = detail?.message;
   return new RequestError(
     typeof message === "string" ? message : "Request failed",
     response.status,
