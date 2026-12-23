@@ -78,7 +78,7 @@ LISTED_AFTER = re.compile(rf"{JOIN}{ITEM}(?=\s*(?:$|[).,;!?]|and\b))", re.I)
 BOUND = (r"(?:over|under|above|below|than|within|beyond|past|exceed\w*|maximum|minimum|up|about|around|"
          r"nearly|almost|roughly|approx\w*)")
 OPENING = re.compile(
-    r"\W*(?:(?:in|on|for the|meanwhile)\b[^,;:\d]*,\s*)?(?:(?:then|and|now|next|first|finally)\s+)*"
+    r"\W*(?:(?:in|on|for (?:the|your|this)|for(?=\s*,)|meanwhile)\b[^,;:\d]*,\s*)?(?:(?:then|and|now|next|first|finally)\s+)*"
     r"(?:(?:(?:pour|spoon|drizzle|sprinkle|brush|scatter|grate|ladle)\s+(?:over|on)|"
     rf"(?!{BOUND}\b)[a-z]+(?:\s+(?:in|out|on|together|through|with))?)\s+)?"
     r"(?:(?:the|another|a further)\s+)?", re.I)
@@ -103,21 +103,22 @@ REPEATED = re.compile(
     r"\b(?:each|every|per|apiece|a time|twice|thrice|times|repeat\w*|again|batch(?:es)?|intervals?|"
     r"do the same|(?:the )?same (?:for|with|to|in|on|into)|do (?:this|that|it) (?:again|too|for|with|to|in|on)|"
     r"from time to time|now and then|as you go|likewise|similarly|ditto)\b", re.I)
-# A second place, named without other work for it, takes the same again: "Then the second tin." "Whisk the eggs in
-# another bowl" and "In another bowl, whisk the eggs" are other work.
-PLACE = rf"(?:(?:the|a|your)\s+{ORDINAL}|another|1 more)\s+(?:\w+\s+)?(?:{FILLED}|{SEVERAL})"
+# These two read the whole step, where most amounts and places are other work: "reduce to 1 cup", "line a second tin".
+# So they refuse only wording that itself says more of the same. The rest is E03A1-G6 in the register.
+# "Then the second tin.": a place with nothing said about it.
 AGAIN = re.compile(
-    rf"(?<!\bin )(?<!\binto )\b(?:{PLACE}|{FILLED}\s+(?:number\s+)?[2-9]|rest of (?:the|your)\s+{SEVERAL})\b|"
-    r"(?<!side, then )(?<!side then )(?<!side and then )\b(?:the|a)\s+(?:other|second)(?=\s*(?:$|[.,;!?]))|"
-    rf"(?:[.,;]|\b(?:then|and|also|now))\s*(?:in|into)\s+{PLACE}(?=\s*(?:$|[.;!?]))", re.I)
-# An amount with no food after it can be more of the same: "and 20 g to finish", "the remaining 60 g", "20 g (cold)".
-# "the flour (100 g)" has its food before it, and "1 tsp. salt" after it.
+    rf"\b(?:then|now|and|also)\s+(?:in\s+|into\s+)?(?:(?:the|a|your)\s+(?:rest of (?:the|your)\s+{SEVERAL}|"
+    rf"{ORDINAL}\s+(?:{FILLED}|{SEVERAL})|(?<!side, then the )(?<!side then the )(?<!side and then the )(?:other|second))|"
+    rf"(?:another|1 more)\s+{FILLED}|{FILLED}\s+[2-9])\s*(?:$|[.,;!?])", re.I)
+# "The remaining 60 g", "another 20 g at the end", "20 g of it": an amount with no food after it.
 UNNAMED = re.compile(
-    rf"(?<![\w./(]){NUM}\s*(?:{UNIT_WORDS})\b(?:\s*$|\.(?=\s*$|\s+(?-i:[A-Z]))|\s*[,;:!?]|\s*\((?!\s*(?:about\s+)?{NUM})|"
-    r"\s+of\s+(?:it|them|this|that|these)\b|"
-    r"\s+(?:and|or|then|plus|in|into|to|with|for|over|on|onto|at|from|until|before|after|as|so|while|once|when|without|"
-    r"off|now|later|just|more|extra)\b|\s+(?:aside|back|cold|warm|melted|softened|\w+ly)\s*(?:$|[.,;:!?]))|"
-    rf"\b(?:remaining|last|final)\s+{NUM}\s*(?:$|[.,;:!?](?!\d))", re.I)
+    rf"(?:\b(?:remaining|last|final|another|further|extra)\s+{NUM}\s*(?:{UNIT_WORDS})\b"
+    r"(?:\s*$|\.(?=\s*$|\s+(?-i:[A-Z]))|\s*[,;:!?]|"
+    r"\s+(?:and|or|then|in|into|to|with|for|over|on|onto|at|from|until|before|after|as|once|when|off|now|later|just|\w+ly)\b)|"
+    rf"\b(?:remaining|last|final)\s+{NUM}\s*(?:$|[.,;:!?](?!\d))|{NUM}\s*(?:{UNIT_WORDS})\b\s+of\s+(?:it|them)\b)", re.I)
+# In the amount's own sentence any such amount counts: "and 20 g to finish".
+UNNAMED_BESIDE = re.compile(
+    rf"{NUM}\s*(?:{UNIT_WORDS})\b\s+(?:to|for|before|after|at|on|in|when|once|just|over|off|later|extra|more)\b", re.I)
 
 
 def _whole_sentence(text, start, phrase_start, end):
@@ -126,7 +127,7 @@ def _whole_sentence(text, start, phrase_start, end):
     stop = SENTENCE_END.search(text, start)
     prefix = MEASURES.sub(" ", text[stops[-1] if stops else 0:phrase_start])
     suffix = MEASURES.sub(" ", text[end:max(end, stop.start() if stop else len(text))])
-    if DENY.search(prefix + " " + suffix) or REPEATED.search(text) or AGAIN.search(text) or UNNAMED.search(text):
+    if DENY.search(prefix + " " + suffix) or REPEATED.search(text) or AGAIN.search(text) or UNNAMED.search(text) or UNNAMED_BESIDE.search(suffix):
         return False
     prefix, suffix = LISTED_BEFORE.sub("", prefix), LISTED_AFTER.sub("", suffix)
     return bool(OPENING.fullmatch(prefix)) and not re.search(NUM, prefix + " " + suffix)
