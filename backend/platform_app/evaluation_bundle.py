@@ -102,8 +102,8 @@ class Sealed(NamedTuple):
     inputs: set[str]
 
 
-def sealed_cases(datasets) -> Sealed:
-    """Every case related to a held-out one by family or equal input, through any number of steps.
+def sealed_cases(datasets, split="held_out") -> Sealed:
+    """Every case related to one of `split` by family or equal input, through any number of steps.
 
     Only recorded hashes are compared. No held-out file is opened.
     """
@@ -116,7 +116,7 @@ def sealed_cases(datasets) -> Sealed:
             entry = (manifest_id, case["id"]), links
             for link in links:
                 related[link].append(entry)
-            if case["split"] == "held_out":
+            if case["split"] == split:
                 waiting.append(entry)
     cases, seen = set(), set()
     while waiting:
@@ -432,9 +432,8 @@ class Built(NamedTuple):
     exclusions: list[dict[str, Any]]
 
 
-def build(engine, actor, selection: Selection):
-    """The exact file for a selection and what was left out or removed. Writes nothing."""
-    datasets = read_datasets()
+def clean_entries(engine, actor, selection: Selection, datasets):
+    """The redacted entries and attachments of a selection, and what was removed or left out. Writes nothing."""
     dataset = datasets.get(selection.manifest_id)
     if dataset is None:
         raise _not_found()
@@ -485,7 +484,12 @@ def build(engine, actor, selection: Selection):
         source = _cleaned(source, identifiers, "import", import_id, removals)
         refuse_leaks({name: source})
         attachments.append((_sha256(source["text"].encode()), import_id, source))
-    exclusions = sorted(exclusions + unfit, key=lambda item: item["id"]) + left_out
+    return entries, attachments, removals, sorted(exclusions + unfit, key=lambda item: item["id"]) + left_out
+
+
+def build(engine, actor, selection: Selection):
+    """The exact file for a selection and what was left out or removed. Writes nothing."""
+    entries, attachments, removals, exclusions = clean_entries(engine, actor, selection, read_datasets())
     if not entries:
         return Built(None, None, [], [], exclusions)
 

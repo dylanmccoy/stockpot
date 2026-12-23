@@ -37,6 +37,7 @@ from platform_app import (
     refusals,
     regeneration,
     stock_routes,
+    training_export,
 )
 from platform_app.database import one, open_database, read_transaction, write_transaction
 from platform_app.recipes import StrictModel, execute, uid
@@ -145,6 +146,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
     evaluation_bundle.install(app, authenticate, engine)
     qualification.install(app, authenticate, engine)
+    training_export.install(app, authenticate, engine)
 
     if frontend_dist is not None:
         if not (frontend_dist / "platform.html").is_file():
