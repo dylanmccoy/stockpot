@@ -129,6 +129,9 @@ test.describe("with the local queue", () => {
     await button(page, "Open recipe").click();
     await expect(page.getByText("[unreadable] cup milk")).toBeVisible();
     await recipeLoaded(page);
+    await expect(
+      page.getByRole("region", { name: "Image source" }),
+    ).toContainText("No attribution recorded.");
 
     // A conversion starts from what was decided, and keeps where it came from.
     await button(page, "Convert to engineering").click();
