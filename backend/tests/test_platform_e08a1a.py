@@ -11,7 +11,7 @@ from tests.platform_fixtures import cook_session, dish_of, platform, recipe  # n
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, quantity_mode
 from tests.test_platform_e05a import everything
-from tests.test_platform_e05b import BUTTER, butter, linked, picked
+from tests.test_platform_e05b import BUTTER, butter, choice, linked, picked
 from tests.test_platform_e07a import opened
 
 
@@ -384,19 +384,56 @@ def test_an_optional_action_goes_with_its_omitted_ingredients(platform):
     assert told(without, "d1", "toss")["depends_on"] == ["d1:action:wash"]
 
 
-@pytest.mark.parametrize("changes, listed", [({"complete": False}, True), ({}, False)])
-def test_omitted_work_proves_nothing_impossible(changes, listed):
-    left = {**dish("d", action("mix", "5"), action("toast", "10", optional=True, inputs=[
-        {"source": "ingredient", "source_id": "nuts"}]), **changes),
-        "engineering_inputs": [{"action_id": "toast", "source": "ingredient", "source_id": "nuts", "omitted": True}]}
-    plan = planned(left, target="5")
-    assert (plan["lower_bound"], plan["outcome"]) == ("5", "unproven" if listed else "met")
+def nutty(*nuts, **fields):
+    """Mix, then toast the optional nuts: one line, with one requirement each."""
+    made = method(action("mix", "5"), action("toast", "10", optional=True, inputs=[
+        {"source": "ingredient", "source_id": "temp:nuts"}]), **fields)
+    words = " and ".join(f"5 g {nut}" for nut in nuts)
+    return {**made, "ingredients": [{"id": "temp:nuts", "optional": True, "text": words, "interpretation": {
+        "requirements": [{"choices": [choice(nut, None, "5")]} for nut in nuts]}}]}
+
+
+def without(made, *kept):
+    """The selections that leave out every optional nut but the kept ones, by position."""
+    asked = made["document"]["ingredients"][0]["interpretation"]["requirements"]
+    return {each["id"]: {"choice_id": each["choices"][0]["id"], "explicit": True, "included": n in kept,
+                         "inclusion_explicit": True} for n, each in enumerate(asked)}
+
+
+@pytest.mark.parametrize("nuts, kept, complete, bound, outcome, listed", [
+    (["walnuts"], [], True, "5", "met", False),
+    (["walnuts", "pecans"], [], True, "5", "met", False),
+    (["walnuts", "pecans"], [1], True, "10", "impossible", True),
+    (["walnuts", "pecans"], [], False, "5", "unproven", True)])
+def test_omitted_work_proves_nothing_impossible(platform, nuts, kept, complete, bound, outcome, listed):
+    client = platform.register()
+    made = recipe(client, "cake", nutty(*nuts, complete=complete))
+    plan = solve(frozen(client, dish_of(made, id="d", selections=without(made, *kept))), plating_minutes="0", target="5")
+    assert (plan["lower_bound"], plan["outcome"]) == (bound, outcome)
     assert [t["active_minutes"] for t in plan["tasks"] if t["line_id"] == "toast"] == (["10"] if listed else [])
 
-    # A linked recipe still goes into this action, so it stays.
-    left["document"]["components"] = [{"id": "x", "label": "Sauce", "action_id": "toast"}]
-    left["uses"] = [{"path": ["x"], "batch_id": None, "supply": {"made": "0", "unresolved": "1"}}]
-    assert planned(left, target="5")["outcome"] == "impossible"
+
+@pytest.mark.parametrize("amount, unit, size, problem, outcome", [
+    ("200", "g", "400", None, "met"), ("200", "cup", "400", "incompatible", "unproven"),
+    ("200", "g", "1/10", "scale_limit", "unproven")])
+def test_omitted_work_of_a_batch_proves_nothing_impossible(platform, amount, unit, size, problem, outcome):
+    client = platform.register()
+    red = recipe(client, "red", {**nutty("walnuts", "pecans"), "title": "Red", "outputs": [
+        {"id": "temp:red", "label": "Red", "yield": {"amount": size, "unit": "g"}}]})
+    pie = recipe(client, "pie", method(action("fill", "5"), components=[use(red, amount, unit, action_id="fill")]))
+    snapshot = frozen(client, linked(dish_of(pie, id="pie"), red, client, selections=without(red)))
+    assert snapshot["dishes"][0]["batches"][0]["problem"] == problem
+    plan = solve(snapshot, plating_minutes="0", target="10")
+    assert (plan["lower_bound"], plan["outcome"]) == ("10", outcome)
+    assert ("Toast" in by_label(plan)) == bool(problem)
+
+
+def test_an_optional_action_that_takes_a_linked_recipe_stays(platform):
+    client = platform.register()
+    pesto = {"id": "temp:pesto", "label": "Pesto", "amount": "100", "unit": "g", "action_id": "toast"}
+    made = recipe(client, "cake", nutty("walnuts", components=[pesto]))
+    plan = solve(frozen(client, dish_of(made, id="d", selections=without(made))), plating_minutes="0", target="5")
+    assert plan["outcome"] == "impossible" and by_label(plan)["Toast"] == (None, None)
 
 
 def test_a_target_with_missing_times():

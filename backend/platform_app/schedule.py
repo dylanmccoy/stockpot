@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from platform_app.component_batches import MAX_BITS
 from platform_app.engineering import normalize_quantity
+from platform_app.ingredient_models import requirements
 
 
 class ScheduleError(ValueError):
@@ -100,23 +101,26 @@ def _recorded(value):
     return None if value is None else _minutes(value)
 
 
-def _left_out(recorded, planned):
+def _left_out(recorded, document, selections):
     """The optional actions that only handle ingredients the cook omitted, or what such an action makes."""
-    omitted = {(item["action_id"], item["source_id"]) for item in planned.get("engineering_inputs", []) if item["omitted"]}
-    fed = {component.get("action_id") for component in planned["document"].get("components", [])}
+    kept, omitted = set(), set()
+    for line, requirement in requirements(document):
+        included = selections.get(requirement["id"], {}).get("included", True)
+        (kept if included else omitted).add(line["id"])
+    omitted -= kept
+    fed = {component.get("action_id") for component in document.get("components", [])}
     makers = {output["id"]: a["id"] for a in recorded for output in a.get("outputs", [])}
     found, before = set(), None
     while found != before:
         before = found
         found = {a["id"] for a in recorded if a.get("optional") and a.get("inputs") and a["id"] not in fed and all(
             makers.get(item["source_id"]) in before if item["source"] == "output"
-            else (a["id"], item["source_id"]) in omitted for item in a["inputs"])}
+            else item["source_id"] in omitted for item in a["inputs"])}
     return found
 
 
-def _part(scope_id, dish_id, planned):
-    """The tasks of one planned dish or batch and the links recorded between them."""
-    document, problem = planned["document"], planned.get("problem")
+def _part(scope_id, dish_id, document, selections, problem=None):
+    """The tasks of one dish or batch and the links recorded between them."""
     graph = document.get("engineering") or {}
     recorded = graph.get("actions", [])
     written = {step["id"]: step["text"] for step in document.get("steps", [])}
@@ -145,10 +149,10 @@ def _part(scope_id, dish_id, planned):
         later = set(order[order.index(unlinked[0]):])
         for a in recorded:
             actions[a["id"]].after_untimed = a["step_id"] in later
-    for name in _left_out(recorded, planned):
+    for name in _left_out(recorded, document, selections):
         actions[name].left_out = True
-        if not graph.get("complete"):
-            continue  # Nothing says what else belongs to it, so it stays in the list.
+        if problem or not graph.get("complete"):
+            continue  # Nothing here gets a time, so the whole list stays.
         gone = actions.pop(name)
         for other in actions.values():
             if gone in other.waits_for:
@@ -162,8 +166,13 @@ def _part(scope_id, dish_id, planned):
 
 def _dish_tasks(dish):
     """The tasks of a dish and its batches. Each batch is done before the action that uses it."""
-    own = _part(dish["dish_id"], dish["dish_id"], dish)
-    batches = {batch["batch_id"]: _part(batch["batch_id"], dish["dish_id"], batch) for batch in dish["batches"]}
+    own = _part(dish["dish_id"], dish["dish_id"], dish["document"], dish.get("selections", {}))
+    # A batch with a problem has no planned lines, only what the cook chose for the uses it serves.
+    chosen = {tuple(entry["path"]): entry["selections"] for entry in dish.get("component_choices", [])}
+    batches = {batch["batch_id"]: _part(
+        batch["batch_id"], dish["dish_id"], batch["document"],
+        batch.get("selections") or next((chosen[path] for path in map(tuple, batch["paths"]) if path in chosen), {}),
+        batch["problem"]) for batch in dish["batches"]}
     parts = {(): own, **{tuple(path): batches[batch["batch_id"]] for batch in dish["batches"] for path in batch["paths"]}}
     uses = {}
     for use in dish["uses"]:
