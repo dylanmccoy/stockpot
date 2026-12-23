@@ -298,7 +298,7 @@ one (batch b1, action mix). Timers have their own identity even on that action.
 
 ### Which food ID to read
 
-[P13A1b](tickets/P13A1b.md) inventories both sides before enabling a merge.
+[P13A1a](tickets/P13A1a.md#food-references) lists every place that stores a food ID. [P13A1b](tickets/P13A1b.md) previews both sides before a merge.
 Include every decision and version in the digest. P13A2a resolves A → B → C on read.
 P13A2b alone publishes the merge.
 
@@ -307,7 +307,7 @@ P13A2b alone publishes the merge.
 | Catalog | Resolve aliases, category choices, relation endpoints and conversions. Review new self-links and ambiguous evidence | Original food labels, relationship decisions and measurement evidence |
 | Tracking and shopping | Resolve settings, package defaults, checks, compatible balances, open grocery bindings and purchases to C. Transfer compatible contributions once | Received purchases, stock changes and previous bucket identities |
 | Recipes and cooking | Resolve plan choices, prepared food links, lists, resumed deductions and approved partial credits to C | Revision text, original IDs, pinned instructions, recorded shares and earlier credits |
-| Learning | Rebuild rankings from attributed observations and review explicit overrides | Raw events, reset boundaries and historical choices. Missing alternatives prove no equivalence |
+| Learning | Resolve IDs as rankings are computed from observations, on every read. Review explicit overrides | Raw events, reset boundaries and historical choices. Missing alternatives prove no equivalence |
 
 ## Reading the five examples
 

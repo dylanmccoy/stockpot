@@ -11,6 +11,8 @@ The named owner supplies the fix. Successor tickets repeat the checks in their o
 Unchecked boxes track implementation evidence separately from behavior approval.
 The commit recording this approval fixes the reviewed behavior for all 16 batches.
 
+**Added on 2026-12-23** · A review of the open tickets appended seven criteria for known gaps: E03B2-A28, E05B-A31 to A33, E05C-A27 and A28, and P13A1b-A28. They are outside the totals above and Dylan has not reviewed them one by one. No approved criterion changed.
+
 | Batch | Area | Tickets |
 | --- | --- | --- |
 | [1](#batch-1) | First review | P07B · P23A1 · R01A · E02A1 |
