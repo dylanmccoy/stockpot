@@ -355,13 +355,26 @@ def create_relation(c, actor, identity, payload):
             raise HTTPException(422, "Provide a positive quantity factor for a substitution")
     elif any(x is not None for x in (payload.quantity_factor, payload.requested_unit, payload.substitute_unit)):
         raise HTTPException(422, "Satisfaction does not use a quantity factor")
+    units = [key(unit) if unit else None for unit in (payload.requested_unit, payload.substitute_unit)]
+    if retired := _retired_before(c, h, identity, target, payload.kind):
+        # Its row never went, and recipes can name it. So it comes back as it was approved.
+        if [retired["quantity_factor"], retired["requested_unit"], retired["substitute_unit"]] != [factor, *units]:
+            raise refuse(409, "already_exists", "This relationship was approved before, with other amounts")
+        execute(c, "DELETE FROM retired_relations WHERE household_id=:h AND relation_id=:r", h=h, r=retired["id"])
+        return {name: retired[name] for name in ("id", "source_id", "target_id", "kind", "quantity_factor")}
     result = uid()
     execute(c, """INSERT INTO food_relations(id,household_id,source_id,target_id,kind,note,quantity_factor,requested_unit,substitute_unit)
         VALUES (:id,:h,:source,:target,:kind,:note,:factor,:requested,:subunit)""", id=result, h=h, source=identity,
         target=target, kind=payload.kind, note=clean_name(payload.note), factor=factor,
-        requested=key(payload.requested_unit) if payload.requested_unit else None,
-        subunit=key(payload.substitute_unit) if payload.substitute_unit else None)
+        requested=units[0], subunit=units[1])
     return {"id": result, "source_id": identity, "target_id": target, "kind": payload.kind, "quantity_factor": factor}
+
+
+def _retired_before(c, household, source, target, kind):
+    """The relationship between these two foods that the household stopped using in a merge, or None."""
+    return one(c, """SELECT r.* FROM food_relations r JOIN retired_relations t ON t.relation_id=r.id AND t.household_id=:h
+        WHERE r.source_id=:source AND r.target_id=:target AND r.kind=:kind ORDER BY r.household_id IS NULL LIMIT 1""",
+        h=household, source=source, target=target, kind=kind)
 
 
 def detail(c, household, identity):

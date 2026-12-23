@@ -1,4 +1,5 @@
 """Versioned learning from captured observations. Household records remain authoritative."""
+from dataclasses import replace
 import json
 from datetime import datetime, timezone
 import hashlib
@@ -6,11 +7,11 @@ import hashlib
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
-from platform_app import food_redirects, operations, preferences
+from platform_app import food_redirects, operations, preferences, split_answers
 from platform_app.database import one, read_transaction
 from platform_app.groceries import positive
 from platform_app.learning_evidence import (
-    ACTIONS, as_live, calculate, disabled_intervals, extract, observations, read_rule, reset_cutoffs, state,
+    ACTIONS, Reader, calculate, disabled_intervals, observations, read_rule, reset_cutoffs, state,
 )
 from platform_app.learning_scoring import Rule
 from platform_app.observations import Observation, record
@@ -190,7 +191,8 @@ def fingerprint(connection, actor, capability):
         invalidations = [list(row) for row in execute(connection, """SELECT observation_id,sequence,event_time,supersedes
             FROM learning_invalidations WHERE household_id=:h ORDER BY sequence""", h=household)]
     return hashlib.sha256(encode([state(connection, actor, capability), relevant, resets, intervals, manual,
-                                  invalidations, food_redirects.saved(connection, household)]).encode()).hexdigest()
+                                  invalidations, food_redirects.saved(connection, household),
+                                  split_answers.everything(connection, household)]).encode()).hexdigest()
 
 
 def candidate(connection, actor, payload):
@@ -231,11 +233,11 @@ def activate(connection, actor, payload):
 def learning_events(connection, actor, capability):
     household, _ = scope(actor, capability)
     actor_id = actor["id"] if CAPABILITIES[capability] == "personal" else None
-    redirects = food_redirects.saved(connection, household)
+    reader = Reader(connection, household, capability)
     for sequence, identity, key, event in observations(connection, household, actor_id):
         if event.action in ACTIONS[capability]:
-            item = extract(connection, household, capability, key, event, identity, redirects)
-            yield identity, event, as_live(redirects, capability, item).subject if item else None
+            item = reader.read(key, event, identity)
+            yield identity, event, item and replace(item, subject=live(reader.redirects, capability, item.subject))
 
 
 def export_learning(connection, actor, capability, subject=None):
@@ -244,9 +246,9 @@ def export_learning(connection, actor, capability, subject=None):
     if subject is not None:
         validate_subject(connection, household, capability, subject)
         subjects = alike(food_redirects.saved(connection, household), capability, subject)
-    events = [{"id": identity, "subject": key, **event.model_dump(mode="json")}
-              for identity, event, key in learning_events(connection, actor, capability)
-              if subjects is None or key in subjects]
+    events = [{"id": identity, "subject": item and item.subject, **event.model_dump(mode="json")}
+              for identity, event, item in learning_events(connection, actor, capability)
+              if subjects is None or item and item.subject in subjects]
     rules = [{"version": row["version"], "rule": json.loads(row["rule"])} for row in execute(connection,
         """SELECT version,rule FROM learning_rules WHERE household_id=:h AND owner_id=:o
         AND capability=:c ORDER BY version""", h=household, o=owner, c=capability).mappings()]
@@ -261,18 +263,14 @@ def export_learning(connection, actor, capability, subject=None):
 def delete_learning(connection, actor, payload):
     household, owner = scope(actor, payload.capability)
     subjects = _subjects(connection, household, payload)
-    selected = [(identity, event) for identity, event, subject in learning_events(connection, actor, payload.capability)
-                if subject == subjects[0]]
-    for identity, event in selected:
-        if payload.capability == "measurement.estimate":
-            row = one(connection, """SELECT m.payload,q.sequence FROM measurement_evidence m
-                JOIN learning_observation_order q ON q.observation_id=:o
-                WHERE m.id=:id AND m.household_id=:h""", o=identity, id=event.result, h=household)
-            supersedes = json.loads(row["payload"]).get("supersedes") if row else None
-            if supersedes:
-                # Keep only the invalidation when deleting the correction's learning data.
-                execute(connection, "INSERT INTO learning_invalidations VALUES (:h,:o,:n,:time,:s)",
-                        h=household, o=identity, n=row["sequence"], time=event.time.isoformat(), s=supersedes)
+    selected = [(identity, event, item) for identity, event, item in learning_events(connection, actor, payload.capability)
+                if item and item.subject == subjects[0]]
+    for identity, event, item in selected:
+        if item.supersedes:
+            # Keep only the invalidation when deleting the correction's learning data.
+            execute(connection, """INSERT INTO learning_invalidations SELECT :h,:o,sequence,:time,:s
+                FROM learning_observation_order WHERE observation_id=:o""",
+                h=household, o=identity, time=event.time.isoformat(), s=item.supersedes)
         execute(connection, "DELETE FROM observations WHERE id=:id", id=identity)
     # Candidate snapshots and cached responses can contain the deleted evidence.
     execute(connection, """DELETE FROM learning_runs WHERE household_id=:h AND owner_id=:o AND capability=:c""",

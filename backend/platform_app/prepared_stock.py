@@ -71,6 +71,9 @@ class Supply:
                 "shares": [{"unit": balance.key.unit, "state": balance.key.state, "basis": balance.key.basis,
                             "version": balance.version, "amount": str(amount), "covers": str(amount * covers)}
                            for balance, covers, amount in self.drawn],
+                # What stays held for it, by balance. A split can move it to another food with its use.
+                "set_aside": [{"unit": balance.key.unit, "state": balance.key.state, "basis": balance.key.basis,
+                               "amount": str(amount)} for balance, _, amount in self.held if amount],
                 "recorded": self.recorded}
 
     def purchase(self, path, name):

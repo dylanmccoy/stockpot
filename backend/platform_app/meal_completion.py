@@ -55,7 +55,7 @@ def review(engine, actor, identity, payload, clock):
     """Save what recording these parts would take now. It replaces this cook's earlier review."""
     def change(connection):
         row = cook_sessions.opened(connection, actor, identity, payload.version)
-        snapshot = json.loads(row["snapshot"])
+        snapshot = _snapshot(connection, actor, row)
         chosen = _chosen(snapshot, _recorded_scopes(connection, identity), payload.scope_ids)
         found = meal_deductions.lines(connection, actor, snapshot, chosen)
         outputs = {scope: meal_outputs.planned(connection, actor, batch)
@@ -73,6 +73,10 @@ def review(engine, actor, identity, payload, clock):
     return operations.run(engine, actor, payload.operation_id, "cook_session.review",
                           operations.sent(payload, cook_session_id=identity), change,
                           about=lambda shown: [*{pin["recipe_id"] for pin in shown["pins"]}, shown["id"]])
+
+
+def _snapshot(connection, actor, row):
+    return meal_deductions.as_assigned(connection, actor["household_id"], row["id"], json.loads(row["snapshot"]))
 
 
 def _recorded_scopes(connection, identity):
@@ -164,7 +168,7 @@ def complete(engine, actor, identity, payload, clock):
         shown = json.loads(saved["review"])
         reviewed, chosen = _lines(shown), {scope["scope_id"] for scope in shown["scopes"]}
         edits = _checked(payload.edits, reviewed)
-        snapshot, record_id = json.loads(row["snapshot"]), uid()
+        snapshot, record_id = _snapshot(connection, actor, row), uid()
         batches = _batches(snapshot)
         outputs = meal_outputs.check(payload.outputs, {scope["scope_id"]: scope["output"] for scope in shown["scopes"]}, batches)
         meal_outputs.check_foods(connection, actor, outputs, batches)

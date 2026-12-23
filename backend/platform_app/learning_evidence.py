@@ -9,12 +9,12 @@ import json
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from platform_app import food_redirects
+from platform_app import food_redirects, split_answers
 from platform_app.catalog_values import default_tracking
 from platform_app.database import one
 from platform_app.ingredient_models import requirements
 from platform_app.learning_scoring import Evidence, Rule, replay
-from platform_app.measurement_evidence import comparable_measurement_ratio, food_scope
+from platform_app.measurement_evidence import comparable_measurement_ratio, every_entry, food_scope
 from platform_app.observations import Observation
 from platform_app.persistence import execute
 from platform_app.preference_subjects import CAPABILITIES, PERSONAL_UNITS, UNIT_MODES, live, scope, subject_key
@@ -101,8 +101,28 @@ def as_live(redirects, capability, item):
                    available=None if item.available is None else list(dict.fromkeys(map(food, item.available))))
 
 
-def extract(connection, household, capability, key, event, identity, redirects):
-    """One observation as evidence about the foods it names. `as_live` reads it with those they stand for."""
+class Reader:
+    """Reads observations of one capability as evidence about the foods they name.
+
+    `as_live` reads that with the foods that those stand for. An observation that a split assigned is about that
+    food. One that it left open is excluded and keeps the food it was saved with.
+    """
+
+    def __init__(self, connection, household, capability):
+        self.connection, self.household, self.capability = connection, household, capability
+        self.redirects = food_redirects.saved(connection, household)
+        self.answers = split_answers.of_records(connection, household, "observation")
+        self.measurements = {entry["id"]: entry for entry in every_entry(connection, {"household_id": household})
+                             } if capability == "measurement.estimate" else {}
+
+    def read(self, key, event, identity):
+        item = _extract(self.connection, self.household, self.capability, key, event, identity, self.redirects, self.measurements)
+        for answer in self.answers.get(identity, ()) if item else ():
+            item = as_live(answer.moves(), self.capability, item) if answer.food else replace(item, excluded=True)
+        return item
+
+
+def _extract(connection, household, capability, key, event, identity, redirects, measurements):
     if capability == "food.choice":
         return food_choice(connection, household, key, event, identity)
     if capability == "food.identity":
@@ -138,20 +158,19 @@ def extract(connection, household, capability, key, event, identity, redirects):
         return Evidence(subject_key("optional", event.source, requirement), event.result,
                         event.alternatives, "include", event.time, event.choice, identity)
     if capability == "measurement.estimate":
-        row = one(connection, """SELECT payload FROM measurement_evidence
-            WHERE id=:id AND household_id=:h""", id=event.result, h=household)
-        if not row:
+        data = measurements.get(event.result)
+        if not data:
             return None
-        data = json.loads(row["payload"])
         comparable = comparable_measurement_ratio(data)
         if not comparable:
             return Evidence("unknown", None, None, None, event.time, event.choice, identity,
-                            reference=event.result, supersedes=data.get("supersedes"))
+                            reference=event.result, supersedes=data.get("supersedes"), excluded=bool(data.get("unassigned")))
         src, dst, value = comparable
         subject = subject_key("estimate", food_scope(data), data["state"], data["form"], data["basis"],
                               data["convention"], data["context"], src, dst)
         return Evidence(subject, value, None, None, event.time, event.choice, identity,
-                        unconstrained=True, reference=event.result, supersedes=data.get("supersedes"))
+                        unconstrained=True, reference=event.result, supersedes=data.get("supersedes"),
+                        excluded=bool(data.get("unassigned")))
     if capability == "measurement.accounting":
         context = event.context or {}
         if (not all(k in context for k in ("food_key", "state", "basis"))
@@ -243,10 +262,10 @@ def calculate(connection, actor, capability, rule):
     actor_id = actor["id"] if CAPABILITIES[capability] == "personal" else None
     # A reset counts for the subject it names. One for a survivor is saved for every food merged into it.
     resets = reset_cutoffs(connection, household, owner, capability)
-    redirects = food_redirects.saved(connection, household)
+    reader = Reader(connection, household, capability)
     intervals = disabled_intervals(connection, household, owner, capability)
     items = []
-    excluded = disabled = 0
+    excluded = disabled = left_open = 0
     timeline = observations(connection, household, actor_id)
     if capability == "measurement.estimate":
         for row in execute(connection, """SELECT * FROM learning_invalidations WHERE household_id=:h""",
@@ -261,9 +280,12 @@ def calculate(connection, actor, capability, rule):
             continue
         if event.action not in ACTIONS[capability]:
             continue
-        item = extract(connection, household, capability, key, event, identity, redirects)
+        item = reader.read(key, event, identity)
         if item is None:
             item = Evidence("unknown", None, None, None, event.time, event.choice, identity)
+        if item.excluded:
+            left_open += 1
+            continue  # A split could not say which food it was about.
         if any(start < sequence and (end is None or sequence <= end) for start, end in intervals):
             disabled += 1
             if item.supersedes:
@@ -274,10 +296,11 @@ def calculate(connection, actor, capability, rule):
             if item.supersedes:
                 items.append(replace(item, excluded=True))
             continue
-        items.append(as_live(redirects, capability, item))
+        items.append(as_live(reader.redirects, capability, item))
     result = replay(items, rule)
     result["score"]["reset_excluded"] = excluded
     result["score"]["disabled_excluded"] = disabled
+    result["score"]["split_excluded"] = left_open
     invalid = 0
     rows = execute(connection, """SELECT actor_id,envelope FROM observations
         WHERE household_id=:h AND (:a IS NULL OR actor_id=:a)""", h=household, a=actor_id).mappings()

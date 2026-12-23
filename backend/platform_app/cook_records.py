@@ -1,4 +1,5 @@
 """Pinned cook reviews and atomic, retry-safe stock deductions."""
+from collections import defaultdict
 from datetime import datetime, timezone
 from fractions import Fraction
 import json
@@ -6,7 +7,7 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import cook_plan, draw_down, food_redirects, meal_deductions, operations, stock_check
+from platform_app import cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, split_answers, stock_check
 from platform_app.database import one, write_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Pick, Use, reading
 from platform_app.measurements import trusted_estimates
@@ -88,7 +89,47 @@ def _held(snapshot):
     """
     if "not_taken" not in snapshot["review"]:
         return {}
-    return {_balance(shown): Fraction(shown["held"]) for shown in snapshot["plan"]["prepared_stock"]}
+    held = defaultdict(Fraction)
+    for shown in snapshot["plan"]["prepared_stock"]:
+        held[_balance(shown)] += Fraction(shown["held"])
+    for use in snapshot["plan"]["uses"]:
+        supply = use["supply"]
+        for part in supply["set_aside"] if "reviewed_food_id" in supply else ():
+            kept = draw_down.BalanceKey(supply["reviewed_food_id"], part["unit"], part["state"], part["basis"])
+            held[kept] -= Fraction(part["amount"])
+            held[kept._replace(food_id=supply["food"]["id"])] += Fraction(part["amount"])
+    return held
+
+
+def _live(c, household, identity, stored):
+    """The snapshot of a review, where a line that a split of its food assigned names that food.
+
+    What is stored never changes, so read a review through here before its food matters.
+    """
+    snapshot = json.loads(stored)
+    assigned = split_answers.of_lines(c, household, "cook_review", identity)
+    if assigned:
+        meal_deductions.assign_uses(assigned, None, snapshot["plan"]["uses"])
+        dish = {"dish_id": snapshot["review"]["recipe_id"], **{name: snapshot["plan"][name] for name in ("uses", "batches")}}
+        # A prepared row is about a linked use, and there is one for each balance that the use takes from.
+        use_of = {line.view["line_id"]: food_uses.use_line(line.path) for line in meal_deductions.prepared_lines(dish)}
+        for row in snapshot["review"]["rows"]:
+            place = None, use_of.get(row["requirement_id"], row["requirement_id"])
+            if place in assigned:
+                _assign(row, assigned, place)
+    return snapshot
+
+
+def _assign(row, assigned, place):
+    """Take a reviewed row from the food that it was assigned to, out of the same balances of that food."""
+    answer, former = assigned.last(place), row["food_id"]
+    meal_deductions.rename(row, answer)
+    if assigned.food(place, former) == answer.food:
+        for source in row["deduction_resources"]:
+            source["key"][0] = answer.food
+    else:  # Another food was planned, and its measurements do not hold for this one.
+        row["deduction_resources"] = draw_down.stored_sources([{
+            "key": (answer.food, row["unit"], "", ""), "factor": 1, "conversion": None, "estimated": False}]) if row["unit"] else []
 
 
 def review(engine, actor, recipe_id, payload):
@@ -127,11 +168,11 @@ def complete(engine, actor, payload):
             raise HTTPException(404, "Cook review not found")
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=payload.review_id):
             raise refuse(409, "already_closed", "This cook review has already been recorded")
-        snapshot = json.loads(review["snapshot"])
-        rows = snapshot["review"]["rows"]
+        snapshot, live = json.loads(review["snapshot"]), _live(c, actor["household_id"], review["id"], review["snapshot"])
+        rows = live["review"]["rows"]
         record_id = uid()
         effects = draw_down.take(c, actor, rows, payload.edits, operation_id=payload.operation_id,
-                                 reason="Cook " + record_id, deduct=payload.deduct, held=_held(snapshot))
+                                 reason="Cook " + record_id, deduct=payload.deduct, held=_held(live))
         by_id = {r["requirement_id"]: r for r in rows}
         edits = {e.requirement_id: e for e in payload.edits}
         for effect in effects:
@@ -227,17 +268,17 @@ def cancel(engine, actor, review_id):
 
 def pending(c, actor, recipe_id):
     read_recipe(c, actor, recipe_id)
-    rows = execute(c, """SELECT snapshot FROM cook_reviews r WHERE r.recipe_id=:recipe
+    rows = execute(c, """SELECT id,snapshot FROM cook_reviews r WHERE r.recipe_id=:recipe
         AND r.actor_id=:actor AND r.household_id=:h
         AND NOT EXISTS (SELECT 1 FROM cook_records c WHERE c.review_id=r.id) ORDER BY r.rowid DESC""",
         recipe=recipe_id, actor=actor["id"], h=actor["household_id"]).mappings()
-    return [json.loads(row["snapshot"])["review"] for row in rows]
+    return [_live(c, actor["household_id"], row["id"], row["snapshot"])["review"] for row in rows.all()]
 
 
 def _picks(snapshot, revision):
     """What recording a review will take from stock."""
     rows = snapshot["review"]["rows"]
-    picks = [Pick(row["food_id"], revision, row["requirement_id"], row["choice_id"])
+    picks = [Pick(row["food_id"], revision, row["requirement_id"], row["choice_id"], at=(None, row["requirement_id"]))
              for row in rows if row["food_id"] and not row.get("prepared")]
     return picks + (meal_deductions.prepared_picks(snapshot["plan"]) if any(row.get("prepared") for row in rows) else [])
 
@@ -251,6 +292,6 @@ def naming(c, household, wanted):
         recorded = row["record_id"] is not None
         yield Use("cook_review", IMMUTABLE if recorded else PINNED, row["id"], row["title"], content=row["snapshot"],
                   uses=uses, owner=None if recorded else row["actor_id"],
-                  picks=[] if recorded else _picks(json.loads(row["snapshot"]), row["revision_id"]))
+                  picks=[] if recorded else _picks(_live(c, household, row["id"], row["snapshot"]), row["revision_id"]))
     for row, uses in reading(rows, wanted, "result"):
         yield Use("cook_record", IMMUTABLE, row["record_id"], row["title"], content=row["result"], uses=uses)

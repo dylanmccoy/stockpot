@@ -11,12 +11,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from fractions import Fraction
 import hashlib
+import json
 
 from fastapi import HTTPException
 
-from platform_app import draw_down, food_redirects, stock, stock_check
+from platform_app import catalog, draw_down, food_redirects, split_answers, stock, stock_check
 from platform_app.database import one
-from platform_app.food_uses import Pick
+from platform_app.food_uses import Pick, use_line
 from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import usable_evidence
 from platform_app.measurements import trusted_estimates
@@ -123,7 +124,8 @@ def prepared_lines(dish):
         food = supply["food"] or {"id": None, "name": use["label"]}
         for share in supply["shares"]:
             key = draw_down.BalanceKey(food["id"], share["unit"], share["state"], share["basis"])
-            line_id = _identity("share", use["path"], key)
+            # A review was made with this ID, so it says the food that was reviewed.
+            line_id = _identity("share", use["path"], key._replace(food_id=supply.get("reviewed_food_id", food["id"])))
             view = _view(line_id, "prepared", use["label"], food["name"], unit=supply["unit"], requested=share["covers"])
             yield Line(scope, view, path=tuple(use["path"]), explicit=supply["stock_amount"] is not None,
                        suggestion=food["id"], row={
@@ -146,29 +148,92 @@ def prepared_lines(dish):
 
 
 def prepared_picks(dish, scopes=None):
-    """The food of each linked use that takes prepared stock, for these scopes of the dish or for all of them."""
+    """The food of each linked use that takes prepared stock, for these scopes of the dish or for all of a recipe.
+
+    A recipe also keeps stock for a use beyond what that takes.
+    """
     users = _users(dish) if scopes is not None else {}
-    return [Pick(use["supply"]["food"]["id"], use["revision_id"], output=use["output_id"]) for use in dish["uses"]
-            if use["supply"]["food"] and use["supply"]["shares"]
-            and (scopes is None or users.get(tuple(use["path"][:-1])) in scopes)]
+    found = []
+    for use in dish["uses"]:
+        supply, scope = use["supply"], users.get(tuple(use["path"][:-1]))
+        if supply["food"] and (scope in scopes and supply["shares"] if scopes is not None else supply["shares"] or supply["set_aside"]):
+            found.append(Pick(supply["food"]["id"], use["revision_id"], output=use["output_id"], at=(scope, use_line(use["path"]))))
+    return found
+
+
+def assign_uses(assigned, scope_of, uses):
+    """Make each linked use take the prepared stock that a split assigned to it. `scope_of` gives its scope by the path above it."""
+    for use in uses:
+        place = scope_of and scope_of.get(tuple(use["path"][:-1])), use_line(use["path"])
+        food = use["supply"]["food"]
+        if food and place in assigned:
+            answer = assigned.last(place)
+            use["supply"].update(food={"id": answer.food, "name": answer.name}, reviewed_food_id=food["id"])
+
+
+def as_assigned(connection, household, identity, snapshot):
+    """The snapshot of a cook session, where each line that a split assigned names that food. The stored one never changes."""
+    assigned = split_answers.of_lines(connection, household, "cook_session", identity)
+    if not assigned:
+        return snapshot
+    snapshot = json.loads(encode(snapshot))
+    redirects = food_redirects.saved(connection, household)
+    relations = catalog.live_relations(connection, household, redirects)
+    rows = {(row["batch_id"] or row["dish_id"], row["requirement_id"]): row for row in snapshot["rows"]}
+
+    def move(place, entry):
+        """An entry with the food of one line, or of what a batch makes."""
+        if entry.get("food_id"):
+            entry["food_id"] = assigned.food(place, entry["food_id"])
+
+    for dish in snapshot["dishes"]:
+        assign_uses(assigned, _users(dish), dish["uses"])
+        for scope, part in _parts(dish).items():
+            for line in part.get("requirements", ()):
+                place, row = (scope, line["id"]), rows.get((scope, line["id"]))
+                if place not in assigned or not row:
+                    continue
+                asked = [choice for _, requirement in requirements(part["document"]) if requirement["id"] == line["id"]
+                         for choice in requirement["choices"] if choice["id"] == row["choice_id"]]
+                for choice in (*asked, line["choice"]):
+                    move(place, choice)
+                # Another food that was planned stays if it still fits what the line asks for.
+                if row["food_id"] and (assigned.food(place, row["food_id"]) != row["food_id"] or not any(
+                        catalog.stands_in(redirects, relations, choice["food_id"], row["food_id"]) for choice in asked if choice["food_id"])):
+                    rename(row, assigned.last(place))
+            for output in part["document"].get("outputs") or []:
+                move((scope, output["id"]), output)
+                for kept in part.get("retained", ()) if output["id"] == part.get("output_id") else ():
+                    move((scope, output["id"]), kept)
+    return snapshot
+
+
+def rename(row, answer):
+    """Make a planned row about the food that a split assigned to it, also among its options."""
+    now = {"food_id": answer.food, "food": answer.name}
+    row.update(now, options=[{**option, **now} if option["food_id"] == row["food_id"] else option for option in row["options"]])
 
 
 def picks(snapshot, recorded):
     """Every food that the parts of a meal still to be recorded will take from stock or add to it.
 
-    A line can take any food that fits its frozen text, not only the one that was planned.
+    A line can take any food that fits its frozen text, not only the one that was planned. Pass the snapshot
+    `as_assigned`.
     """
     found = []
     for dish in snapshot["dishes"]:
         parts = {scope: part for scope, part in _parts(dish).items() if scope not in recorded}
         found += prepared_picks(dish, parts)
-        found += [Pick(row["food_id"], parts[scope]["revision_id"], row["requirement_id"], row["choice_id"])
-                  for row in snapshot["rows"] if row["food_id"] and (scope := row["batch_id"] or row["dish_id"]) in parts]
-        for part in parts.values():
+        planned = {(scope, row["requirement_id"]): row for row in snapshot["rows"] if (scope := row["batch_id"] or row["dish_id"]) in parts}
+        found += [Pick(row["food_id"], parts[scope]["revision_id"], line, row["choice_id"], at=(scope, line))
+                  for (scope, line), row in planned.items() if row["food_id"]]
+        for scope, part in parts.items():
             document, revision = part["document"], part["revision_id"]
-            found += [Pick(choice["food_id"], revision, requirement["id"], choice["id"])
-                      for _, requirement in requirements(document) for choice in requirement["choices"] if choice.get("food_id")]
-            found += [Pick(output["food_id"], revision, output=output["id"])
+            # The alternatives that were not planned can no longer be taken.
+            found += [Pick(choice["food_id"], revision, requirement["id"], choice["id"], at=(scope, requirement["id"]))
+                      for _, requirement in requirements(document) for choice in requirement["choices"]
+                      if choice.get("food_id") and choice["id"] == planned.get((scope, requirement["id"]), {}).get("choice_id")]
+            found += [Pick(output["food_id"], revision, output=output["id"], at=(scope, output["id"]))
                       for output in document.get("outputs") or [] if output.get("food_id")]
     return found
 
