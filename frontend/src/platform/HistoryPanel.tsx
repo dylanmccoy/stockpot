@@ -27,6 +27,7 @@ type Parent = { id: string; title: string; current: boolean };
 type Dependencies = {
   food_proposal_count?: number;
   challenge_candidate_count?: number;
+  challenge_review_count?: number;
   dependent_engineering_conversion_count?: number;
   dependent_recipes?: Parent[];
   dependent_meals?: Array<{ id: string; name: string }>;
@@ -468,6 +469,12 @@ export function HistoryPanel({
                   <p>
                     Its saved examples of unknown wording are removed with it (
                     {deps.challenge_candidate_count}).
+                  </p>
+                )}
+                {!!deps.challenge_review_count && (
+                  <p>
+                    The reviews of those examples are removed too (
+                    {deps.challenge_review_count}).
                   </p>
                 )}
                 {!!deps.dependent_recipes && (

@@ -6,6 +6,7 @@ agrees with itself, not who made it or whether what it says is true.
 """
 import hashlib
 import json
+from pathlib import Path
 import re
 from typing import Any
 
@@ -18,7 +19,9 @@ from platform_app.evaluation_bundle import (
     BYTE_LIMIT, CASE_LIMIT, FAMILY, FORMAT, IMPORT_LIMIT, NAME, REASONS, VERSION, Dataset, encode_bundle, is_moment,
     read_datasets, sealed_cases,
 )
+from platform_app.evaluation import LINE
 from platform_app.lists import capped
+from platform_app.span_resolution_benchmark import line_problem
 
 SPLITS = ("representative", "challenge", "regression")
 PROBLEM_LIMIT = 100
@@ -70,8 +73,9 @@ def _parse(data: bytes):
 class _Problems:
     """What is wrong, by place. A place is the keys and positions that lead to it."""
 
-    def __init__(self):
+    def __init__(self, lines):
         self.found = {}
+        self.lines = lines  # Whether the file may hold measurement lines.
 
     def add(self, place, message):
         self.found[place, message] = None
@@ -150,6 +154,10 @@ def _version(value, place, problems):
         problems.add(place, f"This format version is not supported. Only version {VERSION} is.")
 
 
+def _anything(value, place, problems):
+    pass
+
+
 def _record(fields):
     """An object with exactly these fields."""
     def check(value, place, problems):
@@ -190,13 +198,12 @@ _NAMED = _code(NAME.fullmatch, "This must be 1 to 128 letters, digits, dots, col
                                "and start with a letter or digit.")
 _LONG_NAME = _code(FAMILY.fullmatch, "This must be 1 to 200 letters, digits, dots, colons, slashes, hyphens or "
                                      "underscores, and start with a letter or digit.")
-_ENTRY = _record({
+_SHARED = {
     "case_id": _NAMED,
     "split": _choice(*SPLITS),
     "source_family": _LONG_NAME,
     "input": _record({"media_type": _choice("text/html", "text/plain"), "origin": _text_or_null, "text": _text,
                       "sha256": _text}),
-    "expected": _record({"title": _text, "ingredients": _LINES, "steps": _LINES}),
     "verification": _record({
         "review_level": _choice("verified"), "correction_origin": _correction, "verified_by": _written_text,
         "verified_at": _code(is_moment, "This must be a date and time, such as 2026-12-18T09:30:00Z."),
@@ -206,7 +213,12 @@ _ENTRY = _record({
     # Another scorer or redaction version is a fact about the file, and is kept.
     "versions": _record({"dataset": _NAMED, "scorer": _LONG_NAME, "redaction": _LONG_NAME}),
     "digest": _text,
-})
+}
+_ENTRY = _record({**_SHARED, "expected": _record({"title": _text, "ingredients": _LINES, "steps": _LINES})})
+# `line_problem` checks what is inside these, once their form allows it.
+_LINE_ENTRY = _record({
+    **_SHARED, "task": _choice(LINE), "expected": _record({"terms": _list(_anything), "abstain": _list(_anything)}),
+    "recorded_answer": _record({"terms": _list(_anything)})})
 _ATTACHMENT = _record({"media_type": _choice("text/html", "text/plain"), "text": _text, "sha256": _text})
 
 
@@ -214,9 +226,12 @@ _ATTACHMENT = _record({"media_type": _choice("text/html", "text/plain"), "text":
 
 def _entry(entry, place, problems):
     before = len(problems.found)
-    _ENTRY(entry, place, problems)
+    line = problems.lines and isinstance(entry, dict) and "task" in entry
+    (_LINE_ENTRY if line else _ENTRY)(entry, place, problems)
     if len(problems.found) > before:
         return  # Its form is wrong, so there is nothing certain to hash.
+    if line and (problem := line_problem(entry["input"]["text"], entry["expected"], entry["recorded_answer"])):
+        problems.add((*place, "expected"), problem)
     if entry["digest"] != _sha256(encode_bundle({name: entry[name] for name in entry if name != "digest"})):
         problems.add((*place, "digest"), "This does not match the entry. Something in it was changed.")
 
@@ -292,10 +307,13 @@ def _codes(entry, digest):
             "dataset": code(entry.get("versions"), "dataset", NAME.fullmatch)}
 
 
-def check(data: bytes) -> dict[str, Any]:
-    """The bundle in these bytes, or a refusal that names every problem up to a limit."""
+def check(data: bytes, *, lines=False) -> dict[str, Any]:
+    """The bundle in these bytes, or a refusal that names every problem up to a limit.
+
+    The app cannot replay a measurement line, so only `unpack` allows `lines`.
+    """
     datasets = read_datasets()
-    bundle, problems = _parse(data), _Problems()
+    bundle, problems = _parse(data), _Problems(lines)
     _BUNDLE(bundle, (), problems)
     cases = [(index, _codes(entry, _hashed(entry.get("input"), ("entries", index, "input"), problems)))
              for index, entry in _items(bundle, "entries", CASE_LIMIT)]
@@ -307,6 +325,19 @@ def check(data: bytes) -> dict[str, Any]:
         listed = problems.listed(bundle)
         raise _refused(listed)
     return bundle
+
+
+def unpack(source: Path, folder: Path):
+    """Write the cases of a bundle to an empty folder that `evaluation replay` reads. Nothing if a check fails."""
+    if folder.exists() and (not folder.is_dir() or any(folder.iterdir())):
+        raise ValueError("The folder is not empty.")
+    with source.open("rb") as file:
+        data = file.read(BYTE_LIMIT + 1)
+    if len(data) > BYTE_LIMIT:
+        raise ValueError("The bundle is larger than 10 MiB.")
+    bundle = check(data, lines=True)
+    folder.mkdir(parents=True, exist_ok=True)
+    return namespaces.write_manifest(bundle["entries"], folder)
 
 
 def preview(data: bytes):

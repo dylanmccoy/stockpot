@@ -20,6 +20,7 @@ import {
 } from "./QueuedRun";
 import { BundleImport } from "./BundleImport";
 import { BundlePanel } from "./BundlePanel";
+import { ChallengePanel } from "./ChallengePanel";
 import { datasetName, namespaceName, useNamespaces } from "./namespaces";
 import { TrainingExport } from "./TrainingExport";
 import { errorText, usePanelRequest } from "./usePanelRequest";
@@ -593,6 +594,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
       <BundlePanel />
       <BundleImport imported={imported} />
       <TrainingExport />
+      <ChallengePanel />
       {error && <p role="alert">{error}</p>}
       {!listing ? (
         error ? (

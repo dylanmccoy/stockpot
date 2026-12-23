@@ -3,6 +3,7 @@ import {
   Facts,
   Lines,
   Removals,
+  save,
   type Line,
   type Removal as BundleRemoval,
 } from "./BundlePanel";
@@ -80,15 +81,6 @@ function decided(consent: Consent | null) {
     `${new Date(decided_at).toLocaleString()} (decision ${version}).` +
     (reason === null ? "" : ` Reason: ${reason}`)
   );
-}
-
-function save(file: Blob) {
-  const url = URL.createObjectURL(file);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = FILE_NAME;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 function ExampleView({
@@ -460,7 +452,7 @@ function TrainingForm({ onClose }: { onClose: () => void }) {
       () => download("/training-exports/download", { operation_id, ...body }),
       (file) => {
         unanswered.current = null;
-        save(file);
+        save(file, FILE_NAME);
         setStatus(`${FILE_NAME} went to your browser’s downloads.`);
       },
       "The examples could not be downloaded.",
