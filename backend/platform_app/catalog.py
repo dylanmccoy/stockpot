@@ -1,4 +1,8 @@
-"""Household-scoped food identities and explicit, directed relationships."""
+"""Household-scoped food identities and explicit, directed relationships.
+
+`visible` returns the row of the ID it was given, also for a food that was merged into another.
+Everything else here answers for the foods that are in use now.
+"""
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 import json
@@ -8,11 +12,10 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import operations
+from platform_app import food_redirects, operations
 from platform_app.database import one
-from platform_app.lists import capped
 from platform_app.observations import Observation, record
-from platform_app.persistence import execute, uid
+from platform_app.persistence import encode, execute, uid
 
 from platform_app.catalog_values import key, same_but_for_number
 from platform_app.refusals import refuse
@@ -61,15 +64,50 @@ def visible(connection, table, identity, household):
     return dict(row)
 
 
+def names_for(connection, household, redirects, food_id):
+    """Every name a choice of this food may use: its own, its aliases' and those of each food merged with it."""
+    return set(execute(connection, """SELECT normalized FROM foods WHERE id IN (SELECT value FROM json_each(:foods))
+        UNION SELECT normalized FROM food_aliases WHERE food_id IN (SELECT value FROM json_each(:foods))
+        AND (household_id IS NULL OR household_id=:h)""", h=household,
+        foods=encode(food_redirects.alike(redirects, food_id))).scalars())
+
+
+def live_relations(connection, household, redirects):
+    """The household's relationships between the foods that are in use now, by ID.
+
+    One between two foods that became the same is gone. Where several became the same, the one whose
+    foods were merged most recently counts, and one that names both foods in use comes first.
+    """
+    relations = [dict(row) for row in execute(connection, """SELECT * FROM food_relations
+        WHERE household_id IS NULL OR household_id=:h ORDER BY id""", h=household).mappings()]
+    if not redirects:
+        return relations
+    found = {}
+    for relation in relations:
+        ends = [relation["source_id"], relation["target_id"]]
+        distance = sum(food_redirects.alike(redirects, food).index(food) for food in ends)
+        source, target = (food_redirects.resolve(redirects, food) for food in ends)
+        place = relation["kind"], source, target
+        if source != target and (place not in found or distance < found[place][0]):
+            found[place] = distance, {**relation, "source_id": source, "target_id": target}
+    return sorted((relation for _, relation in found.values()), key=lambda relation: relation["id"])
+
+
+def _approved(relation, kind, choice, redirects):
+    """Whether this relationship is of that kind and starts at the chosen food."""
+    return relation["kind"] == kind and choice.get("food_id") is not None and (
+        food_redirects.resolve(redirects, relation["source_id"]) == food_redirects.resolve(redirects, choice["food_id"]))
+
+
 def validate_choices(connection, document, household):
+    """Refuse a choice whose food, wording or relationship does not match the catalog. Keeps every ID as sent."""
+    redirects = food_redirects.saved(connection, household)
     for line in document.get("ingredients", []):
         for requirement in (line.get("interpretation") or {}).get("requirements", []):
             for choice in requirement["choices"]:
                 if choice.get("food_id"):
                     food = visible(connection, "foods", choice["food_id"], household)
-                    aliases = execute(connection, """SELECT normalized FROM food_aliases WHERE food_id=:id
-                        AND (household_id IS NULL OR household_id=:h)""", id=food["id"], h=household).scalars().all()
-                    if key(choice["food"]) not in [food["normalized"], *aliases]:
+                    if key(choice["food"]) not in names_for(connection, household, redirects, food["id"]):
                         raise HTTPException(422, "Food wording does not match the selected catalog identity")
                 evidence = choice.get("selection_evidence")
                 if evidence:
@@ -89,11 +127,8 @@ def validate_choices(connection, document, household):
                     else:
                         relation = visible(connection, "food_relations", satisfaction["relation_id"], household)
                         target = visible(connection, "foods", relation["target_id"], household)
-                        aliases = execute(connection, """SELECT normalized FROM food_aliases
-                            WHERE food_id=:id AND (household_id IS NULL OR household_id=:h)""",
-                            id=target["id"], h=household).scalars().all()
-                        if (relation["kind"] != "satisfies" or relation["source_id"] != choice.get("food_id")
-                                or key(satisfaction["requested_food"]) not in [target["normalized"], *aliases]
+                        if (not _approved(relation, "satisfies", choice, redirects)
+                                or key(satisfaction["requested_food"]) not in names_for(connection, household, redirects, target["id"])
                                 or (satisfaction.get("requested_form") is not None and key(satisfaction["requested_form"]) != target["form"])):
                             raise HTTPException(422, "Satisfaction does not match the approved relationship")
                         satisfaction["requested_form"] = target["form"] or None
@@ -123,32 +158,31 @@ def validate_choices(connection, document, household):
                         continue
                     relation = visible(connection, "food_relations", substitution["relation_id"], household)
                     target = visible(connection, "foods", relation["target_id"], household)
-                    target_aliases = execute(connection, """SELECT normalized FROM food_aliases
-                        WHERE food_id=:id AND (household_id IS NULL OR household_id=:h)""",
-                        id=target["id"], h=household).scalars().all()
-                    if (relation["kind"] != "substitute" or relation["source_id"] != choice.get("food_id")
+                    if (not _approved(relation, "substitute", choice, redirects)
                             or (choice.get("amount") or {}).get("kind") != "measured"
                             or key(requested.get("unit") or "") != relation["requested_unit"]
                             or key((choice.get("amount") or {}).get("unit") or "") != relation["substitute_unit"]
                             or relation["quantity_factor"] != substitution["quantity_factor"]
-                            or key(substitution["requested_food"]) not in [target["normalized"], *target_aliases]
+                            or key(substitution["requested_food"]) not in names_for(connection, household, redirects, target["id"])
                             or (substitution.get("requested_form") is not None and key(substitution["requested_form"]) != target["form"])):
                         raise HTTPException(422, "Substitution does not match the approved relationship")
                     substitution["requested_form"] = target["form"] or None
 
 
 def search(connection, household, query, limit=SEARCH_LIMIT):
-    """The closest foods to a name, best first."""
+    """The closest foods to a name, best first. The name of a food merged into another finds that one."""
     q = key(query)
     if not q:
         return []
-    foods = execute(connection, """SELECT * FROM foods WHERE household_id IS NULL OR household_id=:h""",
-                    h=household).mappings().all()
+    redirects = food_redirects.saved(connection, household)
+    everything = execute(connection, """SELECT * FROM foods WHERE household_id IS NULL OR household_id=:h""",
+                         h=household).mappings().all()
+    foods = [food for food in everything if food["id"] not in redirects]
     aliases = execute(connection, """SELECT food_id, normalized FROM food_aliases
         WHERE household_id IS NULL OR household_id=:h""", h=household).mappings().all()
     names = {}
-    for alias in aliases:
-        names.setdefault(alias["food_id"], []).append(alias["normalized"])
+    for name in [*aliases, *({"food_id": food["id"], **food} for food in everything if food["id"] in redirects)]:
+        names.setdefault(food_redirects.resolve(redirects, name["food_id"]), []).append(name["normalized"])
     ranked = []
     for food in foods:
         candidates = [(food["normalized"], "name")] + [(a, "alias") for a in names.get(food["id"], [])]
@@ -161,9 +195,7 @@ def search(connection, household, query, limit=SEARCH_LIMIT):
     exact = {f["id"] for f in ranked if f["score"] == 1.0} or {f["id"] for f in ranked if f["score"] == 0.95}
     by_id = {f["id"]: f for f in foods}
     existing = {f["id"]: f for f in ranked}
-    relations = execute(connection, """SELECT * FROM food_relations
-        WHERE household_id IS NULL OR household_id=:h ORDER BY kind,id""", h=household).mappings()
-    for relation in relations:
+    for relation in sorted(live_relations(connection, household, redirects), key=lambda relation: relation["kind"]):
         if relation["target_id"] not in exact:
             continue
         source = by_id.get(relation["source_id"])
@@ -177,7 +209,7 @@ def search(connection, household, query, limit=SEARCH_LIMIT):
         # Above a food that only shares the first word, or twenty of those would cut this one off.
         entry["score"] = max(entry["score"], 0.9)
         target = by_id[relation["target_id"]]
-        entry.setdefault("relationships", []).append({**dict(relation), "target_name": target["name"], "target_form": target["form"]})
+        entry.setdefault("relationships", []).append({**relation, "target_name": target["name"], "target_form": target["form"]})
     return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:limit]
 
 
@@ -230,6 +262,8 @@ def create_food(c, actor, payload):
 
 def approve_food(c, actor, identity):
     h = actor["household_id"]
+    visible(c, "foods", identity, h)
+    identity = food_redirects.resolve(food_redirects.saved(c, h), identity)
     food = visible(c, "foods", identity, h)
     if food["household_id"] != h:
         raise HTTPException(403, "Curated foods are read-only")
@@ -240,6 +274,7 @@ def approve_food(c, actor, identity):
 def create_alias(c, actor, identity, payload):
     h = actor["household_id"]
     visible(c, "foods", identity, h)
+    identity = food_redirects.resolve(food_redirects.saved(c, h), identity)
     name = clean_name(payload.name)
     normalized = key(name)
     if one(c, """SELECT id FROM food_aliases WHERE normalized=:n AND
@@ -256,14 +291,15 @@ def create_relation(c, actor, identity, payload):
     h = actor["household_id"]
     visible(c, "foods", identity, h)
     visible(c, "foods", payload.target_id, h)
-    rows = execute(c, """SELECT source_id,target_id,kind FROM food_relations
-        WHERE household_id IS NULL OR household_id=:h""", h=h).mappings().all()
-    if any(r["source_id"] == identity and r["target_id"] == payload.target_id and r["kind"] == payload.kind for r in rows):
+    redirects = food_redirects.saved(c, h)
+    identity, target = (food_redirects.resolve(redirects, food) for food in (identity, payload.target_id))
+    rows = live_relations(c, h, redirects)
+    if any(r["source_id"] == identity and r["target_id"] == target and r["kind"] == payload.kind for r in rows):
         raise refuse(409, "already_exists", "Relationship already exists")
     edges = {}
     for row in rows:
         edges.setdefault(row["source_id"], []).append(row["target_id"])
-    pending, seen = [payload.target_id], set()
+    pending, seen = [target], set()
     while pending:
         node = pending.pop()
         if node == identity:
@@ -290,32 +326,32 @@ def create_relation(c, actor, identity, payload):
     result = uid()
     execute(c, """INSERT INTO food_relations(id,household_id,source_id,target_id,kind,note,quantity_factor,requested_unit,substitute_unit)
         VALUES (:id,:h,:source,:target,:kind,:note,:factor,:requested,:subunit)""", id=result, h=h, source=identity,
-        target=payload.target_id, kind=payload.kind, note=clean_name(payload.note), factor=factor,
+        target=target, kind=payload.kind, note=clean_name(payload.note), factor=factor,
         requested=key(payload.requested_unit) if payload.requested_unit else None,
         subunit=key(payload.substitute_unit) if payload.substitute_unit else None)
-    return {"id": result, "source_id": identity, "target_id": payload.target_id, "kind": payload.kind, "quantity_factor": factor}
+    return {"id": result, "source_id": identity, "target_id": target, "kind": payload.kind, "quantity_factor": factor}
 
 
 def detail(c, household, identity):
-    food = visible(c, "foods", identity, household)
-    aliases = execute(c, """SELECT id,name FROM food_aliases WHERE food_id=:id AND
-        (household_id IS NULL OR household_id=:h) ORDER BY name""", id=identity, h=household).mappings().all()
-    relations = execute(c, """SELECT r.*, s.name AS source_name,t.name AS target_name FROM food_relations r
-        JOIN foods s ON s.id=r.source_id JOIN foods t ON t.id=r.target_id
-        WHERE (r.source_id=:id OR r.target_id=:id) AND (r.household_id IS NULL OR r.household_id=:h)
-        ORDER BY r.id""", id=identity, h=household).mappings().all()
+    """The food an ID stands for now, with the names, relationships and recipes of each food merged into it."""
+    visible(c, "foods", identity, household)
+    redirects = food_redirects.saved(c, household)
+    foods = food_redirects.alike(redirects, identity)
+    food = visible(c, "foods", foods[0], household)
+    aliases = execute(c, """SELECT id,name FROM food_aliases WHERE food_id IN (SELECT value FROM json_each(:foods))
+        AND (household_id IS NULL OR household_id=:h)
+        UNION ALL SELECT id,name FROM foods WHERE id IN (SELECT value FROM json_each(:merged)) ORDER BY name""",
+        foods=encode(foods), merged=encode(foods[1:]), h=household).mappings().all()
+    relations = [{**relation, "source_name": visible(c, "foods", relation["source_id"], household)["name"],
+                  "target_name": visible(c, "foods", relation["target_id"], household)["name"]}
+                 for relation in live_relations(c, household, redirects)
+                 if food["id"] in (relation["source_id"], relation["target_id"])]
     recipes = execute(c, """SELECT r.id,v.document FROM recipes r JOIN revisions v ON v.id=r.head_id
         WHERE r.household_id=:h AND r.archived=0""", h=household).mappings().all()
     usage = []
     for row in recipes:
         doc = json.loads(row["document"])
-        if any(ch.get("food_id") == identity for line in doc.get("ingredients", [])
+        if any(ch.get("food_id") in foods for line in doc.get("ingredients", [])
                for req in (line.get("interpretation") or {}).get("requirements", []) for ch in req["choices"]):
             usage.append({"id": row["id"], "title": doc["title"]})
-    balances = [dict(r) for r in execute(c, """SELECT unit,state,basis,value,estimated,stale FROM stock_balances
-        WHERE household_id=:h AND food_id=:id ORDER BY unit,state,basis""", h=household, id=identity).mappings()]
-    history = [dict(r) for r in execute(c, """SELECT id,action,unit,after_value,created_at FROM stock_changes
-        WHERE household_id=:h AND food_id=:id ORDER BY sequence DESC LIMIT :limit""", h=household, id=identity,
-        limit=HISTORY_LIMIT + 1).mappings()]
-    return {**food, "aliases": [dict(a) for a in aliases], "relations": [dict(r) for r in relations], "recipes": usage,
-            "knowledge": {"stock": balances, **capped("history", history, HISTORY_LIMIT)}}
+    return {**food, "aliases": [dict(a) for a in aliases], "relations": relations, "recipes": usage}

@@ -4,6 +4,7 @@ from typing import Literal, get_args
 
 from fastapi import HTTPException
 
+from platform_app import food_redirects
 from platform_app.catalog import visible
 from platform_app.catalog_values import key
 from platform_app.database import one
@@ -71,6 +72,32 @@ def split_subject(capability, subject):
     if capability != "purchase.size":
         food = food.removeprefix("id:") if food.startswith("id:") else None
     return food, tuple(rest)
+
+
+def with_food(capability, subject, food_id):
+    """The same subject about another food. Only for a subject that `split_subject` finds a food in."""
+    if capability in ("food.choice", "food.substitution", "stock.tracking"):
+        return food_id
+    prefix, _, parts = subject.partition(":")
+    parts = json.loads(parts)
+    if capability == "display.personal_units":
+        return subject_key(prefix, parts[0], "food", food_id)
+    return subject_key(prefix, food_id if capability == "purchase.size" else "id:" + food_id, *parts[1:])
+
+
+def alike(redirects, capability, subject):
+    """The subject as it is about the living food, then as it was about each food merged into that one."""
+    # Nothing to rename without redirects, so an unreadable subject is still refused where it is checked.
+    food = split_subject(capability, subject)[0] if redirects else None
+    if food is None:
+        return [subject]
+    foods = food_redirects.alike(redirects, food)
+    return [subject] if len(foods) == 1 else [with_food(capability, subject, each) for each in foods]
+
+
+def live(redirects, capability, subject):
+    """The subject about the food that its own food stands for now."""
+    return alike(redirects, capability, subject)[0]
 
 
 def unit_of(capability, subject):

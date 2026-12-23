@@ -14,7 +14,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from platform_app import cook_plan, grocery_meals, meal_plan, operations, stock
+from platform_app import cook_plan, food_redirects, grocery_meals, meal_plan, operations, stock
 from platform_app.catalog import visible
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import EDITABLE, Use, reading
@@ -124,6 +124,9 @@ def read(c, actor, identity):
     current_defaults = defaults(c, actor["household_id"])
     tracking = stock.tracking_preferences(c, actor["household_id"])
     for line in lines:
+        if line.get("food_id") in tracking.redirects:
+            line["food_id"] = food_redirects.resolve(tracking.redirects, line["food_id"])
+            line["food"] = visible(c, "foods", line["food_id"], actor["household_id"])["name"]
         default = current_defaults.get((line.get("food_id"), line.get("unit"), line.get("state") or "", line.get("basis") or ""))
         line["default_version"] = default["version"] if default else 0
         line["remembered_size"] = default["size"] if default else None
@@ -141,17 +144,26 @@ def read(c, actor, identity):
 
 
 def defaults(c, household):
+    """The package size that counts for each food that is not retired, by food, unit, state and basis."""
+    found = food_redirects.carried(food_redirects.saved(c, household), stored_defaults(c, household),
+                                   lambda place: place[0], lambda place, food: (food, *place[1:]))
+    return {place: {**row, "food_id": place[0]} for place, row in found.items()}
+
+
+def stored_defaults(c, household):
+    """Every package size as it was saved, also of a retired food."""
     return {(r["food_id"], r["unit"], r["state"], r["basis"]): dict(r) for r in execute(c,
         "SELECT * FROM purchase_defaults WHERE household_id=:h", h=household).mappings()}
 
 
 def save_default(c, actor, food_id, unit, state, basis, size, version, operation):
     visible(c, "foods", food_id, actor["household_id"])
+    food_id = food_redirects.resolve(food_redirects.saved(c, actor["household_id"]), food_id)
     size = positive(size)
     # Store a canonical unit and amount, just like stock.
     amount, normalized = stock.canonical(str(size), unit)
     key = dict(h=actor["household_id"], f=food_id, u=normalized, s=state, b=basis)
-    row = one(c, """SELECT * FROM purchase_defaults WHERE household_id=:h AND food_id=:f AND unit=:u AND state=:s AND basis=:b""", **key)
+    row = defaults(c, actor["household_id"]).get((food_id, normalized, state, basis))
     current = row["version"] if row else 0
     if current != version:
         raise stale_edit("package_size_changed", "Purchase size changed. Reload before saving.", version=current)
@@ -314,8 +326,7 @@ def guard_received(line, unit, planned):
 
 def balance_row(c, household, food, unit, state, basis):
     """The balance a purchase would credit. Presence items use the "presence" unit."""
-    return one(c, """SELECT version,stale FROM stock_balances WHERE household_id=:h AND food_id=:f
-        AND unit=:u AND state=:s AND basis=:b""", h=household, f=food, u=unit or "presence", s=state, b=basis)
+    return stock.balance(c, household, food, unit or "presence", state, basis)
 
 
 def needs_count(c, household, food, unit=None, state="", basis=""):

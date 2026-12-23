@@ -27,4 +27,10 @@ SCHEMA = Feature(ddl=(
         note TEXT NOT NULL, quantity_factor TEXT, requested_unit TEXT, substitute_unit TEXT, CHECK(source_id <> target_id)
     )""",
     """CREATE UNIQUE INDEX relation_scope ON food_relations(COALESCE(household_id,''),source_id,target_id,kind)""",
+    # One household's food that now stands for another. A food with a row here is retired there.
+    """CREATE TABLE food_redirects (
+        household_id TEXT NOT NULL REFERENCES households(id), source_id TEXT NOT NULL REFERENCES foods(id),
+        target_id TEXT NOT NULL REFERENCES foods(id), version INTEGER NOT NULL,
+        PRIMARY KEY(household_id,source_id), CHECK(source_id <> target_id)
+    )""",
 ), seeds=SEEDS)

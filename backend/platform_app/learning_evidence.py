@@ -9,6 +9,7 @@ import json
 from fastapi import HTTPException
 from pydantic import ValidationError
 
+from platform_app import food_redirects
 from platform_app.catalog_values import default_tracking
 from platform_app.database import one
 from platform_app.ingredient_models import requirements
@@ -16,7 +17,7 @@ from platform_app.learning_scoring import Evidence, Rule, replay
 from platform_app.measurement_evidence import comparable_measurement_ratio, food_scope
 from platform_app.observations import Observation
 from platform_app.persistence import execute
-from platform_app.preference_subjects import CAPABILITIES, PERSONAL_UNITS, UNIT_MODES, scope, subject_key
+from platform_app.preference_subjects import CAPABILITIES, PERSONAL_UNITS, UNIT_MODES, live, scope, subject_key
 
 ACTIONS = {"food.choice": {"cook.choice"}, "food.identity": {"food.selected"},
            "food.substitution": {"food.substituted"}, "stock.tracking": {"stock.setting"},
@@ -78,7 +79,30 @@ def food_choice(connection, household, key, event, identity):
     return Evidence(subject, selected, available, subject, event.time, event.choice, identity)
 
 
+# Settings whose value and alternatives are foods, not only their subject.
+ABOUT_FOODS = ("food.choice", "food.identity", "food.substitution")
+
+
+def as_live(redirects, capability, item):
+    """What was observed, read with the foods that its foods stand for now.
+
+    Two alternatives that became one food are one, so choosing between them proves nothing.
+    """
+    if not redirects:
+        return item
+    item = replace(item, subject=live(redirects, capability, item.subject))
+    if capability not in ABOUT_FOODS:
+        return item
+
+    def food(identity):
+        return food_redirects.resolve(redirects, identity) if identity else identity
+
+    return replace(item, value=food(item.value), baseline=food(item.baseline),
+                   available=None if item.available is None else list(dict.fromkeys(map(food, item.available))))
+
+
 def extract(connection, household, capability, key, event, identity):
+    """One observation as evidence about the foods it names. `as_live` reads it with those they stand for."""
     if capability == "food.choice":
         return food_choice(connection, household, key, event, identity)
     if capability == "food.identity":
@@ -216,7 +240,9 @@ def read_rule(connection, actor, capability, version):
 def calculate(connection, actor, capability, rule):
     household, owner = scope(actor, capability)
     actor_id = actor["id"] if CAPABILITIES[capability] == "personal" else None
+    # A reset counts for the subject it names. One for a survivor is saved for every food merged into it.
     resets = reset_cutoffs(connection, household, owner, capability)
+    redirects = food_redirects.saved(connection, household)
     intervals = disabled_intervals(connection, household, owner, capability)
     items = []
     excluded = disabled = 0
@@ -247,7 +273,7 @@ def calculate(connection, actor, capability, rule):
             if item.supersedes:
                 items.append(replace(item, excluded=True))
             continue
-        items.append(item)
+        items.append(as_live(redirects, capability, item))
     result = replay(items, rule)
     result["score"]["reset_excluded"] = excluded
     result["score"]["disabled_excluded"] = disabled

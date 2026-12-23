@@ -261,7 +261,7 @@ class Merge:
 
     def defaults(self):
         found = {}
-        for (food, *place), default in groceries.defaults(self.connection, self.household).items():
+        for (food, *place), default in groceries.stored_defaults(self.connection, self.household).items():
             if food in self.members:
                 row = self._add("default", default, food, None, version=default["version"],
                                 place={"food_id": food, **dict(zip(("unit", "state", "basis"), place))})
@@ -272,7 +272,7 @@ class Merge:
     def accounting_units(self):
         """Read what was saved. `preferences.accounting_units` also returns learned units."""
         found = {}
-        saved = preferences.read(self.connection, self.actor, "measurement.accounting").saved
+        saved = preferences.read(self.connection, self.actor, "measurement.accounting").stored
         for subject, (unit, _) in sorted(saved.items()):
             food_key, state, basis = parse_subject(subject, "accounting", 3)
             food = food_key.removeprefix("id:")

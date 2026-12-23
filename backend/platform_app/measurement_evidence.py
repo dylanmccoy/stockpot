@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from platform_app import operations
+from platform_app import food_redirects, operations
 from platform_app.catalog import visible
 from platform_app.catalog_values import key
 from platform_app.ingredient_models import Amount
@@ -67,6 +67,25 @@ def every_entry(connection, actor):
 def list_evidence(connection, actor, food=None):
     return [{name: value for name, value in e.items() if name != "superseded"} for e in every_entry(connection, actor)
             if not e["superseded"] and (food is None or key(e["food"]) == key(food))]
+
+
+def usable_evidence(connection, actor):
+    """The measurements to convert with, each for the food that its own food stands for now.
+
+    The choice to convert needs that food too. `food_redirects.live_document` gives it.
+    """
+    redirects = food_redirects.saved(connection, actor["household_id"])
+    return [food_redirects.live_choice(redirects, entry) for entry in list_evidence(connection, actor)]
+
+
+def _check_food(connection, household, payload):
+    """Refuse wording that is not the name of the food, or of one that was merged into it."""
+    if payload.food_id:
+        visible(connection, "foods", payload.food_id, household)
+        named = [visible(connection, "foods", food, household)["normalized"]
+                 for food in food_redirects.alike(food_redirects.saved(connection, household), payload.food_id)]
+        if key(payload.food) not in named:
+            raise HTTPException(422, "Food wording does not match the selected identity")
 
 
 def recipe_candidates(connection, actor):
@@ -144,10 +163,7 @@ def save_evidence(engine, actor, payload):
     data = payload.model_dump(exclude={"operation_id"})
 
     def mutate(connection):
-        if payload.food_id:
-            food = visible(connection, "foods", payload.food_id, actor["household_id"])
-            if key(payload.food) != food["normalized"]:
-                raise HTTPException(422, "Food wording does not match the selected identity")
+        _check_food(connection, actor["household_id"], payload)
         if payload.supersedes:
             active = {e["id"]: e for e in list_evidence(connection, actor)}
             old = active.get(payload.supersedes)
@@ -461,20 +477,18 @@ def save_accounting(engine, actor, payload):
         raise HTTPException(422, "Food and unit cannot be blank")
 
     def mutate(connection):
-        if payload.food_id:
-            food = visible(connection, "foods", payload.food_id, actor["household_id"])
-            if key(payload.food) != food["normalized"]:
-                raise HTTPException(422, "Food wording does not match the selected identity")
+        _check_food(connection, actor["household_id"], payload)
+        choice = food_redirects.live_choice(food_redirects.saved(connection, actor["household_id"]), data)
         execute(connection, """INSERT INTO measurement_preferences (household_id,food_key,state,basis,unit)
             VALUES (:h,:food,:state,:basis,:unit) ON CONFLICT(household_id,food_key,state,basis)
-            DO UPDATE SET unit=excluded.unit""", h=actor["household_id"], food=food_scope(data),
+            DO UPDATE SET unit=excluded.unit""", h=actor["household_id"], food=food_scope(choice),
             state=payload.state, basis=payload.basis, unit=payload.unit)
         record(connection, payload.operation_id, "measurement.accounting", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="measurement.accounting", source=payload.food, revision=None,
-            result=payload.unit, choice="deliberate", context={"food_key": food_scope(data),
+            result=payload.unit, choice="deliberate", context={"food_key": food_scope(choice),
                 "state": payload.state, "basis": payload.basis}))
-        return data
+        return choice
 
     return operations.run(engine, actor, payload.operation_id, "measurement.accounting", operations.sent(payload), mutate,
                           about=[])
