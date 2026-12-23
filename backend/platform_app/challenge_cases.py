@@ -165,7 +165,7 @@ def _content(decision):
 class Case:
     """Evidence about one input of one family, oldest first."""
 
-    def __init__(self, household, evidence, families, sealed, decisions):
+    def __init__(self, household, evidence: list[Evidence], families, sealed, decisions):
         self.evidence = sorted(evidence, key=lambda item: (item.found_at, item.id))
         first = self.evidence[0]
         self.task, self.recorded = first.task, {item.source_family for item in evidence}
@@ -218,7 +218,7 @@ class Cases:
         families = source_families.read(connection, household)
         sealed = evaluation_bundle.sealed_cases(self.datasets, families=families)
         decisions = challenge_decisions.read(connection, household)
-        groups = {}
+        groups: dict[tuple, list[Evidence]] = {}
         for item in (*_unfamiliar(connection, household), *_attempts(connection, household, self.datasets),
                      *_corrected(connection, household)):
             groups.setdefault((item.task, item.same_input, families.family(item.source_family)), []).append(item)
