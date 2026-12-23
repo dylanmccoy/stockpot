@@ -299,11 +299,16 @@ def _earlier_doubt(calls):
     return "uncertain_submission" if calls else None
 
 
-def not_sent(conn, *, household_id, token, now, next_due):
-    """Nothing reached the queue. Give the call back and try again later, or finish a cancelled send."""
+def not_sent(conn, *, household_id, token, now, next_due, earlier_prompt):
+    """Nothing reached the queue. Give the call back and try again later, or finish a cancelled send.
+
+    `earlier_prompt` is the hash the job had before this claim. A forgotten job has none to get back.
+    """
     row = _live(conn, token, now, household_id)
     if row["state"] != "sending":
         raise StaleClaim("Only a submission in flight can be returned.")
+    conn.execute(text("""UPDATE owned_jobs SET prompt_sha256 = :earlier
+        WHERE id = :id AND prompt_sha256 IS NOT NULL"""), {"earlier": earlier_prompt, "id": row["id"]})
     if row["cancel_requested"]:
         _finish(conn, row, "cancelled", _earlier_doubt(row["calls"] - 1), now, unsent=True)
         return
@@ -530,7 +535,8 @@ def forget(conn, *, household_id, owner_kind, owner_id, now):
     owner = {"h": household_id, "k": owner_kind, "o": owner_id, "now": now}
     matches = "household_id = :h AND owner_kind = :k AND owner_id = :o"
     conn.execute(text(f"""UPDATE owned_jobs SET cancel_requested = 1, frozen_input = '', detail = NULL,
-        prompt_sha256 = NULL, answer = NULL, answer_cut = 0, next_due = :now, backoff = 0, updated_at = :now WHERE {matches} AND state IN ('sending', 'submitted')"""),
+        prompt_sha256 = NULL, answer = NULL, answer_cut = 0, next_due = :now, backoff = 0, updated_at = :now
+        WHERE {matches} AND state IN ('sending', 'submitted')"""),
                  owner)
     conn.execute(text(f"DELETE FROM owned_jobs WHERE {matches} AND state NOT IN ('sending', 'submitted')"), owner)
 

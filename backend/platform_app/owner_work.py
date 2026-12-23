@@ -161,7 +161,8 @@ class OwnerWork:
                 owned_jobs.acknowledge(connection, **claim, remote_id=remote_id,
                                        next_due=self.clock() + queue_client.retry_delay(0))
             elif isinstance(failure, queue_client.NotSent):
-                owned_jobs.not_sent(connection, **claim, next_due=self._retry_at(current))
+                owned_jobs.not_sent(connection, **claim, next_due=self._retry_at(current),
+                                    earlier_prompt=job["prompt_sha256"])
             elif not isinstance(failure, queue_client.Rejected):
                 owned_jobs.uncertain(connection, **claim)
             elif current["cancel_requested"]:

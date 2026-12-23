@@ -142,7 +142,7 @@ def test_an_expired_claim_keeps_nothing_until_the_next_poll(bench):
 
 def test_the_schema_refuses_a_malformed_record(bench):
     job_id = bench.start()
-    for change in ("prompt_sha256 = 'abc'", "answer_cut = 2", "answer_cut = NULL"):
+    for change in ("prompt_sha256 = 'abc'", "answer_cut = 2", "answer_cut = NULL", "answer_cut = 1"):
         with pytest.raises(IntegrityError):
             bench.sql(f"UPDATE owned_jobs SET {change} WHERE id = :id", id=job_id)
 
@@ -185,6 +185,35 @@ def test_a_resend_keeps_the_hash_of_the_messages_sent_last(bench):
     bench.drain(worker)
     assert bench.state(job_id) == ("submitted", None)
     assert bench.job(job_id)["prompt_sha256"] == hashlib.sha256(b'[{"content":"second","role":"user"}]').hexdigest()
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_messages_that_never_left_change_no_hash(bench, monkeypatch, cancelled):
+    asked = ["first"]
+
+    def load(connection, job):
+        return [{"role": "user", "content": asked[0]}]
+
+    new, away = bench.start(), Provider("http://127.0.0.1:1", timeout=0.2)
+    bench.drain(bench.worker(away, load=load))
+    assert (bench.state(new), bench.job(new)["prompt_sha256"]) == (("queued", "queue_unreachable"), None)
+    bench.queue.lose_acknowledgement = True
+    bench.drain(bench.worker(load=load))
+    before = bench.job(new)["prompt_sha256"]
+    assert bench.state(new)[0] == "uncertain" and before
+    asked[0] = "second"
+    bench.retry(new)
+    submit = queue_client.submit
+
+    def cancel_first(*args):
+        if cancelled:
+            bench.cancel(new)
+        return submit(*args)
+
+    monkeypatch.setattr(queue_client, "submit", cancel_first)
+    bench.drain(bench.worker(away, load=load))
+    assert bench.state(new)[0] == ("cancelled" if cancelled else "queued")
+    assert bench.job(new)["prompt_sha256"] == before
 
 
 # --- Logs and failed writes ---------------------------------------------------
@@ -231,6 +260,15 @@ def test_a_failed_import_check_logs_no_answer(bench, caplog, tmp_path, monkeypat
     stage = bench.one("SELECT id, raw_output FROM import_stages WHERE import_id = :id", id=draft["id"])
     assert stage["id"] in caplog.text and "ValueError" in caplog.text and SECRET not in caplog.text
     assert stage["raw_output"] is None
+
+
+def test_a_failed_evaluation_step_logs_no_value(full, monkeypatch, caplog):
+    def fails(connection, *_):
+        connection.execute(text("INSERT INTO evaluation_runs (id, state) VALUES (:secret, 'x')"), {"secret": SECRET})
+
+    monkeypatch.setattr(evaluation_queue, "_step", fails)
+    full.attempt("toast", content={"recipes": []})
+    assert "Evaluation run" in caplog.text and "IntegrityError" in caplog.text and SECRET not in caplog.text
 
 
 @pytest.mark.parametrize("column", ["answer", "state"])

@@ -10,7 +10,6 @@ Every function takes a connection, except `advance`, which the worker calls betw
 from datetime import datetime, timezone
 import hashlib
 import json
-import logging
 import math
 import statistics
 import time
@@ -21,8 +20,7 @@ from platform_app import evaluation, evaluation_workflows as workflows, owned_jo
 from platform_app.database import read_transaction, write_transaction
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import one
-
-log = logging.getLogger("stockpot.worker")
+from platform_app.worker_log import log_failure
 
 OWNER = "evaluation_run"
 # A job in one of these still has its own way to finish.
@@ -116,7 +114,7 @@ def advance(engine, at):
                 with connection.begin_nested():
                     _step(connection, run, at)
             except Exception:
-                log.exception("Evaluation run %s could not continue", run["id"])
+                log_failure("Evaluation run %s could not continue", run["id"])
                 _close_attempts(connection, run["household_id"], run["id"], at)
                 _end(connection, run["id"], "failed", "internal_error", at)
 

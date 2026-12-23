@@ -234,7 +234,7 @@ owner version on return. Superseded work cannot publish.
 
 `prompt_sha256` names the messages sent last. `answer` keeps the first 20,000
 characters of what the model said, also when it was refused, and `answer_cut` says
-that more came. Neither is in a reply, a log or an export. `forget` clears all three,
+that more came. No job reply, log or export holds them. `forget` clears all three,
 and an answer that arrives after a removal is not stored. [P23A3](tickets/P23A3.md#ready-check)
 
 ## Proposed relationships

@@ -321,7 +321,7 @@ def check(source, review_id, answer):
         first = error.errors()[0]
         # A field that is not ours is named by the answer, so its name stays out of the message.
         place = first["loc"][:-1] if first["type"] == "extra_forbidden" else first["loc"]
-        where = ".".join(str(part) for part in place)
+        where = ".".join(str(part) for part in place) or "engineering"
         raise owner_work.Invalid(f"{SHAPE} {where}: {first['msg']}") from None
     if not graph["actions"]:
         raise owner_work.Invalid("The answer holds no action. Answer unknown instead.")

@@ -31,7 +31,7 @@ SCHEMA = Feature(ddl=(
         execution TEXT,
         prompt_sha256 TEXT CHECK (length(prompt_sha256) = 64),
         answer TEXT,
-        answer_cut INTEGER NOT NULL DEFAULT 0 CHECK (answer_cut IN (0, 1)),
+        answer_cut INTEGER NOT NULL DEFAULT 0 CHECK (answer_cut = 0 OR (answer_cut = 1 AND answer IS NOT NULL)),
         result TEXT,
         created_at REAL NOT NULL,
         updated_at REAL NOT NULL,
