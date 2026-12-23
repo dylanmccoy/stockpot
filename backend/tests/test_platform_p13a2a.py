@@ -837,6 +837,17 @@ def test_a_name_taught_under_either_form_can_be_forgotten(kitchen, retired, surv
         "capability": "food.identity", "subject": unknown}).status_code == 404
 
 
+def test_a_name_taught_between_two_merges_can_be_forgotten(kitchen):
+    a, b, c = (kitchen.food(name, form=form) for name, form in (("Basil leaves", "fresh"), ("Basil dust", "dried"), ("Basil", "")))
+    kitchen.send(f"/catalog/foods/{a}/aliases", {"name": "Green leafy"})
+    kitchen.merge(a, b)
+    kitchen.recipe("Soup", {"food": "Green leafy", "food_id": b})
+    kitchen.merge(b, c)
+    subject = subject_key("identity", "green leafy", "dried")
+    assert only(kitchen.taught("food.identity", subject))["result"] == b
+    kitchen.forget("food.identity", subject)
+
+
 def test_an_old_recipe_saves_unchanged(kitchen, pair):
     a, c = pair
     leek = kitchen.food("Leek")
