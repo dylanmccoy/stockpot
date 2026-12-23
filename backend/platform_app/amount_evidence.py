@@ -82,34 +82,42 @@ OPENING = re.compile(
     r"(?:(?:(?:pour|spoon|drizzle|sprinkle|brush|scatter|grate|ladle)\s+(?:over|on)|"
     rf"(?!{BOUND}\b)[a-z]+(?:\s+(?:in|out|on|together|through|with))?)\s+)?"
     r"(?:(?:the|another|a further)\s+)?", re.I)
+# What a cook fills, one or several.
+# "The remaining 1" is a tin or an egg. "The remaining 1/2 cup" and "another 1 cup" are amounts.
+FILLED = (r"(?:tin|pan|tray|dish|mould|mold|cake|loaf|layer|bowl|ramekin|pot|sheet|case|jar|glass|one|"
+          rf"1(?![\d./]*\d|\s*(?:{UNIT_WORDS})\b))")
+SEVERAL = r"(?:tins|pans|trays|dishes|moulds|molds|cakes|loaves|layers|bowls|ramekins|pots|sheets|cases|jars|glasses|ones)"
+ORDINAL = r"(?:others?|next|last|final|remaining|second|third|fourth|fifth|sixth|2nd|3rd|[4-9]th)"
 DENY = re.compile(
-    r"\b(?:each|every|all (?:of|the|your|these|those|\d)|larger|bigger|smaller|per|apiece|a time|both|twice|thrice|times|doubl\w*|tripl\w*|lots?|batch(?:es)?|"
+    r"\b(?:each|every|larger|bigger|smaller|per|apiece|a time|both|twice|thrice|times|doubl\w*|tripl\w*|lots?|batch(?:es)?|"
     r"additions?|portions?|halv\w*|divid\w*|split\w*|repeat\w*|again|more|less|fewer|about|around|"
     r"roughly|approx\w*|nearly|almost|maybe|perhaps|or|even|up to|at (?:least|most)|give or take|"
     r"generous\w*|scant\w*|heap\w*|odd|some|little|bit|optional\w*|taste|needed|required|necessary|desired|"
-    r"extra|plus|minus|intervals?|if)\b|[~±]|(?:\d\s*|-)ish\b",
+    r"extra|plus|minus|intervals?|if|"
+    # "60 g butter in the tins": some for each of them.
+    rf"(?:in|into|on|onto|over|among|between)\s+(?:all\s+)?(?:of\s+)?(?:the\s+|your\s+)?(?:\w+\s+)?{SEVERAL})\b|[~±]|"
+    r"(?:\d\s*|-)ish\b",
     re.I)
 # Said anywhere in the step, these repeat what an earlier sentence did.
 REPEATED = re.compile(
     r"\b(?:each|every|per|apiece|a time|twice|thrice|times|repeat\w*|again|batch(?:es)?|intervals?|"
     r"do the same|(?:the )?same (?:for|with|to|in|on|into)|do (?:this|that|it) (?:again|too|for|with|to|in|on)|"
     r"from time to time|now and then|as you go|likewise|similarly|ditto)\b", re.I)
-# What a cook fills. "In another bowl, whisk the eggs" starts other work. Named any other way, a second one takes the
-# same again: "Then the second tin."
-FILLED = r"(?:tin|pan|tray|dish|mould|mold|cake|loaf|layer|bowl|ramekin|pot|sheet|case|jar|glass|one|1)"
-SEVERAL = r"(?:tins|pans|trays|dishes|moulds|molds|cakes|loaves|layers|bowls|ramekins|pots|sheets|cases|jars|glasses|ones)"
-ORDINAL = r"(?:others?|next|last|final|remaining|second|third|fourth|fifth|sixth|2nd|3rd|[4-9]th)"
+# A second place, named without other work for it, takes the same again: "Then the second tin." "Whisk the eggs in
+# another bowl" and "In another bowl, whisk the eggs" are other work.
+PLACE = rf"(?:(?:the|a|your)\s+{ORDINAL}|another|1 more)\s+(?:\w+\s+)?(?:{FILLED}|{SEVERAL})"
 AGAIN = re.compile(
-    rf"(?<!\bin )(?<!\binto )\b(?:(?:(?:the|a)\s+{ORDINAL}|another|1 more)\s+(?:\w+\s+)?(?:{FILLED}|{SEVERAL})|"
-    rf"(?:the|a)\s+(?:other|second)(?=\s*(?:$|[.,;!?]))|{FILLED}\s+(?:number\s+)?[2-9])\b|"
-    rf"\b(?:in|into)\s+(?:(?:the|a)\s+{ORDINAL}|another)\s+(?:\w+\s+)?(?:{FILLED}|{SEVERAL})\b(?!,\s*[a-z])|"
-    rf"\b(?:in|into|on|onto|over|among|between)\s+(?:the\s+|your\s+)?(?:\w+\s+)?{SEVERAL}\b", re.I)
+    rf"(?<!\bin )(?<!\binto )\b(?:{PLACE}|{FILLED}\s+(?:number\s+)?[2-9]|rest of (?:the|your)\s+{SEVERAL})\b|"
+    r"(?<!side, then )(?<!side then )(?<!side and then )\b(?:the|a)\s+(?:other|second)(?=\s*(?:$|[.,;!?]))|"
+    rf"(?:[.,;]|\b(?:then|and|also|now))\s*(?:in|into)\s+{PLACE}(?=\s*(?:$|[.;!?]))", re.I)
 # An amount with no food after it can be more of the same: "and 20 g to finish", "the remaining 60 g", "20 g (cold)".
-# "the flour (100 g)" has its food before it.
+# "the flour (100 g)" has its food before it, and "1 tsp. salt" after it.
 UNNAMED = re.compile(
-    rf"(?:(?<![\w./(]){NUM}\s*(?:{UNIT_WORDS})\b\.?|\b(?:remaining|last|final)\s+{NUM})"
-    rf"(?!\s*[(/]\s*\d)(?!\s+of\s+(?!(?:it|them|this|that|these)\b))"
-    rf"(?:{END}|(?=\s+(?:when|off|cold|warm|melted|softened|\w+ly|more|extra)\s*(?:$|[^\w\s]|(?:it|the)\b)))", re.I)
+    rf"(?<![\w./(]){NUM}\s*(?:{UNIT_WORDS})\b(?:\s*$|\.(?=\s*$|\s+(?-i:[A-Z]))|\s*[,;:!?]|\s*\((?!\s*(?:about\s+)?{NUM})|"
+    r"\s+of\s+(?:it|them|this|that|these)\b|"
+    r"\s+(?:and|or|then|plus|in|into|to|with|for|over|on|onto|at|from|until|before|after|as|so|while|once|when|without|"
+    r"off|now|later|just|more|extra)\b|\s+(?:aside|back|cold|warm|melted|softened|\w+ly)\s*(?:$|[.,;:!?]))|"
+    rf"\b(?:remaining|last|final)\s+{NUM}\s*(?:$|[.,;:!?](?!\d))", re.I)
 
 
 def _whole_sentence(text, start, phrase_start, end):
@@ -177,11 +185,12 @@ def _plain_beside(text, match, unit_end, others=()):
     stop = SENTENCE_END.search(text, match.end())
     tail = text[match.end():stop.start() if stop else len(text)]
     tail = MEASURES.sub(" ", SECOND_MEASURE_AFTER.sub(" ", tail, count=1))
-    nearest = [clause for clause in CLAUSE.split(tail) if clause.strip()][:2]
+    clauses = [clause for clause in CLAUSE.split(tail) if clause.strip()]
     other = "|".join(_name(food).replace("?P<name>", "?:") for food in others) or r"(?!)"
     # "60 g butter, then the eggs, 1 at a time": the eggs go in one by one.
-    if len(nearest) == 2 and ONE_AT_A_TIME.fullmatch(nearest[1]) and re.fullmatch(rf"\s*(?:and\s+)?then\s+(?:the\s+)?(?:{other})\s*", nearest[0], re.I):
-        nearest.pop()
+    if len(clauses) > 1 and ONE_AT_A_TIME.fullmatch(clauses[1]) and re.fullmatch(rf"\s*(?:and\s+)?then\s+(?:the\s+)?(?:{other})\s*", clauses[0], re.I):
+        del clauses[1]
+    nearest = clauses[:2]
     # A range or an alternative right after the name: "60 g butter to 80 g", "or up to 80 g".
     ranged = rf"\s*[,;(/]?\s*{JOINER}\s*(?:(?:up to|even|maybe|perhaps|about|around|roughly|approximately)\s+)?{NUM}"
     return not (BEFORE.search(text[:start]) or HEDGED_BEFORE.search(text[:start])

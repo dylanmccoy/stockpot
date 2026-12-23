@@ -1407,7 +1407,8 @@ def test_a_change_keeps_what_it_leaves_out(client):
     "Put 60 g butter in the first tin, then the next tin.", "Put 60 g butter in a tin. Then the last tin.",
     "Put 60 g butter in a tin. Then the remaining tins.", "Put 60 g butter in a tin. Then tin two.",
     "Put 60 g butter in a tin. Then the 2nd tin.", "Put 60 g butter in a tin. Then one more tin.",
-    "Put 60 g butter in a tin. Then the other.",
+    "Put 60 g butter in a tin. Then the other.", "Put 60 g butter in a tin, then in another tin.",
+    "Put 60 g butter in a tin. Then the rest of the tins.", "Put 60 g butter in a tin, then your second tin.",
     # An amount without a food can be more of the same.
     "Melt 60 g butter and 20 g to finish.", "Melt 60 g butter. Add the remaining 60 g.",
     "Melt 60 g butter and 20 g before serving.", "Melt 60 g butter. Add the last 20 g gradually.",
@@ -1415,7 +1416,7 @@ def test_a_change_keeps_what_it_leaves_out(client):
     "Melt 60 g butter. Add 20 g when it foams.", "Melt 60 g butter. Add 20 g off the heat.",
     "Melt 60 g butter. Stir in another 20 g at the end.", "Melt 60 g butter, then 20 g for the top.",
     "Melt 60 g butter. Keep back 20 g.", "Melt 60 g butter. Finish with 20 g of it.",
-    "Melt 60 g butter. Add the remaining 1.",
+    "Melt 60 g butter. Add the remaining 1.", "Melt 60 g butter. Add 20 g just before serving.",
 ])
 def test_an_amount_the_step_may_mean_differently_is_not_read(client, step):
     auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "60")
@@ -1431,7 +1432,14 @@ def test_an_amount_the_step_may_mean_differently_is_not_read(client, step):
     "Melt 60 g butter. Cook for another minute.", "Melt 60 g butter. Add the remaining butter.",
     "Melt 60 g butter, then the eggs.", "Melt 60 g butter. Add the other ingredients.",
     "Melt 60 g butter. Add the sugar (25 g).", "Melt 60 g butter. Add 2 cups of warm milk.",
-    "Melt 60 g butter. Add 25 g (1 oz) sugar.",
+    "Melt 60 g butter. Add 25 g (1 oz) sugar.", "Melt 60 g butter. Add 1 cup (about 250 ml) milk.",
+    "Melt 60 g butter. Add 1 tsp. salt.", "Melt 60 g butter. Add 2 cups all-purpose flour.",
+    "Melt 60 g butter. Add a 400 g can of tomatoes.", "Melt 60 g butter. Fry 100 g back bacon.",
+    "Melt 60 g butter. Add the remaining 1/2 cup sugar.", "Melt 60 g butter. Add another 1 cup flour.", "Melt 60 g butter. Add the remaining 1.5 cups flour.",
+    "Melt 60 g butter. Baste for the last 5 to 10 minutes.", "Melt 60 g butter. Whisk the eggs in another bowl.",
+    "Melt 60 g butter. In another bowl whisk the eggs.", "Melt 60 g butter. Ladle into bowls.",
+    "Melt 60 g butter. Leave to cool in the tins for 10 minutes.", "Melt 60 g butter. Fry on one side, then the other.",
+    "Melt 60 g butter with the sugar until all the sugar has dissolved.",
 ])
 def test_ordinary_wording_around_an_amount_does_not_block_it(client, step):
     auth, recipe, conversion = split_one(client, "200 g butter", step, "200", "g", "60")
@@ -1467,6 +1475,7 @@ def test_a_marked_amount_is_read_past_the_next_food(client, step, text):
     ("Allow 60 g butter to 100 g flour.", "60 g butter"), ("Add 60 g butter to 200 g flour.", "60 g butter"),
     ("Add 60 g butter, 1 at a time.", "60 g butter"), ("Add 60 g butter, then stir, 1 at a time.", "60 g butter"),
     ("Add 60 g butter, then the eggs, 1 more at a time.", "60 g butter"),
+    ("Add 60 g butter, then the eggs, 1 at a time, or 80 g.", "60 g butter"),
     ("Add 60 g butter to the bowls of flour, 1 at a time.", "60 g butter"),
     # What comes from the butter can be its fat, or what is thrown away.
     ("Pour off 60 g from the butter.", "60 g from the butter"), ("Take 60 g from the butter.", "60 g from the butter"),
