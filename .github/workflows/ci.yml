@@ -168,6 +168,9 @@ jobs:
           browser: "true"
       - run: npx playwright test --config playwright.platform.config.ts --shard ${{ matrix.shard }}
         working-directory: frontend
+        env:
+          # Tests per shard, so slow files do not land together. Sizes are relative and only affect speed.
+          PWTEST_SHARD_WEIGHTS: "39:25:33:43"
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
