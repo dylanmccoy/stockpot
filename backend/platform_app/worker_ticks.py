@@ -118,7 +118,8 @@ class Worker:
                                  detail="This version has no workflow for the check.")
                     return None
                 # The intent is committed before anything leaves this process.
-                values.update(state="sending", problem=None, detail=None)
+                values.update(state="sending", problem=None, detail=None,
+                              prompt_sha256=owned_jobs.prompt_hash(work["payload"]["messages"]))
             self._update(connection, stage["id"], **values)
         return kind, stage, work
 
@@ -176,6 +177,9 @@ class Worker:
             current = self._held(connection, stage)
             if not current:
                 return
+            if isinstance(failure, queue_client.NotSent):
+                # A row that reached the queue is never sent again, so there is no earlier hash to put back.
+                self._update(connection, current["id"], prompt_sha256=None)
             if current["state"] == "cancelled":
                 if job_id:
                     self._release(connection, current, external_id=job_id, next_at=0)
@@ -238,14 +242,17 @@ class Worker:
 
     def _complete(self, connection, stage, view, execution):
         values = {"provider_status": "completed", "execution": execution}
+        try:
+            content, missing = queue_client.answer(view), None
+        except ValueError as error:
+            content, missing = None, str(error)
+        if content is not None:
+            values["raw_output"], values["raw_output_cut"] = owned_jobs.kept(content)
         if queue_client.substituted(view, json.loads(stage["requested"])):
             return self._finish(connection, stage, "failed", problem="model_substituted",
                                 detail="The queue ran a different model than the one selected.", **values)
-        try:
-            content = queue_client.answer(view)
-        except ValueError as error:
-            return self._finish(connection, stage, "failed", problem="invalid_result", detail=str(error), **values)
-        values["raw_output"] = content[:owned_jobs.RAW_LIMIT]
+        if content is None:
+            return self._finish(connection, stage, "failed", problem="invalid_result", detail=missing, **values)
         outcome = import_decisions.evaluate(stage["task"], content, self._evidence(connection, stage),
                                             json.loads(stage["scope"]))
         if outcome.decisions:

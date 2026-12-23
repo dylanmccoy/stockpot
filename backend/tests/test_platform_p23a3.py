@@ -32,6 +32,7 @@ from tests.test_platform_p23b1a import dataset
 bench = p22a1b.bench
 LIMIT = 20_000
 SECRET = "grandmother plum cake"  # No quote, which SQL would double.
+HASH = "5ec7e7" * 10 + "5ec7"  # Of the messages of an import check.
 
 
 def kept(bench, job_id):
@@ -662,6 +663,8 @@ def test_no_job_reply_or_export_holds_an_answer(full, dataset):
     corrected = full.corrected(full.imported(full.page("1 cup rye")), "2 cups rye", "3 cups rye")
     run = full.rows("SELECT id FROM evaluation_runs")[0]["id"]
     full.sql("UPDATE owned_jobs SET answer = :secret", secret=SECRET)  # Also the answers that were accepted.
+    full.sql("UPDATE import_stages SET raw_output = :secret, raw_output_cut = 1, prompt_sha256 = :hash",
+             secret=SECRET, hash=HASH)
     exchange = full.alice.post(f"/api/recipes/{recipe['id']}/prompt-exchanges", json={"operation_id": full.key()}).json()
 
     names = {"recipe_id": recipe["id"], "engineering_conversion_id": review["id"], "source_id": source["id"],
@@ -707,7 +710,9 @@ def test_no_job_reply_or_export_holds_an_answer(full, dataset):
         "operation_id": full.key(), "version": review["version"]})
     assert allowed.status_code == replies["regenerate"].status_code == replies["reject"].status_code == 200
     manifest_text = json.dumps(create_platform_backup(full.platform.path, full.platform.path.parent / "b")["manifest"])
-    leaks = [name for name, reply in replies.items() if SECRET in reply.text]
+    own = [HASH, *(row["prompt_sha256"] for row in full.rows("SELECT prompt_sha256 FROM owned_jobs") if row["prompt_sha256"])]
+    leaks = [name for name, reply in replies.items()
+             if any(word in reply.text for word in (SECRET, "raw_output", "answer_cut", *own))]
     assert leaks == [] and SECRET not in manifest_text
 
 

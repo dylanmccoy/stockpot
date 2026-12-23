@@ -29,7 +29,10 @@ SCHEMA = Feature(ddl=(
         provider_status TEXT,
         execution TEXT,
         result TEXT,
+        prompt_sha256 TEXT CHECK (length(prompt_sha256) = 64),
         raw_output TEXT,
+        raw_output_cut INTEGER NOT NULL DEFAULT 0
+            CHECK (raw_output_cut = 0 OR (raw_output_cut = 1 AND raw_output IS NOT NULL)),
         remote_cancel TEXT CHECK (remote_cancel IN ('requested', 'confirmed', 'unconfirmed')),
         backoff INTEGER NOT NULL DEFAULT 0,
         next_at REAL NOT NULL,
