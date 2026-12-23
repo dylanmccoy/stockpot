@@ -167,21 +167,31 @@ def response_errors(source, document):
     return []
 
 
-def _has_exact_amount(line):
+def _reading_problem(line):
+    """Why a complete graph cannot give this line a total, or None."""
+    requirements = _read_requirements(line)
+    if len(requirements) > 1:
+        return "This line has more than one ingredient. Split it before completing the graph."
+    if not requirements or not all(choice["amount"].get("value") or choice["amount"].get("sum")
+                                   for choice in requirements[0]["choices"]):
+        return "The source gives no exact amount."
+    return None
+
+
+def _read_requirements(line):
+    """The line's requirements, or none when any of its wording is unread."""
     interpretation = line.get("interpretation") or {}
     if interpretation.get("source_text") not in (None, line["text"]):
-        return False  # The reading describes wording the line no longer has.
+        return []  # The reading describes wording the line no longer has.
     if line.get("unresolved") or interpretation.get("needs_review") or interpretation.get("unresolved"):
-        return False
+        return []
     requirements = interpretation.get("requirements") or []
     if not requirements:
         parsed = interpret(line["text"]).model_dump()
         if parsed.get("needs_review") or parsed.get("unresolved"):
-            return False
+            return []
         requirements = parsed.get("requirements") or []
-    return bool(requirements) and all(
-        choice["amount"].get("value") or choice["amount"].get("sum")
-        for requirement in requirements for choice in requirement["choices"])
+    return requirements
 
 
 def field_warnings(source, document, passages):
@@ -201,8 +211,9 @@ def field_warnings(source, document, passages):
         found.append({"kind": kind, "field": field, "subject": subject, "message": message})
 
     for identity, line in lines.items():
-        if not _has_exact_amount(line):
-            flag("reading", "ingredients." + identity, line["text"], "The source gives no exact amount.")
+        problem = _reading_problem(line)
+        if problem:
+            flag("reading", "ingredients." + identity, line["text"], problem)
         if not uses[("ingredient", identity)]:
             flag("allocation", "ingredients." + identity, line["text"], "No action uses this ingredient.")
     covered = {a["step_id"] for a in actions}
