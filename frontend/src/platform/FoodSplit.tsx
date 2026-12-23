@@ -273,6 +273,7 @@ export function FoodSplit({
         if (done) onSplit(done.source_id, done.survivor_id);
       } catch (e) {
         if (whyRefused(e)?.code === "preview_changed") {
+          setSaving(false);
           const nothing = "Nothing was split, because these foods changed. ";
           try {
             const dropped = await askAgain();
@@ -440,7 +441,7 @@ export function FoodSplit({
             : shown && " Your answers are still here."}
         </p>
       )}
-      {!shown && !busy && (
+      {!busy && (!shown || (error && !isChecked())) && (
         <button type="button" onClick={check}>
           Try again
         </button>

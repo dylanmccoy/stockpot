@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from platform_app import cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, split_answers, stock_check
 from platform_app.database import one, write_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Pick, Use, reading
+from platform_app.measurement_evidence import every_entry
 from platform_app.measurements import trusted_estimates
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -113,21 +114,38 @@ def _live(c, household, identity, stored):
         dish = {"dish_id": snapshot["review"]["recipe_id"], **{name: snapshot["plan"][name] for name in ("uses", "batches")}}
         # A prepared row is about a linked use, and there is one for each balance that the use takes from.
         use_of = {line.view["line_id"]: food_uses.use_line(line.path) for line in meal_deductions.prepared_lines(dish)}
+        others = _measured_for_others(c, household)
         for row in snapshot["review"]["rows"]:
             place = None, use_of.get(row["requirement_id"], row["requirement_id"])
             if place in assigned:
-                _assign(row, assigned, place)
+                _assign(row, assigned, place, others(assigned.last(place).food))
     return snapshot
 
 
-def _assign(row, assigned, place):
-    """Take a reviewed row from the food that it was assigned to, out of the same balances of that food."""
+def _measured_for_others(c, household):
+    """Finds the measurements that are about any food but this one, or that a split left with none."""
+    redirects = food_redirects.saved(c, household)
+    entries = [entry for entry in every_entry(c, {"household_id": household}) if entry.get("food_id")]
+    return lambda food: {entry["id"] for entry in entries if entry.get("unassigned") or (
+        food_redirects.resolve(redirects, entry["food_id"]) != food_redirects.resolve(redirects, food))}
+
+
+def _assign(row, assigned, place, others):
+    """Take a reviewed row from the food that it was assigned to, out of the same balances of that food.
+
+    An amount that was worked out with a measurement of the other food says nothing about this one, so it is unknown.
+    """
     answer, former = assigned.last(place), row["food_id"]
     meal_deductions.rename(row, answer)
+    measured = {each["id"] for source in row["deduction_resources"] for each in (source["conversion"] or {}).get("evidence", ())}
+    if measured & others:
+        row.update(status="unknown", unit=None, needed=None, requested=None, allocated=None, shortfall=None, shortfall_min=None,
+                   default_skip=True, deduction_resources=[])
+        return
     if assigned.food(place, former) == answer.food:
         for source in row["deduction_resources"]:
             source["key"][0] = answer.food
-    else:  # Another food was planned, and its measurements do not hold for this one.
+    else:  # Another food was planned, in balances of its own.
         row["deduction_resources"] = draw_down.stored_sources([{
             "key": (answer.food, row["unit"], "", ""), "factor": 1, "conversion": None, "estimated": False}]) if row["unit"] else []
 

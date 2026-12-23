@@ -19,8 +19,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from platform_app import (
-    catalog, cook_plan, food_merge_commit, food_merge_undo, food_redirects, groceries, learning_evidence, measurement_evidence, meals,
-    recipes,
+    catalog, cook_plan, food_merge_commit, food_merge_undo, food_redirects, groceries, learning_evidence, meal_completion, meals,
+    measurement_evidence, recipes,
 )
 from platform_app.catalog_values import key
 from platform_app.draw_down import quantity
@@ -445,6 +445,9 @@ class _Split(food_merge_undo.Work):
             case _:
                 for (scope, line), food in foods.items():
                     self._route(use.kind, use.place, food, scope, line)
+                if use.kind == "cook_session":  # A review of these parts still names the other food.
+                    meal_completion.drop_reviews(self.connection, use.place, {scope for scope, _ in foods},
+                                                 "The foods of this cook review were split. Review the meal again.")
 
     def _repick(self, choice, food):
         execute(self.connection, """UPDATE learning_overrides SET value=:food WHERE household_id=:h AND owner_id=:o

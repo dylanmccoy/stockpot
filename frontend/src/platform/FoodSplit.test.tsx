@@ -356,6 +356,20 @@ test("shows what a split settles by itself", async () => {
   ]);
 });
 
+test("an answer that could not be checked can be sent again", async () => {
+  const ask = answering([plan]);
+  const { user } = await show({ [PREVIEW]: inTurn(ask, lost, ask) });
+  await user.click(screen.getByRole("radio"));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Your answers are still here.",
+  );
+  expect(confirm()).toHaveAttribute("aria-disabled", "true");
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await enabled();
+  expect(screen.getByRole("radio")).toBeChecked();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
 test("lists every open question, also beyond 50", async () => {
   const many = Array.from({ length: 60 }, (_, n) => ({
     ...plan,
@@ -415,6 +429,27 @@ test("keeps the answers that still apply when the foods changed", async () => {
   await user.click(confirm());
   await waitFor(() => expect(onUndone).toHaveBeenCalled());
   expect(sent(calls, SPLIT)[1].body.preview_digest).toBe("two");
+});
+
+test("does not say it is splitting once the server refused", async () => {
+  let answer: () => void = () => undefined;
+  const ask = answering([plan], "two");
+  const { user } = await show({
+    [PREVIEW]: inTurn(
+      answering([plan]),
+      answering([plan]),
+      (body: Record<string, unknown>) =>
+        new Promise((resolve) => (answer = () => resolve(ask(body)))),
+      ask,
+    ),
+    [SPLIT]: refuse(409, { code: "preview_changed", message: "Old" }),
+  });
+  await user.click(screen.getByRole("radio"));
+  await enabled();
+  await user.click(confirm());
+  await screen.findByText("Checking your answers…");
+  answer();
+  await screen.findByText(/Nothing was split, because these foods changed/);
 });
 
 test("asks again when a question is gone before its answer arrives", async () => {

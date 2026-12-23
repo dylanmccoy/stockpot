@@ -116,13 +116,14 @@ class Reader:
                              } if capability == "measurement.estimate" else {}
 
     def read(self, key, event, identity):
-        item = _extract(self.connection, self.household, self.capability, key, event, identity, self.redirects, self.measurements)
-        for answer in self.answers.get(identity, ()) if item else ():
+        answers = self.answers.get(identity, ())
+        item = _extract(self.connection, self.household, self.capability, key, event, identity, self.redirects, self.measurements, answers)
+        for answer in answers if item else ():
             item = as_live(answer.moves(), self.capability, item) if answer.food else replace(item, excluded=True)
         return item
 
 
-def _extract(connection, household, capability, key, event, identity, redirects, measurements):
+def _extract(connection, household, capability, key, event, identity, redirects, measurements, answers):
     if capability == "food.choice":
         return food_choice(connection, household, key, event, identity)
     if capability == "food.identity":
@@ -144,7 +145,11 @@ def _extract(connection, household, capability, key, event, identity, redirects,
                     AND kind='substitute' AND (household_id IS NULL OR household_id=:h)""",
                     id=sub.get("relation_id"), h=household)
                 # The relationship can still name a food that was merged into the chosen one, or the other way round.
-                if relation and event.result in food_redirects.alike(redirects, relation["source_id"]):
+                # So can the one that a split parted from it since.
+                named = set(food_redirects.alike(redirects, relation["source_id"])) if relation else set()
+                for answer in reversed(answers):
+                    named |= set(answer.merged) if named & set(answer.merged) else set()
+                if relation and event.result in named:
                     return Evidence(relation["target_id"], event.result, event.alternatives, event.suggestion,
                                     event.time, event.choice, identity)
         return None

@@ -198,18 +198,18 @@ def complete(engine, actor, identity, payload, clock):
         if len(_recorded_scopes(connection, identity)) == len(snapshot["scopes"]):
             cook_sessions.close(connection, identity, "completed")
         else:
-            _drop_reviews(connection, identity, chosen)
+            drop_reviews(connection, identity, chosen, "A part of this cook review was recorded. Review what is left.")
             cook_sessions.advance(connection, identity)
         return identity, {"cook_record": made}
     return cook_sessions.write(engine, actor, payload, "cook_session.complete", change, cook_session_id=identity)
 
 
-def _drop_reviews(connection, identity, recorded):
-    """Discard every pending review of a part that is now recorded, whoever made it."""
+def drop_reviews(connection, identity, scopes, reason):
+    """Discard every pending review of one of these parts, whoever made it."""
     for row in execute(connection, "SELECT id, review FROM meal_cook_reviews WHERE cook_session_id=:id",
                        id=identity).mappings().all():
-        if recorded & {scope["scope_id"] for scope in json.loads(row["review"])["scopes"]}:
-            cook_sessions.discard_review(connection, row["id"], "A part of this cook review was recorded. Review what is left.")
+        if scopes & {scope["scope_id"] for scope in json.loads(row["review"])["scopes"]}:
+            cook_sessions.discard_review(connection, row["id"], reason)
 
 
 def _untaken(line, edit):

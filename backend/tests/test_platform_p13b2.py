@@ -571,7 +571,7 @@ def test_resuming_a_meal_repeats_no_recorded_charge(kitchen, stocked):
     kitchen.split(merged, kitchen.shares(merged), {"id": question["id"], "food_id": a})
     old = kitchen.client.post(f"/api{url}/complete", json={
         "operation_id": "old", "version": 2, "review_id": pending["id"], "deduct": True, "edits": []})
-    assert (old.status_code, old.json()["detail"]["code"]) == (409, "stock_changed")
+    assert old.status_code == 404 and "Review the meal again" in old.text
     shown = record(2)
     assert [(line["food"], only(line["changes"])["food_id"]) for line in only(shown["scopes"])["lines"]] == [
         ("Garden scallions", a), ("Market scallions", b)]
@@ -631,6 +631,46 @@ def test_what_a_batch_makes_is_kept_as_its_assigned_food(kitchen):
     reviewed = kitchen.send(f"/cook-sessions/{session['id']}/cook-reviews", {"version": 1})
     output = only([scope["output"] for scope in reviewed["scopes"] if scope["output"]])
     assert [(food["id"], food["linked"]) for food in output["foods"] if food["linked"]] == [(a, True)]
+
+
+@pytest.mark.parametrize("measured", ["b", "a", "assigned"])
+def test_a_routed_line_uses_no_measurement_of_the_other_food(kitchen, pair, measured):
+    """B weighs 80 g a cup. The review was worked out with that while the foods were one."""
+    a, b = pair
+    kitchen.stock(a, "500")
+    if measured != "assigned":
+        entry(kitchen, {"a": a, "b": b}[measured], "80", "before")
+    merged = kitchen.merge(a, b)
+    if measured == "assigned":
+        entry(kitchen, b, "80", "later")
+    soup = kitchen.recipe("Soup", {"food": "Garden scallions", "food_id": a, "amount": {"value": "2", "unit": "cup"}}, convention="metric")
+    planned = {line: {**chosen, "measurement_context": "level"} for line, chosen in kitchen.checked(soup)["selections"].items()}
+    reviewed = kitchen.review(soup, kitchen.put(f"/recipes/{soup['id']}/cooking-plan", {
+        "base_revision": soup["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [], "selections": planned}))
+    assert only(reviewed["rows"])["requested"] == "160"
+    kitchen.split(merged, *kitchen.name_food(merged, a, "cook_review"), *(
+        kitchen.name_food(merged, a, "evidence") if measured == "assigned" else ()))
+    row = only(only(kitchen.get(f"/recipes/{soup['id']}/cook-reviews")["cook_reviews"])["rows"])
+    known = measured != "b"
+    assert (row["food_id"], row["requested"], row["default_skip"]) == (a, "160" if known else None, not known)
+    kitchen.send("/cook-records", {"review_id": reviewed["id"]})
+    assert kitchen.on_hand(a) == ("340" if known else "500")
+
+
+def test_a_pending_meal_review_of_a_routed_line_is_replaced(kitchen, stocked):
+    a, b = stocked
+    merged = kitchen.merge(a, b)
+    session = cook_session(kitchen.client, [dish_of(kitchen.cook("Soup", (a, "40")), id="soup")])
+    url = f"/cook-sessions/{session['id']}"
+    pending = kitchen.send(url + "/cook-reviews", {"version": 1})
+    kitchen.split(merged, *kitchen.name_food(merged, a, "cook_session"))
+    assert kitchen.get(url + "/cook-reviews")["cook_reviews"] == []
+    refused = kitchen.client.post(f"/api{url}/complete", json={
+        "operation_id": "old", "version": 1, "review_id": pending["id"], "deduct": False, "edits": []})
+    assert (refused.status_code, refused.json()["detail"]["message"]) == (404, "This cook review was replaced or discarded. Review the meal again.")
+    again = kitchen.send(url + "/cook-reviews", {"version": 1})
+    done = kitchen.send(url + "/complete", {"version": 1, "review_id": again["id"], "deduct": False, "edits": []})
+    assert "Garden scallions" in json.dumps(done["cook_record"]) and b not in json.dumps(done["cook_record"]["scopes"])
 
 
 def test_a_routed_line_shows_its_food(kitchen, stocked):
@@ -713,6 +753,26 @@ def test_a_routed_choice_counts_for_its_food_only(kitchen, pair):
     assert sizes(kitchen, a, b) == [("75", 3), (None, 1)]
     exported = {json.loads(event["result"])["size"] for event in kitchen.taught("purchase.size", size_of(a))}
     assert exported == {"75"}
+
+
+@pytest.mark.parametrize("answer", ["a", None])
+def test_a_routed_substitution_counts_for_its_food(kitchen, pair, answer):
+    a, b = pair
+    leek = kitchen.food("Leek")
+    relation = kitchen.relate(a, leek, kind="substitute", quantity_factor="1", requested_unit="g", substitute_unit="g")
+    merged = kitchen.merge(a, b)
+    kitchen.recipe("Soup", {"food": "Market scallions", "food_id": b, "amount": {"value": "10", "unit": "g"}, "substitution": {
+        "requested_food": "Leek", "relation_id": relation, "quantity_factor": "1", "requested_amount": {"value": "10", "unit": "g"}},
+        "selection_evidence": {"suggestion": None, "alternatives": [b, "food:garlic"]}})
+    question = only(kitchen.questions(merged, "learned_preference"))
+    assert question["capability"] == "food.substitution"
+    kitchen.split(merged, *kitchen.name_food(merged, a, "recipe_revision"), {"id": question["id"], "food_id": answer and a})
+    learned = kitchen.explain("food.substitution", leek)
+    assert learned["counts"]["deliberate"] == (1 if answer else 0)
+    assert learned["value"] is None or learned["value"] == a
+    # Also one that counts for neither food can be exported and deleted.
+    assert len(kitchen.taught("food.substitution", leek)) == 1
+    assert kitchen.send("/learning/delete", {"capability": "food.substitution", "subject": leek})["deleted_count"] == 1
 
 
 def entry(kitchen, food, grams, key, **changes):
