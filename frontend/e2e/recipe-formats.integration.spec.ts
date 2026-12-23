@@ -156,7 +156,12 @@ test("switching formats keeps the chosen scale", async ({ page, request }) => {
     page.getByRole("table", { name: /engineering table/i }),
   ).toContainText("200 g");
   await page.getByRole("button", { name: "Traditional", exact: true }).click();
-  await expect(page.getByText("200 g", { exact: true })).toBeVisible();
+  // The availability table shows the same amount once it loads.
+  await expect(
+    page
+      .getByRole("region", { name: "Ingredients", exact: true })
+      .getByText("200 g", { exact: true }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "Engineering", exact: true }).click();
   await expect(
     page.getByRole("table", { name: /engineering table/i }),
