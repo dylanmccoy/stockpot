@@ -341,7 +341,10 @@ for (const [size, viewport] of [
       await panel.getByLabel("Cooking scale", { exact: true }).fill("3");
       await button(page, "Preview plan").click();
       await expect(links.getByText("Plan: 300 g of sauce")).toBeVisible();
-      await expect(links.getByText("Plan: 1500 g")).toBeVisible();
+      // The plain recipe's oats were never read, so they do not scale and nor does its yield.
+      const makes = (amount: string) =>
+        kind === "graph" ? "Plan: " + amount : /^Plan: Not worked out/;
+      await expect(links.getByText(makes("1500 g"))).toBeVisible();
       await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
       await button(page, "Save cooking plan").click();
       await expect(page.getByText("Cooking plan saved.")).toBeVisible();
@@ -352,7 +355,7 @@ for (const [size, viewport] of [
       await expect(links.getByText("100 g of sauce")).toBeVisible();
       await expect(links.getByText("Plan: 200 g of sauce")).toBeVisible();
       await expect(links.getByText("Bowl — 500 g")).toBeVisible();
-      await expect(links.getByText("Plan: 1000 g")).toBeVisible();
+      await expect(links.getByText(makes("1000 g"))).toBeVisible();
       if (kind === "graph") {
         await expect(actions).toContainText("80 g oats 80Plan: 160 g");
         await expect(actions).toContainText(STIR);

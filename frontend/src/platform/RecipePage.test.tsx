@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { EngineeringInput, Recipe } from "./api";
 import { renderPanel, serve } from "./fakeServer";
-import { linkOf, recipeOf } from "./mealGraph.fixture";
+import { dishOf, linkOf, recipeOf } from "./mealGraph.fixture";
 import type { PlanUse } from "./PlanBatches";
 import type { CookPlanView } from "./RecipeFormat";
 import { RecipePage } from "./RecipePage";
@@ -39,12 +39,16 @@ const planned: PlanUse[] = [
     { demand: "473176473/1000000", demand_unit: "ml" },
   ),
 ];
-const plan = (over: Partial<CookPlanView> = {}): CookPlanView => ({
-  revision_id: "rev1",
-  scale: "2",
-  uses: planned,
-  ...over,
-});
+const plan = (over: Partial<CookPlanView> = {}): CookPlanView => {
+  const { scale = "2" } = over;
+  return {
+    revision_id: "rev1",
+    scale,
+    uses: planned,
+    requirements: dishOf("d", dinner().document, scale).requirements,
+    ...over,
+  };
+};
 
 let saved: CookPlanView;
 beforeEach(() => {
@@ -208,7 +212,10 @@ test("a scaled plan without an amount for a link says so", async () => {
   );
 });
 
-/** A line's foods. Each lists the author's choices, as "80 g oats" or "80 g oats or 60 g rye". */
+/**
+ * A line's foods. Each lists the author's choices, as "80 g oats" or "80 g oats or 60 g rye".
+ * Foods get the line's ID and a number, and choices another: "oats0" offers "oats00" and "oats01".
+ */
 const lineOf = (id: string, text: string, foods: string[]) => ({
   id,
   text,
@@ -228,8 +235,11 @@ const lineOf = (id: string, text: string, foods: string[]) => ({
     unresolved: [],
   } as never,
 });
-/** Oats go in twice, by amount and as the rest. A mix of nuts goes in by halves. */
-function porridge(complete = true): Recipe {
+/**
+ * Oats go in twice, by amount and as the rest. Nuts go in by halves. The server lets a graph
+ * complete only when each total has one food and equal choices, so the others stay drafts.
+ */
+function porridge(complete: boolean): Recipe {
   const from = (source_id: string) => ({
     source: "ingredient" as const,
     source_id,
@@ -252,11 +262,15 @@ function porridge(complete = true): Recipe {
       version: 1,
       title: "Porridge",
       ingredients: [
-        lineOf("oats", "80 g oats", ["80 g oats or 60 g rye or 80 g barley"]),
-        lineOf("nuts", "5 g walnuts and 5 g pecans", [
-          "5 g walnuts",
-          "5 g pecans",
+        lineOf("oats", "80 g oats", [
+          complete ? "80 g oats or 80 g barley" : "80 g oats or 60 g rye",
         ]),
+        complete
+          ? lineOf("nuts", "10 g walnuts", ["10 g walnuts"])
+          : lineOf("nuts", "5 g walnuts and 5 g pecans", [
+              "5 g walnuts",
+              "5 g pecans",
+            ]),
       ],
       steps: [{ id: "s", text: "Soak 30 g oats, then add the rest." }],
       outputs: [
@@ -288,13 +302,14 @@ type Row = NonNullable<CookPlanView["requirements"]>[number];
 type Change = Partial<Omit<Row, "selection">> & {
   selection?: Partial<Row["selection"]>;
 };
-/** The server's plan for the porridge. `amounts` are its five inputs in order. */
+/** The server's plan for a porridge. `amounts` are its five inputs in order. */
 function porridgePlan(
+  recipe: Recipe,
   scale: string,
   amounts: Array<string | null | "omitted">,
   changes: Record<string, Change> = {},
 ): CookPlanView {
-  const { ingredients, engineering } = porridge().document;
+  const { ingredients, engineering } = recipe.document;
   return {
     revision_id: "rev1",
     scale,
@@ -340,29 +355,33 @@ const yields = () =>
   linked()
     .getAllByRole("listitem")
     .map((i) => i.textContent);
-const WRITTEN = [
+const written = ({ document }: Recipe) => [
   "80 g oats 30",
-  "5 g walnuts and 5 g pecans 1/2 of total",
+  document.ingredients[1].text + " 1/2 of total",
   "80 g oats (remainder)",
   "Soak bowl 60",
   "Soak bowl ",
 ];
+const DOUBLED = ["60", "10", "100", "120", null];
+const UNSCALED =
+  "Plan: Not worked out, because the plan does not simply scale the whole recipe";
 
 test.each([true, false])(
   "actions and the yield follow the plan's scale beside what was written (complete: %s)",
   async (complete) => {
     const recipe = porridge(complete);
-    saved = porridgePlan("2", ["60", "10", "100", "120", null]);
+    const lines = written(recipe);
+    saved = porridgePlan(recipe, "2", DOUBLED);
     const view = renderPanel(page({ recipe }));
     await loaded();
     for (const kitchen of [false, true]) {
       view.rerender(page({ recipe, kitchen }));
       expect(inputs()).toEqual([
-        WRITTEN[0] + "Plan: 60 g",
-        WRITTEN[1] + "Plan: 10 g",
-        WRITTEN[2] + "Plan: 100 g",
-        WRITTEN[3] + "Plan: 120 g",
-        WRITTEN[4],
+        lines[0] + "Plan: 60 g",
+        lines[1] + "Plan: 10 g",
+        lines[2] + "Plan: 100 g",
+        lines[3] + "Plan: 120 g",
+        lines[4],
       ]);
       expect(yields()).toEqual([
         "Porridge — 500 gPlan: 1000 g",
@@ -375,164 +394,226 @@ test.each([true, false])(
   },
 );
 
-const OWN =
-  "Porridge — 500 gPlan: Not worked out, because its amounts do not all change alike";
-const plain = ["30", "5", "50", "60", null];
-test.each<[string, CookPlanView, Array<string | null>, string]>([
-  [
-    "at the recipe's own size",
-    porridgePlan("1", plain),
-    ["", "", "", ""],
-    "Porridge — 500 g",
-  ],
-  [
-    "with the cook's own factor for the oats",
-    porridgePlan("2", ["90", "10", "150", "120", null], {
-      oats0: {
-        scale_factor: "3",
-        display: "240 g",
-      },
-    }),
-    ["Plan: 90 g", "Plan: 10 g", "Plan: 150 g", "Plan: 120 g"],
-    OWN,
-  ],
-  [
-    "with oats that stay as written, by the cook or the recipe",
-    porridgePlan("2", ["30", "10", "50", "120", null], {
-      oats0: {
-        scale_factor: "1",
-        display: "80 g",
-      },
-    }),
-    ["", "Plan: 10 g", "Plan: 50 g", "Plan: 120 g"],
-    OWN,
-  ],
-  [
-    "without the oats",
-    porridgePlan("1", ["omitted", "5", "omitted", "60", null], {
-      oats0: { included: false },
-    }),
-    ["Plan: Omitted", "", "Plan: Omitted", ""],
-    OWN,
-  ],
-  [
-    "without one of two foods",
-    porridgePlan("1", ["30", null, "50", "60", null], {
-      nuts0: { included: false },
-    }),
-    ["", "Plan: amount unknown", "", ""],
-    OWN,
-  ],
-  [
-    "with a substitute of another strength",
-    porridgePlan("1", plain, {
+type Case = {
+  graph: "complete" | "draft";
+  scale: string;
+  amounts: Array<string | null>;
+  changes?: Record<string, Change>;
+  /** The plan's notes on the two oats, the nuts between them and the measured bowl. */
+  notes: string[];
+  made: string;
+};
+const SAME = ["30", "5", "50", "60", null];
+const cases: Record<string, Case> = {
+  "at the recipe's own size": {
+    graph: "complete",
+    scale: "1",
+    amounts: SAME,
+    notes: ["", "", "", ""],
+    made: "",
+  },
+  "with a factor of its own for the oats": {
+    graph: "complete",
+    scale: "2",
+    amounts: ["90", "10", "150", "120", null],
+    changes: { oats0: { scale_factor: "3", display: "240 g" } },
+    notes: ["Plan: 90 g", "Plan: 10 g", "Plan: 150 g", UNSCALED],
+    made: UNSCALED,
+  },
+  "with oats that never scale": {
+    graph: "complete",
+    scale: "2",
+    amounts: ["30", "10", "50", "120", null],
+    changes: { oats0: { scale_factor: "1", display: "80 g" } },
+    notes: ["", "Plan: 10 g", "Plan: 50 g", UNSCALED],
+    made: UNSCALED,
+  },
+  "without the oats": {
+    graph: "complete",
+    scale: "1",
+    amounts: ["omitted", "5", "omitted", "60", null],
+    changes: { oats0: { included: false } },
+    notes: ["Plan: Omitted", "", "Plan: Omitted", UNSCALED],
+    made: UNSCALED,
+  },
+  "without one of two foods": {
+    graph: "draft",
+    scale: "1",
+    amounts: ["30", null, "50", "60", null],
+    changes: { nuts0: { included: false } },
+    notes: ["", "Plan: amount unknown", "", UNSCALED],
+    made: UNSCALED,
+  },
+  "with a stronger substitute": {
+    graph: "complete",
+    scale: "1",
+    amounts: SAME,
+    changes: {
       oats0: {
         food: "millet",
         display: "120 g",
         scale_factor: "3/2",
         selection: { substitute: "millet", substitution_factor: "3/2" },
       },
-    }),
-    [
+    },
+    notes: [
       "Plan: 45 g millet (substitute)",
       "",
       "Plan: 75 g millet (substitute)",
-      "",
+      UNSCALED,
     ],
-    OWN,
-  ],
-  [
-    "with a like-for-like substitute",
-    porridgePlan("2", ["60", "10", "100", "120", null], {
-      oats0: { food: "millet", selection: { substitute: "millet" } },
-    }),
-    [
-      "Plan: 60 g millet (substitute)",
-      "Plan: 10 g",
-      "Plan: 100 g millet (substitute)",
-      "Plan: 120 g",
-    ],
-    "Porridge — 500 gPlan: 1000 g",
-  ],
-  [
-    "with an alternative that has its own amount",
-    porridgePlan("1", plain, {
+    made: UNSCALED,
+  },
+  "with an alternative the server found equal": {
+    graph: "complete",
+    scale: "2",
+    amounts: DOUBLED,
+    changes: {
+      oats0: { food: "barley", selection: { choice_id: "oats01" } },
+    },
+    notes: ["Plan: 60 g barley", "Plan: 10 g", "Plan: 100 g barley", UNSCALED],
+    made: UNSCALED,
+  },
+  "with an alternative nobody compared": {
+    graph: "draft",
+    scale: "1",
+    amounts: SAME,
+    changes: {
       oats0: {
         food: "rye",
         display: "60 g",
         selection: { choice_id: "oats01" },
       },
-    }),
-    ["Plan: rye, amount unknown", "", "Plan: rye, amount unknown", ""],
-    OWN,
-  ],
-  [
-    "with an alternative of the same amount",
-    porridgePlan("1", plain, {
-      oats0: {
-        food: "barley",
-        display: "80 g",
-        selection: { choice_id: "oats02" },
-      },
-    }),
-    ["Plan: 30 g barley", "", "Plan: 50 g barley", ""],
-    "Porridge — 500 g",
-  ],
-  [
-    "with a substitute for one of two foods",
-    porridgePlan("1", plain, {
+    },
+    notes: [
+      "Plan: rye, amount unknown",
+      "",
+      "Plan: rye, amount unknown",
+      UNSCALED,
+    ],
+    made: UNSCALED,
+  },
+  "with a substitute for one of two foods": {
+    graph: "draft",
+    scale: "1",
+    amounts: SAME,
+    changes: {
       nuts1: { food: "almonds", selection: { substitute: "almonds" } },
-    }),
-    ["", "Plan: 5 g, with almonds (substitute)", "", ""],
-    "Porridge — 500 g",
-  ],
-  [
-    "with a stronger substitute for one of two foods",
-    porridgePlan("1", plain, {
+    },
+    notes: ["", "Plan: 5 g, with almonds (substitute)", "", UNSCALED],
+    made: UNSCALED,
+  },
+  "with a stronger substitute for one of two foods": {
+    graph: "draft",
+    scale: "1",
+    amounts: SAME,
+    changes: {
       nuts1: {
         food: "almonds",
         scale_factor: "2",
         selection: { substitute: "almonds", substitution_factor: "2" },
       },
-    }),
-    ["", "Plan: amount unknown, with almonds (substitute)", "", ""],
-    OWN,
-  ],
-])(
+    },
+    notes: [
+      "",
+      "Plan: amount unknown, with almonds (substitute)",
+      "",
+      UNSCALED,
+    ],
+    made: UNSCALED,
+  },
+};
+test.each(Object.entries(cases))(
   "a plan %s reads true at every action and yield",
-  async (_, next, notes, made) => {
-    saved = next;
-    renderPanel(page({ recipe: porridge() }));
+  async (_, { graph, scale, amounts, changes, notes, made }) => {
+    const recipe = porridge(graph === "complete");
+    saved = porridgePlan(recipe, scale, amounts, changes);
+    renderPanel(page({ recipe }));
     await loaded();
-    expect(inputs()).toEqual(WRITTEN.map((text, i) => text + (notes[i] ?? "")));
-    expect(yields()[0]).toBe(made);
+    expect(inputs()).toEqual(
+      written(recipe).map((text, i) => text + (notes[i] ?? "")),
+    );
+    expect(yields()[0]).toBe("Porridge — 500 g" + made);
   },
 );
 
-test("a yield is not scaled past a result the recipe always takes the same of", async () => {
-  const recipe = porridge();
-  const share = recipe.document.engineering!.actions[1].inputs[1];
-  share.scale_mode = "fixed";
-  saved = porridgePlan("2", ["60", "10", "100", "60", null]);
+test.each(["1", "2"])("part of a line is unread at scale %s", async (scale) => {
+  const recipe = porridge(false);
+  recipe.document.ingredients[0].interpretation!.unresolved = [
+    "plus 1 tbsp for greasing",
+  ];
+  saved = porridgePlan(recipe, scale, scale === "1" ? SAME : DOUBLED);
   renderPanel(page({ recipe }));
   await loaded();
-  expect(inputs()[3]).toBe(WRITTEN[3]);
-  expect(yields()[0]).toBe(OWN);
+  const said = scale === "1" ? "" : UNSCALED;
+  expect(inputs()[3]).toBe(written(recipe)[3] + said);
+  expect(yields()[0]).toBe("Porridge — 500 g" + said);
+});
+
+test("a line nobody read keeps the yield from scaling", async () => {
+  const recipe = porridge(false);
+  saved = porridgePlan(recipe, "2", DOUBLED);
+  recipe.document.ingredients.push({ id: "x", text: "a little of this" });
+  renderPanel(page({ recipe }));
+  await loaded();
+  expect(
+    screen.getByText("Plan: Not scaled, amount not recognised"),
+  ).toBeVisible();
+  expect(yields()[0]).toBe("Porridge — 500 g" + UNSCALED);
+});
+
+test("an action that takes a whole line without an amount claims none", async () => {
+  const recipe = porridge(true);
+  const [soak] = recipe.document.engineering!.actions;
+  soak.inputs[1] = { source: "ingredient", source_id: "nuts" };
+  recipe.document.engineering!.totals.pop();
+  saved = porridgePlan(recipe, "2", ["60", null, "100", "120", null]);
+  renderPanel(page({ recipe }));
+  await loaded();
+  expect(inputs()[1]).toBe("10 g walnuts ");
+});
+
+test("a share the recipe holds shows what the plan gives it", async () => {
+  const recipe = porridge(true);
+  const [soak, stir] = recipe.document.engineering!.actions;
+  soak.inputs[1] = {
+    ...soak.inputs[1],
+    scale_mode: "custom",
+    custom_factor: "2",
+  };
+  saved = porridgePlan(recipe, "1", ["30", "10", "50", "60", null]);
+  const view = renderPanel(page({ recipe }));
+  await loaded();
+  expect(inputs()[1]).toBe(written(recipe)[1] + "Plan: 10 g");
+
+  // The bowl gives the same 60 g at every scale, so nobody knows what the rest makes.
+  stir.inputs[1].scale_mode = "fixed";
+  delete soak.inputs[1].scale_mode;
+  view.rerender(
+    page({
+      recipe,
+      plan: porridgePlan(recipe, "2", ["60", "10", "100", "60", null]),
+    }),
+  );
+  await waitFor(() => expect(inputs()[0]).toMatch("Plan: 60 g"));
+  expect(inputs()[3]).toBe(written(recipe)[3]);
+  expect(yields()[0]).toBe("Porridge — 500 g" + UNSCALED);
 });
 
 test("actions follow a preview at once, and never a plan for an earlier revision", async () => {
-  const recipe = porridge();
-  saved = {
-    ...porridgePlan("2", ["60", "10", "100", "120", null]),
-    revision_id: "rev0",
-  };
+  const recipe = porridge(true);
+  const lines = written(recipe);
+  saved = { ...porridgePlan(recipe, "2", DOUBLED), revision_id: "rev0" };
   const view = renderPanel(page({ recipe }));
   await screen.findByText(/^Your saved plan is for an earlier revision/);
-  expect(inputs()).toEqual(WRITTEN);
+  expect(inputs()).toEqual(lines);
   expect(yields()[0]).toBe("Porridge — 500 g");
   view.rerender(
-    page({ recipe, plan: porridgePlan("3", ["90", "15", "150", "180", null]) }),
+    page({
+      recipe,
+      plan: porridgePlan(recipe, "3", ["90", "15", "150", "180", null]),
+    }),
   );
-  await waitFor(() => expect(inputs()[0]).toBe(WRITTEN[0] + "Plan: 90 g"));
+  await waitFor(() => expect(inputs()[0]).toBe(lines[0] + "Plan: 90 g"));
   expect(yields()[0]).toBe("Porridge — 500 gPlan: 1500 g");
 });

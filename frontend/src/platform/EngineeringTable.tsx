@@ -38,7 +38,7 @@ export type PlanNote = {
   factor: string;
   /** The food the plan takes instead of the one written. */
   food?: string;
-  /** Set when that food has an amount of its own, which no action's share was written for. */
+  /** Set when nobody checked that food's amount against the one the actions share out. */
   ownAmount?: boolean;
 };
 
@@ -120,6 +120,11 @@ export const unitIn = (
     : graph.actions.flatMap((a) => a.outputs).find((o) => o.id === source_id)
         ?.unit;
 
+/** Whether a line asks for several foods, so that a change to one is not a change to the line. */
+export const severalFoods = (doc: Document, line: string) =>
+  (doc.ingredients.find((l) => l.id === line)?.interpretation?.requirements
+    .length ?? 0) > 1;
+
 /**
  * What a plan gives one input of an action: an amount, "omitted", or null when nobody can tell.
  * The diagrams, paper and the list of actions all ask here, so they never disagree.
@@ -135,10 +140,7 @@ export function plannedInput(
   const same = (i: { source: string; source_id: string }) =>
     i.source === input.source && i.source_id === input.source_id;
   const changes = notes?.get(input.source_id) ?? [];
-  // A change to one of several foods does not apply to a whole line.
-  const shared =
-    (doc.ingredients.find((l) => l.id === input.source_id)?.interpretation
-      ?.requirements.length ?? 0) > 1;
+  const shared = severalFoods(doc, input.source_id);
   const note = shared ? undefined : changes[0];
   // The server keeps authored input order, so repeats match by position.
   const resolved = scaled.filter((i) => i.action_id === action.id && same(i))[
@@ -395,12 +397,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     if (shown && shown !== unknown) return shown;
     // The plan could not settle this line, so its authored amount would mislead.
     if (scaled && input.source === "ingredient") return null;
-    const unit =
-      input.source === "ingredient"
-        ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit
-        : outputs.get(input.source_id)?.unit;
     if (input.quantity !== undefined)
-      return formatAmount(input.quantity, unit, scaleOf(input.source_id));
+      return formatAmount(
+        input.quantity,
+        unitIn(graph!, input),
+        scaleOf(input.source_id),
+      );
     const output = outputs.get(input.source_id);
     return output?.quantity !== undefined
       ? formatAmount(output.quantity, output.unit, scaleOf(output.id))

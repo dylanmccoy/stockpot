@@ -3,11 +3,13 @@ import type {
   ComponentUse,
   Document,
   EngineeringAction,
+  EngineeringInput,
   RecipeOutput,
 } from "./api";
 import {
   formatAmount,
   plannedInput,
+  severalFoods,
   sumAmounts,
   unitIn,
   UNRESOLVED,
@@ -32,31 +34,17 @@ const besides = (details: string[] = []) =>
       : [];
   });
 
-/** The food a plan takes for a requirement instead of the first one written, if any. */
-const foodOf = ({ food, choices, selection }: Requirement) =>
-  selection.substitute
-    ? food + " (substitute)"
-    : selection.choice_id !== choices[0]?.id
-      ? food
-      : undefined;
+/** Whether a plan takes another of the author's choices than the first. */
+const isAlternative = ({ choices, selection }: Requirement) =>
+  selection.choice_id !== choices[0]?.id;
 
-/** Whether the chosen alternative has another amount than the one the steps share out. */
-function hasOwnAmount(req: Requirement, document: Document) {
-  const choices =
-    document.ingredients
-      .find((l) => l.id === req.ingredient_id)
-      ?.interpretation?.requirements.find((r) => r.id === req.id)?.choices ??
-    [];
-  const chosen = choices.find((c) => c.id === req.selection.choice_id);
-  const [first] = choices;
-  return (
-    !!chosen &&
-    chosen !== first &&
-    (["value", "min", "max", "unit"] as const).some(
-      (part) => (chosen.amount[part] ?? null) !== (first.amount[part] ?? null),
-    )
-  );
-}
+/** The food a plan takes for a requirement instead of the first one written, if any. */
+const foodOf = (req: Requirement) =>
+  req.selection.substitute
+    ? req.food + " (substitute)"
+    : isAlternative(req)
+      ? req.food
+      : undefined;
 
 /**
  * What a plan makes of one included food, or null when nothing it shows has changed. Lines
@@ -122,7 +110,8 @@ export function planNotes(
           text,
           factor: substitute ? substitution_factor : "1",
           food: foodOf(req),
-          ownAmount: hasOwnAmount(req, document),
+          // The server compares the choices of a line only once the graph is complete.
+          ownAmount: isAlternative(req) && !document.engineering?.complete,
         });
     }
   }
@@ -170,13 +159,46 @@ export function linkNote(
   return planned ? `${amountNeeded(planned)} of ${use.label}` : UNRESOLVED;
 }
 
+const NOT_WORKED_OUT =
+  "Not worked out, because the plan does not simply scale the whole recipe";
+
+/**
+ * Whether a plan only scales the ingredients as written. Nobody knows how much a changed
+ * recipe makes, so its results and yields have no planned amount.
+ */
+function onlyScales(
+  document: Document,
+  {
+    scale = "1",
+    requirements = [],
+  }: Pick<CookPlanView, "scale" | "requirements">,
+) {
+  const unread = document.ingredients.some(
+    ({ id, interpretation }) =>
+      !requirements.some((req) => req.ingredient_id === id) ||
+      !!interpretation?.unresolved.length,
+  );
+  return (
+    (toNumber(scale) === 1 || !unread) &&
+    requirements.every(
+      (req) =>
+        req.included &&
+        !foodOf(req) &&
+        toNumber(req.scale_factor) === toNumber(scale),
+    )
+  );
+}
+
+const isHeld = ({ scale_mode = "proportional" }: EngineeringInput) =>
+  scale_mode !== "proportional";
+
 /**
  * What the reader's plan gives one input of an action, or null when it keeps the amount as
- * written. The number is the one the engineering table shows.
+ * written. An ingredient's amount is the one the engineering table shows.
  */
 export function inputNote(
   document: Document,
-  plan: Pick<CookPlanView, "scale" | "engineering_inputs">,
+  plan: CookPlanView,
   notes: Map<string, PlanNote[]>,
   action: EngineeringAction,
   position: number,
@@ -191,56 +213,52 @@ export function inputNote(
   );
   if (planned === "omitted") return "Omitted";
   const changes = notes.get(input.source_id) ?? [];
-  const changed = toNumber(plan.scale ?? "1") !== 1 || changes.length > 0;
-  // Using a whole result, or a share of an unmeasured one, is not an unknown amount.
-  if (!planned && (input.source === "output" || !changed)) return null;
-  const amount = planned ?? "amount unknown";
-  const foods = changes.flatMap((note) => note.food ?? []);
-  const line = document.ingredients.find((l) => l.id === input.source_id);
-  if (foods.length && (line?.interpretation?.requirements.length ?? 0) > 1)
-    return `${amount}, with ${foods.join(" and ")}`;
-  if (foods.length)
-    return planned ? `${amount} ${foods[0]}` : `${foods[0]}, ${amount}`;
-  const same =
-    input.quantity !== undefined
-      ? formatAmount(input.quantity, unitIn(document.engineering!, input)) ===
-        planned
-      : !changed;
-  return same ? null : amount;
+  const graph = document.engineering!;
+  const written =
+    input.quantity !== undefined &&
+    formatAmount(input.quantity, unitIn(graph, input));
+  if (input.source === "output") {
+    // Using a whole result, or a share of an unmeasured one, is not an unknown amount.
+    if (!planned) return null;
+    if (!isHeld(input) && !onlyScales(document, plan)) return NOT_WORKED_OUT;
+    return planned === written ? null : planned;
+  }
+  // An action that takes a whole line without a total never had an amount to plan.
+  const measured =
+    input.quantity !== undefined ||
+    input.fraction !== undefined ||
+    !!input.remainder;
+  const amount = planned ?? (measured ? "amount unknown" : "");
+  const foods = changes.flatMap((note) => note.food ?? []).join(" and ");
+  if (foods && severalFoods(document, input.source_id))
+    return amount ? `${amount}, with ${foods}` : `with ${foods}`;
+  if (foods && !planned) return amount ? `${foods}, ${amount}` : foods;
+  if (foods) return `${amount} ${foods}`;
+  // A share the recipe holds can differ from what is written even at the recipe's own size.
+  const changed =
+    toNumber(plan.scale ?? "1") !== 1 ||
+    changes.length > 0 ||
+    graph.actions.some((a) =>
+      a.inputs.some((i) => i.source_id === input.source_id && isHeld(i)),
+    );
+  return !changed || !amount || amount === written ? null : amount;
 }
 
-/**
- * What the reader's plan makes of an output's yield, or null when it keeps it as written. A
- * yield belongs to the recipe's own proportions, so it scales only while every amount does.
- */
+/** What the reader's plan makes of an output's yield, or null when it keeps it as written. */
 export function yieldNote(
   output: RecipeOutput,
   document: Document,
-  { scale = "1", requirements = [] }: CookPlanView,
+  plan: CookPlanView,
 ) {
   if (!output.yield) return null;
-  const follows = (factor = "1") => toNumber(factor) === toNumber(scale);
-  const read = new Set(requirements.map((req) => req.ingredient_id));
-  const alike =
-    requirements.every(
-      (req) =>
-        req.included &&
-        follows(req.scale_factor) &&
-        toNumber(req.selection.substitution_factor) === 1 &&
-        !hasOwnAmount(req, document),
-    ) &&
-    // The factor of a line's requirement already counts what the steps hold of it.
-    (document.engineering?.actions ?? [])
-      .flatMap((action) => action.inputs)
-      .every(
-        ({ scale_mode = "proportional", custom_factor, source_id }) =>
-          scale_mode === "proportional" ||
-          read.has(source_id) ||
-          follows(scale_mode === "custom" ? custom_factor : "1"),
-      );
-  if (!alike)
-    return "Not worked out, because its amounts do not all change alike";
-  return follows("1")
+  const { scale = "1" } = plan;
+  const holdsResult = (document.engineering?.actions ?? []).some((action) =>
+    action.inputs.some((input) => input.source === "output" && isHeld(input)),
+  );
+  const atOwnSize = toNumber(scale) === 1;
+  if (!onlyScales(document, plan) || (holdsResult && !atOwnSize))
+    return NOT_WORKED_OUT;
+  return atOwnSize
     ? null
     : formatAmount(output.yield.amount, output.yield.unit, scale);
 }

@@ -58,7 +58,6 @@ export function RecipePage({
   onLibrary,
 }: Props) {
   const [planShown, setPlanShown] = useState<CookPlanView | null>(null);
-  const { document } = recipe;
   const applied =
     planShown?.revision_id === recipe.revision_id ? planShown : null;
   const notes = applied && planNotes(recipe, applied);
@@ -253,9 +252,10 @@ export function RecipePage({
         )}
       </RecipeFormat>
       <EngineeringSummary
-        document={document}
+        document={recipe.document}
         planNote={(action, position) =>
-          notes && beside(inputNote(document, applied, notes, action, position))
+          notes &&
+          beside(inputNote(recipe.document, applied, notes, action, position))
         }
       />
       <div className="linked-recipes">
@@ -264,7 +264,7 @@ export function RecipePage({
           document={recipe.document}
           planNote={(use) => applied && beside(linkNote(use, applied))}
           yieldNote={(output) =>
-            applied && beside(yieldNote(output, document, applied))
+            applied && beside(yieldNote(output, recipe.document, applied))
           }
           onOpen={onOpen}
         />
