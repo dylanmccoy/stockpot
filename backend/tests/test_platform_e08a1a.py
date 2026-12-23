@@ -328,15 +328,35 @@ def test_times_after_an_untimed_step_are_only_the_earliest(platform):
     assert plan["finish"] is None and plan["dishes"][0]["ready"] is None
 
 
-def test_a_batch_with_an_untimed_step_has_no_end(platform):
+def why(plan):
+    return {task["label"]: (task["start"], task["finish"], task["reason"]) for task in plan["tasks"]}
+
+
+def test_an_untimed_step_of_a_batch_marks_all_that_waits_for_it(platform):
     client = platform.register()
     red = child(client, action("simmer", "10", "20"), steps=["temp:blend"])
     pasta = recipe(client, "pasta", method(action("mix", "5"), components=[use(red, "200", action_id="mix")]))
-    plan = solve(frozen(client, pasta), plating_minutes="5")
-    assert by_label(plan) == {"Simmer": ("0", "30"), "Mix": (None, None), "Temp:blend.": (None, None),
-                              "Plating": (None, None)}
-    assert told(plan, "d1", "mix")["reason"] == "waits"
-    assert plan["dishes"] == [{"dish_id": "d1", "ready": None, "hold_minutes": None}]
+    salad = recipe(client, "salad", method(action("toss", "4")))
+    plan = solve(frozen(client, pasta, salad), plating_minutes="5")
+    marked = "after_untimed_step"
+    assert why(plan) == {"Simmer": ("0", "30", None), "Toss": ("10", "14", None), "Mix": ("30", "35", marked),
+                         "Temp:blend.": (None, None, "no_time"), "Plating": (None, None, "waits")}
+    blend = next(t["id"] for t in plan["tasks"] if t["kind"] == "step")
+    assert blend in told(plan, "d1", "mix")["depends_on"] and len(told(plan, "d1", "mix")["depends_on"]) == 2
+    assert (plan["finish"], plan["total_minutes"]) == (None, None)
+    assert plan["dishes"] == [{"dish_id": "d1", "ready": None, "hold_minutes": None},
+                              {"dish_id": "d2", "ready": "14", "hold_minutes": None}]
+
+    middle = child(client, action("stir", "5"), name="middle", components=[use(red, "400", action_id="stir")])
+    pie = recipe(client, "pie", method(action("fill", "5"), action("bake", "0", "40", after=["fill"]),
+                                       components=[use(middle, "200", action_id="fill")]))
+    found = why(solve(frozen(client, pie, operation="nested"), plating_minutes="0"))
+    assert (found["Stir"], found["Fill"], found["Bake"]) == (
+        ("30", "35", marked), ("35", "40", marked), ("40", "80", marked))
+
+    written = child(client, name="written", steps=["temp:blend"])
+    plain = recipe(client, "plain", method(action("mix", "5"), components=[use(written, "200", action_id="mix")]))
+    assert why(solve(frozen(client, plain, operation="plain"), plating_minutes="0"))["Mix"] == (None, None, "waits")
 
 
 def test_an_optional_action_goes_with_its_omitted_ingredients(platform):
@@ -362,6 +382,21 @@ def test_an_optional_action_goes_with_its_omitted_ingredients(platform):
     assert by_label(without) == {"Wash": ("0", "5"), "Toss": ("5", "8"), "Dress": ("8", "9")}
     assert (without["total_minutes"], without["lower_bound"], without["outcome"]) == ("9", "9", "met")
     assert told(without, "d1", "toss")["depends_on"] == ["d1:action:wash"]
+
+
+@pytest.mark.parametrize("changes, listed", [({"complete": False}, True), ({}, False)])
+def test_omitted_work_proves_nothing_impossible(changes, listed):
+    left = {**dish("d", action("mix", "5"), action("toast", "10", optional=True, inputs=[
+        {"source": "ingredient", "source_id": "nuts"}]), **changes),
+        "engineering_inputs": [{"action_id": "toast", "source": "ingredient", "source_id": "nuts", "omitted": True}]}
+    plan = planned(left, target="5")
+    assert (plan["lower_bound"], plan["outcome"]) == ("5", "unproven" if listed else "met")
+    assert [t["active_minutes"] for t in plan["tasks"] if t["line_id"] == "toast"] == (["10"] if listed else [])
+
+    # A linked recipe still goes into this action, so it stays.
+    left["document"]["components"] = [{"id": "x", "label": "Sauce", "action_id": "toast"}]
+    left["uses"] = [{"path": ["x"], "batch_id": None, "supply": {"made": "0", "unresolved": "1"}}]
+    assert planned(left, target="5")["outcome"] == "impossible"
 
 
 def test_a_target_with_missing_times():

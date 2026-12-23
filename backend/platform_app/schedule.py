@@ -38,7 +38,11 @@ class _Task:
     # Why it has no firm finish.
     reason: str | None = None
     waits_for: set = field(default_factory=set)
-    # Whether the recipe has a step without a time written before it, which its links leave out.
+    # Whether the cook left it out. Its minutes then prove nothing.
+    left_out: bool = False
+    # A written step beside timed actions, which its recipe's links leave out. It withholds no time from
+    # what follows, but marks it, so that nobody reads an earliest time as a firm one.
+    loose: bool = False
     after_untimed: bool = False
     # Set once everything before it is known.
     starts: bool = False
@@ -141,12 +145,18 @@ def _part(scope_id, dish_id, planned):
         later = set(order[order.index(unlinked[0]):])
         for a in recorded:
             actions[a["id"]].after_untimed = a["step_id"] in later
-    for name in _left_out(recorded, planned) if graph.get("complete") and not problem else ():
+    for name in _left_out(recorded, planned):
+        actions[name].left_out = True
+        if not graph.get("complete"):
+            continue  # Nothing says what else belongs to it, so it stays in the list.
         gone = actions.pop(name)
         for other in actions.values():
             if gone in other.waits_for:
                 other.waits_for = other.waits_for - {gone} | gone.waits_for
-    tasks = [*actions.values(), *(task("step", name, written[name]) for name in unlinked)]
+    steps = [task("step", name, written[name]) for name in unlinked]
+    for step in steps:
+        step.loose = step.settled and bool(actions)
+    tasks = [*actions.values(), *steps]
     return _Part(tasks or [task("recipe", None, document["title"])], actions, document.get("components", []))
 
 
@@ -198,15 +208,20 @@ class _Kitchen:
     """What the cook has started, in whole units of time, with one pair of hands."""
 
     def __init__(self, tasks, unit):
-        self.active = [int((task.active or 0) * unit) for task in tasks]
-        self.span = [active + int((task.passive or 0) * unit) for task, active in zip(tasks, self.active)]
+        def units(task, minutes):
+            return 0 if task.left_out or minutes is None else int(minutes * unit)
+
+        self.active = [units(task, task.active) for task in tasks]
+        self.span = [active + units(task, task.passive) for task, active in zip(tasks, self.active)]
         place = {task: index for index, task in enumerate(tasks)}
         self.after = [[] for _ in tasks]
         # A task without a start counts one more, so it never becomes ready.
-        self.waiting = [len(task.waits_for) + (not task.starts) for task in tasks]
+        self.waiting = [int(not task.starts) for task in tasks]
         for task in tasks:
             for prior in task.waits_for:
-                self.after[place[prior]].append(place[task])
+                if not prior.loose:
+                    self.after[place[prior]].append(place[task])
+                    self.waiting[place[task]] += 1
         # The longest path from the start of each task to the end of everything that follows it.
         self.path = self.span[:]
         for index in reversed(range(len(tasks))):
@@ -367,7 +382,11 @@ def _in_order(tasks):
 def _find_times(ordered):
     """Decide which tasks can have a start and a finish. Returns whether all of them can."""
     for task in ordered:
-        task.starts = task.settled and task.active is not None and all(prior.finishes for prior in task.waits_for)
+        task.after_untimed |= any(prior.loose or prior.after_untimed for prior in task.waits_for)
+        task.starts = (task.settled and task.active is not None
+                       and all(prior.finishes or prior.loose for prior in task.waits_for)
+                       # The end of plating is the finish, which an earliest time would give away.
+                       and not (task.kind == "plating" and task.after_untimed))
         if not task.finishes:
             task.reason = task.reason or "waits"
         elif task.after_untimed:
