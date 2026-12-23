@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from platform_app import evaluation_queue, queue_client
+from platform_app import evaluation_queue, owned_jobs, queue_client
 from platform_app.backup import create_platform_backup
 from platform_app.database import read_transaction
 from platform_app.owner_work import Refused, Superseded
@@ -187,8 +187,8 @@ def test_a_resend_keeps_the_hash_of_the_messages_sent_last(bench):
     assert bench.job(job_id)["prompt_sha256"] == hashlib.sha256(b'[{"content":"second","role":"user"}]').hexdigest()
 
 
-@pytest.mark.parametrize("cancelled", [False, True])
-def test_messages_that_never_left_change_no_hash(bench, monkeypatch, cancelled):
+@pytest.mark.parametrize("meanwhile", ["nothing", "cancelled", "forgotten"])
+def test_messages_that_never_left_change_no_hash(bench, monkeypatch, meanwhile):
     asked = ["first"]
 
     def load(connection, job):
@@ -205,15 +205,18 @@ def test_messages_that_never_left_change_no_hash(bench, monkeypatch, cancelled):
     bench.retry(new)
     submit = queue_client.submit
 
-    def cancel_first(*args):
-        if cancelled:
+    def interrupted(*args):
+        if meanwhile == "cancelled":
             bench.cancel(new)
+        elif meanwhile == "forgotten":
+            bench.write(owned_jobs.forget, household_id=bench.household, owner_kind=p22a1b.KIND, owner_id="o1",
+                        now=bench.clock())
         return submit(*args)
 
-    monkeypatch.setattr(queue_client, "submit", cancel_first)
+    monkeypatch.setattr(queue_client, "submit", interrupted)
     bench.drain(bench.worker(away, load=load))
-    assert bench.state(new)[0] == ("cancelled" if cancelled else "queued")
-    assert bench.job(new)["prompt_sha256"] == before
+    assert bench.state(new)[0] == ("queued" if meanwhile == "nothing" else "cancelled")
+    assert bench.job(new)["prompt_sha256"] == (None if meanwhile == "forgotten" else before)
 
 
 # --- Logs and failed writes ---------------------------------------------------
