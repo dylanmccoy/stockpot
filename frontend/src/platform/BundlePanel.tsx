@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { RequestError } from "./api";
 import { REMOVED } from "./redactionText";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
@@ -186,24 +192,31 @@ function Reviewed({
   );
 }
 
-function EntryView({
+/** Everything the file holds about one case. `children` shows its answers. */
+export function EntryView({
   entry,
+  name = entry.case_id,
   removals,
   reviewed,
   onReview,
+  children,
 }: {
-  entry: Entry;
+  entry: Omit<Entry, "expected">;
+  /** What to call the case on screen, if its ID says little. */
+  name?: string;
   removals: Removal[];
   reviewed: boolean;
   onReview: () => void;
+  children: ReactNode;
 }) {
-  const { input, expected, verification, versions } = entry;
+  const { input, verification, versions } = entry;
   return (
-    <article aria-label={"Case " + entry.case_id}>
-      <h5>{entry.case_id}</h5>
+    <article aria-label={"Case " + name}>
+      <h5>{name}</h5>
       <Removals items={removals} />
       <Facts
         rows={[
+          ["Case ID", entry.case_id],
           ["Split", entry.split],
           ["Family", entry.source_family],
           ["License", entry.license ?? noLicense],
@@ -227,15 +240,12 @@ function EntryView({
         className="exact-text"
         tabIndex={0}
         role="region"
-        aria-label={"Input of " + entry.case_id}
+        aria-label={"Input of " + name}
       >
         {input.text}
       </pre>
-      <h6>Expected title</h6>
-      <p>{expected.title}</p>
-      <Lines title="Expected ingredients" lines={expected.ingredients} />
-      <Lines title="Expected steps" lines={expected.steps} />
-      <Reviewed name={entry.case_id} checked={reviewed} onChange={onReview} />
+      {children}
+      <Reviewed name={name} checked={reviewed} onChange={onReview} />
     </article>
   );
 }
@@ -298,11 +308,11 @@ function sourceNames(sources: Source[]) {
   );
 }
 
-function save(file: Blob) {
+export function save(file: Blob, name: string) {
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;
-  link.download = FILE_NAME;
+  link.download = name;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -472,7 +482,7 @@ function BundleForm({ onClose }: { onClose: () => void }) {
           reviewed_import_ids: reviewed.imports,
         }),
       (file) => {
-        save(file);
+        save(file, FILE_NAME);
         setStatus(`${FILE_NAME} went to your browser’s downloads.`);
       },
       "The bundle could not be downloaded.",
@@ -668,7 +678,15 @@ function BundleForm({ onClose }: { onClose: () => void }) {
                   removals={removalsOf("case", entry.case_id)}
                   reviewed={reviewed.cases.includes(entry.case_id)}
                   onReview={() => review("cases", entry.case_id)}
-                />
+                >
+                  <h6>Expected title</h6>
+                  <p>{entry.expected.title}</p>
+                  <Lines
+                    title="Expected ingredients"
+                    lines={entry.expected.ingredients}
+                  />
+                  <Lines title="Expected steps" lines={entry.expected.steps} />
+                </EntryView>
               ))}
               {attachments.map((source, index) => {
                 const id = preview.attachment_import_ids[index];

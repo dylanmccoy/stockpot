@@ -115,8 +115,9 @@ Saved work that is still being edited.
 _Avoid_: proposal, review
 
 **Review**:
-The act of checking a proposal or draft before approving it. A cook review is
-the one saved review: the planned stock changes checked before a cook record is made.
+The act of checking a proposal or draft before approving it. Two are saved: a cook
+review, which checks the planned stock changes before a cook record is made, and the
+decision about a challenge case.
 _Avoid_: review for the proposal or draft itself
 
 ### Importing recipes
@@ -213,6 +214,16 @@ _Avoid_: export (unqualified), archive
 The cases of one imported evaluation bundle, kept apart from every other case. The
 screen calls them imported cases.
 _Avoid_: dataset (that is a registered one), manifest
+
+**Challenge case**:
+A result worth a second look, such as a disputed or unfamiliar one, with all evidence
+of the same input from the same source family. A person verifies or rejects it.
+_Avoid_: candidate (that is one saved line of unknown wording), defect
+
+**Source family**:
+The sources that copy each other, under one name. It starts as the web address, page
+or recipe a case came from, and a household can assign another.
+_Avoid_: recipe family, group
 
 **Qualification**:
 A saved judgment of whether repeated runs support reviewing one model against another.

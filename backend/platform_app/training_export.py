@@ -12,7 +12,7 @@ from typing import Annotated, Any, NamedTuple
 from fastapi import Depends, HTTPException, Response
 from pydantic import AfterValidator, Field, ValidationInfo, field_validator
 
-from platform_app import evaluation, evaluation_bundle, operations
+from platform_app import evaluation, evaluation_bundle, operations, source_families
 from platform_app.database import one, read_transaction
 from platform_app.lists import capped
 from platform_app.persistence import encode, execute, uid
@@ -72,8 +72,9 @@ class Standing:
         self.datasets = evaluation_bundle.read_datasets()
         self.cases = {(manifest_id, case["id"]): case for manifest_id, dataset in self.datasets.items()
                       for case in dataset.manifest["cases"]}
-        self.sealed = evaluation_bundle.sealed_cases(self.datasets).cases
-        self.regression = evaluation_bundle.sealed_cases(self.datasets, "regression").cases
+        families = source_families.read(connection, actor["household_id"])
+        self.sealed = evaluation_bundle.sealed_cases(self.datasets, families=families).cases
+        self.regression = evaluation_bundle.sealed_cases(self.datasets, "regression", families).cases
         self.decisions = _newest(connection, actor)
 
     def case(self, manifest_id, case_id) -> dict[str, Any]:
