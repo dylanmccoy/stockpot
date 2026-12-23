@@ -8,8 +8,11 @@ import type {
 } from "./api";
 import {
   formatAmount,
+  NOT_WORKED_OUT,
   plannedInput,
+  resultScale,
   severalFoods,
+  sharesResult,
   sumAmounts,
   unitIn,
   UNRESOLVED,
@@ -159,9 +162,6 @@ export function linkNote(
   return planned ? `${amountNeeded(planned)} of ${use.label}` : UNRESOLVED;
 }
 
-const NOT_WORKED_OUT =
-  "Not worked out, because the plan does not simply scale the whole recipe";
-
 const inputsOf = (document: Document) =>
   (document.engineering?.actions ?? []).flatMap((action) => action.inputs);
 
@@ -172,32 +172,6 @@ const heldAt = ({ scale_mode, custom_factor }: EngineeringInput) =>
     : scale_mode === "custom"
       ? custom_factor
       : undefined;
-
-/**
- * Whether a plan only scales the recipe as written, every line and share alike. Nobody knows
- * how much a changed recipe makes, so its results and yields have no planned amount.
- */
-function onlyScales(
-  document: Document,
-  {
-    scale = "1",
-    requirements = [],
-  }: Pick<CookPlanView, "scale" | "requirements">,
-) {
-  const follows = (factor: string) => toNumber(factor) === toNumber(scale);
-  const unread = document.ingredients.some(
-    ({ id, interpretation }) =>
-      !requirements.some((req) => req.ingredient_id === id) ||
-      !!interpretation?.unresolved.length,
-  );
-  return (
-    (toNumber(scale) === 1 || !unread) &&
-    requirements.every(
-      (req) => req.included && !foodOf(req) && follows(req.scale_factor),
-    ) &&
-    inputsOf(document).every((input) => follows(heldAt(input) ?? scale))
-  );
-}
 
 /**
  * What the reader's plan gives one input of an action, or null when it keeps the amount as
@@ -226,8 +200,8 @@ export function inputNote(
     formatAmount(input.quantity, unitIn(graph, input));
   if (input.source === "output") {
     // Using a whole result, or a share of an unmeasured one, is not an unknown amount.
-    if (!planned) return null;
-    if (!onlyScales(document, plan)) return NOT_WORKED_OUT;
+    if (!sharesResult(graph, input)) return null;
+    if (resultScale(plan, input.source_id) === null) return NOT_WORKED_OUT;
     return planned === written ? null : planned;
   }
   const uses = inputsOf(document).filter(
@@ -257,14 +231,10 @@ export function inputNote(
 }
 
 /** What the reader's plan makes of an output's yield, or null when it keeps it as written. */
-export function yieldNote(
-  output: RecipeOutput,
-  document: Document,
-  plan: CookPlanView,
-) {
+export function yieldNote(output: RecipeOutput, plan: CookPlanView) {
   if (!output.yield) return null;
-  if (!onlyScales(document, plan)) return NOT_WORKED_OUT;
-  const { scale = "1" } = plan;
+  const { scale = "1", yield_scale } = plan;
+  if (yield_scale === null) return NOT_WORKED_OUT;
   return toNumber(scale) === 1
     ? null
     : formatAmount(output.yield.amount, output.yield.unit, scale);

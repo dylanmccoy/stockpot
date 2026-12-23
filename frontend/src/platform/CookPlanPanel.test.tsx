@@ -79,6 +79,39 @@ test("an action's omitted line does not read as an unknown quantity", async () =
   ]);
 });
 
+test("a share of a result reads as not worked out in a changed plan", async () => {
+  const share = {
+    action_id: "stir",
+    action_label: "Stir",
+    source: "output",
+    source_id: "bowl",
+    source_label: "Bowl",
+    resolved_quantity: null,
+  };
+  request.mockResolvedValueOnce({
+    ...plan,
+    changed_results: ["bowl"],
+    engineering_inputs: [{ ...share, quantity: "60" }, share],
+  });
+  const graph = { complete: false, totals: [], actions: [] };
+  renderPanel(
+    <CookPlanPanel
+      recipe={{
+        ...recipe,
+        document: { ...recipe.document, engineering: graph },
+      }}
+    />,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Open cooking plan" }),
+  );
+  const lines = await screen.findAllByText(/^Stir · /);
+  expect(lines.map((line) => line.textContent)).toEqual([
+    "Stir · Bowl Not worked out, because the plan does not simply scale the whole recipe",
+    "Stir · Bowl Unknown quantity",
+  ]);
+});
+
 test("explicit choices and scaling are submitted separately from the recipe", async () => {
   const user = userEvent.setup();
   request
