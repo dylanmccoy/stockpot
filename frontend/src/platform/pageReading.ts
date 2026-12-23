@@ -23,6 +23,15 @@ export function settled(span: Span, decision: Decision | undefined) {
   return decision.action !== "correct" || !!decision.text?.trim();
 }
 
+/** Punctuation that belongs to the word before it. ".5 cup" is an amount and keeps its space. */
+const ATTACHED = /^[,.;:!?)](?!\d)/;
+
+/** One line from its parts. A model often gives the comma after a time its own part. */
+const join = (words: string[]) =>
+  words.reduce((line, word) =>
+    line.endsWith("(") || ATTACHED.test(word) ? line + word : `${line} ${word}`,
+  );
+
 /** The text these decisions write. A part that is still open shows its number. */
 export function assemble(spans: Span[], decisions: Decisions) {
   const lines = new Map<number, string[]>();
@@ -39,7 +48,7 @@ export function assemble(spans: Span[], decisions: Decisions) {
     if (written)
       lines.set(span.line, [...(lines.get(span.line) ?? []), written]);
   });
-  return [...lines.values()].map((words) => words.join(" ")).join("\n");
+  return [...lines.values()].map(join).join("\n");
 }
 
 /** The decisions as the server takes them. */

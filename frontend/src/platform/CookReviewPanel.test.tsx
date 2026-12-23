@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
@@ -250,6 +250,175 @@ test("a rounded amount left alone records the exact one", async () => {
       edits: [expect.objectContaining({ amount: cups })],
     }),
   );
+});
+
+const portion = {
+  requirement_id: "sauce",
+  prepared: true,
+  recipe: "Pie › Sauce",
+  original: "Filling",
+  food: "Red sauce",
+  unit: "g",
+  requested: "120",
+  estimated: false,
+  estimated_stock: true,
+  default_skip: false,
+  included: true,
+};
+
+test("a prepared portion is reviewed before the ingredients and recorded like one", async () => {
+  const calls = serve({
+    "GET /recipes/recipe/cook-records": { cook_records: [] },
+    "GET /recipes/recipe/cook-reviews": {
+      cook_reviews: [
+        {
+          ...review,
+          rows: [portion, ...review.rows],
+          not_taken: [
+            {
+              recipe: "Sauce",
+              original: "Left",
+              food: "Red sauce",
+              unit: "g",
+              requested: "40",
+              reason: "Planned to be bought, so nothing is taken",
+            },
+            {
+              recipe: "Stock cubes",
+              original: "Stock cubes",
+              food: "Stock cubes",
+              unit: "unit",
+              requested: null,
+              reason: "Its recipe could not be worked out, so nothing is taken",
+            },
+          ],
+          expansion: { complete: false, problem: null },
+        },
+      ],
+    },
+    ["GET " + MEALS]: { cook_records: [] },
+    "POST /cook-records": {
+      ...result,
+      effects: [
+        {
+          ...result.effects[0],
+          ...portion,
+          requested: "100",
+          actual: "100",
+          changes: [
+            {
+              id: "c",
+              unit: "g",
+              before: "250",
+              after: "150",
+              amount: "100",
+              estimated: true,
+            },
+          ],
+        },
+        ...result.effects,
+      ],
+    },
+  });
+  const user = userEvent.setup();
+  renderPanel(
+    <CookReviewPanel
+      recipeId="recipe"
+      revision="revision"
+      currentRevision="revision"
+      version={0}
+      choices={{}}
+      disabled={false}
+      onPropose={vi.fn()}
+    />,
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Resume cook review 1" }),
+  );
+  const groups = screen.getAllByRole("group");
+  const names = groups.map((each) => each.querySelector("legend")!.textContent);
+  expect(names).toEqual([
+    "Review cooking effects",
+    "Red sauce · Prepared portion of Pie › Sauce (Filling)",
+    "Wheat flour · sufficient",
+  ]);
+  const sauce = within(groups[1]);
+  // It has no ingredient line of this recipe to reword.
+  expect(sauce.queryByLabelText(/Suggested ingredient wording/)).toBeNull();
+  expect(
+    sauce.getByText(/^Estimated quantity requires approval/),
+  ).toBeVisible();
+  const untaken = screen.getByRole("region", {
+    name: "Portions that take nothing from stock",
+  });
+  expect(
+    within(untaken)
+      .getAllByRole("listitem")
+      .map((each) => each.textContent),
+  ).toEqual([
+    "Red sauce · Sauce (Left) · 40 g · Not taken from stock. Planned to be bought, so nothing is taken.",
+    "Stock cubes · Not taken from stock. Its recipe could not be worked out, so nothing is taken.",
+  ]);
+
+  const amount = sauce.getByLabelText("Actual requested amount (g)");
+  await user.clear(amount);
+  await user.type(amount, "100");
+  await user.click(sauce.getByLabelText("Accept estimates"));
+  await user.type(sauce.getByLabelText("Actual correction or note"), "Thick");
+  await user.click(screen.getByRole("button", { name: "Save cook record" }));
+  expect(
+    await screen.findByText(
+      /^Red sauce · Prepared portion of Pie › Sauce \(Filling\) · Requested 100 · Actual 100 g/,
+    ),
+  ).toHaveTextContent("250 → 150 g");
+  const [{ body }] = sent(calls, "POST /cook-records");
+  expect((body as { edits: unknown[] }).edits[0]).toEqual({
+    requirement_id: "sauce",
+    amount: "100",
+    accept_estimate: true,
+    skip: false,
+    note: "Thick",
+    proposed_text: "",
+  });
+});
+
+test("a review says when its links could not be worked out", async () => {
+  serve({
+    "GET /recipes/recipe/cook-records": { cook_records: [] },
+    "GET /recipes/recipe/cook-reviews": {
+      cook_reviews: [
+        {
+          ...review,
+          not_taken: [],
+          expansion: { complete: false, problem: "too_many_paths" },
+        },
+      ],
+    },
+    ["GET " + MEALS]: { cook_records: [] },
+  });
+  renderPanel(
+    <CookReviewPanel
+      recipeId="recipe"
+      revision="revision"
+      currentRevision="revision"
+      version={0}
+      choices={{}}
+      disabled={false}
+    />,
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Resume cook review 1" }),
+  );
+  expect(
+    screen.getByText(
+      "This plan links to too many recipes to work out, so nothing is taken from stock for any linked recipe.",
+    ),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("region", {
+      name: "Portions that take nothing from stock",
+    }),
+  ).toBeNull();
 });
 
 test("cook history shows meals and earlier retained outputs", async () => {
