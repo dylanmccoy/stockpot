@@ -20,8 +20,6 @@ from platform_app.recipes import StrictModel, encode, read_recipe
 from platform_app.stale import stale_edit
 
 EXTRACTION = "extraction"
-# Two cards are the same recipe when their titles match or half of their wording does.
-SAME_CARD = 0.5
 
 
 class Preview(StrictModel):
@@ -123,43 +121,12 @@ def _require_current(view, payload):
         raise HTTPException(409, view["blocked_reason"])
 
 
-def _wording(candidate, spans):
-    """The words a card was built from, which survive a change of locators or of reading."""
-    text = {span["locator"]: span["text"] for span in spans}
-    lines = [text[item["locator"]] for item in candidate.get("locators") or [] if item["locator"] in text]
-    if not lines:
-        document = candidate["document"]
-        lines = [document.get("title") or ""] + [
-            line["text"] for field in ("ingredients", "steps") for line in document.get(field, [])]
-    return {" ".join(line.casefold().split()) for line in lines if line.strip()}
-
-
-def match_card(retained, extracted):
-    """The index of the newly extracted card that is the retained one, or None when unsure."""
-    old = import_decisions.chosen(retained)
-    if old is None:
-        return None
-    words, title = _wording(old, retained.get("spans") or []), (old.get("title") or "").casefold().strip()
-    scores = []
-    for index, candidate in enumerate(extracted.get("candidates") or []):
-        other = _wording(candidate, extracted.get("spans") or [])
-        overlap = len(words & other) / max(1, len(words | other))
-        same = bool(title) and (candidate.get("title") or "").casefold().strip() == title
-        if overlap >= SAME_CARD:
-            # Wording decides. A shared title only separates cards with equal wording.
-            scores.append(((overlap, same), index))
-    best = max(scores, default=None)
-    if best is None or sum(score == best[0] for score, _ in scores) > 1:
-        return None
-    return best[1]
-
-
 def _extract(raw, imported):
     """Run the current extractor on the stored snapshot and pick the same card. No write lock is held."""
     source = imported["source"]
     try:
         _, evidence = extract_document(raw, source["media_type"], source["origin"])
-        index = match_card(imported["evidence"], evidence)
+        index = import_decisions.match_card(imported["evidence"], evidence)
         if index is None:
             raise HTTPException(409, "The current extractor cannot tell which card is this recipe.")
         document = normalized_candidate(evidence["candidates"][index])
