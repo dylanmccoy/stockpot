@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `a2a9ad1`, **62 of 90 tickets merged**. None is in progress, 22 tickets are planned and six are deferred. **[P23B1b](P23B1b.md), [E06A](E06A.md) and [E07B](E07B.md) are ready.**
+At `origin/main` `358e31e`, **63 of 90 tickets merged**. None is in progress, 21 tickets are planned and six are deferred. **[P23B2](P23B2.md), [E06A](E06A.md) and [E07B](E07B.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -105,7 +105,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P23A2 — Replay sequential queued evaluations](P23A2.md) | P23A1, P22A1b | Merged · #238 · `9a7447d` |
 | [P28 — Review portable manual prompt exchanges](P28.md) | P09 | Merged · #169 · `95f460e` |
 | [P23B1a — Preview and export redacted bundles](P23B1a.md) | P23A2, P28 | Merged · #295 · `a1a2993` |
-| [P23B1b — Validate and import evaluation bundles](P23B1b.md) | P23B1a | Planned |
+| [P23B1b — Validate and import evaluation bundles](P23B1b.md) | P23B1a | Merged · #307 · `358e31e` |
 | [P23B2 — Curate and replay challenge sets](P23B2.md) | P23B1b, P22B | Planned |
 | [P23B3 — Export reviewed training examples](P23B3.md) | P23B1a | Merged · #308 · `ca01161` |
 | [P23B4 — Report advisory model qualification](P23B4.md) | P23A2 | Merged · #296 · `469f6e6` |
