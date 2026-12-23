@@ -51,6 +51,9 @@ export function KitchenControls({
   // The saved text size moves everything, so kitchen view is offered once it is known.
   const loading = display.load === "loading";
   const late = usePastLimit(loading);
+  // Once it has been offered it stays, also while the settings load again.
+  const [offered, setOffered] = useState(false);
+  if (!offered && (!loading || late)) setOffered(true);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -138,7 +141,7 @@ export function KitchenControls({
     <>
       <div
         className={
-          open ? "kitchen-bar" : loading && !late ? "controls-later" : undefined
+          open ? "kitchen-bar" : offered ? undefined : "controls-later"
         }
       >
         <button ref={toggle} type="button" onClick={toggleView}>
@@ -155,6 +158,7 @@ export function KitchenControls({
             {fullscreen ? "Exit fullscreen" : "Fullscreen"}
           </button>
         )}
+        {!open && !offered && <span role="status">Loading kitchen view…</span>}
       </div>
       {open && (
         <div className="kitchen-settings">

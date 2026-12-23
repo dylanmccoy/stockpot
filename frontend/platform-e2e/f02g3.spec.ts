@@ -463,6 +463,7 @@ for (const width of WIDTHS)
             .poll(() => page.evaluate(() => window.probe.held))
             .toBe(1);
           await expect(kitchen).toBeHidden();
+          await expect(page.getByText("Loading kitchen view…")).toBeVisible();
           await page.evaluate(
             (limit) => (limit ? window.probe.expire() : window.probe.let_go()),
             end === "time limit",

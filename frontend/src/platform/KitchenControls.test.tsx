@@ -501,6 +501,18 @@ test("settings that cannot load leave defaults, an explanation and a reload", as
   expect(pressed("200%")).toBe(true);
 });
 
+test("kitchen view stays on offer while its settings load again", async () => {
+  request.mockRejectedValueOnce(new TypeError("offline"));
+  const { user } = await openView();
+  request.mockReturnValueOnce(new Promise(() => {}));
+  await user.click(await screen.findByRole("button", { name: /Reload/ }));
+  expect(screen.getByText("Loading your settings…")).toBeVisible();
+  await user.click(button("Exit kitchen view"));
+  expect(button("Kitchen view")).toHaveFocus();
+  expect(button("Kitchen view").closest(".controls-later")).toBeNull();
+  expect(screen.queryByText("Loading kitchen view…")).toBeNull();
+});
+
 test("an expired session is handed to the app", async () => {
   request.mockRejectedValueOnce(new RequestError("Sign in required", 401));
   const { signOut } = renderPanel(<Harness />);
