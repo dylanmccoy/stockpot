@@ -32,6 +32,8 @@ type Dependencies = {
   dependent_meals?: Array<{ id: string; name: string }>;
   dependent_cooking_plan_count?: number;
   dependent_grocery_list_count?: number;
+  dependent_cook_session_count?: number;
+  abandoned_cook_session_count?: number;
   variants: string[];
   preserved_imports: string[];
   preserved_image_count?: string[];
@@ -496,6 +498,18 @@ export function HistoryPanel({
                     Grocery lists block removal (
                     {deps.dependent_grocery_list_count}
                     ). Remove them first.
+                  </p>
+                )}
+                {!!deps.dependent_cook_session_count && (
+                  <p>
+                    Cook sessions in progress block removal (
+                    {deps.dependent_cook_session_count}). Abandon them first.
+                  </p>
+                )}
+                {!!deps.abandoned_cook_session_count && (
+                  <p>
+                    Its abandoned cook sessions are removed with it (
+                    {deps.abandoned_cook_session_count}).
                   </p>
                 )}
                 {!!deps.variants.length && (
