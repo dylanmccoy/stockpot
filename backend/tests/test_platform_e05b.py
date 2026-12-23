@@ -787,3 +787,60 @@ def test_presence_reaches_the_totals(platform):
     assert found["required"] == "short"
     unmeasured, = [share for entry in found["suggestions"] for share in entry["contributions"] if share["needed"] is None]
     assert (unmeasured["status"], unmeasured["shortfall"], unmeasured["shortfall_min"]) == ("out", None, "0")
+
+
+def test_a_read_line_with_a_leftover_word_is_counted(platform):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    crushed = butter("50")
+    crushed["text"] += ", crushed"
+    crushed["interpretation"]["unresolved"] = ["crushed"]
+    garnish = line("5 g olive oil, warm (optional)", choice("olive oil", OIL, "5"), optional=True)
+    garnish["interpretation"]["unresolved"] = ["warm"]
+    made = cook(client, "Bread", crushed, garnish)
+    found = plan(client, [dish_of(made)])
+    assert need(found, "butter")["needed"] == ["50", "50"]
+    assert [(w["code"], w["text"], w["fragments"], w["optional"]) for w in found["warnings"]] == [
+        ("unread_part", "50 g butter, crushed", ["crushed"], False),
+        ("unread_part", "5 g olive oil, warm (optional)", ["warm"], True)]
+    # Leaving the line out leaves nothing about it to check.
+    bare = plan(client, [dish_of(made, selections=picked(made, 1, 0, included=False, inclusion_explicit=True))])
+    assert [w["text"] for w in bare["warnings"]] == ["50 g butter, crushed"] and bare["optional"] == "ready"
+
+
+@pytest.mark.parametrize("turned", [False, True])
+@pytest.mark.parametrize("stock, total, required", [
+    ("100", ("0", "20", "unknown"), "uncertain"), ("90", ("10", "30", "short"), "short")])
+def test_a_range_shares_its_doubt_with_the_other_dishes(platform, turned, stock, total, required):
+    """80–100 g and 20 g need at least 100 g, whichever dish comes first."""
+    client = platform.register()
+    count(client, BUTTER, stock)
+    wide = line("80-100 g butter", {"food": "butter", "food_id": BUTTER, "amount": {"min": "80", "max": "100", "unit": "g"}})
+    dishes = [dish_of(cook(client, "Wide", wide)), dish_of(cook(client, "Thin", butter("20")))]
+    found = plan(client, dishes[::-1] if turned else dishes)
+    asked = need(found, "butter")
+    assert (asked["needed"], asked["shortfall_min"], asked["shortfall"], asked["status"]) == (["100", "120"], *total)
+    assert found["required"] == required
+
+
+@pytest.mark.parametrize("asked, oil, butter_stock, most", [
+    (either("100"), "bottle", None, "100"),  # Butter first, though the bottle may be enough.
+    (line("100 g butter or lard", choice("butter", BUTTER, "100"), choice("lard", None, "100")), "bottle", "40", "60"),
+    (butter("100"), None, "40", "60")])  # The bags hold a butter that would do.
+def test_stock_of_another_food_that_would_do_keeps_a_shortage_uncertain(platform, asked, oil, butter_stock, most):
+    client = platform.register()
+    quantity_mode(client, OIL)
+    if butter_stock:
+        count(client, BUTTER, butter_stock)
+    if oil:
+        count(client, OIL, "1", oil)
+    else:
+        count(client, "food:unsalted-butter", "2", "bag")
+    found = plan(client, [dish_of(cook(client, "Fry", asked))])
+    total, = found["needs"]
+    assert (total["shortfall_min"], total["shortfall"], total["status"]) == ("0", most, "unknown")
+    assert found["required"] == "uncertain"
+    # Asking for the butter that is short settles it.
+    if oil:
+        made = cook(client, "Only butter", butter("100"))
+        assert plan(client, [dish_of(made)])["required"] == "short"

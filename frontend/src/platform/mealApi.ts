@@ -89,10 +89,14 @@ export type Need = Amounts & {
 export type MealWarning = {
   code:
     | "unresolved_line"
+    | "unread_part"
     | "unverified_substitute"
     | "pending_scale"
     | "not_expanded";
   dish_id: string;
+  batch_id: string | null;
+  /** The words of a line that were not read, though the rest was. */
+  fragments?: string[];
   text?: string;
   path?: string[];
 };

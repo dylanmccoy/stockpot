@@ -177,10 +177,14 @@ const linked = (page: Page, name: string) =>
 const pizzaSource = (page: Page) =>
   page.getByRole("combobox", { name: "Source for Sauce in dish 2: Pizza" });
 
+async function press(page: Page, target: Locator) {
+  await tabTo(page, target);
+  await page.keyboard.press("Enter");
+}
+
 test("the steak dinner is totalled, doubled and saved by keyboard", async ({
-  page,
+  signedInPage: page,
 }) => {
-  await register(page);
   await count(page, "food:butter", "100");
   const potatoes = line("225 g potatoes", ["potatoes", null, "225"]);
   const steak = await cook(page, "Steak", { ingredients: [butter("10")] });
@@ -206,17 +210,16 @@ test("the steak dinner is totalled, doubled and saved by keyboard", async ({
     if (/\/(stock|preview)/.test(new URL(request.url()).pathname))
       asked.push(request.url());
   });
-  const press = async (target: Locator) => {
-    await tabTo(page, target);
-    await page.keyboard.press("Enter");
-  };
 
-  await press(page.getByRole("button", { name: "Meals", exact: true }));
-  await press(page.getByRole("button", { name: "Steak dinner (4 dishes)" }));
+  await press(page, page.getByRole("button", { name: "Meals", exact: true }));
+  await press(
+    page,
+    page.getByRole("button", { name: "Steak dinner (4 dishes)" }),
+  );
   await expect(page.getByText("Ready to use.")).toBeVisible();
   expect(asked).toEqual([]);
 
-  await press(page.getByRole("button", { name: "Show totals" }));
+  await press(page, page.getByRole("button", { name: "Show totals" }));
   await expect(totals(page)).toContainText("Short: some of what the dinner");
   await expect(need(page, "Butter")).toContainText(
     "130 g needed · 100 g from stock",
@@ -238,13 +241,13 @@ test("the steak dinner is totalled, doubled and saved by keyboard", async ({
   await page.keyboard.press("Control+A");
   await page.keyboard.type("2");
   await expect(totals(page)).toContainText("Out of date");
-  await press(page.getByRole("button", { name: "Update totals" }));
+  await press(page, page.getByRole("button", { name: "Update totals" }));
   await expect(need(page, "Butter")).toContainText("260 g needed");
   await expect(need(page, "Butter")).toContainText("Short 160 g");
   await expect(totals(page)).not.toContainText("Out of date");
   expect(asked).toHaveLength(2);
 
-  await press(page.getByRole("button", { name: "Save meal" }));
+  await press(page, page.getByRole("button", { name: "Save meal" }));
   await expect(page.getByText("Meal saved.")).toBeVisible();
   expect(await stockValues(page)).toEqual(['"value":"100"']);
   const lists = await call<{ grocery_lists: unknown[] }>(
@@ -255,16 +258,13 @@ test("the steak dinner is totalled, doubled and saved by keyboard", async ({
   expect(lists.grocery_lists).toEqual([]);
 });
 
-test("a dish's sauce is bought instead by keyboard", async ({ page }) => {
-  await register(page);
+test("a dish's sauce is bought instead by keyboard", async ({
+  signedInPage: page,
+}) => {
   await sunday(page);
-  const press = async (target: Locator) => {
-    await tabTo(page, target);
-    await page.keyboard.press("Enter");
-  };
-  await press(page.getByRole("button", { name: "Meals", exact: true }));
-  await press(page.getByRole("button", { name: "Sunday (4 dishes)" }));
-  await press(page.getByRole("button", { name: "Show totals" }));
+  await press(page, page.getByRole("button", { name: "Meals", exact: true }));
+  await press(page, page.getByRole("button", { name: "Sunday (4 dishes)" }));
+  await press(page, page.getByRole("button", { name: "Show totals" }));
   await expect(need(page, "Tomatoes")).toContainText("Short 20 g");
   await tabTo(page, pizzaSource(page));
   await page.keyboard.type("Buy");
@@ -272,7 +272,7 @@ test("a dish's sauce is bought instead by keyboard", async ({ page }) => {
   await expect(linked(page, "dish 2: Pizza")).toContainText(
     "Stored 0 g · Buy 150 g · Make 0 g",
   );
-  await press(page.getByRole("button", { name: "Save meal" }));
+  await press(page, page.getByRole("button", { name: "Save meal" }));
   await expect(page.getByText("Meal saved.")).toBeVisible();
 });
 

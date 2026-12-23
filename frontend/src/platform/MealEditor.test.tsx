@@ -1421,6 +1421,12 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
       ],
       warnings: [
         { code: "unresolved_line", dish_id: "a", text: "a good glug" },
+        {
+          code: "unread_part",
+          dish_id: "a",
+          text: "2 cloves garlic, crushed",
+          fragments: ["crushed"],
+        },
         { code: "unverified_substitute", dish_id: "b", text: "suet" },
         { code: "pending_scale", dish_id: "b", text: "1 bay leaf" },
         { code: "not_expanded", dish_id: "c", path: ["u"] },
@@ -1448,11 +1454,12 @@ test("uncertain, estimated and unmeasured needs never read as definite", async (
     "Butter \u00b7 about 0.13\u20130.15 kg needed \u00b7 0.1 kg from stock",
   );
   for (const text of [
-    /^Uncertain: stock cannot settle/,
+    /^Uncertain: something the dinner needs is not settled/,
     /Some optional ingredients are missing/,
     /Too many lines compete/,
-    /more than 1,000 recipe uses/,
+    /links too many recipes, or links them too deeply/,
     /“a good glug” is not read as an ingredient.*dish 1: Steak/,
+    /“crushed” in “2 cloves garlic, crushed” was not read\. The rest of the line is counted/,
     /suet: check this substitute yourself.*dish 2: Mash/,
     /“1 bay leaf” is not counted until you confirm/,
     /A linked recipe is not worked out.*dish 3: Sauce/,
@@ -1501,6 +1508,7 @@ test("a dish's linked recipes are edited there, saved with it and reopened", asy
   );
   expect(previews()).toHaveLength(1);
   expect(await region()).toHaveTextContent(/Out of date/);
+  expect(linked).toHaveTextContent(/Out of date/);
   await view.user.click(
     screen.getByLabelText("Make a separate batch for Broth in dish 2: Mash"),
   );

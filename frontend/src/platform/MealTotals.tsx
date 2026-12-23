@@ -8,11 +8,11 @@ import "./MealTotals.css";
 const REQUIRED = {
   ready: "Everything the dinner needs is on hand.",
   short: "Short: some of what the dinner needs is missing.",
-  uncertain: "Uncertain: stock cannot settle everything the dinner needs.",
+  uncertain: "Uncertain: something the dinner needs is not settled yet.",
 };
 const OPTIONAL = {
   short: "Some optional ingredients are missing.",
-  uncertain: "Stock cannot settle every optional ingredient.",
+  uncertain: "Some optional ingredients are not settled yet.",
 };
 
 /** Household units such as kg read as decimals too. */
@@ -108,6 +108,8 @@ function Worked({
   const warning = (found: Totals["warnings"][number]): ReactNode => {
     if (found.code === "unresolved_line")
       return `“${found.text}” is not read as an ingredient, so it is not counted.`;
+    if (found.code === "unread_part")
+      return `“${found.fragments?.join("”, “")}” in “${found.text}” was not read. The rest of the line is counted.`;
     if (found.code === "unverified_substitute")
       return `${found.text}: check this substitute yourself. Stock cannot confirm it.`;
     if (found.code === "pending_scale")
@@ -130,8 +132,8 @@ function Worked({
       <p>Planned only. Nothing is reserved or taken from stock.</p>
       {plan.expansion.problem && (
         <p className="meal-flag">
-          This meal links more than 1,000 recipe uses, so no linked recipe is
-          counted. The totals are incomplete.
+          This meal links too many recipes, or links them too deeply, so no
+          linked recipe is counted. The totals are incomplete.
         </p>
       )}
       {plan.search_limited && (

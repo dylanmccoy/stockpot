@@ -213,7 +213,10 @@ def _warnings(dish, groups):
     for group in groups:
         if group.dish is not dish:
             continue
-        found += [{"code": "unresolved_line", **group.scope, **line} for line in group.plan["unresolved"]]
+        read = {line["ingredient_id"] for line in group.plan["requirements"]}
+        # A line can be read and counted, apart from a remark such as "crushed".
+        found += [{"code": "unread_part" if line["ingredient_id"] in read else "unresolved_line", **group.scope, **line}
+                  for line in stock_check.unsettled(group.plan)]
         for line in group.plan["requirements"]:
             about = {**group.scope, "requirement_id": line["id"], "optional": line["optional"]}
             if line["included"] and line["selection"]["substitute"]:
@@ -351,7 +354,7 @@ class _Counted:
         share = shares[0]
         unit = self.units.get((food_scope({"food": share.food, "food_id": share.food_id}), key(share.state)))
         # A cup is not one size everywhere, so recipes that disagree on it have no common total in cups.
-        sizes = {unit_info(unit, line.convention) for line in shares} if unit else ()
+        sizes = {unit_info(unit, each.convention) for each in shares} if unit else ()
         if needed is None or len(sizes) != 1:
             return None
 
@@ -375,7 +378,7 @@ class _Counted:
 
         return {"unit": unit, "needed": [str(value) for value in total], "allocated": one_end(taken, 0),
                 "shortfall": one_end(most, 1), "shortfall_min": one_end(least, 0),
-                "estimated": estimated or any(line.estimated for line in shares)}
+                "estimated": estimated or any(each.estimated for each in shares)}
 
     def behind(self, entry, by_scope):
         """Every line that uses the food of one shopping suggestion, also those stock covers."""

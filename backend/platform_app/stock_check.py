@@ -412,6 +412,14 @@ def check(c, actor, document, plan, reserved=None, purchases=()):
     return choices, checked
 
 
+def unsettled(plan):
+    """The unread lines and remarks of a plan, without those of a line the cook left out."""
+    used, omitted = set(), set()
+    for req in plan["requirements"]:
+        (used if req["included"] else omitted).add(req["ingredient_id"])
+    return [line for line in plan["unresolved"] if line["ingredient_id"] not in omitted - used]
+
+
 def _worth_offering(option, requested, wanted):
     """Whether an option can take part. A food that only satisfies the line must have some left.
 
@@ -419,6 +427,25 @@ def _worth_offering(option, requested, wanted):
     """
     return (option["status"] != "quantity" or option["food_id"] in (requested, *wanted)
             or any(resource["capacity"] for resource in option["resources"]))
+
+
+def _might_cover(option):
+    """Whether the household may hold this food in a form or amount that nobody can compare."""
+    return option["status"] in ("unknown", "unresolved", "low") or bool(option.get("uncertain_stock"))
+
+
+def _holds_some(option):
+    return any(F(row["value"]) > 0 for row in option.get("stock_detail", []) if row["unit"] != "presence")
+
+
+def _doubtful(options, chosen):
+    """Whether another food this line accepts might cover it, so being short of the chosen one is not certain.
+
+    An author's alternative counts whenever nobody can tell. A food that only satisfies the line
+    counts when some is on hand, as most of those are never recorded.
+    """
+    return any(_might_cover(option) and (option["choice_id"] != chosen["choice_id"] or _holds_some(option))
+               for option in options if option.get("food_id") != chosen.get("food_id"))
 
 
 def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tracking, food_preferences, reserved):
@@ -438,7 +465,7 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
             preference = food_preferences.get(choices[0].get("food_id"))
         pinned = selected.get("stock_food_id")
         favourite = preference["value"] if preference else None
-        all_options, options = [], []
+        all_options, eligible, options = [], [], []
         for ch in choices:
             scaled = in_stock_units(scale_choice(ch, F(req["scale_factor"])))
             if selected.get("substitute") and ch["id"] == selected["choice_id"]:
@@ -453,6 +480,8 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
                 if not req["included"]:
                     option = {**option, "status": "omitted"}
                 all_options.append(option)
+                if ch in allowed and (not pinned or option["food_id"] == pinned):
+                    eligible.append(option)
                 if ch in allowed and _worth_offering(option, scaled.get("food_id"), (pinned, favourite)):
                     options.append(option)
         if favourite:
@@ -466,7 +495,7 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
         if not options:
             options = [{"choice_id": selected["choice_id"], "food_id": None, "food": req["food"], "status": "unresolved"}]
         yield {"req": req, "scope": part.scope, "optional": req["optional"], "options": options,
-               "all_options": all_options, "preference": preference}
+               "eligible": eligible, "all_options": all_options, "preference": preference}
 
 
 def check_parts(c, actor, parts, reserved=None, purchases=()):
@@ -488,7 +517,8 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
     chosen, limited = allocate(items)
     # Evaluate in the same constrained order used by the search.
     order = allocation_order(items, range(len(items)))
-    remaining, rows = {}, {}
+    # `least_left` follows the same choices with every range at its low end. What is short there is certainly short.
+    remaining, least_left, rows = {}, {}, {}
     for priority, i in enumerate(order):
         item = items[i]
         req = item["req"]
@@ -510,7 +540,13 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
         choices[item["part"]][req["id"]] = option["choice_id"]
         need = option.get("need")
         available = used if need else None
-        low_short = max(F(0), need[0] - used) if need else None
+        low_short = None
+        if need:
+            lowest = {**option, "need": (need[0], need[0])}
+            low_short = evaluate(lowest, least_left)[1]
+            least_left = consume(lowest, least_left, resource_order)
+        if status in ("short", "out") and (low_short == 0 or _doubtful(item["eligible"], option)):
+            status = "unknown"
         row = {**item["scope"], "requirement_id": req["id"], "ingredient_id": req["ingredient_id"], "original": req["original"],
                "choice_id": option["choice_id"], "food_id": option.get("food_id"), "food": option["food"],
                "optional": req["optional"], "included": req["included"], "status": status,
@@ -531,7 +567,7 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
             row["package_size"] = str(option["package_size"])
         rows[i] = row
     ordered_rows = [rows[i] for i in range(len(items))]
-    unresolved = [{**line, **part.scope} for part in parts for line in part.plan["unresolved"]]
+    unresolved = [{**line, **part.scope} for part in parts for line in unsettled(part.plan)]
     suggestions = grocery_suggestions([*ordered_rows, *purchases], unresolved, purchase_defaults)
     def readiness_status(row):
         if row.get("quantity_unverified") or (row.get("estimated") and row["status"] == "sufficient"):

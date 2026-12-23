@@ -569,6 +569,7 @@ export function MealEditor({
               {draft.dishes.map((dish, index) => {
                 const name = dishName(dish, index);
                 const planned = worked(dish);
+                const outdated = totals?.plan !== plan;
                 const state =
                   known[dish.id]?.recipe_id === dish.recipe_id &&
                   known[dish.id].revision_id === dish.revision_id
@@ -689,7 +690,12 @@ export function MealEditor({
                           )}
                           {requirement.choices.length > 1 &&
                             !selection?.explicit && (
-                              <p>{automatic(planned, requirement)}</p>
+                              <p>
+                                {automatic(
+                                  outdated ? undefined : planned,
+                                  requirement,
+                                )}
+                              </p>
                             )}
                           {requirement.optional && (
                             <label>
@@ -734,6 +740,7 @@ export function MealEditor({
                     {dish.included && !!planned?.uses?.length && (
                       <PlanBatches
                         dish={name}
+                        outdated={outdated}
                         plan={{
                           ...planned,
                           prepared_stock: totals?.result.plan?.prepared_stock,
