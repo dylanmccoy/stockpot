@@ -108,7 +108,8 @@ export function MealEditor({
   const [reviewError, setReviewError] = useState("");
   const [message, setMessage] = useState("");
   const [totals, setTotals] = useState<
-    (ReviewedPlan & { plan: string }) | null
+    // A preview that was asked for again and failed is marked, and not drawn.
+    (ReviewedPlan & { plan: string; failed?: true }) | null
   >(null);
   const [totalsError, setTotalsError] = useState("");
   const [working, setWorking] = useState(false);
@@ -214,10 +215,11 @@ export function MealEditor({
     };
   }, [plan, reviewRound]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const drawn = totals?.plan === plan && !totals.failed ? totals.result : null;
   // The meal being read follows every edit.
   useEffect(() => {
     if (!reading) return;
-    if (totalsError || totals?.plan !== plan) return void showTotals();
+    if (totalsError || !drawn) return void showTotals();
     // An undone edit brings back the plan already drawn. Drop the request for the other one.
     if (askedFor.current === plan) return;
     asked.current++;
@@ -268,8 +270,7 @@ export function MealEditor({
     } catch (e) {
       if (!current() || !wanted()) return;
       const refusal = whyRefused(e);
-      // A retry must not draw the earlier diagram while it waits.
-      if (reading) setTotals(null);
+      setTotals((before) => before && { ...before, failed: true });
       const at = dishes.findIndex((d) => d.id === refusal?.dish_id);
       setTotalsError(
         (at < 0 ? "" : `${dishName(dishes[at], at)}: `) + errorText(e),
@@ -878,7 +879,7 @@ export function MealEditor({
             {reading && !!draft.dishes.length && (
               <MealReference
                 key={openKey}
-                result={totals?.plan === plan ? totals.result : null}
+                result={drawn}
                 names={workedNames}
                 problems={problems}
                 error={totalsError}

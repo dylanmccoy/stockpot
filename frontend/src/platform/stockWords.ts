@@ -61,17 +61,16 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
     for (const share of need.contributions)
       if (share.requirement_id) needOf.set(shareKey(share), { need, share });
 
-  const explicit = new Set(
+  const lineOf = new Map(
     parts.flatMap(({ dish, batch }) =>
-      ((batch ?? dish).requirements ?? [])
-        .filter((line) => line.explicit)
-        .map((line) =>
-          shareKey({
-            dish_id: dish.dish_id,
-            batch_id: batch?.batch_id ?? null,
-            requirement_id: line.id,
-          }),
-        ),
+      ((batch ?? dish).requirements ?? []).map((line) => [
+        shareKey({
+          dish_id: dish.dish_id,
+          batch_id: batch?.batch_id ?? null,
+          requirement_id: line.id,
+        }),
+        line,
+      ]),
     ),
   );
   // A line's own row only tells of the food it settled on. Another line's tells of the rest.
@@ -83,15 +82,24 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
       .filter((balance) => holdsSome(balance.recorded))
       .map((balance) => balance.food_id),
   ]);
-  const held = (row: StockRow) =>
-    row.stock_detail.some(({ value }) => holdsSome(value)) ||
-    row.options.some(
-      (option) =>
-        option.food_id !== null &&
-        heldFoods.has(option.food_id) &&
-        // The cook's own pick rules out the author's other alternatives.
-        (option.choice_id === row.choice_id || !explicit.has(shareKey(row))),
+  const held = (row: StockRow) => {
+    const line = lineOf.get(shareKey(row));
+    const pinned = line?.selection.stock_food_id;
+    // Another alternative or food would not do once the cook has picked one.
+    const allowed = (option: StockRow["options"][number]) =>
+      !line?.explicit ||
+      (option.choice_id === row.choice_id &&
+        (!pinned || option.food_id === pinned));
+    return (
+      row.stock_detail.some(({ value }) => holdsSome(value)) ||
+      row.options.some(
+        (option) =>
+          option.food_id !== null &&
+          heldFoods.has(option.food_id) &&
+          allowed(option),
+      )
     );
+  };
   const wordOf = (row: StockRow) =>
     stockWord(row, needOf.has(shareKey(row)), held(row));
   const unread = new Set(
@@ -129,7 +137,9 @@ export function stockWords(plan: Totals, parts: Part[]): StockWords {
           batch_id,
           requirement_id: requirement.id,
         });
-        const food = wanted.length > 1 ? requirement.food + ": " : "";
+        // The state is about one food, and the line can name several.
+        const several = wanted.length > 1 || requirement.choices.length > 1;
+        const food = several ? requirement.food + ": " : "";
         const row = rows.get(key);
         const counted = needOf.get(key);
         if (!row) return [food + NOT_COUNTED];

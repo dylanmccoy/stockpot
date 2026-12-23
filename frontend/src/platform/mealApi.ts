@@ -116,6 +116,8 @@ type PlannedLine = {
     choice_id: string;
     substitute: string | null;
     substitution_factor: string;
+    /** The only food in stock that the cook lets this line use. */
+    stock_food_id?: string | null;
   };
   choices: Array<{ id: string; food: string }>;
   choice: { id: string };

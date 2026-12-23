@@ -428,30 +428,34 @@ test("an alternative picked by stock still draws", async ({
   const sauceRow = row(page, "30 g butter or olive oil", "Sauce for Pasta");
   await expect(sauceRow).not.toContainText("Plan:");
   await expect(sauceRow).not.toContainText("Sufficient");
+  await expect(sauceRow).toContainText("butter: Missing · 30 g not covered");
 });
 
 test("a plan for an earlier revision draws the recipe as written", async ({
   signedInPage: page,
 }) => {
   const recipe = await pasta(page);
+  await count(page, "food:unsalted-butter", "100");
   await twice(page, recipe);
   await call(page, "PUT", "/recipes/" + recipe.id, {
     base_revision: recipe.revision_id,
     document: { ...recipe.document, title: "Better pasta" },
   });
   await openRecipe(page, "Better pasta");
+  // Neither the earlier scale nor the unsalted butter on hand shows.
+  await expect(page.getByText(/plan is for an earlier revision/)).toBeVisible();
+  await expect(action(page, "Fry")).toBeVisible();
   await expect(
-    action(page, "Melt the butter (Sauce for Better pasta)"),
-  ).toBeVisible();
-  await button(page, "Show availability").click();
-  // Stock picks olive oil in neither recipe, and the earlier scale is not used.
-  for (const [text, owner] of [
-    ["10 g butter or olive oil", "Better pasta"],
-    ["30 g butter or olive oil", "Sauce for Better pasta"],
-  ]) {
-    await expect(row(page, text, owner).first()).toContainText("Missing");
-    await expect(row(page, text, owner).first()).not.toContainText("Plan:");
-  }
+    page.getByRole("rowheader").filter({ hasText: "10 g butter or olive oil" }),
+  ).not.toContainText("Plan:");
+  await expect(page.getByText(/need a cooking plan for this/)).toBeVisible();
+
+  const melt = action(page, "Melt the butter (Sauce for Better pasta)");
+  await expect(melt).toHaveCount(0);
+  await button(page, "Open cooking plan").click();
+  await button(page, "Discard saved plan").click();
+  await button(page, "Confirm discard plan").click();
+  await expect(melt).toBeVisible();
 });
 
 test("a satisfying food that another dish takes leaves the line short", async ({

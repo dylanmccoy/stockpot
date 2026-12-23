@@ -1162,16 +1162,6 @@ const sauced = (title: string, factor: string) =>
           recipeOf(title, { milk: "5 g milk" }, ["Stir"]),
           [["sauce"]],
           "5",
-          "1",
-          {
-            inputs: [
-              {
-                requirement_id: "r-milk",
-                selection: chosen(),
-                pending: null,
-              } as never,
-            ],
-          },
         ),
       ],
     }),
@@ -1323,37 +1313,27 @@ test("the cooking plan previews as one dish", async () => {
 });
 
 test("an earlier plan, hidden links and an archived recipe", async () => {
-  const asked = mockLinked({ plan: plan("rev0") }, (body) =>
+  const asked = mockLinked({ plan: plan("rev0") }, () => previewOf(null));
+  const earlier = show({ recipe: linking() });
+  expect(
+    await screen.findByText(/plan is for an earlier revision/),
+  ).toBeVisible();
+  // As written: stock is not asked, so it cannot pick another food.
+  expect(screen.getByRole("article", { name: "Layer" })).toBeVisible();
+  expect(screen.getByText(/need a cooking plan for this/)).toBeVisible();
+  expect(screen.queryByText(/^Plan:|Amounts for scale/)).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Show linked recipes" }),
+  ).toBeNull();
+  expect(asked).toHaveLength(0);
+  earlier.unmount();
+
+  mockLinked({}, (body) =>
     previewOf(sauced("White sauce", body.dishes[0].factor)),
   );
   const user = userEvent.setup();
   const view = show({ recipe: linking() });
   await stir();
-  expect(screen.getByText(/plan is for an earlier revision/)).toBeVisible();
-  // As written: the author's first choice, nothing left out and no pick by stock.
-  await waitFor(() =>
-    expect(asked[asked.length - 1].dishes[0]).toEqual({
-      id: "temp:recipe",
-      recipe_id: "r1",
-      revision_id: "rev1",
-      included: true,
-      factor: "1",
-      selections: {
-        "r-butter": { choice_id: "c-butter", explicit: true },
-        "r-salt": { choice_id: "c-salt", inclusion_explicit: true },
-      },
-      component_choices: [
-        {
-          path: ["sauce"],
-          revision_id: "v",
-          output_id: "o",
-          separate: false,
-          measurement_context: "",
-          selections: { "r-milk": chosen({ explicit: true }) },
-        },
-      ],
-    }),
-  );
   // Only the recipe's own diagram has a saved arrangement to adjust.
   expect(screen.queryByRole("button", { name: "Adjust layout" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Show linked recipes" }));
@@ -1362,40 +1342,43 @@ test("an earlier plan, hidden links and an archived recipe", async () => {
   expect(screen.getByRole("article", { name: "Layer" })).toBeVisible();
   view.unmount();
 
-  const before = asked.length;
+  const none = mockLinked({}, () => previewOf(null));
   show({ recipe: linking({ archived: true }) });
   expect(
     await screen.findByText(/Unarchive it to draw its linked recipes/),
   ).toBeVisible();
   expect(await screen.findByRole("article", { name: "Layer" })).toBeVisible();
-  expect(asked).toHaveLength(before);
+  expect(none).toHaveLength(0);
 });
 
 test("a late component view reaches no other recipe or revision", async () => {
   const late: Array<() => void> = [];
-  mockLinked({ plan: plan("rev0") }, (body, call) =>
-    call > 1
+  mockLinked({}, (body, call) =>
+    call > 2
       ? previewOf(sauced("Red sauce", body.dishes[0].factor))
       : new Promise((resolve) =>
-          late.push(() => resolve(previewOf(sauced("Old sauce", "1")))),
+          late.push(() => resolve(previewOf(sauced("Old sauce", "2")))),
         ),
   );
-  const { rerender } = show({ recipe: linking() });
+  const { rerender } = show({ recipe: linking(), plan: plan() });
   await waitFor(() => expect(late).toHaveLength(1));
   expect(screen.queryByRole("table")).toBeNull();
-  rerender(
-    <RecipeFormat recipe={linking({ revision_id: "rev2" })}>
-      {prose}
-    </RecipeFormat>,
-  );
-  await screen.findByText(/Red sauce for Lasagna · makes/);
+  const open = (over: object, plans: CookPlanView) =>
+    rerender(
+      <RecipeFormat recipe={linking(over)} plan={plans}>
+        {prose}
+      </RecipeFormat>,
+    );
+  open({ revision_id: "rev2" }, plan("rev2"));
+  await waitFor(() => expect(late).toHaveLength(2));
   await act(async () => late[0]());
-  expect(screen.queryByText(/Old sauce/)).toBeNull();
+  expect(screen.queryByRole("table")).toBeNull();
 
-  rerender(
-    <RecipeFormat recipe={{ ...recipe(), id: "r2" }}>{prose}</RecipeFormat>,
-  );
-  expect(screen.queryByText(/sauce/)).toBeNull();
+  open({ id: "r2", revision_id: "other" }, plan("other"));
+  await screen.findByText(/Red sauce for Lasagna · makes/);
+  await act(async () => late[1]());
+  expect(screen.getByText(/Red sauce for Lasagna · makes/)).toBeVisible();
+  expect(screen.queryByText(/Old sauce/)).toBeNull();
 });
 
 test("linked recipes that cannot be worked out leave the recipe's own diagram", async () => {

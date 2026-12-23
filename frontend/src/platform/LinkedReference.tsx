@@ -57,28 +57,6 @@ const fromPlan = (plan: CookPlanView): Planned => ({
   ),
 });
 
-/** This revision as its author wrote it: the first choice of every line, and nothing left out. */
-function asWritten({ document, revision_id }: Recipe): Planned {
-  const requirements = document.ingredients.flatMap((line) =>
-    (line.interpretation?.requirements ?? []).map((requirement) => ({
-      id: requirement.id!,
-      optional: !!(requirement.optional || line.optional),
-      choices: requirement.choices,
-    })),
-  );
-  return {
-    revision_id,
-    scale: "1",
-    requirements,
-    selections: Object.fromEntries(
-      requirements.map(({ id, choices }) => [
-        id,
-        { choice_id: choices[0].id! },
-      ]),
-    ),
-  };
-}
-
 /**
  * A plan as a meal of one dish. Its choices are sent as the cook's own, since a meal refuses
  * an alternative that only stock picked and would pick again where one is left open.
@@ -103,7 +81,7 @@ export function LinkedReference({
   children,
 }: {
   recipe: Recipe;
-  /** The cooking plan on the page, or null to read this revision as written. */
+  /** The cooking plan on the page, or null when it is not for this revision. */
   plan: CookPlanView | null;
   /** Whether that plan is still on its way. */
   waiting: boolean;
@@ -119,26 +97,14 @@ export function LinkedReference({
     result?: MealPreview;
     error?: string;
   } | null>(null);
-  const planned = plan ? fromPlan(plan) : asWritten(recipe);
-  const body = asMeal(recipe, planned);
+  const body = plan && asMeal(recipe, fromPlan(plan));
   const asked = JSON.stringify([body, attempt]);
-  const wanted = shown && !waiting && !recipe.archived;
+  const wanted = shown && !recipe.archived;
 
   useEffect(() => {
-    if (!wanted) return;
+    if (!wanted || !body) return;
     let current = true;
-    const preview = async () => {
-      const first = await read<MealPreview>("/meals/preview", body);
-      const batches = first?.plan?.dishes[0].batches;
-      if (plan || !current || !batches?.some((b) => b.inputs.length))
-        return first;
-      // Only now are the batches known. Ask again, so that stock picks nothing in them either.
-      return read<MealPreview>(
-        "/meals/preview",
-        asMeal(recipe, { ...planned, batches }),
-      );
-    };
-    preview().then(
+    read<MealPreview>("/meals/preview", body).then(
       (result) => {
         if (current && result) setReply({ asked, result });
       },
@@ -157,6 +123,16 @@ export function LinkedReference({
         <p>
           Only this recipe’s own steps are drawn. Unarchive it to draw its
           linked recipes too.
+        </p>
+        {children}
+      </>
+    );
+  if (!plan && !waiting)
+    return (
+      <>
+        <p>
+          Only this recipe’s own steps are drawn, as written. Its linked recipes
+          need a cooking plan for this revision.
         </p>
         {children}
       </>

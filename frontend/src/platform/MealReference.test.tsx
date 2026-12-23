@@ -470,6 +470,47 @@ test("a line whose satisfying food went to another dish is short, not missing", 
   expect(mash()).toHaveTextContent("Missing · 50 g not covered");
 });
 
+test("a line pinned to one food goes by that food alone", async () => {
+  const pinned = (over: object = {}) => {
+    const dish = dishOf("b", buttered("Mash", "50", "Boil"));
+    const [line] = dish.requirements!;
+    line.explicit = true;
+    line.selection.stock_food_id = "food:butter";
+    const lost = { shortfall: "50", shortfall_min: "50", status: "short" };
+    return planOf([dishOf("a", buttered("Steak", "50", "Sear")), dish], {
+      rows: [
+        rowOf("a", "butter", "sufficient", {
+          ...unsalted,
+          food_id: "food:unsalted",
+          stock_detail: [{ value: "50" }],
+        }),
+        rowOf("b", "butter", "short", { ...unsalted, ...over }),
+      ],
+      needs: [needOf("Butter", [shareOf("b", "butter", "50", lost)])],
+    });
+  };
+  const mash = () => row(/^50 g butter .*dish 2: Mash/);
+  let user = read(pinned());
+  await showStock(user);
+  expect(mash()).toHaveTextContent("Missing · 50 g not covered");
+  cleanup();
+  user = read(pinned({ stock_detail: [{ value: "50" }] }));
+  await showStock(user);
+  expect(mash()).toHaveTextContent("Short · 50 g not covered");
+});
+
+test("a line with alternatives names the food its state is about", async () => {
+  const plan = oneLine("short", {
+    share: { shortfall: "10", shortfall_min: "10" },
+  });
+  const [line] = plan.dishes[0].requirements!;
+  line.explicit = true;
+  line.choices.push({ id: "c-oil", food: "olive oil" });
+  const user = read(plan);
+  await showStock(user);
+  expect(row(/^10 g butter/)).toHaveTextContent("butter: Missing");
+});
+
 test("a line that was only partly read never reads as covered in full", async () => {
   const plan = oneLine("sufficient");
   plan.required = "uncertain";

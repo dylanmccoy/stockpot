@@ -1278,7 +1278,7 @@ const linkedMash = (over: object = {}) => ({
 const region = () => screen.findByRole("region", { name: "Meal totals" });
 const previews = () => sent.filter((s) => s.path === "/meals/preview");
 /** Holds the next answer to one request until released. */
-function holdNext(at: string) {
+function holdNext(at: string, refusal?: Error) {
   let release = () => {};
   let held = false;
   request.mockImplementation((async (
@@ -1293,6 +1293,7 @@ function holdNext(at: string) {
     await new Promise<void>((done) => {
       release = done;
     });
+    if (refusal) throw refusal;
     return result;
   }) as typeof request);
   return () =>
@@ -1967,6 +1968,34 @@ test("a refresh of the totals that fails keeps the ones shown", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Too busy.");
   expect(await region()).toHaveTextContent("Short 30 g");
 });
+
+test.each(["before", "after"])(
+  "totals that failed %s the meal is opened to read draw no diagram",
+  async (order) => {
+    totals = drawnDinner;
+    const view = await openDinner();
+    await click(view, "Show totals");
+    await region();
+    const fail = holdNext("/meals/preview", new RequestError("Too busy.", 503));
+    await click(view, "Show totals");
+    if (order === "after") await click(view, "Read the meal");
+    await fail();
+    const release = holdNext("/meals/preview");
+    if (order === "after") {
+      expect(within(reading()).getByRole("alert")).toBeVisible();
+      await click(view, "Try again");
+    } else await click(view, "Read the meal");
+    expect(within(reading()).queryByRole("table")).toBeNull();
+    // An edit that is undone meanwhile still ends in a diagram.
+    const releaseEdit = holdNext("/meals/preview");
+    const sauce = screen.getByLabelText("Include dish 3: Sauce");
+    await view.user.click(sauce);
+    await view.user.click(sauce);
+    await release();
+    await releaseEdit();
+    expect(await within(reading()).findByRole("table")).toBeVisible();
+  },
+);
 
 test("a meal with every dish left out says so", async () => {
   totals = drawnDinner;
