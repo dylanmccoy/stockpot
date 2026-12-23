@@ -60,8 +60,9 @@ SCHEMA = Feature(ddl=(
     # No food means that it counts for neither. The record can be deleted, so its ID is no foreign key.
     """CREATE TABLE food_split_routes (
         merge_id TEXT NOT NULL REFERENCES food_merges(id), household_id TEXT NOT NULL REFERENCES households(id),
-        kind TEXT NOT NULL CHECK(kind IN ('evidence','observation','cook_review','cook_session')),
-        record_id TEXT NOT NULL, scope_id TEXT, line_id TEXT, food_id TEXT REFERENCES foods(id)
+        kind TEXT NOT NULL CHECK(kind IN ('evidence','observation','cook_session')),
+        record_id TEXT NOT NULL, scope_id TEXT, line_id TEXT, food_id TEXT REFERENCES foods(id),
+        replaces TEXT REFERENCES foods(id)
     )""",
     """CREATE UNIQUE INDEX split_route_place ON food_split_routes(
         merge_id,kind,record_id,COALESCE(scope_id,''),COALESCE(line_id,''))""",

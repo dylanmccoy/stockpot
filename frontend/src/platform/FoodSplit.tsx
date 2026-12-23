@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AmountBox } from "./AmountBox";
 import { oneOf, sum } from "./FoodMerge";
 import {
   between,
@@ -52,6 +53,8 @@ type FoodQuestion = {
   line?: string;
   now?: string | null;
   had?: Had;
+  /** It adds up what ingredients of each food need, and can name only one. */
+  covers_both?: boolean;
   /** What kind of preference it taught, and how often. */
   capability?: string;
   count?: number;
@@ -72,6 +75,12 @@ type Parted = { source_id: string; survivor_id: string };
 const WORDS = ["available", "low", "out", "unknown"];
 const VALUES = ["default", "accounting_unit", "setting"];
 const NUMBER = /^(\d+(\.\d+)?|\d+\/0*[1-9]\d*)$/;
+/** What the server can keep. */
+const LIMIT = 1e12;
+const within = (share: string) => {
+  const [top, bottom = 1] = share.split("/").map(Number);
+  return top / bottom <= LIMIT && bottom <= LIMIT;
+};
 /** The radio button for neither food. */
 const NEITHER = "";
 
@@ -82,7 +91,9 @@ const isShares = (
 ): answer is Record<string, string> =>
   typeof answer === "object" && answer !== null;
 const fits = (share: string, unit: string) =>
-  unit === "presence" ? WORDS.includes(share) : NUMBER.test(share.trim());
+  unit === "presence"
+    ? WORDS.includes(share)
+    : NUMBER.test(share.trim()) && within(share.trim());
 
 const titleOf = (question: SplitQuestion) =>
   isBalance(question)
@@ -463,7 +474,7 @@ function Shares({
   onType: (food: string, share: string) => void;
   onCheck: () => void;
 }) {
-  const boxes = useRef<Record<string, HTMLInputElement | null>>({});
+  const boxes = useRef<Record<string, HTMLLabelElement | null>>({});
   const { unit, now, left, foods, had } = question;
   const shares = isShares(given) ? given : {};
   const words = unit === "presence";
@@ -492,7 +503,12 @@ function Shares({
           const wrong = !!share.trim() && !fits(share, unit);
           const label = `${nameOf(food)}, share of ${place}`;
           return (
-            <label key={food}>
+            <label
+              key={food}
+              ref={(box) => {
+                boxes.current[food] = box;
+              }}
+            >
               {nameOf(food)}
               {words ? (
                 <select
@@ -509,15 +525,16 @@ function Shares({
                   ))}
                 </select>
               ) : (
-                <input
-                  ref={(box) => {
-                    boxes.current[food] = box;
-                  }}
+                <AmountBox
                   aria-label={label}
                   aria-invalid={wrong}
+                  aria-describedby={
+                    wrong ? `${question.id}-${food}` : undefined
+                  }
                   autoComplete="off"
                   value={share}
-                  onChange={(e) => onType(food, e.target.value)}
+                  unit={unit}
+                  onEdit={(value) => onType(food, value)}
                   onBlur={onCheck}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") onCheck();
@@ -525,7 +542,9 @@ function Shares({
                 />
               )}
               {wrong && (
-                <span>Give an amount of 0 or more, such as 12.5 or 1/3.</span>
+                <span id={`${question.id}-${food}`}>
+                  Give an amount from 0 up to a trillion, such as 12.5 or 1/3.
+                </span>
               )}
             </label>
           );
@@ -545,7 +564,7 @@ function Shares({
           type="button"
           onClick={() => {
             onType(empty[0], left);
-            boxes.current[empty[0]]?.focus();
+            boxes.current[empty[0]]?.querySelector("input")?.focus();
             onCheck();
           }}
         >
@@ -584,6 +603,12 @@ function Choice({
       )}
       {!!count && (
         <span>Taught {count === 1 ? "once" : `${count} times`} since.</span>
+      )}
+      {question.covers_both && (
+        <span>
+          This line adds up what both foods are needed for, and can name only
+          one. It keeps its whole amount.
+        </span>
       )}
       {question.replaced && <span>A later measurement replaced it.</span>}
       <div className="split-foods">

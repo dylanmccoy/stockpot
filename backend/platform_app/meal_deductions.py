@@ -15,7 +15,7 @@ import json
 
 from fastapi import HTTPException
 
-from platform_app import catalog, draw_down, food_redirects, split_answers, stock, stock_check
+from platform_app import catalog, component_batches, draw_down, food_redirects, split_answers, stock, stock_check
 from platform_app.database import one
 from platform_app.food_uses import Pick, use_line
 from platform_app.ingredient_models import requirements
@@ -137,6 +137,7 @@ def prepared_lines(dish):
                     "conversion": None, "estimated": False}])})
         for name, amount, reason in (
                 ("bought", supply["bought"], "Planned to be bought, so nothing is taken"),
+                ("unmeasured", supply.get("unmeasured", "0"), "Its amount was worked out with a measurement of another food, so nothing is taken"),
                 ("unmade", supply["unresolved"], "Its recipe could not be worked out, so nothing is taken"),
                 ("always", supply["stored"] if supply["coverage"] == "always" else "0",
                  "Always on hand, so nothing is taken"),
@@ -157,18 +158,31 @@ def prepared_picks(dish, scopes=None):
     for use in dish["uses"]:
         supply, scope = use["supply"], users.get(tuple(use["path"][:-1]))
         if supply["food"] and (scope in scopes and supply["shares"] if scopes is not None else supply["shares"] or supply["set_aside"]):
-            found.append(Pick(supply["food"]["id"], use["revision_id"], output=use["output_id"], at=(scope, use_line(use["path"]))))
+            found.append(Pick(supply["food"]["id"], use["revision_id"], output=use["output_id"], portion=True, at=(scope, use_line(use["path"]))))
     return found
 
 
-def assign_uses(assigned, scope_of, uses):
-    """Make each linked use take the prepared stock that a split assigned to it. `scope_of` gives its scope by the path above it."""
-    for use in uses:
-        place = scope_of and scope_of.get(tuple(use["path"][:-1])), use_line(use["path"])
-        food = use["supply"]["food"]
-        if food and place in assigned:
-            answer = assigned.last(place)
-            use["supply"].update(food={"id": answer.food, "name": answer.name}, reviewed_food_id=food["id"])
+def supplied_by(connection, household, supply, food):
+    """What a linked use takes and holds, out of the same balances of this food.
+
+    Its amounts are worked out again with the measurements of that food. What none of them tells is `unmeasured`.
+    """
+    convert, measure = component_batches.converter(connection, household), supply["measured_in"]
+    found, unmeasured = {"shares": [], "set_aside": []}, Fraction(supply.get("unmeasured", "0"))
+    for name, parts in found.items():
+        for part in supply[name]:
+            physical, size = stock_check.balance_measure(part, {}) or (None, 1)
+            if physical != supply["unit"]:
+                amount = physical and convert(Fraction(part["covers"]), supply["unit"], measure["convention"], physical,
+                                              measure["convention"], food, measure["context"])
+                if not amount:
+                    unmeasured += Fraction(part["covers"]) if name == "shares" else 0
+                    continue
+                part = {**part, "amount": str(amount / size)}
+            parts.append(part)
+    return {**supply, **found, "unmeasured": str(unmeasured), "food": {
+        "id": food, "name": catalog.visible(connection, "foods", food, household)["name"]},
+        "reviewed_food_id": supply.get("reviewed_food_id", supply["food"]["id"])}
 
 
 def as_assigned(connection, household, identity, snapshot):
@@ -177,8 +191,6 @@ def as_assigned(connection, household, identity, snapshot):
     if not assigned:
         return snapshot
     snapshot = json.loads(encode(snapshot))
-    redirects = food_redirects.saved(connection, household)
-    relations = catalog.live_relations(connection, household, redirects)
     rows = {(row["batch_id"] or row["dish_id"], row["requirement_id"]): row for row in snapshot["rows"]}
 
     def move(place, entry):
@@ -187,7 +199,11 @@ def as_assigned(connection, household, identity, snapshot):
             entry["food_id"] = assigned.food(place, entry["food_id"])
 
     for dish in snapshot["dishes"]:
-        assign_uses(assigned, _users(dish), dish["uses"])
+        users = _users(dish)
+        for use in dish["uses"]:
+            place = users.get(tuple(use["path"][:-1])), use_line(use["path"])
+            if place in assigned and use["supply"]["food"]:
+                use["supply"] = supplied_by(connection, household, use["supply"], assigned.last(place).food)
         for scope, part in _parts(dish).items():
             for line in part.get("requirements", ()):
                 place, row = (scope, line["id"]), rows.get((scope, line["id"]))
@@ -197,9 +213,8 @@ def as_assigned(connection, household, identity, snapshot):
                          for choice in requirement["choices"] if choice["id"] == row["choice_id"]]
                 for choice in (*asked, line["choice"]):
                     move(place, choice)
-                # Another food that was planned stays if it still fits what the line asks for.
-                if row["food_id"] and (assigned.food(place, row["food_id"]) != row["food_id"] or not any(
-                        catalog.stands_in(redirects, relations, choice["food_id"], row["food_id"]) for choice in asked if choice["food_id"])):
+                # A third food that was planned stays unless the split replaced it.
+                if row["food_id"] and assigned.moves(place, row["food_id"]):
                     rename(row, assigned.last(place))
             for output in part["document"].get("outputs") or []:
                 move((scope, output["id"]), output)

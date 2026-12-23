@@ -5,7 +5,8 @@ of a balance, or which of the two a saved value, line, pick or measurement means
 asked. The digest covers the records and the questions but not the answers, so answering needs no new preview.
 
 What can be edited is rewritten. Records that never change keep the ID they were saved with, and the answer
-goes into `food_split_routes`, which `split_answers` reads. Work of another member is never asked about. It
+goes into `food_split_routes`, which `split_answers` reads. A pending cook review keeps its snapshot, and
+`cook_records.check_again` stores its lines beside it. Work of another member is never asked about. It
 follows its own ingredients, and a preview shows only its kind.
 """
 from collections import defaultdict
@@ -19,8 +20,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from platform_app import (
-    catalog, cook_plan, food_merge_commit, food_merge_undo, food_redirects, groceries, learning_evidence, meal_completion, meals,
-    measurement_evidence, recipes,
+    catalog, cook_plan, cook_records, cook_sessions, food_merge_commit, food_merge_undo, food_redirects, groceries, learning_evidence,
+    meal_completion, meals, measurement_evidence, recipes,
 )
 from platform_app.catalog_values import key
 from platform_app.draw_down import quantity
@@ -116,6 +117,8 @@ class _Split(food_merge_undo.Work):
         # What another member's own choices taught since the merge. Nobody can say which food it was about.
         self.left_open = []
         self.assigned = []
+        # The third food that a line was planned with and no longer fits, by its record and place.
+        self.replaced = {}
         super().__init__(connection, actor, merge, *history)
         self.digest = digest_of([super().reply()["preview_digest"], [self._shown(each) for each in self.questions.values()]])
 
@@ -337,18 +340,28 @@ class _Split(food_merge_undo.Work):
                           line=words, about=(use, choice["id"]))
             self.marks.append([use.kind, ref, digest_of(use.content)])
             return
-        places = defaultdict(list)
+        places, listed = defaultdict(list), mine and use.kind == "grocery_list"
         for pick in use.picks:
-            # A list that was saved since names the surviving food in every line, whichever it was before.
-            if pick in misfits or resaved and mine and pick.food == self.merge.survivor:
-                places[pick.at].append(pick)
-        for at, picks in places.items():
+            places[pick.at].append(pick)
+        for at, picks in list(places.items()):
+            # Each line of a list that forgot which food it named can be received again, so all of them need one.
+            if not any(pick in misfits or listed and pick.food == self.merge.survivor for pick in picks):
+                del places[at]
+                continue
             named = [food for pick in picks for food in asked.foods(pick)]
-            foods = self._accepted(named) or self.pair
+            accepted = [found for pick in picks if (found := self._accepted(asked.foods(pick)))]
+            foods = [food for food in self.pair if all(food in found for found in accepted)] if accepted else self.pair
+            both = not foods  # One line that adds up what is needed of each food.
+            foods = foods or self.pair
+            words = list(dict.fromkeys(filter(None, map(asked.words, picks))))
+            for pick in misfits:
+                if pick.at == at and pick.food not in self.foods:
+                    self.replaced[ref, at] = pick.food
             if mine:
                 clear = foods if len(foods) == 1 else [food for food in self.pair if food in named]
                 self._ask(use.kind, ref, use.name, foods, at=at, proposed=clear[0] if len(clear) == 1 else None,
-                          line=next(filter(None, map(asked.words, picks)), None) or self.names.foods[picks[0].food], about=(use, at))
+                          line=" + ".join(words if both else words[:1]) or self.names.foods[picks[0].food], about=(use, at),
+                          **({"covers_both": True} if both else {}))
             else:
                 self.followed.append((use, at, foods[-1]))
         mark = [use.version, digest_of(use.content)]
@@ -422,8 +435,14 @@ class _Split(food_merge_undo.Work):
                 records.setdefault(id(about), (about, {}))[1][at] = food
         for observed in self.left_open:
             self._route("observation", observed, None)
+        reviews = {}
         for use, foods in records.values():
-            self._assign(use, foods, operation_id)
+            if use.kind == "cook_review":
+                reviews[use.place] = {line: food for (_, line), food in foods.items()}
+            else:
+                self._assign(use, foods, operation_id)
+        cook_records.check_again(self.connection, self.household, self.pair, reviews)
+        self._measure_again(records.values())
         return reply
 
     def _assign(self, use, foods, operation_id):
@@ -442,21 +461,31 @@ class _Split(food_merge_undo.Work):
                                               for choice in requirement["choices"]]
                 recipes.reassign_foods(self.connection, self.actor, use.place, document, operation_id,
                                        f"{self._name(self.merge.source)} and {self._name(self.merge.survivor)} were split")
-            case _:
+            case "cook_session":
                 for (scope, line), food in foods.items():
-                    self._route(use.kind, use.place, food, scope, line)
-                if use.kind == "cook_session":  # A review of these parts still names the other food.
-                    meal_completion.drop_reviews(self.connection, use.place, {scope for scope, _ in foods},
-                                                 "The foods of this cook review were split. Review the meal again.")
+                    self._route(use.kind, use.place, food, scope, line, self.replaced.get((use.place, (scope, line))))
+                # A review of these parts still names the other food.
+                meal_completion.drop_reviews(self.connection, use.place, {scope for scope, _ in foods},
+                                             "The foods of this cook review were split. Review the meal again.")
+
+    def _measure_again(self, answered):
+        """Name the food of each prepared portion that nobody was asked about, so that only its own measurements count."""
+        done = {(use.place, at) for use, foods in answered if use.kind == "cook_session" for at in foods}
+        for use in list(cook_sessions.naming(self.connection, self.household, {*self.foods})):
+            for pick in use.picks:
+                food = food_redirects.resolve(self.after, pick.food)
+                if pick.portion and food in self.pair and (use.place, pick.at) not in done:
+                    scope, line = pick.at
+                    self._route("cook_session", use.place, food, scope, line)
 
     def _repick(self, choice, food):
         execute(self.connection, """UPDATE learning_overrides SET value=:food WHERE household_id=:h AND owner_id=:o
             AND capability=:c AND subject=:s""", food=food, h=self.household, o=choice.owner, c=choice.capability, s=choice.subject)
 
-    def _route(self, kind, record, food, scope=None, line=None):
-        execute(self.connection, """INSERT INTO food_split_routes(merge_id,household_id,kind,record_id,scope_id,line_id,food_id)
-            VALUES (:m,:h,:kind,:record,:scope,:line,:food)""", m=self.merge.id, h=self.household, kind=kind, record=record,
-            scope=scope, line=line, food=food)
+    def _route(self, kind, record, food, scope=None, line=None, replaces=None):
+        execute(self.connection, """INSERT INTO food_split_routes(merge_id,household_id,kind,record_id,scope_id,line_id,food_id,replaces)
+            VALUES (:m,:h,:kind,:record,:scope,:line,:food,:replaces)""", m=self.merge.id, h=self.household, kind=kind, record=record,
+            scope=scope, line=line, food=food, replaces=replaces)
 
 
 def _measured(entry):

@@ -31,6 +31,8 @@ class Pick:
     # end of this path of linked uses. Any of its outputs if none is named.
     output: str | None = None
     path: tuple = ()
+    # Whether it is taken from stock for a linked use, and not made.
+    portion: bool = False
     # Where its own record keeps it, for a split that has to change it there.
     at: tuple = ()
 

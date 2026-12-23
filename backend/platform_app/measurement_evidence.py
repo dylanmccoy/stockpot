@@ -8,7 +8,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from platform_app import food_redirects, operations, split_answers
-from platform_app.catalog import visible
+from platform_app.catalog import names_for, visible
 from platform_app.catalog_values import key
 from platform_app.ingredient_models import Amount
 from platform_app.persistence import encode, execute, uid
@@ -63,15 +63,17 @@ def every_entry(connection, actor):
     import json
     household = actor["household_id"]
     answers = split_answers.of_records(connection, household, "evidence")
+    redirects = food_redirects.saved(connection, household) if answers else {}
     entries = {}
     for row in execute(connection, """SELECT id, payload FROM measurement_evidence
             WHERE household_id=:h ORDER BY rowid""", h=household).mappings():
         entry = {"id": row["id"], **json.loads(row["payload"])}
         if row["id"] in answers:
-            food = answers[row["id"]][-1].food
-            entry.update({"food_id": food} if food else {"unassigned": True})
+            answer = answers[row["id"]][-1]
+            entry.update({"food_id": answer.food} if answer.food else {"unassigned": True})
+            if answer.food and key(entry["food"]) not in names_for(connection, household, redirects, answer.food):
+                entry["food"] = answer.name  # The name of the other food would say that it is about that one.
         entries[row["id"]] = entry
-    redirects = food_redirects.saved(connection, household) if answers else {}
 
     corrected = {identity: entry.get("supersedes") for identity, entry in entries.items()}
 

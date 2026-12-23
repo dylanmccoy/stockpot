@@ -7,10 +7,10 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, split_answers, stock_check
+from platform_app import cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, stock, stock_check
 from platform_app.database import one, write_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Pick, Use, reading
-from platform_app.measurement_evidence import every_entry
+from platform_app.ingredient_models import requirements
 from platform_app.measurements import trusted_estimates
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -94,60 +94,91 @@ def _held(snapshot):
     for shown in snapshot["plan"]["prepared_stock"]:
         held[_balance(shown)] += Fraction(shown["held"])
     for use in snapshot["plan"]["uses"]:
-        supply = use["supply"]
-        for part in supply["set_aside"] if "reviewed_food_id" in supply else ():
-            kept = draw_down.BalanceKey(supply["reviewed_food_id"], part["unit"], part["state"], part["basis"])
-            held[kept] -= Fraction(part["amount"])
-            held[kept._replace(food_id=supply["food"]["id"])] += Fraction(part["amount"])
+        if "reviewed_supply" in use:
+            for supply, sign in ((use["reviewed_supply"], -1), (use["supply"], 1)):
+                for key, amount in _parts(supply, "set_aside"):
+                    held[key] += sign * amount
     return held
 
 
-def _live(c, household, identity, stored):
-    """The snapshot of a review, where a line that a split of its food assigned names that food.
+def _parts(supply, *names):
+    """Each balance that a linked use draws on or holds, with the amount."""
+    return [(draw_down.BalanceKey(supply["food"]["id"], part["unit"], part["state"], part["basis"]), Fraction(part["amount"]))
+            for name in names for part in supply[name]]
 
-    What is stored never changes, so read a review through here before its food matters.
+
+def _live(row):
+    """The snapshot of a saved review, with the lines that a split of their food checked again.
+
+    What was reviewed stays in the snapshot, so read a review through here before its food matters.
     """
-    snapshot = json.loads(stored)
-    assigned = split_answers.of_lines(c, household, "cook_review", identity)
-    if assigned:
-        meal_deductions.assign_uses(assigned, None, snapshot["plan"]["uses"])
-        dish = {"dish_id": snapshot["review"]["recipe_id"], **{name: snapshot["plan"][name] for name in ("uses", "batches")}}
-        # A prepared row is about a linked use, and there is one for each balance that the use takes from.
-        use_of = {line.view["line_id"]: food_uses.use_line(line.path) for line in meal_deductions.prepared_lines(dish)}
-        others = _measured_for_others(c, household)
-        for row in snapshot["review"]["rows"]:
-            place = None, use_of.get(row["requirement_id"], row["requirement_id"])
-            if place in assigned:
-                _assign(row, assigned, place, others(assigned.last(place).food))
+    snapshot = json.loads(row["snapshot"])
+    again = json.loads(row["checked_again"] or "{}")
+    plan, reviewed = snapshot["plan"], snapshot["review"]
+    raw = [again.get(line["requirement_id"], line) for line in reviewed["rows"] if not line.get("prepared")]
+    prepared = [line for line in reviewed["rows"] if line.get("prepared")]
+    for use in plan["uses"]:
+        if found := again.get(food_uses.use_line(use["path"])):
+            use["reviewed_supply"], use["supply"] = use["supply"], found["supply"]
+            plan["prepared_stock"] += found["estimated"]
+    if any("reviewed_supply" in use for use in plan["uses"]):
+        prepared, reviewed["not_taken"] = _prepared(reviewed["recipe_id"], plan)
+    reviewed["rows"] = [*prepared, *raw]
     return snapshot
 
 
-def _measured_for_others(c, household):
-    """Finds the measurements that are about any food but this one, or that a split left with none."""
-    redirects = food_redirects.saved(c, household)
-    entries = [entry for entry in every_entry(c, {"household_id": household}) if entry.get("food_id")]
-    return lambda food: {entry["id"] for entry in entries if entry.get("unassigned") or (
-        food_redirects.resolve(redirects, entry["food_id"]) != food_redirects.resolve(redirects, food))}
+def check_again(c, household, foods, answers):
+    """Check each line about one of these foods again, in every review that is not recorded yet.
 
-
-def _assign(row, assigned, place, others):
-    """Take a reviewed row from the food that it was assigned to, out of the same balances of that food.
-
-    An amount that was worked out with a measurement of the other food says nothing about this one, so it is unknown.
+    Two foods that were one had one stock and the same measurements. `answers` has the food of each line that a
+    split asked about, by review and line. The amounts of the recipe and what the cook chose stay as reviewed.
     """
-    answer, former = assigned.last(place), row["food_id"]
-    meal_deductions.rename(row, answer)
-    measured = {each["id"] for source in row["deduction_resources"] for each in (source["conversion"] or {}).get("evidence", ())}
-    if measured & others:
-        row.update(status="unknown", unit=None, needed=None, requested=None, allocated=None, shortfall=None, shortfall_min=None,
-                   default_skip=True, deduction_resources=[])
-        return
-    if assigned.food(place, former) == answer.food:
-        for source in row["deduction_resources"]:
-            source["key"][0] = answer.food
-    else:  # Another food was planned, in balances of its own.
-        row["deduction_resources"] = draw_down.stored_sources([{
-            "key": (answer.food, row["unit"], "", ""), "factor": 1, "conversion": None, "estimated": False}]) if row["unit"] else []
+    redirects = food_redirects.saved(c, household)
+    for review in execute(c, """SELECT r.*, v.document FROM cook_reviews r JOIN revisions v ON v.id=r.revision_id
+            WHERE r.household_id=:h AND NOT EXISTS (SELECT 1 FROM cook_records k WHERE k.review_id=r.id)""", h=household).mappings().all():
+        named, live = answers.get(review["id"], {}), _live(review)
+        plan, again = live["plan"], {}
+
+        def meant(line, food):
+            return named.get(line) or food_redirects.resolve(redirects, food)
+
+        for use in plan["uses"]:
+            line, food = food_uses.use_line(use["path"]), use["supply"]["food"]
+            if food and meant(line, food["id"]) in foods:
+                use["supply"] = meal_deductions.supplied_by(c, household, use["supply"], meant(line, food["id"]))
+                again[line] = {"supply": use["supply"], "estimated": [
+                    {**key._asdict(), "estimated": True, "held": "0"} for key, _ in _parts(use["supply"], "shares")
+                    if (stock.balance(c, household, *key) or {}).get("estimated")]}
+        lines = {row["requirement_id"]: (row, row["food_id"] and meant(row["requirement_id"], row["food_id"]))
+                 for row in live["review"]["rows"] if not row.get("prepared")}
+        if any(food in foods for _, food in lines.values()):
+            document = json.loads(review["document"])
+            for _, requirement in requirements(document):
+                for choice in requirement["choices"] if requirement["id"] in named else ():
+                    if food_redirects.resolve(redirects, choice["food_id"]) in foods:
+                        choice["food_id"] = named[requirement["id"]]
+            actor = {"id": review["actor_id"], "household_id": household}
+            again |= {row["requirement_id"]: row for row in _checked(c, actor, document, plan, lines) if lines[row["requirement_id"]][1] in foods}
+        if again:
+            execute(c, "UPDATE cook_reviews SET checked_again=:again WHERE id=:id", id=review["id"],
+                    again=encode({**json.loads(review["checked_again"] or "{}"), **again}))
+
+
+def _checked(c, actor, document, plan, lines):
+    """The rows of these lines from the stock there is now, each with the alternative and food it was planned with."""
+    chosen = []
+    for line in plan["requirements"]:
+        if line["id"] in lines:
+            row, food = lines[line["id"]]
+            chosen.append({**line, "selection": {**line["selection"], "choice_id": row["choice_id"], "explicit": True,
+                                                 "stock_food_id": None if line["selection"]["substitute"] else food}})
+    reserved, redirects = defaultdict(Fraction), food_redirects.saved(c, actor["household_id"])
+    for use in plan["uses"]:
+        for key, amount in _parts(use["supply"], "shares", "set_aside"):
+            reserved[key._replace(food_id=food_redirects.resolve(redirects, key.food_id))] += amount
+    _, checked = stock_check.check_parts(
+        c, actor, [stock_check.Part(document, {"requirements": chosen, "unresolved": []}, settled=True)], reserved)
+    return draw_down.proposed(checked["rows"])
 
 
 def review(engine, actor, recipe_id, payload):
@@ -186,7 +217,7 @@ def complete(engine, actor, payload):
             raise HTTPException(404, "Cook review not found")
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=payload.review_id):
             raise refuse(409, "already_closed", "This cook review has already been recorded")
-        snapshot, live = json.loads(review["snapshot"]), _live(c, actor["household_id"], review["id"], review["snapshot"])
+        snapshot, live = json.loads(review["snapshot"]), _live(review)
         rows = live["review"]["rows"]
         record_id = uid()
         effects = draw_down.take(c, actor, rows, payload.edits, operation_id=payload.operation_id,
@@ -286,11 +317,11 @@ def cancel(engine, actor, review_id):
 
 def pending(c, actor, recipe_id):
     read_recipe(c, actor, recipe_id)
-    rows = execute(c, """SELECT id,snapshot FROM cook_reviews r WHERE r.recipe_id=:recipe
+    rows = execute(c, """SELECT id,snapshot,checked_again FROM cook_reviews r WHERE r.recipe_id=:recipe
         AND r.actor_id=:actor AND r.household_id=:h
         AND NOT EXISTS (SELECT 1 FROM cook_records c WHERE c.review_id=r.id) ORDER BY r.rowid DESC""",
         recipe=recipe_id, actor=actor["id"], h=actor["household_id"]).mappings()
-    return [_live(c, actor["household_id"], row["id"], row["snapshot"])["review"] for row in rows.all()]
+    return [_live(row)["review"] for row in rows]
 
 
 def _picks(snapshot, revision):
@@ -303,13 +334,13 @@ def _picks(snapshot, revision):
 
 def naming(c, household, wanted):
     """Every cook review and cook record that names a wanted food. Until it is recorded, a review is its author's alone."""
-    rows = execute(c, """SELECT r.id,r.actor_id,r.revision_id,r.snapshot,k.id AS record_id,k.result,json_extract(v.document,'$.title') AS title
+    rows = execute(c, """SELECT r.id,r.actor_id,r.revision_id,r.snapshot,r.checked_again,k.id AS record_id,k.result,json_extract(v.document,'$.title') AS title
         FROM cook_reviews r JOIN revisions v ON v.id=r.revision_id LEFT JOIN cook_records k ON k.review_id=r.id
         WHERE r.household_id=:h ORDER BY r.rowid DESC""", h=household).mappings().all()
-    for row, uses in reading(rows, wanted, "snapshot"):
+    for row, uses in reading(rows, wanted, "snapshot", "checked_again"):
         recorded = row["record_id"] is not None
-        yield Use("cook_review", IMMUTABLE if recorded else PINNED, row["id"], row["title"], content=row["snapshot"],
+        yield Use("cook_review", IMMUTABLE if recorded else PINNED, row["id"], row["title"], content=[row["snapshot"], row["checked_again"]],
                   uses=uses, owner=None if recorded else row["actor_id"],
-                  picks=[] if recorded else _picks(_live(c, household, row["id"], row["snapshot"]), row["revision_id"]))
+                  picks=[] if recorded else _picks(_live(row), row["revision_id"]))
     for row, uses in reading(rows, wanted, "result"):
         yield Use("cook_record", IMMUTABLE, row["record_id"], row["title"], content=row["result"], uses=uses)

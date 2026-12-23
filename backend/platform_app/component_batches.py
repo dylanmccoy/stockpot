@@ -174,6 +174,11 @@ class _Household:
         return Fraction(result["amount"]["value"])
 
 
+def converter(connection, household):
+    """How a food converts between units by exact evidence, as every plan does it."""
+    return _Household(connection, {"household_id": household}).convert
+
+
 def _digest(value):
     return hashlib.sha256(encode(value).encode()).hexdigest()
 

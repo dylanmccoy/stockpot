@@ -14,7 +14,7 @@ FOOD_ID = {
     "food_redirects": "source_id target_id",
     "food_merges": "source_id survivor_id decisions effects",
     "food_merge_undos": "effects",
-    "food_split_routes": "food_id",
+    "food_split_routes": "food_id replaces",
     "stock_settings": "target",
     "stock_balances": "food_id",
     "purchase_defaults": "food_id",
@@ -28,7 +28,7 @@ FOOD_ID = {
     "conversions": "document",
     "prompt_exchanges": "validated_document draft_response",
     "revisions": "document",
-    "cook_reviews": "snapshot",
+    "cook_reviews": "snapshot checked_again",
     "cook_sessions": "snapshot",
     "meal_cook_reviews": "review",
     "grocery_meals": "dishes needs",
@@ -133,7 +133,7 @@ NO_FOOD_ID = {
 INDIRECT = {
     "food_relations": {
         "food_relations.id", "retired_relations.relation_id", "food_merges.decisions", "food_merges.effects", "revisions.document", "import_drafts.document", "conversions.document",
-        "prompt_exchanges.validated_document", "prompt_exchanges.draft_response", "cook_reviews.snapshot",
+        "prompt_exchanges.validated_document", "prompt_exchanges.draft_response", "cook_reviews.snapshot", "cook_reviews.checked_again",
         "cook_records.result", "cook_sessions.snapshot", "food_proposals.frozen", "food_proposals.decision",
         "owned_jobs.frozen_input", "observations.envelope", "operations.response"},
     "stock_changes": {
@@ -141,7 +141,7 @@ INDIRECT = {
         "cook_records.result", "meal_cook_records.result", "observations.envelope", "operations.response"},
     "measurement_evidence": {
         "measurement_evidence.id", "measurement_evidence.payload", "food_merges.effects", "food_split_routes.record_id", "learning_invalidations.observation_id",
-        "learning_invalidations.supersedes", "cook_reviews.snapshot", "cook_records.result", "cook_sessions.snapshot",
+        "learning_invalidations.supersedes", "cook_reviews.snapshot", "cook_reviews.checked_again", "cook_records.result", "cook_sessions.snapshot",
         "observations.envelope", "operations.response"},
 }
 

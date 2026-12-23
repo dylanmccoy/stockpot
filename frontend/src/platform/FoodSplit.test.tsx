@@ -231,7 +231,7 @@ test("a share that is no amount or too much keeps the split closed", async () =>
   await user.type(box("Scallions"), "-1{Tab}");
   expect(box("Scallions")).toBeInvalid();
   expect(question("Stock in g")).toHaveTextContent(
-    "Give an amount of 0 or more, such as 12.5 or 1/3.",
+    "Give an amount from 0 up to a trillion, such as 12.5 or 1/3.",
   );
   // It is not sent, so the server still has nothing.
   expect(sent(calls, PREVIEW)).toHaveLength(1);
@@ -242,6 +242,56 @@ test("a share that is no amount or too much keeps the split closed", async () =>
   await user.click(confirm());
   expect(sent(calls, SPLIT)).toHaveLength(0);
   expect(confirm()).toHaveAttribute("aria-disabled", "true");
+});
+
+test("shows a share that is left as a decimal and sends it exactly", async () => {
+  const { user, calls } = await show({
+    [PREVIEW]: (body: Record<string, unknown>) => {
+      const reply = answering([grams])(body) as SplitPreview;
+      const [first] = reply.questions;
+      if ("left" in first && first.left === "247.5") first.left = "495/2";
+      return reply;
+    },
+  });
+  await user.type(box("Scallions"), "12.5{Enter}");
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Give Green onions the 247.5 g left",
+    }),
+  );
+  expect(box("Green onions")).toHaveValue("247.5");
+  expect(box("Green onions")).toHaveFocus();
+  await waitFor(() =>
+    expect(sent(calls, PREVIEW).slice(-1)[0].body).toEqual({
+      assignments: [{ id: "grams", shares: { a: "12.5", b: "495/2" } }],
+    }),
+  );
+});
+
+test("says why an amount is refused, also one the server cannot keep", async () => {
+  const { user } = await show({ [PREVIEW]: answering([grams]) });
+  await user.type(box("Scallions"), "10000000000000{Enter}");
+  expect(box("Scallions")).toBeInvalid();
+  expect(box("Scallions")).toHaveAccessibleDescription(/up to a trillion/);
+  expect(confirm()).toHaveAttribute("aria-disabled", "true");
+});
+
+test("says that one list line covers both foods", async () => {
+  await show({
+    [PREVIEW]: answering([
+      {
+        ...plan,
+        kind: "grocery_list",
+        line: "100 g scallions + 50 g green onions",
+        foods: ["a", "b"],
+        proposed: null,
+        covers_both: true,
+      },
+    ]),
+  });
+  expect(question(/100 g scallions \+ 50 g green onions/)).toHaveTextContent(
+    "This line adds up what both foods are needed for, and can name only one. It keeps its whole amount.",
+  );
 });
 
 test("says without color what is assigned, open and proposed", async () => {
