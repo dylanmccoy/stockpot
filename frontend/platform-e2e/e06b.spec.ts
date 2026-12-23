@@ -17,6 +17,7 @@ import {
   type Seeded,
 } from "./dinners";
 import { test } from "./fixtures";
+import { settingsLoaded } from "./loaded";
 
 const shots = process.env.E06B_SHOTS;
 const DINNER = "Steak dinner (3 dishes)";
@@ -611,6 +612,7 @@ async function journey(page: Page, act: (target: Locator) => Promise<void>) {
   await act(button(page, "Vertical"));
   await act(button(page, "Kitchen view"));
   await expect(button(page, "Exit kitchen view")).toBeFocused();
+  await settingsLoaded(page);
   await act(button(page, "Traditional"));
   await expect(written(page, DISHES[0])).toBeVisible();
   await act(button(page, "Exit kitchen view"));

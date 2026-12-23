@@ -8,7 +8,7 @@ import {
 import { apiUrl } from "./api-url";
 import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const LINES = {
   egg: "1 egg",
@@ -508,6 +508,7 @@ test.describe("phone", () => {
       page.getByRole("button", { name: "Adjust layout" }),
     ).toHaveCount(0);
     await expect(panel(page)).toHaveCount(0);
+    await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
     await page.getByRole("button", { name: "200%" }).tap();
     await expect.poll(() => width(page, 3)).toBeLessThan(390);

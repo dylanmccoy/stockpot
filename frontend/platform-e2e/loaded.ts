@@ -29,3 +29,7 @@ export async function recipeLoaded(page: Page) {
       .filter({ hasNot: page.locator("ul") }),
   ).toHaveCount(0);
 }
+
+/** Wait until kitchen view has its saved settings. Until then a message sits above the page. */
+export const settingsLoaded = (page: Page) =>
+  expect(page.getByText("Loading your settings…")).toHaveCount(0);

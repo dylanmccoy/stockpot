@@ -4,7 +4,7 @@ import {
   type APIRequestContext,
   type Page,
 } from "@playwright/test";
-import { recipeLoaded } from "./loaded";
+import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = process.env.E02A3_SHOTS;
 const STIR =
@@ -430,6 +430,7 @@ test.describe("on a phone", () => {
     const { title } = await setUp(page, request, graphed);
     await openRecipe(page, title);
     await button(page, "Kitchen view").tap();
+    await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
     await button(page, "Compact").tap();
     await button(page, "200%").tap();
@@ -474,6 +475,7 @@ test.describe("on a phone", () => {
     await button(page, "Engineering").tap();
     await button(page, "Vertical").tap();
     await button(page, "Kitchen view").tap();
+    await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
     for (const theme of ["Light", "Dark"]) {
       await button(page, theme).tap();
