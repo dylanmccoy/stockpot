@@ -11,7 +11,7 @@ from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food, quantity_mode
 from tests.test_platform_e05a import archive, edit, everything, purge, put, removal, rows
 from tests.test_platform_e05b import (BUTTER, OIL, butter, choice, cook, either, line, linked, need, picked, preview,
-                                      requirement, span, steak_dinner)
+                                      requirement, span, steak_dinner, subject)
 
 STORED = ("grocery_lists", "grocery_meals", "grocery_meal_revisions")
 
@@ -350,6 +350,29 @@ def test_unchanged_totals_open_the_same_list(platform):
     assert shop(client, dishes, key="later") == saved
     count(client, BUTTER, "90", version=1, operation="recount")
     assert shop(client, dishes, key="moved")["id"] != first["id"]
+
+
+def test_a_preference_that_changes_nothing_opens_the_same_list(platform):
+    client = platform.register()
+    mia = member(platform)
+    quantity_mode(client, OIL)
+    count(client, BUTTER, "100")
+    garnish = line("5 g butter (optional)", choice("butter", BUTTER, "5"), optional=True)
+    greens = cook(client, "Greens", garnish)
+    dishes = [*steak_dinner(client), dish_of(greens)]
+    first = shop(client, dishes)
+
+    def prefer(capability, about, value):
+        response = mia.post("/api/learning/override", json={"operation_id": capability + value, "capability": capability,
+                                                            "subject": about, "value": value})
+        assert response.status_code == 200, response.text
+    optional = subject(greens, requirement(greens)["id"])
+    prefer("food.choice", BUTTER, BUTTER)
+    prefer("cook.optional", optional, "include")
+    assert shop(mia, dishes, key="same") == first
+    # Leaving the garnish out gives other totals, and so a list of its own.
+    prefer("cook.optional", optional, "omit")
+    assert shop(mia, dishes, key="other")["id"] != first["id"]
 
 
 @pytest.mark.parametrize("together", ["one key", "two members"])

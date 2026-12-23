@@ -412,11 +412,18 @@ def _missing(row, needed):
     return Fraction(row["shortfall_min"]) if row["status"] == "short" else Fraction(), Fraction(row["shortfall"])
 
 
+def _facts(value):
+    """A plan without the reasons one cook's preferences gave. What they decided stays."""
+    if isinstance(value, dict):
+        return {name: _facts(each) for name, each in value.items() if name not in ("food_preference", "optional_preference")}
+    return [_facts(each) for each in value] if isinstance(value, (list, tuple)) else value
+
+
 def _digest(connection, actor, plan):
-    """A fingerprint of the resolved dinner and of every balance it could draw on."""
+    """A fingerprint of the resolved dinner and of every balance it could draw on, whoever asks."""
     foods = {option["food_id"] for row in plan["rows"] for option in row["options"]}
     foods |= {use["supply"]["food"]["id"] for dish in plan["dishes"] for use in dish["uses"] if use["supply"]["food"]}
     balances = [list(row) for row in execute(connection, """SELECT food_id,unit,state,basis,version,stale
         FROM stock_balances WHERE household_id=:h ORDER BY food_id,unit,state,basis""", h=actor["household_id"])
         if row[0] in foods]
-    return hashlib.sha256(encode([plan, balances]).encode()).hexdigest()
+    return hashlib.sha256(encode([_facts(plan), balances]).encode()).hexdigest()

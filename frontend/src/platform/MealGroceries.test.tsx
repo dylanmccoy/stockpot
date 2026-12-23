@@ -362,6 +362,36 @@ test("changed totals load and wait for another press", async () => {
   expect(screen.queryByText(/No grocery list was made/)).toBeNull();
 });
 
+test("totals that could not be loaded again make no list", async () => {
+  const { user } = await planned();
+  digest = "moved";
+  const answer = (down: boolean) =>
+    request.mockImplementation((async (
+      path: string,
+      method?: string,
+      body?: unknown,
+    ) => {
+      if (down && path === "/meals/preview")
+        throw new TypeError("Failed to fetch");
+      return fake(path, method, body);
+    }) as typeof request);
+  answer(true);
+  await press(user, "Create grocery list");
+  await screen.findByText("Totals not worked out. Failed to fetch");
+  const button = screen.getByRole("button", { name: "Create grocery list" });
+  await waitFor(() =>
+    expect(button).toHaveAccessibleDescription(
+      "These totals are out of date. Show totals again first.",
+    ),
+  );
+  expect(button).toBeDisabled();
+  expect(screen.queryByText(/Check the new totals/)).toBeNull();
+  answer(false);
+  await press(user, "Show totals");
+  await waitFor(() => expect(button).toBeEnabled());
+  expect(screen.getByText(/Check the new totals/)).toBeVisible();
+});
+
 test("a meal saved elsewhere makes no list and offers its saved version", async () => {
   const { user } = await planned();
   request.mockImplementation((async (
@@ -485,6 +515,17 @@ test("two lists of one meal share no control name", async () => {
   expect(names).toContain("Open grocery list 2 for Steak dinner");
   expect(names).toContain("Mark for purchase · Butter (2)");
   expect(new Set(names).size).toBe(names.length);
+});
+
+test("removing a list from its meal no longer calls it ready", async () => {
+  const { user } = await shopping();
+  expect(screen.getByText("Grocery list ready.")).toBeVisible();
+  await press(user, "Remove grocery list");
+  await press(user, "Confirm remove list");
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "Grocery list" })).toBeNull(),
+  );
+  expect(screen.queryByText("Grocery list ready.")).toBeNull();
 });
 
 test("removing a list drops it from the saved lists", async () => {

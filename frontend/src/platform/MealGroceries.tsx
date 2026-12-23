@@ -36,14 +36,23 @@ function OpenList({
   );
 }
 
+type Totals = { plan: string; result: MealPreview };
+
 /** Why no list can be made from what is on screen, or nothing. */
-function reason(work: Work, result: MealPreview | null, current: boolean) {
+function reason(
+  work: Work,
+  plan: string,
+  totals: Totals | null,
+  refused: Totals | null,
+) {
   if (!work.draft.dishes.length) return "Add a dish to make a grocery list.";
-  if (!result) return "Show totals first. The grocery list is made from them.";
-  if (!current)
+  if (!totals) return "Show totals first. The grocery list is made from them.";
+  if (totals.plan !== plan)
     return "Update totals first. The grocery list is made from them.";
-  if (!result.plan)
+  if (!totals.result.plan)
     return "This meal is not ready, so no grocery list can be made.";
+  if (totals === refused)
+    return "These totals are out of date. Show totals again first.";
   return "";
 }
 
@@ -58,23 +67,28 @@ export function MealGroceries({
   /** Names the dishes and multiplier on screen, so an edit is noticed. */
   plan: string;
   /** What was last worked out, and for which plan. */
-  totals: { plan: string; result: MealPreview } | null;
+  totals: Totals | null;
   /** Works the totals out again. */
   onRefresh: () => Promise<void>;
 }) {
   const { write, run, busy, error } = usePanelRequest();
   const [list, setList] = useState<GroceryDraft | null>(null);
-  const [notice, setNotice] = useState<{ plan: string; text: string } | null>(
-    null,
-  );
+  const [notice, setNotice] = useState<{
+    plan: string;
+    text: string;
+    /** What to do once a list can be made again. */
+    next?: string;
+  } | null>(null);
+  /** Totals the server found out of date. Only newer ones can make a list. */
+  const [refused, setRefused] = useState<Totals | null>(null);
   const why = useId();
   const onScreen = useRef(plan);
   onScreen.current = plan;
-  const result = totals?.result ?? null;
-  const blocked = reason(work, result, totals?.plan === plan);
+  const blocked = reason(work, plan, totals, refused);
 
   async function create() {
-    const say = (text: string) => setNotice({ plan: onScreen.current, text });
+    const say = (text: string, next?: string) =>
+      setNotice({ plan: onScreen.current, text, next });
     const { draft, base } = work;
     setNotice(null);
     try {
@@ -83,7 +97,7 @@ export function MealGroceries({
         dishes: draft.dishes,
         ...(base && { meal_id: base.id, version: base.version }),
         name: draft.name.trim() || null,
-        preview_digest: result!.preview_digest,
+        preview_digest: totals!.result.preview_digest,
       });
       if (!made) return;
       if (onScreen.current !== plan)
@@ -97,12 +111,17 @@ export function MealGroceries({
       if (code !== "preview_changed" && code !== "meal_changed") throw e;
       if (onScreen.current !== plan)
         return say("No grocery list was made, because the plan changed.");
-      say(
-        code === "meal_changed"
-          ? "No grocery list was made, because this meal was saved elsewhere. Choose a version first."
-          : "No grocery list was made, because stock or a recipe changed. Check the new totals, then create the list.",
-      );
+      if (code === "meal_changed")
+        say(
+          "No grocery list was made, because this meal was saved elsewhere. Choose a version first.",
+        );
+      else
+        say(
+          "No grocery list was made, because stock or a recipe changed.",
+          "Check the new totals, then create the list.",
+        );
       await onRefresh();
+      setRefused(totals);
     }
   }
 
@@ -110,7 +129,12 @@ export function MealGroceries({
     <section aria-label="Shop for this meal" className="meal-groceries">
       <h3>Shop for this meal</h3>
       {error && <p role="alert">{error}</p>}
-      {notice?.plan === plan && <p role="status">{notice.text}</p>}
+      {notice?.plan === plan && (
+        <p role="status">
+          {notice.text}
+          {notice.next && !busy && !blocked && " " + notice.next}
+        </p>
+      )}
       {blocked && <p id={why}>{blocked}</p>}
       <button
         type="button"
@@ -121,7 +145,13 @@ export function MealGroceries({
         Create grocery list
       </button>
       {busy && <p role="status">Checking the totals…</p>}
-      {list && <OpenList list={list} show={setList} />}
+      {list && (
+        <OpenList
+          list={list}
+          show={setList}
+          onRemoved={() => setNotice(null)}
+        />
+      )}
     </section>
   );
 }
