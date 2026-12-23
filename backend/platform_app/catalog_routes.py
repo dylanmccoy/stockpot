@@ -1,7 +1,7 @@
 """Authenticated catalog HTTP boundary."""
 from fastapi import Depends, Query
 
-from platform_app import catalog, food_merge_commit, food_merge_undo, food_redirects, merge_preview, preferences, stock
+from platform_app import catalog, food_merge_commit, food_merge_undo, food_redirects, food_split, merge_preview, preferences, stock
 from platform_app.database import read_transaction
 from platform_app.groceries import defaults
 from platform_app.lists import capped
@@ -41,7 +41,7 @@ def install(app, authenticate, engine):
             foods = food_redirects.alike(food_redirects.saved(c, actor["household_id"]), identity)
             food["knowledge"] = dict(
                 **stock.recent(c, actor["household_id"], food["id"]),
-                evidence=[e for e in list_evidence(c, actor) if e.get("food_id") in foods],
+                evidence=[e for e in list_evidence(c, actor) if e.get("food_id") in foods and not e.get("unassigned")],
                 accounting=[r for r in preferences.accounting_units(c, actor) if r["food_key"] == "id:" + food["id"]],
                 purchase_defaults=[r for r in defaults(c, actor["household_id"]).values() if r["food_id"] == food["id"]])
             return food
@@ -85,6 +85,16 @@ def install(app, authenticate, engine):
     def undo_merge(merge_id: str, payload: food_merge_undo.Undo, actor=Depends(authenticate)):
         return catalog.mutate(engine, actor, payload, "catalog.food.merge_undone",
                               lambda c: food_merge_undo.undo(c, actor, merge_id, payload), merge_id=merge_id)
+
+    @app.post("/api/foods/merges/{merge_id}/split/preview")
+    def preview_split(merge_id: str, payload: food_split.Preview, actor=Depends(authenticate)):
+        with read_transaction(engine) as c:
+            return food_split.preview(c, actor, merge_id, payload)
+
+    @app.post("/api/foods/merges/{merge_id}/split")
+    def split_merge(merge_id: str, payload: food_split.Commit, actor=Depends(authenticate)):
+        return catalog.mutate(engine, actor, payload, "catalog.food.merge_split",
+                              lambda c: food_split.split(c, actor, merge_id, payload), merge_id=merge_id)
 
     @app.get("/api/catalog/attention")
     def attention(actor=Depends(authenticate)):

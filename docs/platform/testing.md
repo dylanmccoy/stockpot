@@ -49,7 +49,8 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
   with a controlled URL fetcher and fake queue. Use `/platform.html`, a unique
   username and fixture registration code `p01-fixture`. Use a fresh browser
   context per account and [apiUrl](../../frontend/platform-e2e/api-url.ts)
-  for direct API calls. The database lives for the server run across tests.
+  for direct API calls, signed in with `tabToken` from
+  [fixtures.ts](../../frontend/platform-e2e/fixtures.ts). The database lives for the server run across tests.
 
 ### Shared platform fixtures
 

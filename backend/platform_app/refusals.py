@@ -10,17 +10,23 @@ from typing import Literal
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import OperationalError
 from starlette.exceptions import HTTPException as AnyHTTPException
+
+from platform_app.database import CountCommits, is_busy, request_committed
 
 Code = Literal[
     "already_closed",
     "already_exists",
+    "busy",
     "imported_before",
     "invalid_credentials",
+    "invalid_join_code",
     "key_reused",
     "other_unit",
     "recipe_archived",
     "review_required",
+    "wrong_password",
     "wrong_state",
 ]
 
@@ -49,7 +55,24 @@ def described(status, detail):
     return {"code": STATUS_CODES.get(status, "request_failed"), **values}
 
 
+BUSY = "The database is busy. This attempt saved nothing, and trying again is safe."
+BUSY_READING = "The database is busy, so this could not be loaded. Trying again is safe."
+BUSY_AFTER_SAVING = "The database is busy. Your change was saved, but could not be shown. Trying again is safe."
+
+
 def install(app):
+    app.add_middleware(CountCommits)
+
+    @app.exception_handler(OperationalError)
+    def busy(request, exc):
+        """The one answer to a lock timeout. Every transaction has rolled back by now."""
+        if not is_busy(exc):
+            raise exc
+        # A page often reads right after it saved something, so a read says nothing about saving.
+        message = (BUSY_READING if request.method == "GET" else
+                   BUSY_AFTER_SAVING if request_committed() else BUSY)
+        return JSONResponse({"detail": {"code": "busy", "message": message}}, 503)
+
     @app.exception_handler(AnyHTTPException)
     def refused(request, exc):
         return JSONResponse({"detail": described(exc.status_code, exc.detail)}, exc.status_code, exc.headers)

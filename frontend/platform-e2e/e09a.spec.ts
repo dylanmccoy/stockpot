@@ -1,6 +1,6 @@
 import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
 import { call, dish, fits, make, mash, press, twoDevices } from "./cooking";
-import { onEachDevice, register, test } from "./fixtures";
+import { onEachDevice, register, storedText, test } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -129,11 +129,10 @@ test("signing out leaves no review behind", async ({ browser, page }) => {
   await open(page);
   await button(page, "Review and record this meal").click();
   await amount(page, "Dish 1").fill("41");
-  const kept = () => page.evaluate(() => JSON.stringify(sessionStorage));
-  expect(await kept()).not.toContain("41");
+  expect(await storedText(page)).not.toContain("41");
   await button(page, "Sign out").click();
   await expect(page.getByLabel("Username")).toBeVisible();
-  expect(await kept()).toBe("{}");
+  expect(await storedText(page)).toBe("{}{}");
   await expect(page.getByText(/Review what this meal takes/)).toHaveCount(0);
   expect(await butter(other)).toBe("80");
 

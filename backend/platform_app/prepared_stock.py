@@ -28,6 +28,9 @@ class Supply:
     sourcing: str
     stock_amount: Fraction | None
     suppliable: bool
+    # What its amounts are measured in, for a measurement.
+    convention: str = "us_customary"
+    context: str = ""
     food: dict | None = None
     mode: str | None = None
     usable: list = field(default_factory=list)  # (balance, units covered by one of the balance)
@@ -71,6 +74,10 @@ class Supply:
                 "shares": [{"unit": balance.key.unit, "state": balance.key.state, "basis": balance.key.basis,
                             "version": balance.version, "amount": str(amount), "covers": str(amount * covers)}
                            for balance, covers, amount in self.drawn],
+                # What stays held for it, by balance. A split can move it to another food with its use.
+                "set_aside": [{"unit": balance.key.unit, "state": balance.key.state, "basis": balance.key.basis,
+                               "amount": str(amount), "covers": str(amount * covers)} for balance, covers, amount in self.held if amount],
+                "measured_in": {"convention": self.convention, "context": self.context},
                 "recorded": self.recorded}
 
     def purchase(self, path, name):
@@ -128,7 +135,8 @@ class Shelf:
         supply = Supply(unit=named or unit, known_unit=bool(named), per_parent=amount * info[2] if info else amount,
                         sourcing=choice.get("sourcing", "make"),
                         stock_amount=None if wanted is None else Fraction(wanted),
-                        suppliable=not set(flags) - SUPPLIABLE_FLAGS)
+                        suppliable=not set(flags) - SUPPLIABLE_FLAGS,
+                        convention=convention, context=choice.get("measurement_context") or "")
         food = self.foods.get((output or {}).get("food_id"))
         if not food:
             if supply.suppliable:
@@ -156,8 +164,7 @@ class Shelf:
                     reason = "state"
                 else:
                     reason = "measure"
-                    covers = self._covers(row, supply, amount, unit, convention,
-                                          choice.get("measurement_context") or "")
+                    covers = self._covers(row, supply, amount, unit, convention, supply.context)
                 if covers:
                     supply.usable.append((self._balance(row, food), covers))
                 elif Fraction(row["value"]) > 0:

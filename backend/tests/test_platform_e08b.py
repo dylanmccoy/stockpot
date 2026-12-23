@@ -1076,8 +1076,9 @@ def test_a_failed_action_keeps_the_earlier_plan(dinner, kitchen):
 
 
 def test_an_action_that_cannot_be_planned_changes_nothing(dinner, kitchen):
-    before = everything(kitchen)
     set_clock(dinner.clock, "9999-12-31 18:58")
+    dinner.client = kitchen.login()  # The jump ended the first sign-in.
+    before = everything(kitchen)
     response = dinner.send(BOIL, "start")
     assert response.status_code == 422, response.text
     assert everything(kitchen) == before

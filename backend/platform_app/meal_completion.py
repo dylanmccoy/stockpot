@@ -55,7 +55,7 @@ def review(engine, actor, identity, payload, clock):
     """Save what recording these parts would take now. It replaces this cook's earlier review."""
     def change(connection):
         row = cook_sessions.opened(connection, actor, identity, payload.version)
-        snapshot = json.loads(row["snapshot"])
+        snapshot = _snapshot(connection, actor, row)
         chosen = _chosen(snapshot, _recorded_scopes(connection, identity), payload.scope_ids)
         found = meal_deductions.lines(connection, actor, snapshot, chosen)
         outputs = {scope: meal_outputs.planned(connection, actor, batch)
@@ -73,6 +73,10 @@ def review(engine, actor, identity, payload, clock):
     return operations.run(engine, actor, payload.operation_id, "cook_session.review",
                           operations.sent(payload, cook_session_id=identity), change,
                           about=lambda shown: [*{pin["recipe_id"] for pin in shown["pins"]}, shown["id"]])
+
+
+def _snapshot(connection, actor, row):
+    return meal_deductions.as_assigned(connection, actor["household_id"], row["id"], json.loads(row["snapshot"]))
 
 
 def _recorded_scopes(connection, identity):
@@ -164,7 +168,7 @@ def complete(engine, actor, identity, payload, clock):
         shown = json.loads(saved["review"])
         reviewed, chosen = _lines(shown), {scope["scope_id"] for scope in shown["scopes"]}
         edits = _checked(payload.edits, reviewed)
-        snapshot, record_id = json.loads(row["snapshot"]), uid()
+        snapshot, record_id = _snapshot(connection, actor, row), uid()
         batches = _batches(snapshot)
         outputs = meal_outputs.check(payload.outputs, {scope["scope_id"]: scope["output"] for scope in shown["scopes"]}, batches)
         meal_outputs.check_foods(connection, actor, outputs, batches)
@@ -194,18 +198,18 @@ def complete(engine, actor, identity, payload, clock):
         if len(_recorded_scopes(connection, identity)) == len(snapshot["scopes"]):
             cook_sessions.close(connection, identity, "completed")
         else:
-            _drop_reviews(connection, identity, chosen)
+            drop_reviews(connection, identity, chosen, "A part of this cook review was recorded. Review what is left.")
             cook_sessions.advance(connection, identity)
         return identity, {"cook_record": made}
     return cook_sessions.write(engine, actor, payload, "cook_session.complete", change, cook_session_id=identity)
 
 
-def _drop_reviews(connection, identity, recorded):
-    """Discard every pending review of a part that is now recorded, whoever made it."""
+def drop_reviews(connection, identity, scopes, reason):
+    """Discard every pending review of one of these parts, whoever made it."""
     for row in execute(connection, "SELECT id, review FROM meal_cook_reviews WHERE cook_session_id=:id",
                        id=identity).mappings().all():
-        if recorded & {scope["scope_id"] for scope in json.loads(row["review"])["scopes"]}:
-            cook_sessions.discard_review(connection, row["id"], "A part of this cook review was recorded. Review what is left.")
+        if scopes & {scope["scope_id"] for scope in json.loads(row["review"])["scopes"]}:
+            cook_sessions.discard_review(connection, row["id"], reason)
 
 
 def _untaken(line, edit):

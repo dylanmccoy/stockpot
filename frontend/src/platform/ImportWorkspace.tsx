@@ -12,6 +12,7 @@ import {
   updateLineGroup,
   type Document,
 } from "./api";
+import { rememberSignIn } from "./signIn";
 import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 
@@ -158,12 +159,15 @@ export function ImportWorkspace({
     const body = file ?? new Blob([source], { type: format });
     if (!body.size || body.size > 20 * 1024 * 1024)
       throw new Error("Choose or enter a source of up to 20 MB.");
+    const isCurrent = rememberSignIn();
     const bytes = await body.arrayBuffer();
     const digest = Array.from(
       new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
     )
       .map((v) => v.toString(16).padStart(2, "0"))
       .join("");
+    // The source belongs to the person who chose it.
+    if (!isCurrent()) return;
     const media = file ? "text/html" : format;
     const method = file ? "upload" : "paste";
     const signature = JSON.stringify([

@@ -5,30 +5,14 @@ import {
   bought,
   button,
   focused,
+  merge,
+  NAME,
   noSidewaysScroll,
+  past,
   read,
   seed,
   send,
 } from "./scallions";
-
-/** Merges the two scallions, keeping the package size of the second. */
-async function merge(page: Page, [source_id, survivor_id]: string[]) {
-  const ask = { source_id, survivor_id };
-  const open = (await send(page, "/foods/merges/preview", {
-    ...ask,
-    decisions: {},
-    operation_id: undefined,
-  })) as unknown as { conflicts: Array<{ id: string }> };
-  const decisions = Object.fromEntries(
-    open.conflicts.map(({ id }) => [id, "keep"]),
-  );
-  const { preview_digest } = (await send(page, "/foods/merges/preview", {
-    ...ask,
-    decisions,
-    operation_id: undefined,
-  })) as unknown as { preview_digest: string };
-  await send(page, "/foods/merges", { ...ask, decisions, preview_digest });
-}
 
 /** What the server has for each food: its own ID, grams and package size. */
 async function apart(page: Page, foods: string[]) {
@@ -53,9 +37,6 @@ async function apart(page: Page, foods: string[]) {
     ]);
   }
 }
-
-const past = (page: Page) => page.getByRole("region", { name: "Past merges" });
-const NAME = "Garden scallions into Market scallions";
 
 test("undo a merge by keyboard and reopen both foods", async ({
   signedInPage: page,

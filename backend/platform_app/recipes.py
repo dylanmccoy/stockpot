@@ -374,25 +374,8 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
         if current is None:
             execute(connection, "INSERT INTO recipes (id, household_id) VALUES (:id, :household)",
                     id=recipe_id, household=actor["household_id"])
-            number, parent = 1, None
-        else:
-            number, parent = current["number"] + 1, current["revision_id"]
-        revision = uid()
-        timestamp = datetime.now(timezone.utc).isoformat()
-        execute(connection, """INSERT INTO revisions
-            (id, recipe_id, number, parent_id, actor_id, created_at, document, reason)
-            VALUES (:id, :recipe, :number, :parent, :actor, :time, :document, :reason)""",
-            id=revision, recipe=recipe_id, number=number, parent=parent,
-            actor=actor["id"], time=timestamp, document=encode(document), reason=reason)
-        execute(connection, "UPDATE recipes SET head_id = :head WHERE id = :id",
-                head=revision, id=recipe_id)
+        revision, timestamp = _add_revision(connection, actor, recipe_id, current, document, operation_id, action, reason)
         result = read_recipe(connection, actor, recipe_id)
-        outcome = "imported" if action == "recipe.imported" else "created" if parent is None else "edited"
-        record(connection, operation_id, action, Observation(
-            actor_id=actor["id"], household_id=actor["household_id"],
-            time=datetime.fromisoformat(timestamp), action=action,
-            source=recipe_id, revision=revision, result=outcome, choice="deliberate",
-        ))
         if action in ("recipe.saved", "recipe.interchange_saved") and not copied:
             for output in component_links.chosen_foods(connection, recipe_id,
                     (previous or {}).get("outputs", []), document.get("outputs", []), offered):
@@ -432,6 +415,35 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                                 alternatives=evidence.get("alternatives"), result=choice["food_id"],
                                 context=context, choice="deliberate"))
     return result
+
+
+def _add_revision(connection, actor, recipe_id, current, document, operation_id, action, reason):
+    """Store the next revision of a recipe as its latest one. Returns its ID and time."""
+    number, parent = (current["number"] + 1, current["revision_id"]) if current else (1, None)
+    revision, time = uid(), datetime.now(timezone.utc)
+    execute(connection, """INSERT INTO revisions
+        (id, recipe_id, number, parent_id, actor_id, created_at, document, reason)
+        VALUES (:id, :recipe, :number, :parent, :actor, :time, :document, :reason)""",
+        id=revision, recipe=recipe_id, number=number, parent=parent,
+        actor=actor["id"], time=time.isoformat(), document=encode(document), reason=reason)
+    execute(connection, "UPDATE recipes SET head_id = :head WHERE id = :id", head=revision, id=recipe_id)
+    outcome = "imported" if action == "recipe.imported" else "created" if parent is None else "edited"
+    record(connection, operation_id, action, Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=time, action=action,
+        source=recipe_id, revision=revision, result=outcome, choice="deliberate"))
+    return revision, time.isoformat()
+
+
+def reassign_foods(connection, actor, revision_id, document, operation_id, reason):
+    """Revise the recipe with this latest revision only in the foods of its choices, which a split assigned.
+
+    An archived recipe is revised too, or nobody could save it once it is back. Nobody chose these foods in the
+    recipe just now, so nothing is recorded as a choice.
+    """
+    recipe_id = one(connection, "SELECT recipe_id FROM revisions WHERE id=:id", id=revision_id)["recipe_id"]
+    check_foods(connection, actor, document)
+    _add_revision(connection, actor, recipe_id, read_recipe(connection, actor, recipe_id), document,
+                  f"{operation_id}:{recipe_id}", "recipe.saved", reason)
 
 
 def save_recipe(engine, actor, payload, recipe_id=None):

@@ -7,8 +7,8 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from platform_app import food_redirects, operations
-from platform_app.catalog import visible
+from platform_app import food_redirects, operations, split_answers
+from platform_app.catalog import names_for, visible
 from platform_app.catalog_values import key
 from platform_app.ingredient_models import Amount
 from platform_app.persistence import encode, execute, uid
@@ -55,16 +55,59 @@ class ObservationInput(BaseModel):
 
 
 def every_entry(connection, actor):
-    """Each measurement of the household, also one that a later measurement replaced."""
-    rows = execute(connection, """SELECT id, payload FROM measurement_evidence
-        WHERE household_id=:h ORDER BY rowid""", h=actor["household_id"]).mappings().all()
+    """Each measurement of the household, also one that a later measurement replaced.
+
+    Its food is the one that the split of a merge assigned it to. One that a split left open is `unassigned`:
+    it stays readable, but counts for no food and replaces nothing, except another open one.
+    """
     import json
-    entries = [{"id": row["id"], **json.loads(row["payload"])} for row in rows]
-    superseded = {e["supersedes"] for e in entries if e.get("supersedes")}
-    return [{**e, "superseded": e["id"] in superseded} for e in entries]
+    household = actor["household_id"]
+    answers = split_answers.of_records(connection, household, "evidence")
+    redirects = food_redirects.saved(connection, household) if answers else {}
+    entries = {}
+    for row in execute(connection, """SELECT id, payload FROM measurement_evidence
+            WHERE household_id=:h ORDER BY rowid""", h=household).mappings():
+        entry = {"id": row["id"], **json.loads(row["payload"])}
+        if row["id"] in answers:
+            answer = answers[row["id"]][-1]
+            entry.update({"food_id": answer.food} if answer.food else {"unassigned": True})
+            if answer.food and key(entry["food"]) not in names_for(connection, household, redirects, answer.food):
+                entry["food"] = answer.name  # The name of the other food would say that it is about that one.
+        entries[row["id"]] = entry
+
+    corrected = {identity: entry.get("supersedes") for identity, entry in entries.items()}
+
+    def replaces(entry):
+        """What a measurement corrects. An answer can move it to another food than the one it was saved for.
+
+        It then corrects the newest one before it that is about its own food. So does one that corrects a
+        measurement that a split left open.
+        """
+        older = corrected[entry["id"]]
+        if entry["id"] not in answers and not entries.get(older, {}).get("unassigned"):
+            return older
+        if entry.get("unassigned"):
+            return None
+        meant = entry.get("food_id") and food_redirects.resolve(redirects, entry["food_id"])
+        while older in entries:
+            other = entries[older]
+            if not other.get("unassigned") and other.get("food_id") and food_redirects.resolve(redirects, other["food_id"]) == meant:
+                return older
+            older = corrected[older]
+        return older
+
+    replaced = set()
+    for entry in entries.values():
+        if corrected[entry["id"]]:
+            if entries.get(corrected[entry["id"]], {}).get("unassigned"):
+                replaced.add(corrected[entry["id"]])  # Only the newest one is still open.
+            entry["supersedes"] = replaces(entry)
+            replaced.add(entry["supersedes"])
+    return [{**entry, "superseded": entry["id"] in replaced} for entry in entries.values()]
 
 
 def list_evidence(connection, actor, food=None):
+    """The measurements that no later one replaced, also those that a split left with neither food."""
     return [{name: value for name, value in e.items() if name != "superseded"} for e in every_entry(connection, actor)
             if not e["superseded"] and (food is None or key(e["food"]) == key(food))]
 
@@ -75,7 +118,8 @@ def usable_evidence(connection, actor):
     The choice to convert needs that food too. `food_redirects.live_document` gives it.
     """
     redirects = food_redirects.saved(connection, actor["household_id"])
-    return [food_redirects.live_choice(redirects, entry) for entry in list_evidence(connection, actor)]
+    return [food_redirects.live_choice(redirects, entry) for entry in list_evidence(connection, actor)
+            if not entry.get("unassigned")]
 
 
 def _check_food(connection, household, payload):

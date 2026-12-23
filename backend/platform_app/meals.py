@@ -1,4 +1,5 @@
 """Named and one-off meals. A dish pins the recipe revision the user reviewed and never rewrites it."""
+import dataclasses
 from datetime import datetime, timezone
 import json
 from typing import Annotated
@@ -11,7 +12,7 @@ from platform_app.catalog import visible
 from platform_app.components import identify
 from platform_app.cook_plan import ComponentChoice, optional_default, optional_lines
 from platform_app.database import one
-from platform_app.food_uses import EDITABLE, Use, reading, selected
+from platform_app.food_uses import EDITABLE, Use, reading, repicked, selected
 from platform_app.ingredient_models import requirements
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -305,15 +306,28 @@ def delete(engine, actor, identity, payload):
                           operations.sent(payload, meal_id=identity), change, about=[])
 
 
+def assign(connection, identity, foods):
+    """Pick another food in some places of a meal. `foods` maps the `at` of a pick, which starts with its dish, to its food."""
+    for dish in execute(connection, "SELECT id, selections, component_choices FROM meal_dishes WHERE meal_id=:meal",
+                        meal=identity).mappings().all():
+        own = {tuple(at): food for (dish_id, *at), food in foods.items() if dish_id == dish["id"]}
+        if own:
+            selections, choices = repicked(json.loads(dish["selections"]), json.loads(dish["component_choices"]), own)
+            execute(connection, """UPDATE meal_dishes SET selections=:selections, component_choices=:choices
+                WHERE meal_id=:meal AND id=:id""", selections=encode(selections), choices=encode(choices), meal=identity, id=dish["id"])
+    execute(connection, "UPDATE meals SET version=version+1 WHERE id=:id", id=identity)
+
+
 def naming(connection, household, wanted):
     """Every saved meal with a dish that names a wanted food."""
-    rows = execute(connection, """SELECT m.id, m.name, m.version, d.revision_id, d.selections, d.component_choices FROM meals m
+    rows = execute(connection, """SELECT m.id, m.name, m.version, d.id AS dish_id, d.revision_id, d.selections, d.component_choices FROM meals m
         JOIN meal_dishes d ON d.meal_id = m.id WHERE m.household_id = :household
         ORDER BY m.name, m.id, d.position""", household=household).mappings()
     saved = {}
     for row, uses in reading(rows, wanted, "selections", "component_choices"):
         _, found, picks = saved.setdefault(row["id"], (row, [], []))
         found.extend(use for use in uses if use not in found)
-        picks += selected(row["revision_id"], json.loads(row["selections"]), json.loads(row["component_choices"]))
+        picks += [dataclasses.replace(pick, at=(row["dish_id"], *pick.at)) for pick in
+                  selected(row["revision_id"], json.loads(row["selections"]), json.loads(row["component_choices"]))]
     for row, uses, picks in saved.values():
         yield Use("meal", EDITABLE, row["id"], row["name"], version=row["version"], uses=uses, picks=picks)

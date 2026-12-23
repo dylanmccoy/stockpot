@@ -163,9 +163,9 @@ def test_a_late_target_counts_from_the_next_minute(kitchen, dusk):
 
 
 def test_a_schedule_crosses_a_clock_change(kitchen, dusk):
+    set_clock(dusk, "2027-11-06 20:00")
     client = kitchen.register()
     identity, _ = four(client)
-    set_clock(dusk, "2027-11-06 20:00")
     shown = planned(client, identity, ready_by_at="2027-11-07T01:30:00-05:00")
     # The clocks go back from 02:00 to 01:00, so the start reads 1:45 AM.
     assert (shown["start_at"], shown["finish_at"]) == ("2027-11-07T05:45:00+00:00", "2027-11-07T06:30:00+00:00")

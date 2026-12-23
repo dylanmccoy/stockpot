@@ -14,6 +14,15 @@ lists are separate from those of every other household. Households have no
 cross-household sharing or relationships.
 _Avoid_: account (when referring to the whole household)
 
+**Join code**:
+A code that a household member makes to add one person to that household. It
+works once, for 24 hours.
+_Avoid_: invitation, registration code
+
+**Registration code**:
+The installation's own code for starting a new household.
+_Avoid_: join code
+
 ### Units and quantities
 
 These terms distinguish the author's wording, accounting and presentation.

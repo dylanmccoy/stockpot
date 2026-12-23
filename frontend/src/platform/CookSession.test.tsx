@@ -861,6 +861,27 @@ test("a lost pause that did arrive stops asking for another press", async () => 
   expect(screen.queryByText(/^No answer came/)).toBeNull();
 });
 
+test("a busy server did nothing, which only a lost try before it leaves open", async () => {
+  const message = "The database is busy. This attempt saved nothing.";
+  const busy = refuse(503, { code: "busy", message });
+  const { user } = await open({
+    "POST /cook-sessions/k/pause": inTurn(busy, busy, lost, busy),
+  });
+  const shown: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    await user.click(button("Pause cooking"));
+    await waitFor(() => expect(button("Pause cooking")).toBeEnabled());
+    shown.push(screen.getByRole("alert").textContent!);
+  }
+  expect(shown.map((text) => /may or may not/.test(text))).toEqual([
+    false,
+    false,
+    true,
+    true,
+  ]);
+  expect(shown[1]).toBe(message);
+});
+
 test("a repeated pause says when cooking was resumed since", async () => {
   const { user } = await open({
     [READ]: inTurn(session(), session({ version: 3 })),

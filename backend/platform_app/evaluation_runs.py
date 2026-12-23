@@ -24,10 +24,11 @@ from fastapi import Depends, HTTPException, Query
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.exc import OperationalError
 
 from platform_app import evaluation, evaluation_queue, evaluation_workflows as workflows, operations, owned_jobs
 from platform_app import evaluation_namespaces as namespaces
-from platform_app.database import one, read_transaction, write_transaction
+from platform_app.database import is_busy, one, read_transaction, write_transaction
 from platform_app.lists import capped
 from platform_app.persistence import encode, execute, uid
 
@@ -282,7 +283,13 @@ def _start(engine, actor, payload, path, *, synthetic):
     result = operations.run(engine, actor, payload.operation_id, ACTION, operations.sent(payload), mutate,
                             about=[])
     if reserved:  # The reservation committed, and no other request launches it.
-        finish(engine, result["run_id"], **_replay(result["run_id"], payload.baseline, frozen, path))
+        found = _replay(result["run_id"], payload.baseline, frozen, path)
+        try:
+            finish(engine, result["run_id"], **found)
+        except OperationalError as exc:
+            # The run is saved, so say so. It shows as interrupted once its deadline passes.
+            if not is_busy(exc):
+                raise
     return result
 
 

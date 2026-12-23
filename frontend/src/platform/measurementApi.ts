@@ -39,5 +39,7 @@ export type Evidence = {
   basis: Basis;
   package_size?: Amount | null;
   supersedes?: string | null;
+  /** The split of a merge left it with neither food, so it converts nothing. */
+  unassigned?: boolean;
 };
-export type EvidenceInput = Omit<Evidence, "id" | "version">;
+export type EvidenceInput = Omit<Evidence, "id" | "version" | "unassigned">;

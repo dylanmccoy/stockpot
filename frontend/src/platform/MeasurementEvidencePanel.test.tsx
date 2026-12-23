@@ -65,6 +65,36 @@ test("records an estimate with provenance and permits an explicit correction", a
   expect(await screen.findByText("Evidence saved.")).toBeInTheDocument();
 });
 
+test("says when a split left a measurement with neither food", async () => {
+  const amount = { kind: "measured", value: "1", unit: "cup" };
+  const row = {
+    id: "e",
+    food: "Market scallions",
+    state: "raw",
+    context: "level",
+    source: "scale",
+    from_amount: amount,
+    to_amount: amount,
+    certainty: "exact",
+  };
+  request
+    .mockResolvedValueOnce({
+      evidence: [row, { ...row, id: "open", unassigned: true }],
+    })
+    .mockResolvedValueOnce({ candidates: [] });
+  renderPanel(<MeasurementEvidencePanel />);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Food measurement evidence" }),
+  );
+  const [counts, open] = (await screen.findAllByText(/Market scallions/)).map(
+    (each) => each.closest("li")!,
+  );
+  expect(counts).not.toHaveTextContent("Counts for no food");
+  expect(open).toHaveTextContent(
+    "Counts for no food since its foods were split. Correct it to use it again.",
+  );
+});
+
 test("accounting preferences are saved only after an explicit action", async () => {
   const user = userEvent.setup();
   request

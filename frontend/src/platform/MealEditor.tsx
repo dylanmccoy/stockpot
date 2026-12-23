@@ -26,6 +26,7 @@ import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
 import { typedChoices } from "./PreparedStock";
+import { tabToken } from "./signIn";
 import { StartCooking, type ReviewedPlan } from "./StartCooking";
 import {
   errorText,
@@ -136,10 +137,9 @@ export function MealEditor({
   const loads = useRef(0);
   const mounted = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
-  const token = sessionStorage.getItem("platform-token");
+  const token = tabToken();
 
-  const current = () =>
-    mounted.current && token === sessionStorage.getItem("platform-token");
+  const current = () => mounted.current && token === tabToken();
   const perform = (action: () => Promise<void>) =>
     run(async () => {
       setMessage("");
@@ -458,7 +458,7 @@ export function MealEditor({
   }
 
   function deleted(id: string, text: string) {
-    if (token !== sessionStorage.getItem("platform-token")) return;
+    if (token !== tabToken()) return;
     const open = drafts.mealDrafts().works.find((w) => w.key === shown.current);
     drafts.deleted(id);
     if (!mounted.current) return;

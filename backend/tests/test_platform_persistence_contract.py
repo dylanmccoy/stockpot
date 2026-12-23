@@ -87,7 +87,10 @@ def test_restart_and_restore_keep_every_row(full, tmp_path):
         assert instance.client().get("/api/recipes").status_code == 401
     assert dump(path) == before
     fixtures.restore_backup(path, restored)
-    assert dump(restored) == {**before, "sessions": []}, "A restore signs everyone out and changes nothing else"
+    closed = sorted(row.replace("'open'", "'cancelled'") for row in before["join_codes"])
+    assert closed != before["join_codes"]
+    assert dump(restored) == {**before, "sessions": [], "join_codes": closed}, (
+        "A restore signs everyone out, cancels open join codes and changes nothing else")
 
 
 def test_purge_removes_or_refuses_every_recipe(full, tmp_path):

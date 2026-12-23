@@ -6,6 +6,14 @@ import {
   requestImage,
   sessionFetch,
 } from "./api";
+import {
+  endSignIn,
+  followSignIn,
+  outOfDate,
+  startSignIn,
+  tabToken,
+  watchSignIn,
+} from "./signIn";
 
 let answer: (value: unknown) => void;
 let refuse: (reason: unknown) => void;
@@ -129,5 +137,91 @@ test("an image keeps the same session guard and reports refusals as text", async
       return image;
     },
   });
+  await late;
+});
+
+test("a late reply leaves the current sign-in alone", async () => {
+  startSignIn("alice");
+  for (const late of [
+    () => answer(reply(401, { detail: { message: "Sign in required" } })),
+    () => answer(reply(200, { ok: true })),
+    () => answer(reply(201, { token: "carol" })),
+  ]) {
+    const sent = expect(request("/logout", "POST")).rejects.toBeInstanceOf(
+      SessionChangedError,
+    );
+    // Another tab signed in, and this one has not followed yet.
+    localStorage.setItem("stockpot.sign-in", "bob");
+    late();
+    await sent;
+    expect(followSignIn()).toBe("bob");
+    expect(localStorage.getItem("stockpot.sign-in")).toBe("bob");
+    startSignIn("alice");
+  }
+});
+
+test("a tab that is out of date sends nothing", async () => {
+  const follow = vi.fn(() => void followSignIn());
+  const stop = watchSignIn(follow);
+  startSignIn("alice");
+  localStorage.setItem("stockpot.sign-in", "bob");
+  await expect(
+    request("/recipes", "POST", { title: "Alice’s soup" }),
+  ).rejects.toBeInstanceOf(SessionChangedError);
+  expect(fetch).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(follow).toHaveBeenCalledOnce());
+  expect(tabToken()).toBe("bob");
+  stop();
+});
+
+test("a sign-in that no other tab shares carries on and is not published", () => {
+  // A tab from before sign-ins were shared.
+  expect(outOfDate()).toBe(false);
+  expect(localStorage).toHaveLength(0);
+  startSignIn("bob");
+  localStorage.removeItem("stockpot.sign-in");
+  expect(outOfDate()).toBe(true);
+  expect(followSignIn()).toBeNull();
+  expect(sessionStorage).toHaveLength(0);
+});
+
+test("signing out leaves the newer sign-in of another tab", () => {
+  startSignIn("alice");
+  localStorage.setItem("stockpot.sign-in", "bob");
+  endSignIn();
+  expect(localStorage.getItem("stockpot.sign-in")).toBe("bob");
+  followSignIn();
+  endSignIn();
+  expect(localStorage).toHaveLength(0);
+  expect(sessionStorage).toHaveLength(0);
+});
+
+test("storage that cannot be read is not a missing sign-in", () => {
+  startSignIn("alice");
+  vi.stubGlobal("localStorage", {
+    getItem: () => {
+      throw new DOMException("denied", "SecurityError");
+    },
+    setItem: () => {
+      throw new DOMException("denied", "SecurityError");
+    },
+  });
+  expect(outOfDate()).toBe(false);
+  startSignIn("bob");
+  expect(tabToken()).toBe("bob");
+  vi.unstubAllGlobals();
+  // Readable again, with the sign-in from before still in it.
+  localStorage.clear();
+  expect(outOfDate()).toBe(false);
+});
+
+test("a sign-in that came and went drops the reply to an earlier one", async () => {
+  sessionStorage.clear();
+  const late = expect(
+    request("/login", "POST", { username: "carol" }),
+  ).rejects.toBeInstanceOf(SessionChangedError);
+  startSignIn("bob");
+  endSignIn();
+  answer(reply(200, { token: "carol" }));
   await late;
 });

@@ -77,6 +77,13 @@ test.each([
     into: "Merge into Butter undone",
     out: "Merge with Farm butter undone",
   },
+  {
+    title: "names the entries of a split",
+    action: "split",
+    said: "moved by splitting a food merge",
+    into: "Split from Butter",
+    out: "Split off Farm butter",
+  },
 ])("$title", async ({ action, said, ...reasons }) => {
   const user = userEvent.setup();
   const moved = {

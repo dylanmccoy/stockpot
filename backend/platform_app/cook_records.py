@@ -1,4 +1,5 @@
 """Pinned cook reviews and atomic, retry-safe stock deductions."""
+from collections import defaultdict
 from datetime import datetime, timezone
 from fractions import Fraction
 import json
@@ -6,9 +7,10 @@ import json
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from platform_app import cook_plan, draw_down, food_redirects, meal_deductions, operations, stock_check
+from platform_app import catalog, cook_plan, draw_down, food_redirects, food_uses, meal_deductions, operations, stock, stock_check
 from platform_app.database import one, write_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Pick, Use, reading
+from platform_app.ingredient_models import requirements
 from platform_app.measurements import trusted_estimates
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -88,7 +90,107 @@ def _held(snapshot):
     """
     if "not_taken" not in snapshot["review"]:
         return {}
-    return {_balance(shown): Fraction(shown["held"]) for shown in snapshot["plan"]["prepared_stock"]}
+    held = defaultdict(Fraction)
+    for shown in snapshot["plan"]["prepared_stock"]:
+        held[_balance(shown)] += Fraction(shown["held"])
+    for use in snapshot["plan"]["uses"]:
+        if "reviewed_supply" in use:
+            for supply, sign in ((use["reviewed_supply"], -1), (use["supply"], 1)):
+                for key, amount in _parts(supply, "set_aside"):
+                    held[key] += sign * amount
+    return held
+
+
+def _parts(supply, *names):
+    """Each balance that a linked use draws on or holds, with the amount."""
+    return [(draw_down.BalanceKey(supply["food"]["id"], part["unit"], part["state"], part["basis"]), Fraction(part["amount"]))
+            for name in names for part in supply[name]]
+
+
+def _live(row):
+    """The snapshot of a saved review, with the lines that a split of their food checked again.
+
+    What was reviewed stays in the snapshot, so read a review through here before its food matters.
+    """
+    snapshot = json.loads(row["snapshot"])
+    again = json.loads(row["checked_again"] or "{}")
+    plan, reviewed = snapshot["plan"], snapshot["review"]
+    raw = [again.get(line["requirement_id"], {"row": line})["row"] for line in reviewed["rows"] if not line.get("prepared")]
+    prepared = [line for line in reviewed["rows"] if line.get("prepared")]
+    for use in plan["uses"]:
+        if found := again.get(food_uses.use_line(use["path"])):
+            use["reviewed_supply"], use["supply"] = use["supply"], found["supply"]
+            plan["prepared_stock"] += found["estimated"]
+    if any("reviewed_supply" in use for use in plan["uses"]):
+        prepared, reviewed["not_taken"] = _prepared(reviewed["recipe_id"], plan)
+    reviewed["rows"] = [*prepared, *raw]
+    return snapshot
+
+
+def check_again(c, household, foods, answers):
+    """Check each line about one of these foods again, in every review that is not recorded yet.
+
+    Two foods that were one had one stock and the same measurements. `answers` has the food of each line that a
+    split asked about, by review and line. The amounts of the recipe and what the cook chose stay as reviewed.
+    A line can be checked again by one split after another. Each starts from what was reviewed and from the food
+    that the earlier answers gave the ingredient, which is kept as `asks`.
+    """
+    redirects = food_redirects.saved(c, household)
+    for review in execute(c, """SELECT r.*, v.document FROM cook_reviews r JOIN revisions v ON v.id=r.revision_id
+            WHERE r.household_id=:h AND NOT EXISTS (SELECT 1 FROM cook_records k WHERE k.review_id=r.id)""", h=household).mappings().all():
+        named, live = answers.get(review["id"], {}), _live(review)
+        plan, earlier, again = live["plan"], json.loads(review["checked_again"] or "{}"), {}
+
+        def meant(line, food):
+            return named.get(line) or food_redirects.resolve(redirects, food)
+
+        for use in plan["uses"]:
+            line, food = food_uses.use_line(use["path"]), use["supply"]["food"]
+            if food and meant(line, food["id"]) in foods:
+                use["supply"] = meal_deductions.supplied_by(
+                    c, household, use.get("reviewed_supply", use["supply"]), meant(line, food["id"]))
+                again[line] = {"supply": use["supply"], "estimated": [
+                    {**key._asdict(), "estimated": True, "held": "0"} for key, _ in _parts(use["supply"], "shares")
+                    if (stock.balance(c, household, *key) or {}).get("estimated")]}
+        lines = {row["requirement_id"]: (row, row["food_id"] and meant(row["requirement_id"], row["food_id"]))
+                 for row in live["review"]["rows"] if not row.get("prepared")}
+        if any(food in foods for _, food in lines.values()):
+            document, asks = json.loads(review["document"]), {}
+            for _, requirement in requirements(document):
+                line = requirement["id"]
+                for choice in requirement["choices"]:
+                    # Only the alternative that was reviewed. An author's other one may have no food.
+                    if line in lines and choice["id"] == lines[line][0]["choice_id"] and choice.get("food_id"):
+                        asked = earlier.get(line, {}).get("asks", choice["food_id"])
+                        if line in named and food_redirects.resolve(redirects, asked) in foods:
+                            asked = named[line]
+                        choice["food_id"] = asks[line] = asked
+            actor = {"id": review["actor_id"], "household_id": household}
+            for row in _checked(c, actor, document, plan, lines):
+                line = row["requirement_id"]
+                if lines[line][1] in foods:
+                    again[line] = {"row": row, **({"asks": asks[line]} if line in asks else {})}
+        if again:
+            execute(c, "UPDATE cook_reviews SET checked_again=:again WHERE id=:id", id=review["id"],
+                    again=encode({**earlier, **again}))
+
+
+def _checked(c, actor, document, plan, lines):
+    """The rows of these lines from the stock there is now, each with the alternative and food it was planned with."""
+    chosen = []
+    for line in plan["requirements"]:
+        if line["id"] in lines:
+            row, food = lines[line["id"]]
+            called = {"food": catalog.visible(c, "foods", food, actor["household_id"])["name"]} if food else {}
+            chosen.append({**line, **called, "selection": {**line["selection"], "choice_id": row["choice_id"], "explicit": True,
+                                                 "stock_food_id": None if line["selection"]["substitute"] else food}})
+    reserved, redirects = defaultdict(Fraction), food_redirects.saved(c, actor["household_id"])
+    for use in plan["uses"]:
+        for key, amount in _parts(use["supply"], "shares", "set_aside"):
+            reserved[key._replace(food_id=food_redirects.resolve(redirects, key.food_id))] += amount
+    _, checked = stock_check.check_parts(
+        c, actor, [stock_check.Part(document, {"requirements": chosen, "unresolved": []}, settled=True)], reserved)
+    return draw_down.proposed(checked["rows"])
 
 
 def review(engine, actor, recipe_id, payload):
@@ -127,11 +229,11 @@ def complete(engine, actor, payload):
             raise HTTPException(404, "Cook review not found")
         if one(c, "SELECT id FROM cook_records WHERE review_id=:id", id=payload.review_id):
             raise refuse(409, "already_closed", "This cook review has already been recorded")
-        snapshot = json.loads(review["snapshot"])
-        rows = snapshot["review"]["rows"]
+        snapshot, live = json.loads(review["snapshot"]), _live(review)
+        rows = live["review"]["rows"]
         record_id = uid()
         effects = draw_down.take(c, actor, rows, payload.edits, operation_id=payload.operation_id,
-                                 reason="Cook " + record_id, deduct=payload.deduct, held=_held(snapshot))
+                                 reason="Cook " + record_id, deduct=payload.deduct, held=_held(live))
         by_id = {r["requirement_id"]: r for r in rows}
         edits = {e.requirement_id: e for e in payload.edits}
         for effect in effects:
@@ -227,30 +329,31 @@ def cancel(engine, actor, review_id):
 
 def pending(c, actor, recipe_id):
     read_recipe(c, actor, recipe_id)
-    rows = execute(c, """SELECT snapshot FROM cook_reviews r WHERE r.recipe_id=:recipe
+    rows = execute(c, """SELECT id,snapshot,checked_again FROM cook_reviews r WHERE r.recipe_id=:recipe
         AND r.actor_id=:actor AND r.household_id=:h
         AND NOT EXISTS (SELECT 1 FROM cook_records c WHERE c.review_id=r.id) ORDER BY r.rowid DESC""",
         recipe=recipe_id, actor=actor["id"], h=actor["household_id"]).mappings()
-    return [json.loads(row["snapshot"])["review"] for row in rows]
+    return [_live(row)["review"] for row in rows]
 
 
 def _picks(snapshot, revision):
     """What recording a review will take from stock."""
     rows = snapshot["review"]["rows"]
-    picks = [Pick(row["food_id"], revision, row["requirement_id"], row["choice_id"])
+    picks = [Pick(row["food_id"], revision, row["requirement_id"], row["choice_id"], at=(None, row["requirement_id"]))
              for row in rows if row["food_id"] and not row.get("prepared")]
-    return picks + (meal_deductions.prepared_picks(snapshot["plan"]) if any(row.get("prepared") for row in rows) else [])
+    # A review from before prepared rows takes nothing for a linked use.
+    return picks + (meal_deductions.prepared_picks(snapshot["plan"]) if "not_taken" in snapshot["review"] else [])
 
 
 def naming(c, household, wanted):
     """Every cook review and cook record that names a wanted food. Until it is recorded, a review is its author's alone."""
-    rows = execute(c, """SELECT r.id,r.actor_id,r.revision_id,r.snapshot,k.id AS record_id,k.result,json_extract(v.document,'$.title') AS title
+    rows = execute(c, """SELECT r.id,r.actor_id,r.revision_id,r.snapshot,r.checked_again,k.id AS record_id,k.result,json_extract(v.document,'$.title') AS title
         FROM cook_reviews r JOIN revisions v ON v.id=r.revision_id LEFT JOIN cook_records k ON k.review_id=r.id
         WHERE r.household_id=:h ORDER BY r.rowid DESC""", h=household).mappings().all()
-    for row, uses in reading(rows, wanted, "snapshot"):
+    for row, uses in reading(rows, wanted, "snapshot", "checked_again"):
         recorded = row["record_id"] is not None
-        yield Use("cook_review", IMMUTABLE if recorded else PINNED, row["id"], row["title"], content=row["snapshot"],
+        yield Use("cook_review", IMMUTABLE if recorded else PINNED, row["id"], row["title"], content=[row["snapshot"], row["checked_again"]],
                   uses=uses, owner=None if recorded else row["actor_id"],
-                  picks=[] if recorded else _picks(json.loads(row["snapshot"]), row["revision_id"]))
+                  picks=[] if recorded else _picks(_live(row), row["revision_id"]))
     for row, uses in reading(rows, wanted, "result"):
         yield Use("cook_record", IMMUTABLE, row["record_id"], row["title"], content=row["result"], uses=uses)

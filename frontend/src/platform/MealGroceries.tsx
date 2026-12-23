@@ -7,6 +7,7 @@ import {
 } from "./GroceryDraftPanel";
 import { dinnerName } from "./GroceryMeal";
 import type { Work } from "./mealDrafts";
+import { tabToken } from "./signIn";
 import type { ReviewedPlan } from "./StartCooking";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import "./MealGroceries.css";
@@ -183,7 +184,7 @@ export function MealGroceryLists() {
   });
   useEffect(() => {
     // Signing out closes the open meal, which shows this list for a moment.
-    if (sessionStorage.getItem("platform-token")) void run(load);
+    if (tabToken()) void run(load);
   }, [run, load]);
   async function open(id: string) {
     const next = await read<GroceryDraft>("/groceries/" + id);

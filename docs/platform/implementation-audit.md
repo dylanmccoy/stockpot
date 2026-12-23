@@ -18,12 +18,13 @@ The [roadmap](tickets/README.md) says which tickets are ready. A ticket marked �
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
 | [P13B2](tickets/P13B2.md) · Food split | Expert | 23 | Prove exact allocation per bucket, stale rejection and routing of old evidence while keeping history and pending work interpretable. |
+| [P23A3](tickets/P23A3.md) · Evaluation records | Expert | 9 | Keep raw answers out of every reply and export. Show that a late answer to a removed recipe is not stored. |
 
 ## Household use
 
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | --- | --- |
-| [H01](tickets/H01.md) · Accounts | Expert | 20 | Prove that a join code works once under a race, that no private draft crosses people, and that a late reply never reaches the next person. |
+| [H01](tickets/H01.md) · Accounts | Expert | 50 | Prove that a join code works once under a race, that no private draft crosses people, and that a late reply never reaches the next person. |
 | [H02](tickets/H02.md) · Real records | Expert | 16 | Kill a migration at every step and show the original file unchanged. Refuse any path that was not given. |
 | [H03](tickets/H03.md) · Deployment | Expert | 19 | Fail an update at every step and show the previous release running on its own copy. Leave v1 untouched. |
 
