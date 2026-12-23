@@ -736,7 +736,7 @@ def test_a_cancel_key_cannot_cancel_another_run(bench):
 
     response = bench.cancel(second, key="stop")
 
-    assert (response.status_code, response.json()["detail"]) == (409, "Operation key was used for different input")
+    assert (response.status_code, response.json()["detail"]) == (409, "Idempotency key was used for different input")
     assert bench.read(second)["state"] == "pending"
 
 

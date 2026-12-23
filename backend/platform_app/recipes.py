@@ -303,7 +303,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
     A copied document, from a fork or a restore, carries food choices nobody made just now.
     """
     if current and current.get("archived"):
-        raise HTTPException(409, "Restore the archived recipe before editing")
+        raise HTTPException(409, "Unarchive the recipe before editing")
     from platform_app.catalog import validate_choices
     validate_choices(connection, document, actor["household_id"])
     component_links.validate_links(connection, actor, recipe_id, document)
@@ -385,7 +385,7 @@ def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision
         if payload.base_revision != current["revision_id"]:
             raise recipe_changed(current)
         if current.get("archived"):
-            raise HTTPException(409, "Restore the archived recipe before editing")
+            raise HTTPException(409, "Unarchive the recipe before editing")
     else:
         if payload.base_revision is not None:
             raise HTTPException(422, "A new recipe cannot have a base revision")

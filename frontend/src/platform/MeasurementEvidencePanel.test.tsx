@@ -191,7 +191,7 @@ test("editing a failed submission uses a new operation ID and preserves fields o
     request
       .mockRejectedValueOnce(new Error("Offline"))
       .mockRejectedValueOnce(
-        new RequestError("Operation key was used for different input", 409),
+        new RequestError("Idempotency key was used for different input", 409),
       );
     await user.click(button);
     expect(await screen.findByText("Offline")).toBeVisible();
@@ -199,7 +199,7 @@ test("editing a failed submission uses a new operation ID and preserves fields o
     await user.type(input, value);
     await user.click(button);
     expect(await screen.findByRole("status")).toHaveTextContent(
-      "Operation key was used for different input",
+      "Idempotency key was used for different input",
     );
     expect(input).toHaveValue(value);
     expect(screen.getByLabelText("Food")).toHaveValue("Flour");
