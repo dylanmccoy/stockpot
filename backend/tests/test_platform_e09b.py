@@ -650,8 +650,10 @@ def test_history_names_what_each_record_holds(pizza):
     baked = pizza.record(scope="pizza", operation="final", version=2)["cook_record"]
     for query in ("", "?recipe_id=" + pizza.pizza["id"], "?recipe_id=" + pizza.dough["id"]):
         listed = client.get(RECORDS + query).json()["cook_records"]
-        assert [(each["id"], each["dish_titles"], each["batch_titles"]) for each in listed] == [
-            (baked["id"], ["Pizza"], []), (dough["id"], [], ["Dough"])]
+        assert [(each["id"], each["dish_titles"], each["batch_titles"], each["partial"]) for each in listed] == [
+            (baked["id"], ["Pizza"], [], True), (dough["id"], [], ["Dough"], True)]
+    only, = client.get(f"{RECORDS}/{dough['id']}").json()["scopes"]
+    assert (only["title"], only["dish_title"], only["dish_number"]) == ("Dough", "Pizza", 1)
 
 
 def test_partial_records_stay_in_their_household(platform, pizza):

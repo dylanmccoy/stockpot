@@ -462,7 +462,7 @@ def test_history_groups_dishes_under_one_meal(platform):
     assert [entry["id"] for entry in listed()] == [record["id"], alone["id"]]
     assert listed()[0] == {"id": record["id"], "cook_session_id": session["id"], "created_at": record["created_at"],
                            "recorded_by": "alice", "meal_name": "Sunday", "deducted": True,
-                           "dish_titles": ["Pasta", "Bread"], "batch_titles": []}
+                           "dish_titles": ["Pasta", "Bread"], "batch_titles": [], "partial": False}
     assert [entry["id"] for entry in listed("?recipe_id=" + red["id"])] == [record["id"]]
     assert len(listed("?recipe_id=" + bread["id"])) == 2
     found = client.get(f"{RECORDS}/{record['id']}").json()

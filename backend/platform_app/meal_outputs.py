@@ -158,7 +158,7 @@ def _target(connection, actor, food_id, unit):
     food = catalog.visible(connection, "foods", food_id, actor["household_id"])
 
     def refused(why):
-        return stale_edit("stock_changed", f"{food['name']} {why}. Nothing was recorded.", food_id=food_id)
+        return stale_edit("stock_changed", f"{food['name']} {why}.", food_id=food_id)
     if stock.setting(connection, actor["household_id"], food_id)[0] != "quantity":
         raise refused("is not tracked by quantity, so nothing can be added to it")
     balances = _balances(connection, actor, food_id)

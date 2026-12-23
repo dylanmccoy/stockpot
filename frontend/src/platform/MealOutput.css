@@ -1,0 +1,6 @@
+.meal-output select {
+  display: block;
+  font: inherit;
+  max-inline-size: 100%;
+  padding: 0.5rem;
+}

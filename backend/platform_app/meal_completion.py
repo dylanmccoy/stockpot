@@ -101,11 +101,14 @@ def _meal(connection, identity, snapshot, chosen, shown, outputs):
     `fresh` lists what a part uses straight from a batch of this meal, which takes nothing from stock.
     """
     fresh = meal_deductions.fresh(snapshot)
+    # A record of one batch still says which dish it was for.
+    dishes = {dish["dish_id"]: {"dish_title": dish["title"], "dish_number": number}
+              for number, dish in enumerate(snapshot["dishes"], 1)}
     scales = {scope: part["scale"] for dish in snapshot["dishes"] for scope, part in
               ((dish["dish_id"], dish), *((batch["batch_id"], batch) for batch in dish["batches"]))}
     return {"meal_name": snapshot["meal"] and snapshot["meal"]["name"],
             "pins": cook_sessions.pinned(connection, identity),
-            "scopes": [{**scope, "scale": scales[scope["scope_id"]],
+            "scopes": [{**scope, **dishes[scope["dish_id"]], "scale": scales[scope["scope_id"]],
                         "lines": [line for (scope_id, _), line in shown.items() if scope_id == scope["scope_id"]],
                         "fresh": fresh.get(scope["scope_id"], []), "output": outputs.get(scope["scope_id"])}
                        for scope in snapshot["scopes"] if scope["scope_id"] in chosen],
@@ -263,7 +266,8 @@ def history(connection, actor, recipe_id=None):
         return [scope["title"] for scope in json.loads(row["scopes"])
                 if bool(scope["batch_id"]) == batches and scope["scope_id"] in recorded]
     return [{**{name: row[name] for name in ("id", "cook_session_id", "created_at", "recorded_by", "meal_name")},
-             "deducted": bool(row["deducted"]), "dish_titles": titles(row, False), "batch_titles": titles(row, True)}
+             "deducted": bool(row["deducted"]), "dish_titles": titles(row, False), "batch_titles": titles(row, True),
+             "partial": len(json.loads(row["recorded"])) < len(json.loads(row["scopes"]))}
             for row in rows]
 
 
