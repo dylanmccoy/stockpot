@@ -36,6 +36,10 @@ export type PlanNote = {
   omitted?: boolean;
   /** Substitute quantity multiplier, applied to this line's allocations. */
   factor: string;
+  /** The food the plan takes instead of the one written. */
+  food?: string;
+  /** Set when nobody checked that food's amount against the one the actions share out. */
+  uncompared?: boolean;
 };
 
 const KIND_TEXT: Record<Kind, string> = {
@@ -104,6 +108,58 @@ export function formatAmount(raw: string, unit?: string, factor = "1"): string {
         .replace(/0$/, "");
   } else text = readableFraction(text, unit);
   return unit ? text + " " + unit : text;
+}
+
+/** The unit a share is measured in: its total's, or its result's. */
+export const unitIn = (
+  graph: Engineering,
+  { source, source_id }: EngineeringInput,
+) =>
+  source === "ingredient"
+    ? graph.totals.find((t) => t.ingredient_id === source_id)?.unit
+    : graph.actions.flatMap((a) => a.outputs).find((o) => o.id === source_id)
+        ?.unit;
+
+/** Whether a line asks for several foods, so that a change to one is not a change to the line. */
+export const severalFoods = (doc: Document, line: string) =>
+  (doc.ingredients.find((l) => l.id === line)?.interpretation?.requirements
+    .length ?? 0) > 1;
+
+/**
+ * What a plan gives one input of an action: an amount, "omitted", or null when nobody can tell.
+ * The diagrams, paper and the list of actions all ask here. In a draft, a fraction or remainder
+ * rests on a total nobody checked. No diagram draws a draft, and paper prints no such amount.
+ */
+export function plannedInput(
+  doc: Document,
+  scaled: ScaledInput[],
+  notes: Map<string, PlanNote[]> | undefined,
+  action: EngineeringAction,
+  position: number,
+): string | null {
+  const input = action.inputs[position];
+  const same = (i: { source: string; source_id: string }) =>
+    i.source === input.source && i.source_id === input.source_id;
+  const changes = notes?.get(input.source_id) ?? [];
+  const shared = severalFoods(doc, input.source_id);
+  const note = shared ? undefined : changes[0];
+  // The server keeps authored input order, so repeats match by position.
+  const resolved = scaled.filter((i) => i.action_id === action.id && same(i))[
+    action.inputs.slice(0, position).filter(same).length
+  ];
+  if (resolved?.omitted || note?.omitted) return "omitted";
+  if (
+    !resolved?.resolved_quantity ||
+    changes.some((c) => c.uncompared) ||
+    (shared &&
+      changes.some((c) => !c.omitted && sumAmounts([c.factor]) !== "1/1"))
+  )
+    return null;
+  return formatAmount(
+    resolved.resolved_quantity,
+    unitIn(doc.engineering!, input),
+    note?.factor,
+  );
 }
 
 /** What a diagram of several recipes needs to say that one recipe's does not. */
@@ -315,34 +371,16 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     input: EngineeringInput,
     position: number,
   ): string | null {
-    const unit =
-      input.source === "ingredient"
-        ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit
-        : outputs.get(input.source_id)?.unit;
-    const same = (i: { source: string; source_id: string }) =>
-      i.source === input.source && i.source_id === input.source_id;
-    // A change to one of several requirements does not apply to a whole line.
-    const changes = notes?.get(input.source_id);
-    const note =
-      (doc.ingredients.find((l) => l.id === input.source_id)?.interpretation
-        ?.requirements.length ?? 0) > 1
-        ? undefined
-        : changes?.[0];
-    const suffix = input.remainder ? " (remainder)" : "";
     if (scaled) {
-      // The server keeps authored input order, so repeats match by position.
-      const resolved = scaled.filter(
-        (i) => i.action_id === action.id && same(i),
-      )[action.inputs.slice(0, position).filter(same).length];
-      if (resolved?.omitted || note?.omitted) return "omitted";
-      if (resolved?.resolved_quantity)
-        return (
-          formatAmount(resolved.resolved_quantity, unit, note?.factor) + suffix
-        );
+      const planned = plannedInput(doc, scaled, notes, action, position);
+      if (planned)
+        return input.remainder && planned !== "omitted"
+          ? planned + " (remainder)"
+          : planned;
     } else {
       if (input.remainder) return "remainder";
       if (input.quantity !== undefined)
-        return formatAmount(input.quantity, unit);
+        return formatAmount(input.quantity, unitIn(graph!, input));
       if (input.fraction !== undefined)
         return typedAmount(input.fraction) + " of total";
     }
@@ -360,12 +398,12 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     if (shown && shown !== unknown) return shown;
     // The plan could not settle this line, so its authored amount would mislead.
     if (scaled && input.source === "ingredient") return null;
-    const unit =
-      input.source === "ingredient"
-        ? graph!.totals.find((t) => t.ingredient_id === input.source_id)?.unit
-        : outputs.get(input.source_id)?.unit;
     if (input.quantity !== undefined)
-      return formatAmount(input.quantity, unit, scaleOf(input.source_id));
+      return formatAmount(
+        input.quantity,
+        unitIn(graph!, input),
+        scaleOf(input.source_id),
+      );
     const output = outputs.get(input.source_id);
     return output?.quantity !== undefined
       ? formatAmount(output.quantity, output.unit, scaleOf(output.id))

@@ -21,14 +21,18 @@ type Component = {
 };
 
 /** One line, "10 g butter", with the requirement and food named after its ID. */
-const lineOf = (id: string, text: string) => ({
-  id,
-  text,
-  interpretation: {
-    requirements: [{ id: "r-" + id, choices: [{ id: "c-" + id, food: id }] }],
-    unresolved: [],
-  } as never,
-});
+const lineOf = (id: string, text: string) => {
+  const [value, unit] = text.split(" ");
+  const choice = { id: "c-" + id, food: id, amount: { value, unit } };
+  return {
+    id,
+    text,
+    interpretation: {
+      requirements: [{ id: "r-" + id, choices: [choice] }],
+      unresolved: [],
+    } as never,
+  };
+};
 
 /**
  * A recipe whose steps form a chain. The first takes every line, and each passes its result on.

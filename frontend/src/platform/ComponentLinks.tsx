@@ -649,11 +649,14 @@ export function ComponentLinks({
 export function ComponentSummary({
   document: doc,
   planNote,
+  yieldNote,
   onOpen,
 }: {
   document: Document;
   /** What the cook's plan makes of a link's amount. */
   planNote?: (use: ComponentUse) => ReactNode;
+  /** What the cook's plan makes of an output's yield. */
+  yieldNote?: (output: RecipeOutput) => ReactNode;
   onOpen: (id: string) => void;
 }) {
   const outputs = doc.outputs ?? [];
@@ -668,6 +671,7 @@ export function ComponentSummary({
         {outputs.map((o) => (
           <li key={o.id}>
             {o.label} — {yieldText(o)}
+            {yieldNote?.(o)}
           </li>
         ))}
       </ul>
