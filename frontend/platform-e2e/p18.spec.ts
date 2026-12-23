@@ -1,5 +1,5 @@
-import { expect, test, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register } from "./fixtures";
+import { expect, type PlaywrightTestArgs } from "@playwright/test";
+import { SCREENS, register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {

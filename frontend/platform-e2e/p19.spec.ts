@@ -1,5 +1,5 @@
-import { expect, test, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register } from "./fixtures";
+import { expect, type PlaywrightTestArgs } from "@playwright/test";
+import { SCREENS, register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const recordCooking = async ({ page, request }: PlaywrightTestArgs) => {
@@ -58,18 +58,19 @@ const recordCooking = async ({ page, request }: PlaywrightTestArgs) => {
   await expect(page.getByLabel("Actual requested amount (g)")).toHaveValue(
     "800",
   );
+  await page.getByLabel("Actual requested amount (g)").fill("750");
   await page.getByLabel("Rating").selectOption("4");
   await page.getByLabel("Feedback").fill("Less flour next time");
   await page
     .getByLabel("Suggested ingredient wording (optional)")
     .fill("750 g wheat flour");
   await pressEnter(page.getByRole("button", { name: "Save cook record" }));
-  await expect(page.getByText(/Actual 800 g/)).toBeVisible();
-  await expect(page.getByText(/1000 → 200 g/)).toBeVisible();
+  await expect(page.getByText(/Actual 750 g/)).toBeVisible();
+  await expect(page.getByText(/1000 → 250 g/)).toBeVisible();
   const history = await request.get("/api/stock/history/food:flour", {
     headers,
   });
-  expect((await history.json()).changes[0].after_value).toBe("200");
+  expect((await history.json()).changes[0].after_value).toBe("250");
   await page.reload();
   await pressEnter(page.getByRole("button", { name: "Load library" }));
   await pressEnter(page.getByRole("button", { name: "Cook fixture" }));

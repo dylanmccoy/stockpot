@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { expect, test, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS } from "./fixtures";
+import { expect, type PlaywrightTestArgs } from "@playwright/test";
+import { token } from "./cooking";
+import { SCREENS, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
-
-test.use({ viewport: SCREENS.phone, hasTouch: true });
 
 const keepApart = async ({ page }: PlaywrightTestArgs) => {
   await page.goto("/platform.html");
@@ -17,10 +16,7 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
     ).toBeVisible();
   };
   await register("alice_" + randomUUID());
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
-  const headers = { Authorization: "Bearer " + token };
+  const headers = { Authorization: "Bearer " + (await token(page)) };
   const create = async (title: string, operation_id: string) =>
     (
       await page.request.post("/api/recipes", {
@@ -64,9 +60,14 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
     401,
   );
   await register("bob_" + randomUUID());
+  // The library has loaded once this can be pressed. Until then it is empty for anyone.
+  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   await expect(page.getByText("Private A")).toHaveCount(0);
   await expect(page.getByText("Private B")).toHaveCount(0);
-  expect(first.id).toBeTruthy();
+  const reply = await page.request.get("/api/recipes/" + first.id, {
+    headers: { Authorization: "Bearer " + (await token(page)) },
+  });
+  expect(reply.status()).toBe(404);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Title only");
   await page.getByRole("button", { name: "Save recipe" }).click();
@@ -74,7 +75,7 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
 };
 for (const [screen, viewport] of Object.entries(SCREENS))
   test.describe(screen, () => {
-    test.use({ viewport });
+    test.use({ viewport, hasTouch: screen === "phone" });
     test(
       "private drafts and conflicts clear on cancel and sign out",
       keepApart,
@@ -82,6 +83,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
   });
 
 test("saving locks the editor until the response arrives", async ({ page }) => {
+  await page.setViewportSize(SCREENS.phone);
   await page.goto("/platform.html");
   await page.getByLabel("Username").fill("delay_" + Date.now());
   await page.getByLabel("Password").fill("password123");

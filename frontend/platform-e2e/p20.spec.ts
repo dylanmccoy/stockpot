@@ -1,11 +1,6 @@
 import { randomUUID } from "node:crypto";
-import {
-  expect,
-  test,
-  type Page,
-  type PlaywrightTestArgs,
-} from "@playwright/test";
-import { SCREENS } from "./fixtures";
+import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
+import { SCREENS, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const source = (title: string, last: string) =>

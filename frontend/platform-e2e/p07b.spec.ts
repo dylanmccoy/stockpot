@@ -91,10 +91,25 @@ test.describe("with automatic checks", () => {
       .click();
 
     const review = page.getByRole("form", { name: "Regenerated extraction" });
+    await expect(review.locator("thead th")).toHaveText([
+      "Field",
+      "Status",
+      "Previous",
+      "Proposed",
+      "Household",
+      "Use",
+    ]);
     const row = review.getByRole("row", { name: /Ingredients/ });
-    await expect(row.getByRole("cell").nth(1)).toHaveText("20 g sugar");
-    await expect(row.getByRole("cell").nth(2)).toHaveText("30 g sugar");
-    await expect(row.getByRole("cell").nth(3)).toHaveText("25 g sugar");
+    // A phone hides the column names and shows each cell's own label.
+    for (const [index, label, sugar] of [
+      [1, "Previous", "20 g sugar"],
+      [2, "Proposed", "30 g sugar"],
+      [3, "Household", "25 g sugar"],
+    ] as const) {
+      const cell = row.getByRole("cell").nth(index);
+      await expect(cell).toHaveText(sugar);
+      await expect(cell).toHaveAttribute("data-label", label);
+    }
     await page.screenshot({
       path: `shots/p07b-merge-${page.viewportSize()!.width}.png`,
       fullPage: true,

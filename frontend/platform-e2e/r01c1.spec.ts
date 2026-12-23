@@ -1,24 +1,18 @@
 import { expect, type Page } from "@playwright/test";
-import { button, call, make } from "./cooking";
+import { BUTTER, button, call, line, seed } from "./dinners";
 import { SCREENS, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
 // Release journeys that cross features. Each feature's own journeys are in its own file.
 
-const press = (page: Page, name: string) =>
-  pressEnter(page.getByRole("button", { name, exact: true }));
+const press = (page: Page, name: string) => pressEnter(button(page, name));
 async function openRecipe(page: Page, title: string) {
   await page.reload();
   await press(page, "Load library");
   await press(page, title);
   await recipeLoaded(page);
 }
-const need = (food: string, food_id: string, value: string) => ({
-  food,
-  food_id,
-  amount: { value, unit: "g" },
-});
 const steps = (page: Page) =>
   page.getByRole("article").locator("ol").first().getByRole("listitem");
 
@@ -29,35 +23,28 @@ for (const [screen, viewport] of Object.entries(SCREENS))
     test("a chosen alternative is bought once, and a retried receipt leaves a later count", async ({
       signedInPage: page,
     }) => {
-      const butter = need("Butter", "food:butter", "100");
-      await make(page, {
+      const dusting = line("dust", "20 g wheat flour, to dust", "20", [
+        "Wheat flour",
+        "food:flour",
+      ]);
+      await seed(page, {
         title: "Shortbread",
         ingredients: [
+          line("rub", "60 g butter", "60", BUTTER),
+          line(
+            "fat",
+            "100 g olive oil or butter",
+            "100",
+            ["Olive oil", "food:olive-oil"],
+            BUTTER,
+          ),
           {
-            text: "60 g butter",
-            interpretation: {
-              requirements: [
-                { choices: [need("Butter", "food:butter", "60")] },
-              ],
-            },
-          },
-          {
-            text: "100 g olive oil or butter",
-            interpretation: {
-              requirements: [
-                {
-                  choices: [need("Olive oil", "food:olive-oil", "100"), butter],
-                },
-              ],
-            },
-          },
-          {
-            text: "20 g wheat flour, to dust (optional)",
+            ...dusting,
             interpretation: {
               requirements: [
                 {
+                  ...dusting.interpretation.requirements[0],
                   optional: true,
-                  choices: [need("Wheat flour", "food:flour", "20")],
                 },
               ],
             },
@@ -65,7 +52,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         ],
         steps: [{ text: "Mix and bake." }],
       });
-      const count = (version: number, amount: string) =>
+      const recount = (version: number, amount: string) =>
         call(page, "POST", "/stock/change", {
           food_id: "food:butter",
           action: "recalibrate",
@@ -82,13 +69,13 @@ for (const [screen, viewport] of Object.entries(SCREENS))
             "/stock/history/food:butter",
           )
         ).changes.map(({ after_value }) => after_value);
-      await count(0, "0");
+      await recount(0, "0");
 
       await openRecipe(page, "Shortbread");
       await press(page, "Open cooking plan");
       await page
         .getByLabel("Choice for requirement 2")
-        .selectOption({ label: "Butter" });
+        .selectOption({ label: "butter" });
       await page.getByLabel("Include optional Wheat flour").uncheck();
       await press(page, "Save cooking plan");
       await expect(page.getByText("Cooking plan saved.")).toBeVisible();
@@ -112,7 +99,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await press(page, "Receive checked purchases");
       await expect(page.getByRole("alert")).toBeVisible();
       expect(await balances()).toEqual(["160", "0"]);
-      await count(2, "90");
+      await recount(2, "90");
       await press(page, "Receive checked purchases");
       await expect(list.getByText(/^Purchases received/)).toBeVisible();
       expect(sent[1]).toBe(sent[0]);
@@ -122,7 +109,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
     test("restoring and editing recipes leaves a pinned cook session and the original alone", async ({
       signedInPage: page,
     }) => {
-      await make(page, {
+      await seed(page, {
         title: "Stew",
         ingredients: [{ text: "Beans" }],
         steps: [{ text: "Simmer for an hour." }],
@@ -145,7 +132,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       const pinned = page.getByRole("checkbox", {
         name: "Step 1 of Dish 1: Stew: Bake for an hour.",
       });
-      await pinned.press("Space");
+      await pinned.check();
       const cooking = async () => {
         const { cook_sessions } = await call<{
           cook_sessions: Array<{ id: string }>;
