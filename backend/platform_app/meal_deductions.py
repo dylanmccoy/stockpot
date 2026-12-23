@@ -21,6 +21,10 @@ from platform_app.measurements import trusted_estimates
 from platform_app.persistence import encode
 
 
+# Why an amount no stock record can hold is not deducted.
+TOO_PRECISE = "Too precise an amount for a stock record, so nothing is taken"
+
+
 @dataclass(eq=False)
 class Line:
     """One thing a dish or batch uses. `row` is what `draw_down` reads, or None when nothing can be taken."""
@@ -35,6 +39,8 @@ class Line:
     reason: str = ""
     # Its place when the meal is shown. Stock is used in another order.
     position: int = 0
+    # The use IDs down to the linked use, for a prepared portion.
+    path: tuple = ()
 
     @property
     def key(self):
@@ -47,7 +53,7 @@ def lines(connection, actor, snapshot, chosen):
     Prepared portions come first, then raw lines in the order stock allows. The other parts of the meal
     are left out before anything is allocated, so nothing is held back for them.
     """
-    prepared = [line for dish in snapshot["dishes"] for line in _prepared(dish) if line.scope_id in chosen]
+    prepared = [line for dish in snapshot["dishes"] for line in prepared_lines(dish) if line.scope_id in chosen]
     raw = _raw(connection, actor, snapshot, prepared, chosen)
     found = [*prepared, *raw, *(line for line in _unread(snapshot) if line.scope_id in chosen)]
     for position, line in enumerate(found):
@@ -70,16 +76,22 @@ def _users(dish):
     return {(): dish["dish_id"], **{tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}}
 
 
+def fresh_uses(dish):
+    """Each use that takes its portion straight from a batch, with the scope that uses it."""
+    users = _users(dish)
+    for use in dish["uses"]:
+        scope = users.get(tuple(use["path"][:-1]))
+        if scope and use["batch_id"] and use["supply"]["made"] != "0":
+            yield scope, use
+
+
 def fresh(snapshot):
     """The portions each scope uses straight from a batch of this meal. They never come out of stock."""
     found = defaultdict(list)
     for dish in snapshot["dishes"]:
-        users = _users(dish)
-        for use in dish["uses"]:
-            scope = users.get(tuple(use["path"][:-1]))
-            if scope and use["batch_id"] and use["supply"]["made"] != "0":
-                found[scope].append({"batch_id": use["batch_id"], "label": use["label"], "amount": use["supply"]["made"],
-                                     "unit": use["supply"]["unit"]})
+        for scope, use in fresh_uses(dish):
+            found[scope].append({"batch_id": use["batch_id"], "label": use["label"], "amount": use["supply"]["made"],
+                                 "unit": use["supply"]["unit"]})
     return found
 
 
@@ -93,8 +105,11 @@ def _identity(*parts):
     return hashlib.sha256(encode(parts).encode()).hexdigest()
 
 
-def _prepared(dish):
-    """One line per share of a balance, so no use can take what a later one was promised."""
+def prepared_lines(dish):
+    """One line per share of a balance, so no use can take what a later one was promised.
+
+    `dish` holds the `uses` and `batches` of one expansion. A single recipe's plan has them too.
+    """
     broken = {batch["batch_id"] for batch in dish["batches"] if batch["problem"]}
     users = _users(dish)
     for use in dish["uses"]:
@@ -108,7 +123,8 @@ def _prepared(dish):
             key = draw_down.BalanceKey(food["id"], share["unit"], share["state"], share["basis"])
             line_id = _identity("share", use["path"], key)
             view = _view(line_id, "prepared", use["label"], food["name"], unit=supply["unit"], requested=share["covers"])
-            yield Line(scope, view, explicit=supply["stock_amount"] is not None, suggestion=food["id"], row={
+            yield Line(scope, view, path=tuple(use["path"]), explicit=supply["stock_amount"] is not None,
+                       suggestion=food["id"], row={
                 "requirement_id": line_id, "food_id": food["id"], "food": food["name"], "unit": supply["unit"],
                 "requested": share["covers"], "included": True, "default_skip": False, "estimated": False,
                 "choice_id": None, "options": [],
@@ -124,7 +140,7 @@ def _prepared(dish):
                  "The extra planned for it could not be worked out, so nothing is taken")):
             if amount != "0":
                 yield Line(scope, _view(_identity(name, use["path"]), "prepared", use["label"], food["name"],
-                                        unit=supply["unit"], requested=amount), reason=reason)
+                                        unit=supply["unit"], requested=amount), path=tuple(use["path"]), reason=reason)
 
 
 def _raw(connection, actor, snapshot, prepared, chosen_scopes):
@@ -305,7 +321,7 @@ def _effect(connection, actor, row, edit, operation_id, reason):
             raise
         # Edits were checked before. Only a planned amount can be too long for a stock record.
         return {"requested": row["requested"] if edit.amount is None else edit.amount, "actual": "0", "changes": [],
-                "reason": "Too precise an amount for a stock record, so nothing is taken"}
+                "reason": TOO_PRECISE}
     trial.commit()
     return effect
 
