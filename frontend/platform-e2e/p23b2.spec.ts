@@ -264,6 +264,8 @@ test("works on a phone by touch and by keyboard", async ({ browser }) => {
     await page.keyboard.type(text);
   };
   const toggle = async (name: string) => {
+    // A disabled box takes no focus, so Space would press the control before it.
+    await expect(box(page, name)).toBeEnabled();
     await box(page, name).focus();
     await page.keyboard.press("Space");
     await expect(box(page, name)).toBeChecked();
