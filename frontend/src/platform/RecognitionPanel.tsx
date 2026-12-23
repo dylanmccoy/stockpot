@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { RequestError } from "./api";
 import {
   AnswerSource,
   LatestRequest,
@@ -16,7 +17,7 @@ import {
   type Decisions,
   type Span,
 } from "./pageReading";
-import { PictureRegion } from "./StoredPicture";
+import { PictureRegion, usePictureUrl } from "./StoredPicture";
 import { usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 import { useRecoverableDraft } from "./useRecoverableDraft";
@@ -63,8 +64,8 @@ type Requests = Pick<ReturnType<typeof usePanelRequest>, "write" | "busy"> & {
 const outcomes = ({ outcome }: Recognition): Outcomes => ({
   complete:
     outcome === "abstained"
-      ? "No reading. The local model could not read this page. Your text is unchanged."
-      : "The page was read. Nothing is saved until you accept it.",
+      ? "No reading. The local model could not read this page, so it changed nothing."
+      : "The page was read.",
   superseded:
     "The answer was not used because the text changed or the image was approved.",
 });
@@ -91,7 +92,7 @@ function Part({
   span,
   number,
   page,
-  image,
+  picture,
   decision,
   onDecide,
   disabled,
@@ -99,7 +100,8 @@ function Part({
   span: Span;
   number: number;
   page: RecognizedPage;
-  image: Blob | null;
+  /** The URL of the stored page. */
+  picture: string | undefined;
   decision: Decision | undefined;
   /** Missing when nothing can be decided any more. */
   onDecide?: (decision: Decision) => void;
@@ -132,9 +134,9 @@ function Part({
         <legend>
           Part {number} · {KINDS[span.kind]}
         </legend>
-        {image && (
+        {picture && (
           <PictureRegion
-            image={image}
+            url={picture}
             size={page}
             region={span.region}
             alt={`The page at ${name}`}
@@ -226,6 +228,7 @@ function Reading({
 }) {
   const { spans } = reading;
   const { write, run, busy, alert } = requests;
+  const picture = usePictureUrl(image);
   // Known from the reply, so a failed reload cannot make the acceptance look lost.
   const [done, setDone] = useState<{
     version: number;
@@ -318,6 +321,7 @@ function Reading({
       <p>
         Read by the local model, not checked. Compare each numbered part with
         the page.
+        {choosing && " Nothing is saved until you accept it."}
       </p>
       {!choosing && (
         <p>
@@ -333,7 +337,7 @@ function Reading({
             span={span}
             number={i + 1}
             page={page}
-            image={image}
+            picture={picture}
             decision={decisions[span.id]}
             disabled={busy || draft.unconfirmed}
             onDecide={
@@ -350,11 +354,13 @@ function Reading({
           <div className="reading-texts">
             <div>
               <h5>Saved text · version {saved.version}</h5>
-              <pre aria-label="Saved text">{saved.text || "(empty)"}</pre>
+              <pre role="group" aria-label="Saved text">
+                {saved.text || "(empty)"}
+              </pre>
             </div>
             <div>
               <h5>Text that would replace it</h5>
-              <pre aria-label="Text that would replace it">
+              <pre role="group" aria-label="Text that would replace it">
                 {text || "(empty)"}
               </pre>
             </div>
@@ -425,6 +431,11 @@ export function RecognitionPanel({
     watch: behind || (recognition && !recognition.done) ? page.id : null,
     ask: onLook,
     show: () => setBehind(false), // `onLook` already showed the rest.
+    // The image is gone, so say so instead of waiting for ever.
+    fail: (e) => {
+      if (e instanceof RequestError && e.status === 404)
+        void run(() => onRefused(e));
+    },
   });
 
   const send = (action: string, body: object) =>

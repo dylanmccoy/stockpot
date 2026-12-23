@@ -301,6 +301,7 @@ test("spans follow page order beside their regions", async () => {
   expect(part(9)).toHaveTextContent("Part 9 · share of an ingredient");
   expect(part(9)).toHaveTextContent("The model is not sure.");
   expect(reading).toHaveTextContent("Read by the local model, not checked.");
+  expect(reading).toHaveTextContent("Nothing is saved until you accept it.");
   // The boxes on the page carry the same numbers.
   const marks = document.querySelectorAll<HTMLElement>(".picture-mark");
   expect([...marks].map((mark) => mark.textContent)).toEqual(
@@ -361,6 +362,7 @@ test("accept waits for every decision and shows both texts", async () => {
   expect(sent(calls, ACCEPT)).toEqual([]);
   await user.click(accept());
   expect(await screen.findByText("Accepted as text version 3.")).toBeVisible();
+  expect(screen.queryByText(/Nothing is saved/)).toBeNull();
   expect(typed()).toHaveValue(ACCEPTED);
   expect(sent(calls, ACCEPT)).toHaveLength(1);
   expect(sent(calls, ACCEPT)[0].body).toEqual({
@@ -507,6 +509,7 @@ test.each(["GET /image-sources/s", "GET /image-sources/s/transcript"])(
       "The reading is saved as text version 3, but the text could not be loaded.",
     );
     expect(screen.getByText("Accepted as text version 3.")).toBeVisible();
+    expect(screen.queryByText(/Nothing is saved/)).toBeNull();
     expect(part(12)).toHaveTextContent("Decision: Correct it · 35 minutes");
     online = true;
     await user.click(button("Load the saved text"));
@@ -769,6 +772,22 @@ test("late replies are dropped", async () => {
   expect(screen.queryByText(/The reading is saved/)).toBeNull();
 });
 
+test("a poll that finds the image removed says so", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  show({
+    "GET /image-sources/s": inTurn(
+      image({ recognition: recognition("submitted") }),
+      refuse(404, "Image not found"),
+    ),
+  });
+  await screen.findByText("Waiting in the local queue.");
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This image was removed on another device.",
+  );
+  expect(typed()).toHaveValue("Typed text");
+});
+
 test("a reply after changing account changes nothing", async () => {
   const user = userEvent.setup();
   const acceptance = held();
@@ -838,6 +857,7 @@ test("an approved image keeps its reading without controls", async () => {
     }),
   });
   expect(await screen.findByText("This reading was not used.")).toBeVisible();
+  expect(screen.queryByText(/Nothing is saved/)).toBeNull();
   expect(screen.queryByRole("radio")).toBeNull();
   for (const name of ["Read this page", "Accept this reading"])
     expect(screen.queryByRole("button", { name })).toBeNull();

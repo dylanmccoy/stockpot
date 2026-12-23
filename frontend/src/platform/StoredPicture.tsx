@@ -10,7 +10,7 @@ export type Region = {
 };
 
 /** A URL for a blob that does not outlive the component. */
-function usePictureUrl(image: Blob | null) {
+export function usePictureUrl(image: Blob | null) {
   const [url, setUrl] = useState<string>();
   useEffect(() => {
     if (!image) return;
@@ -61,18 +61,16 @@ export function Picture({
 
 /** Only this part of the picture, at its own size or smaller. */
 export function PictureRegion({
-  image,
+  url,
   size,
   region,
   alt,
 }: {
-  image: Blob;
+  url: string;
   size: { width: number; height: number };
   region: Region;
   alt: string;
 }) {
-  const url = usePictureUrl(image);
-  if (!url) return null;
   const across = region.right - region.left;
   const down = region.bottom - region.top;
   const aspect = (across * size.width) / (down * size.height);

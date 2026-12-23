@@ -374,8 +374,9 @@ export function ImageReview({
   async function accepted() {
     const next = await fetchSaved();
     if (!next) return;
-    if (onScreen.current.dirty) draft.review(next);
-    else draft.start(next);
+    const now = onScreen.current;
+    if (!now.dirty) draft.start(next);
+    else if (revisionOf(next) !== now.revision) draft.review(next);
     setStatus(
       "The reading is saved as text version " + next.source.version + ".",
     );

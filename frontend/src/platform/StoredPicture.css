@@ -3,6 +3,11 @@
   width: fit-content;
 }
 
+/* Room for the number of a box at the top edge, which would be cut off outside the scrolled region. */
+.stored-picture:has(.picture-mark) {
+  margin-top: 0.8rem;
+}
+
 .stored-picture img {
   display: block;
   max-width: 100%;

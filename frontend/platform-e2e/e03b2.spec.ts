@@ -85,6 +85,16 @@ test.describe("with the local queue", () => {
     ).toBeVisible();
     await page.screenshot({ path: shot("reading-desktop"), fullPage: true });
 
+    // Even a box at the top edge of the page has room for its number.
+    const spare = await page.locator(".stored-picture").evaluate((node) => {
+      const number = node.querySelector(".picture-mark b")!;
+      return (
+        parseFloat(getComputedStyle(node).marginTop) -
+        number.getBoundingClientRect().height
+      );
+    });
+    expect(spare).toBeGreaterThanOrEqual(0);
+
     // The crop shows the part of the page the reading came from.
     const crop = await part(page, 3).getByRole("img").boundingBox();
     expect(crop!.width / crop!.height).toBeCloseTo(60 / 48, 1);
@@ -113,6 +123,7 @@ test.describe("with the local queue", () => {
     await expect(page.getByText("Accepted as text version 2.")).toBeVisible();
     await button(page, "Approve and save recipe").click();
     await expect(page.getByText("Approved text · version 2")).toBeVisible();
+    await expect(page.getByText(/Nothing is saved/)).toHaveCount(0);
     await page.screenshot({ path: shot("approved"), fullPage: true });
     await button(page, "Open recipe").click();
     await expect(page.getByText("[unreadable] cup milk")).toBeVisible();
