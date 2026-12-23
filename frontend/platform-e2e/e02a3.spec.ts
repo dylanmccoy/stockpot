@@ -299,7 +299,7 @@ for (const [size, viewport] of [
   ["phone", phone.viewport],
   ["desktop", { width: 1280, height: 800 }],
 ] as const) {
-  test(`linked recipes show their planned amounts in kitchen view: ${size}`, async ({
+  test(`links, yields and actions show their planned amounts in kitchen view: ${size}`, async ({
     page,
     request,
   }) => {
@@ -321,9 +321,14 @@ for (const [size, viewport] of [
     const links = page.getByRole("region", {
       name: "Outputs and linked recipes",
     });
+    const actions = page.getByRole("region", { name: "Engineering actions" });
+    const outputs = [{ label: "Bowl", yield: { amount: "500", unit: "g" } }];
     for (const [kind, document] of [
-      ["plain", { ...plain, components: [link] }],
-      ["graph", { ...graphed, components: [{ ...link, action_id: "stir" }] }],
+      ["plain", { ...plain, outputs, components: [link] }],
+      [
+        "graph",
+        { ...graphed, outputs, components: [{ ...link, action_id: "stir" }] },
+      ],
     ] as const) {
       await create(request, headers, document);
       await openRecipe(page, document.title);
@@ -336,6 +341,7 @@ for (const [size, viewport] of [
       await panel.getByLabel("Cooking scale", { exact: true }).fill("3");
       await button(page, "Preview plan").click();
       await expect(links.getByText("Plan: 300 g of sauce")).toBeVisible();
+      await expect(links.getByText("Plan: 1500 g")).toBeVisible();
       await panel.getByLabel("Cooking scale", { exact: true }).fill("2");
       await button(page, "Save cooking plan").click();
       await expect(page.getByText("Cooking plan saved.")).toBeVisible();
@@ -345,6 +351,12 @@ for (const [size, viewport] of [
       await button(page, "Kitchen view").click();
       await expect(links.getByText("100 g of sauce")).toBeVisible();
       await expect(links.getByText("Plan: 200 g of sauce")).toBeVisible();
+      await expect(links.getByText("Bowl — 500 g")).toBeVisible();
+      await expect(links.getByText("Plan: 1000 g")).toBeVisible();
+      if (kind === "graph") {
+        await expect(actions).toContainText("80 g oats 80Plan: 160 g");
+        await expect(actions).toContainText(STIR);
+      }
       expect(await noOverflow(page)).toBe(true);
       await shot(page, `linked-plan-${kind}-${size}`);
       await button(page, "Exit kitchen view").click();
