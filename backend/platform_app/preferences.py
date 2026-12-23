@@ -14,6 +14,7 @@ learned. A food with none of these asks its category, and the setting's default 
 """
 from copy import copy
 from functools import cached_property
+from typing import NamedTuple
 
 from fastapi import HTTPException
 
@@ -23,7 +24,7 @@ from platform_app.catalog_values import default_tracking
 from platform_app.database import one
 from platform_app.persistence import execute
 from platform_app.preference_subjects import (
-    PERSONAL_UNITS, display_subjects, parse_subject, scope, subject_key, validate_subject,
+    PERSONAL_UNITS, display_subjects, parse_subject, scope, split_subject, subject_key, validate_subject,
 )
 
 NOTHING = {"value": None, "origin": "insufficient", "reason": "Insufficient comparable evidence"}
@@ -34,6 +35,39 @@ def overrides(connection, household, owner, capability):
     return dict(execute(connection, """SELECT subject,value FROM learning_overrides
         WHERE household_id=:h AND owner_id=:o AND capability=:c""",
         h=household, o=owner, c=capability).all())
+
+
+class Manual(NamedTuple):
+    """What someone set by hand, or where they told learning to start again."""
+    owner: str
+    capability: str
+    subject: str
+    # The value, or the reset's position in the order of observations.
+    value: str | int
+    # The food the subject is about, if any, and the rest of the subject.
+    food: str | None
+    rest: tuple
+
+    def names(self, foods):
+        return self.food in foods or self.capability == "food.choice" and self.value in foods
+
+
+def _by_hand(connection, household, table, column):
+    # Both names are constants supplied by this module.
+    rows = execute(connection, f"""SELECT owner_id,capability,subject,{column} FROM {table} WHERE household_id=:h
+        ORDER BY owner_id,capability,subject""", h=household)
+    return [Manual(owner, capability, subject, value, *split_subject(capability, subject))
+            for owner, capability, subject, value in rows]
+
+
+def every_override(connection, household):
+    """The manual preferences of the household and of each member. What another member may see of them is the caller's to decide."""
+    return _by_hand(connection, household, "learning_overrides", "value")
+
+
+def every_reset(connection, household):
+    """Where the household or a member told learning to forget one subject. The same care applies."""
+    return _by_hand(connection, household, "learning_resets", "cutoff")
 
 
 class Preferences:

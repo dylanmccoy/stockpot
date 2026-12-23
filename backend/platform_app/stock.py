@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from platform_app import operations, preferences
 from platform_app.catalog import visible
 from platform_app.database import one
+from platform_app.food_uses import IMMUTABLE, Use
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
 from platform_app.stale import stale_edit
@@ -177,3 +178,11 @@ def change(c, actor, p):
     if mode == "presence" and p.action == "recalibrate":
         result["alternatives"] = ["available", "low", "out", "unknown"]
     return result
+
+
+def naming(c, household, wanted):
+    """Every entry in the stock history of a wanted food, latest first."""
+    for row in execute(c, """SELECT * FROM stock_changes WHERE household_id=:h ORDER BY sequence DESC""", h=household).mappings():
+        if row["food_id"] in wanted:
+            yield Use("stock_change", IMMUTABLE, row["id"], f"{row['action']} · {row['created_at'][:10]}", content=dict(row),
+                      uses=[{"field": "food_id", "wording": None, "id": row["food_id"]}])

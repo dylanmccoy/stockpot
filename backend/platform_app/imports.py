@@ -14,6 +14,7 @@ from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.lists import capped
 from platform_app import challenge_decisions, components as component_links, operations
+from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.refusals import refuse
 from platform_app.stages import queue_new_import, stop_import
@@ -443,3 +444,21 @@ def record_url_failure(engine, actor, key, url, reason):
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
                 action="import.url_failed", source=url_hash(url) if url else None,
                 revision=None, result=reason, choice="automatic"))
+
+
+def naming(connection, household, wanted):
+    """Every import draft that names a wanted food or relationship. Only the latest of an open import can change.
+
+    A draft outlives its recipe. Once that was permanently removed, only the ID is given.
+    """
+    rows = execute(connection, """SELECT d.id, d.document, i.state, i.state = 'review' AND i.head_id = d.id AS open,
+            json_extract(d.document, '$.title') AS title, (i.state = 'approved' AND i.recipe_id IS NULL) OR EXISTS (
+                SELECT 1 FROM import_runs n WHERE n.import_id = i.id AND json_extract(n.evidence, '$.refresh_of') IS NOT NULL
+                AND json_extract(n.evidence, '$.refresh_of') NOT IN (SELECT id FROM recipes)) AS removed
+        FROM import_drafts d JOIN imports i ON i.id = d.import_id
+        WHERE i.household_id = :household ORDER BY open DESC, d.rowid DESC""", household=household).mappings()
+    for row, uses in reading(rows, wanted, "document"):
+        if row["removed"]:
+            row, uses = {**row, "title": None}, [{**use, "wording": None} for use in uses]
+        yield Use("import_draft", EDITABLE if row["open"] else IMMUTABLE, row["id"], row["title"],
+                  content=[row["state"], row["document"]], uses=uses)

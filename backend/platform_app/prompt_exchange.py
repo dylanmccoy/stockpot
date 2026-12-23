@@ -20,6 +20,7 @@ from platform_app import operations
 from platform_app.amount_evidence import MARKER
 from platform_app.conversion import ENGINEERING_VERSION, response_digest, response_errors
 from platform_app.database import one, read_transaction, write_transaction
+from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, found, mentioned
 from platform_app.interchange import (
     InterchangeError,
     export_document,
@@ -830,3 +831,19 @@ def cancel_exchange(engine, actor, exchange_id: str, payload: ExchangeActionRequ
     return operations.run(engine, actor, payload.operation_id, "prompt_exchange.cancel",
                           operations.sent(payload, exchange_id=exchange_id), action,
                           about=lambda reply: [reply["recipe_id"]])
+
+
+def naming(connection, household, wanted):
+    """Every prompt exchange that names a wanted food or relationship. It has no version, so its state counts.
+
+    Closing one clears the checked document but keeps the pasted answer, which need not be JSON.
+    """
+    rows = execute(connection, """SELECT e.id, e.state, e.validated_document, e.draft_response,
+            json_extract(v.document, '$.title') AS title FROM prompt_exchanges e JOIN revisions v ON v.id = e.base_revision
+        WHERE e.household_id = :household ORDER BY e.state NOT IN ('exported', 'validated'), e.rowid DESC""",
+        household=household).mappings()
+    for row in rows:
+        document = json.loads(row["validated_document"]) if row["validated_document"] else None
+        if uses := found(document, wanted) or mentioned(row["draft_response"], wanted):
+            yield Use("prompt_exchange", EDITABLE if row["state"] in ("exported", "validated") else IMMUTABLE, row["id"],
+                      row["title"], content=[row["state"], row["validated_document"], row["draft_response"]], uses=uses)
