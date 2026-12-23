@@ -35,9 +35,11 @@ class _Task:
     optional: bool = False
     # Whether its links leave a time that the cook can rely on.
     settled: bool = True
-    # The first reason that keeps it from a finish.
+    # Why it has no firm finish.
     reason: str | None = None
     waits_for: set = field(default_factory=set)
+    # Whether the recipe has a step without a time written before it, which its links leave out.
+    after_untimed: bool = False
     # Set once everything before it is known.
     starts: bool = False
 
@@ -67,10 +69,7 @@ class _Part:
             task.reason = task.reason or "no_consuming_action"
 
     def ends(self):
-        """The tasks after which this part can be used: its last actions, which nothing else in it waits for.
-
-        A step without an action holds back no recorded action, here or in the recipe that uses this one.
-        """
+        """The tasks after which this part is done. Nothing else in it waits for them."""
         found, seen, ahead = [], [], [self]
         while ahead:
             part = ahead.pop()
@@ -79,7 +78,7 @@ class _Part:
             seen.append(part)
             ahead += part.joined
             waited_for = set().union(*(task.waits_for for task in part.tasks))
-            found += [task for task in part.actions.values() or part.tasks if task not in waited_for]
+            found += [task for task in part.tasks if task not in waited_for]
         return found
 
 
@@ -97,8 +96,23 @@ def _recorded(value):
     return None if value is None else _minutes(value)
 
 
-def _part(scope_id, dish_id, document, problem):
-    """The tasks of one recipe and the links recorded between them."""
+def _left_out(recorded, planned):
+    """The optional actions that only handle ingredients the cook omitted, or what such an action makes."""
+    omitted = {(item["action_id"], item["source_id"]) for item in planned.get("engineering_inputs", []) if item["omitted"]}
+    fed = {component.get("action_id") for component in planned["document"].get("components", [])}
+    makers = {output["id"]: a["id"] for a in recorded for output in a.get("outputs", [])}
+    found, before = set(), None
+    while found != before:
+        before = found
+        found = {a["id"] for a in recorded if a.get("optional") and a.get("inputs") and a["id"] not in fed and all(
+            makers.get(item["source_id"]) in before if item["source"] == "output"
+            else (a["id"], item["source_id"]) in omitted for item in a["inputs"])}
+    return found
+
+
+def _part(scope_id, dish_id, planned):
+    """The tasks of one planned dish or batch and the links recorded between them."""
+    document, problem = planned["document"], planned.get("problem")
     graph = document.get("engineering") or {}
     recorded = graph.get("actions", [])
     written = {step["id"]: step["text"] for step in document.get("steps", [])}
@@ -121,15 +135,25 @@ def _part(scope_id, dish_id, document, problem):
             *(makers[item["source_id"]] for item in a.get("inputs", [])
               if item["source"] == "output" and item["source_id"] in makers)}
     linked = {a["step_id"] for a in recorded}
-    tasks = [*actions.values(), *(task("step", name, text) for name, text in written.items() if name not in linked)]
+    unlinked = [name for name in written if name not in linked]
+    if unlinked:
+        order = list(written)
+        later = set(order[order.index(unlinked[0]):])
+        for a in recorded:
+            actions[a["id"]].after_untimed = a["step_id"] in later
+    for name in _left_out(recorded, planned) if graph.get("complete") and not problem else ():
+        gone = actions.pop(name)
+        for other in actions.values():
+            if gone in other.waits_for:
+                other.waits_for = other.waits_for - {gone} | gone.waits_for
+    tasks = [*actions.values(), *(task("step", name, written[name]) for name in unlinked)]
     return _Part(tasks or [task("recipe", None, document["title"])], actions, document.get("components", []))
 
 
 def _dish_tasks(dish):
     """The tasks of a dish and its batches. Each batch is done before the action that uses it."""
-    own = _part(dish["dish_id"], dish["dish_id"], dish["document"], None)
-    batches = {batch["batch_id"]: _part(batch["batch_id"], dish["dish_id"], batch["document"], batch["problem"])
-               for batch in dish["batches"]}
+    own = _part(dish["dish_id"], dish["dish_id"], dish)
+    batches = {batch["batch_id"]: _part(batch["batch_id"], dish["dish_id"], batch) for batch in dish["batches"]}
     parts = {(): own, **{tuple(path): batches[batch["batch_id"]] for batch in dish["batches"] for path in batch["paths"]}}
     uses = {}
     for use in dish["uses"]:
@@ -346,6 +370,8 @@ def _find_times(ordered):
         task.starts = task.settled and task.active is not None and all(prior.finishes for prior in task.waits_for)
         if not task.finishes:
             task.reason = task.reason or "waits"
+        elif task.after_untimed:
+            task.reason = "after_untimed_step"
     return all(task.finishes for task in ordered)
 
 

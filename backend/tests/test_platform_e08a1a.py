@@ -11,7 +11,7 @@ from tests.platform_fixtures import cook_session, dish_of, platform, recipe  # n
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, quantity_mode
 from tests.test_platform_e05a import everything
-from tests.test_platform_e05b import BUTTER, linked
+from tests.test_platform_e05b import BUTTER, butter, linked, picked
 from tests.test_platform_e07a import opened
 
 
@@ -217,6 +217,12 @@ def told(plan, scope_id, line_id):
     return next(t for t in plan["tasks"] if (t["scope_id"], t["line_id"]) == (scope_id, line_id))
 
 
+def test_an_action_waits_for_the_result_it_uses():
+    plan = planned(dish("eggs", action("fold", "2", inputs=[{"source": "output", "source_id": "foam"}]),
+                        action("beat", "5", "5", outputs=[{"id": "foam", "label": "Foam"}])))
+    assert times(plan) == {("eggs", "beat"): ("0", "10"), ("eggs", "fold"): ("10", "12")}
+
+
 def test_a_recorded_preheat_comes_first():
     plan = planned(dish("bread", action("bake", "0", "30", after=["preheat"]), action("preheat", "0", "15")))
     assert times(plan) == {("bread", "preheat"): ("0", "15"), ("bread", "bake"): ("15", "45")}
@@ -311,15 +317,51 @@ def test_an_unknown_time_leaves_no_firm_finish():
     assert remark["finish"] is None
 
 
-def test_an_unlinked_step_of_a_batch_moves_no_action(platform):
+def test_times_after_an_untimed_step_are_only_the_earliest(platform):
     client = platform.register()
-    red = child(client, action("simmer", "10", "20"), steps=["temp:strain"])
+    document = method(action("knead", "10"), action("shape", "2", after=["knead"]), action("bake", "1", "30", after=["shape"]))
+    document["steps"].insert(1, {"id": "temp:rise", "text": "Cover and let rise for 1 hour."})
+    plan = solve(frozen(client, recipe(client, "bread", document)), plating_minutes="0")
+    assert [(t["label"], t["start"], t["reason"]) for t in sorted(plan["tasks"], key=lambda t: t["label"])] == [
+        ("Bake", "12", "after_untimed_step"), ("Cover and let rise for 1 hour.", None, "no_time"),
+        ("Knead", "0", None), ("Shape", "10", "after_untimed_step")]
+    assert plan["finish"] is None and plan["dishes"][0]["ready"] is None
+
+
+def test_a_batch_with_an_untimed_step_has_no_end(platform):
+    client = platform.register()
+    red = child(client, action("simmer", "10", "20"), steps=["temp:blend"])
     pasta = recipe(client, "pasta", method(action("mix", "5"), components=[use(red, "200", action_id="mix")]))
     plan = solve(frozen(client, pasta), plating_minutes="5")
-    assert by_label(plan) == {"Simmer": ("0", "30"), "Mix": ("30", "35"), "Temp:strain.": (None, None),
+    assert by_label(plan) == {"Simmer": ("0", "30"), "Mix": (None, None), "Temp:blend.": (None, None),
                               "Plating": (None, None)}
-    # The dish is not ready while a step of its sauce has no time.
-    assert plan["finish"] is None and plan["dishes"] == [{"dish_id": "d1", "ready": None, "hold_minutes": None}]
+    assert told(plan, "d1", "mix")["reason"] == "waits"
+    assert plan["dishes"] == [{"dish_id": "d1", "ready": None, "hold_minutes": None}]
+
+
+def test_an_optional_action_goes_with_its_omitted_ingredients(platform):
+    client = platform.register()
+    nuts = {"source": "ingredient", "source_id": "temp:nuts"}
+    toasted = [{"source": "output", "source_id": "toasted"}]
+    document = method(action("wash", "5"),
+                      action("toast", "10", after=["wash"], optional=True, inputs=[{**nuts, "quantity": "3"}],
+                             outputs=[{"id": "toasted", "label": "Toasted nuts"}]),
+                      action("chop", "2", optional=True, inputs=toasted),
+                      action("toss", "3", after=["chop"], inputs=[{**nuts, "remainder": True}]),
+                      action("dress", "1", after=["toss"], optional=True))
+    document["engineering"]["totals"] = [{"ingredient_id": "temp:nuts", "quantity": "5", "unit": "g"}]
+    salad = recipe(client, "salad", {**document, "ingredients": [{"id": "temp:nuts", **butter("5"), "optional": True}]})
+
+    def solved(included):
+        choices = picked(salad, 0, 0, included=included, inclusion_explicit=True)
+        return solve(frozen(client, dish_of(salad, id="d1", selections=choices), operation=str(included)),
+                     plating_minutes="0", target="9")
+    without, whole = solved(False), solved(True)
+    assert (whole["total_minutes"], whole["outcome"]) == ("21", "impossible")
+    # Toss is not optional, and nothing says that the dressing was left out.
+    assert by_label(without) == {"Wash": ("0", "5"), "Toss": ("5", "8"), "Dress": ("8", "9")}
+    assert (without["total_minutes"], without["lower_bound"], without["outcome"]) == ("9", "9", "met")
+    assert told(without, "d1", "toss")["depends_on"] == ["d1:action:wash"]
 
 
 def test_a_target_with_missing_times():
