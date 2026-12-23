@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { test, tabToken } from "./fixtures";
+import { test } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 const lasagna = {
@@ -60,7 +60,9 @@ const lasagna = {
 
 /** Saves the recipe the journey starts from. */
 async function seed(page: Page) {
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const response = await page.request.post("/api/recipes", {
     headers: { Authorization: "Bearer " + token },
     data: { operation_id: crypto.randomUUID(), document: lasagna },

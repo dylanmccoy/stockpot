@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test, tabToken } from "./fixtures";
+import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 // The two-case file that P23B1b imports, and the file this journey must save.
@@ -19,7 +19,9 @@ const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 
 async function api(page: Page, path: string, method = "GET", data?: unknown) {
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   return page.request.fetch(apiUrl + "/api" + path, {
     method,
     data: data as string | object | undefined,

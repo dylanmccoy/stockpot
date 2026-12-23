@@ -4,7 +4,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
-import { tabToken } from "./fixtures";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
 
@@ -42,7 +41,9 @@ async function api<T>(
   method = "GET",
   data?: unknown,
 ): Promise<T> {
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const response = await page.request.fetch(apiUrl + "/api" + path, {
     method,
     data,

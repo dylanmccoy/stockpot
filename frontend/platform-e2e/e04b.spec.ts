@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test, tabToken } from "./fixtures";
+import { register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -11,7 +11,9 @@ type Seeded = {
 
 /** Calls the API as the signed-in user, for the parts of a journey that are not under test. */
 async function call(page: Page, method: string, path: string, body: object) {
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const response = await page.request.fetch("/api" + path, {
     method,
     data: { operation_id: crypto.randomUUID(), ...body },

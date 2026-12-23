@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 test("personal units and household estimate policy survive a phone reload", async ({
@@ -19,7 +18,9 @@ test("personal units and household estimate policy survive a phone reload", asyn
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const headers = { Authorization: "Bearer " + token };
   const created = await request.post(apiUrl + "/api/recipes", {
     headers,

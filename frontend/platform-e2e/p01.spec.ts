@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { test, tabToken } from "./fixtures";
+import { test } from "./fixtures";
 
 test("signed-in recipe survives reload and preserves duplicate line identities", async ({
   signedInPage: page,
@@ -29,7 +29,9 @@ test("signed-in recipe survives reload and preserves duplicate line identities",
   ).toContainText("Pepper");
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Title").fill("My soup");
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const headers = { Authorization: "Bearer " + token };
   const { recipes } = await (
     await page.request.get(apiUrl + "/api/recipes", { headers })

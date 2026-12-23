@@ -1,10 +1,12 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register, test, tabToken } from "./fixtures";
+import { SCREENS, register, test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const resetLearning = async ({ page, request }: PlaywrightTestArgs) => {
   await register(page);
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const headers = { Authorization: "Bearer " + token };
   for (const [index, mode] of ["metric", "us", "metric"].entries()) {
     const saved = await request.post("/api/preferences/display", {

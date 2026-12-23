@@ -1,11 +1,13 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { test, tabToken } from "./fixtures";
+import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
 /** Saves a recipe holding the given ingredient line for the signed-in cook, and opens it. */
 async function openRecipe(page: Page, line: string) {
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const headers = { Authorization: "Bearer " + token };
   const created = await page.request.post("/api/recipes", {
     headers,

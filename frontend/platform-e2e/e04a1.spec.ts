@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test, tabToken } from "./fixtures";
+import { register, test } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 /** Saves a recipe as the signed-in user, for the parts of a journey that are not under test. */
@@ -9,7 +9,9 @@ async function seed(
   recipe?: { id: string; revision_id: string },
 ) {
   const headers = {
-    Authorization: "Bearer " + (await tabToken(page)),
+    Authorization:
+      "Bearer " +
+      (await page.evaluate(() => sessionStorage.getItem("platform-token"))),
   };
   const data = {
     operation_id: crypto.randomUUID(),

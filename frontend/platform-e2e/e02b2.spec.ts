@@ -6,7 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { test, tabToken } from "./fixtures";
+import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
@@ -87,7 +87,9 @@ async function seed(page: Page, request: APIRequestContext, heat = true) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const headers = { Authorization: "Bearer " + token };
   const temporary = Object.fromEntries(
     Object.keys(LINES).map((key) => [key, "temp:" + key]),

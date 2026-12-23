@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test, tabToken } from "./fixtures";
+import { register, test } from "./fixtures";
 
 const file = (name: string) => "platform-e2e/images/" + name;
 const recipe =
@@ -221,7 +221,9 @@ test("two devices", async ({ signedInPage: page, browser }, testInfo) => {
 
   const context = await browser.newContext();
   const other = await context.newPage();
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   await other.addInitScript(
     (value) => sessionStorage.setItem("platform-token", value!),
     token,

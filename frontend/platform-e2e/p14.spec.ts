@@ -1,5 +1,5 @@
 import { expect, type Locator } from "@playwright/test";
-import { test, tabToken } from "./fixtures";
+import { test } from "./fixtures";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
@@ -15,7 +15,9 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const headers = { Authorization: "Bearer " + token };
   const base = apiUrl + "/api";
   const created = await request.post(base + "/recipes", {
@@ -105,7 +107,9 @@ test("edit an equivalent, save and reopen the converted amount", async ({
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const created = await request.post(apiUrl + "/api/recipes", {
     headers: { Authorization: "Bearer " + token },
     data: {
@@ -170,7 +174,9 @@ test.describe("household measurements", () => {
       signedInPage: page,
       request,
     }) => {
-      const token = await tabToken(page);
+      const token = await page.evaluate(() =>
+        sessionStorage.getItem("platform-token"),
+      );
       const headers = { Authorization: "Bearer " + token };
       const get = async (path: string) => {
         const response = await request.get(apiUrl + "/api" + path, { headers });

@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { expect, type Browser, type Page } from "@playwright/test";
-import { test, tabToken } from "./fixtures";
+import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true };
 
 /** Calls the API as the signed-in user, for the parts of a journey that are not under test. */
 async function call(page: Page, method: string, path: string, body: object) {
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const response = await page.request.fetch("/api" + path, {
     method,
     data: { operation_id: randomUUID(), ...body },

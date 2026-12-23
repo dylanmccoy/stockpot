@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test, tabToken } from "./fixtures";
+import { register, test } from "./fixtures";
 
 type Seeded = { id: string; revision_id: string };
 
@@ -11,7 +11,9 @@ async function call<T = Seeded>(
   path: string,
   body?: object,
 ) {
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const response = await page.request.fetch("/api" + path, {
     method,
     data: body && { operation_id: randomUUID(), ...body },

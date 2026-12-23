@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { tabToken } from "./fixtures";
 
 test("joint stock choices and editable grocery packages survive reload", async ({
   page,
@@ -13,7 +12,9 @@ test("joint stock choices and editable grocery packages survive reload", async (
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await tabToken(page);
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
   const headers = { Authorization: "Bearer " + token };
   const mode = {
     scope: "food",

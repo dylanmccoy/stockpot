@@ -1,6 +1,5 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { tabToken } from "./fixtures";
 
 test("public URL review, duplicate choices and reload without AI", async ({
   page,
@@ -72,18 +71,17 @@ test("public URL review, duplicate choices and reload without AI", async ({
     page.getByRole("button", { name: "Approve and save recipe" }),
   );
   await expect(page.getByText("Status · approved")).toBeVisible();
-  const recipes = await page.evaluate(
-    async (token) => {
-      const headers = { Authorization: "Bearer " + token };
-      const read = async (path: string) =>
-        (await fetch("/api/recipes" + path, { headers })).json();
-      const listed = await read("");
-      return Promise.all(
-        listed.recipes.map((r: { id: string }) => read("/" + r.id)),
-      );
-    },
-    await tabToken(page),
-  );
+  const recipes = await page.evaluate(async () => {
+    const headers = {
+      Authorization: "Bearer " + sessionStorage.getItem("platform-token"),
+    };
+    const read = async (path: string) =>
+      (await fetch("/api/recipes" + path, { headers })).json();
+    const listed = await read("");
+    return Promise.all(
+      listed.recipes.map((r: { id: string }) => read("/" + r.id)),
+    );
+  });
   expect(
     recipes
       .map(
