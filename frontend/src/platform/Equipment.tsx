@@ -222,7 +222,10 @@ export function Equipment({
           {option("shared", "Room for all at once")}
           {option("", "No answer")}
           {choice.use === "shared" && tasks.some((t) => t.temperature) && (
-            <p>Tasks at different oven temperatures still take turns.</p>
+            <p>
+              In an oven, tasks whose temperatures do not match still take
+              turns.
+            </p>
           )}
           {asksHeat && (
             <label>

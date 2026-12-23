@@ -430,7 +430,7 @@ def test_an_earliest_time_is_no_turn_at_a_tool(kitchen):
     assert found["asparagus", "bake"] == (utc("17:45"), utc("18:05"), None)
     assert found["sauce", "bake"] == (utc("18:05"), utc("18:25"), None)
     # The three bakes still take an hour between them, and the glaze follows one of them.
-    assert told(turns)["earliest_finish_at"] >= utc("18:45")
+    assert told(turns)["earliest_finish_at"] == utc("18:45")
 
 
 def test_no_answers_change_no_schedule(kitchen):

@@ -618,7 +618,7 @@ test("a conflict is answered, changed and removed", async () => {
     "Bake · Dish 1: mash · “Oven” · “180 °C”Char · Dish 2: greens · “Oven” · No temperature recordedSaved answer: room for all at once, at 180 °C where the recipe is unclear.",
   );
   expect(equipment()).toHaveTextContent(
-    "Tasks at different oven temperatures still take turns.",
+    "In an oven, tasks whose temperatures do not match still take turns.",
   );
   expect(option("Room for all at once")).toBeChecked();
   await user.click(option("One at a time"));
