@@ -502,7 +502,7 @@ def test_lost_acknowledgement_stays_uncertain(installation, queue, app, client, 
 
     queue.lose_acknowledgement = False
     first = check(client, auth, draft)["stage"]
-    assert ask(client, auth, draft, first["id"]).status_code == 200
+    assert ask(client, auth, draft, first["job_id"]).status_code == 200
     until(lambda: stage(app)["state"] == "submitted", message="the explicit retry")
     assert submissions(queue) == 2 and len(queue.jobs) == 1  # The broker saw the same client key twice.
     assert stage(app)["external_id"] == "job-1"
