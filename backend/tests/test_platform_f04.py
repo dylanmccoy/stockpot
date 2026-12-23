@@ -1795,9 +1795,9 @@ def test_documented_result_forms_are_grouped(tracker):
     example = guide.split("### Record a result")[1].split("```md\n")[1].split("```")[0]
     output = evidence(tracker, example.replace("E05A-", "F04-"), exit_code=1)
     assert grouped(output) == {
-        "Passed with evidence": ["F04-A1", "F04-A2"],
-        "Failed": ["F04-A3"],
-        "Partial": ["F04-A4"],
-        "Unverified": ["F04-A5"],
+        "Passed with evidence": ["F04-A1", "F04-A2", "F04-A3"],
+        "Failed": ["F04-A4"],
+        "Partial": ["F04-A5"],
+        "Unverified": ["F04-A6"],
     }
-    assert "two rows" in group(output, "Passed with evidence")
+    assert "by touch" in group(output, "Passed with evidence")
