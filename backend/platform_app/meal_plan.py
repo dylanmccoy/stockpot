@@ -420,8 +420,9 @@ def _missing(row, needed):
 
 
 # Why one cook's preferences chose something, the unit a total is also told in, and which packages to
-# suggest. None of them says what the dinner needs or lacks.
-_TOLD = {"food_preference", "optional_preference", "accounting", "suggestions"}
+# suggest. The rest says how a plan came to its amounts. None of them says what the dinner needs or lacks.
+_TOLD = {"food_preference", "optional_preference", "accounting", "suggestions",
+         "recipe_scaling", "changed_results", "yield_scale"}
 
 
 def _facts(value):

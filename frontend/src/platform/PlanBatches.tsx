@@ -74,6 +74,9 @@ type BatchInput = {
   display: string | null;
   estimated: boolean | null;
   selection: PlanSelection;
+  /** Whether "normal" keeps the amount the recipe's steps give, whatever the batch scale. */
+  recipe_scaling: boolean;
+  /** Whether that amount applies now. False once the cook gives the line a factor. */
   set_by_recipe: boolean;
   pending: "custom_scale" | null;
   proposed: Amount | null;
@@ -473,7 +476,12 @@ export function PlanBatches({
                           type="button"
                           onClick={() =>
                             onPreview(
-                              forBatch(batch, input.requirement_id, selection),
+                              forBatch(
+                                batch,
+                                input.requirement_id,
+                                // The amount on the button, not a factor picked below it.
+                                input.selection,
+                              ),
                             )
                           }
                         >
@@ -485,39 +493,39 @@ export function PlanBatches({
                         </button>
                       </p>
                     )}
-                    {!input.set_by_recipe && (
-                      <>
-                        <label>
-                          Scaling for {input.food}
-                          {inBatch}
-                          <select
-                            value={selection.scale_mode}
-                            onChange={(e) =>
-                              set({
-                                scale_mode: e.target
-                                  .value as PlanSelection["scale_mode"],
-                              })
-                            }
-                          >
-                            <option value="normal">Use batch scale</option>
-                            <option value="fixed">Keep original amount</option>
-                            <option value="custom">Custom multiplier</option>
-                          </select>
-                        </label>
-                        {selection.scale_mode === "custom" && (
-                          <label>
-                            Custom multiplier for {input.food}
-                            {inBatch}
-                            <input
-                              value={selection.custom_factor}
-                              maxLength={20}
-                              onChange={(e) =>
-                                set({ custom_factor: e.target.value })
-                              }
-                            />
-                          </label>
-                        )}
-                      </>
+                    <label>
+                      Scaling for {input.food}
+                      {inBatch}
+                      <select
+                        value={selection.scale_mode}
+                        onChange={(e) =>
+                          set({
+                            scale_mode: e.target
+                              .value as PlanSelection["scale_mode"],
+                          })
+                        }
+                      >
+                        <option value="normal">
+                          {input.recipe_scaling
+                            ? "Use the recipe’s scaling"
+                            : "Use batch scale"}
+                        </option>
+                        <option value="fixed">Keep original amount</option>
+                        <option value="custom">Custom multiplier</option>
+                      </select>
+                    </label>
+                    {selection.scale_mode === "custom" && (
+                      <label>
+                        Custom multiplier for {input.food}
+                        {inBatch}
+                        <input
+                          value={selection.custom_factor}
+                          maxLength={20}
+                          onChange={(e) =>
+                            set({ custom_factor: e.target.value })
+                          }
+                        />
+                      </label>
                     )}
                   </li>
                 );

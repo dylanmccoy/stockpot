@@ -53,6 +53,12 @@ def held_scale(inputs):
     return "fixed" if mode == "fixed" else None
 
 
+def states_shares(graph, inputs):
+    """Whether a graph says how much each input of a line takes. A complete one then keeps those amounts."""
+    return bool(graph.get("complete")) and all(
+        item.get("remainder") or allocated(item, Fraction(1)) is not None for item in inputs)
+
+
 def _states_line(total, line, convention):
     """Whether a graph's total is still the amount that the line's foods add up to."""
     def measured(value, unit):
@@ -69,7 +75,7 @@ def _states_line(total, line, convention):
 def recipe_factor(line, inputs, total, multiplier, convention):
     """How the recipe itself scales a whole line: one factor its steps share, or what their shares add up to.
 
-    What the shares leave over, or do not say, follows the cooking scale.
+    What the shares leave over, or do not say, follows the cooking scale, `multiplier`.
     """
     held = held_scale(inputs)
     if held is not None:
@@ -80,6 +86,17 @@ def recipe_factor(line, inputs, total, multiplier, convention):
             or not _states_line(total, line, convention)):
         return multiplier
     return sum((amount * share_factor(item, multiplier) for amount, item in shares), Fraction()) / whole
+
+
+def held_by_steps(document, line, inputs):
+    """Whether a line's steps give it the same amount in a batch of any size, unless the cook scales it."""
+    if not inputs or any(item.get("scale_mode") not in ("fixed", "custom") for item in inputs):
+        return False
+    graph = document["engineering"]
+    if held_scale(inputs) == "fixed":
+        return states_shares(graph, inputs)
+    total = next((each for each in graph["totals"] if each["ingredient_id"] == line["id"]), None)
+    return recipe_factor(line, inputs, total, None, document.get("convention") or "us_customary") is not None
 
 
 def factor(raw):
@@ -178,10 +195,8 @@ def _changed_results(graph, inputs, lines, held, multiplier):
     return [output for output in outputs if ("output", output) in changed]
 
 
-def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, recipe_factors=None):
+def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False, batch=False):
     multiplier = factor(scale)
-    # A batch applies its recipe's fixed lines to the selections first. Its factors are worked out again below.
-    batch = recipe_factors is not None
     selections = selections or {}
     convention = document.get("convention") or "us_customary"
 
@@ -214,9 +229,7 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
         usual = recipe_factor(line, inputs, totals.get(identity), multiplier, convention)
         if held == "fixed" and batch:
             # The recipe's own fixed lines reach a batch as "fixed" selections, so "normal" is the cook's.
-            # A complete graph keeps the amounts it states.
-            if not (graph["complete"] and all(
-                    item.get("remainder") or allocated(item, Fraction(1)) is not None for item in inputs)):
+            if not states_shares(graph, inputs):
                 usual = multiplier
                 own = [usual if value is None else value for value in own]
         elif held == "fixed":
