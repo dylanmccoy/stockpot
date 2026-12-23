@@ -2,11 +2,12 @@
 
 Ask here for a setting's value. A reader never opens a preference table or decides which kind
 of choice wins. The answer that takes effect and the explanation the cook reads are the same
-answer: `explain` adds counts and availability to what `choose` returns.
+answer: `explain` returns what `choose` returns, with the evidence behind it.
 
     sizes = preferences.read(connection, actor, "purchase.size")
     sizes.choose(subject)   # {"value", "origin", "reason", ...}
     sizes.known()           # every subject someone chose or the household taught
+    sizes.explain(subject)  # the same choice with counts and confidence
 
 For each subject, a saved setting wins over a manual preference, which wins over what was
 learned. A food with none of these asks its category, and the setting's default comes last.
@@ -43,8 +44,6 @@ class Preferences:
     learned_reason = "Previous comparable choices"
     # Some settings only suggest. Their value is never applied without a confirmation.
     suggests = None
-    # Whether what was learned changes the value.
-    learns = True
 
     def __init__(self, connection, actor, capability):
         self.connection, self.actor, self.capability = connection, actor, capability
@@ -65,38 +64,42 @@ class Preferences:
         return learning_evidence.learned(self.connection, self.actor, self.capability)
 
     @cached_property
-    def categories(self):
+    def _categories(self):
         """The category of each food this household can see."""
         return dict(execute(self.connection, """SELECT id,category_id FROM foods
             WHERE household_id IS NULL OR household_id=:h""", h=self.household).all())
 
-    def chain(self, subject) -> tuple[str, ...]:
+    def _chain(self, subject) -> tuple[str, ...]:
         """The subjects to ask, most specific first."""
         return (subject,)
+
+    def _learns(self, subject) -> bool:
+        """Whether past choices can decide this subject. Reading them is slow, so say no where possible."""
+        return True
 
     def default(self, subject):
         return NOTHING
 
-    def suffix(self, asked, answered) -> str:
+    def _suffix(self, asked, answered) -> str:
         """How an origin names a value that another subject supplied."""
         return "" if asked == answered else "_category"
 
-    def saved_origin(self, answered):
+    def _saved_origin(self, answered):
         return "explicit_" + self.saved_by
 
-    def why_manual(self, asked, answered):
+    def _why_manual(self, asked, answered):
         return self.manual_reason
 
     def choose(self, subject):
         """The value to use for one subject, with its origin and reason."""
-        for place in self.chain(subject):
-            value = self.saved.get(place, (None, 0))[0]
+        for place in self._chain(subject):
+            value = self.saved_value(place)
             if value is not None:
-                return {"value": value, "origin": self.saved_origin(place), "reason": self.saved_reason}
-            suffix = self.suffix(subject, place)
+                return {"value": value, "origin": self._saved_origin(place), "reason": self.saved_reason}
+            suffix = self._suffix(subject, place)
             if place in self.manual:
-                return {"value": self.manual[place], "origin": "manual" + suffix, "reason": self.why_manual(subject, place)}
-            entry = self.learned.get(place) if self.learns else None
+                return {"value": self.manual[place], "origin": "manual" + suffix, "reason": self._why_manual(subject, place)}
+            entry = self.learned.get(place) if self._learns(place) else None
             if entry and entry["value"] is not None:
                 found = {**entry, "origin": "learned" + suffix, "reason": self.learned_reason}
                 return {**found, "origin": "suggested", "requires_confirmation": True,
@@ -108,9 +111,12 @@ class Preferences:
         if self.suggests is not None:
             return {}
         own = {s for s, (value, _) in self.saved.items() if value is not None} | set(self.manual)
-        if self.learns:
-            own |= {s for s, entry in self.learned.items() if entry["value"] is not None}
+        own |= {s for s, entry in self.learned.items() if entry["value"] is not None and self._learns(s)}
         return {subject: self.choose(subject) for subject in sorted(own)}
+
+    def saved_value(self, subject):
+        """What the setting's own screen stored, or None."""
+        return self.saved.get(subject, (None, 0))[0]
 
     def saved_version(self, subject):
         """What a later save of this subject must name, or 0 before the first one."""
@@ -122,6 +128,24 @@ class Preferences:
         changed.saved = {**self.saved, subject: (value, self.saved_version(subject))}
         return changed
 
+    def explain(self, subject, available=None, explicit=None):
+        """The choice for one subject with its counts, confidence and the state of learning.
+
+        For a food, `available` names what is on hand and `explicit` a choice made for this cook.
+        """
+        validate_subject(self.connection, self.household, self.capability, subject)
+        found = self._explained(subject, available, explicit)
+        if found["origin"] in ("insufficient", "curated", "unknown") and subject in self.learned:
+            # Show evidence that was not enough to decide.
+            entry = self.learned[subject]
+            found = {**found, "counts": entry["counts"], "confidence": entry["confidence"]}
+        current = learning_evidence.state(self.connection, self.actor, self.capability)
+        return {"counts": {"deliberate": 0, "passive": 0}, "confidence": 0, **found, "subject": subject,
+                "capability": self.capability, "enabled": current["enabled"], "version": current["active_version"]}
+
+    def _explained(self, subject, available, explicit):
+        return self.choose(subject)
+
 
 class FoodChoice(Preferences):
     manual_reason = "Saved personal preference"
@@ -130,8 +154,13 @@ class FoodChoice(Preferences):
     def default(self, subject):
         return {"value": subject, "origin": "curated", "reason": "Requested food"}
 
-    def among(self, subject, available):
-        """The choice when only some foods are on hand. A manual choice stays, and says if it is not."""
+    def _explained(self, subject, available, explicit):
+        """A manual choice stays when it is not on hand, and says so."""
+        if explicit is not None:
+            if not permitted_food(self.connection, self.household, subject, explicit):
+                raise HTTPException(422, "The selected food does not satisfy this requirement")
+            return {"value": explicit, "origin": "explicit", "reason": "Explicit choice",
+                    "available": available is None or explicit in available}
         found = self.choose(subject)
         allowed = None if available is None else [
             food for food in available if permitted_food(self.connection, self.household, subject, food)]
@@ -170,17 +199,21 @@ class Tracking(Preferences):
         return {row["target"]: (row["mode"], row["version"]) for row in execute(self.connection,
             "SELECT target,mode,version FROM stock_settings WHERE household_id=:h", h=self.household).mappings()}
 
-    def chain(self, subject):
-        category = self.categories.get(subject)
+    def _chain(self, subject):
+        category = self._categories.get(subject)
         return (subject, category) if category else (subject,)
 
-    def saved_origin(self, answered):
-        return "explicit_food" if answered in self.categories else "explicit_category"
+    def _saved_origin(self, answered):
+        return "explicit_food" if answered in self._categories else "explicit_category"
+
+    def _learns(self, subject) -> bool:
+        # Only categories are learned, so a food whose category is set never needs the evidence.
+        return subject not in self._categories
 
     def default(self, subject):
-        if subject not in self.categories:
+        if subject not in self._categories:
             return NOTHING
-        mode = default_tracking(subject, self.categories[subject])
+        mode = default_tracking(subject, self._categories[subject])
         if mode == "untracked":
             return {"value": mode, "origin": "unknown", "reason": "No curated tracking default"}
         return {"value": mode, "origin": "curated", "reason": "Curated tracking default"}
@@ -191,25 +224,27 @@ class Display(Preferences):
     saved_by = "personal"
     saved_reason = "Saved personal units"
     manual_reason = "Saved personal preference"
-    learns = False
+
+    def _learns(self, subject) -> bool:
+        return False
 
     @cached_property
     def saved(self):
         row = one(self.connection, "SELECT mode FROM personal_display_preferences WHERE user_id=:a", a=self.owner)
         return {PERSONAL_UNITS: (row["mode"], 0)} if row else {}
 
-    def chain(self, subject):
+    def _chain(self, subject):
         if subject == PERSONAL_UNITS:
             return (subject,)
         activity, kind, target = parse_subject(subject, "display", 3)
-        category = self.categories.get(target) if kind == "food" else None
+        category = self._categories.get(target) if kind == "food" else None
         inherited = (subject_key("display", activity, "category", category),) if category else ()
         return (subject, *inherited, PERSONAL_UNITS)
 
-    def suffix(self, asked, answered):
-        return "_personal" if asked != answered == PERSONAL_UNITS else super().suffix(asked, answered)
+    def _suffix(self, asked, answered):
+        return "_personal" if asked != answered == PERSONAL_UNITS else super()._suffix(asked, answered)
 
-    def why_manual(self, asked, answered):
+    def _why_manual(self, asked, answered):
         if answered == PERSONAL_UNITS:
             return self.manual_reason
         return "Saved personal display unit" if asked == answered else "Saved personal category display unit"
@@ -219,7 +254,7 @@ class Display(Preferences):
 
     def subjects(self, activity, choice):
         """The subjects one ingredient choice can have units for."""
-        return display_subjects(activity, choice, self.categories.get(choice.get("food_id")))
+        return display_subjects(activity, choice, self._categories.get(choice.get("food_id")))
 
 
 class PurchaseSize(Preferences):
@@ -284,31 +319,3 @@ def permitted_food(connection, household, requested, actual):
     return requested == actual or one(connection, """SELECT id FROM food_relations
         WHERE source_id=:a AND target_id=:r AND kind='satisfies'
         AND (household_id IS NULL OR household_id=:h)""", a=actual, r=requested, h=household) is not None
-
-
-def explain(connection, actor, capability, subject, available=None, explicit=None, settings=None):
-    """The value `choose` gives one subject, with the evidence behind it.
-
-    For a food, `available` names what is on hand and `explicit` a choice made for this cook.
-    Pass `settings` from `read` to explain many subjects of one setting.
-    """
-    settings = settings or read(connection, actor, capability)
-    validate_subject(connection, settings.household, capability, subject)
-    current = learning_evidence.state(connection, actor, capability)
-    result = {"capability": capability, "subject": subject, "enabled": current["enabled"],
-              "version": current["active_version"], "counts": {"deliberate": 0, "passive": 0}, "confidence": 0}
-    if isinstance(settings, FoodChoice):
-        if explicit is not None:
-            if not permitted_food(connection, settings.household, subject, explicit):
-                raise HTTPException(422, "The selected food does not satisfy this requirement")
-            return {**result, "value": explicit, "origin": "explicit", "reason": "Explicit choice",
-                    "available": available is None or explicit in available}
-        found = settings.among(subject, available)
-    else:
-        found = settings.choose(subject)
-    if found["origin"] in ("insufficient", "curated", "unknown"):
-        # Show evidence that was not enough to decide.
-        entry = settings.learned.get(subject)
-        if entry:
-            result.update(counts=entry["counts"], confidence=entry["confidence"])
-    return {**result, **found, "subject": subject}

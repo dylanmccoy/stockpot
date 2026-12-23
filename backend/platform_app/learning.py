@@ -282,7 +282,7 @@ def list_preferences(connection, actor, capability):
     entries = []
     for subject in sorted(subjects):
         try:
-            explanation = preferences.explain(connection, actor, capability, subject, settings=settings)
+            explanation = settings.explain(subject)
         except HTTPException as exc:
             if exc.status_code == 404:
                 continue
@@ -326,7 +326,7 @@ def install(app, authenticate, engine):
     def explain(capability: str, subject: str, available: list[str] | None = Query(default=None),
                 explicit: str | None = None, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return preferences.explain(connection, actor, capability, subject, available, explicit)
+            return preferences.read(connection, actor, capability).explain(subject, available, explicit)
 
     @app.post("/api/learning/rules")
     def add_rule(payload: RuleCreate, actor=Depends(authenticate)):

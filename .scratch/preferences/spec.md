@@ -3,8 +3,8 @@
 Status: in review 2026-12-23 · Agreed with Dylan 2026-12-23 · Scope `backend/platform_app/`
 
 A [preference](../../CONTEXT.md) is what a household or person wants for one setting of one
-subject. It can be saved on the setting's own screen, set by hand on the learning screen, or
-learned from past choices.
+subject. It can be saved on the setting's own screen, set by hand for one subject, or learned
+from past choices.
 
 The explanation and the working value were computed separately, so they could disagree. One
 module, `preferences.py`, now answers both.
@@ -21,7 +21,7 @@ Checked against `49684da6`.
 | A manual `measurement.accounting` unit is accepted and explained, but amounts and `GET /api/measurements/accounting` ignore it. | It takes effect |
 | A food with no units of its own is explained as “Original author units” although the person set `personal.units` by hand. | Explained by the personal units |
 | Tracking precedence is written three times: `stock.setting`, `stock_settings.preview` and `explain_preference`. | Written once |
-| Preference readers sit in a cycle of 16 modules, hidden by imports inside functions. | No preference reader is in a cycle |
+| Preference readers sit in a cycle of 16 modules, hidden by imports inside functions. | `preferences` and everything it imports are in no cycle. Four cooking modules still are |
 
 ## Interface
 
@@ -30,9 +30,11 @@ settings = preferences.read(connection, actor, "stock.tracking")
 settings.choose(subject)              # {"value", "origin", "reason", …}
 settings.known()                      # {subject: choice} for every subject with its own value
 settings.with_saved(subject, value)   # the same settings after a save, for previews
+settings.explain(subject, available, explicit)   # the choice with its evidence
+settings.default(subject)             # what applies when nobody chose
+settings.saved_value(subject)         # what the setting's own screen stored
 settings.saved_version(subject)       # the version a later save must name
 
-preferences.explain(connection, actor, capability, subject, available, explicit)
 preferences.purchase_sizes(connection, actor)
 preferences.accounting_units(connection, actor)
 preferences.personal_units(connection, actor)
@@ -40,6 +42,8 @@ preferences.personal_units(connection, actor)
 
 - `read` returns one setting for one reader. Its tables are read once, on first need.
 - `explain` returns what `choose` returns, plus counts, confidence and learning state.
+- The learning screen lists subjects from `saved`, `manual` and `learned`. The personal view asks
+  `subjects` for the ones an ingredient has. Nothing else reads the parts.
 - The last three give `choose` results in the shape their callers and routes already used.
 - `stock.setting` and `stock.tracking_preferences` keep their signatures and ask this module.
 
@@ -61,6 +65,7 @@ preferences.personal_units(connection, actor)
 **What was learned**
 
 - It applies only while learning is on for that setting. Saved and manual values stay.
+- Only categories are learned for tracking. A food whose category is set reads no evidence.
 - `measurement.accounting`: a learned unit applies, as the explanation already said. P25 and P26 do
   not forbid it. In practice a saved unit always covers it, because each choice saves one too.
 - `display.personal_units`: learned units are listed as a candidate and never applied, as before.
@@ -81,6 +86,9 @@ preferences.personal_units(connection, actor)
 ## Visible changes
 
 - The two manual preferences above take effect.
+- A learned accounting unit takes effect too. It was only explained before.
+- A food explained by hand-set `personal.units` has the new origin `manual_personal`.
+- `GET /api/learning/explain` gives the evidence counts of an undecided display unit, as the list did.
 - The cooking plan words a preferred food as the learning screen does: “Saved personal preference”
   and “Previous comparable personal choices”, each with “personal” added.
 
@@ -97,8 +105,9 @@ preferences.personal_units(connection, actor)
 ## Left out
 
 - Saving. Each setting's own module still writes its table, and `learning.py` writes manual values.
-- `groceries.defaults`, `stock_packages` and the food detail's purchase sizes. They show or edit
-  the saved size only, with its version.
-- `view_preferences.py` and trusted estimates. They have one saved value and nothing to explain.
+- Saved purchase sizes with their version, read by `groceries.defaults`, the food detail, the stock
+  list and `stock_packages`. None of them uses a manual or learned size.
+- `view_preferences.py` and trusted estimates. They have no manual or learned values. The recipe view
+  keeps its own rule: this recipe, then the person's default.
 - The cycle that remains: `component_batches`, `cook_plan`, `prepared_stock` and `stock_check`.
 - Browser code.

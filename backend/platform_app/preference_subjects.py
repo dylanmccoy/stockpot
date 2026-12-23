@@ -1,5 +1,6 @@
 """Which preferences exist, who owns each one and how its subjects are named."""
 import json
+from typing import Literal, get_args
 
 from fastapi import HTTPException
 
@@ -11,7 +12,8 @@ from platform_app.persistence import encode, execute
 
 # The subject for a person's own units, wherever no food or category has its own.
 PERSONAL_UNITS = "personal.units"
-UNIT_MODES = ("original", "metric", "us", "weight_first")
+DisplayMode = Literal["original", "metric", "us", "weight_first"]
+UNIT_MODES = get_args(DisplayMode)
 
 CAPABILITIES = {"food.choice": "personal", "food.identity": "household", "food.substitution": "household",
                 "measurement.estimate": "household", "stock.tracking": "household",

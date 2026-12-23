@@ -5,10 +5,9 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from platform_app import preferences
+from platform_app import learning_evidence, preferences
 from platform_app.main import create_app
 from platform_app.preference_subjects import CAPABILITIES
-from tests.platform_fixtures import unkeyed
 from tests.test_platform_p18 import choice, draft, op, purchase_size, quantity, recipe
 from tests.test_platform_p25 import explain, historical_choice, onion_recipe, post, register
 from tests.test_platform_p26 import choose_size, evidence, flour_recipe, measure_recipe, set_tracking, tracking
@@ -203,9 +202,9 @@ def test_an_optional_ingredient_follows_its_explanation(household):
     def agrees(value, origin):
         plan = client.get(url, headers=auth).json()
         found = explain(client, auth, "cook.optional", subject)
-        shown = plan["requirements"][0]["optional_preference"]
+        preference = plan["requirements"][0]["optional_preference"]
         assert (found["value"], found["origin"]) == (value, origin)
-        assert (shown["origin"], shown["reason"]) == (origin, found["reason"])
+        assert (preference["origin"], preference["reason"]) == (origin, found["reason"])
         assert plan["selections"][key]["included"] is (value == "include")
         return plan
 
@@ -239,3 +238,62 @@ def test_a_suggestion_waits_for_confirmation(household):
         row = c.exec_driver_sql("SELECT id, household_id FROM users").one()
         actor = {"id": row[0], "household_id": row[1]}
         assert preferences.read(c, actor, "measurement.estimate").known() == {}
+
+
+def test_learned_personal_units_are_listed_but_not_applied(household):
+    client, auth, _ = household
+    subject = 'display:["cooking","food","food:flour"]'
+    flour = flour_recipe(client, auth)
+    for _ in range(2):
+        override(client, auth, "display.personal_units", subject, "kg")
+    assert client.get("/api/preferences/display", headers=auth).json() == {"mode": "original", "scoped": True}
+    override(client, auth, "display.personal_units", subject, None)
+    found = explain(client, auth, "display.personal_units", subject)
+    assert (found["value"], found["origin"], found["counts"]["deliberate"]) == ("original", "curated", 2)
+    listed = client.get("/api/learning/preferences", headers=auth,
+                        params={"capability": "display.personal_units"}).json()["preferences"]
+    assert next(p for p in listed if p["subject"] == subject)["candidate"] == "kg"
+    assert shown(client, auth, flour, mode="personal") == "200 g"
+    assert client.get("/api/preferences/display", headers=auth).json() == {"mode": "original"}
+
+
+def test_a_tracking_preview_shows_both_modes(household):
+    client, auth, _ = household
+    set_tracking(client, auth, "category", "category:herbs", "quantity")
+    preview = client.post("/api/stock/settings/preview", headers=auth, json={
+        "scope": "category", "target": "category:herbs", "mode": "always"}).json()
+    cumin = next(food for food in preview["affected"] if food["id"] == "food:cumin")
+    assert (preview["current"], cumin["mode"], cumin["next_mode"]) == ("quantity", "quantity", "always")
+    assert tracking(client, auth, "food:cumin")["mode"] == "quantity"
+
+
+def test_another_household_keeps_its_own_preferences(household):
+    client, auth, _ = household
+    other = register(client, "bob")
+    purchase_size(client, auth, "food:flour", "g", "750")
+    override(client, auth, "measurement.accounting", ACCOUNTING, "kg")
+    override(client, auth, "display.personal_units", "personal.units", "metric")
+    assert draft(client, other, flour_recipe(client, other))["lines"][0]["package_size"] is None
+    assert explain(client, other, "purchase.size", PURCHASE)["value"] is None
+    assert client.get("/api/measurements/accounting", headers=other).json() == {"preferences": []}
+    assert client.get("/api/preferences/display", headers=other).json() == {"mode": "original"}
+
+
+def test_a_set_category_needs_no_evidence(household, monkeypatch):
+    client, auth, _ = household
+    replays = []
+    calculate = learning_evidence.calculate
+    monkeypatch.setattr(learning_evidence, "calculate",
+                        lambda *args: replays.append(args[2]) or calculate(*args))
+    set_tracking(client, auth, "category", "category:pantry", "quantity")
+    foods = [choice("Wheat flour", "flour", "200"), choice("All-purpose flour", "all-purpose-flour", "100")]
+    current = draft(client, auth, recipe(client, auth, [(food["food"], [food], False) for food in foods]))
+    replays.clear()
+    assert client.get("/api/groceries/" + current["id"], headers=auth).status_code == 200
+    assert client.get("/api/stock/history/food:flour", headers=auth).status_code == 200
+    assert replays == []
+    # Without a set category, one list replays the evidence once, however many foods it has.
+    set_tracking(client, auth, "category", "category:pantry", None)
+    replays.clear()
+    assert client.get("/api/groceries/" + current["id"], headers=auth).status_code == 200
+    assert replays == ["stock.tracking"]

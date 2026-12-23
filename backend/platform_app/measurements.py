@@ -1,17 +1,22 @@
 """Conventional measurements for presentation. Food-dependent factors belong to P14."""
+from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from fractions import Fraction as F
 import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from platform_app import operations, stock
+from platform_app.database import one
 from platform_app.ingredient_models import Amount
 from platform_app.measurement_evidence import available_units, choice_conversion, food_scope
-from platform_app.preference_subjects import UNIT_MODES, display_subjects
+from platform_app.observations import Observation, record
+from platform_app.persistence import execute
+from platform_app.preference_subjects import PERSONAL_UNITS, UNIT_MODES, DisplayMode, display_subjects
 from platform_app.units import COUNT, MASS, METRIC, UK, US, VOLUME, Convention, unit_info
 
-Mode = Literal["original", "metric", "us", "weight_first", "personal"]
-DisplayMode = Literal["original", "metric", "us", "weight_first"]
+Mode = Literal[DisplayMode, "personal"]
 VERSION = "conventional-1"
 
 def number_text(value, fractions=True):
@@ -141,7 +146,7 @@ def present(document, options, records=(), accounting=(), display=None):
     scale = scale_factor(options.scale)
     explicit = document.get("convention")
     convention = options.override or explicit or options.fallback
-    mode = (options.personal or "original") if options.mode == "personal" else options.mode
+    mode = "original" if options.mode == "personal" else options.mode
     lines = {}
     for line in document.get("ingredients", []):
         results = []
@@ -255,11 +260,6 @@ class PersonalUnits(BaseModel):
 
 
 def remember_personal_units(engine, actor, payload):
-    from datetime import datetime, timezone
-    from platform_app import operations
-    from platform_app.observations import Observation, record
-    from platform_app.persistence import execute
-
     def change(connection):
         execute(connection, """INSERT INTO personal_display_preferences (user_id, mode)
             VALUES (:actor, :mode) ON CONFLICT(user_id) DO UPDATE SET mode = excluded.mode""",
@@ -267,7 +267,7 @@ def remember_personal_units(engine, actor, payload):
         result = {"mode": payload.mode}
         record(connection, payload.operation_id, "display.personal_units", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
-            action="display.personal_units", source="personal.units", revision=None,
+            action="display.personal_units", source=PERSONAL_UNITS, revision=None,
             alternatives=list(UNIT_MODES), result=payload.mode, choice="deliberate"))
         return result
 
@@ -282,14 +282,11 @@ class TrustedEstimates(BaseModel):
 
 
 def trusted_estimates(connection, household):
-    from platform_app.database import one
     row = one(connection, "SELECT trusted_estimates FROM household_measurement_settings WHERE household_id=:h", h=household)
     return {"enabled": bool(row and row["trusted_estimates"])}
 
 
 def save_trusted_estimates(engine, actor, payload):
-    from platform_app import stock
-    from platform_app.persistence import execute
     def save(connection):
         execute(connection, """INSERT INTO household_measurement_settings VALUES (:h,:enabled)
             ON CONFLICT(household_id) DO UPDATE SET trusted_estimates=excluded.trusted_estimates""",

@@ -100,6 +100,7 @@ def read(c, actor, identity):
         raise HTTPException(404, "Grocery list not found")
     lines = json.loads(row["data"])
     current_defaults = defaults(c, actor["household_id"])
+    tracking = stock.tracking_preferences(c, actor["household_id"])
     for line in lines:
         default = current_defaults.get((line.get("food_id"), line.get("unit"), line.get("state") or "", line.get("basis") or ""))
         line["default_version"] = default["version"] if default else 0
@@ -110,7 +111,7 @@ def read(c, actor, identity):
             if food == line.get("food_id") and state == (line.get("state") or "")
             and basis == (line.get("basis") or "")]
         derive_received_state(line)
-        line["tracking"] = stock.setting(c, actor["household_id"], line["food_id"])[0] if line.get("food_id") else None
+        line["tracking"] = stock.setting(c, actor["household_id"], line["food_id"], tracking)[0] if line.get("food_id") else None
     return {"id": row["id"], "recipe_id": row["recipe_id"], "revision_id": row["revision_id"],
             "plan_version": row["plan_version"], "version": row["version"], "created_at": row["created_at"],
             "lines": lines}

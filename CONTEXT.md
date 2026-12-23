@@ -193,7 +193,8 @@ wins over a learned one.
 _Avoid_: Default for a saved value, override (that is the manual kind only)
 
 **Manual preference**:
-A value someone set on the learning screen instead of on the setting's own screen.
+A value someone set by hand for one subject, on the learning screen or by remembering a
+food's unit on a recipe. It ranks below a value saved on the setting's own screen.
 _Avoid_: Explicit choice (that is made for one cook)
 
 **Learned preference**:

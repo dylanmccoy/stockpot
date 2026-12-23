@@ -55,10 +55,10 @@ def tracking_preferences(c, household):
     return preferences.read(c, {"household_id": household}, "stock.tracking")
 
 
-def setting(c, h, food, learned=None):
+def setting(c, h, food, tracking=None):
     """How a food is tracked, where that came from, and the version its own setting is at."""
     visible(c, "foods", food, h)
-    tracking = learned or tracking_preferences(c, h)
+    tracking = tracking or tracking_preferences(c, h)
     found = tracking.choose(food)
     return found["value"], found["origin"].removeprefix("explicit_"), tracking.saved_version(food)
 
