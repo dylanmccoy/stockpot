@@ -143,7 +143,7 @@ export function useDiagramLayout(recipe: Recipe) {
   async function send(write: Write) {
     const live = guard();
     const sentEdits = edits.current;
-    const sentRevision = write.body.revision_id;
+    const sentRevision = write.body.base_revision;
     setBusy(true);
     setMessage("");
     setRefusal("");
@@ -195,7 +195,7 @@ export function useDiagramLayout(recipe: Recipe) {
       body: {
         recipe_id: recipe.id,
         version: stored.version,
-        revision_id: recipe.revision_id,
+        base_revision: recipe.revision_id,
         rows: layout.rows,
         widths: layout.widths,
       },

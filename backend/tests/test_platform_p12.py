@@ -44,7 +44,7 @@ def test_catalog_scoping_relationships_and_retry(tmp_path):
         assert client.get("/api/catalog/foods/" + food["id"], headers=b).status_code == 404
         assert all(f["id"] != food["id"] for f in search("Garden garlic", b))
         assert post("foods", {"operation_id": "foreign-category", "name": "Other", "category_id": category["id"]}, b).status_code == 404
-        assert post("foods/" + food["id"] + "/approve", {"operation_id": "approve"}).json()["status"] == "approved"
+        assert post("foods/" + food["id"] + "/approve", {"operation_id": "approve"}).json()["state"] == "approved"
         alias = post("foods/" + food["id"] + "/aliases", {"operation_id": "alias", "name": "My garlic"})
         assert alias.status_code == 201
         assert search("my garlic")[0]["id"] == food["id"]
@@ -138,7 +138,7 @@ def test_explicit_resolution_no_silent_remap_and_backup(tmp_path):
 def test_fresh_file_has_curated_foods(tmp_path):
     engine = open_database(tmp_path / "fresh.sqlite")
     with engine.connect() as c:
-        assert c.execute(text("SELECT count(*) FROM foods WHERE status='curated'")).scalar_one() >= 10
+        assert c.execute(text("SELECT count(*) FROM foods WHERE state='curated'")).scalar_one() >= 10
     engine.dispose()
 
 
@@ -233,4 +233,26 @@ def test_relationships_remain_distinct_and_foreign_ids_rejected(tmp_path):
         parsed["requirements"][0]["choices"][0].update(food="Private food", food_id=private["id"])
         assert client.post("/api/recipes", headers=b, json={"operation_id": "bad",
             "document": {"title": "Soup", "ingredients": [{"text": "1 onion", "interpretation": parsed}]}}).status_code == 404
+    app.state.engine.dispose()
+
+
+def test_file_edit_preview_refuses_the_food_its_save_refuses(tmp_path):
+    app = create_app(tmp_path / "preview.sqlite", "fixture")
+    with TestClient(app) as client:
+        auth = register(client, "alice")
+        saved = client.post("/api/recipes", headers=auth, json={"operation_id": "save", "document": {
+            "title": "Soup", "ingredients": [{"text": "2 cloves garlic", "interpretation": client.post(
+                "/api/ingredients/interpret", headers=auth, json={"text": "2 cloves garlic"}).json()}]}}).json()
+        base = "/api/recipes/" + saved["id"]
+        content = json.loads(client.get(base + "/export?format=json", headers=auth).json()["content"])
+        choice = content["ingredients"][0]["requirements"][0]["choices"][0]
+        choice["food_id"] = "food:butter"
+        sent = {"format": "json", "content": json.dumps(content), "base_revision": saved["revision_id"]}
+        seen = client.post("/api/interchange/preview", headers=auth,
+                           json={**sent, "mode": "edit", "recipe_id": saved["id"]}).json()
+        refused = client.put(base + "/interchange", headers=auth, json={**sent, "operation_id": "edit"})
+        assert refused.status_code == 422, refused.text
+        assert not seen["valid"]
+        assert seen["errors"] == [{"path": "ingredients", "message": refused.json()["detail"],
+                                   "hint": "Repair the food choices."}]
     app.state.engine.dispose()

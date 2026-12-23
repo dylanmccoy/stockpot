@@ -8,7 +8,7 @@ from platform_app import components
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
 from platform_app.ingredient_parser import interpret
-from platform_app.recipes import Save, StrictModel, execute, read_recipe, save_recipe
+from platform_app.recipes import Replace, Save, StrictModel, execute, read_recipe, save_recipe
 
 
 class IngredientPreview(StrictModel):
@@ -46,7 +46,7 @@ def install(app, authenticate, engine):
         return save_recipe(engine, actor, payload)
 
     @app.put("/api/recipes/{recipe_id}")
-    def edit_recipe(recipe_id: str, payload: Save, actor=Depends(authenticate)):
+    def edit_recipe(recipe_id: str, payload: Replace, actor=Depends(authenticate)):
         return save_recipe(engine, actor, payload, recipe_id)
 
     @app.get("/api/recipes/{recipe_id}/history")
@@ -82,6 +82,11 @@ def install(app, authenticate, engine):
     @app.post("/api/recipes/{recipe_id}/fork", status_code=201)
     def fork_revision(recipe_id: str, payload: lifecycle.Fork, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "fork", payload)
+
+    @app.post("/api/recipes/{recipe_id}/purge/preview")
+    def preview_purge(recipe_id: str, payload: lifecycle.PurgePreview, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return lifecycle.purge_preview(connection, actor, recipe_id, payload)
 
     @app.post("/api/recipes/{recipe_id}/purge")
     def purge_recipe(recipe_id: str, payload: lifecycle.Purge, actor=Depends(authenticate)):

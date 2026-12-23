@@ -18,7 +18,7 @@ from platform_app.main import create_app
 from platform_app.prompt_exchange import build_prompt_preview
 from platform_app.recipes import Document, normalize
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import fail_after_write, race_writes
+from tests.platform_fixtures import fail_after_write, purge_preview, race_writes
 from tests.test_platform_p01 import register
 
 SECRET_STEP = 'Text chef@example.org or 555-123-4567 with password: "abc 123". Then stir.'
@@ -58,7 +58,7 @@ def export(client, auth, recipe, key="export", purpose="engineering", instructio
     """Preview, then release exactly the previewed prompt."""
     shown = preview(client, auth, recipe, purpose, instructions)
     assert shown.status_code == 200, shown.text
-    pinned = {key_: shown.json()[key_] for key_ in ("base_revision", "prompt_sha256")}
+    pinned = {key_: shown.json()[key_] for key_ in ("base_revision", "preview_digest")}
     response = client.post(f"/api/recipes/{recipe['id']}/prompt-exchanges", headers=auth, json={
         "operation_id": key, "instructions": instructions,
         **({"purpose": purpose, **pinned} if purpose else {})})
@@ -248,7 +248,7 @@ def test_export_matches_reviewed_prompt(client, app):
 
     exchange = export(client, auth, recipe, instructions="Call 555-123-4567.")
     assert exchange["redacted_prompt"] == shown["redacted_prompt"]
-    assert exchange["prompt_sha256"] == shown["prompt_sha256"]
+    assert exchange["prompt_sha256"] == shown["preview_digest"]
     assert exchange["purpose"] == "engineering"
     assert export(client, auth, recipe, instructions="Call 555-123-4567.") == exchange
     [listed] = client.get(url, headers=auth).json()["prompt_exchanges"]
@@ -259,7 +259,7 @@ def test_export_matches_reviewed_prompt(client, app):
     assert unpinned.status_code == 422
     drifted = client.post(url, headers=auth, json={
         "operation_id": "drift", "purpose": "engineering", "base_revision": recipe["revision_id"],
-        "prompt_sha256": "0" * 64})
+        "preview_digest": "0" * 64})
     assert drifted.status_code == 409 and drifted.json()["detail"]["code"] == "preview_changed"
     assert "butter" not in drifted.text.lower()
 
@@ -269,7 +269,7 @@ def test_export_matches_reviewed_prompt(client, app):
     assert edited.status_code == 200
     stale = client.post(url, headers=auth, json={
         "operation_id": "stale", "purpose": "engineering",
-        "base_revision": shown["base_revision"], "prompt_sha256": shown["prompt_sha256"]})
+        "base_revision": shown["base_revision"], "preview_digest": shown["preview_digest"]})
     assert stale.status_code == 409
     assert stale.json()["detail"]["code"] == "recipe_changed"
     assert stale.json()["detail"]["current_revision"] == edited.json()["revision_id"]
@@ -323,8 +323,8 @@ def edit_review(client, auth, review, document, key="edit", passages=None, resol
 
 
 def decide(client, auth, review, decision="approve", key="decide", version=None):
-    return client.post(f"/api/conversions/{review['id']}/decision", headers=auth, json={
-        "operation_id": key, "version": version or review["version"], "decision": decision})
+    return client.post(f"/api/conversions/{review['id']}/{decision}", headers=auth, json={
+        "operation_id": key, "version": version or review["version"]})
 
 
 def read_exchange(client, auth, exchange):
@@ -1070,7 +1070,9 @@ def routes(recipe_id, exchange_id, conversion_id, revision, digest):
         ("GET", f"/api/recipes/{recipe_id}/conversions", None),
         ("GET", review, None),
         ("PATCH", review, {"operation_id": "x", "version": 1, "document": {"title": "Taken"}}),
-        ("POST", review + "/decision", {"operation_id": "x", "version": 1, "decision": "reject"}),
+        ("POST", review + "/approve", {"operation_id": "x", "version": 1}),
+        ("POST", review + "/reject", {"operation_id": "x", "version": 1}),
+        ("POST", review + "/cancel", {"operation_id": "x", "version": 1}),
         ("POST", review + "/transfer/preview", pinned),
         ("POST", review + "/transfer", {**pinned, "operation_id": "x", "preview_digest": "0"}),
     ]
@@ -1216,10 +1218,10 @@ def test_restart_and_restore(tmp_path):
         draft = client.post("/api/imports", content=(
             b"<html><h1>Soup</h1><h2>Ingredients</h2><ul><li>100 g butter</li></ul>"
             b"<h2>Directions</h2><ol><li>Melt 60 g butter.</li><li>Stir in the rest.</li></ol></html>"),
-            headers={"Content-Type": "text/html", "X-Import-Key": "paste",
+            headers={"Content-Type": "text/html", "X-Operation-Key": "paste",
                      "X-Source-Origin": "https://example.org/soup"}).json()
         saved = client.post(f"/api/imports/{draft['id']}/approve", json={
-            "operation_id": "approve-import", "revision": draft["revision"]}).json()
+            "operation_id": "approve-import", "draft_id": draft["draft_id"]}).json()
         recipe = client.get("/api/recipes/" + saved["recipe_id"]).json()
         exchange, review = reviewing(client, {}, recipe, split())
         assert review["provenance"]["origin"] == "https://example.org/soup"
@@ -1259,14 +1261,14 @@ def test_exchange_after_preview_blocks_purge(client, app):
     archived = client.post(url + "/archive", headers=auth, json={
         "operation_id": "archive", "base_revision": recipe["revision_id"]})
     assert archived.status_code == 200, archived.text
-    shown = client.get(url + "/dependencies", headers=auth).json()
+    shown = purge_preview(client, url, headers=auth)
     client.post(url + "/unarchive", headers=auth, json={
         "operation_id": "unarchive", "base_revision": recipe["revision_id"]})
     export(client, auth, recipe)
     client.post(url + "/archive", headers=auth, json={
         "operation_id": "archive-again", "base_revision": recipe["revision_id"]})
     purged = client.post(url + "/purge", headers=auth, json={
-        "operation_id": "purge", "base_revision": recipe["revision_id"], "confirmation": shown["confirmation"]})
+        "operation_id": "purge", "base_revision": recipe["revision_id"], "preview_digest": shown["preview_digest"]})
     assert purged.status_code == 409, purged.text
     assert client.get(url, headers=auth).status_code == 200
 

@@ -28,7 +28,7 @@ NOTES = Feature(
         "CREATE TABLE test_notes (id TEXT PRIMARY KEY NOT NULL, household_id TEXT NOT NULL REFERENCES households(id))",
         "CREATE INDEX test_notes_household ON test_notes(household_id)",
     ),
-    seeds=(("INSERT INTO foods(id,name,normalized,form,status) VALUES (?,?,?,?,?)",
+    seeds=(("INSERT INTO foods(id,name,normalized,form,state) VALUES (?,?,?,?,?)",
             ("food:test-note", "Test note", "test note", "", "curated")),),
 )
 
@@ -451,7 +451,7 @@ def populate(path):
         assert completed.status_code == 201, completed.text
         for url, choice in (("display", {"mode": "us"}), ("recipe-view", {
                 "version": 0, "format": "engineering", "recipe_id": cooked["id"], "recipe_format": "traditional"})):
-            saved = client.request("PUT" if url == "recipe-view" else "POST", "/api/preferences/" + url,
+            saved = client.request("PATCH" if url == "recipe-view" else "POST", "/api/preferences/" + url,
                                    headers=auth, json={"operation_id": "prefer-" + url, **choice})
             assert saved.status_code == 200, saved.text
         *_, parent = links.chain(client, auth)

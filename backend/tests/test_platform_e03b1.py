@@ -18,7 +18,7 @@ from PIL import Image, ImageCms, ImageDraw, ImageFile, PngImagePlugin
 from platform_app import image_source
 from platform_app.backup import RestoreError, create_platform_backup, stage_restore
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform, queue
+from tests.platform_fixtures import platform, purge_preview, queue
 from tests.test_platform_write_contract import Kitchen
 
 MIB = 1024 * 1024
@@ -743,7 +743,7 @@ def test_reading_matches_saved_recipe(platform, text, unused):
     recipe = alice.get(f"/api/recipes/{done['recipe_id']}").json()
     assert recipe["document"]["title"] == "Pancakes" and recipe["source_image_id"] == source["id"]
     assert {field: [line["text"] for line in recipe["document"][field]] for field in lines} == lines
-    assert "engineering" not in recipe["document"]
+    assert recipe["document"]["engineering"] is None
 
 
 def test_overlong_title_is_listed_as_unused(platform):
@@ -815,8 +815,8 @@ def lifecycle(client, recipe_id, action, key=None, **values):
 
 
 def purge(client, recipe_id, key="purge"):
-    seen = client.get(f"/api/recipes/{recipe_id}/dependencies").json()
-    return lifecycle(client, recipe_id, "purge", key, confirmation=seen["confirmation"])
+    seen = purge_preview(client, f"/api/recipes/{recipe_id}")
+    return lifecycle(client, recipe_id, "purge", key, preview_digest=seen["preview_digest"])
 
 
 def test_pin_and_attribution_outlive_recipe_changes(platform):
@@ -885,12 +885,12 @@ def test_text_import_and_image_share_one_release(platform):
     source = upload(alice)
     digest = alice.get(f"{URL}/{source['id']}").json()["digest"]
     capture = lambda key: alice.post("/api/imports", content="Soup\nIngredients\nSalt", headers={
-        "Content-Type": "text/plain", "X-Import-Key": key}).json()
+        "Content-Type": "text/plain", "X-Operation-Key": key}).json()
     draft = capture("one")
     with closing(sqlite3.connect(platform.path)) as db:  # no text file can hold a picture's bytes
         db.execute("UPDATE import_sources SET digest = ?", (digest,))
         db.commit()
-    gone = alice.delete(f"/api/imports/{draft['id']}", headers={"X-Operation-Key": "d"}).json()
+    gone = alice.request("DELETE", f"/api/imports/{draft['id']}", json={"operation_id": "d"}).json()
     assert (gone["blob_deleted"], gone["remaining_blob_references"]) == (False, 1)
     assert stored(alice, source)
     draft = capture("two")
@@ -932,11 +932,11 @@ def test_purge_detaches_image(platform):
 def test_conversion_opened_after_preview_blocks_purge(platform):
     alice = platform.register()
     done = approved(alice)
-    seen = alice.get(f"/api/recipes/{done['recipe_id']}/dependencies").json()
+    seen = purge_preview(alice, f"/api/recipes/{done['recipe_id']}")
     convert(alice, alice.get(f"/api/recipes/{done['recipe_id']}").json())
     lifecycle(alice, done["recipe_id"], "archive")
     before = rows(platform)
-    assert lifecycle(alice, done["recipe_id"], "purge", confirmation=seen["confirmation"]).status_code == 409
+    assert lifecycle(alice, done["recipe_id"], "purge", preview_digest=seen["preview_digest"]).status_code == 409
     assert purge(alice, done["recipe_id"], "again").status_code == 409
     assert rows(platform) == before
 

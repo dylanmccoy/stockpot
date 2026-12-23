@@ -16,7 +16,8 @@ from platform_app.lists import capped
 from platform_app import components as component_links, operations
 from platform_app.observations import Observation, record
 from platform_app.stages import queue_new_import, stop_import
-from platform_app.recipes import Document, Save, StrictModel, encode, execute, normalize, promote_group_labels, uid, write_recipe
+from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, execute, normalize,
+    promote_group_labels, uid, write_recipe)
 from platform_app.stale import stale_edit
 
 MATCH_LIMIT = 20
@@ -24,7 +25,7 @@ MATCH_LIMIT = 20
 
 class Review(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
-    revision: str = Field(min_length=1, max_length=128)
+    draft_id: str = Field(min_length=1, max_length=128)
 
 
 class Approval(Review):
@@ -36,7 +37,7 @@ class Candidate(Review):
 
 
 class Correction(Review):
-    document: Document
+    document: WholeDocument
 
 
 def now():
@@ -65,7 +66,7 @@ def operation(engine, actor, key, action, data, change):
 
     def kept(connection):
         result = change(connection)
-        return {k: result[k] for k in ("id", "revision", "state", "recipe_id", "outcome") if k in result}
+        return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome") if k in result}
     # The reply drops a removed recipe by itself, so nothing needs erasing.
     return operations.run(engine, actor, key, action, data, kept, about=[],
                           rebuild=lambda connection, saved: _reply(connection, actor, saved))
@@ -78,8 +79,8 @@ def valid_key(key):
 
 def _reply(connection, actor, saved):
     current = read_import(connection, actor, saved["id"])
-    snapshot = one(connection, "SELECT document FROM import_drafts WHERE id = :revision AND import_id = :id",
-                   revision=saved["revision"], id=saved["id"])
+    snapshot = one(connection, "SELECT document FROM import_drafts WHERE id = :draft AND import_id = :id",
+                   draft=saved["draft_id"], id=saved["id"])
     gone = {"recipe_id": None} if current["recipe_removed"] and saved["state"] == "approved" else {}
     return {**current, **saved, **gone, "document": json.loads(snapshot["document"])}
 
@@ -96,7 +97,7 @@ def read_import(connection, actor, import_id):
     run = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :id", id=import_id)
     initial = one(connection, """SELECT id, document FROM import_drafts
         WHERE import_id = :id AND parent_id IS NULL""", id=import_id)
-    return {"id": row["id"], "state": row["state"], "revision": row["head_id"],
+    return {"id": row["id"], "state": row["state"], "draft_id": row["head_id"],
             "recipe_id": row["recipe_id"], "recipe_removed": row["state"] == "approved" and row["recipe_id"] is None,
             "document": json.loads(row["document"]),
             "original_document": json.loads(initial["document"]), "original_revision": initial["id"],
@@ -247,16 +248,16 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
 def review(engine, actor, import_id, payload, kind):
     def action(connection):
         current = read_import(connection, actor, import_id)
-        if current["state"] == "approved" and kind == "approve" and current["revision"] == payload.revision:
+        if current["state"] == "approved" and kind == "approve" and current["draft_id"] == payload.draft_id:
             return current
-        if current["revision"] != payload.revision or current["state"] != "review":
-            raise stale_edit("import_changed", "Import changed", current_revision=current["revision"])
+        if current["draft_id"] != payload.draft_id or current["state"] != "review":
+            raise stale_edit("import_changed", "Import changed", current_draft_id=current["draft_id"])
         if kind == "edit":
             document = normalize(payload.document, current["document"])
             if document != current["document"]:
                 revision, timestamp = uid(), now()
                 execute(connection, "INSERT INTO import_drafts VALUES (:id, :import, :parent, :doc, :actor, :time, 'correction')",
-                        id=revision, **{"import": import_id}, parent=payload.revision, doc=encode(document),
+                        id=revision, **{"import": import_id}, parent=payload.draft_id, doc=encode(document),
                         actor=actor["id"], time=timestamp.isoformat())
                 execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=import_id)
                 record(connection, payload.operation_id, "import.corrected", Observation(
@@ -276,14 +277,14 @@ def review(engine, actor, import_id, payload, kind):
                     recipe=saved["id"], id=import_id)
             record(connection, payload.operation_id, "import.approved", Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
-                action="import.approved", source=import_id, revision=payload.revision,
+                action="import.approved", source=import_id, revision=payload.draft_id,
                 result=saved["id"], choice="deliberate"))
         else:
             execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
             stop_import(connection, actor, import_id)
             record(connection, payload.operation_id, "import.rejected", Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
-                action="import.rejected", source=import_id, revision=payload.revision,
+                action="import.rejected", source=import_id, revision=payload.draft_id,
                 result="rejected", choice="deliberate"))
         return read_import(connection, actor, import_id)
     return operation(engine, actor, payload.operation_id, "import." + kind,
@@ -310,8 +311,6 @@ def delete_import(engine, actor, import_id, key):
 
     Never deletes approved recipes, immutable recipe revisions, or prior observations.
     """
-    valid_key(key)
-
     def change(connection):
         row = one(connection, """SELECT i.id, i.source_id, s.digest
             FROM imports i JOIN import_sources s ON s.id = i.source_id
@@ -361,8 +360,8 @@ def delete_import(engine, actor, import_id, key):
 def select_candidate(engine, actor, import_id, payload, *, inference=None):
     def action(connection):
         current = read_import(connection, actor, import_id)
-        if current["revision"] != payload.revision:
-            raise stale_edit("import_changed", "Import changed", current_revision=current["revision"])
+        if current["draft_id"] != payload.draft_id:
+            raise stale_edit("import_changed", "Import changed", current_draft_id=current["draft_id"])
         evidence = current["evidence"]
         candidates = evidence.get("candidates", [])
         if payload.index >= len(candidates):

@@ -207,7 +207,7 @@ test("approval of a changed source keeps the edits and explains the next step", 
     "GET /recipes/r/conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "POST /conversions/c/decision": () => {
+    "POST /conversions/c/approve": () => {
       return refuse(409, {
         code: "recipe_changed",
         message: "This recipe changed.",
@@ -238,7 +238,7 @@ test("approval reloads the saved recipe", async () => {
     "GET /recipes/r/conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "POST /conversions/c/decision": () => ({
+    "POST /conversions/c/approve": () => ({
       ...conversion,
       state: "approved",
     }),
@@ -251,10 +251,7 @@ test("approval reloads the saved recipe", async () => {
     await screen.findByRole("button", { name: "Approve and save recipe" }),
   );
   await waitFor(() => expect(onApproved).toHaveBeenCalledWith(approved));
-  expect(calls("POST")[0].body).toMatchObject({
-    version: 1,
-    decision: "approve",
-  });
+  expect(calls("POST")[0].body).toMatchObject({ version: 1 });
 });
 
 test("a draft saved elsewhere lets the cook keep their edits", async () => {
@@ -318,7 +315,7 @@ test("a recipe that will not reload after approval is not reported as a failed s
     "GET /recipes/r/conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "POST /conversions/c/decision": () => ({
+    "POST /conversions/c/approve": () => ({
       ...conversion,
       state: "approved",
     }),
@@ -548,7 +545,7 @@ test("an approval that answers after the review closed updates nothing", async (
     "GET /recipes/r/conversions": () => ({
       engineering_conversions: [conversion],
     }),
-    "POST /conversions/c/decision": () =>
+    "POST /conversions/c/approve": () =>
       new Promise((resolve) => {
         finish = resolve;
       }),
@@ -578,7 +575,7 @@ test("the last state follows the draft that was just closed", async () => {
       engineering_conversions: [{ ...conversion, state: "rejected" }],
     }),
     "POST /recipes/r/conversions": () => conversion,
-    "POST /conversions/c/decision": () => ({
+    "POST /conversions/c/cancel": () => ({
       ...conversion,
       state: "cancelled",
     }),

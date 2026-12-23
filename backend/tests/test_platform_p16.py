@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from platform_app.main import create_app
-from tests.platform_fixtures import installation, restore_backup, stock
+from tests.platform_fixtures import installation, restore_backup, stock, unkeyed
 
 
 def register(client, name):
@@ -20,15 +20,15 @@ def register(client, name):
 def change(client, auth, op, action, version, **kwargs):
     return client.post("/api/stock/change", headers=auth, json={
         "operation_id": op, "food_id": "food:butter", "action": action,
-        "expected_version": version, "reason": "Physical kitchen record", **kwargs})
+        "version": version, "reason": "Physical kitchen record", **kwargs})
 
 
 def setting(client, auth, op, scope, target, mode):
     data = dict(operation_id=op, scope=scope, target=target, mode=mode)
-    preview = client.post("/api/stock/settings/preview", headers=auth, json=data)
+    preview = client.post("/api/stock/settings/preview", headers=auth, json=unkeyed(data))
     assert preview.status_code == 200, preview.text
     return client.post("/api/stock/settings", headers=auth,
-                       json={**data, "preview_token": preview.json()["token"]})
+                       json={**data, "preview_digest": preview.json()["preview_digest"]})
 
 
 def test_count_reversal_privacy_and_backup(tmp_path):
@@ -129,10 +129,10 @@ def test_compatible_buckets_reversal_and_preview_conflict(tmp_path):
         assert reversed_change.status_code == 200 and reversed_change.json()["value"] == "10"
         assert change(client, a, "twice", "reverse", 3, reverse_id=added["id"]).status_code == 409
         payload = dict(operation_id="preview", scope="food", target="food:butter", mode="presence")
-        preview = client.post("/api/stock/settings/preview", headers=a, json=payload).json()
+        preview = client.post("/api/stock/settings/preview", headers=a, json=unkeyed(payload)).json()
         assert change(client, a, "intervene", "add", 3, amount="5").status_code == 200
         assert client.post("/api/stock/settings", headers=a,
-                           json={**payload, "preview_token": preview["token"]}).status_code == 409
+                           json={**payload, "preview_digest": preview["preview_digest"]}).status_code == 409
     app.state.engine.dispose()
 
 
@@ -156,10 +156,10 @@ def test_preview_race_filters_units_and_observations(tmp_path):
         assert change(client, a, "explicit", "add", 0, amount="1", unit="us cup").status_code == 200
         assert setting(client, a, "override", "food", "food:butter", "quantity").status_code == 200
         payload = dict(operation_id="clear", scope="food", target="food:butter", mode=None)
-        preview = client.post("/api/stock/settings/preview", headers=a, json=payload).json()
+        preview = client.post("/api/stock/settings/preview", headers=a, json=unkeyed(payload)).json()
         assert setting(client, a, "category", "category", "category:dairy", "presence").status_code == 200
         assert client.post("/api/stock/settings", headers=a,
-                           json={**payload, "preview_token": preview["token"]}).status_code == 409
+                           json={**payload, "preview_digest": preview["preview_digest"]}).status_code == 409
         with app.state.engine.begin() as c:
             events = [json.loads(e) for e in c.execute(text("SELECT envelope FROM observations")).scalars()]
         assert any(e["action"] == "stock.recalibrate" and e["alternatives"] ==

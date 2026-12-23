@@ -20,7 +20,11 @@ async function call<T = Seeded>(
   );
   const response = await page.request.fetch("/api" + path, {
     method,
-    data: body && { operation_id: crypto.randomUUID(), ...body },
+    // A preview writes nothing, so it takes no key.
+    data:
+      body && !path.endsWith("/preview")
+        ? { operation_id: crypto.randomUUID(), ...body }
+        : body,
     headers: { Authorization: "Bearer " + token },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
@@ -56,21 +60,21 @@ async function kitchen(page: Page) {
   });
   const mode = { scope: "food", target: food.id, mode: "quantity" };
   const operation = crypto.randomUUID();
-  const preview = await call<{ token: string }>(
+  const preview = await call<{ preview_digest: string }>(
     page,
     "POST",
     "/stock/settings/preview",
-    { ...mode, operation_id: operation },
+    mode,
   );
   await call(page, "POST", "/stock/settings", {
     ...mode,
     operation_id: operation,
-    preview_token: preview.token,
+    preview_digest: preview.preview_digest,
   });
   await call(page, "POST", "/stock/change", {
     food_id: food.id,
     action: "recalibrate",
-    expected_version: 0,
+    version: 0,
     amount: "150",
     unit: "g",
     reason: "Count",

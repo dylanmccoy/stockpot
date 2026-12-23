@@ -80,7 +80,7 @@ test("explicit choices and scaling are submitted separately from the recipe", as
       "PUT",
       expect.objectContaining({
         scale: "3/2",
-        revision_id: "rev",
+        base_revision: "rev",
         version: 0,
         selections: {
           herb: expect.objectContaining({
@@ -512,7 +512,7 @@ test("a separate-batch choice stays ticked when its preview fails", async () => 
   ).toBeChecked();
 });
 
-test("a plan over the path limit shows a notice and saves without replacing the choices", async () => {
+test("a plan over the path limit shows a notice and saves the same choices", async () => {
   const user = await open({
     ...linked,
     uses: [],
@@ -527,7 +527,7 @@ test("a plan over the path limit shows a notice and saves without replacing the 
   request.mockResolvedValueOnce(linked);
   await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
   await screen.findByText("Cooking plan saved.");
-  expect(lastBody()).not.toHaveProperty("component_choices");
+  expect(lastBody().component_choices).toEqual(linked.component_choices);
 });
 
 test("a private draft keeps component choices until sign-out clears it", async () => {

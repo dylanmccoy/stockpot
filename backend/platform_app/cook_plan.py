@@ -78,12 +78,12 @@ class ComponentChoice(Strict):
 
 
 class PlanPreview(Strict):
-    revision_id: str = Field(min_length=1, max_length=128)
+    base_revision: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=0)
-    scale: str = Field(default="1", max_length=20)
-    selections: dict[str, Selection] = Field(default_factory=dict, max_length=15000)
-    checked: list[str] | None = Field(default=None, max_length=15000)
-    component_choices: list[ComponentChoice] | None = Field(default=None, max_length=component_batches.MAX_PATHS)
+    scale: str = Field(max_length=20)
+    selections: dict[str, Selection] = Field(max_length=15000)
+    checked: list[str] = Field(max_length=15000)
+    component_choices: list[ComponentChoice] = Field(max_length=component_batches.MAX_PATHS)
 
 
 class PlanSave(PlanPreview):
@@ -421,27 +421,25 @@ def read_plan(connection, actor, recipe_id):
 
 def preview_plan(connection, actor, recipe_id, payload):
     current = read_recipe(connection, actor, recipe_id)
+    if current.get("archived"):
+        raise HTTPException(409, "Unarchive the recipe before changing its plan")
     row = one(connection, "SELECT revision_id, version, data FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe",
               actor=actor["id"], recipe=recipe_id)
     if (row["version"] if row else 0) != payload.version:
         raise stale_edit("cooking_plan_changed", "Plan changed. Reload before previewing.",
                          version=row["version"] if row else 0)
-    if (row["revision_id"] if row else current["revision_id"]) != payload.revision_id:
+    if (row["revision_id"] if row else current["revision_id"]) != payload.base_revision:
         raise recipe_changed(current, "Recipe changed. Reload before planning.")
     revision = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
-                   revision=payload.revision_id, recipe=recipe_id)
+                   revision=payload.base_revision, recipe=recipe_id)
     if not revision:
         raise HTTPException(404, "Revision not found")
     document = json.loads(revision["document"])
-    previous = json.loads(row["data"]).get("checked", []) if row else []
-    checked = progress_checks(document, payload.checked if payload.checked is not None else previous)
+    checked = progress_checks(document, payload.checked)
     pinned = json.loads(row["data"])["selections"] if row else None
-    if payload.component_choices is None:
-        choices = json.loads(row["data"]).get("component_choices", []) if row else []
-    else:
-        choices = [choice.data() for choice in payload.component_choices]
-        component_batches.check_choices(connection, actor, document, choices)
-    return {"version": payload.version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
+    choices = [choice.data() for choice in payload.component_choices]
+    component_batches.check_choices(connection, actor, document, choices)
+    return {"version": payload.version, "revision_id": payload.base_revision, "checked": checked, "checklist": progress_lines(document),
             "current_revision": current["revision_id"],
             **resolve_linked(connection, actor, recipe_id, document, payload.scale, payload.selections, choices,
                              pinned=pinned)}
@@ -463,29 +461,27 @@ def save_plan(engine, actor, recipe_id, payload):
             raise stale_edit("cooking_plan_changed", "Plan changed. Reload before saving.",
                              version=row["version"] if row else 0)
         revision = one(connection, "SELECT document FROM revisions WHERE id=:revision AND recipe_id=:recipe",
-                       revision=payload.revision_id, recipe=recipe_id)
-        if not revision or (not row and payload.revision_id != current["revision_id"]):
+                       revision=payload.base_revision, recipe=recipe_id)
+        if not revision or (not row and payload.base_revision != current["revision_id"]):
             raise recipe_changed(current, "Recipe changed. Reload before planning.")
-        if row and payload.revision_id != row["revision_id"]:
+        if row and payload.base_revision != row["revision_id"]:
             raise HTTPException(409, "Discard the old plan before planning a new revision")
         pinned = json.loads(row["data"])["selections"] if row else None
         version = secrets.randbelow(2**53 - 1) + 1
         document = json.loads(revision["document"])
         stored = json.loads(row["data"]) if row else {}
         saved_choices = stored.get("component_choices", [])
-        choices = saved_choices
-        if payload.component_choices is not None:
-            choices = sorted((choice.data() for choice in payload.component_choices), key=lambda c: c["path"])
-            component_batches.check_choices(connection, actor, document, choices, confirmed=saved_choices)
+        choices = sorted((choice.data() for choice in payload.component_choices), key=lambda c: c["path"])
+        component_batches.check_choices(connection, actor, document, choices, confirmed=saved_choices)
         result = resolve_linked(connection, actor, recipe_id, document, payload.scale, payload.selections, choices,
                                 pinned=pinned)
-        checked = progress_checks(document, payload.checked if payload.checked is not None else stored.get("checked", []))
+        checked = progress_checks(document, payload.checked)
         data = encode({"scale": payload.scale, "selections": result["selections"], "checked": checked,
                        **({"component_choices": choices} if choices else {})})
         execute(connection, """INSERT INTO cook_plans (actor_id, recipe_id, revision_id, version, data)
             VALUES (:actor, :recipe, :revision, :version, :data)
             ON CONFLICT(actor_id, recipe_id) DO UPDATE SET version=excluded.version, data=excluded.data""",
-            actor=actor["id"], recipe=recipe_id, revision=payload.revision_id, version=version, data=data)
+            actor=actor["id"], recipe=recipe_id, revision=payload.base_revision, version=version, data=data)
         record_component_choices(connection, actor, recipe_id, payload, document, saved_choices, choices)
         previous = stored.get("selections", {})
         stock_rows = {r["requirement_id"]: r for r in result["stock_check"]["rows"]}
@@ -498,7 +494,7 @@ def save_plan(engine, actor, recipe_id, payload):
             ):
                 record(connection, payload.operation_id, "cook.optional." + req["id"], Observation(
                     actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
-                    action="cook.optional", source=recipe_id, revision=payload.revision_id,
+                    action="cook.optional", source=recipe_id, revision=payload.base_revision,
                     suggestion="include", alternatives=["include", "omit"],
                     result="include" if selection["included"] else "omit", choice="deliberate"))
             food_fields = ("choice_id", "explicit", "substitute", "substitution_factor", "stock_food_id")
@@ -514,13 +510,13 @@ def save_plan(engine, actor, recipe_id, payload):
                 ("sufficient", "short", "out", "low", "available", "always") for o in stock_row["options"])
             record(connection, payload.operation_id, "cook.choice." + req["id"], Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
-                action="cook.choice", source=recipe_id, revision=payload.revision_id,
+                action="cook.choice", source=recipe_id, revision=payload.base_revision,
                 suggestion=req["choices"][0]["id"], alternatives=available_choices if availability_known else None, result=encode({
                     "choice": selection["choice_id"], "included": selection["included"],
                     "substitute": selection["substitute"], "substitution_factor": selection["substitution_factor"],
                     "stock": req["stock"], "stock_food_id": selection["stock_food_id"],
                     "available_foods": available_foods}), choice="deliberate"))
-        return {"id": recipe_id, "version": version, "revision_id": payload.revision_id, "checked": checked, "checklist": progress_lines(document),
+        return {"id": recipe_id, "version": version, "revision_id": payload.base_revision, "checked": checked, "checklist": progress_lines(document),
                 "current_revision": current["revision_id"], **result}
 
     return operations.run(engine, actor, payload.operation_id, "cook_plan.save",
@@ -535,7 +531,7 @@ def record_component_choices(connection, actor, recipe_id, payload, document, be
         if earlier.get(path) != later.get(path):
             record(connection, payload.operation_id, "cook.component." + encode(list(path)), Observation(
                 actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
-                action="cook.component", source=recipe_id, revision=payload.revision_id,
+                action="cook.component", source=recipe_id, revision=payload.base_revision,
                 result=encode(later[path]) if path in later else "default",
                 context={"path": encode(list(path))}, choice="deliberate"))
 

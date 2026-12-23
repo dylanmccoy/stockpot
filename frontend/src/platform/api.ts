@@ -426,3 +426,23 @@ export function originHeader(origin: string): Record<string, string> {
     );
   }
 }
+
+/** The latest background job of a record, in the shape every reply shares. */
+export type Job = {
+  job_id: string;
+  state:
+    | "queued"
+    | "sending"
+    | "submitted"
+    | "uncertain"
+    | "needs_attention"
+    | "complete"
+    | "failed"
+    | "cancelled"
+    | "superseded";
+  /** False while it moves on by itself, so the screen should ask again. */
+  done: boolean;
+  cancelling: boolean;
+  problem: string | null;
+  reason: string | null;
+};

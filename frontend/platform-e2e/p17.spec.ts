@@ -17,7 +17,6 @@ test("joint stock choices and editable grocery packages survive reload", async (
   );
   const headers = { Authorization: "Bearer " + token };
   const mode = {
-    operation_id: "oil-mode",
     scope: "food",
     target: "food:olive-oil",
     mode: "quantity",
@@ -29,7 +28,11 @@ test("joint stock choices and editable grocery packages survive reload", async (
   expect(preview.ok()).toBeTruthy();
   const setting = await request.post("/api/stock/settings", {
     headers,
-    data: { ...mode, preview_token: (await preview.json()).token },
+    data: {
+      ...mode,
+      operation_id: "oil-mode",
+      preview_digest: (await preview.json()).preview_digest,
+    },
   });
   expect(setting.ok()).toBeTruthy();
   for (const food of ["food:butter", "food:olive-oil"]) {
@@ -39,7 +42,7 @@ test("joint stock choices and editable grocery packages survive reload", async (
         operation_id: food,
         food_id: food,
         action: "recalibrate",
-        expected_version: 0,
+        version: 0,
         unit: "g",
         amount: "100",
         reason: "Fixture count",

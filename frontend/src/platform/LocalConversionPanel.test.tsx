@@ -69,8 +69,7 @@ const conversion: Conversion = {
   local,
 };
 const generation = (changes: Partial<Generation> = {}): Generation => ({
-  job_id: "j",
-  state: "queued",
+  ...fake.job(changes.state ?? "queued"),
   attempt: 1,
   input_version: 1,
   source_digest: "d".repeat(64),
@@ -81,10 +80,7 @@ const generation = (changes: Partial<Generation> = {}): Generation => ({
     validator: "1",
   },
   outcome: null,
-  problem: null,
-  reason: null,
   provider_status: null,
-  cancelling: false,
   requested: null,
   execution: null,
   retries_left: 3,

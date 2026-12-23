@@ -161,7 +161,7 @@ class Presentation(BaseModel):
     override: Convention | None = None
     scale: str = Field(default="1", min_length=1, max_length=20)
     units: dict[str, str] = Field(default_factory=dict, max_length=500)
-    revision_id: str | None = Field(default=None, max_length=128)
+    base_revision: str | None = Field(default=None, max_length=128)
     basis: Literal["purchase", "consumption", "usable"] = "consumption"
     context: str = Field(default="", max_length=300)
     accounting: bool = False

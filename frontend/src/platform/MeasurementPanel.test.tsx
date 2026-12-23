@@ -56,7 +56,7 @@ test("inline conversion pins the displayed revision and focuses its result", asy
   expect(request).toHaveBeenCalledWith(
     "/recipes/recipe/measurements",
     "POST",
-    expect.objectContaining({ revision_id: "revision" }),
+    expect.objectContaining({ base_revision: "revision" }),
   );
   expect(
     screen.getByLabelText("Unit for Milk 250 ml (ingredient 1, choice 1)"),

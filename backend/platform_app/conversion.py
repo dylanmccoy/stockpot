@@ -11,7 +11,7 @@ import json
 from typing import Literal
 
 from fastapi import HTTPException
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from platform_app import conversion_jobs, operations
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
@@ -53,11 +53,18 @@ class Create(StrictModel):
 class Change(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
-    document: Document
+    document: Document | None = None
     passages: list[Passage] | None = Field(default=None, max_length=200)
     resolutions: dict[str, Literal["repaired", "discarded"]] | None = Field(default=None, max_length=2000)
     # The saved version the edits started from, when the reviewer kept them over a newer one.
     drafted_from: int | None = Field(default=None, ge=1)
+
+    @field_validator("document", "passages", "resolutions", "drafted_from")
+    @classmethod
+    def never_empty(cls, value):
+        if value is None:
+            raise ValueError("Leave a field out to keep its saved value")
+        return value
 
 
 class TransferPreview(StrictModel):
@@ -73,7 +80,6 @@ class Transfer(TransferPreview):
 class Decision(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
-    decision: Literal["approve", "reject", "cancel"]
 
 
 def _wording(document):
@@ -498,7 +504,7 @@ def change(engine, actor, conversion_id, payload):
         if row["state"] != "review":
             raise HTTPException(409, {"message": f"This draft is already {row['state']}."})
         source = _source(connection, row["base_revision"])
-        document = _proposal(payload.document, source)
+        document = _proposal(payload.document, source) if payload.document else json.loads(row["document"])
         passages = (json.loads(row["passages"]) if payload.passages is None
                     else [passage.model_dump() for passage in payload.passages])
         _require_own_lines(source, document, passages)
@@ -592,16 +598,16 @@ def _close_exchange(connection, actor, operation_id, row, state, applied):
         source=row["exchange_id"], revision=applied or row["base_revision"], result=state, choice="deliberate"))
 
 
-def decide(engine, actor, conversion_id, payload):
+def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "reject", "cancel"]):
     def action(connection):
         row = _open_row(connection, actor, conversion_id, payload.version)
         if row["state"] != "review":
             # A second approval finds the revision the first one appended.
-            if row["state"] == "approved" and payload.decision == "approve":
+            if row["state"] == "approved" and decision == "approve":
                 return read(connection, actor, conversion_id)
             raise HTTPException(409, {"message": f"This draft is already {row['state']}."})
         applied = None
-        if payload.decision == "approve":
+        if decision == "approve":
             recipe = read_recipe(connection, actor, row["recipe_id"])
             if recipe.get("archived"):
                 raise HTTPException(409, "Unarchive the recipe before approving")
@@ -616,7 +622,7 @@ def decide(engine, actor, conversion_id, payload):
                 normalize(Document.model_validate(document), recipe["document"]),
                 payload.operation_id, action="recipe.conversion_approved")
             applied = saved["revision_id"]
-        state = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[payload.decision]
+        state = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[decision]
         execute(connection, """UPDATE conversions SET state = :state, applied_revision = :applied,
             updated_at = :now WHERE id = :id""", state=state, applied=applied,
             now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
@@ -625,6 +631,6 @@ def decide(engine, actor, conversion_id, payload):
         if row["exchange_id"]:
             _close_exchange(connection, actor, payload.operation_id, row, state, applied)
         return read(connection, actor, conversion_id)
-    return operations.run(engine, actor, payload.operation_id, "conversion.decide",
+    return operations.run(engine, actor, payload.operation_id, "conversion." + decision,
                           operations.sent(payload, conversion_id=conversion_id), action,
                           about=lambda reply: [reply["recipe_id"]])

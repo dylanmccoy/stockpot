@@ -50,7 +50,7 @@ merged into `operations` after that baseline, so 45 of the 51 tables remain.
 | `kitchen_view_preferences` | — | `view_schema.py` | Kitchen display settings and version per user |
 | `recipe_diagram_layouts` | — | `view_schema.py` | Row order, stage widths, version and source revision per user and recipe |
 | `food_categories` | `category_scope_name` | `catalog_schema.py` | Scoped normalized category |
-| `foods` | `food_scope_name_form` | `catalog_schema.py` | Scoped food, form, category and status |
+| `foods` | `food_scope_name_form` | `catalog_schema.py` | Scoped food, form, category and state |
 | `food_aliases` | `alias_scope_name` | `catalog_schema.py` | Scoped normalized alias → food |
 | `food_relations` | `relation_scope` | `catalog_schema.py` | Directed satisfaction or substitution with evidence |
 | `stock_settings` | — | `stock_schema.py` | Tracking mode and version per scope and target |
@@ -183,7 +183,7 @@ keeps one unverified record of unfamiliar wording per household, proposal,
 occurrence and proposal digest. It is inserted with the job result and removed
 by purge. Routes are in the [ticket](tickets/P22B.md#routes).
 
-**Reader and cook.** GET/PUT `/api/preferences/recipe-view` uses a private
+**Reader and cook.** GET/PATCH `/api/preferences/recipe-view` uses a private
 user default (`format`, initially traditional at `version` 0). For a recipe,
 GET returns nullable `recipe_override` and the resulting `effective` format.
 PUT takes `operation_id` and reader `version`. To set an override send

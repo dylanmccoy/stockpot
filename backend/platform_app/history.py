@@ -30,8 +30,12 @@ class Fork(Restore):
     title: str | None = Field(default=None, min_length=1, max_length=300)
 
 
+class PurgePreview(StrictModel):
+    base_revision: str = Field(min_length=1, max_length=128)
+
+
 class Purge(Action):
-    confirmation: str
+    preview_digest: str = Field(min_length=1, max_length=128)
 
 
 def revision(connection, recipe_id, revision_id):
@@ -206,7 +210,7 @@ def dependencies(connection, actor, recipe_id):
         JOIN food_proposals p ON p.id = c.proposal_id WHERE p.recipe_id=:id""", id=recipe_id)["count"]
     parents = components.dependents(connection, actor["household_id"], recipe_id)
     used_in = meals.uses(connection, actor["household_id"], recipe_id)
-    data = {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
+    return {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
             **({"dependent_conversions": conversions} if conversions else {}),
             **({"dependent_recipes": parents} if parents else {}),
             **({"dependent_meals": used_in} if used_in else {}),
@@ -217,8 +221,33 @@ def dependencies(connection, actor, recipe_id):
             **({"food_proposals": proposals} if proposals else {}),
             **({"challenge_candidates": examples} if examples else {}),
             "preserved_imports": imports, "dependent_prompt_exchanges": exchanges}
-    data["confirmation"] = hashlib.sha256(encode(data).encode()).hexdigest()
-    return data
+
+
+# What refuses a permanent removal, in the order it is reported.
+REMOVAL_BLOCKS = (
+    ("variants", "Variants still depend on this recipe"),
+    ("dependent_recipes", "Other recipes link to this recipe"),
+    ("dependent_meals", "Replace or remove this recipe in its meals before permanent removal"),
+    ("dependent_cooks", "Cook records retain this recipe and its revision"),
+    ("dependent_cook_reviews", "Discard dependent cook reviews before permanent removal"),
+    ("dependent_cook_plans", "Discard dependent cooking plans before permanent removal"),
+    ("dependent_grocery_drafts", "Remove dependent grocery lists before permanent removal"),
+    ("dependent_conversions", "Finish or cancel the conversion draft before permanent removal"),
+    ("dependent_prompt_exchanges", "Prompt exchanges still depend on this recipe"),
+)
+
+
+def purge_preview(connection, actor, recipe_id, payload):
+    """What a permanent removal would touch, and the first reason it would be refused."""
+    current = read_recipe(connection, actor, recipe_id)
+    if current["revision_id"] != payload.base_revision:
+        raise recipe_changed(current, "Recipe changed. Refresh before continuing.")
+    found = dependencies(connection, actor, recipe_id)
+    blocked = next((reason for name, reason in REMOVAL_BLOCKS if found.get(name)), None)
+    if not blocked and not current.get("archived"):
+        blocked = "Archive the recipe before permanent removal"
+    return {**found, "blocked_reason": blocked,
+            "preview_digest": hashlib.sha256(encode(found).encode()).hexdigest()}
 
 
 def operation(engine, actor, recipe_id, action, payload):
@@ -247,29 +276,11 @@ def operation(engine, actor, recipe_id, action, payload):
                     source=payload.revision_id, id=result["id"])
             result = read_recipe(connection, actor, result["id"])
         elif action == "purge":
-            preview = dependencies(connection, actor, recipe_id)
-            if payload.confirmation != preview["confirmation"]:
+            preview = purge_preview(connection, actor, recipe_id, payload)
+            if payload.preview_digest != preview["preview_digest"]:
                 raise stale_edit("preview_changed", "Dependencies changed. Review removal again.")
-            if preview["variants"]:
-                raise HTTPException(409, "Variants still depend on this recipe")
-            if preview.get("dependent_recipes"):
-                raise HTTPException(409, "Other recipes link to this recipe")
-            if preview.get("dependent_meals"):
-                raise HTTPException(409, "Replace or remove this recipe in its meals before permanent removal")
-            if preview.get("dependent_cooks"):
-                raise HTTPException(409, "Cook records retain this recipe and its revision")
-            if preview.get("dependent_cook_reviews"):
-                raise HTTPException(409, "Discard dependent cook reviews before permanent removal")
-            if preview.get("dependent_cook_plans"):
-                raise HTTPException(409, "Discard dependent cooking plans before permanent removal")
-            if preview.get("dependent_grocery_drafts"):
-                raise HTTPException(409, "Remove dependent grocery lists before permanent removal")
-            if preview.get("dependent_conversions"):
-                raise HTTPException(409, "Finish or cancel the conversion draft before permanent removal")
-            if preview["dependent_prompt_exchanges"]:
-                raise HTTPException(409, "Prompt exchanges still depend on this recipe")
-            if not current.get("archived"):
-                raise HTTPException(409, "Archive the recipe before permanent removal")
+            if preview["blocked_reason"]:
+                raise HTTPException(409, preview["blocked_reason"])
             execute(connection, "INSERT INTO purge_authorizations VALUES (:id)", id=recipe_id)
             execute(connection, "UPDATE recipes SET head_id = NULL WHERE id = :id", id=recipe_id)
             execute(connection, "UPDATE imports SET recipe_id = NULL WHERE recipe_id = :id", id=recipe_id)

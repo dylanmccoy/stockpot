@@ -158,7 +158,7 @@ def test_display_changes_create_no_other_effects(client, alice, path):
 
 def test_kitchen_settings_and_recipe_format_keep_separate_versions(client, alice):
     view = "/api/preferences/recipe-view"
-    client.put(view, headers=alice, json={"operation_id": "v", "version": 0, "format": "engineering"})
+    client.patch(view, headers=alice, json={"operation_id": "v", "version": 0, "format": "engineering"})
     assert client.put(URL, headers=alice, json=body(theme="dark")).json()["version"] == 1
     assert client.get(view, headers=alice).json() == {"version": 1, "format": "engineering"}
 

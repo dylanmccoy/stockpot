@@ -49,13 +49,13 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):  # noqa
         for path, body in (
                 ("/api/evaluation-runs", {"manifest_id": "p09", "baseline": "platform_cards"}),
                 (f"/api/recipes/{soup['id']}/food-proposals",
-                 {"revision_id": soup["revision_id"], "occurrence_id": line["id"], "rank": False}),
+                 {"base_revision": soup["revision_id"], "occurrence_id": line["id"], "rank": False}),
                 ("/api/imports/url", {**url, "decision": "copy"})):
             saved = alice.post(path, json={"operation_id": f"{path[-9:]}-{n}", **body})
             assert saved.status_code == 201, saved.text
 
     assert alice.post("/api/stock/change", json={
-        "operation_id": "recount", "food_id": "food:butter", "action": "recalibrate", "expected_version": 1,
+        "operation_id": "recount", "food_id": "food:butter", "action": "recalibrate", "version": 1,
         "amount": "500", "unit": "g", "reason": "Counted again"}).status_code == 200
 
     replies = (("foods", alice.get("/api/catalog/search", params={"q": "zebra"}).json()),
@@ -78,8 +78,8 @@ def test_a_list_summarises_records_the_get_route_returns_whole(platform):  # noq
     records = {
         "conversions": ("engineering_conversions", {"operation_id": "two", "base_revision": soup["revision_id"],
                                                     "document": soup["document"]}),
-        "prompt-exchanges": ("prompt_exchanges", {**pinned, "prompt_sha256": shown["prompt_sha256"]}),
-        "food-proposals": ("proposals", {"operation_id": "three", "revision_id": soup["revision_id"],
+        "prompt-exchanges": ("prompt_exchanges", {**pinned, "preview_digest": shown["preview_digest"]}),
+        "food-proposals": ("proposals", {"operation_id": "three", "base_revision": soup["revision_id"],
                                          "occurrence_id": line, "rank": False}),
     }
     for path, (name, body) in records.items():

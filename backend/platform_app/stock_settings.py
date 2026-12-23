@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 import hashlib
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Literal
 
 from platform_app.catalog import visible
@@ -16,10 +16,11 @@ class SettingChange(Mutation):
     scope: Literal["food", "category"]
     target: str = Field(min_length=1, max_length=128)
     mode: Mode | None
-    preview_token: str = Field(min_length=1, max_length=128)
+    preview_digest: str = Field(min_length=1, max_length=128)
 
 
-class Preview(Mutation):
+class Preview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     scope: Literal["food", "category"]
     target: str = Field(min_length=1, max_length=128)
     mode: Mode | None
@@ -51,15 +52,15 @@ def preview(c, h, p):
         next_mode = food_mode or category_mode or (learned.get(food["category_id"]) or {}).get("value") or default_mode(food)
         snapshot.append([food["id"], mode, next_mode, dict(own) if own else None, balances])
         affected.append(dict(id=food["id"], name=food["name"], mode=mode, next_mode=next_mode, origin=origin,
-                             overridden=bool(own and own["mode"]), balances=len(balances)))
-    token = hashlib.sha256(encode([h, p.scope, p.target, p.mode, dict(current) if current else None, snapshot]).encode()).hexdigest()
-    return dict(token=token, current=current["mode"] if current else None, affected=affected)
+                             overridden=bool(own and own["mode"]), balance_count=len(balances)))
+    digest = hashlib.sha256(encode([h, p.scope, p.target, p.mode, dict(current) if current else None, snapshot]).encode()).hexdigest()
+    return dict(preview_digest=digest, current=current["mode"] if current else None, affected=affected)
 
 
 def apply(c, actor, p):
     h = actor["household_id"]
     result = preview(c, h, p)
-    if p.preview_token != result["token"]:
+    if p.preview_digest != result["preview_digest"]:
         raise stale_edit("preview_changed", "Tracking settings or stock changed. Preview again.")
     execute(c, """INSERT INTO stock_settings(household_id,scope,target,mode,version)
         VALUES (:h,:s,:t,:m,1) ON CONFLICT(household_id,scope,target)

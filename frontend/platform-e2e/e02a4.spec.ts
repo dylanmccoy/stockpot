@@ -303,11 +303,12 @@ async function open(
       headers,
       data: {
         operation_id: randomUUID(),
-        revision_id: plan.revision_id,
+        base_revision: plan.revision_id,
         version: plan.version,
         scale: "2",
         selections: plan.selections,
         checked: [],
+        component_choices: [],
       },
     });
     expect(saved.status()).toBe(200);

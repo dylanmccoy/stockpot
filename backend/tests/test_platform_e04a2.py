@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 import yaml
 
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import discard_success, fail_after_write, platform, race_writes, recipe
+from tests.platform_fixtures import discard_success, fail_after_write, platform, purge_preview, race_writes, recipe
 from tests.test_platform_e04a1_shared import give
 
 SAUCE = "Make the sauce"
@@ -105,7 +105,7 @@ def test_preview_names_crossing_consumer(platform):
 
 def save_parent(client, parent, document, operation="edit"):
     return client.put("/api/recipes/" + parent["id"], json={
-        "operation_id": operation, "base_revision": parent["revision_id"], "document": document})
+        "operation_id": operation, "base_revision": parent["revision_id"], "document": fixtures.whole(document)})
 
 
 def test_repaired_preview_shows_child_and_handoff(platform):
@@ -527,8 +527,8 @@ def lifecycle(client, recipe, name, key, **fields):
 
 
 def removal(client, recipe, key):
-    confirmation = client.get(address(recipe, "/dependencies")).json()["confirmation"]
-    return lifecycle(client, recipe, "purge", key, confirmation=confirmation)
+    confirmation = purge_preview(client, address(recipe, ""))["preview_digest"]
+    return lifecycle(client, recipe, "purge", key, preview_digest=confirmation)
 
 
 @pytest.mark.parametrize("removed_parent", [0, 1])
@@ -557,10 +557,10 @@ def test_a_link_added_after_the_removal_preview_blocks_it(platform):
     client = platform.register()
     child = recipe(client, "sauce", {"title": "Sauce", "outputs": [{"label": "Sauce"}]})
     assert lifecycle(client, child, "archive", "archive").status_code == 200
-    stale = client.get(address(child, "/dependencies")).json()["confirmation"]
+    stale = purge_preview(client, address(child, ""))["preview_digest"]
     recipe(client, "late", {"title": "Pie", "components": [relinked_to(client, None, child)]})
 
-    refused = lifecycle(client, child, "purge", "purge", confirmation=stale)
+    refused = lifecycle(client, child, "purge", "purge", preview_digest=stale)
 
     assert refused.status_code == 409, refused.text
     assert opened(client, child["id"])["archived"] is True

@@ -18,6 +18,7 @@ from platform_app.interchange import (
     remap_for_import,
 )
 from platform_app.main import create_app
+from tests.platform_fixtures import whole
 
 
 CORE_YAML = """version: 1
@@ -711,13 +712,13 @@ def test_p02_source_import_id_and_ordinary_editor_round_trip(client, app):
     captured = client.post(
         "/api/imports",
         content=raw_html,
-        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "p02-src"},
+        headers={**alice, "Content-Type": "text/html", "X-Operation-Key": "p02-src"},
     )
     assert captured.status_code == 201
     draft = captured.json()
     approved = client.post(
         f"/api/imports/{draft['id']}/approve",
-        json={"operation_id": "p02-app", "revision": draft["revision"]},
+        json={"operation_id": "p02-app", "draft_id": draft["draft_id"]},
         headers=alice,
     ).json()
     recipe_id = approved["recipe_id"]
@@ -963,7 +964,7 @@ def test_p03_extracted_grouped_recipe_round_trip_single_representation(client, a
     captured = client.post(
         "/api/imports",
         content=raw_html,
-        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "p03-rt"},
+        headers={**alice, "Content-Type": "text/html", "X-Operation-Key": "p03-rt"},
     )
     assert captured.status_code == 201
     draft = captured.json()
@@ -980,7 +981,7 @@ def test_p03_extracted_grouped_recipe_round_trip_single_representation(client, a
         f"/api/imports/{draft['id']}/approve",
         json={
             "operation_id": "p03-approve",
-            "revision": draft["revision"],
+            "draft_id": draft["draft_id"],
             "reviewed_conflicts": True,
         },
         headers=alice,
@@ -1090,26 +1091,23 @@ def test_duplicate_temp_group_id_rejected_and_128_char_draft_group_approves(clie
         json={
             "operation_id": "dup-temp",
             "base_revision": created["revision_id"],
-            "document": {
-                "version": 1,
+            "document": whole({
                 "title": "Soup",
                 "ingredient_groups": [
                     {"id": "temp:sauce", "title": "Sauce"},
                     {"id": "temp:sauce", "title": "Glaze"},
                 ],
-                "ingredients": [],
-                "steps": [],
-            },
+            }),
         },
         headers=alice,
     )
-    assert dup.status_code == 422
+    assert dup.status_code == 422 and "group identity" in dup.text
 
     # Draft with a 128-char group ID still approves cleanly via temp:<uid>
     captured = client.post(
         "/api/imports",
         content=b"<html><h1>Long ID</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Steps</h2><ol><li>Stir</li></ol></html>",
-        headers={**alice, "Content-Type": "text/html", "X-Import-Key": "long-id"},
+        headers={**alice, "Content-Type": "text/html", "X-Operation-Key": "long-id"},
     ).json()
     long_id = "g" * 128
     long_doc = {
@@ -1126,7 +1124,7 @@ def test_duplicate_temp_group_id_rejected_and_128_char_draft_group_approves(clie
             {
                 "id": "rev-long",
                 "imp": captured["id"],
-                "parent": captured["revision"],
+                "parent": captured["draft_id"],
                 "doc": json.dumps(long_doc),
                 "actor": connection.execute(text("SELECT id FROM users WHERE username = 'alice'")).scalar_one(),
                 "time": "2026-12-18T00:00:00+00:00",
@@ -1138,7 +1136,7 @@ def test_duplicate_temp_group_id_rejected_and_128_char_draft_group_approves(clie
         )
     approved = client.post(
         f"/api/imports/{captured['id']}/approve",
-        json={"operation_id": "approve-long", "revision": "rev-long"},
+        json={"operation_id": "approve-long", "draft_id": "rev-long"},
         headers=alice,
     )
     assert approved.status_code == 200

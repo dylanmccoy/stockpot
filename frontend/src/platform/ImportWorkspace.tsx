@@ -19,7 +19,7 @@ import {
 } from "./api";
 import { isFinal, usePanelRequest } from "./usePanelRequest";
 
-type PendingCorrection = { id: string; revision: string; document: Document };
+type PendingCorrection = { id: string; draft_id: string; document: Document };
 type CachedImport = { document: Document; pending: PendingCorrection | null };
 
 type ImportItem = {
@@ -28,7 +28,7 @@ type ImportItem = {
   state: "review" | "approved" | "rejected";
 };
 type ImportDraft = ImportItem & {
-  revision: string;
+  draft_id: string;
   recipe_id: string | null;
   recipe_removed?: boolean;
   document: Document;
@@ -87,10 +87,10 @@ export function ImportWorkspace({
       const scope = "import:" + value.id;
       const cached =
         value.state === "review"
-          ? readPrivateDraft<CachedImport>(scope, value.revision, token)
+          ? readPrivateDraft<CachedImport>(scope, value.draft_id, token)
           : null;
       pending.current = cached?.value.pending ?? null;
-      if (cached && cached.revision !== value.revision && pending.current) {
+      if (cached && cached.revision !== value.draft_id && pending.current) {
         const sent = pending.current;
         try {
           const receipt = await write<ImportDraft>(
@@ -98,13 +98,13 @@ export function ImportWorkspace({
             "PUT",
             {
               operation_id: sent.id,
-              revision: sent.revision,
+              draft_id: sent.draft_id,
               document: sent.document,
             },
           );
           if (!receipt) return;
           if (
-            receipt.revision === value.revision &&
+            receipt.draft_id === value.draft_id &&
             JSON.stringify(canonicalizeDraftGroups(cached.value.document)) ===
               JSON.stringify(sent.document)
           ) {
@@ -121,9 +121,9 @@ export function ImportWorkspace({
         pending.current = null;
       }
       if (token !== sessionStorage.getItem("platform-token")) return;
-      setDraft(cached ? { ...value, revision: cached.revision } : value);
+      setDraft(cached ? { ...value, draft_id: cached.revision } : value);
       setDocument(cached?.value.document ?? value.document);
-      setLatest(cached && cached.revision !== value.revision ? value : null);
+      setLatest(cached && cached.revision !== value.draft_id ? value : null);
     },
     [token, write],
   );
@@ -142,9 +142,9 @@ export function ImportWorkspace({
       !latest &&
       !pending.current
     )
-      removePrivateDraft(scope, draft.revision);
+      removePrivateDraft(scope, draft.draft_id);
     else
-      writePrivateDraft(scope, draft.revision, token, {
+      writePrivateDraft(scope, draft.draft_id, token, {
         document,
         pending: pending.current,
       });
@@ -229,7 +229,7 @@ export function ImportWorkspace({
       method: "POST",
       headers: {
         "Content-Type": media,
-        "X-Import-Key": key(signature),
+        "X-Operation-Key": key(signature),
         "X-Source-Method": method,
         ...originHeader(origin),
       },
@@ -300,32 +300,32 @@ export function ImportWorkspace({
       JSON.stringify(normalizedDocument) === JSON.stringify(draft.document)
     )
       return draft;
-    if (!pending.current || pending.current.revision !== draft.revision) {
+    if (!pending.current || pending.current.draft_id !== draft.draft_id) {
       const signature = JSON.stringify([
         "edit",
         draft.id,
-        draft.revision,
+        draft.draft_id,
         normalizedDocument,
       ]);
       pending.current = {
         id: key(signature),
-        revision: draft.revision,
+        draft_id: draft.draft_id,
         document: normalizedDocument,
       };
     }
     const sent = pending.current;
-    writePrivateDraft("import:" + draft.id, draft.revision, token, {
+    writePrivateDraft("import:" + draft.id, draft.draft_id, token, {
       document,
       pending: sent,
     });
     try {
       const result = await write<ImportDraft>("/imports/" + draft.id, "PUT", {
         operation_id: sent.id,
-        revision: sent.revision,
+        draft_id: sent.draft_id,
         document: sent.document,
       });
       if (!result) return null;
-      removePrivateDraft("import:" + draft.id, draft.revision);
+      removePrivateDraft("import:" + draft.id, draft.draft_id);
       pending.current = null;
       setDraft(result);
       if (
@@ -341,7 +341,7 @@ export function ImportWorkspace({
     } catch (e) {
       if (isFinal(e)) {
         pending.current = null;
-        writePrivateDraft("import:" + draft.id, draft.revision, token, {
+        writePrivateDraft("import:" + draft.id, draft.draft_id, token, {
           document,
           pending: null,
         });
@@ -359,7 +359,7 @@ export function ImportWorkspace({
         "/imports/" + current.id + "/" + kind,
         "POST",
         {
-          revision: current.revision,
+          draft_id: current.draft_id,
           ...(kind === "approve"
             ? { reviewed_conflicts: reviewedConflicts }
             : {}),
@@ -370,7 +370,7 @@ export function ImportWorkspace({
       throw e;
     }
     if (!result) return;
-    removePrivateDraft("import:" + current.id, current.revision);
+    removePrivateDraft("import:" + current.id, current.draft_id);
     setDraft(result);
     setDocument(result.document);
   }
@@ -558,7 +558,7 @@ export function ImportWorkspace({
                       const selected = await write<ImportDraft>(
                         "/imports/" + current.id + "/candidate",
                         "POST",
-                        { revision: current.revision, index },
+                        { draft_id: current.draft_id, index },
                       ).catch(async (e: unknown) => {
                         await showLatest(e, current.id);
                         throw e;
@@ -651,7 +651,7 @@ export function ImportWorkspace({
           <LocalCheckPanel
             key={draft.id}
             importId={draft.id}
-            revision={draft.revision}
+            draftId={draft.draft_id}
             importState={draft.state}
           />
           {draft.state !== "review" && (
@@ -854,7 +854,7 @@ export function ImportWorkspace({
                   <button
                     type="button"
                     onClick={() => {
-                      removePrivateDraft("import:" + draft.id, draft.revision);
+                      removePrivateDraft("import:" + draft.id, draft.draft_id);
                       pending.current = null;
                       setDraft(latest);
                       setDocument(latest.document);
@@ -878,7 +878,7 @@ export function ImportWorkspace({
                         onClick={() => {
                           removePrivateDraft(
                             "import:" + draft.id,
-                            draft.revision,
+                            draft.draft_id,
                           );
                           pending.current = null;
                           setDraft(latest);

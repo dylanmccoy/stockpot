@@ -774,7 +774,8 @@ def delete_learning(connection, actor, payload):
     for about in (topic(actor, payload.capability), topic(actor, payload.capability, payload.subject)):
         operations.forget(connection, about, "This learning result was deleted")
     reset(connection, actor, payload)
-    return {"capability": payload.capability, "subject": payload.subject, "deleted": len(selected)}
+    return {"capability": payload.capability, "subject": payload.subject,
+            "deleted_count": len(selected)}
 
 def list_preferences(connection, actor, capability):
     household, owner = scope(actor, capability)

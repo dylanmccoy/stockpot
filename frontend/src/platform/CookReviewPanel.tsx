@@ -121,7 +121,7 @@ export function CookReviewPanel({
     const data = await write<Review>(
       "/recipes/" + recipeId + "/cook-reviews",
       "POST",
-      { revision_id: revision, version, choices },
+      { base_revision: revision, version, choices },
     );
     if (!data) return;
     changes.current++;

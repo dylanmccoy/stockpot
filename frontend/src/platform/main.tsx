@@ -67,8 +67,14 @@ type Screen =
 const empty = (): Document => ({
   version: 1,
   title: "",
+  convention: null,
+  ingredient_groups: [],
   ingredients: [],
+  instruction_groups: [],
   steps: [],
+  engineering: null,
+  outputs: [],
+  components: [],
 });
 
 /** The sign-in that started a request is over, so its outcome is not this page's to report. */

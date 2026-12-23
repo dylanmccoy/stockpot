@@ -32,12 +32,12 @@ def client(app):
 
 def capture(client, auth, key="capture", body=HTML, media="text/html", **headers):
     return client.post("/api/imports", content=body, headers={
-        **auth, "Content-Type": media, "X-Import-Key": key, **headers})
+        **auth, "Content-Type": media, "X-Operation-Key": key, **headers})
 
 
 def decision(client, auth, draft, kind, key):
     return client.post(f"/api/imports/{draft['id']}/{kind}", headers=auth,
-                       json={"operation_id": key, "revision": draft["revision"]})
+                       json={"operation_id": key, "draft_id": draft["draft_id"]})
 
 
 def test_capture_review_approve_and_replay(client, app):
@@ -56,7 +56,7 @@ def test_capture_review_approve_and_replay(client, app):
     assert client.get(f"/api/imports/{draft['id']}/source", headers=auth).content == HTML
     doc = draft["document"]
     doc["ingredients"][0]["text"] = "Sea salt"
-    body = {"operation_id": "correct", "revision": draft["revision"], "document": doc}
+    body = {"operation_id": "correct", "draft_id": draft["draft_id"], "document": doc}
     corrected = client.put(f"/api/imports/{draft['id']}", json=body, headers=auth).json()
     assert corrected["original_document"]["ingredients"][0]["text"] == "Salt"
     assert corrected["document"]["ingredients"][0]["text"] == "Sea salt"
@@ -166,7 +166,20 @@ def test_concurrent_corrections_conflict(client, app):
         with TestClient(app) as other:
             document = {**first["document"], "title": f"Soup {i}"}
             return other.put("/api/imports/" + first["id"], headers=auth, json={
-                "operation_id": f"edit-{i}", "revision": first["revision"],
+                "operation_id": f"edit-{i}", "draft_id": first["draft_id"],
                 "document": document}).status_code
     with ThreadPoolExecutor(max_workers=2) as pool:
         assert sorted(pool.map(edit, range(2))) == [200, 409]
+
+
+def test_a_correction_names_every_field(client):
+    auth = register(client)
+    draft = capture(client, auth).json()
+    url = "/api/imports/" + draft["id"]
+    for field in draft["document"]:
+        document = {name: value for name, value in draft["document"].items() if name != field}
+        refused = client.put(url, headers=auth, json={"operation_id": field, "draft_id": draft["draft_id"],
+                                                      "document": document})
+        assert refused.status_code == 422, field
+        assert field == "title" or "Missing: " + field in refused.text
+    assert client.get(url, headers=auth).json() == draft
