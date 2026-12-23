@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { EngineeringInput, Recipe } from "./api";
 import { renderPanel, serve } from "./fakeServer";
@@ -72,24 +72,24 @@ beforeEach(() => {
 });
 
 function page(over: Partial<Parameters<typeof RecipePage>[0]> = {}) {
-  const act = vi.fn();
+  const does = vi.fn();
   return (
     <RecipePage
       recipe={dinner()}
       kitchen={false}
       plan={null}
-      onPlan={act}
-      onCook={act}
-      onChange={act}
-      onReload={act}
-      onOpen={act}
-      onEdit={act}
-      onConvert={act}
-      onHistory={act}
-      onInterchange={act}
-      onImport={act}
-      onImage={act}
-      onLibrary={act}
+      onPlan={does}
+      onCook={does}
+      onChange={does}
+      onReload={does}
+      onOpen={does}
+      onEdit={does}
+      onConvert={does}
+      onHistory={does}
+      onInterchange={does}
+      onImport={does}
+      onImage={does}
+      onLibrary={does}
       {...over}
     />
   );
@@ -97,10 +97,13 @@ function page(over: Partial<Parameters<typeof RecipePage>[0]> = {}) {
 const linked = () =>
   within(screen.getByRole("region", { name: "Outputs and linked recipes" }));
 /** The plan has loaded once Print stops waiting for it. */
-const loaded = () =>
-  waitFor(() =>
+const loaded = async () => {
+  await waitFor(() =>
     expect(screen.getByRole("button", { name: "Print" })).toBeEnabled(),
   );
+  // The page outside the format hears of the plan in an effect.
+  await act(async () => {});
+};
 
 test.each(["none", "draft", "complete"] as const)(
   "a saved plan's linked amounts stand beside the written ones, on the page and in kitchen view (graph: %s)",
