@@ -16,7 +16,7 @@ from platform_app import imports, import_routes, public_url, selection, stages
 from platform_app.main import create_app
 from platform_app.queue_client import Provider
 from platform_app.selection_benchmark import replay
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests.platform_fixtures import fail_after_write, purge_preview, race_writes, restore_backup
 from tests.test_platform_p01 import register
 from tests.test_platform_p07 import URL, Remote, page

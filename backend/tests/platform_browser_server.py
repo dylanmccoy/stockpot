@@ -10,11 +10,12 @@ from threading import Event, Thread
 
 import uvicorn
 
-from platform_app import import_routes, imports
+from platform_app import import_routes, imports, queue_client
 from platform_app.main import create_app
 from platform_app.public_url import FetchError
 from platform_app.queue_client import Provider
-from platform_app.worker import Worker, run
+from platform_app.worker import run
+from platform_app.worker_ticks import Worker
 from tests.fake_queue import FakeQueue
 
 
@@ -209,7 +210,9 @@ def answer(queue, job):
 def main():
     import_routes.fetch_public = fixture_fetch
     imports.extract_cards = newer_extractor()
-    with TemporaryDirectory(prefix="stockpot-platform-browser-") as directory:
+    queue_client.retry_delay = lambda backoff: 0.05  # The fake queue answers at once.
+    memory = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None  # Otherwise each save waits for the disk.
+    with TemporaryDirectory(prefix="stockpot-platform-browser-", dir=memory) as directory:
         database = Path(directory).resolve() / "platform.sqlite"
         queue, stop = FakeQueue(), Event()
         queue.on_submit = lambda job: answer(queue, job)
@@ -221,7 +224,7 @@ def main():
         app = create_app(database, "p01-fixture", inference=provider)
         worker = None
         if provider:
-            worker = Thread(target=run, args=(Worker(app.state.engine, provider), database, stop, 0.2))
+            worker = Thread(target=run, args=(Worker(app.state.engine, provider), database, stop, 0.02))
             worker.start()
         try:
             uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PLATFORM_TEST_API_PORT", "8019")))

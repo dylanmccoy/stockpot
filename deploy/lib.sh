@@ -274,7 +274,7 @@ deploy_wait_health() {
     if deploy_http_ok "http://127.0.0.1:$port/api/health"; then
       return 0
     fi
-    sleep 0.5
+    sleep 0.1
   done
   return 1
 }

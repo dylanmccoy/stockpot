@@ -21,7 +21,7 @@ from platform_app.database import read_transaction, write_transaction
 from platform_app.evaluation import _block_network
 from platform_app.queue_client import Provider
 from platform_app.recipes import encode
-from platform_app.worker import Worker
+from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, purge_preview, queue
 
