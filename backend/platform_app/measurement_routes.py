@@ -17,7 +17,7 @@ def install(app, authenticate, engine):
     @app.get("/api/measurements/accounting")
     def accounting_preferences(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return read_accounting(connection, actor)
+            return {"preferences": read_accounting(connection, actor)}
 
     @app.post("/api/measurements/accounting")
     def remember_accounting(payload: AccountingPreference, actor=Depends(authenticate)):
@@ -26,7 +26,7 @@ def install(app, authenticate, engine):
     @app.get("/api/measurements/evidence")
     def measurement_evidence(food: str | None = Query(default=None, max_length=300), actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return list_evidence(connection, actor, food)
+            return {"evidence": list_evidence(connection, actor, food)}
 
     @app.post("/api/measurements/evidence")
     def record_measurement_evidence(payload: ObservationInput, actor=Depends(authenticate)):
@@ -35,7 +35,7 @@ def install(app, authenticate, engine):
     @app.get("/api/measurements/candidates")
     def measurement_candidates(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return recipe_candidates(connection, actor)
+            return {"candidates": recipe_candidates(connection, actor)}
 
     @app.post("/api/measurements/temperature")
     def convert_temperature(payload: Temperature, actor=Depends(authenticate)):

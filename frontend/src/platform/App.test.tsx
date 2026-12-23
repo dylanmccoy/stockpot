@@ -839,7 +839,9 @@ test("signing out from food stock signs back in to the library", async () => {
           ? { token: "bob" }
           : url === "/api/logout"
             ? { ok: true }
-            : [],
+            : url.startsWith("/api/stock")
+              ? { foods: [] }
+              : [],
     })),
   );
   const user = userEvent.setup();

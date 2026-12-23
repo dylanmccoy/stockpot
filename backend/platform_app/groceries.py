@@ -430,9 +430,9 @@ def install(app, authenticate, engine):
     @app.get("/api/groceries")
     def lists(recipe_id: str | None = None, actor=Depends(authenticate)):
         with read_transaction(engine) as c:
-            return [dict(r) for r in execute(c, """SELECT id,recipe_id,revision_id,plan_version,version,created_at
+            return {"grocery_lists": [dict(r) for r in execute(c, """SELECT id,recipe_id,revision_id,plan_version,version,created_at
                 FROM grocery_lists WHERE household_id=:h AND actor_id=:a AND (:r IS NULL OR recipe_id=:r)
-                ORDER BY created_at DESC,id""", h=actor["household_id"], a=actor["id"], r=recipe_id).mappings()]
+                ORDER BY created_at DESC,id""", h=actor["household_id"], a=actor["id"], r=recipe_id).mappings()]}
 
     @app.get("/api/groceries/{identity}")
     def get(identity: str, actor=Depends(authenticate)):

@@ -339,7 +339,7 @@ def test_archive_and_purge_add_no_demand_or_stock(client):
         assert lifecycle(client, auth, archived, "purge", f"p{number}",
                          confirmation=confirmation).status_code == 200
     stock = client.get("/api/stock", headers=auth)
-    assert stock.status_code == 200 and not stock.json(), stock.text
+    assert stock.status_code == 200 and stock.json() == {"foods": []}, stock.text
     assert demand() == {"grocery_lists": 0, "stock_balances": 0, "stock_changes": 0}
 
 

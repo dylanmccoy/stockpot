@@ -176,7 +176,11 @@ export function FoodPicker({
   const search = () =>
     run(async () =>
       setResults(
-        await read<Food[]>("/catalog/search?q=" + encodeURIComponent(query)),
+        (
+          await read<{ foods: Food[] }>(
+            "/catalog/search?q=" + encodeURIComponent(query),
+          )
+        )?.foods ?? null,
       ),
     );
   const create = () =>
@@ -343,7 +347,11 @@ export function FoodPicker({
             onClick={() =>
               void run(async () =>
                 setCategories(
-                  (await read<Category[]>("/catalog/categories")) ?? [],
+                  (
+                    await read<{ categories: Category[] }>(
+                      "/catalog/categories",
+                    )
+                  )?.categories ?? [],
                 ),
               )
             }
@@ -409,6 +417,10 @@ export function CatalogPanel({
   const [requestedUnit, setRequestedUnit] = useState("");
   const [substituteUnit, setSubstituteUnit] = useState("");
   const [note, setNote] = useState("");
+  async function readCategories() {
+    const found = await read<{ categories: Category[] }>("/catalog/categories");
+    return found?.categories ?? null;
+  }
   async function open(id: string) {
     const food = await read<Detail>("/catalog/foods/" + encodeURIComponent(id));
     if (!food) return;
@@ -445,9 +457,11 @@ export function CatalogPanel({
         onClick={() =>
           void run(async () =>
             setResults(
-              (await read<Food[]>(
-                "/catalog/search?q=" + encodeURIComponent(query),
-              )) ?? [],
+              (
+                await read<{ foods: Food[] }>(
+                  "/catalog/search?q=" + encodeURIComponent(query),
+                )
+              )?.foods ?? [],
             ),
           )
         }
@@ -598,9 +612,7 @@ export function CatalogPanel({
         type="button"
         disabled={busy}
         onClick={() =>
-          void run(async () =>
-            setCategories(await read<Category[]>("/catalog/categories")),
-          )
+          void run(async () => setCategories(await readCategories()))
         }
       >
         Show categories
@@ -629,7 +641,7 @@ export function CatalogPanel({
             });
             if (!created) return;
             setCategoryName("");
-            setCategories(await read<Category[]>("/catalog/categories"));
+            setCategories(await readCategories());
           })
         }
       >
@@ -641,7 +653,10 @@ export function CatalogPanel({
         disabled={busy}
         onClick={() =>
           void run(async () =>
-            setAttention(await read<Attention[]>("/catalog/attention")),
+            setAttention(
+              (await read<{ recipes: Attention[] }>("/catalog/attention"))
+                ?.recipes ?? null,
+            ),
           )
         }
       >

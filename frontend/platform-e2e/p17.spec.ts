@@ -155,5 +155,5 @@ test("joint stock choices and editable grocery packages survive reload", async (
   await expect(page.getByLabel("Package size (g)")).toHaveValue("1000");
   await expect(page.getByLabel("Mark for purchase")).toBeChecked();
   const stock = await request.get("/api/stock/history/food:flour", { headers });
-  expect(await stock.json()).toEqual([]);
+  expect(await stock.json()).toEqual({ changes: [] });
 });

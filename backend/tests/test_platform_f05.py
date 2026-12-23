@@ -58,12 +58,12 @@ def test_measurement_routes_preserve_contracts(platform):
     assert saved.json() == evidence(saved.json()["id"])
     pref = alice.post(ACCOUNTING, json=PREF)
     assert pref.status_code == 200 and pref.json() == GRAMS
-    for path, expected in ((EVIDENCE, saved.json()), (ACCOUNTING, SAVED)):
+    for path, name, expected in ((EVIDENCE, "evidence", saved.json()), (ACCOUNTING, "preferences", SAVED)):
         response = alice.get(path)
-        assert response.status_code == 200 and response.json() == [expected]
-        assert bob.get(path).json() == []
-    assert alice.get(EVIDENCE, params={"food": " flour "}).json() == [saved.json()]
-    assert alice.get(EVIDENCE, params={"food": "Butter"}).json() == []
+        assert response.status_code == 200 and response.json() == {name: [expected]}
+        assert bob.get(path).json() == {name: []}
+    assert alice.get(EVIDENCE, params={"food": " flour "}).json()["evidence"] == [saved.json()]
+    assert alice.get(EVIDENCE, params={"food": "Butter"}).json()["evidence"] == []
     assert alice.get(EVIDENCE, params={"food": "x" * 301}).status_code == 422
 
 
@@ -138,7 +138,7 @@ def assert_single_effect(instance, path, result):
 def test_discarded_evidence_response_and_actor_scope(platform):
     alice, bob = platform.register(), platform.register("bob")
     fixtures.discard_success(lambda: alice.post(EVIDENCE, json=MEASURE))
-    original, = alice.get(EVIDENCE).json()
+    original, = alice.get(EVIDENCE).json()["evidence"]
     replay = alice.post(EVIDENCE, json=MEASURE)
     assert replay.status_code == 200 and replay.json() == original
     assert_single_effect(platform, EVIDENCE, original)
@@ -148,8 +148,8 @@ def test_discarded_evidence_response_and_actor_scope(platform):
     assert effects(platform) == before
     other = bob.post(EVIDENCE, json=MEASURE)
     assert other.status_code == 200 and other.json()["id"] != original["id"]
-    assert bob.get(EVIDENCE).json() == [other.json()]
-    assert alice.get(EVIDENCE).json() == [original]
+    assert bob.get(EVIDENCE).json()["evidence"] == [other.json()]
+    assert alice.get(EVIDENCE).json()["evidence"] == [original]
 
 
 def test_accounting_replay_and_changed_key(platform):
@@ -161,12 +161,12 @@ def test_accounting_replay_and_changed_key(platform):
     for path, body in ((ACCOUNTING, {**PREF, "unit": "oz"}), (EVIDENCE, {**MEASURE, "operation_id": "pref"})):
         conflict = alice.post(path, json=body)
         assert conflict.status_code == 409 and conflict.json() == CONFLICT
-    assert alice.get(ACCOUNTING).json() == [SAVED] and effects(platform) == before
+    assert alice.get(ACCOUNTING).json()["preferences"] == [SAVED] and effects(platform) == before
     ounces = alice.post(ACCOUNTING, json={**PREF, "operation_id": "new", "unit": "oz"})
     assert ounces.json() == {**GRAMS, "unit": "oz"}
     current = effects(platform)
     assert alice.post(ACCOUNTING, json=PREF).json() == GRAMS
-    assert alice.get(ACCOUNTING).json() == [{**SAVED, "unit": "oz"}]
+    assert alice.get(ACCOUNTING).json()["preferences"] == [{**SAVED, "unit": "oz"}]
     assert len(current["observations"]) == 2 and effects(platform) == current
 
 
@@ -177,7 +177,7 @@ def test_concurrent_measurement_retries(platform, path, body):
         platform.app.state.engine, lambda: alice.post(path, json=body), lambda: second.post(path, json=body))
     assert first.status_code == retry.status_code == 200
     assert first.json() == retry.json()
-    assert alice.get(path).json() == [first.json() if path == EVIDENCE else SAVED]
+    assert alice.get(path).json() == ({"evidence": [first.json()]} if path == EVIDENCE else {"preferences": [SAVED]})
     assert_single_effect(platform, path, first.json())
 
 
@@ -188,7 +188,7 @@ def test_measurement_failure_rolls_back(platform, path, body):
     with fixtures.fail_after_write(platform.app.state.engine):
         with pytest.raises(IntegrityError, match="fixture failure"):
             alice.post(path, json=body)
-    assert alice.get(path).json() == [] and effects(platform) == before
+    assert list(alice.get(path).json().values()) == [[]] and effects(platform) == before
     saved = alice.post(path, json=body)
     assert saved.status_code == 200
     assert_single_effect(platform, path, saved.json())
@@ -218,7 +218,7 @@ def test_evidence_correction_replays_after_supersession(platform):
                   "to_amount": {"value": "125", "unit": "g"}}
     corrected = alice.post(EVIDENCE, json=correction).json()
     assert corrected["to_amount"]["value"] == "125" and corrected["supersedes"] == original["id"]
-    assert alice.get(EVIDENCE).json() == [corrected]
+    assert alice.get(EVIDENCE).json()["evidence"] == [corrected]
     latest = alice.post(EVIDENCE, json={**MEASURE, "operation_id": "latest",
                                        "supersedes": corrected["id"]}).json()
     before = effects(platform)
@@ -228,7 +228,7 @@ def test_evidence_correction_replays_after_supersession(platform):
     assert alice.post(EVIDENCE, json=correction).json() == corrected
     stale = alice.post(EVIDENCE, json={**correction, "operation_id": "stale"})
     assert stale.status_code == 409 and stale.json() == {"detail": "Evidence changed or belongs to another household"}
-    assert alice.get(EVIDENCE).json() == [latest] and effects(platform) == before
+    assert alice.get(EVIDENCE).json()["evidence"] == [latest] and effects(platform) == before
 
 
 def test_measurement_restart_and_restore(tmp_path):
@@ -245,9 +245,9 @@ def test_measurement_restart_and_restore(tmp_path):
     def check(path):
         with fixtures.installation(path) as reopened:
             client = reopened.login()
-            assert client.get(EVIDENCE).json() == [saved]
+            assert client.get(EVIDENCE).json()["evidence"] == [saved]
             assert saved["food_id"] == food["id"]
-            assert client.get(ACCOUNTING).json() == [{**SAVED, "food_key": "id:" + food["id"]}]
+            assert client.get(ACCOUNTING).json()["preferences"] == [{**SAVED, "food_key": "id:" + food["id"]}]
             for url, body, expected in cases:
                 assert client.post(url, json=body).json() == expected
             assert effects(reopened) == before
@@ -262,7 +262,7 @@ def test_measurement_restart_and_restore(tmp_path):
 def test_applying_accounting_is_read_only(platform):
     alice = platform.register()
     fixtures.stock(alice)
-    stock = alice.get("/api/stock").json()
+    stock = alice.get("/api/stock").json()["foods"]
     recipe = fixtures.recipe(alice, document={
         "title": "Flour", "convention": "metric", "ingredients": [{
             "text": "1 cup sifted flour", "interpretation": {"requirements": [{"choices": [
@@ -278,5 +278,5 @@ def test_applying_accounting_is_read_only(platform):
     line, = response.json()["lines"].values()
     assert line[0]["text"] == "120 g"
     assert alice.get(url).json() == recipe
-    assert alice.get("/api/stock").json() == stock
+    assert alice.get("/api/stock").json()["foods"] == stock
     assert effects(platform) == before

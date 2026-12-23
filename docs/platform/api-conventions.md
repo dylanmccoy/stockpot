@@ -81,13 +81,17 @@ Revisit the version rule before anything outside this repository calls the API.
 
 | Where | Now | Rule |
 | --- | --- | --- |
+| Routes and fields named `fork`, `cook-plan`, `cooks`, `conversions`, `occurrence_id`, `stage` or `receipts` | Names the glossary avoids | [Names](#names) |
 | Error replies | No `code`, and many send `detail` as plain text. The client compares the text "Recipe changed" | [Errors](#errors) |
 | Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
 | Stock changes and package counts | `expected_version`, `expected_default_version` | [Stale edits](#stale-edits) |
 | Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |
-| `/conversions/{id}/decision` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |
+| Cooking plan, cook reviews, diagram layout, measurements | `revision_id` holds the recipe revision the edit started from | [Stale edits](#stale-edits) |
+| Prompt exchanges | `prompt_sha256` for the previewed prompt | [Stale edits](#stale-edits) |
+| `/conversions/{id}/decision` and `/evaluation-runs/{id}/resolve` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |
 | Foods | Lifecycle called `status` | [Approvals and states](#approvals-and-states) |
-| Most lists, including recipes, meals and groceries | Bare arrays | [Lists](#lists) |
-| Evaluation runs | Stops at 50 without saying so | [Lists](#lists) |
+| Lists of recipes, meals, cook records, cook reviews, engineering conversions, prompt exchanges, imports and image sources, and `/components/review` | Bare arrays | [Lists](#lists) |
+| Evaluation runs and food proposals | Stop at 50 without saying so | [Lists](#lists) |
+| Catalog search, a food's stock history in the catalog, and earlier imports of the same address | Stop at 20 without saying so | [Lists](#lists) |
 | Starting an import | Key sent as `X-Import-Key` | [Retried writes](#retried-writes) |
 | Deleting an import | Key sent as a header with no upload | [Retried writes](#retried-writes) |

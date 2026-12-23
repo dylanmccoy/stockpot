@@ -294,11 +294,11 @@ function FoodPicker({
     if (!query.trim()) return;
     const asked = ++searches.current;
     try {
-      const found = await read<Food[]>(
+      const found = await read<{ foods: Food[] }>(
         "/catalog/search?q=" + encodeURIComponent(query),
       );
       if (!found || asked !== searches.current) return;
-      setResults(found);
+      setResults(found.foods);
       setError("");
     } catch (e) {
       if (asked === searches.current) setError(errorText(e));

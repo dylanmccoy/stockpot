@@ -43,17 +43,17 @@ def install(app, authenticate, engine):
                     result.append(dict(id=food["id"], name=food["name"], form=food["form"], category_id=food["category_id"],
                                        mode=mode, origin=origin, balances=active, states=sorted(states),
                                        package_sizes=package_sizes))
-            return result
+            return {"foods": result}
 
     @app.get("/api/stock/history/{food_id}")
     def history(food_id: str, actor=Depends(authenticate)):
         h = actor["household_id"]
         with read_transaction(engine) as c:
             stock.setting(c, h, food_id)
-            return [dict(r) for r in execute(c, """SELECT sc.*,u.username AS actor,
+            return {"changes": [dict(r) for r in execute(c, """SELECT sc.*,u.username AS actor,
                 (SELECT id FROM stock_changes rev WHERE rev.reverses_id=sc.id) AS reversed_by
                 FROM stock_changes sc JOIN users u ON u.id=sc.actor_id
-                WHERE sc.household_id=:h AND sc.food_id=:f ORDER BY sc.sequence DESC""", h=h, f=food_id).mappings()]
+                WHERE sc.household_id=:h AND sc.food_id=:f ORDER BY sc.sequence DESC""", h=h, f=food_id).mappings()]}
 
     @app.post("/api/stock/change")
     def change(payload: stock.Change, actor=Depends(authenticate)):
