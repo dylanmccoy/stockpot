@@ -57,7 +57,7 @@ const lemonTerms = [
 function review(
   terms: Term[] | null = lemonTerms,
   changes: Partial<SpanReview> = {},
-  ranking: Partial<SpanReview["ranking"]> = {},
+  ranking: Partial<NonNullable<SpanReview["ranking"]>> = {},
 ): SpanReview {
   return {
     id: "p",
@@ -68,13 +68,12 @@ function review(
     worker: { alive: true },
     frozen: { text: LEMON, conflict: null },
     ranking: {
-      state: "complete",
+      ...fake.job(ranking.state ?? "complete"),
       attempt: 1,
-      problem: null,
-      reason: null,
-      can_rank: false,
       ...ranking,
     },
+    can_rank: false,
+    ranking_blocked: null,
     review: terms && { terms },
     suggestions: { knowledge: null, tracking: null },
     challenge: null,
@@ -340,7 +339,7 @@ test("retries one part", async () => {
   );
   await screen.findByText("Queued to send.");
   expect(posted()[0][1]).toEqual(
-    expect.objectContaining({ after_attempt: 1, term: 0 }),
+    expect.objectContaining({ job_id: "j", term: 0 }),
   );
 });
 

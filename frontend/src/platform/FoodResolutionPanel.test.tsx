@@ -21,7 +21,7 @@ const food = (
 
 function proposal(
   changes: Partial<FoodProposal> = {},
-  ranking: Partial<FoodProposal["ranking"]> = {},
+  ranking: Partial<NonNullable<FoodProposal["ranking"]>> | null = null,
 ): FoodProposal {
   return {
     id: "p",
@@ -82,15 +82,14 @@ function proposal(
         },
       ],
     },
-    ranking: {
-      state: "not_sent",
-      attempt: 0,
-      problem: null,
-      reason: null,
-      can_rank: true,
+    ranking: ranking && {
+      ...fake.job(ranking.state ?? "complete"),
+      attempt: 1,
       result: null,
       ...ranking,
     },
+    can_rank: true,
+    ranking_blocked: null,
     ...changes,
   };
 }
@@ -180,11 +179,9 @@ test("opening asks for nothing", async () => {
 
 test("groups the comparison", async () => {
   const base = proposal(
-    {},
+    { can_rank: false },
     {
       state: "complete",
-      attempt: 1,
-      can_rank: false,
       result: {
         decision: "ranked",
         food_ids: ["food:yellow-onion", "food:onion"],
@@ -322,10 +319,8 @@ test("shows why an answer was rejected", async () => {
       {},
       {
         state: "failed",
-        attempt: 1,
         problem: "invalid_result",
         reason: "The answer named the same food twice.",
-        can_rank: true,
       },
     ),
   );
@@ -341,42 +336,36 @@ test("shows why an answer was rejected", async () => {
 });
 
 test.each([
+  "Local AI is not configured",
+  "No catalog food matches this wording.",
+])("a line that cannot be ranked says %s", async (ranking_blocked) => {
+  await open(proposal({ can_rank: false, ranking_blocked }));
+  expect(screen.getByRole("status")).toHaveTextContent(ranking_blocked);
+  expect(
+    screen.getByRole("button", { name: "Choose Onion (fresh) for 1 onion" }),
+  ).toBeEnabled();
+  expect(
+    screen.getByRole("button", { name: "Rank with local AI: 1 onion" }),
+  ).toBeDisabled();
+});
+
+test.each([
+  [{ state: "queued" as const }, "Queued to send."],
+  [{ state: "uncertain" as const }, "The queue may already hold this request."],
   [
-    {
-      state: "not_sent",
-      reason: "Local AI is not configured",
-      can_rank: false,
-    },
-    "Local AI is not configured",
-  ],
-  [
-    {
-      state: "not_sent",
-      reason: "No catalog food matches this wording.",
-      can_rank: false,
-    },
-    "No catalog food matches",
-  ],
-  [{ state: "queued", attempt: 1 }, "Queued to send."],
-  [
-    { state: "uncertain", attempt: 1 },
-    "The queue may already hold this request.",
-  ],
-  [
-    { state: "submitted", attempt: 1, problem: "poll_failed" },
+    { state: "submitted" as const, problem: "poll_failed" },
     "Cannot reach the local queue.",
   ],
   [
     {
-      state: "failed",
-      attempt: 1,
+      state: "failed" as const,
       problem: "remote_failed",
       reason: "out of memory",
     },
     "Ranking failed. out of memory",
   ],
   [
-    { state: "complete", attempt: 1, result: { decision: "unknown" as const } },
+    { state: "complete" as const, result: { decision: "unknown" as const } },
     "could not tell",
   ],
 ])("status text %#", async (ranking, message) => {
@@ -390,10 +379,6 @@ test.each([
   ).toBeEnabled();
   const stopped = screen.queryByText(/worker is not running/);
   expect(!!stopped).toBe(["queued", "submitted"].includes(ranking.state));
-  if ("can_rank" in ranking)
-    expect(
-      screen.getByRole("button", { name: "Rank with local AI: 1 onion" }),
-    ).toBeDisabled();
 });
 
 test("an unavailable candidate cannot be chosen", async () => {

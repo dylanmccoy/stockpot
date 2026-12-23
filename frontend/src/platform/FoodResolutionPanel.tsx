@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FoodPicker } from "./Catalog";
-import type { Line, Recipe } from "./api";
+import type { Job, Line, Recipe } from "./api";
 import type { Interpretation } from "./IngredientReview";
 import { refusedDetail, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
@@ -49,17 +49,18 @@ export type FoodProposal = {
   unavailable: Record<string, string>;
   /** A count whose unit nobody could read, as in "1 head". Approval leaves it unresolved. */
   unread_amount?: string | null;
-  ranking: {
-    state: string;
-    attempt: number;
-    problem: string | null;
-    reason: string | null;
-    can_rank: boolean;
-    result:
-      | { decision: "ranked"; food_ids: string[] }
-      | { decision: "none" | "unknown" }
-      | null;
-  };
+  ranking:
+    | (Job & {
+        attempt: number;
+        result:
+          | { decision: "ranked"; food_ids: string[] }
+          | { decision: "none" | "unknown" }
+          | null;
+      })
+    | null;
+  can_rank: boolean;
+  /** Why a first ranking cannot be asked for. */
+  ranking_blocked: string | null;
   configured: boolean;
   worker: { alive: boolean };
 };
@@ -70,7 +71,6 @@ const DISCLOSURE =
   "computer, which may keep them.";
 const samePosition = (a: Position, b: Position) =>
   a.requirement === b.requirement && a.choice === b.choice;
-const LIVE = ["queued", "sending", "submitted"];
 const MATCH_GROUPS = [
   ["exact", "Same food", "The same food"],
   [
@@ -88,11 +88,10 @@ const ordinal = (rank: number) =>
   rank +
   (["st", "nd", "rd"][((((rank + 90) % 100) - 10) % 10) - 1] ?? "th");
 
-function statusText(ranking: FoodProposal["ranking"]) {
+function statusText({ ranking, ranking_blocked }: FoodProposal) {
+  if (!ranking) return ranking_blocked ?? "Not ranked.";
   const reason = ranking.reason ?? "";
   switch (ranking.state) {
-    case "not_sent":
-      return reason || "Not ranked.";
     case "queued":
       return ranking.problem === "queue_unreachable"
         ? "Waiting for the local queue to be reachable."
@@ -339,7 +338,7 @@ export function FoodResolutionPanel({
     }
   }
 
-  const live = open && !!view && LIVE.includes(view.ranking.state);
+  const live = open && !!view && view.ranking?.done === false;
   const viewId = view?.id;
   usePoll({
     watch: live && viewId ? viewId : null,
@@ -348,7 +347,7 @@ export function FoodResolutionPanel({
   });
 
   const ranked =
-    view?.ranking.result?.decision === "ranked"
+    view?.ranking?.result?.decision === "ranked"
       ? view.ranking.result.food_ids
       : [];
   // `outdated`: the comparison is for another revision than this page. `behind`: the recipe was saved elsewhere.
@@ -493,14 +492,13 @@ export function FoodResolutionPanel({
                         </label>
                       </fieldset>
                     )}
-                    <p role="status">{statusText(view.ranking)}</p>
-                    {LIVE.includes(view.ranking.state) &&
-                      !view.worker.alive && (
-                        <p>
-                          The background worker is not running, so nothing will
-                          progress.
-                        </p>
-                      )}
+                    <p role="status">{statusText(view)}</p>
+                    {view.ranking?.done === false && !view.worker.alive && (
+                      <p>
+                        The background worker is not running, so nothing will
+                        progress.
+                      </p>
+                    )}
                     {!!ranked.length && (
                       <>
                         <h4>Local AI ranking</h4>
@@ -516,27 +514,27 @@ export function FoodResolutionPanel({
                       </>
                     )}
                     {!stale &&
-                      view.ranking.state !== "complete" &&
-                      !LIVE.includes(view.ranking.state) && (
+                      view.ranking?.state !== "complete" &&
+                      view.ranking?.done !== false && (
                         <>
-                          {!view.ranking.attempt && view.ranking.can_rank && (
+                          {!view.ranking && view.can_rank && (
                             <p>{DISCLOSURE}</p>
                           )}
                           <button
                             type="button"
-                            disabled={busy || !view.ranking.can_rank}
+                            disabled={busy || !view.can_rank}
                             aria-label={
-                              (view.ranking.attempt
+                              (view.ranking
                                 ? "Retry ranking: "
                                 : "Rank with local AI: ") + line.text
                             }
                             onClick={() =>
                               void act("rank", {
-                                after_attempt: view.ranking.attempt,
+                                job_id: view.ranking?.job_id ?? null,
                               })
                             }
                           >
-                            {view.ranking.attempt
+                            {view.ranking
                               ? "Retry ranking"
                               : "Rank with local AI"}
                           </button>
