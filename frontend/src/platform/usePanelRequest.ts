@@ -111,7 +111,7 @@ const sessionToken = () => sessionStorage.getItem("platform-token");
  * - `write` sends an idempotency key. An identical retry repeats the key until the
  *   server settles it. A body with its own `operation_id` keeps that one. `onSaved`
  *   runs once the save is acknowledged, even if the panel has closed since. Use it
- *   to drop the draft this tab kept, not to change what is on screen.
+ *   to drop the draft this tab kept or to tell the parent, not to change what is on screen.
  * - `run` does one action at a time and ignores others meanwhile. It shows what the
  *   action throws, and signs out on a 401 from an upload that cannot use `write`.
  *   Call the hook again for an action that may overlap.

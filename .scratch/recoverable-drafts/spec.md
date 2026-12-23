@@ -45,7 +45,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 `draft` is what the screen uses:
 
 - `open(saved, proposed?)` restores this tab's copy or starts a draft. `start(saved)` drops the draft and edits `saved` as it stands.
-- `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the draft changed after the confirmed save was first sent.
+- `change(value)`, then `save()`, which gives `{ saved, edited }`. `edited` means the draft holds changes made after the confirmed save was sent.
 - `review(latest)`, then `keep()` or `start(latest)`.
 - `discard()` drops this tab's copy. `close()` leaves it.
 - `value`, `record`, `revision`, `latest`, `changed`, `unconfirmed`, `stored`.
@@ -72,7 +72,7 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 **What the edits were made in**
 
 - A cooking plan and a grocery list keep the record they show inside the value. The request reads package sizes and versions from it, so a retry is frozen with them.
-- The plan on screen can be a preview. It stays there after a reload, and no other rule needs to know.
+- The plan on screen can be a preview. It stays there after a reload. A draft that differs from a confirmed save only by its preview holds no later edits.
 - Merge conflicts that wait for the cook are part of the value too.
 
 **Identities**
@@ -94,7 +94,8 @@ const draft = useRecoverableDraft<Saved, Value>(kind);
 - A reply for a draft that was closed or replaced changes nothing. The copy stays in this tab and the next `open` settles it.
 - `save` then gives null, so the screen does not learn that the server saved. The recipe editor and the import screen are disabled while a save is on its way, Cancel and “Back to library” included. The one way out is signing out of an open import, which ends the session. A screen that lets the cook leave during a save must reload what it shows by itself.
 - The cooking plan is read again whenever its panel is mounted.
-- A grocery list can be closed with the plan while it saves. The panel tells the plan about every list the server confirms, even after closing, so opening it again starts from there.
+- A grocery list can be closed with the plan while it saves. The panel tells the plan about every list the server confirms, even after closing. The plan holds the newest by version, and opening it again starts from there.
+- A grocery list opened again before that reply still shows its edits as unsaved. Saving repeats the same save and confirms it. An open panel never takes a list from its parent.
 
 **Refusals**
 

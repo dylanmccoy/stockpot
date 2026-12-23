@@ -243,6 +243,9 @@ type Work = {
   choices: ComponentChoice[];
   conflicts: DraftConflict[];
 };
+/** Replies can arrive out of order, so an older version never replaces a newer one. */
+const newest = (held: GroceryDraft | null, next: GroceryDraft) =>
+  held?.id === next.id && held.version > next.version ? held : next;
 const chosen = (plan: Plan): Work => ({
   plan,
   scale: plan.scale,
@@ -410,7 +413,7 @@ export function CookPlanPanel({
       version: plan!.version,
     });
     if (!next) return;
-    setGroceries(next);
+    setGroceries((held) => newest(held, next));
     setLists(null);
     setMessage("Grocery list ready.");
   }
@@ -425,7 +428,7 @@ export function CookPlanPanel({
   async function openGroceries(id: string) {
     const next = await read<GroceryDraft>("/groceries/" + id);
     if (!next) return;
-    setGroceries(next);
+    setGroceries((held) => newest(held, next));
     setLists(null);
   }
   async function discard() {
@@ -924,8 +927,10 @@ export function CookPlanPanel({
                   key={groceries.id}
                   initial={groceries}
                   onChange={(list) =>
-                    setGroceries((now) =>
-                      now?.id === groceries.id ? list : now,
+                    setGroceries((held) =>
+                      held?.id === groceries.id
+                        ? list && newest(held, list)
+                        : held,
                     )
                   }
                   onClose={() => setGroceries(null)}
@@ -958,11 +963,11 @@ export function CookPlanPanel({
                               checked={work.checked.includes(id)}
                               onChange={(e) =>
                                 amend({
-                                  checked: e.target.checked
-                                    ? [...work.checked, id]
-                                    : work.checked.filter(
-                                        (item) => item !== id,
-                                      ),
+                                  // In the server's order, so undoing a tick undoes the edit.
+                                  checked: [
+                                    ...work.checked.filter((c) => c !== id),
+                                    ...(e.target.checked ? [id] : []),
+                                  ].sort(),
                                 })
                               }
                             />{" "}

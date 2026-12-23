@@ -157,4 +157,18 @@ test("a cooking plan and a grocery list saved without a reply reopen as saved", 
   expect(operations).toHaveLength(4);
   expect(operations[1]).toBe(operations[0]);
   expect(operations[3]).toBe(operations[2]);
+
+  // A preview made while a save is unconfirmed is no later edit to review.
+  await page.unrouteAll();
+  await page.route(/\/cooking-plan$/, (route) => route.abort("failed"), {
+    times: 1,
+  });
+  await page.getByLabel("Cooking scale").fill("3");
+  await page.getByRole("button", { name: "Save cooking plan" }).click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await page.getByRole("button", { name: "Preview plan" }).click();
+  await expect(page.getByText(/^Preview updated/)).toBeVisible();
+  await page.getByRole("button", { name: "Save cooking plan" }).click();
+  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
+  await expect(page.getByLabel("Cooking scale")).toHaveValue("3");
 });

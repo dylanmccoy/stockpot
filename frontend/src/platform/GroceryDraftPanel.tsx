@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { mergeValue, sameValue, type DraftConflict } from "./draftMerge";
 import { exact, readable } from "./readableAmount";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
@@ -163,8 +163,8 @@ export function GroceryDraftPanel({
 }: {
   initial: GroceryDraft;
   /**
-   * The list as the server last confirmed it, or null once it is removed. Called even if
-   * the panel has closed since, so opening it again starts from there.
+   * A list the server confirmed, or null once it is removed. Called even if the panel has
+   * closed since. Replies can arrive out of order, so keep the newest and open that.
    */
   onChange: (list: GroceryDraft | null) => void;
   onClose: () => void;
@@ -214,16 +214,13 @@ export function GroceryDraftPanel({
         throw e;
       }
     });
-  const { open, latest, revision } = work;
-  const handled = useRef<GroceryDraft | null>(null);
+  const { open, latest } = work;
+  // The parent holds newer lists as they are confirmed. An open panel keeps its own.
+  const [first] = useState(initial);
   useEffect(() => {
-    if (busy || handled.current === initial) return;
-    handled.current = initial;
-    // The panel's own changes come back as `initial` too.
-    if (revision === String(initial.version)) return;
-    const confirming = open(initial);
+    const confirming = open(first);
     if (confirming) void runOnce(() => confirming);
-  }, [initial, busy, open, revision, runOnce]);
+  }, [first, open, runOnce]);
   if (!work.value)
     return (
       <section aria-label="Grocery list" className="grocery-draft">

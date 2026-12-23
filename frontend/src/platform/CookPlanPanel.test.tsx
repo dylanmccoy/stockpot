@@ -22,6 +22,8 @@ const selection = {
   substitution_factor: "1",
   scale_mode: "normal",
   custom_factor: "1",
+  stock_food_id: null,
+  measurement_context: "",
 };
 const plan = {
   version: 0,
@@ -659,6 +661,44 @@ test("a plan saved by a request whose reply was lost is not offered as a change"
   expect(saves()[1]).toEqual(saves()[0]);
 });
 
+test("a preview after a lost reply is no later edit", async () => {
+  const { user } = await loseSave();
+  request.mockResolvedValueOnce({
+    ...plan,
+    scale: "12",
+    requirements: [{ ...plan.requirements[0], display: "12 tsp" }],
+  });
+  await user.click(screen.getByRole("button", { name: "Preview plan" }));
+  await screen.findByText("Preview updated. Save to keep these choices.");
+  request.mockResolvedValueOnce(savedPlan);
+  await user.click(screen.getByRole("button", { name: "Save cooking plan" }));
+  expect(await screen.findByText("Cooking plan saved.")).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Plan conflict" })).toBeNull();
+});
+
+test("undoing a tick leaves nothing to save", async () => {
+  const user = userEvent.setup();
+  request.mockResolvedValueOnce({
+    ...plan,
+    version: 1,
+    checked: ["step:a", "step:b"],
+    checklist: {
+      ingredients: [],
+      steps: [
+        { id: "a", text: "Chop" },
+        { id: "b", text: "Fry" },
+      ],
+    },
+  });
+  renderPanel(<CookPlanPanel recipe={recipe} />);
+  await user.click(screen.getByRole("button", { name: "Open cooking plan" }));
+  const chop = await screen.findByLabelText("Chop");
+  await user.click(chop);
+  expect(screen.getByText(/Changes are unsynced/)).toBeVisible();
+  await user.click(chop);
+  expect(screen.getByText("Saved plan")).toBeVisible();
+});
+
 const groceries = {
   id: "list",
   recipe_id: "recipe",
@@ -721,6 +761,42 @@ test("a saved grocery list is still the saved one after the plan is closed and o
   await screen.findByText("Grocery list saved.");
   await reopenPlan(user);
   expect(await screen.findByLabelText("Mark for purchase")).toBeChecked();
+});
+
+test("a slow older grocery list never replaces a newer one", async () => {
+  request.mockResolvedValue({ cook_records: [], cook_reviews: [] });
+  const user = await openGroceries();
+  let answer!: (reply: unknown) => void;
+  request.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await user.click(
+    screen.getByRole("button", { name: "Create or open grocery list" }),
+  );
+  request.mockResolvedValueOnce(bought);
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText("Grocery list saved.");
+  await act(async () => answer(groceries));
+  expect(screen.getByLabelText("Mark for purchase")).toBeChecked();
+  await reopenPlan(user);
+  expect(await screen.findByLabelText("Mark for purchase")).toBeChecked();
+});
+
+test("receive amounts typed after reopening survive the reply to an earlier receive", async () => {
+  request.mockResolvedValue({ cook_records: [], cook_reviews: [] });
+  const user = await openGroceries();
+  request.mockResolvedValueOnce(bought);
+  await user.click(screen.getByRole("button", { name: "Save grocery list" }));
+  await screen.findByText("Grocery list saved.");
+  let answer!: (reply: unknown) => void;
+  request.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+  await user.click(
+    screen.getByRole("button", { name: "Receive checked purchases" }),
+  );
+  await reopenPlan(user);
+  const amount = await screen.findByLabelText(/^Amount received/);
+  await user.clear(amount);
+  await user.type(amount, "950");
+  await act(async () => answer({ ...bought, version: 3 }));
+  expect(screen.getByLabelText(/^Amount received/)).toHaveValue("950");
 });
 
 test("closing the plan while its grocery list saves shows the saved list on return", async () => {
