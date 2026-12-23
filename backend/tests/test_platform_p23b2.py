@@ -44,7 +44,7 @@ class Challenges(Reviews):
         if origin is None:
             _, view = self.reviewed(line, terms)
             return view
-        imported = self.imported(self.page(line), origin)
+        imported = self.imported(self.page(line, title=origin), origin)  # Each address has its own page.
         saved = self.alice.post(f"/api/imports/{imported['id']}/approve", json={
             "operation_id": self.key(), "draft_id": imported["draft_id"]})
         assert saved.status_code == 200, saved.text
@@ -149,7 +149,7 @@ class Challenges(Reviews):
         archived = self.alice.post(f"/api/recipes/{recipe_id}/archive", json={
             "operation_id": self.key(), "base_revision": recipe["revision_id"]})
         assert archived.status_code == 200, archived.text
-        shown = purge_preview(self.alice, f"/api/recipes/{recipe_id}/purge")
+        shown = purge_preview(self.alice, f"/api/recipes/{recipe_id}")
         change()
         return shown, self.alice.post(f"/api/recipes/{recipe_id}/purge", json={
             "operation_id": self.key(), "base_revision": recipe["revision_id"],
@@ -278,9 +278,10 @@ def test_an_assignment_joins_two_sources(bench):
 
 def test_what_counts_as_the_same_input(bench):
     origin = "https://one.example/r"
-    spaced = " 2  Glugs milk"
+    bench.glugs(line=" 2  Glugs milk", terms=[
+        quantity(1, 2, "2"), unknown(4, 9, field="unit"), words("food", 10, 14)])
+    assert bench.assign(bench.only(), "url:" + origin)["title"] == " 2  Glugs milk"
     bench.glugs(origin)
-    bench.glugs(origin, spaced, [quantity(1, 2, "2"), unknown(4, 9, field="unit"), words("food", 10, 14)])
     bench.glugs(origin, "2 glugs of milk", [quantity(0, 1, "2"), unknown(2, 7, field="unit"), words("food", 11, 15)])
     bench.glugs("https://two.example/r")
     assert sorted((case["source_family"][12:15], case["evidence_count"]) for case in bench.listed()) == [
@@ -604,11 +605,15 @@ def test_invalid_requests(bench):
     bench.glugs()
     case = bench.only()
     beyond = {"terms": [{"field": "unit", "start": 2, "end": 7, "value": "glug"}], "abstain": []}
-    invalid = [bench.verify(case, reason=reason) for reason in (" ", "", "x" * 501, "\ud800")]
+    invalid = [bench.verify(case, reason=reason) for reason in (" ", "", "x" * 501)]
     invalid += [bench.act(case, "assign-family", source_family=name) for name in (
-        "", " ", "recipe:x", "Digest:x", "two words", "x" * 201, "a\ud800")]
-    invalid += [bench.act(case, "assign-family"), bench.verify(case, key="internal:x"),
-                bench.verify(case, {"terms": [{"value": "\ud800"}], "abstain": []})]
+        "", " ", "recipe:x", "Digest:x", "two words", "x" * 201)]
+    invalid += [bench.act(case, "assign-family"), bench.verify(case, key="internal:x")]
+    # Half a character, or a number without a value, is valid JSON that cannot be saved.
+    body = json.dumps({"operation_id": "raw", "version": case["version"], "reason": "x", "expected": UNKNOWN_UNIT})
+    for old, new in (('"x"', r'"\ud800"'), ('"unit"', r'"\ud800"'), ('"unit"', "NaN")):
+        invalid.append(bench.alice.post(f"/api/challenges/{case['challenge_id']}/verify", content=body.replace(old, new),
+                                        headers={"Content-Type": "application/json"}))
     invalid += [bench.alice.get("/api/challenges", params=filters) for filters in (
         {"reason": "boring"}, {"state": "open"})]
     ids = [case["challenge_id"]]
@@ -676,7 +681,7 @@ def test_removal_takes_the_reviews(bench):
     assert refusal(refused) == (409, "preview_changed")
 
     recipe = bench.read({"id": kept["recipe_id"]})
-    shown = purge_preview(bench.alice, f"/api/recipes/{kept['recipe_id']}/purge")
+    shown = purge_preview(bench.alice, f"/api/recipes/{kept['recipe_id']}")
     assert shown["challenge_review_count"] == 2 and shown["challenge_candidate_count"] == 1
     removed = bench.alice.post(f"/api/recipes/{kept['recipe_id']}/purge", json={
         "operation_id": bench.key(), "base_revision": recipe["revision_id"], "preview_digest": shown["preview_digest"]})
@@ -703,7 +708,7 @@ def test_an_older_decision_does_not_return(bench):
     assert joined["state"] == "verified" and joined["evidence"][0]["id"] == first["id"]
     assert bench.act(joined, "reject", reason="Not useful.").status_code == 200
 
-    deleted = bench.alice.request("DELETE", f"/api/imports/{first['id']}", headers={"X-Operation-Key": "delete"})
+    deleted = bench.alice.request("DELETE", f"/api/imports/{first['id']}", json={"operation_id": "delete"})
     assert deleted.status_code == 200, deleted.text
     left = bench.only()
     assert (left["state"], left["decision"]) == ("unverified", None)
