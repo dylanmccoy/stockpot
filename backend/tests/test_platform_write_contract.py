@@ -266,14 +266,20 @@ class Kitchen:
         return self.send("POST", f"/api/recipes/{recipe['id']}/engineering-conversions",
                          {"base_revision": recipe["revision_id"], "document": graph(recipe, *actions)})
 
-    def image(self):
+    def upload(self, method, url, **headers):
         self.keys += 1
         picture = io.BytesIO()
         Image.new("RGB", (2, 2), "white").save(picture, "PNG")
-        response = self.client.post("/api/image-sources", content=picture.getvalue(), headers={
-            "Content-Type": "image/png", "X-Operation-Key": f"setup-{self.keys}"})
+        response = self.client.request(method, url, content=picture.getvalue(), headers={
+            "Content-Type": "image/png", "X-Operation-Key": f"setup-{self.keys}", **headers})
         assert response.is_success, response.text
         return response.json()
+
+    def image(self):
+        return self.upload("POST", "/api/image-sources")
+
+    def photo(self, recipe):
+        return self.upload("PUT", f"/api/recipes/{recipe['id']}/picture/photo", **{"X-Picture-Version": "0"})
 
     def drawing(self):
         recipe = self.recipe()
