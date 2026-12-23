@@ -18,6 +18,7 @@ from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_sha
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction
 from platform_app.engineering import resolved_inputs, validate_graph
+from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
 from platform_app.observations import Observation, record
@@ -166,21 +167,31 @@ def response_errors(source, document):
     return []
 
 
-def _has_exact_amount(line):
+def _reading_problem(line):
+    """Why a complete graph cannot give this line a total, or None."""
+    requirements = _read_requirements(line)
+    if len(requirements) > 1:
+        return "This line has more than one ingredient. Split it before completing the graph."
+    if not requirements or not all(choice["amount"].get("value") or choice["amount"].get("sum")
+                                   for choice in requirements[0]["choices"]):
+        return "The source gives no exact amount."
+    return None
+
+
+def _read_requirements(line):
+    """The line's requirements, or none when any of its wording is unread."""
     interpretation = line.get("interpretation") or {}
     if interpretation.get("source_text") not in (None, line["text"]):
-        return False  # The reading describes wording the line no longer has.
+        return []  # The reading describes wording the line no longer has.
     if line.get("unresolved") or interpretation.get("needs_review") or interpretation.get("unresolved"):
-        return False
+        return []
     requirements = interpretation.get("requirements") or []
     if not requirements:
         parsed = interpret(line["text"]).model_dump()
         if parsed.get("needs_review") or parsed.get("unresolved"):
-            return False
+            return []
         requirements = parsed.get("requirements") or []
-    return bool(requirements) and all(
-        choice["amount"].get("value") or choice["amount"].get("sum")
-        for requirement in requirements for choice in requirement["choices"])
+    return requirements
 
 
 def field_warnings(source, document, passages):
@@ -200,8 +211,9 @@ def field_warnings(source, document, passages):
         found.append({"kind": kind, "field": field, "subject": subject, "message": message})
 
     for identity, line in lines.items():
-        if not _has_exact_amount(line):
-            flag("reading", "ingredients." + identity, line["text"], "The source gives no exact amount.")
+        problem = _reading_problem(line)
+        if problem:
+            flag("reading", "ingredients." + identity, line["text"], problem)
         if not uses[("ingredient", identity)]:
             flag("allocation", "ingredients." + identity, line["text"], "No action uses this ingredient.")
     covered = {a["step_id"] for a in actions}
@@ -636,3 +648,13 @@ def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "
     return operations.run(engine, actor, payload.operation_id, "conversion." + decision,
                           operations.sent(payload, conversion_id=conversion_id), action,
                           about=lambda reply: [reply["recipe_id"]])
+
+
+def naming(connection, household, wanted):
+    """Every engineering conversion that names a wanted food or relationship. Only an open one can change."""
+    rows = execute(connection, """SELECT id, state, version, document, json_extract(document, '$.title') AS title
+        FROM conversions WHERE household_id = :household ORDER BY state != 'review', rowid DESC""",
+        household=household).mappings()
+    for row, uses in reading(rows, wanted, "document"):
+        yield Use("engineering_conversion", EDITABLE if row["state"] == "review" else IMMUTABLE, row["id"], row["title"],
+                  version=row["version"], uses=uses)

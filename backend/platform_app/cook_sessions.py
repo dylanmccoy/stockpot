@@ -20,6 +20,7 @@ from pydantic import Field, StringConstraints, field_validator, model_validator
 from platform_app import equipment, meal_plan, meals, operations, session_schedule
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
+from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel
 from platform_app.refusals import refuse
@@ -505,3 +506,14 @@ def forget_recipe(connection, recipe_id):
     """
     execute(connection, """DELETE FROM cook_sessions WHERE state='abandoned' AND id IN (
         SELECT cook_session_id FROM cook_session_pins WHERE recipe_id=:recipe)""", recipe=recipe_id)
+
+
+def naming(connection, household, wanted):
+    """Every cook session whose snapshot names a wanted food. An active one still deducts from it."""
+    rows = execute(connection, """SELECT id, state, version, snapshot FROM cook_sessions WHERE household_id=:household
+        ORDER BY state != 'active', started_at DESC, id""", household=household).mappings()
+    for row, uses in reading(rows, wanted, "snapshot"):
+        snapshot = json.loads(row["snapshot"])
+        name = snapshot["meal"]["name"] if snapshot["meal"] else ", ".join(dish["title"] for dish in snapshot["dishes"])
+        yield Use("cook_session", PINNED if row["state"] == "active" else IMMUTABLE, row["id"], name,
+                  version=row["version"], uses=uses)

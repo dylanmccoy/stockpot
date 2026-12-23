@@ -628,6 +628,17 @@ def test_word_durations_and_stale_readings(client):
         "ingredients." + recipe["document"]["ingredients"][0]["id"]]
 
 
+def test_a_line_with_two_ingredients_is_flagged_before_completion(client):
+    auth = register(client)
+    recipe = save(client, auth, {"title": "Dough", "ingredients": [{"text": "1 cup flour and 2 eggs"}],
+                                 "steps": [{"text": "Mix."}]})
+    document = draft(recipe)
+    document["engineering"]["actions"] = [{"id": "m", "step_id": document["steps"][0]["id"], "label": "Mix"}]
+    warnings = start(client, auth, recipe, document).json()["warnings"]
+    assert [w["message"] for w in warnings if w["kind"] == "reading"] == [
+        "This line has more than one ingredient. Split it before completing the graph."]
+
+
 def test_source_markers_stay_in_place(client):
     auth = register(client)
     recipe = save(client, auth, butter_document(("Melt 60 g butter.", "Stir in the rest [Z].")))

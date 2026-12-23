@@ -19,7 +19,7 @@ from platform_app.catalog import visible
 from platform_app.catalog_values import key
 from platform_app.food_redirects import resolve, standing_for
 from platform_app.persistence import encode, execute
-from platform_app.preference_subjects import parse_subject
+from platform_app.preference_subjects import parse_subject, unit_of
 
 # `keep` uses the survivor's value, `redirect` moves the source's over it, and `retire` stops
 # using a relationship in this household. No row is deleted by any of them.
@@ -46,12 +46,17 @@ class Side(NamedTuple):
 def impact(connection, actor, source_id: str, survivor_id: str, *,
            redirects: Mapping[str, str], decisions: Mapping[str, str]) -> dict:
     """The effect of making `source_id` stand for `survivor_id` in the actor's household."""
+    return work_out(connection, actor, source_id, survivor_id, redirects=redirects, decisions=decisions)[1]
+
+
+def work_out(connection, actor, source_id, survivor_id, *, redirects, decisions):
+    """The same, after the merge it was read from, which knows both sides with the foods merged into them."""
     household = actor["household_id"]
     asked = [visible(connection, "foods", identity, household) for identity in (source_id, survivor_id)]
     source, survivor = (_side(connection, household, redirects, food["id"]) for food in asked)
     if source.id == survivor.id:
         raise HTTPException(422, "Choose two different foods. These are already the same one.")
-    merge = _Merge(connection, actor, source, survivor, redirects, decisions)
+    merge = Merge(connection, actor, source, survivor, redirects, decisions)
     merge.foods()
     merge.categories()
     merge.aliases()
@@ -59,13 +64,15 @@ def impact(connection, actor, source_id: str, survivor_id: str, *,
     tracking = merge.settings()
     merge.defaults()
     merge.accounting_units()
+    merge.manual_preferences()
+    merge.resets()
     merge.evidence()
     buckets = merge.balances(tracking)
-    if unknown := sorted(decisions.keys() - {conflict["id"] for conflict in merge.conflicts}):
-        raise HTTPException(422, f"There is no such conflict to decide: {unknown[0]}")
-    return {"source": _named(asked[0], source), "survivor": _named(asked[1], survivor), "rows": merge.rows,
-            "buckets": buckets, "tracking": tracking, "conflicts": merge.conflicts,
-            "confirmable": all(conflict["decision"] for conflict in merge.conflicts)}
+    if decisions.keys() - {conflict["id"] for conflict in merge.conflicts}:
+        raise HTTPException(422, "A decision names a conflict that does not exist. Preview again.")
+    return merge, {"source": _named(asked[0], source), "survivor": _named(asked[1], survivor), "rows": merge.rows,
+                   "buckets": buckets, "tracking": tracking, "conflicts": merge.conflicts,
+                   "confirmable": all(conflict["decision"] for conflict in merge.conflicts)}
 
 
 def _side(connection, household, redirects, food_id):
@@ -79,10 +86,11 @@ def _named(asked, side):
 
 
 def _reference(row):
+    """What identifies a row among all of them."""
     return {name: row[name] for name in ("kind", "id", "key") if name in row}
 
 
-class _Merge:
+class Merge:
     """Collects the rows and conflicts of one pair."""
 
     def __init__(self, connection, actor, source, survivor, redirects, decisions):
@@ -93,6 +101,8 @@ class _Merge:
         self.foods_listed = [*survivor.foods, *source.foods]
         self.members = [food["id"] for food in self.foods_listed]
         self.rows, self.conflicts = [], []
+        # Each place with a saved value, which wins over a manual one there.
+        self.saved = set()
 
     def _visible_rows(self, table):
         # table is always a constant supplied by this module.
@@ -100,7 +110,11 @@ class _Merge:
             WHERE household_id IS NULL OR household_id=:h ORDER BY id""", h=self.household).mappings()]
 
     def _add(self, kind, record, binding, proposed, *, place=None, version=None):
-        """List one row. `proposed` is what it would belong to, or None if it would no longer be used."""
+        """List one row. `proposed` is what it would belong to, or None if it would no longer be used.
+
+        A row that stays with its food but would say something else has `changes`. One that stays and
+        does not decide, because a saved value or a setting of the food does, has `outranked`.
+        """
         content = {name: value for name, value in record.items() if name != "household_id"}
         row = {"kind": kind, **({"id": record["id"]} if place is None else {"key": place}),
                **({"hash": hashlib.sha256(encode(record).encode()).hexdigest()} if version is None else {"version": version}),
@@ -118,10 +132,16 @@ class _Merge:
                                "allowed": list(allowed), "decision": decision})
         return decision
 
-    def _pick(self, kind, own, others):
-        """Ask about each row that disagrees with `own`, and return the one that counts."""
-        chosen = [row for name, row in others
-                  if self._decide(f"{kind}:{name}", kind, [row, own] if own else [row], (KEEP, REDIRECT)) == REDIRECT]
+    def _open(self):
+        return {conflict["id"] for conflict in self.conflicts if not conflict["decision"]}
+
+    def _pick(self, kind, own, others, behind=()):
+        """Ask about each row that disagrees with `own`, and return the one that counts.
+
+        `behind` holds rows that can decide what keeping means, so a change to one asks again.
+        """
+        chosen = [row for name, row in others if self._decide(
+            f"{kind}:{name}", kind, [row, *([own] if own else []), *behind], (KEEP, REDIRECT)) == REDIRECT]
         if len(chosen) > 1:
             raise HTTPException(422, "Only one value can replace the survivor's")
         return chosen[0] if chosen else own
@@ -153,6 +173,7 @@ class _Merge:
                 self.categories_offered.append(theirs)
             if self._decide("category", "category", self.food_rows, allowed) == REDIRECT:
                 self.category = theirs
+                self.food_rows[1]["changes"] = True
         self.category_sides = {category: side for category, side in ((theirs, self.source), (ours, self.survivor)) if category}
         for category, side in self.category_sides.items():
             self._add("category", listed[category], side.id, self.survivor.id if category == self.category else None)
@@ -199,24 +220,35 @@ class _Merge:
         source_mode, survivor_mode = (tracking.choose(side.id)["value"] for side in (self.source, self.survivor))
         rows = {food: self._setting(tracking, "food", food, food, None)
                 for food in self.members if tracking.saved_version(food)}
-        for category, side in self.category_sides.items():
-            if tracking.saved_version(category):
-                self._setting(tracking, "category", category, side.id, self.survivor.id if category == self.category else None)
+        shared = [self._setting(tracking, "category", category, side.id, self.survivor.id if category == self.category else None)
+                  for category, side in self.category_sides.items() if tracking.saved_version(category)]
         # The survivor may inherit another mode if it takes the source's category.
         possible = {tracking.with_category(self.survivor.id, category).choose(self.survivor.id)["value"]
                     for category in self.categories_offered}
         own = rows.get(self.survivor.id)
         others = [(food, row) for food, row in rows.items() if row is not own and row["record"]["mode"]]
         alike = [row for _, row in others if possible == {row["record"]["mode"]}]
-        winner = self._pick("tracking", own, [(food, row) for food, row in others if row not in alike])
+        kept = tracking.with_category(self.survivor.id, self.category).choose(self.survivor.id)["value"]
+        still = possible if "category" in self._open() else {kept}
+        winner = self._pick("tracking", own, [(food, row) for food, row in others if row not in alike],
+                            behind=() if own and own["record"]["mode"] else shared)
         if winner is own and alike and not (own and own["record"]["mode"]):
             winner = alike[0]  # The mode stays the same, so a setting that only another food has carries over.
         if winner:
             winner["proposed"] = self.survivor.id
             if winner is not own:
                 tracking = tracking.with_saved(self.survivor.id, winner["record"]["mode"])
+            for row in shared if winner["record"]["mode"] else ():
+                if row["proposed"]:
+                    row["outranked"] = True
         proposed = tracking.with_category(self.survivor.id, self.category).choose(self.survivor.id)["value"]
+        # Every mode that the open decisions could still give, unless a setting was already chosen over the survivor's.
+        asked = self._open()
+        still = still | {row["record"]["mode"] for food, row in others if f"tracking:{food}" in asked}
+        chosen = any(conflict["kind"] == "tracking" and conflict["decision"] == REDIRECT for conflict in self.conflicts)
         return {"source": source_mode, "survivor": survivor_mode, "proposed": proposed,
+                # What the survivor would do without a setting from the source, in the category chosen so far.
+                "kept": kept, "open": not chosen and still != {proposed},
                 "changed": [side.id for side, mode in ((self.source, source_mode), (self.survivor, survivor_mode))
                             if mode != proposed]}
 
@@ -234,7 +266,8 @@ class _Merge:
                 row = self._add("default", default, food, None, version=default["version"],
                                 place={"food_id": food, **dict(zip(("unit", "state", "basis"), place))})
                 found.setdefault(tuple(place), {})[food] = row
-        self._one_value_each("default", found, lambda record: Fraction(record["size"]))
+        winners = self._one_value_each("default", found, lambda record: Fraction(record["size"]))
+        self.saved |= {("purchase.size", *place) for place in winners}
 
     def accounting_units(self):
         """Read what was saved. `preferences.accounting_units` also returns learned units."""
@@ -247,20 +280,68 @@ class _Merge:
                 place = {"food_key": food_key, "state": state, "basis": basis}
                 row = self._add("accounting_unit", {**place, "unit": unit}, food, None, place=place)
                 found.setdefault((state, basis), {})[food] = row
-        self._one_value_each("accounting_unit", found, lambda record: record["unit"])
+        winners = self._one_value_each("accounting_unit", found, lambda record: record["unit"])
+        self.saved |= {("measurement.accounting", *place) for place in winners}
+
+    def manual_preferences(self):
+        """The choices the actor or the household set by hand. Those of other members are not read here.
+
+        A saved value wins over a manual one, so one that carries over can replace the survivor's.
+        """
+        found = {}
+        for choice in self._mine(preferences.every_override(self.connection, self.household)):
+            record = {"capability": choice.capability, "subject": choice.subject, "value": choice.value,
+                      **unit_of(choice.capability, choice.subject)}
+            place = {"capability": choice.capability, "subject": choice.subject}
+            if choice.food in self.members:
+                row = self._add("manual_preference", record, choice.food, None, place=place)
+                found.setdefault((choice.capability, *choice.rest), {})[choice.food] = row
+            elif choice.names(self.source.members):
+                row = self._add("manual_preference", record, choice.value, self.survivor.id, place=place)
+            else:
+                continue
+            # A choice for another food that picks the retired one.
+            if choice.food not in self.source.members and choice.value in self.source.members:
+                row["changes"] = True
+        for place, winner in self._one_value_each("manual_preference", found, self._meaning).items():
+            if place in self.saved:
+                winner["outranked"] = True
+
+    def _mine(self, choices):
+        return [choice for choice in choices if choice.owner in (self.actor["id"], self.household)]
+
+    def _meaning(self, record):
+        if record["capability"] == "purchase.size":
+            return Fraction(record["value"])
+        value = resolve(self.redirects, record["value"]) if record["capability"] == "food.choice" else record["value"]
+        return self.survivor.id if value == self.source.id else value
+
+    def resets(self):
+        """Where learning was told to start again for one of the foods. Both stay, so nothing is asked."""
+        for reset in self._mine(preferences.every_reset(self.connection, self.household)):
+            if reset.food in self.members:
+                place = {"capability": reset.capability, "subject": reset.subject}
+                self._add("learning_reset", {**place, "cutoff": reset.value}, reset.food, self.survivor.id, place=place)
 
     def _one_value_each(self, kind, places, value):
-        """The survivor can hold one value in each place. One that only another food has carries over."""
+        """The survivor can hold one value in each place. One that only another food has carries over.
+
+        Returns the one that counts in each place.
+        """
+        winners = {}
         for place, rows in sorted(places.items()):
             own, *others = (rows[food] for food in self.members if food in rows)
             winner = self._pick(kind, own, [(encode([row["binding"], *place]), row) for row in others
                                             if value(row["record"]) != value(own["record"])])
             winner["proposed"] = self.survivor.id
+            winners[place] = winner
+        return winners
 
     def evidence(self):
-        for entry in measurement_evidence.list_evidence(self.connection, self.actor):
-            if entry.get("food_id") in self.members:
-                self._add("evidence", entry, entry["food_id"], self.survivor.id)
+        """One that a later measurement replaced is never read again, so it stays with its own food."""
+        for entry in measurement_evidence.every_entry(self.connection, self.actor):
+            if (food := entry.get("food_id")) in self.members:
+                self._add("evidence", entry, food, food if entry["superseded"] else self.survivor.id)
 
     def balances(self, tracking):
         """Add amounts only where unit, state and basis are equal. Every amount stays in some bucket."""

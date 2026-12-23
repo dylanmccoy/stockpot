@@ -17,10 +17,11 @@ from pydantic import Field, field_validator
 
 from platform_app import (catalog, challenge_decisions, operations, owned_jobs, owner_work, source_families,
                           span_resolution)
-from platform_app.catalog_values import key
+from platform_app.catalog_values import counted, key, same_but_for_number
 from platform_app.database import one, read_transaction
-from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, UNITS, VERSION as PARSER_VERSION, WORDS,
-                                            interpret)
+from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
+from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, UNITS,
+                                            VERSION as PARSER_VERSION, WORDS, interpret, names_food)
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
@@ -38,14 +39,14 @@ LIST_LIMIT = 50
 # Wording that states an amount the parser did not read, as in "two eggs" or "a handful of parsley".
 NUMBER_WORDS = "|".join([*WORDS, "half", "quarter"])
 MEASURES = "|".join(sorted(UNITS))
-HOLDERS = {*COUNTED, *COUNTED.values()}
+HOLDERS = {*COUNTED, *COUNTED.values(), *INFORMAL}
 SAYS_AMOUNT = re.compile(
     rf"\d|(?<!\w)(?:{NUMBER_WORDS}|couple|few|several|{MEASURES})(?!\w)|^an?(?!\w)|(?<!\w)(?:of|an?)$")
 # A second amount after the one the parser read, as in "1 lb 2 oz". One after a slash restates the first.
 SECOND_AMOUNT = re.compile(
     rf"(?!\s*/).*?(?:\d|(?<!\w)(?:{NUMBER_WORDS}))[\s-]*(?:fl(?:uid)?\s+)?(?:{MEASURES})(?!\w)")
-# An amount straight after one of these is the size of each, as in "2 cans 400 g".
-SIZED = ("can", "box", "block", "slice", "dozen")
+# An amount for each person or piece, as in "1 cup rice per person". Nobody knows the whole amount.
+FOR_EACH = re.compile(r"(?<!\w)(?:per|apiece|each)(?!\w)")
 FORM_LIMIT = 80  # `Choice.form_constraint`
 
 UNREADABLE = "Review this ingredient’s wording first."
@@ -117,12 +118,6 @@ def _whole(name):
     return rf"(?<!\w){re.escape(name)}(?:es|s)?(?!\w)"
 
 
-def _counted(name):
-    """`_whole`, also allowing the plurals of "cherry" and "bay leaf"."""
-    irregular = {"y": "ies", "f": "ves"}.get(name[-1:])
-    return _whole(name) if not irregular else rf"(?:{_whole(name)}|(?<!\w){re.escape(name[:-1])}{irregular}(?!\w))"
-
-
 def _named(name, wording):
     return re.search(_whole(name), wording) is not None
 
@@ -163,10 +158,32 @@ class Foods:
             return ""
         # A longer name wins, so "green onion" is not read as "green" beside "onion".
         for name in sorted(names, key=lambda name: (-len(name), name)):
-            rest, found = re.subn(_counted(name), " ", wanted, count=1)
+            rest, found = re.subn(counted(name), " ", wanted, count=1)
             if found:
                 return " ".join(word for word in rest.split() if word not in DESCRIPTIONS)
         return wanted  # No known food is named, so any of these words could be a unit.
+
+    def joined(self, wanted):
+        """Whether "and" joins two foods in the wording, as in "carrots and celery"."""
+        wanted = key(wanted)
+        names = {name for found in self.names.values() for name in found if name[:-1] in wanted}
+        if any(same_but_for_number(name, wanted) for name in names):
+            return False
+        for name in sorted(names, key=lambda name: (-len(name), name)):
+            rest, found = re.subn(counted(name), "\0", wanted, count=1)
+            if found:
+                break
+        else:
+            rest = wanted
+        # "peeled and diced carrots" is one food, described twice.
+        parts = re.split(r"\s(?:and|&)\s", JOINED_NAMES.sub("\0", rest))
+        return sum("\0" in part or names_food(part) for part in parts) > 1
+
+    def exact(self, wanted):
+        """The foods the wording names in full. "onions" names Onion, unless a food is called "onions"."""
+        return ({food for food, names in self.names.items() if wanted in names}
+                or {food for food, names in self.names.items()
+                    if any(same_but_for_number(name, wanted) for name in names)})
 
     def classify(self, wanted, required_form, identity):
         """How one visible food answers the wording, and the relation that says so.
@@ -175,7 +192,7 @@ class Foods:
         Refused: `substitutes`, `form`, `broader` and `different`.
         """
         wanted = key(wanted)
-        exact = {food for food, names in self.names.items() if wanted in names}
+        exact = self.exact(wanted)
         meant = self.meant(wanted, exact)
         satisfied = self.relation("satisfies", identity, exact)
         substitute = self.relation("substitute", identity, exact)
@@ -294,6 +311,13 @@ def _conflict(connection, household, recipe_id, wording):
     return None
 
 
+def _written(amount):
+    if amount.get("sum"):
+        return " + ".join(map(_written, amount["sum"]))
+    count = amount["value"] or f"{amount['min']}–{amount['max']}"
+    return " ".join(filter(None, (count, amount.get("source_unit") or amount.get("unit"))))
+
+
 def _unread_amount(foods, frozen, position):
     """An amount the parser left in the food name, as in "1 head" of "head garlic" or "two", or None.
 
@@ -302,19 +326,18 @@ def _unread_amount(foods, frozen, position):
     """
     requirement, choice = position
     amount = frozen["reading"]["requirements"][requirement]["choices"][choice]["amount"]
-    if amount.get("sum"):
-        return None
     words = foods.unread(frozen["wanted"])
+    if foods.joined(frozen["wanted"]):  # The amount may cover both foods, so the whole line needs a look.
+        count = _written(amount) if amount["kind"] == "measured" else None
+        return " ".join(filter(None, (count, frozen["wanted"])))
     if amount["kind"] != "measured":
         first = next((word for word in key(frozen["wanted"]).split() if word not in DESCRIPTIONS), None)
         # "Sprig thyme" states an amount. "Cinnamon sticks" names what the food is.
         return words if SAYS_AMOUNT.search(words) or words and first in HOLDERS else None
-    if amount.get("unit") and (not SECOND_AMOUNT.match(words) or amount["unit"] in SIZED and words[0].isdigit()):
+    has_unit = amount.get("unit") or amount.get("sum")
+    if not words or has_unit and not SECOND_AMOUNT.match(words) and not FOR_EACH.search(words):
         return None
-    if not words:
-        return None
-    count = amount["value"] or f"{amount['min']}–{amount['max']}"
-    return " ".join(filter(None, (count, amount.get("source_unit") or amount.get("unit"), words)))
+    return f"{_written(amount)} {words}"
 
 
 # --- Reading a proposal ------------------------------------------------------
@@ -684,7 +707,7 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
     # A catalog form may be longer than a line can hold. The food ID still carries it.
     if not choice.get("form_constraint") and food["form"] and len(food["form"]) <= FORM_LIMIT:
         choice["form_constraint"] = food["form"]
-    if kind != "exact":
+    if key(frozen["wanted"]) not in foods.names[food_id]:
         choice["food"] = food["name"]
     if kind == "satisfies":
         choice["satisfaction"] = {"relation_id": relation["id"],
@@ -951,3 +974,13 @@ def install(app, authenticate, engine, provider, worker_status):
     @app.post("/api/food-proposals/{proposal_id}/cancel")
     def cancel_food_proposal(proposal_id: str, payload: Write, actor=Depends(authenticate)):
         return live(cancel(engine, actor, proposal_id, payload, provider))
+
+
+def naming(connection, household, wanted):
+    """Every food or measurement proposal that names a wanted food or relationship. An open one can still be approved."""
+    rows = execute(connection, """SELECT p.id, p.state, p.frozen, p.decision, json_extract(v.document, '$.title') AS title
+        FROM food_proposals p JOIN revisions v ON v.id = p.revision_id WHERE p.household_id = :household
+        ORDER BY p.state != 'open', p.rowid DESC""", household=household).mappings()
+    for row, uses in reading(rows, wanted, "frozen", "decision"):
+        yield Use("food_proposal", PINNED if row["state"] == "open" else IMMUTABLE, row["id"], row["title"],
+                  content=[row["state"], row["frozen"], row["decision"]], uses=uses)

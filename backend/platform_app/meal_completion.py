@@ -15,6 +15,7 @@ from pydantic import Field
 from platform_app import cook_sessions, draw_down, meal_deductions, meal_outputs, meals, operations
 from platform_app.database import one, write_transaction
 from platform_app.observations import Observation, record
+from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.persistence import encode, execute, uid
 from platform_app.recipes import StrictModel, read_recipe
 from platform_app.refusals import refuse
@@ -284,3 +285,28 @@ def uses(connection, recipe_id):
     return tuple(execute(connection, f"""SELECT COUNT(*) FROM {table} WHERE cook_session_id IN (
         SELECT cook_session_id FROM cook_session_pins WHERE recipe_id=:recipe)""", recipe=recipe_id).scalar()
                  for table in ("meal_cook_records", "meal_cook_reviews"))
+
+
+def naming(connection, household, wanted):
+    """Every pending review and record of a meal that names a wanted food, and each credit for what was kept as one."""
+    def title(made):
+        return made["meal_name"] or ", ".join(scope["title"] for scope in made["scopes"])
+
+    reviews = execute(connection, """SELECT r.id, r.review FROM meal_cook_reviews r JOIN cook_sessions s
+        ON s.id = r.cook_session_id WHERE s.household_id=:household ORDER BY r.rowid DESC""", household=household).mappings()
+    for row, uses in reading(reviews, wanted, "review"):
+        yield Use("meal_cook_review", PINNED, row["id"], title(json.loads(row["review"])), content=row["review"], uses=uses)
+    records = execute(connection, """SELECT r.id, r.result FROM meal_cook_records r JOIN cook_sessions s
+        ON s.id = r.cook_session_id WHERE s.household_id=:household ORDER BY r.rowid DESC""", household=household).mappings()
+    for row, uses in reading(records, wanted, "result"):
+        yield Use("meal_cook_record", IMMUTABLE, row["id"], title(json.loads(row["result"])), content=row["result"], uses=uses)
+    credits = execute(connection, """SELECT p.cook_session_id, p.scope_id, p.record_id, p.credit_change_id, c.food_id,
+            r.result FROM meal_cook_scopes p JOIN stock_changes c ON c.id = p.credit_change_id
+        JOIN meal_cook_records r ON r.id = p.record_id WHERE c.household_id=:household ORDER BY p.rowid DESC""",
+                      household=household).mappings()
+    for row in credits:
+        if row["food_id"] in wanted:
+            place = {"cook_session_id": row["cook_session_id"], "scope_id": row["scope_id"]}
+            yield Use("leftover_credit", IMMUTABLE, place, title(json.loads(row["result"])),
+                      content=[row["record_id"], row["credit_change_id"]],
+                      uses=[{"field": "credit_change_id", "wording": None, "id": row["food_id"]}])

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
+from platform_app.food_uses import PINNED, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.units import Convention
@@ -450,3 +451,14 @@ def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision
     return persist_document(connection, actor, recipe_id, current, document, payload.operation_id,
         reason=payload.reason, force=bool(restore_revision), copied=copied or bool(restore_revision),
         offered=[output.id for output in payload.document.outputs])
+
+
+def naming(connection, household, wanted):
+    """Every recipe revision that names a wanted food or relationship, current ones first. Its text never changes."""
+    rows = execute(connection, """SELECT v.id, v.number, v.document, r.head_id = v.id AS current,
+            json_extract(v.document, '$.title') AS title FROM revisions v JOIN recipes r ON r.id = v.recipe_id
+        WHERE r.household_id = :household ORDER BY current DESC, title, v.recipe_id, v.number DESC""",
+        household=household).mappings()
+    for row, uses in reading(rows, wanted, "document"):
+        name = f"{row['title']} · revision {row['number']}{' · current' if row['current'] else ''}"
+        yield Use("recipe_revision", PINNED, row["id"], name, content=[row["current"], row["document"]], uses=uses)

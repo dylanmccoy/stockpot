@@ -14,7 +14,7 @@ from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.persistence import execute, uid
 
-from platform_app.catalog_values import key
+from platform_app.catalog_values import key, same_but_for_number
 from platform_app.refusals import refuse
 
 SEARCH_LIMIT, HISTORY_LIMIT = 20, 20
@@ -152,13 +152,13 @@ def search(connection, household, query, limit=SEARCH_LIMIT):
     ranked = []
     for food in foods:
         candidates = [(food["normalized"], "name")] + [(a, "alias") for a in names.get(food["id"], [])]
-        score, basis = max((1.0 if n == q else 0.85 if n.startswith(q + " ") else
+        score, basis = max((1.0 if n == q else 0.95 if same_but_for_number(n, q) else 0.85 if n.startswith(q + " ") else
                             0.75 if q.startswith(n + " ") else SequenceMatcher(None, q, n).ratio() * 0.65, kind)
                            for n, kind in candidates)
         if score >= 0.35:
             ranked.append({**dict(food), "score": round(score, 4), "basis": basis})
     # Suggestions use only direct incoming relationships.
-    exact = {f["id"] for f in ranked if f["score"] == 1.0}
+    exact = {f["id"] for f in ranked if f["score"] == 1.0} or {f["id"] for f in ranked if f["score"] == 0.95}
     by_id = {f["id"]: f for f in foods}
     existing = {f["id"]: f for f in ranked}
     relations = execute(connection, """SELECT * FROM food_relations
@@ -171,9 +171,11 @@ def search(connection, household, query, limit=SEARCH_LIMIT):
             continue
         entry = existing.get(source["id"])
         if entry is None:
-            entry = {**dict(source), "score": 0.8, "basis": relation["kind"]}
+            entry = {**dict(source), "score": 0, "basis": relation["kind"]}
             ranked.append(entry)
             existing[source["id"]] = entry
+        # Above a food that only shares the first word, or twenty of those would cut this one off.
+        entry["score"] = max(entry["score"], 0.9)
         target = by_id[relation["target_id"]]
         entry.setdefault("relationships", []).append({**dict(relation), "target_name": target["name"], "target_form": target["form"]})
     return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:limit]

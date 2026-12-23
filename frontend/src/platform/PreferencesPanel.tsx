@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
-const capabilities = [
+export const capabilities = [
   ["food.choice", "Food choices"],
   ["food.identity", "Food identities"],
   ["food.substitution", "Substitution suggestions"],

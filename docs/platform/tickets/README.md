@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `75f15ab`, **72 of 90 tickets merged**. None is in progress, 12 tickets are planned and six are deferred. **[E08A2](E08A2.md) and [P13A1b](P13A1b.md) are ready.**
+At `origin/main` `d515da8`, **73 of 90 tickets merged**. None is in progress, 11 tickets are planned and six are deferred. **[E08A2](E08A2.md) and [P13A2a](P13A2a.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slice [E02A1](E02A1.md) has since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -157,7 +157,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
 | [P13A1a — Inventory catalog and stock effects](P13A1a.md) | P26, E09B, E05C | Merged · #317 · `dda926b` |
-| [P13A1b — Review all food merge references](P13A1b.md) | P13A1a | Planned |
+| [P13A1b — Review all food merge references](P13A1b.md) | P13A1a | Merged · #319 · `d515da8` |
 | [P13A2a — Resolve live food IDs across consumers](P13A2a.md) | P13A1b | Planned |
 | [P13A2b — Commit a reviewed food merge](P13A2b.md) | P13A2a | Planned |
 | [P13B1 — Undo a separable merge](P13B1.md) | P13A2b | Planned |

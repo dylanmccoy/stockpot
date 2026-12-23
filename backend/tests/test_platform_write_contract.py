@@ -53,6 +53,7 @@ UNKEYED = {
     "POST /api/engineering-conversions/{engineering_conversion_id}/availability": "read only, one question to the local queue",
     "POST /api/image-sources/{source_id}/availability": "read only, one question to the local queue",
     "POST /api/stock/settings/preview": "read only",
+    "POST /api/foods/merges/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/evaluation-bundles/preview": "read only",
     "POST /api/training-exports/preview": "read only",

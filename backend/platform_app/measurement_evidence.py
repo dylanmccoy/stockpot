@@ -54,13 +54,19 @@ class ObservationInput(BaseModel):
         return self
 
 
-def list_evidence(connection, actor, food=None):
+def every_entry(connection, actor):
+    """Each measurement of the household, also one that a later measurement replaced."""
     rows = execute(connection, """SELECT id, payload FROM measurement_evidence
         WHERE household_id=:h ORDER BY rowid""", h=actor["household_id"]).mappings().all()
     import json
     entries = [{"id": row["id"], **json.loads(row["payload"])} for row in rows]
     superseded = {e["supersedes"] for e in entries if e.get("supersedes")}
-    return [e for e in entries if e["id"] not in superseded and (food is None or key(e["food"]) == key(food))]
+    return [{**e, "superseded": e["id"] in superseded} for e in entries]
+
+
+def list_evidence(connection, actor, food=None):
+    return [{name: value for name, value in e.items() if name != "superseded"} for e in every_entry(connection, actor)
+            if not e["superseded"] and (food is None or key(e["food"]) == key(food))]
 
 
 def recipe_candidates(connection, actor):

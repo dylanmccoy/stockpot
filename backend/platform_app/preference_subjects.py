@@ -54,6 +54,31 @@ def parse_subject(subject, prefix, length):
         raise HTTPException(422, "Invalid learning scope") from exc
 
 
+def split_subject(capability, subject):
+    """The food a subject is about and the rest of its parts, or None when it is about no single food."""
+    if capability in ("food.choice", "food.substitution", "stock.tracking"):
+        return subject, ()  # Tracking can name a category instead. Food and category IDs never coincide.
+    prefix, _, parts = subject.partition(":")
+    shape = {"purchase.size": "purchase", "measurement.accounting": "accounting", "measurement.estimate": "estimate",
+             "display.personal_units": "display"}.get(capability)
+    if prefix != shape:
+        return None, ()
+    parts = json.loads(parts)
+    if capability == "display.personal_units":
+        activity, kind, target = parts
+        return (target, (activity,)) if kind == "food" else (None, ())
+    food, *rest = parts
+    if capability != "purchase.size":
+        food = food.removeprefix("id:") if food.startswith("id:") else None
+    return food, tuple(rest)
+
+
+def unit_of(capability, subject):
+    """The unit a package size is counted in, to show beside its value."""
+    _, rest = split_subject(capability, subject)
+    return {"unit": rest[0]} if rest and capability == "purchase.size" else {}
+
+
 def validate_subject(connection, household, capability, subject):
     if capability == "food.identity":
         alias, form = parse_subject(subject, "identity", 2)

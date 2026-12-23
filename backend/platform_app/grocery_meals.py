@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import json
 
 from platform_app.database import one
+from platform_app.food_uses import PINNED, Use, reading
 from platform_app.persistence import encode, execute, uid
 
 
@@ -72,3 +73,12 @@ def count_using(connection, recipe_id):
     """How many meal lists name this recipe, as a dish or through a link."""
     return one(connection, """SELECT COUNT(DISTINCT g.grocery_meal_id) AS count FROM grocery_meal_revisions g
         JOIN revisions v ON v.id = g.revision_id WHERE v.recipe_id = :recipe""", recipe=recipe_id)["count"]
+
+
+def naming(connection, household, wanted):
+    """Every frozen dinner that names a wanted food. It changes only with its list."""
+    rows = execute(connection, """SELECT m.id, m.name, m.dishes, m.needs, l.version FROM grocery_meals m
+        JOIN grocery_lists l ON l.grocery_meal_id = m.id WHERE m.household_id = :household
+        ORDER BY m.created_at DESC, m.id""", household=household).mappings()
+    for row, uses in reading(rows, wanted, "dishes", "needs"):
+        yield Use("grocery_meal", PINNED, row["id"], row["name"] or "Meal", version=row["version"], uses=uses)
