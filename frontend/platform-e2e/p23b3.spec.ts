@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 // The two P09 cases as one file. The backend test spells out its lines.
@@ -70,9 +70,7 @@ test("allows two cases, reloads, downloads them and revokes one", async ({
   expect(createHash("sha256").update(bytes).digest("hex")).toBe(SHA);
 
   // Another tab revokes one case, so the reviewed file may no longer leave.
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const revoked = await page.request.post(
     apiUrl + "/api/training-consents/revoke",
     {

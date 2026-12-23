@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
+import { tabToken } from "./fixtures";
 
 test("personal units and household estimate policy survive a phone reload", async ({
   page,
@@ -16,9 +17,7 @@ test("personal units and household estimate policy survive a phone reload", asyn
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).press("Enter");
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   const created = await request.post(apiUrl + "/api/recipes", {
     headers,

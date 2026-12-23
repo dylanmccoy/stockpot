@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test } from "./fixtures";
+import { register, test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -16,9 +16,7 @@ async function call<T = Seeded>(
   path: string,
   body?: object,
 ) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const response = await page.request.fetch("/api" + path, {
     method,
     // A preview writes nothing, so it takes no key.

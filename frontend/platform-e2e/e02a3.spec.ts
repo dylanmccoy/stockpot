@@ -5,6 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { recipeLoaded, settingsLoaded } from "./loaded";
+import { tabToken } from "./fixtures";
 
 const shots = process.env.E02A3_SHOTS;
 const STIR =
@@ -107,9 +108,7 @@ async function setUp(page: Page, request: APIRequestContext, document: object) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   const recipe = await create(request, headers, document);
   return { headers, recipe, title: (document as { title: string }).title };

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 // The worker sends one request at a time and first polls it two seconds later.
@@ -14,8 +14,6 @@ const startLive = (page: Page) =>
   page.getByRole("button", { name: "Start live run" });
 const cancel = (page: Page) =>
   page.getByRole("button", { name: /^Cancel run / });
-const token = (page: Page) =>
-  page.evaluate(() => sessionStorage.getItem("platform-token"));
 
 async function focusShows(control: Locator) {
   await expect(control).toBeFocused();
@@ -72,7 +70,7 @@ test("cancel keeps completed cases", async ({
   await workflow(page).selectOption({ label: "Validated generation" });
   await startLive(page).click();
   await expect(opened(page).getByText("2 of 5 done")).toBeVisible(SLOW);
-  const headers = { Authorization: "Bearer " + (await token(page)) };
+  const headers = { Authorization: "Bearer " + (await tabToken(page)) };
   const get = async (path: string) =>
     (
       await page.request.get(apiUrl + "/api/evaluation-runs" + path, {
@@ -111,7 +109,7 @@ test("cancel keeps completed cases", async ({
   const context = await browser.newContext();
   const other = await context.newPage();
   await register(other);
-  const theirs = { Authorization: "Bearer " + (await token(other)) };
+  const theirs = { Authorization: "Bearer " + (await tabToken(other)) };
   const run = apiUrl + "/api/evaluation-runs/" + run_id;
   expect((await other.request.get(run, { headers: theirs })).status()).toBe(
     404,

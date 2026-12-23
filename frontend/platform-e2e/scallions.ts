@@ -1,10 +1,9 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { tabToken } from "./fixtures";
 
 /** Sends one request as the signed-in cook. */
 export async function send(page: Page, path: string, data: object) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const response = await page.request.post("/api" + path, {
     headers: { Authorization: "Bearer " + token },
     data: { operation_id: crypto.randomUUID(), ...data },
@@ -69,9 +68,7 @@ export async function noSidewaysScroll(page: Page) {
 
 /** What the server has, as the signed-in cook reads it. */
 export async function read<T>(page: Page, path: string) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const response = await page.request.get("/api" + path, {
     headers: { Authorization: "Bearer " + token },
   });

@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -100,9 +100,7 @@ type Saved = {
 
 async function seed(page: Page, request: APIRequestContext) {
   await register(page);
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   const created = await request.post(apiUrl + "/api/recipes", {
     headers,

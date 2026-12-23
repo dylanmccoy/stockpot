@@ -23,9 +23,10 @@ The table below adds five later ones. The owner map covers the rest.
 | Table | Named indexes | Feature owner | Persisted meaning |
 | --- | --- | --- | --- |
 | `platform_version` | — | `database.py` | Single compatibility marker |
-| `households` | — | `main.py` | Private data boundary |
-| `users` | — | `main.py` | Username, password hash and household |
-| `sessions` | — | `main.py` | Expiring login token hash → user |
+| `households` | — | `accounts_schema.py` | Private data boundary |
+| `users` | — | `accounts_schema.py` | Username, password hash and household |
+| `sessions` | — | `accounts_schema.py` | Expiring login token hash → user |
+| `join_codes` | `join_codes_household` | `accounts_schema.py` | Hash of a code that adds one member, who made it, its state and expiry |
 | `recipes` | — | `recipes.py` | Household head, archive state and fork source revision |
 | `revisions` | — | `recipes.py` | Immutable numbered document, parent, author and reason |
 | `operations` | — | `operations.py` | One saved reply per client write, with the records whose removal erases it |

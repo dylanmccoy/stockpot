@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { expect } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const shots = process.env.E02A4_SHOTS;
@@ -286,9 +286,7 @@ async function open(
   title: string,
   scale2 = true,
 ) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   const created = await request.post(apiUrl + "/api/recipes", {
     headers,

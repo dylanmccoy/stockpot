@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { call, make, type Seeded } from "./cooking";
-import { register, test } from "./fixtures";
+import { register, test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -25,9 +25,7 @@ async function kitchen(page: Page) {
     method: "POST",
     data: mode,
     headers: {
-      Authorization:
-        "Bearer " +
-        (await page.evaluate(() => sessionStorage.getItem("platform-token"))),
+      Authorization: "Bearer " + (await tabToken(page)),
     },
   });
   await call(page, "POST", "/stock/settings", {

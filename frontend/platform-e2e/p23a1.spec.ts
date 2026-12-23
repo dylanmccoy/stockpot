@@ -1,13 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const panel = (page: Page) =>
   page.getByRole("region", { name: "Evaluation runs" });
 const opened = (page: Page) => page.getByRole("region", { name: "Opened run" });
-const token = (page: Page) =>
-  page.evaluate(() => sessionStorage.getItem("platform-token"));
 
 async function startRun(page: Page, baseline: string) {
   await page.getByLabel("Baseline").selectOption(baseline);
@@ -76,7 +74,7 @@ test("runs and compares offline evaluations for one household", async ({
 
   // Another household sees no run and can open neither side.
   const listed = await page.request.get(apiUrl + "/api/evaluation-runs", {
-    headers: { Authorization: "Bearer " + (await token(page)) },
+    headers: { Authorization: "Bearer " + (await tabToken(page)) },
   });
   const ids: string[] = (await listed.json()).runs.map(
     (run: { run_id: string }) => run.run_id,
@@ -86,7 +84,7 @@ test("runs and compares offline evaluations for one household", async ({
   await register(other);
   await other.getByRole("button", { name: "Evaluation runs" }).click();
   await expect(panel(other).getByText("No runs saved.")).toBeVisible();
-  const headers = { Authorization: "Bearer " + (await token(other)) };
+  const headers = { Authorization: "Bearer " + (await tabToken(other)) };
   await startRun(other, "platform_cards");
   const mine = (
     await (

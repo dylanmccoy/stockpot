@@ -1,12 +1,10 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 /** Sends one request as the signed-in cook. */
 async function send(page: Page, path: string, data: object) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const response = await page.request.post("/api" + path, {
     headers: { Authorization: "Bearer " + token },
     data: { operation_id: crypto.randomUUID(), ...data },

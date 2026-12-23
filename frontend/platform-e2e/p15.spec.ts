@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { tabToken } from "./fixtures";
 
 test("personal cooking choices scale and reopen without changing the recipe", async ({
   page,
@@ -13,9 +14,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   const response = await request.post(apiUrl + "/api/recipes", {
     headers,

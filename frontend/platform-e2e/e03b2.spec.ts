@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, tabToken } from "./fixtures";
 
 const accepted = [
   "Lemon cake",
@@ -41,9 +41,7 @@ async function reopen(page: Page, state = "open draft") {
 }
 
 async function request(page: Page, path: string) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const response = await page.request.get(apiUrl + "/api" + path, {
     headers: { Authorization: "Bearer " + token },
   });

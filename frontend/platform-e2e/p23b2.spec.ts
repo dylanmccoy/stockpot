@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const GLUGS = "2 glugs milk";
@@ -18,9 +18,7 @@ const pick = (page: Page, name: string) =>
 
 /** Requests of the signed-in cook, as from another device. */
 async function device(page: Page) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   return {
     get: async (path: string) =>

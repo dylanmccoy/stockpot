@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { tabToken } from "./fixtures";
 
 test("physical stock checks protect later counts across reload", async ({
   page,
@@ -59,9 +60,7 @@ test("physical stock checks protect later counts across reload", async ({
       .getByRole("button", { name: "Reverse change" }),
   );
   await expect(page.getByRole("alert")).toContainText("later check");
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const result = await request.get("/api/stock/history/food:butter", {
     headers: { Authorization: "Bearer " + token },
   });

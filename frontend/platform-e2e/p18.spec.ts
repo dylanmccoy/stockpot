@@ -1,12 +1,10 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register, test } from "./fixtures";
+import { SCREENS, register, test, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
   await register(page);
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   const count = await request.post("/api/stock/change", {
     headers,
@@ -121,9 +119,7 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   const count = await request.post("/api/stock/change", {
     headers,
@@ -201,9 +197,7 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const headers = { Authorization: "Bearer " + token };
   const count = await request.post("/api/stock/change", {
     headers,

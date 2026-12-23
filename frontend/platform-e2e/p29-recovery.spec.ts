@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, tabToken } from "./fixtures";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
   page,
@@ -42,9 +42,7 @@ test("a committed recipe with a lost response is recovered after reload", async 
     page.getByRole("heading", { name: "Recovered soup" }),
   ).toBeVisible();
   expect(new Set(operations).size).toBe(1);
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
+  const token = await tabToken(page);
   const result = await request.get("/api/recipes", {
     headers: { Authorization: "Bearer " + token },
   });
