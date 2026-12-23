@@ -73,20 +73,31 @@ def every_entry(connection, actor):
         entries[row["id"]] = entry
     redirects = food_redirects.saved(connection, household) if answers else {}
 
-    def replaces(entry, older):
-        """An answer can move a measurement to another food than the one it corrected."""
-        if entry["id"] not in answers or older is None:
-            return True
-        return not entry.get("unassigned") and older.get("food_id") is not None and (
-            food_redirects.resolve(redirects, entry["food_id"]) == food_redirects.resolve(redirects, older["food_id"]))
+    corrected = {identity: entry.get("supersedes") for identity, entry in entries.items()}
+
+    def replaces(entry):
+        """What a measurement corrects. An answer can move it to another food than the one it was saved for.
+
+        It then corrects the newest one before it that is about its own food.
+        """
+        older = corrected[entry["id"]]
+        if entry["id"] not in answers:
+            return older
+        if entry.get("unassigned"):
+            return None
+        meant = food_redirects.resolve(redirects, entry["food_id"])
+        while older in entries:
+            other = entries[older]
+            if not other.get("unassigned") and other.get("food_id") and food_redirects.resolve(redirects, other["food_id"]) == meant:
+                return older
+            older = corrected[older]
+        return older
 
     replaced = set()
     for entry in entries.values():
-        if entry.get("supersedes"):
-            if replaces(entry, entries.get(entry["supersedes"])):
-                replaced.add(entry["supersedes"])
-            else:
-                entry["supersedes"] = None
+        if corrected[entry["id"]]:
+            entry["supersedes"] = replaces(entry)
+            replaced.add(entry["supersedes"])
     return [{**entry, "superseded": entry["id"] in replaced} for entry in entries.values()]
 
 

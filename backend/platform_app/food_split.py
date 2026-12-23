@@ -332,7 +332,8 @@ class _Split(food_merge_undo.Work):
         mine, ref = use.owner in (None, self.actor["id"]), use.place if isinstance(use.place, str) else encode(use.place)
         if use.kind == "recipe_revision":
             for choice, words, foods in self._renamed(json.loads(use.content[1])):
-                self._ask(use.kind, ref, use.name, foods, at=choice["id"], proposed=foods[0] if len(foods) == 1 else None,
+                called = [food for food in foods if len(foods) == 1 or key(choice["food"]) in self._names_of(food)]
+                self._ask(use.kind, ref, use.name, foods, at=choice["id"], proposed=called[0] if len(called) == 1 else None,
                           line=words, about=(use, choice["id"]))
             self.marks.append([use.kind, ref, digest_of(use.content)])
             return

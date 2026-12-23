@@ -14,6 +14,7 @@ FOOD_ID = {
     "food_redirects": "source_id target_id",
     "food_merges": "source_id survivor_id decisions effects",
     "food_merge_undos": "effects",
+    "food_split_routes": "food_id",
     "stock_settings": "target",
     "stock_balances": "food_id",
     "purchase_defaults": "food_id",
@@ -69,6 +70,7 @@ NO_FOOD_ID = {
     "food_categories": "id name normalized",
     "food_merges": "id created_at",
     "food_merge_undos": "created_at",
+    "food_split_routes": "kind record_id scope_id line_id",
     "food_proposals": "id occurrence_id task state digest created_at updated_at",
     "food_relations": "id kind note quantity_factor requested_unit substitute_unit",
     "foods": "name normalized form state",
@@ -138,7 +140,7 @@ INDIRECT = {
         "stock_changes.id", "stock_changes.reverses_id", "stock_changes.first_id", "meal_cook_scopes.credit_change_id", "grocery_lists.data",
         "cook_records.result", "meal_cook_records.result", "observations.envelope", "operations.response"},
     "measurement_evidence": {
-        "measurement_evidence.id", "measurement_evidence.payload", "food_merges.effects", "learning_invalidations.observation_id",
+        "measurement_evidence.id", "measurement_evidence.payload", "food_merges.effects", "food_split_routes.record_id", "learning_invalidations.observation_id",
         "learning_invalidations.supersedes", "cook_reviews.snapshot", "cook_records.result", "cook_sessions.snapshot",
         "observations.envelope", "operations.response"},
 }
