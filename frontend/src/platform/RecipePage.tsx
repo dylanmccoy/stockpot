@@ -76,7 +76,7 @@ function Page({
   const beside = (note: string | null) =>
     note && <span className="plan-note">{"Plan: " + note}</span>;
   return (
-    <article className={opening ? "recipe-opening" : undefined}>
+    <article className={opening ? "controls-later" : undefined}>
       <h2>{recipe.document.title}</h2>
       <p>Revision {recipe.number}</p>
       {opening && (

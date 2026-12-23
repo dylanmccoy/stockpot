@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
+import { call } from "./dinners";
 import { register, test } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 import { OPENING_LIMIT_MS } from "../src/platform/steadyPage";
@@ -15,7 +15,7 @@ type Probe = {
   fail: boolean;
   held: number;
   let_go: () => void;
-  /** Ends the time the page waits for its first replies. */
+  /** Ends every wait for a first reply that is still running. */
   expire: () => void;
   /** Every place a control had on the page, by its name. */
   places: Record<string, number[]>;
@@ -43,6 +43,7 @@ const WIDTHS = [390, 768, 1280];
 function install([controls, limit]: [string, number]) {
   const real = window.fetch;
   let waiting: Array<() => void> = [];
+  const limits = new Map<number, () => void>();
   const probe: Probe = {
     hold: "",
     fail: false,
@@ -51,7 +52,10 @@ function install([controls, limit]: [string, number]) {
     clicked: [],
     read: { press: "", click: "" },
     on: "",
-    expire: () => undefined,
+    expire: () => {
+      for (const act of limits.values()) act();
+      limits.clear();
+    },
     let_go: () => {
       probe.hold = "";
       waiting.forEach((go) => go());
@@ -61,10 +65,17 @@ function install([controls, limit]: [string, number]) {
   window.probe = probe;
   const later = window.setTimeout.bind(window);
   window.setTimeout = ((act: () => void, ms?: number) => {
+    // A timer that never ends by itself, so that its number is not used twice.
     if (ms !== limit) return later(act, ms);
-    probe.expire = act;
-    return 0;
+    const id = later(() => undefined, 2 ** 30);
+    limits.set(id, act);
+    return id;
   }) as typeof window.setTimeout;
+  const clear = window.clearTimeout.bind(window);
+  window.clearTimeout = ((id?: number) => {
+    limits.delete(id!);
+    clear(id);
+  }) as typeof window.clearTimeout;
   window.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     const reply = await real(input, init);
@@ -106,19 +117,6 @@ function install([controls, limit]: [string, number]) {
     requestAnimationFrame(look);
   };
   requestAnimationFrame(look);
-}
-
-async function call(page: Page, method: string, path: string, body?: object) {
-  const token = await page.evaluate(() =>
-    sessionStorage.getItem("platform-token"),
-  );
-  const response = await page.request.fetch("/api" + path, {
-    method,
-    data: body && { operation_id: randomUUID(), ...body },
-    headers: { Authorization: "Bearer " + token },
-  });
-  expect(response.ok(), await response.text()).toBeTruthy();
-  return response.json();
 }
 
 const line = (id: string, amount: string, unit: string, food: string) => ({
@@ -217,13 +215,9 @@ async function dinner(page: Page) {
   });
 }
 
-/** Opens the dinner while one reply is held. */
-async function openDinner(page: Page, hold: string, fail = false) {
-  await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
-  const recipe = page.getByRole("button", { name: "Dinner", exact: true });
-  await expect(recipe).toBeVisible();
-  await page.evaluate(
+/** Holds the replies of one address back from here on. */
+const holdBack = (page: Page, hold: string, fail: boolean) =>
+  page.evaluate(
     ([pattern, failing]) => {
       window.probe.places = {};
       window.probe.held = 0;
@@ -232,19 +226,34 @@ async function openDinner(page: Page, hold: string, fail = false) {
     },
     [hold, fail],
   );
+
+/** Opens the dinner while one reply is held. */
+async function openDinner(
+  page: Page,
+  hold: string,
+  fail = false,
+  title = "Dinner",
+) {
+  await page.reload();
+  await page.getByRole("button", { name: "Load library" }).click();
+  const recipe = page.getByRole("button", { name: title, exact: true });
+  await expect(recipe).toBeVisible();
+  await holdBack(page, hold, fail);
   await recipe.click();
   if (hold)
     await expect.poll(() => page.evaluate(() => window.probe.held)).toBe(1);
-  await expect(page.getByRole("heading", { name: "Dinner" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: title, exact: true }),
+  ).toBeVisible();
   await page.evaluate(() => (window.probe.places = {}));
 }
 
-/** Opens a meal of the dinner to read it. */
-async function readMeal(page: Page) {
-  const { recipes } = await call(page, "GET", "/recipes");
-  const { id, revision_id } = recipes.find(
-    (each: { title: string }) => each.title === "Dinner",
-  );
+/** Opens a meal of the dinner to read it, while one reply is held. */
+async function readMeal(page: Page, hold: string, fail: boolean) {
+  const { recipes } = await call<{
+    recipes: Array<{ id: string; title: string; revision_id: string }>;
+  }>(page, "GET", "/recipes");
+  const { id, revision_id } = recipes.find((each) => each.title === "Dinner")!;
   await call(page, "POST", "/meals", {
     name: "Friday",
     multiplier: "1",
@@ -262,6 +271,7 @@ async function readMeal(page: Page) {
   });
   await page.reload();
   await page.getByRole("button", { name: "Meals", exact: true }).click();
+  await holdBack(page, hold, fail);
   await page.getByRole("button", { name: /Friday/ }).click();
   await page.getByRole("button", { name: "Read the meal" }).click();
   await expect(
@@ -429,52 +439,125 @@ for (const width of WIDTHS)
     });
 
     for (const kind of ["recipe", "meal"])
-      for (const fail of [false, true])
-        test(`no control moves when the kitchen settings ${fail ? "fail" : "arrive"} late on a ${kind}`, async ({
+      for (const end of ["reply", "failure", "time limit"])
+        test(`kitchen view on a ${kind} is offered once its settings are in (${end})`, async ({
           page,
         }) => {
           await start(page, width);
-          const view = await call(page, "GET", "/preferences/kitchen-view");
+          const view = await call<object>(
+            page,
+            "GET",
+            "/preferences/kitchen-view",
+          );
           await call(page, "PUT", "/preferences/kitchen-view", {
             ...view,
             text_size: 150,
           });
-          if (kind === "recipe") await openDinner(page, "");
-          else await readMeal(page);
-          if (kind === "recipe") await recipeLoaded(page);
-          await page.evaluate((failing) => {
-            window.probe.hold = "/preferences/kitchen-view";
-            window.probe.fail = failing;
-            window.probe.held = 0;
-          }, fail);
-          await page.getByRole("button", { name: "Kitchen view" }).click();
+          const hold = "/preferences/kitchen-view";
+          const kitchen = page.getByRole("button", { name: "Kitchen view" });
+          if (kind === "recipe") {
+            await openDinner(page, hold, end === "failure");
+            await recipeLoaded(page);
+          } else await readMeal(page, hold, end === "failure");
           await expect
             .poll(() => page.evaluate(() => window.probe.held))
             .toBe(1);
-          await expect(page.getByText("Loading your settings…")).toBeVisible();
-          const shown = page.locator("main").getByRole("button");
-          await expect(shown).toHaveText(["Exit kitchen view"]);
-          const exit = (await shown.boundingBox())!;
+          await expect(kitchen).toBeHidden();
+          await page.evaluate(
+            (limit) => (limit ? window.probe.expire() : window.probe.let_go()),
+            end === "time limit",
+          );
+          await kitchen.click();
+          await expect(page.getByText("Loading your settings…")).toHaveCount(
+            end === "time limit" ? 1 : 0,
+          );
+          if (end === "failure")
+            await expect(
+              page.getByRole("button", { name: "Reload settings" }),
+            ).toBeVisible();
+          // Every word and control is there from the start, and stays where it is.
+          await expect(page.getByText("500 g flour").first()).toBeVisible();
+          if (end === "time limit") return;
           await page.evaluate(() => (window.probe.places = {}));
           await frames(page);
-          await page.evaluate(() => window.probe.let_go());
           await settingsLoaded(page);
-          await expect(
-            page.getByRole("button", { name: "Traditional", exact: true }),
-          ).toBeVisible();
           await frames(page);
-          // Larger text makes the way out grow, but it stays under the finger.
+          expect(await moved(page)).toEqual([]);
           expect(
-            (await moved(page)).filter(([name]) => !name.startsWith("Exit")),
-          ).toEqual([]);
-          const now = (await page
-            .getByRole("button", { name: "Exit kitchen view" })
-            .boundingBox())!;
-          const middle = exit.y + exit.height / 2;
-          expect(now.y).toBeLessThan(middle);
-          expect(now.y + now.height).toBeGreaterThan(middle);
-          expect(await shown.count()).toBeGreaterThan(4);
+            await page.locator("main").getByRole("button").count(),
+          ).toBeGreaterThan(4);
         });
+
+    test("kitchen view leaves no room behind", async ({ page }) => {
+      await start(page, width);
+      await openDinner(page, "");
+      await recipeLoaded(page);
+      const top = () =>
+        page
+          .getByRole("heading", { name: "Dinner", exact: true })
+          .evaluate((node) =>
+            Math.round(node.getBoundingClientRect().top + scrollY),
+          );
+      const before = await top();
+      for (let visit = 0; visit < 3; visit++) {
+        await page.getByRole("button", { name: "Kitchen view" }).click();
+        await settingsLoaded(page);
+        await frames(page);
+        await page.getByRole("button", { name: "Exit kitchen view" }).click();
+        await frames(page);
+        expect(await top()).toBe(before);
+      }
+    });
+
+    test("the words being read stay put where no button is in view", async ({
+      page,
+    }) => {
+      await start(page, width);
+      const recipe = await call(page, "POST", "/recipes", {
+        document: {
+          title: "Dinner of many steps",
+          ingredients: [line("temp:flour", "500", "g", "flour")],
+          steps: Array.from({ length: 60 }, (_, n) => ({
+            id: "temp:" + n,
+            text: `Step number ${n + 1}. Knead the dough and let it rest.`,
+          })),
+        },
+      });
+      const plan = await call<{ revision_id: string; version: number }>(
+        page,
+        "GET",
+        `/recipes/${recipe.id}/cooking-plan`,
+      );
+      await call(page, "PUT", `/recipes/${recipe.id}/cooking-plan`, {
+        ...{ base_revision: plan.revision_id, version: plan.version },
+        scale: "2",
+        selections: {},
+        checked: [],
+        component_choices: [],
+      });
+      for (const late of [false, true])
+        await test.step(late ? "past the limit" : "in time", async () => {
+          await openDinner(
+            page,
+            HELD["cooking plan"],
+            false,
+            "Dinner of many steps",
+          );
+          if (late) await page.evaluate(() => window.probe.expire());
+          const step = page.getByText("Step number 30.");
+          await step.evaluate((node) =>
+            node.scrollIntoView({ block: "center", behavior: "instant" }),
+          );
+          await frames(page);
+          const before = (await step.boundingBox())!.y;
+          await page.evaluate(() => window.probe.let_go());
+          await recipeLoaded(page);
+          await frames(page);
+          expect(
+            Math.abs((await step.boundingBox())!.y - before),
+          ).toBeLessThanOrEqual(1);
+        });
+    });
 
     test("a reply that arrives between two keys leaves the focus where it is", async ({
       page,

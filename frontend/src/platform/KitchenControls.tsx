@@ -40,7 +40,7 @@ export function KitchenControls({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const display = useKitchenSettings(open);
+  const display = useKitchenSettings();
   const wake = useWakeLock();
   const [fullscreen, setFullscreen] = useState(false);
   const [refused, setRefused] = useState(false);
@@ -48,9 +48,9 @@ export function KitchenControls({
   // Bumped when the view closes, so a late fullscreen grant is left again.
   const view = useRef(0);
   const { settings } = display;
-  // The saved text size moves everything but the way out, so the rest waits for it.
-  const waiting = open && display.load === "loading";
-  const late = usePastLimit(waiting);
+  // The saved text size moves everything, so kitchen view is offered once it is known.
+  const loading = display.load === "loading";
+  const late = usePastLimit(loading);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -70,15 +70,6 @@ export function KitchenControls({
       root.style.fontSize = "";
     };
   }, [open, settings]);
-
-  useLayoutEffect(() => {
-    if (!waiting || late) return;
-    const root = document.documentElement;
-    root.dataset.kitchenLoading = "on";
-    return () => {
-      delete root.dataset.kitchenLoading;
-    };
-  }, [waiting, late]);
 
   useEffect(() => {
     const generation = view;
@@ -145,13 +136,12 @@ export function KitchenControls({
 
   return (
     <>
-      <div className={open ? "kitchen-bar" : undefined}>
-        <button
-          ref={toggle}
-          type="button"
-          className="kitchen-toggle"
-          onClick={toggleView}
-        >
+      <div
+        className={
+          open ? "kitchen-bar" : loading && !late ? "controls-later" : undefined
+        }
+      >
+        <button ref={toggle} type="button" onClick={toggleView}>
           {open ? "Exit kitchen view" : "Kitchen view"}
         </button>
         {open && (

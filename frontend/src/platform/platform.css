@@ -296,9 +296,7 @@ label:has(input[type="radio"]) {
 
 /* The words show at once. A control waits until nothing above it can still move it
    (steadyPage.ts). Its room is kept, and it takes neither taps nor focus. */
-:is(.recipe-opening, html[data-kitchen-loading] main)
-  :is(a, button, input, label, select, summary, textarea, [tabindex]):not(
-    .kitchen-toggle
-  ) {
+.controls-later
+  :is(a, button, input, label, select, summary, textarea, [tabindex="0"]) {
   visibility: hidden;
 }

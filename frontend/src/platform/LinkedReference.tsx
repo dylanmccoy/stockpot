@@ -6,6 +6,7 @@ import type { ComponentChoice, PlanBatch } from "./PlanBatches";
 import type { CookPlanView } from "./RecipeFormat";
 import { planAsDish } from "./StartCooking";
 import { errorText, usePanelRequest } from "./usePanelRequest";
+import "./LinkedReference.css";
 
 const DISH = "temp:recipe";
 

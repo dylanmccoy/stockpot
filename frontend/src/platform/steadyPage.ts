@@ -11,8 +11,11 @@ import {
 export const OPENING_LIMIT_MS = 2000;
 /** How long the click may come after the finger or the button goes up. */
 const CLICK_MS = 100;
+/** A press this long is no tap. Some, like the one that opens a menu, never report their end. */
+const PRESS_MS = 1000;
 const CONTROLS =
   "a[href], button, input, select, summary, textarea, [tabindex='0']";
+const WORDS = "h1, h2, h3, h4, li, p, td, th";
 
 /** Counts a read as part of opening the page. Call the result once it is answered. */
 export const OpeningContext = createContext<() => () => void>(
@@ -55,6 +58,8 @@ export function usePastLimit(waiting: boolean) {
 
 let press: { over: Promise<void>; end: () => void } | null = null;
 let used: Element | null = null;
+/** A click is being handled, so what changes now is the cook's own doing. */
+let acting = false;
 
 const endPress = () => {
   press?.end();
@@ -68,22 +73,34 @@ const use = (event: Event) => {
 
 if (typeof window !== "undefined") {
   let afterwards: number | undefined;
+  let own: number | undefined;
   const on = (type: string, act: (event: Event) => void) =>
     window.addEventListener(type, act, { capture: true, passive: true });
   on("focusin", use);
   on("pointerdown", (event) => {
     use(event);
     window.clearTimeout(afterwards);
+    afterwards = window.setTimeout(endPress, PRESS_MS);
     if (press) return;
     let end = () => undefined as void;
     const over = new Promise<void>((resolve) => (end = resolve));
     press = { over, end };
   });
   on("pointerup", () => {
+    window.clearTimeout(afterwards);
     afterwards = window.setTimeout(endPress, CLICK_MS);
   });
   // The click's own handlers come first.
-  on("click", () => window.setTimeout(endPress));
+  const act = () => {
+    acting = true;
+    window.clearTimeout(own);
+    own = window.setTimeout(() => {
+      acting = false;
+      endPress();
+    });
+  };
+  on("click", act);
+  on("change", act);
   on("pointercancel", endPress);
   window.addEventListener("blur", endPress);
 }
@@ -92,22 +109,20 @@ if (typeof window !== "undefined") {
 export const pressOver = () => press?.over;
 
 /**
- * Keeps the control last used, or else the topmost one in view, where it is on the screen
- * when the page changes. It replaces the browser's own anchoring, which Safari lacks.
+ * Keeps the control last used, or else the topmost one in view, or else the topmost words, where
+ * it is on the screen when the page changes. It replaces the browser's own anchoring, which Safari
+ * lacks. `reading` names what is on the page, or null when it is not one to read.
  */
-export function useSteadyPage(active: boolean) {
+export function useSteadyPage(reading: string | null) {
   useLayoutEffect(() => {
-    if (!active) return;
+    if (!reading) return;
     const root = document.documentElement;
     const { body } = document;
-    const own = {
-      anchor: root.style.overflowAnchor,
-      room: body.style.paddingTop,
-    };
+    const anchoring = root.style.overflowAnchor;
     root.style.overflowAnchor = "none";
     const inView = (node: Element) => {
       const { top, bottom, height } = node.getBoundingClientRect();
-      // The kitchen bar sticks to the top, so it says nothing about the page below.
+      // The kitchen bar sticks to the top, so it says nothing about the page below it.
       return (
         height > 0 &&
         bottom > 0 &&
@@ -120,24 +135,35 @@ export function useSteadyPage(active: boolean) {
       node.getBoundingClientRect().top + window.scrollY;
     let kept: { node: Element; place: number } | null = null;
     let scroll = 0;
-    let room = parseFloat(getComputedStyle(body).paddingTop) || 0;
+    let room = 0;
+    const leave = (next: number) => {
+      room = next;
+      body.style.paddingTop = room ? room + "px" : "";
+    };
+    const topmost = (kind: string) =>
+      Array.from(document.querySelectorAll(kind)).find(inView);
     const mark = () => {
       const node =
         used?.isConnected && inView(used)
           ? used
-          : Array.from(document.querySelectorAll(CONTROLS)).find(inView);
+          : (topmost(CONTROLS) ?? topmost(WORDS));
       kept = node ? { node, place: place(node) } : null;
       scroll = window.scrollY;
     };
     const steady = () => {
       // A page that was scrolled meanwhile is where the reader or a panel wants it.
-      if (kept?.node.isConnected && window.scrollY === scroll) {
-        const moved = place(kept.node) - kept.place;
+      if (kept?.node.getClientRects().length && window.scrollY === scroll) {
+        let moved = place(kept.node) - kept.place;
+        if (moved > 0 && room) {
+          const back = Math.min(moved, room);
+          leave(room - back);
+          moved -= back;
+        }
         if (Math.abs(moved) >= 1)
           window.scrollBy({ top: moved, behavior: "instant" });
-        // At the top there is nothing to scroll back, so leave the room that was lost.
+        // At the top there is nothing to scroll back, so a late reply leaves the room it took.
         const lost = scroll - window.scrollY + moved;
-        if (lost <= -1) body.style.paddingTop = (room -= lost) + "px";
+        if (lost <= -1 && !acting) leave(room - lost);
       }
       mark();
     };
@@ -155,8 +181,8 @@ export function useSteadyPage(active: boolean) {
     return () => {
       changes.disconnect();
       for (const type of events) window.removeEventListener(type, mark, listen);
-      root.style.overflowAnchor = own.anchor;
-      body.style.paddingTop = own.room;
+      root.style.overflowAnchor = anchoring;
+      leave(0);
     };
-  }, [active]);
+  }, [reading]);
 }

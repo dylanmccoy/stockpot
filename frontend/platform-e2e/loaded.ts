@@ -4,8 +4,9 @@ import { expect, type Page } from "@playwright/test";
  * Wait until a recipe page that was just opened stops moving.
  *
  * The page keeps its controls back until the replies it asked for on arrival are in, for at
- * most two seconds (F02-D1). This also waits for a reply that takes longer, since a journey
- * should read what the page ends up saying.
+ * most two seconds (F02-D1). This also waits for a saved view, cooking plan or linked recipe
+ * that takes longer. The page says nothing about a slower saved diagram layout, personal units,
+ * source refresh or image source, so a journey that has one of those waits for it itself.
  */
 export async function recipeLoaded(page: Page) {
   await expect(
@@ -27,7 +28,7 @@ export async function recipeLoaded(page: Page) {
   ).toHaveCount(0);
 }
 
-/** Wait until kitchen view is open with its saved settings. Until then only the way out is there. */
+/** Wait until kitchen view is open with its saved settings. */
 export async function settingsLoaded(page: Page) {
   await expect(
     page.getByRole("button", { name: "Exit kitchen view" }),

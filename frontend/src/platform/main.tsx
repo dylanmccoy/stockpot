@@ -343,7 +343,7 @@ export function App() {
         : null;
   // Kitchen view hides these rather than unmounting them, so unsaved work stays.
   const kitchen = !!reading && kitchenFor === reading;
-  useSteadyPage(!!reading);
+  useSteadyPage(reading);
   useEffect(() => setKitchenFor(null), [reading]);
   return (
     <main>
