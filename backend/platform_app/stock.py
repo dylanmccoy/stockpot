@@ -24,12 +24,6 @@ class Mutation(BaseModel):
     operation_id: str = Field(min_length=1, max_length=128)
 
 
-class Setting(Mutation):
-    mode: Mode | None
-    version: int = Field(ge=0)
-    preview_token: str | None = Field(default=None, max_length=128)
-
-
 class Change(Mutation):
     food_id: str = Field(min_length=1, max_length=128)
     action: Literal["add", "remove", "recalibrate", "reverse"]
