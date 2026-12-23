@@ -68,7 +68,7 @@ None of these is built here.
 | --- | --- |
 | [E05B](../../docs/platform/tickets/E05B.md) | `plan_lines` per dish, then one `stock_check.check`. `check` still takes one document, so allocating across dishes starts there |
 | [E05C](../../docs/platform/tickets/E05C.md) | The same `suggestions` a recipe's list is made from |
-| [E07A](../../docs/platform/tickets/E07A.md) | `open_plan(...).show()` as the snapshot to pin |
+| [E07A](../../docs/platform/tickets/E07A.md) | The [E05B](../../docs/platform/tickets/E05B.md) preview is the snapshot to pin. A saved cooking plan starts as a one-dish meal, so its preview must match `open_plan(...).show()` |
 | [E09A](../../docs/platform/tickets/E09A.md) | `draw_down.take` for every dish, in one transaction |
 
 ## Left out
