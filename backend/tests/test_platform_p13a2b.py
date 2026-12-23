@@ -12,6 +12,7 @@ import pytest
 from platform_app import food_redirects, merge_preview
 from platform_app.database import read_transaction
 from platform_app.preference_subjects import subject_key
+from tests import test_platform_cook_prepared as cook_prepared, test_platform_e04c as prepared
 from tests.food_references import FOOD_ID
 from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, meal, measurement,  # noqa: F401
                                      platform, previewed, purge_preview, race_writes, restore_backup)
@@ -896,6 +897,22 @@ def test_a_cook_reviewed_before_a_merge_takes_once(kitchen, stocked):
     new = kitchen.send(url + "/cook-reviews", {"version": 1})
     kitchen.send(url + "/complete", {"version": 1, "review_id": new["id"], "deduct": True, "edits": []})
     assert (kitchen.on_hand(c), kitchen.stored(a)) == ("120", "0")
+
+
+def test_an_open_review_that_holds_prepared_stock_follows_a_merge(kitchen):
+    """The plan takes 60 g of 100 g sauce and keeps 30 g more for it. Another line wants 300 g of the other sauce."""
+    client = kitchen.client
+    old = prepared.stocked(client, "100")
+    kept = prepared.prepared_food(client, "Tomato sauce")
+    prepared.count(client, kept, "200")
+    red, dinner, (path,) = prepared.direct(client, old, ("60",), ingredients=[cook_prepared.reading("300 g tomato sauce", kept)])
+    cook_prepared.saved(client, dinner, 0, [prepared.chosen(path, red, stock_amount="90")])
+    reviewed = cook_prepared.review(client, dinner)
+    kitchen.merge(old, kept)
+    for _ in range(2):
+        cook = cook_prepared.record(client, reviewed)
+        assert [effect["actual"] for effect in cook["effects"]] == ["60", "210"]
+        assert (kitchen.on_hand(kept), kitchen.stored(old)) == ("30", "0")
 
 
 def test_a_merge_survives_restart_and_restore(tmp_path):
