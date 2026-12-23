@@ -127,4 +127,12 @@ Based on [AIP-142](https://google.aip.dev/142) and [AIP-141](https://google.aip.
 | A separate operation record to poll | The job inside the record it works on | The screen already loads that record |
 | A `view` field that picks summary or full | Lists are always summaries | No caller needs both |
 
+Three engineering conversion fields also keep their own names instead of the [stale edit names](#stale-edits):
+
+| Field | Instead of | Why |
+| --- | --- | --- |
+| `response_digest` | `preview_digest` | Names a pasted answer that was checked. There is no preview |
+| `drafted_from` | `version` | The version the edits began on. The same request sends `version` for the one it replaces |
+| `target_revision` | `base_revision` | The newer revision corrections move to. The draft's `base_revision` is the older one |
+
 Revisit the version rule before anything outside this repository calls the API.
