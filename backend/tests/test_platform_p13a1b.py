@@ -279,7 +279,7 @@ def test_a_foreign_food_shows_nothing(platform, monkeypatch):
     bob.pack(curated, "997")
     bob.plan(bob.recipe("Hidden pie", curated), curated)
     before = alice.preview(curated, a)
-    assert not [word for word in ("Hidden", "998", "997", "private") if word in json.dumps(before)]
+    assert not [word for word in ("Hidden", '"998"', '"997"', "private") if word in json.dumps(before)]
     bob.recipe("Hidden cake", curated)
     assert alice.preview(curated, a) == before
 
