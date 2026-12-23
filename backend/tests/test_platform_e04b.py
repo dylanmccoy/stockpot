@@ -420,6 +420,93 @@ def test_a_draft_step_is_unknown_when_its_foods_scale_apart(platform):
     assert leaves(preview(client, red, scale="2"), text) == (["1", "1"], ["1"])
 
 
+NUTS = "5 g walnuts and 5 g pecans"
+
+
+def nutty(*shares, text=NUTS, optional="line"):
+    """Sauce with 10 g of nuts the cook may leave out. Without shares its graph is complete, which refuses a total here."""
+    document = fixed_leaves(*shares or [{}], complete=not shares, text=text, scale_mode="proportional")
+    document["engineering"]["totals"] = [{"ingredient_id": "temp:leaf", "quantity": "10", "unit": "g"}] if shares else []
+    nuts = document["ingredients"][1]
+    for part in [nuts] if optional == "line" else nuts["interpretation"]["requirements"]:
+        part["optional"] = True
+    return document
+
+
+def left_out(recipe_, *foods, **changes):
+    """Selections that omit these foods. `changes` adjust the first."""
+    nuts = recipe_["document"]["ingredients"][1]["interpretation"]["requirements"]
+    chosen = {r["id"]: {"choice_id": r["choices"][0]["id"], "included": False, "inclusion_explicit": True}
+              for r in nuts if r["choices"][0]["food"] in foods}
+    next(iter(chosen.values())).update(changes)
+    return chosen
+
+
+def nut_steps(plan):
+    return [(i["omitted"], i["resolved_quantity"]) for i in plan["engineering_inputs"] if "nuts" in i["source_label"]]
+
+
+@pytest.mark.parametrize("optional", ["line", "each food"])
+@pytest.mark.parametrize("shares", [(), ({"quantity": "10"},), ({"quantity": "4"}, {"remainder": True}),
+                                    ({"quantity": "4", "scale_mode": "fixed"}, {"remainder": True})])
+def test_leaving_out_both_foods_omits_the_line_like_one_food(platform, shares, optional):
+    """E08A1a-G1. Nothing else in the plan moves."""
+    client = platform.register()
+    two = recipe(client, "two", nutty(*shares, optional=optional))
+    one = recipe(client, "one", nutty(*shares, text="10 g walnuts", optional=optional))
+    for scale in ("2", "1/4"):
+        both = preview(client, two, scale=scale, selections=left_out(two, "walnuts", "pecans"))
+        single = preview(client, one, scale=scale, selections=left_out(one, "walnuts"))
+        assert nut_steps(both) == nut_steps(single) == [(True, None)] * max(len(shares), 1)
+
+        def others(plan):
+            return ([(r["food"], r["amount"], r["included"]) for r in plan["requirements"] if r["food"] == "tomatoes"],
+                    [i["resolved_quantity"] for i in plan["engineering_inputs"] if i["source_label"] == "200 g tomatoes"],
+                    [(r["status"], r["needed"]) for r in plan["stock_check"]["rows"] if r["food"] == "tomatoes"],
+                    [(s["food"], s["shortfall"]) for s in plan["stock_check"]["suggestions"]])
+        assert others(both) == others(single)
+        assert [food for food, _ in others(both)[-1]] == ["tomatoes"]
+        assert [r["status"] for r in both["stock_check"]["rows"] if r["food"] != "tomatoes"] == ["omitted"] * 2
+
+
+def test_foods_left_out_at_different_factors_are_omitted_not_unknown(platform):
+    client = platform.register()
+    red = recipe(client, "sauce", nutty({"quantity": "10"}))
+    chosen = left_out(red, "walnuts", "pecans", scale_mode="custom", custom_factor="3")
+    assert nut_steps(preview(client, red, scale="2", selections=chosen)) == [(True, None)]
+
+
+@pytest.mark.parametrize("shares, step", [((), None), (({"quantity": "10"},), "20")])
+def test_leaving_out_one_of_two_foods_does_not_omit_the_line(platform, shares, step):
+    client = platform.register()
+    red = recipe(client, "sauce", nutty(*shares))
+    assert nut_steps(preview(client, red, scale="2", selections=left_out(red, "walnuts"))) == [(False, step)]
+
+
+def test_a_required_food_beside_an_optional_one_cannot_be_left_out(platform):
+    client = platform.register()
+    document = nutty(optional="each food")
+    document["ingredients"][1]["interpretation"]["requirements"][1]["optional"] = False
+    red = recipe(client, "sauce", document)
+    refused = client.post(plan_url(red) + "/preview", json={
+        "base_revision": red["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [],
+        "selections": left_out(red, "walnuts", "pecans")})
+    assert (refused.status_code, refused.json()["detail"]["message"]) == (422, "Only optional requirements can be omitted")
+
+
+@pytest.mark.parametrize("shares", [(), ({"quantity": "10"},)])
+def test_a_meal_batch_omits_a_line_with_both_foods_left_out(platform, shares):
+    client = platform.register()
+    red = recipe(client, "sauce", nutty(*shares))
+    meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200", identity="temp:left")]})
+    left = (meal["document"]["components"][0]["id"],)
+    chosen = choice(left, red, selections=left_out(red, "walnuts", "pecans"))
+    dish = {**fixtures.dish_of(meal, component_choices=[chosen]), "id": "temp:0"}
+    shown = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": [dish]}).json()
+    (batch,) = shown["plan"]["dishes"][0]["batches"]
+    assert nut_steps(batch) == [(True, None)]
+
+
 def test_a_fixed_choice_on_one_path_splits_the_batch(platform):
     client = platform.register()
     document = sauce({})

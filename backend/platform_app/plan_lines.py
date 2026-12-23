@@ -114,11 +114,16 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
                 if selection.scale_mode == "fixed" else factor(selection.custom_factor))
     selections = selections or {}
 
-    def cook_factor(identity, any_mode):
-        """The factor the cook gave one food, or None where the recipe's own scaling applies."""
+    def cook_choice(identity):
+        """The cook's selection for one food, or None."""
         if not (selected := selections.get(identity)):
             return None
-        selected = Selection.model_validate(selected) if isinstance(selected, dict) else selected
+        return Selection.model_validate(selected) if isinstance(selected, dict) else selected
+
+    def cook_factor(identity, any_mode):
+        """The factor the cook gave one food, or None where the recipe's own scaling applies."""
+        if not (selected := cook_choice(identity)):
+            return None
         return scaling(identity, selected) if any_mode or selected.scale_mode != "normal" else None
     graph = document.get("engineering")
     source_factors = {}
@@ -129,13 +134,11 @@ def resolve_plan(document, scale="1", selections=None, *, allow_inherited=False,
     drawn = recipe_inputs(document)
     for line in document.get("ingredients", []):
         reqs, selected = (line.get("interpretation") or {}).get("requirements") or [], None
-        if len(reqs) == 1:
-            selected = selections.get(reqs[0].get("id"))
-            if selected:
-                selected = Selection.model_validate(selected) if isinstance(selected, dict) else selected
-                if not selected.included:
-                    omitted_sources.add(line["id"])
-                source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
+        chosen = [cook_choice(req.get("id")) for req in reqs]
+        if chosen and all(choice and not choice.included for choice in chosen):
+            omitted_sources.add(line["id"])
+        if len(reqs) == 1 and (selected := chosen[0]):
+            source_factors[line["id"]] = scaling(reqs[0]["id"], selected)
         held = held_scale(drawn.get(line.get("id"), [])) == "fixed"
         if held and not batch:
             # The steps and the total must agree, so this comes before either is worked out.
