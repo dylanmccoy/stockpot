@@ -450,6 +450,33 @@ def test_an_imported_recipe_keeps_its_wording(client):
     assert refused(lambda d: d["steps"][0].update(text="Brown 60 g butter.")) == ["steps[0].text"]
 
 
+def test_an_imported_recipe_keeps_its_amounts_in_a_transfer(client):
+    auth = register(client)
+    recipe = imported_copy(client, auth)
+    exchange = export(client, auth, recipe)
+    checked = validate(client, auth, exchange, exported_answer(exchange, split())).json()
+    review = open_review(client, auth, recipe, exchange["id"], checked["exchange"]["response_digest"]).json()
+    target = save_revision(client, auth, recipe, lambda document: document.update(title="Brown butter"))
+    _, after = transferred(client, auth, review, target)
+    assert after["conflicts"] == []
+    assert [total["quantity"] for total in after["document"]["engineering"]["totals"]] == ["100"]
+
+
+def test_an_unchanged_export_reads_as_unchanged(client):
+    """Both for a copy and for a recipe that was never imported."""
+    auth = register(client)
+    copied = imported_copy(client, auth)
+    listed = client.get("/api/recipes", headers=auth).json()["recipes"]
+    assert len(listed) == 2 and copied["id"] in [recipe["id"] for recipe in listed]
+    for recipe in listed:
+        now = recipe_now(client, auth, recipe)
+        content = client.get(f"/api/recipes/{recipe['id']}/export", headers=auth).json()["content"]
+        shown = client.post("/api/interchange/preview", headers=auth, json={
+            "mode": "edit", "format": "yaml", "content": content, "recipe_id": recipe["id"], "base_revision": now["revision_id"]})
+        assert shown.status_code == 200, shown.text
+        assert shown.json()["summary"]["unchanged"] is True
+
+
 def test_saving_an_imported_recipe_unchanged_adds_no_revision(client, app):
     auth = register(client)
     recipe = imported_copy(client, auth)

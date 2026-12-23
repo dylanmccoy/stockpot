@@ -194,7 +194,10 @@ def test_an_imported_recipe_takes_a_local_proposal(bench):
     review = bench.open(copied.json())
     after = bench.proposed(review, graph(review))
     assert (after["generation"]["state"], after["generation"]["outcome"]) == ("complete", "applied")
-    assert set(actions(after)) == {"Melt", "Stir", "Rest"}
+    assert after["conflicts"] == []
+    assert [total["quantity"] for total in after["document"]["engineering"]["totals"]] == ["100"]
+    assert actions(after)["Melt"]["inputs"][0]["quantity"] == "60"
+    assert actions(after)["Stir"]["inputs"][0]["remainder"] is True
 
 
 def timed(bench, *steps, minutes):
