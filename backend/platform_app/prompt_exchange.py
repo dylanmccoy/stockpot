@@ -172,7 +172,7 @@ class ExchangeExportRequest(StrictModel):
     purpose: Literal["engineering"] | None = None
     # What the preview showed. An engineering export releases only that.
     base_revision: str | None = Field(default=None, min_length=1, max_length=128)
-    prompt_sha256: str | None = Field(default=None, min_length=1, max_length=128)
+    preview_digest: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class ExchangeValidateRequest(StrictModel):
@@ -411,7 +411,7 @@ def build_prompt_preview(
         "purpose": purpose,
         "base_revision": base_revision,
         "redacted_prompt": prompt_text,
-        "prompt_sha256": hashlib.sha256(prompt_text.encode("utf-8")).hexdigest(),
+        "preview_digest": hashlib.sha256(prompt_text.encode("utf-8")).hexdigest(),
         "redaction_count": sum(item["count"] for item in redactions),
         "redaction_categories": sorted({name for item in redactions for name in item["categories"]}),
         "redactions": redactions,
@@ -478,13 +478,13 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
         current = read_recipe(connection, actor, recipe_id)
         if current.get("archived"):
             raise HTTPException(409, "Unarchive the recipe before exporting an edit prompt")
-        if payload.purpose == "engineering" and not (payload.base_revision and payload.prompt_sha256):
+        if payload.purpose == "engineering" and not (payload.base_revision and payload.preview_digest):
             raise HTTPException(422, "Preview the prompt, then export what you read")
         if payload.base_revision not in (None, current["revision_id"]):
             raise recipe_changed(current)
         preview = build_prompt_preview(
             current["document"], current["revision_id"], payload.instructions, payload.purpose)
-        if payload.prompt_sha256 not in (None, preview["prompt_sha256"]):
+        if payload.preview_digest not in (None, preview["preview_digest"]):
             raise stale_edit("preview_changed", "The prompt changed since you read it. Preview it again.")
         exchange_id = uid()
         timestamp = _now_iso()
@@ -502,7 +502,7 @@ def export_exchange(engine, actor, recipe_id: str, payload: ExchangeExportReques
             base=current["revision_id"],
             actor=actor["id"],
             ver=preview["prompt_version"],
-            sha=preview["prompt_sha256"],
+            sha=preview["preview_digest"],
             redactions=preview["redaction_count"],
             ts=timestamp,
         )

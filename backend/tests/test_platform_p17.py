@@ -23,7 +23,7 @@ def quantity_mode(client, auth, food):
     preview = client.post("/api/stock/settings/preview", headers=auth, json=body)
     assert preview.status_code == 200, preview.text
     response = client.post("/api/stock/settings", headers=auth,
-                           json={**body, "preview_token": preview.json()["token"]})
+                           json={**body, "preview_digest": preview.json()["preview_digest"]})
     assert response.status_code == 200, response.text
 
 

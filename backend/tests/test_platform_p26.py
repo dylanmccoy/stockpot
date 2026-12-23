@@ -43,7 +43,7 @@ def set_tracking(client, auth, scope, target, mode):
     data = {"operation_id": op(), "scope": scope, "target": target, "mode": mode}
     preview = client.post("/api/stock/settings/preview", headers=auth, json=data)
     assert preview.status_code == 200, preview.text
-    response = client.post("/api/stock/settings", headers=auth, json={**data, "preview_token": preview.json()["token"]})
+    response = client.post("/api/stock/settings", headers=auth, json={**data, "preview_digest": preview.json()["preview_digest"]})
     assert response.status_code == 200, response.text
     return preview.json()
 

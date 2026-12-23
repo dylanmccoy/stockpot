@@ -322,11 +322,10 @@ it("a refused regeneration keeps the field choices", async () => {
     "POST /imports/s/regenerate/preview": {
       selected: { index: 0, title: "Glaze" },
       input_digest: "d",
-      previous_id: null,
+      preview_digest: "shown",
       previous_version: null,
       previous_result: null,
       current_version: { extractor: "recipe-cards/2" },
-      base_revision: "v",
       blocked_reason: null,
     },
     "POST /imports/s/regenerate": refuse(

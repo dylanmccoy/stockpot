@@ -526,8 +526,8 @@ def lifecycle(client, recipe, name, key, **fields):
 
 
 def removal(client, recipe, key):
-    confirmation = client.get(address(recipe, "/dependencies")).json()["confirmation"]
-    return lifecycle(client, recipe, "purge", key, confirmation=confirmation)
+    confirmation = client.get(address(recipe, "/dependencies")).json()["preview_digest"]
+    return lifecycle(client, recipe, "purge", key, preview_digest=confirmation)
 
 
 @pytest.mark.parametrize("removed_parent", [0, 1])
@@ -556,10 +556,10 @@ def test_a_link_added_after_the_removal_preview_blocks_it(platform):
     client = platform.register()
     child = recipe(client, "sauce", {"title": "Sauce", "outputs": [{"label": "Sauce"}]})
     assert lifecycle(client, child, "archive", "archive").status_code == 200
-    stale = client.get(address(child, "/dependencies")).json()["confirmation"]
+    stale = client.get(address(child, "/dependencies")).json()["preview_digest"]
     recipe(client, "late", {"title": "Pie", "components": [relinked_to(client, None, child)]})
 
-    refused = lifecycle(client, child, "purge", "purge", confirmation=stale)
+    refused = lifecycle(client, child, "purge", "purge", preview_digest=stale)
 
     assert refused.status_code == 409, refused.text
     assert opened(client, child["id"])["archived"] is True

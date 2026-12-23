@@ -131,7 +131,6 @@ Revisit the version rule before anything outside this repository calls the API.
 | Refusals other than stale edits | No `code`, and many send `detail` as plain text | [Errors](#errors) |
 | Import task checks and food proposals | A stale edit returns no current attempt | [Stale edits](#stale-edits) |
 | Import routes | `revision` holds an import draft ID | [Stale edits](#stale-edits) |
-| Stock settings, permanent removal, import regeneration | `preview_token`, `confirmation`, `input_digest` | [Stale edits](#stale-edits) |
 | Lists of recipes, engineering conversions, food proposals and prompt exchanges | Every record in full | [Lists](#lists) |
 | Saving a cooking plan | `PUT`. `scale` and `selections` left out are reset, but `checked` and `component_choices` keep their saved values | [Updates](#updates) |
 | Saving a grocery list or the recipe view | `PUT` that keeps the saved value of anything left out | [Updates](#updates) |
@@ -148,5 +147,4 @@ Revisit the version rule before anything outside this repository calls the API.
 | Stock settings preview and learning removal | Counts called `balances` and `deleted` | [Times and quantities](#times-and-quantities) |
 | Routes and fields named `fork`, `cook-plan`, `cooks`, `conversions`, `occurrence_id`, `stage` or `receipts` | Names the glossary avoids | [Names](#names) |
 | Cooking plan, cook reviews, diagram layout, measurements | `revision_id` holds the recipe revision the edit started from | [Stale edits](#stale-edits) |
-| Prompt exchanges | `prompt_sha256` for the previewed prompt | [Stale edits](#stale-edits) |
 | `/conversions/{id}/decision` and `/evaluation-runs/{id}/resolve` | One route with the decision in the body | [Approvals and states](#approvals-and-states) |

@@ -36,7 +36,7 @@ type Dependencies = {
   preserved_imports: string[];
   preserved_images?: string[];
   dependent_prompt_exchanges: Array<{ id: string; state: string }>;
-  confirmation: string;
+  preview_digest: string;
 };
 
 /** The number in an amount, or undefined for wording such as "to taste". */
@@ -528,7 +528,7 @@ export function HistoryPanel({
                   }
                   onClick={() =>
                     void run(() =>
-                      act("purge", { confirmation: deps.confirmation }),
+                      act("purge", { preview_digest: deps.preview_digest }),
                     )
                   }
                 >

@@ -28,7 +28,7 @@ def setting(client, auth, op, scope, target, mode):
     preview = client.post("/api/stock/settings/preview", headers=auth, json=data)
     assert preview.status_code == 200, preview.text
     return client.post("/api/stock/settings", headers=auth,
-                       json={**data, "preview_token": preview.json()["token"]})
+                       json={**data, "preview_digest": preview.json()["preview_digest"]})
 
 
 def test_count_reversal_privacy_and_backup(tmp_path):
@@ -132,7 +132,7 @@ def test_compatible_buckets_reversal_and_preview_conflict(tmp_path):
         preview = client.post("/api/stock/settings/preview", headers=a, json=payload).json()
         assert change(client, a, "intervene", "add", 3, amount="5").status_code == 200
         assert client.post("/api/stock/settings", headers=a,
-                           json={**payload, "preview_token": preview["token"]}).status_code == 409
+                           json={**payload, "preview_digest": preview["preview_digest"]}).status_code == 409
     app.state.engine.dispose()
 
 
@@ -159,7 +159,7 @@ def test_preview_race_filters_units_and_observations(tmp_path):
         preview = client.post("/api/stock/settings/preview", headers=a, json=payload).json()
         assert setting(client, a, "category", "category", "category:dairy", "presence").status_code == 200
         assert client.post("/api/stock/settings", headers=a,
-                           json={**payload, "preview_token": preview["token"]}).status_code == 409
+                           json={**payload, "preview_digest": preview["preview_digest"]}).status_code == 409
         with app.state.engine.begin() as c:
             events = [json.loads(e) for e in c.execute(text("SELECT envelope FROM observations")).scalars()]
         assert any(e["action"] == "stock.recalibrate" and e["alternatives"] ==

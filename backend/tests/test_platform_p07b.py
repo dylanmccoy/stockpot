@@ -86,7 +86,7 @@ def preview(client, auth, draft, stage="extraction", status=200):
 
 def submission(draft, view, stage="extraction", key="regenerate"):
     return {"operation_id": key, "revision": draft["revision"], "stage": stage,
-            **{name: view[name] for name in ("input_digest", "previous_id", "base_revision")}}
+            "preview_digest": view["preview_digest"]}
 
 
 def regenerate(client, auth, draft, stage="extraction", key="regenerate", status=200, view=None):
@@ -203,7 +203,7 @@ def test_regenerate_replays_original_run(client, auth, monkeypatch):
 
     assert regenerate(client, auth, glaze, view=view) == first
     changed = post(client, auth, f"/api/imports/{glaze['id']}/regenerate",
-                   **{**submission(glaze, view), "input_digest": "0" * 64})
+                   **{**submission(glaze, view), "preview_digest": "0" * 64})
     assert changed.status_code == 409
 
     assert client.request("DELETE", f"/api/imports/{first['proposal_import_id']}", headers=auth,
@@ -211,8 +211,7 @@ def test_regenerate_replays_original_run(client, auth, monkeypatch):
     regenerate(client, auth, glaze, view=view, status=404)
 
 
-@pytest.mark.parametrize("field, value", [("revision", "old"), ("input_digest", "old"), ("previous_id", "old"),
-                                          ("base_revision", None)])
+@pytest.mark.parametrize("field, value", [("revision", "old"), ("preview_digest", "old")])
 def test_stale_regeneration_is_refused(app, client, auth, monkeypatch, field, value):
     glaze = approve(client, auth, card(client, auth))
     newer_extractor(monkeypatch)
@@ -1051,7 +1050,7 @@ def purge(client, auth, recipe_id):
     assert archived.status_code == 200, archived.text
     review = client.get(f"/api/recipes/{recipe_id}/dependencies", headers=auth).json()
     removed = post(client, auth, f"/api/recipes/{recipe_id}/purge", operation_id="purge",
-                   base_revision=recipe(client, auth, recipe_id)["revision_id"], confirmation=review["confirmation"])
+                   base_revision=recipe(client, auth, recipe_id)["revision_id"], preview_digest=review["preview_digest"])
     assert removed.status_code == 200, removed.text
 
 
@@ -1141,10 +1140,9 @@ def test_regeneration_requires_household(app, client, auth, queue, clock, worker
     ("/regenerate/preview", {"revision": "r"}),
     ("/regenerate/preview", {"revision": "r", "stage": "cards"}),
     ("/regenerate/preview", {"revision": "r", "stage": "extraction", "force": True}),
-    ("/regenerate", {"revision": "r", "stage": "extraction", "operation_id": "k", "input_digest": "d",
-                     "previous_id": None}),
-    ("/regenerate", {"revision": "r", "stage": "extraction", "operation_id": "internal:k", "input_digest": "d",
-                     "previous_id": None, "base_revision": None}),
+    ("/regenerate", {"revision": "r", "stage": "extraction", "operation_id": "k"}),
+    ("/regenerate", {"revision": "r", "stage": "extraction", "operation_id": "internal:k",
+                     "preview_digest": "d"}),
     ("/check", {"operation_id": "k", "after": None, "budget": "attempts", "continue": True}),
     ("/check", {"operation_id": "internal:k", "after": None}),
 ])

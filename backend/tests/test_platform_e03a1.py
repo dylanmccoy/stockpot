@@ -350,13 +350,13 @@ def test_purge_blocked_by_open_review(client):
     assert lifecycle("archive", "archive").status_code == 200
     preview = client.get(url + "/dependencies", headers=auth).json()
     assert preview["dependent_conversions"] == 1
-    blocked = lifecycle("purge", "purge", confirmation=preview["confirmation"])
+    blocked = lifecycle("purge", "purge", preview_digest=preview["preview_digest"])
     assert blocked.status_code == 409
     assert "conversion" in blocked.json()["detail"]
     assert decide(client, auth, conversion, "cancel").status_code == 200
     preview = client.get(url + "/dependencies", headers=auth).json()
     assert "dependent_conversions" not in preview
-    removed = lifecycle("purge", "purge-again", confirmation=preview["confirmation"])
+    removed = lifecycle("purge", "purge-again", preview_digest=preview["preview_digest"])
     assert removed.status_code == 200, removed.text
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).status_code == 404
     assert start(client, auth, recipe).status_code == 410
@@ -1119,7 +1119,7 @@ def test_purge_rechecks_reviews_opened_after_the_preview(client, app):
 
     assert lifecycle("archive", "archive").status_code == 200
     before = counts(app)
-    assert lifecycle("purge", "purge", confirmation=preview["confirmation"]).status_code == 409
+    assert lifecycle("purge", "purge", preview_digest=preview["preview_digest"]).status_code == 409
     assert counts(app) == before
     assert client.get("/api/conversions/" + conversion["id"], headers=auth).status_code == 200
 

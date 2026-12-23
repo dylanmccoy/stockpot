@@ -67,15 +67,15 @@ def test_archive_purge_dependencies_and_isolation(client):
     assert save(client, alice, "edit-archived", first["document"], first["id"], first["revision_id"]).status_code == 409
     preview = client.get("/api/recipes/" + first["id"] + "/dependencies", headers=alice).json()
     assert preview["variants"] == [variant["id"]]
-    assert action(client, alice, archived, "purge", "blocked", confirmation=preview["confirmation"]).status_code == 409
+    assert action(client, alice, archived, "purge", "blocked", preview_digest=preview["preview_digest"]).status_code == 409
     restored = action(client, alice, archived, "unarchive", "unarchive").json()
     assert restored["id"] == first["id"] and not restored.get("archived")
     archived_variant = action(client, alice, variant, "archive", "av").json()
     vpreview = client.get("/api/recipes/" + variant["id"] + "/dependencies", headers=alice).json()
-    assert action(client, alice, archived_variant, "purge", "wrong", confirmation="wrong").status_code == 409
-    removed = action(client, alice, archived_variant, "purge", "purge", confirmation=vpreview["confirmation"])
+    assert action(client, alice, archived_variant, "purge", "wrong", preview_digest="wrong").status_code == 409
+    removed = action(client, alice, archived_variant, "purge", "purge", preview_digest=vpreview["preview_digest"])
     assert removed.json() == {"removed": variant["id"]}
-    assert action(client, alice, archived_variant, "purge", "purge", confirmation=vpreview["confirmation"]).json() == removed.json()
+    assert action(client, alice, archived_variant, "purge", "purge", preview_digest=vpreview["preview_digest"]).json() == removed.json()
     assert client.get("/api/recipes/" + variant["id"], headers=alice).status_code == 404
     assert client.get("/api/recipes/" + first["id"], headers=alice).status_code == 200
 
@@ -95,7 +95,7 @@ def test_purge_rollback_and_concurrent_stale_head(client, app):
     with write_transaction(app.state.engine) as c:
         c.exec_driver_sql("CREATE TRIGGER fail_purge BEFORE DELETE ON recipes BEGIN SELECT RAISE(ABORT, 'fixture'); END")
     with pytest.raises(IntegrityError):
-        action(client, auth, archived, "purge", "purge-fail", confirmation=preview["confirmation"])
+        action(client, auth, archived, "purge", "purge-fail", preview_digest=preview["preview_digest"])
     assert client.get("/api/recipes/" + first["id"] + "/history", headers=auth).status_code == 200
     with app.state.engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM purge_authorizations")).scalar_one() == 0
@@ -111,14 +111,14 @@ def test_purge_preserves_source_and_prevents_retry_resurrection(client, app):
     archived = action(client, auth, recipe, "archive", "archive").json()
     preview = client.get("/api/recipes/" + recipe["id"] + "/dependencies", headers=auth).json()
     assert preview["preserved_imports"] == [draft["id"]]
-    assert action(client, auth, archived, "purge", "remove", confirmation=preview["confirmation"]).status_code == 200
+    assert action(client, auth, archived, "purge", "remove", preview_digest=preview["preview_digest"]).status_code == 200
     assert action(client, auth, recipe, "archive", "archive").status_code == 410
     assert client.get("/api/imports/" + draft["id"] + "/source", headers=auth).status_code == 200
     assert client.get("/api/imports/" + second["id"] + "/source", headers=auth).status_code == 200
     created = save(client, auth, "manual").json()
     archived = action(client, auth, created, "archive", "archive-manual").json()
     preview = client.get("/api/recipes/" + created["id"] + "/dependencies", headers=auth).json()
-    assert action(client, auth, archived, "purge", "remove-manual", confirmation=preview["confirmation"]).status_code == 200
+    assert action(client, auth, archived, "purge", "remove-manual", preview_digest=preview["preview_digest"]).status_code == 200
     assert save(client, auth, "manual").status_code == 410
     with app.state.engine.connect() as c:
         assert c.execute(text("SELECT count(*) FROM source_blobs")).scalar_one() == 1
@@ -153,7 +153,7 @@ def test_removed_import_approval_replay(client):
     recipe = client.get("/api/recipes/" + approved["recipe_id"], headers=auth).json()
     archived = action(client, auth, recipe, "archive", "archive").json()
     preview = client.get("/api/recipes/" + recipe["id"] + "/dependencies", headers=auth).json()
-    assert action(client, auth, archived, "purge", "remove", confirmation=preview["confirmation"]).status_code == 200
+    assert action(client, auth, archived, "purge", "remove", preview_digest=preview["preview_digest"]).status_code == 200
     replay = decision(client, auth, draft, "approve", "approve").json()
     assert replay["recipe_id"] is None and replay["recipe_removed"]
     assert client.get("/api/imports/" + draft["id"] + "/source", headers=auth).status_code == 200
@@ -191,7 +191,7 @@ def test_read_snapshot_survives_concurrent_purge(client, app):
         c.exec_driver_sql("PRAGMA journal_mode=WAL")
     with read_transaction(app.state.engine) as c:
         assert c.execute(text("SELECT count(*) FROM recipes")).scalar_one() == 1
-        assert action(client, auth, archived, "purge", "purge", confirmation=preview["confirmation"]).status_code == 200
+        assert action(client, auth, archived, "purge", "purge", preview_digest=preview["preview_digest"]).status_code == 200
         assert c.execute(text("SELECT count(*) FROM recipes")).scalar_one() == 1
     assert client.get("/api/recipes", headers=auth).json()["recipes"] == []
 
@@ -280,8 +280,8 @@ def test_prompt_exchange_dependencies_and_archived_edit_guard(client):
     archived = action(client, auth, recipe, "archive", "archive").json()
     preview = client.get(base + "/dependencies", headers=auth).json()
     assert preview["dependent_prompt_exchanges"] == [{"id": exchange["id"], "state": "exported"}]
-    assert action(client, auth, archived, "purge", "old-confirm", confirmation=before["confirmation"]).status_code == 409
-    assert action(client, auth, archived, "purge", "blocked-prompt", confirmation=preview["confirmation"]).status_code == 409
+    assert action(client, auth, archived, "purge", "old-confirm", preview_digest=before["preview_digest"]).status_code == 409
+    assert action(client, auth, archived, "purge", "blocked-prompt", preview_digest=preview["preview_digest"]).status_code == 409
     assert client.post(base + "/prompt-exchanges/preview", headers=auth, json={}).status_code == 409
     assert client.post(base + "/prompt-exchanges", headers=auth, json={"operation_id": "new-export"}).status_code == 409
     exchange_base = "/api/prompt-exchanges/" + exchange["id"]

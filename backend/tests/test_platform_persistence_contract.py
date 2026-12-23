@@ -84,7 +84,7 @@ def test_purge_removes_or_refuses_every_recipe(full, tmp_path):
                     assert archived.status_code == 200, archived.text
                 seen = client.get(url + "/dependencies").json()
                 purged = client.post(url + "/purge", json={"operation_id": "p" + recipe["id"], "base_revision": head,
-                                                           "confirmation": seen["confirmation"]})
+                                                           "preview_digest": seen["preview_digest"]})
                 assert purged.status_code in (200, 409), purged.text
                 assert client.get(url).status_code == (404 if purged.status_code == 200 else 200)
                 outcomes.add(purged.status_code)

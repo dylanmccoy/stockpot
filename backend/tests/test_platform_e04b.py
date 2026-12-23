@@ -733,7 +733,7 @@ def test_confirmed_revision_blocks_purge(platform):
     gone = lifecycle(client, red, "archive")
     refused = client.post(f"/api/recipes/{red['id']}/purge", json={
         "operation_id": "purge", "base_revision": gone["revision_id"],
-        "confirmation": client.get(url).json()["confirmation"]})
+        "preview_digest": client.get(url).json()["preview_digest"]})
     assert refused.status_code == 409, refused.text
 
 

@@ -47,7 +47,7 @@ type Change = {
 type Category = { id: string; name: string };
 type Scope = "food" | "category";
 type Preview = {
-  token: string;
+  preview_digest: string;
   affected: Array<{
     id: string;
     name: string;
@@ -702,7 +702,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                     scope,
                     target,
                     mode: mode === "default" ? null : mode,
-                    preview_token: preview.token,
+                    preview_digest: preview.preview_digest,
                   });
                   if (!saved) return;
                   setPreview(null);

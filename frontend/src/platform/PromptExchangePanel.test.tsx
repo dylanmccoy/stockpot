@@ -21,7 +21,7 @@ const prompt = "# Prompt\n100 g butter";
 const preview = {
   base_revision: "v",
   redacted_prompt: prompt,
-  prompt_sha256: "digest",
+  preview_digest: "digest",
   prompt_version: "engineering-exchange/1",
   redactions: [
     { path: "steps[0].text", categories: ["email", "phone"], count: 2 },
@@ -112,7 +112,7 @@ test("nothing can be copied until the cook confirms reading the prompt and expor
     purpose: "engineering",
     instructions: "x",
     base_revision: "v",
-    prompt_sha256: "digest",
+    preview_digest: "digest",
   });
 
   write.mockRejectedValueOnce(new Error("denied"));
