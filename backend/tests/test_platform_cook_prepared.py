@@ -452,24 +452,24 @@ def test_a_review_from_before_prepared_rows_records_as_it_did(platform):
 def test_a_food_merged_since_the_review_gives_its_survivors_stock(platform):
     client = platform.register()
     old = stocked(client, "50")
-    kept = prepared_food(client, "Tomato sauce")
+    kept = prepared_food(client, "Kitchen sauce")
     count(client, kept, "200")
-    red, dinner, (path,) = direct(client, old, ("50",), ingredients=[reading("300 g tomato sauce", kept)])
+    red, dinner, (path,) = direct(client, old, ("50",), ingredients=[reading("300 g kitchen sauce", kept)])
     reviewed = review(client, dinner)
     assert [row["food_id"] for row in reviewed["rows"]] == [old, kept]
     household = rows(platform, "SELECT household_id FROM recipes LIMIT 1")[0][0]
     redirect(platform.app.state.engine, household, old, kept)
     cook = record(client, reviewed)
-    assert taken(cook) == [("Red sauce", "50", "50", "Deducted"), ("Tomato sauce", "300", "200", LIMITED)]
+    assert taken(cook) == [("Red sauce", "50", "50", "Deducted"), ("Kitchen sauce", "300", "200", LIMITED)]
     assert on_hand(client, kept) == [("0", "g")]
 
 
 def test_a_held_amount_follows_a_merge(platform):
     client = platform.register()
     old = stocked(client, "100")
-    kept = prepared_food(client, "Tomato sauce")
+    kept = prepared_food(client, "Kitchen sauce")
     count(client, kept, "200")
-    red, dinner, (path,) = direct(client, old, ("60",), ingredients=[reading("300 g tomato sauce", kept)])
+    red, dinner, (path,) = direct(client, old, ("60",), ingredients=[reading("300 g kitchen sauce", kept)])
     saved(client, dinner, 0, [chosen(path, red, stock_amount="90")])
     reviewed = review(client, dinner)
     household = rows(platform, "SELECT household_id FROM recipes LIMIT 1")[0][0]

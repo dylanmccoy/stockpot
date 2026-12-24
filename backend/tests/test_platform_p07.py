@@ -100,6 +100,28 @@ def test_refresh_fetches_only_on_request(world):
     assert remote.calls == 2
 
 
+def test_a_fetched_page_may_hold_the_keys_that_its_site_shows_everyone(world):
+    """A key on such a page belongs to the site. In a page that someone saved it may be theirs."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    keys = ('<meta name="csrf-token" content="Zk3v9QxT7b"><script>apiKey: "0123456789abcdef"</script>'
+            '<form><input type="password" name="password" value="hunter2hunter2"></form>'
+            '<a href="https://user:secret@example.org/?token=abc">x</a>')
+    remote.body = page(extra=keys)
+    recipe = approved_recipe(client, alice, remote)
+    assert [line["text"] for line in recipe["document"]["ingredients"]] == ["200 g sugar", "2 eggs"]
+    for method in ("upload", "paste"):
+        refused = client.post("/api/imports", content=remote.body, headers={
+            **alice, "Content-Type": "text/html", "X-Operation-Key": method, "X-Source-Method": method})
+        assert refused.status_code == 422 and "credential" in refused.json()["detail"]["message"]
+    path = f"/api/imports/{recipe['source_import_id']}"
+    draft = client.get(path, headers=alice).json()["draft_id"]
+    again = client.post(path + "/regenerate/preview", headers=alice, json={"draft_id": draft, "task": "extraction"})
+    assert again.status_code == 200, again.text
+    remote.body = page(minutes="40 minutes", extra=keys)
+    assert refresh(client, alice, recipe).json()["outcome"] == "proposed"
+
+
 def test_household_edit_survives_upstream_time_change(world):
     client, _, remote, people = world
     alice = people["alice"]
@@ -483,7 +505,7 @@ def saved_card(client, auth, remote, index, *cards):
     """Import a page of several cards and approve the one at `index`."""
     remote.body = "".join(cards).encode()
     draft = client.post("/api/imports/url", headers=auth, json={"operation_id": "first", "url": URL}).json()
-    if index:
+    if index != draft["evidence"]["selected"]:
         draft = client.post(f"/api/imports/{draft['id']}/candidate", headers=auth, json={
             "operation_id": "card", "draft_id": draft["draft_id"], "index": index}).json()
     done = client.post(f"/api/imports/{draft['id']}/approve", headers=auth, json={
@@ -564,10 +586,13 @@ def metadata(title, *lines, step):
 
 
 def twice(sugar, eggs, step):
-    """One recipe that is read as two cards. A title in the page header is ignored, so the visible card has none."""
+    """One recipe that is read as two cards. A title in the page header is ignored, so the visible card has none.
+
+    The page data words each line differently, so nothing shows that both are the same recipe.
+    """
     lines = (sugar, eggs, "100 g butter", "150 g flour")
     return "<header><h1>Cake</h1></header>" + card("", *lines, step=step).replace("<h1></h1>", "") + metadata(
-        "Cake", *lines, step=["Beat the eggs", step])
+        "Cake", *(f"{line}, weighed" for line in lines), step=["Beat the eggs", step])
 
 
 @pytest.mark.parametrize("index", [0, 1])

@@ -10,7 +10,9 @@ import sys
 
 import pytest
 
-from platform_app import ingredient_backup, review_records, span_resolution
+from platform_app import food_resolution, ingredient_backup, review_records, span_resolution
+from platform_app.catalog_values import key
+from platform_app.database import one, read_transaction
 from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_benchmark import compare
 from platform_app.ingredient_parser import VERSION, interpret
@@ -27,7 +29,7 @@ READER = VERSION + "+ingredient-parser-2.11.0"
 BUTTER = {"id": "food:butter", "name": "butter"}
 
 
-def one(reading):
+def only(reading):
     [requirement] = reading.requirements
     [choice] = requirement.choices
     return choice
@@ -36,7 +38,7 @@ def one(reading):
 def said(line):
     """The one choice of a reading in plain values, with the words nothing explained."""
     reading = read_line(line)
-    choice = one(reading)
+    choice = only(reading)
     amount = choice.amount
     return (amount.value or f"{amount.min}-{amount.max}", amount.unit, choice.food,
             [(other.amount.value, other.amount.unit) for other in choice.equivalents],
@@ -74,7 +76,7 @@ def test_another_measure_and_a_measure_in_words(line, expected):
 ])
 def test_leftover_words_become_a_preparation(line, preparation, left):
     rules, both = interpret(line), read_line(line)
-    before, after = one(rules), one(both)
+    before, after = only(rules), only(both)
     assert (after.preparation, both.unresolved, after.state) == (preparation, left, "")
     assert (after.amount, after.food, after.package) == (before.amount, before.food, before.package)
 
@@ -129,7 +131,7 @@ def test_the_backup_leaves_these_lines_alone(line):
 ])
 def test_a_backup_reading_has_the_form_of_the_rules(line, plain):
     rules, both = interpret(plain), read_line(line)
-    before, after = one(rules), one(both)
+    before, after = only(rules), only(both)
     assert both.parser_version == READER and both.unresolved == []
     assert both.requirements[0].optional == rules.requirements[0].optional
     for field in ("food", "amount", "package", "size", "state", "form_constraint"):
@@ -143,7 +145,7 @@ def test_optional_in_brackets_of_its_own():
 
 
 def test_about_stays_approximate():
-    [weight] = one(read_line("1 whole chicken (about 4 lb)")).equivalents
+    [weight] = only(read_line("1 whole chicken (about 4 lb)")).equivalents
     assert weight.amount.approximate and (weight.source, weight.basis) == ("author", "consumption")
 
 
@@ -256,6 +258,44 @@ def test_the_rules_alone_judge_a_marked_line():
     assert span_resolution._read("1 cup flour (120 g)") is None
 
 
+@pytest.fixture
+def foods(platform):
+    platform.register("alice")
+    with read_transaction(platform.app.state.engine) as connection:
+        yield food_resolution.Foods(connection, one(connection, "SELECT household_id FROM users")["household_id"])
+
+
+def looked_up(foods, reading):
+    return foods.on_line(food_resolution.asks_for(reading.model_dump(), 0, 0))
+
+
+def test_a_backup_reading_finds_its_food(foods):
+    """The food that the line names, or none."""
+    found = 0
+    for corpus in CORPORA:
+        for case in corpus["cases"]:
+            both = read_line(case["line"])
+            if both.parser_version != READER:
+                continue
+            [need] = case["needs"]
+            named = [foods.exact(key(name)) for name in (need["food"], *need.get("also", []))]
+            assert looked_up(foods, both) in (set(), *named), case["line"]
+            if len(interpret(case["line"]).requirements) == 1:
+                assert looked_up(foods, both) >= looked_up(foods, interpret(case["line"])), case["line"]
+            found += bool(looked_up(foods, both))
+    assert found > 40
+
+
+@pytest.mark.parametrize("line,food", [
+    ("1 can tomatoes, drained and rinsed", None), ("1 can diced tomatoes, drained and rinsed", "canned-diced-tomatoes"),
+    ("a dash of pepper", "pepper"), ("1 pepper (150 g), seeded", "bell-pepper"), ("1 tsp oregano (1 g), dried", "dried-oregano"),
+    # What the backup calls a preparation can still say which food it is.
+    ("1 cup plum tomatoes, peeled", "whole-peeled-tomatoes"), ("1 cup beef stock, cubes", None),
+])
+def test_the_words_around_a_backup_reading_decide_its_food(foods, line, food):
+    assert looked_up(foods, read_line(line)) == ({"food:" + food} if food else set())
+
+
 # --- Where a cook meets it ----------------------------------------------------
 
 @pytest.fixture
@@ -286,9 +326,9 @@ def propose(client, recipe, key="propose"):
     return response.json()
 
 
-def counted(client, name, amount, unit="g"):
-    """A food of this name with that much in stock."""
-    food = fixtures.food(client, name, "food " + name)
+def counted(client, name, amount, unit="g", food=None):
+    """This food, or a new one of this name, with that much in stock."""
+    food = food or fixtures.food(client, name, "food " + name)
     setting = {"scope": "food", "target": food["id"], "mode": "quantity"}
     token = client.post("/api/stock/settings/preview", json=setting).json()["preview_digest"]
     assert client.post("/api/stock/settings", json={**setting, "operation_id": "count " + name, "preview_digest": token}).status_code == 200
@@ -378,7 +418,7 @@ def test_a_preparation_keeps_the_stock_match(alice, line):
 
 
 def test_two_measures_of_one_kind_are_no_conflict(alice):
-    water, chocolate = counted(alice, "Spring water", "1000", "ml"), counted(alice, "Dark chocolate", "1000")
+    water, chocolate = counted(alice, "Spring water", "1000", "ml"), counted(alice, "Dark chocolate", "1000", food={"id": "food:dark-chocolate", "name": "Dark chocolate"})
     for number, (line, food) in enumerate([("2 cups water (about 480 ml)", water), ("200 g (7 oz) dark chocolate", chocolate)]):
         [row] = rows(alice, save(alice, line, f"r{number}", read(alice, line), food))
         assert row["status"] == "sufficient"
@@ -392,7 +432,7 @@ def test_another_measure_counts_once(alice):
 
 
 def test_a_measure_that_disagrees_is_a_conflict(alice):
-    flour = fixtures.food(alice, "Flour")
+    flour = {"id": "food:flour", "name": "Wheat flour"}
     fixtures.measurement(alice, flour, convention="us_customary")
     results = {}
     for line in ("1 cup flour (120 g)", "1 cup flour (500 g)"):

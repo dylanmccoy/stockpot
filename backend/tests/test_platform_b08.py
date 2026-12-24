@@ -304,20 +304,95 @@ def test_which_balances_have_a_level(kitchen):
     kitchen.track(FLOUR, "presence")
     kitchen.track(FLOUR, "quantity")
     assert [each["level"] for each in only(kitchen.listed(FLOUR))["balances"]] == [None, None]
+    # Another way of tracking is not running out, so the highest of 3 g stays.
     kitchen.count(FLOUR, "2")
-    assert (kitchen.level(FLOUR), kitchen.level(FLOUR, "bag")) == (1, None)
+    assert (kitchen.level(FLOUR), kitchen.level(FLOUR, "bag")) == (2 / 3, None)
     # Nothing else in the reply speaks of a level, and nor does a saved change.
     assert "level" not in only(kitchen.listed(FLOUR))
     assert "level" not in kitchen.do(FLOUR, "add", amount="1")
 
 
-def test_a_count_starts_the_level_again(kitchen):
+def test_a_lower_count_keeps_the_highest(kitchen):
     kitchen.count(FLOUR, "1000")
+    lower = kitchen.count(FLOUR, "200")
+    assert kitchen.level(FLOUR) == 0.2
+    kitchen.reverse(FLOUR, lower)
+    assert kitchen.level(FLOUR) == 1
     kitchen.do(FLOUR, "remove", amount="750")
     counted = kitchen.count(FLOUR, "500")
-    assert kitchen.level(FLOUR) == 1
+    assert kitchen.level(FLOUR) == 0.5
     kitchen.reverse(FLOUR, counted)
     assert (kitchen.on_hand(FLOUR), kitchen.level(FLOUR)) == ("250", 0.25)
+
+
+def test_a_higher_count_becomes_the_highest(kitchen):
+    kitchen.count(FLOUR, "200")
+    kitchen.count(FLOUR, "1000")
+    assert kitchen.level(FLOUR) == 1
+    kitchen.do(FLOUR, "remove", amount="500")
+    assert kitchen.level(FLOUR) == 0.5
+
+
+def test_an_undone_count_is_not_the_highest(kitchen):
+    kitchen.count(FLOUR, "200")
+    kitchen.reverse(FLOUR, kitchen.count(FLOUR, "1000"))
+    assert kitchen.level(FLOUR) == 1
+
+
+@pytest.mark.parametrize("emptied", ["remove", "recalibrate"])
+def test_a_count_after_nothing_was_left_starts_again(kitchen, emptied):
+    kitchen.count(FLOUR, "1000")
+    kitchen.do(FLOUR, emptied, amount={"remove": "1000", "recalibrate": "0"}[emptied])
+    assert kitchen.level(FLOUR) == 0
+    kitchen.count(FLOUR, "100")
+    assert kitchen.level(FLOUR) == 1
+
+
+def test_a_first_count_is_compared_with_the_package(kitchen):
+    kitchen.count(FLOUR, "250")
+    assert kitchen.level(FLOUR) == 1
+    kitchen.default(FLOUR, "500")
+    assert kitchen.level(FLOUR) == 0.5
+    kitchen.count(FLOUR, "0")
+    kitchen.count(FLOUR, "100")
+    assert kitchen.level(FLOUR) == 0.2
+
+
+def test_a_new_package_size_counts_at_once(kitchen):
+    kitchen.default(FLOUR, "500")
+    kitchen.count(FLOUR, "250")
+    kitchen.default(FLOUR, "1", "kg", version=1)
+    assert kitchen.level(FLOUR) == 0.25
+    kitchen.default(FLOUR, "200", version=2)
+    assert kitchen.level(FLOUR) == 1
+
+
+def test_an_addition_before_the_first_count(kitchen):
+    kitchen.do(FLOUR, "add", amount="400")
+    counted = kitchen.count(FLOUR, "300")
+    assert kitchen.level(FLOUR) == 0.75
+    kitchen.default(FLOUR, "500")
+    assert kitchen.level(FLOUR) == 0.6
+    # An addition alone is not compared with the package.
+    kitchen.reverse(FLOUR, counted)
+    assert kitchen.level(FLOUR) == 1
+
+
+def test_only_a_package_of_the_same_kind_is_compared(kitchen):
+    kitchen.default(FLOUR, "500", state="sifted")
+    kitchen.default(FLOUR, "500", basis="edible")
+    kitchen.default(FLOUR, "8", "bag")
+    kitchen.default(SALT, "500")
+    kitchen.count(FLOUR, "250")
+    assert kitchen.level(FLOUR) == 1
+    kitchen.do(FLOUR, "recalibrate", amount="2", unit="bag", version=0)
+    assert kitchen.level(FLOUR, "bag") == 0.25
+
+
+def test_a_package_check_of_a_new_food_is_that_part(kitchen):
+    kitchen.default(FLOUR, "500")
+    kitchen.send("/stock/recalibrate-package", {"food_id": FLOUR, "unit": "g", "fraction": "1/2", "version": 0})
+    assert (kitchen.on_hand(FLOUR), kitchen.level(FLOUR)) == ("250", 0.5)
 
 
 def test_an_undone_addition_is_not_the_highest(kitchen):
@@ -348,14 +423,84 @@ def test_level_of_merged_foods(kitchen, pair, last):
     assert kitchen.level(b) == 0.53125
 
 
+def test_a_count_after_a_merge_keeps_the_highest(kitchen, pair):
+    a, b = pair
+    use_most(kitchen, pair)
+    kitchen.merge(a, b)
+    counted = kitchen.count(b, "400")
+    assert kitchen.level(b) == 0.25
+    kitchen.reverse(b, counted)
+    assert kitchen.level(b) == 0.53125
+
+
+@pytest.mark.parametrize("onward", [False, True])
+@pytest.mark.parametrize("lower", ["recalibrate", "remove"])
+def test_a_merged_food_that_never_ran_out_does_not_start_again(kitchen, pair, lower, onward):
+    a, b = pair
+    kitchen.count(a, "250")
+    kitchen.count(b, "600")
+    merged = kitchen.merge(a, b)
+    # Less than A brought is left, but not nothing.
+    kitchen.do(b, lower, amount={"recalibrate": "200", "remove": "650"}[lower])
+    if onward:
+        # Moving on to a third food and back is not running out either.
+        c = kitchen.food("Spring onions")
+        kitchen.count(c, "400")
+        kitchen.part(kitchen.merge(b, c))
+    kitchen.do(b, "add", amount="300")
+    kitchen.split(merged, kitchen.shares(merged, "250", "250"))
+    assert (kitchen.level(a), kitchen.level(b)) == (1, 250 / 600)
+
+
+def test_package_sizes_of_merged_foods(kitchen, pair):
+    a, b = pair
+    kitchen.default(a, "500")
+    kitchen.count(a, "250")
+    kitchen.count(b, "600")
+    assert (kitchen.level(a), kitchen.level(b)) == (0.5, 1)
+    kitchen.merge(a, b)
+    assert kitchen.level(b) == 850 / 1100
+    # The size of the merged food counts for the survivor, which has none.
+    kitchen.count(b, "0")
+    kitchen.count(b, "100")
+    assert kitchen.level(b) == 0.2
+
+
+def test_only_the_first_count_is_compared_with_the_package(kitchen, pair):
+    a, b = pair
+    kitchen.default(b, "500")
+    kitchen.count(b, "600")
+    kitchen.count(a, "600")
+    merged = kitchen.merge(a, b)
+    kitchen.do(b, "remove", amount="600")
+    # B keeps 200 g of the highest, which is less than its package.
+    kitchen.split(merged, kitchen.shares(merged, "500", "100"))
+    assert kitchen.level(b) == 0.5
+    kitchen.count(b, "110")
+    assert kitchen.level(b) == 0.55
+
+
+def test_a_merge_leaves_one_package_size_for_both_foods(kitchen, pair):
+    a, b = pair
+    kitchen.default(b, "1000")
+    kitchen.count(a, "250")
+    kitchen.count(b, "500")
+    merged = kitchen.merge(a, b)
+    # 250 g and 500 g, each of 1,000 g.
+    assert kitchen.level(b) == 0.375
+    kitchen.part(merged)
+    assert (kitchen.level(a), kitchen.level(b)) == (1, 0.5)
+
+
 @pytest.mark.parametrize("estimated", [False, True])
 @pytest.mark.parametrize(("shares", "levels"), [
-    (("250", "300"), (0.25, 0.5)), (("100", "450"), (1, 1)), (("0", "550"), (0, 0.34375))])
+    (("250", "300"), (0.25, 0.5)), (("100", "450"), (0.34375, 0.34375)), (("0", "550"), (0, 0.34375))])
 def test_level_after_a_split(kitchen, pair, shares, levels, estimated):
     a, b = pair
     use_most(kitchen, pair)
     merged = kitchen.merge(a, b)
     kitchen.do(b, "remove", amount="300", estimated=estimated)
+    assert kitchen.level(b) == 0.34375
     kitchen.split(merged, kitchen.shares(merged, *shares))
     assert (kitchen.on_hand(a), kitchen.on_hand(b)) == shares
     assert (kitchen.level(a), kitchen.level(b)) == levels
@@ -404,9 +549,11 @@ def test_reading_levels_is_one_read(kitchen):
 
     foods = kitchen.named(*(f"Food {number}" for number in range(30)))
     for food in foods[:2]:
+        kitchen.default(food, "200")
         kitchen.count(food, "100")
     few = read()
     for food in foods[2:]:
+        kitchen.default(food, "200")
         kitchen.count(food, "100")
         kitchen.do(food, "remove", amount="50")
     before = kitchen.dump()

@@ -136,10 +136,10 @@ def release_bytes(connection, household, digest):
     return remaining
 
 
-def extract_document(raw, media_type, origin, selected=0):
-    """Deterministic extraction of one candidate, normalized as a reviewable draft."""
-    document, evidence = extract_cards(raw, media_type, origin)
-    if selected:
+def extract_document(raw, media_type, origin, selected=None, *, check=True):
+    """Deterministic extraction of one candidate, the best one by default, normalized as a reviewable draft."""
+    document, evidence = extract_cards(raw, media_type, origin, check=check)
+    if selected is not None:
         candidates = evidence.get("candidates", [])
         if selected >= len(candidates):
             raise ValueError("Candidate not found")
@@ -194,7 +194,7 @@ def add_import(connection, actor, source_id, document, evidence):
 
 
 def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None, inference=None,
-            refresh_of=None, selected=0, also=None):
+            refresh_of=None, selected=None, also=None):
     """`also(connection)` runs in the same transaction, once the import is saved."""
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(422, "Source must contain between 1 byte and 20 MB")
@@ -204,7 +204,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
     origin = origin_url(origin)
     digest = hashlib.sha256(raw).hexdigest()
     try:
-        document, evidence = extract_document(raw, media_type, origin, selected)
+        document, evidence = extract_document(raw, media_type, origin, selected, check=method != "url")
         if refresh_of:
             evidence["refresh_of"] = refresh_of
         if method == "url" and not any(c["document"]["ingredients"] or c["document"]["steps"]

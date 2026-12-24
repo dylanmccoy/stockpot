@@ -293,18 +293,18 @@ def test_stock_waiting_for_a_count_is_not_called_none(platform):
 
 def test_lines_that_take_nothing_say_why(platform):
     client = platform.register()
-    tracked = {name: prepared_food(client, name) for name in ("Parsley", "Red sauce", "Rock salt", "Peppercorns", "Spring water")}
-    for name in ("Parsley", "Red sauce", "Rock salt", "Spring water"):
+    tracked = {name: prepared_food(client, name) for name in ("Parsley root", "Red sauce", "Rock salt", "Pink peppercorns", "Spring water")}
+    for name in ("Parsley root", "Red sauce", "Rock salt", "Spring water"):
         count(client, tracked[name], "500")
     track(client, tracked["Spring water"], "always")
     track(client, tracked["Rock salt"], "untracked")
-    presence(client, tracked["Peppercorns"], "available")
+    presence(client, tracked["Pink peppercorns"], "available")
     red = recipe(client, "red", {**plain_sauce(), "outputs": [
         {"id": "temp:red", "label": "Sauce", "food_id": tracked["Red sauce"], "yield": {"amount": "400", "unit": "g"}}]})
     made = cook(client, "Stew",
-                line("5 g parsley", choice("parsley", tracked["Parsley"], "5"), optional=True),
+                line("5 g parsley", choice("parsley root", tracked["Parsley root"], "5"), optional=True),
                 line("5 g rock salt", choice("rock salt", tracked["Rock salt"], "5")),
-                line("5 g peppercorns", choice("peppercorns", tracked["Peppercorns"], "5")),
+                line("5 g peppercorns", choice("pink peppercorns", tracked["Pink peppercorns"], "5")),
                 line("5 g spring water", choice("spring water", tracked["Spring water"], "5")),
                 line("5 g saffron", choice("saffron", None, "5")),
                 {"text": "Something nice"},
@@ -323,7 +323,7 @@ def test_lines_that_take_nothing_say_why(platform):
     assert [(each["kind"], each["requested"], each["actual"]) for each in lines(shown)][:2] == [
         ("prepared", "500", "500"), ("prepared", "100", "0")]
     recorded(client, session, shown)
-    assert (balance(client, tracked["Parsley"]), balance(client, tracked["Red sauce"])) == ([("500", False)], [("0", False)])
+    assert (balance(client, tracked["Parsley root"]), balance(client, tracked["Red sauce"])) == ([("500", False)], [("0", False)])
 
 
 def scoped(shown):

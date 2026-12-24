@@ -137,14 +137,14 @@ def test_forms_states_and_packages_stay_apart(kitchen):
     assert totals(kitchen.impact(a, b)) == {
         ("g", "chopped", "", ""): ("1", None), ("g", "whole", "", ""): ("2", None), ("g", "", "400 g can", ""): ("3", None),
         ("g", "", "800 g can", ""): ("4", None), ("g", "", "", ""): ("5", None)}
-    fresh, dried = kitchen.food("Chives", form="fresh"), kitchen.food("Chives", form="dried")
+    fresh, dried = kitchen.food("Wild chives", form="fresh"), kitchen.food("Wild chives", form="dried")
     kitchen.stock(fresh, "10")
     kitchen.stock(dried, "20")
     assert totals(kitchen.impact(fresh, dried)) == {("g", "", "", "fresh"): ("10", None), ("g", "", "", "dried"): ("20", None)}
 
 
 def test_two_named_forms_cannot_merge(kitchen):
-    fresh, dried = kitchen.food("Chives", form="fresh"), kitchen.food("Chives", form="dried")
+    fresh, dried = kitchen.food("Wild chives", form="fresh"), kitchen.food("Wild chives", form="dried")
     result = kitchen.impact(fresh, dried)
     assert only(result["conflicts"]) == {"id": "form", "kind": "form", "allowed": [], "decision": None,
                                          "rows": [{"kind": "food", "id": dried}, {"kind": "food", "id": fresh}]}
@@ -358,7 +358,7 @@ def test_evidence_of_both_foods_is_listed(kitchen):
 
 def test_every_affected_row_is_identified(kitchen):
     a, b = kitchen.food("Scallions A", PANTRY), kitchen.food("Scallions B")
-    other = kitchen.food("Leek")
+    other = kitchen.food("Wild leek")
     alias = kitchen.send(f"/catalog/foods/{a}/aliases", {"name": "Salad onion"})["id"]
     relation = kitchen.relate(a, other)
     kitchen.default(a, "50")
@@ -442,7 +442,7 @@ def test_a_self_link_is_identified(kitchen, forward):
 
 def test_duplicate_relationships_need_a_choice(kitchen):
     a, b = kitchen.pair()
-    leek, chive = kitchen.food("Leek"), kitchen.food("Chives")
+    leek, chive = kitchen.food("Wild leek"), kitchen.food("Wild chives")
     ratio = {"requested_unit": "g", "substitute_unit": "g"}
     ours = kitchen.relate(b, leek, "substitute", quantity_factor="1", **ratio)
     theirs = kitchen.relate(a, leek, "substitute", quantity_factor="2", **ratio)
@@ -459,7 +459,7 @@ def test_duplicate_relationships_need_a_choice(kitchen):
 
 def test_a_new_cycle_is_identified(kitchen):
     a, b = kitchen.pair()
-    leek, chive = kitchen.food("Leek"), kitchen.food("Chives")
+    leek, chive = kitchen.food("Wild leek"), kitchen.food("Wild chives")
     closing = kitchen.relate(a, leek)
     kitchen.relate(leek, chive)
     kitchen.relate(chive, b)
@@ -545,7 +545,7 @@ def test_a_value_left_by_an_earlier_merge_needs_a_choice(kitchen):
 
 
 def test_forms_of_earlier_merges_never_mix(kitchen):
-    plain, dried, fresh = (kitchen.food("Chives", form=form) for form in ("", "dried", "fresh"))
+    plain, dried, fresh = (kitchen.food("Wild chives", form=form) for form in ("", "dried", "fresh"))
     kitchen.stock(dried, "5")
     kitchen.stock(fresh, "100")
     for pair in ((fresh, plain), (plain, fresh)):
@@ -556,7 +556,7 @@ def test_forms_of_earlier_merges_never_mix(kitchen):
 
 
 def test_a_relationship_through_an_earlier_merge_is_compared(kitchen):
-    a, b, leek, old_leek = (kitchen.food(name) for name in ("Scallions A", "Scallions B", "Leek", "Old leek"))
+    a, b, leek, old_leek = (kitchen.food(name) for name in ("Scallions A", "Scallions B", "Wild leek", "Old leek"))
     kitchen.relate(a, leek)
     kitchen.relate(b, old_leek)
     assert kitchen.impact(a, b)["conflicts"] == []
@@ -578,7 +578,7 @@ def test_foods_that_resolve_to_one_are_refused(kitchen):
 @pytest.mark.parametrize("length", [1, 2, 3])
 def test_a_redirect_loop_is_refused(kitchen, length):
     foods = [kitchen.food(f"Scallions {n}") for n in range(length)]
-    other = kitchen.food("Leek")
+    other = kitchen.food("Wild leek")
     loop = dict(zip(foods, [*foods[1:], foods[0]]))
     for pair in ((foods[0], other), (other, foods[0])):
         assert kitchen.refusal(*pair, loop).status_code == 409
@@ -589,7 +589,7 @@ def test_a_foreign_food_is_not_found(platform):
     a, b = alice.pair()
     foreign = bob.food("Secret truffle")
     for args in ((foreign, b), (a, foreign), (a, "food:missing"), (a, b, {a: foreign}), (a, b, {b: foreign}),
-                 (a, b, {a: foreign, foreign: alice.food("Leek")})):
+                 (a, b, {a: foreign, foreign: alice.food("Wild leek")})):
         refused = alice.refusal(*args)
         assert refused.status_code == 404 and foreign not in str(refused.detail) and "truffle" not in str(refused.detail)
 

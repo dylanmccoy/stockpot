@@ -21,6 +21,17 @@ RAISED_FRACTION = re.compile(
 
 SECRET_NAME = re.compile(r"(?:password|passwd|secret|csrf|xsrf|token|api[-_]?key|authorization|session[-_]?id)", re.I)
 
+# One character of a login, which sits between "//" and "@". A quote before punctuation ends a string in page data, as in
+# {'@context':'https://schema.org','@type':'Recipe'}. A "?" or "#" is part of a login only after "name:".
+LOGIN = r"""(?!(?:['`\\]|&quot;)\s*[,;:)}\]])[^\s/<>"]"""
+LOGIN_URL = re.compile(rf"https?://(?:(?:(?![?#]){LOGIN})+@|(?:(?![?#:]){LOGIN})+:(?:{LOGIN})+@)", re.I)
+# Code that looks a value up holds none: `token: session.getToken()` or `csrfToken = document.querySelector("meta")`.
+# A digit, a long word or something after the call may be one: `decrypt("sk_live_01")` or `cookie("csrf") || "9f8e7d"`.
+TEXT = r"""(?P<quote>["'`])(?![^"'`]*[\w-]{16})(?:(?!(?P=quote))\D){1,200}(?P=quote)"""
+LOOKUP = rf"""(?:[a-z_$][a-z_$.]*\({TEXT}|(?:[a-z_$]+\.)+[a-z_$]+\(|get[a-z_$]+\()\)(?=\s*(?:[;,)}}\]<]|$)|[^\S\n]*\n|\.[a-z_$])"""
+ASSIGNMENT = re.compile(
+    rf"""(?:password|api[_-]?key|access[_-]?token|csrf[_-]?token)\s*[:=]\s*(?!{LOOKUP})["']?[^\s"'<>;,]{{8,}}""", re.I)
+
 
 class SecretCheck(HTMLParser):
     """Reject recognizable credential-bearing fields before retaining source bytes."""
@@ -52,13 +63,13 @@ class SecretCheck(HTMLParser):
 def check_secrets(value, media_type):
     if re.search(r"-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----|\bBearer\s+[A-Za-z0-9._~-]{16,}", value, re.I):
         raise ValueError("Source contains credentials. Remove them before capture.")
-    if re.search(r"https?://[^\s/<>]+@", value, re.I):
+    if LOGIN_URL.search(value):
         raise ValueError("Source contains a credential URL. Remove it before capture.")
     if media_type == "text/html":
         parser = SecretCheck()
         parser.feed(value)
         parser.close()
-    if re.search(r"""(?:password|api[_-]?key|access[_-]?token|csrf[_-]?token)\s*[:=]\s*["']?[^\s"'<>;,]{8,}""", value, re.I):
+    if ASSIGNMENT.search(value):
         raise ValueError("Source contains a credential assignment. Remove it before capture.")
 
 
@@ -76,6 +87,8 @@ class Blocks(HTMLParser):
         self.kind = "text"
         self.level = None
         self.item_depth = 0
+        self.lists = []  # The lists that are open, by number.
+        self.list_count = 0
         self.ignored = []
 
     def flush(self):
@@ -86,8 +99,10 @@ class Blocks(HTMLParser):
                 raise ValueError("Source block is too long")
             if len(self.spans) >= MAX_SPANS:
                 raise ValueError("Too many source blocks")
-            self.spans.append({"locator": len(self.spans), "kind": "item" if self.item_depth and self.kind != "heading" else self.kind, "text": value,
-                               **({"level": self.level} if self.level else {})})
+            kind = "item" if self.item_depth and self.kind != "heading" else self.kind
+            self.spans.append({"locator": len(self.spans), "kind": kind, "text": value,
+                               **({"level": self.level} if self.level else {}),
+                               **({"list": self.lists[-1]} if kind == "item" and self.lists else {})})
         self.kind = "text"
         self.level = None
 
@@ -101,6 +116,9 @@ class Blocks(HTMLParser):
             self.ignored.append(tag)
         elif tag in BLOCKS:
             self.flush()
+            if tag in {"ul", "ol"}:
+                self.list_count += 1
+                self.lists.append(self.list_count)
             if tag == "li":
                 self.item_depth += 1
             self.kind = "heading" if re.fullmatch(r"h[1-6]", tag) else "item" if tag == "li" else "text"
@@ -115,6 +133,8 @@ class Blocks(HTMLParser):
             return
         if tag in BLOCKS:
             self.flush()
+            if tag in {"ul", "ol"} and self.lists:
+                self.lists.pop()
             if tag == "li":
                 self.item_depth = max(0, self.item_depth - 1)
 
@@ -123,7 +143,11 @@ class Blocks(HTMLParser):
             self.parts.append(data)
 
 
-def extract(raw: bytes, media_type: str):
+def extract(raw: bytes, media_type: str, *, check=True):
+    """Read a source. `check` refuses the credentials of the person who saved or pasted it.
+
+    A page that the server fetched itself holds none: it asks without a login, as any visitor would.
+    """
     try:
         value = raw.decode("utf-8-sig", errors="strict")
     except UnicodeDecodeError as exc:
@@ -132,7 +156,8 @@ def extract(raw: bytes, media_type: str):
         raise ValueError("Source contains invalid control characters")
     if media_type == "text/html" and not re.search(r"<[A-Za-z][^>]*>", value):
         raise ValueError("HTML source must contain markup")
-    check_secrets(value, media_type)
+    if check:
+        check_secrets(value, media_type)
     if media_type == "text/html":
         parser = Blocks()
         parser.feed(part_fractions(value))

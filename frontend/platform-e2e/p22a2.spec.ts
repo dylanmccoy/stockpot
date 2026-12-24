@@ -73,7 +73,7 @@ test("rank and choose", async ({ signedInPage: page }) => {
   await expect(panel.getByText("Ranking complete.")).toBeVisible();
   await expect(
     panel.getByRole("list").first().getByRole("listitem"),
-  ).toHaveText(["Yellow onion", "Red onion", "Onion"]);
+  ).toHaveText(["Yellow onion", "White onion", "Red onion", "Onion"]);
   await panel
     .getByRole("button", { name: "Choose Yellow onion (fresh) for 1 onion" })
     .click();
