@@ -271,7 +271,7 @@ const dishes: Record<string, Look> = {
       ["M164 152A15 15 0 1 1 156 137", NONE, "edge", 12],
     ],
     areas: [[150, 150, 64]],
-    room: 12,
+    room: 8,
   },
   noodles: {
     vessel: "bowl",
