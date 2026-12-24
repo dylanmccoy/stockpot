@@ -9,8 +9,8 @@ import time
 
 import pytest
 
-from platform_app import food_merge_undo, stock, stock_settings
-from tests.platform_fixtures import dish_of, meal, platform
+from platform_app import food_merge_undo, shopping, stock, stock_settings
+from tests.platform_fixtures import dish_of, fail_after_write, meal, platform, race_writes
 from tests.test_platform_b09 import EGG, eggs, fill, queries, summary, unmatched
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, track
@@ -739,3 +739,150 @@ def test_levels_are_those_of_the_stock_list(platform):
     change(alice, BUTTER, "remove", "240", "g")
     [entry], [food] = read(alice)["buy_soon"], [each for each in alice.get("/api/stock").json()["foods"] if each["id"] == BUTTER]
     assert [each["level"] for each in entry["left"]] == [each["level"] for each in food["balances"]] == [0.2]
+
+
+# Adding to the list
+
+
+def as_added(item):
+    return (item["food"] and item["food"]["name"], *(item[name] for name in ("amount", "unit", "package_size", "packages")))
+
+
+EMPTY = (None,) * 5
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("2 lemons", ("Lemon", "2", "unit", None, None)), ("a dozen eggs", ("Egg", "1", "dozen", None, None)),
+    ("1.5 kg potatoes", ("Potato", "3/2", "kg", None, None)), ("milk", ("Milk", None, None, None, None)),
+    ("2 14-oz cans diced tomatoes", ("Canned diced tomatoes", None, "oz", "14", 2)),
+    ("2-3 lemons", ("Lemon", None, None, None, None)), ("about 2 lb potatoes", ("Potato", None, None, None, None)),
+    ("2 lemons, organic", ("Lemon", "2", "unit", None, None)),
+    *((text, EMPTY) for text in ("butter, plus 2 eggs", "100 g butter, plus 200 g butter", "milk or cream", "salt and pepper",
+                                 "2 dragon fruit", "2 lemons for Friday", "Milk\u200b\u0000" * 9, "((", "0 lemons", "x" * 300))])
+def test_a_typed_item_gets_its_food(platform, text, expected):
+    alice = platform.register()
+    [item] = add(alice, text)
+    assert (item["name"], as_added(item), item["added_from"]) == (text, expected, "typed")
+    assert not item["food_edited"] and not item["amount_edited"] and not item["uncertain"]
+    assert listed(alice)["items"] == [item]
+
+
+def test_what_was_sent_stays(platform):
+    alice = platform.register()
+    items = add(alice, {"name": "2 lemons", "amount": "5"}, {"name": "2 lemons", "amount": None}, {"name": "2 lemons", "unit": "bag"},
+                {"name": "2 lemons", "packages": None}, {"name": "2 lemons", "food_id": None}, {"name": "2 lemons", "food_id": EGG})
+    assert [as_added(item) for item in items] == [
+        ("Lemon", "5", None, None, None), ("Lemon", None, None, None, None), ("Lemon", None, "bag", None, None),
+        ("Lemon", None, None, None, None), EMPTY, ("Egg", None, None, None, None)]
+
+
+def test_a_cleared_food_stays_away(platform):
+    alice = platform.register()
+    [item] = add(alice, "2 lemons")
+    item = done(change_item(alice, item, food_id=None))
+    item = done(change_item(alice, item, "rename", name="3 lemons"))
+    item = done(tick(alice, item))
+    purchase = done(alice.post("/api/shopping-list/receive", json={"operation_id": "receive", "items": [
+        {"id": item["id"], "version": item["version"]}]}))["received_purchase_id"]
+    if purchase:
+        done(undo_purchase(alice, purchase))
+    assert [(each["name"], each["food"]) for each in listed(alice)["items"]] == [("3 lemons", None)]
+
+
+def test_a_typed_item_can_be_received(platform):
+    alice = platform.register()
+    [item] = add(alice, "2 lemons")
+    put_in_stock(alice, item)
+    [food] = [each for each in alice.get("/api/stock").json()["foods"] if each["id"] == LEMON]
+    assert [(row["value"], row["unit"]) for row in food["balances"]] == [("2", "unit")]
+
+
+def test_an_item_keeps_the_offer_it_came_from(platform):
+    alice = platform.register()
+    sent = [{"name": "2 lemons", "food_id": LEMON, "added_from": reason} for reason in ("buy_soon", "usual", "buy_too", "typed")]
+    items = add(alice, *sent, "2 lemons")
+    assert [item["added_from"] for item in items] == ["buy_soon", "usual", "buy_too", "typed", "typed"] and listed(alice)["items"] == items
+    assert [as_added(item)[1] for item in items] == [None] * 4 + ["2"]
+    for wrong in ("recipe", "ran_out", "other", None):
+        assert post(alice, {"name": "Lemon", "food_id": LEMON, "added_from": wrong}, key="wrong").status_code == 422
+    for reason in ("buy_soon", "usual", "buy_too"):
+        for food in ({}, {"food_id": None}):
+            response = post(alice, "Tea", {"name": "Lemon", "added_from": reason, **food}, key="wrong")
+            assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request")
+    assert listed(alice)["items"] == items
+
+
+def observed(platform):
+    with platform.app.state.engine.connect() as c:
+        return [each for each in (json.loads(row[0]) for row in c.exec_driver_sql("SELECT envelope FROM observations ORDER BY rowid"))
+                if each["action"].startswith("shopping.")]
+
+
+def new_food(client, name, approved=True):
+    made = done(client.post("/api/catalog/foods", json={"operation_id": "food " + name, "name": name, "form": ""}), 201)
+    if approved:
+        done(client.post(f"/api/catalog/foods/{made['id']}/approve", json={"operation_id": "approve " + name}))
+    return made
+
+
+def test_a_repeated_add_is_stored_once(platform):
+    alice = platform.register()
+    first = add(alice, "2 dragon fruit", {"name": "Lemon", "food_id": LEMON, "added_from": "usual"})
+    new_food(alice, "Dragon fruit")
+    assert add(alice, "2 dragon fruit", {"name": "Lemon", "food_id": LEMON, "added_from": "usual"}) == first
+    for other in ({"name": "2 dragon fruit", "food_id": None}, {"name": "Lemon", "food_id": LEMON, "added_from": "buy_soon"}):
+        response = post(alice, *(["2 dragon fruit"] if "added_from" in other else []), other)
+        assert (response.status_code, response.json()["detail"]["code"]) == (409, "key_reused")
+    events = observed(platform)
+    assert [json.loads(each["result"])["added_from"] for each in events] == ["typed", "usual"]
+    assert as_added(add(alice, "2 dragon fruit", key="later")[0])[:2] == ("Dragon fruit", "2")
+
+
+def test_two_devices_add_a_typed_item_once(platform):
+    alice = platform.register()
+    left, right = race_writes(platform.app.state.engine, lambda: post(alice, "2 lemons"), lambda: post(alice, "2 lemons"))
+    assert done(left, 201) == done(right, 201) == {"items": listed(alice)["items"]} and len(observed(platform)) == 1
+
+
+def test_a_failed_add_leaves_nothing(platform):
+    alice = platform.register()
+    before = everything(platform)
+    with fail_after_write(platform.app.state.engine), pytest.raises(Exception, match="fixture failure"):
+        add(alice, "2 lemons", "3 eggs")
+    assert everything(platform) == before
+    assert [as_added(item)[0] for item in add(alice, "2 lemons", "3 eggs")] == ["Lemon", "Egg"]
+    assert len(observed(platform)) == 2
+
+
+def test_what_the_app_found_is_no_choice_of_the_cook(platform):
+    alice = platform.register()
+    add(alice, "2 lemons", "2 14-oz cans diced tomatoes", "Tea leaves for Friday", {"name": "2 lemons", "food_id": LEMON})
+    found, canned, nothing, chosen = observed(platform)
+    sent = {"food_id": None, "amount": None, "unit": None, "package_size": None, "packages": None, "added_from": "typed"}
+    assert json.loads(found["result"]) == json.loads(canned["result"]) == json.loads(nothing["result"]) == sent
+    assert json.loads(found["context"]["found"]) == {"food_id": LEMON, "amount": "2", "unit": "unit", "package_size": None, "packages": None}
+    assert json.loads(canned["context"]["found"])["packages"] == 2 and nothing["context"] is None and chosen["context"] is None
+    assert json.loads(chosen["result"]) == {**sent, "food_id": LEMON}
+
+
+def test_reading_a_typed_line_holds_no_lock(platform, monkeypatch):
+    alice, mia = platform.register(), member(platform)
+    read_line, saved = shopping.read_line, []
+
+    def slowly(text):
+        saved.append(add(mia, {"name": "Tea", "food_id": None}, key=f"meanwhile {len(saved)}"))
+        return read_line(text)
+
+    monkeypatch.setattr(shopping, "read_line", slowly)
+    assert as_added(add(alice, "2 lemons")[0])[0] == "Lemon" and len(saved) == 1
+
+
+def test_only_foods_of_the_household_match(platform):
+    alice, bob = platform.register(), platform.register("bob")
+    theirs = new_food(bob, "Dragon fruit")
+    new_food(alice, "Pitahaya", approved=False)
+    assert [as_added(item) for item in add(alice, "2 dragon fruit", "2 pitahaya")] == [EMPTY, EMPTY]
+    response = post(alice, "Tea", {"name": "Fruit", "food_id": theirs["id"], "added_from": "usual"}, key="theirs")
+    assert response.status_code == 404 and len(listed(alice)["items"]) == 2
+    with platform.client() as stranger:
+        assert post(stranger, "2 lemons").status_code == 401
