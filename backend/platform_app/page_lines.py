@@ -204,16 +204,24 @@ def find(spans, texts, *, steps, taken):
     group, parts = None, []
     for span in spans[start:last + 1]:
         if span["kind"] == "heading":
-            group = repaired(span["text"])[:300]
+            group = section(span["text"])
             headings.append({"locator": span["locator"], "role": "group"})
         elif span["locator"] not in taken and (span["kind"] == "item" or not items) and (each := line(span, group)):
             parts.append((span, each))
     if not steps and 4 * sum(_is_sentence(each.text) for _, each in parts) > len(parts):
         return None  # The list went on into the method.
     lines = _as_the_data_says(texts, whole(parts, steps=steps), items=items, steps=steps)
+    if len({each.group for each in lines}) == 1:
+        lines = [each._replace(group=None) for each in lines]  # The name of the whole list, such as "Procedure".
     kept = {locator for each in lines for locator in each.locators}
     headings += [{"locator": span["locator"], "role": "around"} for span, _ in parts if span["locator"] not in kept]
     return Found(lines, headings)
+
+
+def section(heading):
+    """The section that a heading of the page names. "Step 2" names none."""
+    name = repaired(heading)[:300]
+    return None if is_step_number(name) else name
 
 
 def _as_the_data_says(texts, page, *, items, steps):
@@ -541,10 +549,16 @@ def _shown_once(data, page):
 def steps(data, page, names, ingredients):
     """The data's steps and the page's, without what stands around them. `names` are the keys of step and section names,
     `ingredients` those of the recipe's ingredients."""
+    data = [{**each, "text": text} for each in data if (text := ADVERTISEMENT.sub("", each["text"]).strip())]
+    page = [each for each in page if not ADVERTISEMENT.fullmatch(each.text)]
     data = [each for each in data if not is_step_number(each["text"])] or data
     # A long step can end with a colon.
     groups = {key(each.group) for each in page if each.group}
-    data = _shown_once(under_headings(data, groups - {key(each.text) for each in page}, longest=5), page)
+    grouped = under_headings(data, groups - {key(each.text) for each in page}, longest=5)
+    names = names | {key(each["group"]) for each in grouped if each.get("group")}
+    if grouped is not data and len({each.get("group") for each in grouped}) == 1:
+        grouped = [{**each, "group": None} for each in grouped]  # "Method:" above all steps.
+    data = _shown_once(grouped, page)
     own = {key(each["text"]) for each in data}
     page = [each if key(each.text) in own else each._replace(text=GLUED_NUMBER.sub("", each.text)) for each in page]
     data = _without_leads(data, page)
@@ -552,7 +566,8 @@ def steps(data, page, names, ingredients):
     keys = [key(each.text) for each in page]
     often = Counter(keys)
     # One step can stand on several lines, such as "for" and "12-18 months."
-    inside = {m for said in own | {key(each["text"]) for each in data} for n, first in enumerate(keys) if first and said.startswith(first)
+    own = {key(each["text"]) for each in data}
+    inside = {m for said in own for n, first in enumerate(keys) if first and said.startswith(first)
               for m in range(n, n + card_lines.makes_up(said, keys[n:n + 200]))}
     kept = []
     for n, each in enumerate(page):
@@ -566,6 +581,11 @@ def steps(data, page, names, ingredients):
 
 # "Step 2Meanwhile" is a number and a step without a space. In "Step 25 eggs" the number could be the step's.
 GLUED_NUMBER = re.compile(rf"^\W*(?i:{STEP_WORD})\s*\d{{1,2}}\s*[.:)]?\s*(?=[^\W\d_])(?-i:(?=[A-ZÀ-ÖØ-Þ]))")
+
+
+# The word "advertisement" where one stood between two steps.
+ADVERTISEMENT = re.compile(r"(?:(?<=[.!?])\s*|^\s*)(?:Advertisement|Pubblicità|Publicité|Publicidad|Publicidade|Anzeige|Werbung|Advertentie|Annonse?)"
+                           r"(?=\s*$|\s+[A-ZÀ-Þ])")
 
 
 def is_step_number(text):

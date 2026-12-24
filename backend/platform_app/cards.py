@@ -420,7 +420,7 @@ def visible_cards(spans):
                 current["locators"].append({"field": "title", "locator": span["locator"]})
                 field = None
             elif field:
-                group = value[:300]
+                group = page_lines.section(value)
                 list_started = False
                 current["locators"].append({"field": field, "locator": span["locator"], "role": "group"})
             else:
