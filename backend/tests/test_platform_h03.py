@@ -1,10 +1,31 @@
 """H03: the household deployment, driven as an operator drives it. Linux only."""
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import pty
+import re
+import shutil
+import signal
 import sqlite3
+import subprocess
+import sys
+from threading import Thread
+import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 from platform_app.main import create_app
+from platform_deploy import change, keeper, processes, settings as operator
+from platform_deploy.__main__ import COMMANDS
+from platform_deploy.installation import Installation
+from platform_deploy.problems import FAILED, IN_USE, NO_WAY_BACK, OTHER_VERSION, TOO_OLD, UNUSABLE
+from tests.fake_queue import FakeQueue
+from tests.household import BACKEND, CODE, PASSWORD, Checkout, Household, alive, rows, until
+
+KEY = "STOCKPOT_PLATFORM_REGISTRATION_CODE"
 
 
 def test_health_tells_only_three_things(tmp_path, monkeypatch):
@@ -41,3 +62,952 @@ def test_closed_registration_still_takes_a_join_code(tmp_path, code):
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT count(*) FROM households").fetchone() == (1,)
         assert db.execute("SELECT username FROM users ORDER BY username").fetchall() == [("alice",), ("bob",)]
+
+
+# --- The installation -----------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def checkout(tmp_path_factory):
+    return Checkout(tmp_path_factory.mktemp("h03") / "checkout")
+
+
+@pytest.fixture(scope="session")
+def installed(checkout, tmp_path_factory):
+    """A home as `install` leaves it, to copy."""
+    household = Household(tmp_path_factory.mktemp("h03-installed"), checkout)
+    household.install()
+    return household.home
+
+
+@pytest.fixture
+def household(checkout, installed, tmp_path):
+    """The first release, installed and not running."""
+    made = Household(tmp_path / "place", checkout)
+    shutil.copytree(installed, made.home, symlinks=True)
+    yield made
+    made.close()
+
+
+def test_status_names_every_part_and_no_secret(household):
+    household.run()
+    token = household.register()
+    household.save_recipe(token, "Soup")
+    until(lambda: household.status().get("backup_age_hours", "none") != "none" and
+          not household.status().get("backup_failed"), message="the first backup")
+    found = household.status(code=0)
+    assert found["release"] == household.checkout.first
+    assert found["database"] == str(household.database())
+    assert found["app"].startswith("running since 20")
+    assert found["worker"] == "off, because local AI is off"
+    assert found["backup"].endswith(".manifest.json")
+    assert found["registration"] == "open"
+    done = household.try_to("status")
+    assert CODE not in done.stdout + done.stderr
+
+
+def test_only_the_operator_file_sets_anything(household, checkout, tmp_path):
+    """Settings in the checkout and in the shell change neither the build nor what runs."""
+    for name in ("backend/.env", "frontend/.env", "frontend/.env.production", "deploy/deploy.env"):
+        (checkout.path / name).write_text(f"STOCKPOT_PORT=1\n{KEY}=from-a-dotenv\nVITE_MARK=from-a-dotenv\n")
+    shell = {"STOCKPOT_PLATFORM_DB": str(tmp_path / "other.sqlite"), "VITE_MARK": "from-the-shell", KEY: "from-the-shell",
+             "STOCKPOT_PORT": "1", "UV_LINK_MODE": "hardlink", "PYTHONPATH": str(tmp_path), "NODE_ENV": "development",
+             "RECIPE_DEPLOY_DATA_DIR": str(tmp_path)}
+    try:
+        commit = checkout.commit({"frontend/page": "a page\n"}, base=checkout.first)
+        household.env |= shell
+        household.update(commit)
+    finally:
+        for name in ("backend/.env", "frontend/.env", "frontend/.env.production", "deploy/deploy.env"):
+            (checkout.path / name).unlink()
+    release = household.home / "releases" / commit
+    assert (release / "frontend/dist-platform/platform.html").read_text() == "<html>\na page\n"
+    built_with = (release / "backend/site/environment").read_text()
+    assert "from-" not in built_with and "UV_LINK_MODE" not in built_with
+    assert not [path for path in release.rglob(".env*") if path.name != ".env.example"]
+    household.run()
+    household.register()  # With the code of the operator file.
+    pid, = household.pids("app")
+    running = Path(f"/proc/{pid}/environ").read_bytes()
+    assert b"from-" not in running and b"RECIPE_" not in running and b"PYTHONPATH" not in running
+    assert not (tmp_path / "other.sqlite").exists()
+
+
+def test_a_release_outlives_its_checkout(checkout, household, tmp_path):
+    """A1, A23: later edits change nothing, and neither does losing the checkout."""
+    release = household.home / "releases" / checkout.first
+    assert (release / "backend/BUILD").read_text() == checkout.first + "\n"
+    before = {path: path.read_bytes() for path in release.rglob("*.py")}
+    app = checkout.path / "backend/platform_app/main.py"
+    text = app.read_text()
+    app.write_text("raise SystemExit('edited')\n")
+    away = checkout.path.with_name("moved-away")
+    checkout.path.rename(away)
+    try:
+        household.run()
+        assert household.health()["build"] == checkout.first
+        assert before == {path: path.read_bytes() for path in before}
+        for command in (("status",), ("backup",), ("stop",), ("start",), ("stop",), ("migrate",)):
+            household.do(*command)
+        archive = household.do("backup")["archive"]
+        household.do("restore", "--archive", archive)
+        household.do("start")
+        assert household.try_to("update", "--checkout", checkout.path, "--commit", "main").returncode == UNUSABLE
+    finally:
+        away.rename(checkout.path)
+        app.write_text(text)
+
+
+@pytest.mark.parametrize("home, says", [
+    (None, "set STOCKPOT_HOME"), ("stockpot", "absolute"), ("{user}/.local/share/recipe-app", "earlier app"),
+    ("{user}/.local/share/recipe-app/platform", "earlier app"), ("{user}/.local/share/stockpot-releases/x", "earlier app"),
+    ("{user}/.local", "earlier app"), ("{user}/link/platform", "earlier app"), ("{checkout}/data", "checkout"),
+    ("/mnt/c/stockpot", "Linux file system")])
+def test_an_unusable_data_path_creates_nothing(checkout, tmp_path, home, says):
+    household = Household(tmp_path / "place", checkout)
+    user = tmp_path / "place/user"
+    (user / ".local/share/recipe-app").mkdir(parents=True)
+    (user / "link").symlink_to(user / ".local/share/recipe-app")
+    household.set(STOCKPOT_HOME=home and home.format(user=user, checkout=checkout.path))
+    before = sorted(tmp_path.rglob("*"))
+    for command in (("install", "--checkout", checkout.path, "--commit", checkout.first), ("run",), ("status",)):
+        done = household.try_to(*command)
+        assert (done.returncode, done.stdout) == (UNUSABLE, "") and says in done.stderr
+    assert sorted(tmp_path.rglob("*")) == before
+    assert not (checkout.path / "data").exists()
+
+
+def test_the_first_install_needs_an_unused_folder(checkout, tmp_path):
+    household = Household(tmp_path / "place", checkout)
+    household.home.mkdir()
+    (household.home / "platform-20261223.sqlite").write_bytes(b"a development database")
+    household.do("install", "--checkout", checkout.path, "--commit", checkout.first, code=UNUSABLE)
+    assert [path.name for path in household.home.iterdir()] == ["platform-20261223.sqlite"]
+    # The folder of the platform's development databases and that of the earlier app's releases look like this too.
+
+
+@pytest.mark.parametrize("line, says", [
+    ("STOCKPOT_SECRET=hunter2", "line 3"), ("just hunter2", "line 3"), ("STOCKPOT_PORT='hunter2'", "line 3"),
+    (f"{KEY}=hunter2", "repeats"), ("STOCKPOT_PORT=hunter2", "STOCKPOT_PORT must be"),
+    ("STOCKPOT_BACKUP_TIME=hunter2", "STOCKPOT_BACKUP_TIME must be")])
+def test_a_bad_operator_file_is_refused_without_its_values(household, line, says):
+    household.file.write_text(f"STOCKPOT_HOME={household.home}\n{KEY}=hunter1\n{line}\n")
+    done = household.try_to("status")
+    assert done.returncode == UNUSABLE and says in done.stderr
+    assert "hunter" not in done.stdout + done.stderr
+    household.set()
+    household.file.chmod(0o640)
+    assert "chmod 600" in household.try_to("status").stderr
+    assert household.try_to("status").returncode == UNUSABLE
+
+
+def test_an_unfinished_release_never_starts(checkout, tmp_path):
+    """A21: after a failed and after a killed build. The same command then completes it."""
+    household = Household(tmp_path / "place", checkout)
+    slow = checkout.commit({"frontend/slow-node": ""}, base=checkout.first)
+    install = ("install", "--checkout", checkout.path, "--commit", slow)
+    try:
+        process = household.begin(*install)
+        sleeper = household.home / "releases" / slow / "frontend/sleeper"
+        pid = int(until(lambda: sleeper.exists() and sleeper.read_text()))
+        process.send_signal(signal.SIGKILL)
+        # A42: whoever gets the lock next finds nothing of it left.
+        (household.base / "bin/node").write_text("#!/bin/sh\nexit 1\n")
+        until(lambda: household.try_to(*install).returncode == FAILED, message="the lock")
+        assert not alive(pid)
+        for command in ("run", "start", "status"):
+            assert household.try_to(command).returncode == UNUSABLE
+        assert not household.pids("app")
+        (household.base / "bin/node").write_text("#!/bin/sh\nmkdir -p dist-platform/assets; echo '<html>' > dist-platform/platform.html\n")
+        household.do(*install)
+        household.run()
+        # Damaged later, as by a hand that deletes something.
+        household.do("stop")
+        (household.home / "releases" / slow / "complete.json").unlink()
+        assert household.try_to("status").returncode == FAILED
+    finally:
+        household.close()
+
+
+def test_a_release_shares_no_file(household):
+    """A22: `uv` is told to copy, and no file of a release has a second name elsewhere."""
+    release = household.home / "releases" / household.checkout.first
+    assert not [path for path in release.rglob("*") if path.is_file() and path.stat().st_nlink > 1]
+    source = (BACKEND / "platform_deploy/releases.py").read_text()
+    assert '"--link-mode=copy"' in source
+
+
+def test_a_missing_database_is_not_replaced(household):
+    database = household.database()
+    database.rename(database.with_name("elsewhere"))
+    household.run(up=False)
+    until(lambda: "is missing" in household.status(code=FAILED)["app"], message="the reason")
+    assert household.status()["database_problem"] == "the file is missing"
+    assert not household.pids("app") and not database.exists()
+    database.with_name("elsewhere").rename(database)
+    household.up()
+
+
+def test_install_and_restart_keep_the_records(household):
+    """S18, S19."""
+    household.run()
+    token = household.register()
+    saved = household.save_recipe(token, "Soup")
+    before = rows(household.database())
+    household.do("stop")
+    household.do("start")
+    assert rows(household.database()) == before
+    recipe, = household.ask("GET", "/api/recipes", token=token)["recipes"]
+    assert (recipe["id"], recipe["title"]) == (saved["id"], "Soup")
+    assert household.save_recipe(token, "Soup") == saved  # The same request, answered again.
+    assert rows(household.database()) == before
+
+
+def test_the_app_listens_on_loopback_only(household):
+    household.run()
+    assert {address for address, _ in processes.listeners(household.port)} == {"0100007F"}
+
+
+# --- Running --------------------------------------------------------------------
+
+@pytest.fixture
+def queue():
+    made = FakeQueue()
+    yield made
+    made.close()
+
+
+def with_ai(household, queue):
+    household.set(STOCKPOT_PLATFORM_INFERENCE_URL=queue.url)
+    return household
+
+
+def test_app_and_worker_come_back_after_a_crash(household, queue):
+    with_ai(household, queue).run()
+    until(lambda: household.status()["worker"].startswith("running"), message="the worker")
+    for role, child in (("app", False), ("worker", False), ("worker", True)):
+        old, = household.pids(role, child)
+        os.kill(old, signal.SIGKILL)
+        until(lambda: (now := household.pids(role, child)) and now != [old], message=f"a new {role}")
+        household.up()
+    until(lambda: household.status()["worker"].startswith("running"), message="the worker")
+    assert len(household.pids("app")) == len(household.pids("worker")) == len(household.pids("worker", child=True)) == 1
+
+
+def test_without_local_ai_no_worker_starts(household, queue):
+    household.run()
+    found = household.status()
+    assert (found["local_ai"], found["worker"]) == ("off", "off, because local AI is off")
+    household.save_recipe(household.register(), "Soup")
+    with_ai(household, queue).set(STOCKPOT_PLATFORM_INFERENCE_VERIFICATION="disabled")
+    household.do("stop")
+    household.do("start")
+    assert household.status()["local_ai"] == "off"
+    assert not household.pids("worker") and not queue.requests
+
+
+def test_status_shows_what_came_back_after_a_boot(household, queue):
+    with_ai(household, queue).run()
+    household.do("stop", "--all")
+    assert household.status(code=FAILED)["app"] == "stopped"
+    # What a restart leaves: the files, no process, and another boot ID.
+    (household.home / "run/stopped").write_text("the boot before")
+    began = datetime.now().astimezone().replace(microsecond=0)
+    household.run()
+    found = until(lambda: (now := household.status())["worker"].startswith("running") and now, message="the worker")
+    for part in ("app", "worker"):
+        assert datetime.fromisoformat(found[part].removeprefix("running since ")) >= began
+    assert datetime.fromisoformat(found["linux_started"]) < began
+
+
+def test_the_daily_backup_runs_and_is_tried_again(household):
+    household.run()
+    good = until(lambda: household.status(code=0).get("backup"), message="the first backup")
+    household.do("stop")
+    # A day later, with a folder that takes no file.
+    noted = household.home / "run/backup.json"
+    found = json.loads(noted.read_text())
+    past = datetime.now().astimezone()
+    yesterday = (past - timedelta(days=1, minutes=1)).isoformat()
+    noted.write_text(json.dumps({**found, "good": yesterday, "tried": yesterday}))
+    archives = household.home / "archives"
+    archives.chmod(0o500)
+    household.do("start")
+    failed = until(lambda: household.status().get("backup_failed"), message="the failure")
+    assert "running since" in household.status()["app"] and household.status()["backup"] == good
+    archives.chmod(0o700)
+    time.sleep(1)
+    assert household.status()["backup_failed"] == failed  # Not at once.
+    found = json.loads(noted.read_text())
+    noted.write_text(json.dumps({**found, "tried": (past - timedelta(minutes=31)).isoformat()}))
+    until(lambda: household.status()["backup"] != good, message="another try")
+    until(lambda: "backup_failed" not in household.status(code=0), message="the good news")
+
+
+def test_an_overdue_backup_is_reported(household):
+    household.run()
+    until(lambda: (household.home / "run/backup.json").exists(), message="the first backup")
+    for manifest in (household.home / "archives").glob("*.manifest.json"):
+        content = json.loads(manifest.read_text())
+        content["created_at"] = (datetime.now(timezone.utc) - timedelta(hours=27)).isoformat()
+        manifest.write_text(json.dumps(content))
+    found = household.status(code=TOO_OLD)
+    assert found["app"].startswith("running") and "26 hours" in found["backup_problem"]
+    shutil.rmtree(household.home / "archives")
+    (household.home / "archives").mkdir()
+    assert household.status(code=TOO_OLD)["backup"] == "none"
+
+
+def test_a_backup_is_due_once_a_day(household):
+    """At the time of the operator file, and again half an hour after a failure."""
+    household.set(STOCKPOT_BACKUP_TIME="00:00")
+    installation = Installation(operator.load(str(household.file)))
+    backup = keeper.Backup(installation)
+    moment = datetime.now().astimezone()
+
+    def noted(**values):
+        (household.home / "run/backup.json").write_text(json.dumps({"database": "x", **values}))
+    today = moment.replace(hour=0, minute=0, second=0, microsecond=0)
+    for values, due in (
+            ({}, True), ({"good": moment}, False), ({"good": today}, False),
+            ({"good": today - timedelta(seconds=1)}, True), ({"good": moment + timedelta(hours=1)}, True),
+            ({"tried": moment - timedelta(minutes=29)}, False), ({"tried": moment - timedelta(minutes=31)}, True),
+            ({"tried": moment + timedelta(days=9)}, True)):
+        noted(**{name: value.isoformat() for name, value in values.items()})
+        assert backup.is_due("x") == due, values
+    assert backup.is_due("another file")
+
+
+def test_a_second_run_starts_nothing(household):
+    household.run()
+    pid, = household.pids("app")
+    assert household.run(up=False).wait(20) == IN_USE
+    assert household.pids("app") == [pid]
+
+
+def test_a_lost_supervisor_is_replaced(household, checkout, installed, tmp_path):
+    other = Household(tmp_path / "other", checkout)
+    shutil.copytree(installed, other.home, symlinks=True)
+    decoy = subprocess.Popen(["sleep", "300"], env={"STOCKPOT_ROLE": "app"})
+    try:
+        other.run()
+        first = household.run()
+        theirs = other.pids("app")
+        old, = household.pids("app")
+        # The guard would end the app, so it goes first. Then the app holds the port with nobody above it.
+        above = [pid for pid in household.everything() if pid != old]
+        for pid in sorted(above, key=lambda pid: b"guard.py" not in Path(f"/proc/{pid}/cmdline").read_bytes()):
+            os.kill(pid, signal.SIGKILL)
+        first.wait()
+        assert household.pids("app") == [old]
+        household.run(up=False)
+        until(lambda: not alive(old), message="the old app to end")
+        household.up()
+        assert len(household.pids("app")) == 1
+        assert other.pids("app") == theirs and decoy.poll() is None
+        assert household.status()["app"].startswith("running")
+        # Without the guard's loss, nothing outlives the supervisor.
+        for pid in household.everything():
+            if b"-m\0platform_deploy" in Path(f"/proc/{pid}/cmdline").read_bytes():
+                os.kill(pid, signal.SIGKILL)
+        until(lambda: not household.pids("app"), message="the app to end with its supervisor")
+    finally:
+        other.close()
+        decoy.kill()
+        decoy.wait()
+
+
+def test_a_taken_port_is_not_healthy(household):
+    class Other(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = json.dumps({"status": "ok", "build": household.checkout.first, "registration_open": True}).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_):
+            pass
+    server = ThreadingHTTPServer(("127.0.0.1", household.port), Other)
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        household.run(up=False)
+        until(lambda: f"another program has port {household.port}" in household.status(code=FAILED)["app"],
+              message="the reason")
+        assert household.health()["status"] == "ok"  # The other one still answers.
+        assert not household.pids("app")
+    finally:
+        server.shutdown()
+        server.server_close()
+    until(lambda: household.pids("app"), message="the app")
+    household.up()
+
+
+def test_restarts_slow_down(household, checkout):
+    delays, delay = [], 0
+    for _ in range(8):
+        delay = keeper.next_delay(delay, 3)
+        delays.append(delay)
+    assert delays == [1, 2, 4, 8, 16, 32, 60, 60]
+    assert keeper.next_delay(60, keeper.STEADY) == 1
+    # And in life, with an app that ends as soon as it starts.
+    main = household.home / "releases" / checkout.first / "backend/platform_app/main.py"
+    main.write_text("raise SystemExit(7)\n")
+    household.run(up=False)
+    log = household.home / "run/keeper.log"
+    until(lambda: log.exists() and "the app ended with 7. Next start in 4 s" in log.read_text(),
+          message="the third failure")
+    assert household.status(code=FAILED)["app"] == "down: it ended with 7"
+
+
+def test_an_incompatible_worker_stays_down(household, queue):
+    release = household.home / "releases" / household.checkout.first
+    program = release / "backend/platform_app/worker.py"
+    whole = program.read_text()
+    program.write_text(whole.replace("def main(argv=None):\n", "def main(argv=None):\n    return INCOMPATIBLE\n", 1))
+    with_ai(household, queue).run()
+    until(lambda: "another version" in household.status(code=FAILED)["worker"], message="the reason")
+    program.write_text(whole)
+    supervisor, = [pid for pid in household.everything()
+                   if b"supervise" in Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")]
+    os.kill(supervisor, signal.SIGKILL)  # A new supervisor does not try either.
+    until(lambda: not alive(supervisor))
+    household.up()
+    time.sleep(3)
+    assert not household.pids("worker") and "another version" in household.status()["worker"]
+    household.do("start")
+    assert household.status()["worker"].startswith("running")
+
+
+def test_stopped_stays_stopped(household):
+    process = household.run()
+    assert household.do("stop") == {"state": "stopped"}
+    assert household.run(up=False).wait(20) == IN_USE
+    time.sleep(1)
+    assert not household.pids("app") and process.poll() is None  # Linux stays up.
+    found = household.status(code=FAILED)
+    assert (found["app"], found["keeper"]) == ("stopped", "running")
+    household.do("stop", "--all")
+    assert process.wait(10) == 0
+    household.do("start", code=FAILED)  # Nothing is there to start it.
+    household.do("stop", "--all")
+    household.run(up=False)
+    time.sleep(2)
+    assert not household.pids("app")
+    household.do("start")
+    assert household.health()
+
+
+def test_secrets_are_shown_nowhere(household):
+    household.run()
+    household.register()
+    shown = [household.try_to("reset-password", "--username", "alice", stdin="a-new-password\n")]
+    assert shown[0].returncode == 0
+    assert household.call("POST", "/api/login", {"username": "alice", "password": PASSWORD})[0] == 401
+    household.ask("POST", "/api/login", {"username": "alice", "password": "a-new-password"})
+    shown += [household.try_to(*command) for command in (
+        ("status",), ("reset-password", "--username", "nobody"), ("reset-password", "--username", "alice", "a-new-password"),
+        ("backup",), ("stop",), ("start",))]
+    commands = [Path(f"/proc/{pid}/cmdline").read_text() for pid in household.everything()]
+    text = "\n".join([*(done.stdout + done.stderr for done in shown), *commands, household.logs(),
+                      *(path.read_text() for path in (household.home / "run").glob("*.json"))])
+    for secret in (CODE, PASSWORD, "a-new-password"):
+        assert secret not in text
+
+
+# --- Changing versions ----------------------------------------------------------
+
+@pytest.fixture(scope="session")
+def newer(checkout):
+    """A release with a page of its own."""
+    return checkout.commit({"frontend/page": "second page\n"}, base=checkout.first)
+
+
+@pytest.fixture(scope="session")
+def migrated(checkout):
+    """A release whose database has another version."""
+    return checkout.next_version(checkout.first)
+
+
+def fails_live(checkout, base, files=None, also="", schema=False):
+    """A release that passes its trial and then does not start. Only the real app gets a registration code."""
+    text = f"    if os.environ.get('{KEY}'):\n{also}        raise SystemExit(9)\n"
+    change = {"backend/platform_app/main.py": lambda main: main.replace(
+        "def from_environment():\n", "def from_environment():\n" + text), **(files or {})}
+    return checkout.next_version(base, change) if schema else checkout.commit(change, base=base)
+
+
+def test_an_update_keeps_every_record(household, newer, migrated):
+    process = household.run()
+    token = household.register()
+    household.save_recipe(token, "Soup")
+    old = household.database()
+    found = household.update(newer)
+    assert (found["release"], found["database"]) == (newer, str(old))
+    assert household.health()["build"] == newer and "second page" in household.call("GET", "/")[1]
+    household.save_recipe(token, "Bread")
+    before = {table: rows(old, table) for table in ("recipes", "revisions", "users", "sessions", "observations")}
+    found = household.update(migrated)
+    new = household.database()
+    assert found["database"] == str(new) != str(old)
+    assert {table: rows(new, table) for table in before} == before
+    assert household.titles(token) == ["Bread", "Soup"]  # Still signed in.
+    assert household.health()["build"] == migrated and "newer database" in household.call("GET", "/")[1]
+    assert rows(old) == before["recipes"]
+    assert process.poll() is None and "before" not in household.record()
+    assert (household.home / "platform.sh").resolve().parts[-3] == migrated
+    assert household.status(code=0)["release"] == migrated
+    household.do("rollback", "--leave-records")
+    assert household.update(migrated)["release"] == migrated  # Once more, now that it is built.
+
+
+def test_a_trial_sends_nothing(household, checkout, queue):
+    """A40, and a release that fails its trial changes nothing."""
+    seen = household.base / "seen"
+    commit = checkout.commit({"backend/platform_app/main.py": lambda text: text.replace(
+        "def from_environment():\n", "def from_environment():\n    with open(" + repr(str(seen)) + ", 'a') as file:\n"
+        "        print(os.environ.get('STOCKPOT_PLATFORM_INFERENCE_URL'), os.environ['STOCKPOT_PLATFORM_DB'], file=file)\n"
+        "    raise SystemExit(9)\n")}, base=checkout.first)
+    with_ai(household, queue).run()
+    until(lambda: household.status()["worker"].startswith("running"))
+    household.save_recipe(household.register(), "Soup")
+    household.do("stop")
+    before = household.database().read_bytes()
+    household.do("start")
+    queue.requests.clear()
+    done = household.try_to("update", "--checkout", checkout.path, "--commit", commit)
+    assert done.returncode == FAILED and "the trial of release" in done.stderr
+    assert household.database().read_bytes() == before
+    used, = seen.read_text().splitlines()
+    assert used.startswith("None ") and str(household.database()) not in used
+    assert household.health()["build"] == checkout.first
+    until(lambda: household.status()["worker"].startswith("running"))
+    assert not queue.submissions
+
+
+def broken(household, how, number, *command):
+    """Run a command that is broken off at one of its steps."""
+    release = (household.home / "platform.sh").resolve().parents[1]
+    return subprocess.run(["python3", "-E", "-s", str(BACKEND / "tests/household_break.py"), how, str(number),
+                           str(household.file), *map(str, command)], cwd=release / "backend", env=household.env,
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=240)
+
+
+@pytest.fixture(scope="session")
+def ready(checkout, installed, migrated, tmp_path_factory):
+    """A home with records, whose next release is built already."""
+    made = Household(tmp_path_factory.mktemp("h03-ready"), checkout)
+    shutil.copytree(installed, made.home, symlinks=True)
+    made.run()
+    token = made.register()
+    made.save_recipe(token, "Soup")
+    made.update(migrated)
+    made.do("rollback", "--leave-records")
+    archive = made.do("backup")["archive"]
+    made.do("stop", "--all")
+    made.close()
+    (made.home / "run/stopped").unlink()
+    return made.home, token, Path(archive).name
+
+
+@pytest.fixture
+def prepared(checkout, ready, tmp_path):
+    home, token, archive = ready
+    made = Household(tmp_path / "place", checkout)
+    shutil.copytree(home, made.home, symlinks=True)
+    made.token, made.archive = token, made.home / "archives" / archive
+    yield made
+    made.close()
+
+
+def steps_of(household, *command):
+    done = broken(household, "list", 0, *command)
+    assert done.returncode == 0, done.stderr
+    return [line for line in done.stdout.splitlines() if ": " not in line]
+
+
+UPDATE_STEPS = ["release", "stopping", "backing", "migrating", "trying", "placing platform", "switching",
+                "placing current.json", "waiting", "confirming", "placing platform.sh", "placing current.json"]
+
+
+def test_an_update_that_fails_at_any_step_goes_back(prepared, checkout, migrated):
+    """A11, A39. Each failure goes back to the pair from before, so the next can follow in the same home."""
+    process = prepared.run()
+    old = prepared.database()
+    command = ("update", "--checkout", checkout.path, "--commit", migrated)
+    for number, name in enumerate(UPDATE_STEPS, 1):
+        done = broken(prepared, "fail", number, *command)
+        assert f"breaking at {name}" in done.stderr and done.returncode == FAILED, done.stderr
+        assert prepared.health()["build"] == checkout.first and prepared.database() == old, name
+        assert "before" not in prepared.record() and not list((prepared.home / "data").glob(".trial-*")), name
+        assert (prepared.home / "platform.sh").resolve().parts[-3] == checkout.first, name
+    assert prepared.titles(prepared.token) == ["Soup"] and process.poll() is None
+    assert steps_of(prepared, *command) == UPDATE_STEPS
+    assert prepared.health()["build"] == migrated and prepared.titles(prepared.token) == ["Soup"]
+
+
+@pytest.mark.parametrize("command, first, steps", [
+    ("update", 1, UPDATE_STEPS[:7]), ("update", 8, UPDATE_STEPS[7:]),
+    ("rollback", 1, ["stopping", "backing", "trying", "switching", "placing current.json", "waiting", "confirming",
+                     "placing platform.sh", "placing current.json"]),
+    ("restore", 1, ["restoring", "trying", "placing platform", "putting", "placing stopped", "placing platform.sh",
+                    "placing current.json"])])
+def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migrated, command, first, steps):
+    """A41, A42: a kill of everything, as when the power goes, and then the boot command."""
+    prepared.run()
+    if command == "rollback":
+        prepared.update(newer)
+    arguments = {"update": ("update", "--checkout", checkout.path, "--commit", migrated), "rollback": ("rollback",),
+                 "restore": ("restore", "--archive", prepared.archive)}[command]
+    for number, name in enumerate(steps, first):
+        if command == "restore":
+            prepared.do("stop")
+        old = prepared.record()["pairs"][-1]
+        done = broken(prepared, "kill", number, *arguments)
+        assert f"breaking at {name}" in done.stderr and done.returncode == -signal.SIGKILL, done.stderr
+        prepared.close()
+        (prepared.home / "run/stopped").unlink(missing_ok=True)  # The next boot has another ID.
+        prepared.run()
+        until(lambda: "before" not in prepared.record(), message=f"the change to be settled after {name}")
+        pair = prepared.record()["pairs"][-1]
+        prepared.up(pair["release"])
+        assert "Soup" in str(rows(prepared.database(), "revisions")), name
+        if pair["release"] != old["release"]:
+            assert number > steps.index("switching" if command == "rollback" else steps[0]) + first, name
+            assert pair["release"] == (migrated if command == "update" else checkout.first), name
+            if command == "update":
+                prepared.do("rollback", "--leave-records")
+            else:
+                prepared.update(newer)
+        else:
+            assert pair["database"] == old["database"], name  # Of a restore too: its last step is the switch.
+    if command == "restore":
+        prepared.do("stop")
+    assert steps_of(prepared, *arguments)[first - 1:first - 1 + len(steps)] == steps
+    assert not list((prepared.home / "data").glob(".trial-*"))  # The next command removes what a killed one left.
+
+
+def test_an_update_that_does_not_answer_goes_back(household, checkout, queue):
+    """A11, A43, A45: after the switch, with something recorded in the newer database."""
+    record = ("        import sqlite3\n        with sqlite3.connect(os.environ['STOCKPOT_PLATFORM_DB']) as db:\n"
+              "            db.execute(\"INSERT OR IGNORE INTO test_notes VALUES ('n', 'x')\")\n"
+              "            db.execute(\"INSERT OR IGNORE INTO households VALUES ('late')\")\n")
+    commit = fails_live(checkout, checkout.first, also=record, schema=True)
+    process = household.run()
+    token = household.register()
+    household.save_recipe(token, "Soup")
+    old = household.database()
+    done = household.try_to("update", "--checkout", checkout.path, "--commit", commit)
+    assert done.returncode == FAILED, done.stderr
+    assert "households: 1 added, 0 changed, 0 removed" in done.stderr and "test_notes: 1 added" in done.stderr
+    assert household.health()["build"] == checkout.first and household.titles(token) == ["Soup"]
+    assert household.database() == old and process.poll() is None
+    kept, = [path for path in (household.home / "data").glob("platform-*.sqlite") if path != old]
+    assert str(kept) in done.stderr and str(kept) in household.status(code=0)["note"]
+    assert (household.home / "platform.sh").resolve().parts[-3] == checkout.first
+
+
+def test_the_first_process_outlives_every_change(household, checkout, newer):
+    """A43, with a new release whose supervisor cannot start."""
+    process = household.run()
+    commit = checkout.commit({"backend/platform_deploy/keeper.py": lambda text: text.replace(
+        "def supervise(installation):\n", "def supervise(installation):\n    raise RuntimeError('broken')\n")},
+        base=checkout.first)
+    done = household.try_to("update", "--checkout", checkout.path, "--commit", commit)
+    assert done.returncode == FAILED and "its supervisor does not start" in done.stderr, done.stderr
+    assert household.health()["build"] == checkout.first and process.poll() is None
+    household.update(newer)
+    household.do("rollback")
+    assert household.health()["build"] == checkout.first and process.poll() is None
+
+
+def test_a_failed_way_back_has_its_own_code(household, checkout):
+    ruin = (f"        os.rename({str(household.home / 'releases' / checkout.first / 'complete.json')!r},"
+            f" {str(household.home / 'ruined')!r}) if not os.path.exists({str(household.home / 'ruined')!r}) else None\n")
+    commit = fails_live(checkout, checkout.first, also=ruin)
+    household.run()
+    done = household.try_to("update", "--checkout", checkout.path, "--commit", commit)
+    assert done.returncode == NO_WAY_BACK and "The way back failed too" in done.stderr, done.stderr
+    household.status(code=FAILED)
+
+
+def test_the_app_answers_while_a_release_is_built(household, checkout):
+    """A38, A39, A14."""
+    slow = checkout.commit({"frontend/slow-node": ""}, base=checkout.first)
+    household.run()
+    process = household.begin("update", "--checkout", checkout.path, "--commit", slow)
+    sleeper = household.home / "releases" / slow / "frontend/sleeper"
+    until(lambda: sleeper.exists() and sleeper.read_text())
+    assert household.health()["build"] == checkout.first
+    before = household.record()
+    archive = household.do("backup")["archive"]
+    for command in (("update", "--checkout", checkout.path, "--commit", slow), ("rollback",), ("migrate",),
+                    ("restore", "--archive", archive)):
+        done = household.try_to(*command)
+        expected = UNUSABLE if command == ("rollback",) else IN_USE  # There is nothing earlier yet.
+        assert done.returncode == expected, done.stderr
+    assert household.record() == before
+    # No watcher starts it while the lock is held.
+    pid, = household.pids("app")
+    os.kill(pid, signal.SIGKILL)
+    time.sleep(3)
+    assert not household.pids("app") and "waits for a command" in household.status()["app"]
+    process.send_signal(signal.SIGTERM)
+    assert process.wait(120) == FAILED
+    assert not alive(int(sleeper.read_text()))
+    household.up(checkout.first)
+
+
+def test_nothing_starts_while_the_lock_is_held(household, newer, checkout):
+    """A14, A38: at every command, also for a supervisor that starts meanwhile."""
+    installation = Installation(operator.load(str(household.file)))
+    with installation.lock() as hold:
+        household.run(up=False)
+        time.sleep(3)
+        assert not household.pids("app")
+        for command in (("update", "--checkout", checkout.path, "--commit", newer), ("migrate",), ("start",), ("stop",)):
+            assert household.try_to(*command).returncode == IN_USE
+        assert not household.pids("app")
+        hold.lend()
+        household.up()
+    assert household.pids("app")
+
+
+def test_restore_and_migrate_refuse_a_running_installation(household):
+    household.run()
+    archive = household.do("backup")["archive"]
+    before = household.record()
+    for command in (("restore", "--archive", archive), ("migrate",)):
+        assert "Run stop first" in household.try_to(*command).stderr
+        household.do(*command, code=IN_USE)
+    assert household.record() == before and household.health()
+
+
+def test_rollback_returns_the_whole_release(household, newer, checkout):
+    """A13, A46: with the same database version every record stays, and nothing is asked."""
+    household.run()
+    token = household.register()
+    household.update(newer)
+    household.save_recipe(token, "Soup")
+    done = household.try_to("rollback")
+    assert done.returncode == 0 and "leaves behind" not in done.stdout
+    assert household.health()["build"] == checkout.first and "first page" in household.call("GET", "/")[1]
+    pid, = household.pids("app")
+    assert Path(f"/proc/{pid}/cwd").resolve() == household.home / "releases" / checkout.first / "backend"
+    assert household.titles(token) == ["Soup"]
+    household.do("rollback", code=UNUSABLE)
+
+
+def test_rollback_asks_before_it_leaves_records(household, migrated, checkout):
+    household.run()
+    token = household.register()
+    soup = household.save_recipe(token, "Soup")
+    old = household.database()
+    household.update(migrated)
+    newer = household.database()
+    household.save_recipe(token, "Bread")
+    household.ask("PUT", f"/api/recipes/{soup['id']}", {
+        "operation_id": "rename", "base_revision": soup["revision_id"],
+        "document": {**soup["document"], "title": "Stew"}}, token)
+    household.ask("POST", "/api/login", {"username": "alice", "password": PASSWORD})
+    before = household.record()
+    done = household.try_to("rollback")
+    assert done.returncode == UNUSABLE and household.record() == before and household.health()["build"] == migrated
+    assert "recipes: 1 added, 1 changed, 0 removed" in done.stdout and "sessions" not in done.stdout
+
+    def answer(text):
+        """At a terminal."""
+        leader, follower = pty.openpty()
+        process = subprocess.Popen([str(household.script), str(household.file), "rollback"], env=household.env,
+                                   stdin=follower, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        os.close(follower)
+        os.write(leader, text.encode() + b"\n")
+        printed = process.communicate(timeout=200)[0]
+        os.close(leader)
+        return process.returncode, printed
+    assert answer("no")[0] == UNUSABLE
+    assert household.record() == before
+    code, printed = answer("yes")
+    assert code == 0, printed
+    assert f"left_behind: {newer}" in printed and newer.exists()
+    assert household.database() == old and household.titles(token) == ["Soup"]
+    assert household.health()["build"] == checkout.first
+
+
+def test_a_stopped_installation_stays_stopped_through_a_change(household, newer, checkout):
+    """The next start confirms the change, or goes back from one that does not answer."""
+    assert household.update(newer)["state"] == "stopped"
+    assert "unconfirmed" in household.status(code=FAILED)
+    household.run()
+    until(lambda: "before" not in household.record(), message="the change to be confirmed")
+    assert household.health()["build"] == newer
+    household.do("stop")
+    bad = fails_live(checkout, checkout.first)
+    assert household.update(bad)["state"] == "stopped"
+    assert not household.pids("app")
+    household.do("start", code=FAILED)
+    until(lambda: "before" not in household.record(), 120, "the way back")
+    household.up(newer)
+    assert bad in household.status()["note"]
+
+
+def test_an_update_after_a_killed_write(household, migrated):
+    """A44: the last commit counts, and what was being written does not."""
+    household.run()
+    token = household.register()
+    household.save_recipe(token, "Soup")
+    household.do("stop", "--all")
+    writer = subprocess.Popen([sys.executable, "-c", (
+        "import sqlite3, sys, time\n"
+        "db = sqlite3.connect(sys.argv[1], isolation_level=None)\n"
+        "db.execute('PRAGMA cache_size=1')\n"
+        "db.execute('BEGIN IMMEDIATE')\n"
+        "db.executemany('INSERT INTO households VALUES (?)', ((f'{n:060}',) for n in range(20000)))\n"
+        "print('written', flush=True)\n"
+        "time.sleep(60)\n"), str(household.database())], stdout=subprocess.PIPE, text=True)
+    assert writer.stdout.readline() == "written\n"
+    writer.kill()
+    writer.wait()
+    journal = household.database().with_name(household.database().name + "-journal")
+    assert journal.stat().st_size > 0
+    household.do("start", code=FAILED)  # Nobody runs it. It may start again, though.
+    household.update(migrated)
+    household.run()
+    assert household.titles(token) == ["Soup"]
+    assert len(rows(household.database(), "households")) == 1
+
+
+@pytest.mark.parametrize("damage", ["damaged", "missing"])
+def test_restore_beside_a_damaged_database(household, damage):
+    """A48, S20: from a daily backup."""
+    household.run()
+    token = household.register()
+    saved = household.save_recipe(token, "Soup")
+    (household.home / "run/backup.json").unlink(missing_ok=True)
+    until(lambda: (household.home / "run/backup.json").exists() and not household.pids("backup"), message="the backup")
+    archive = household.status()["backup"]
+    household.save_recipe(token, "Later")
+    household.do("stop")
+    old = household.database()
+    if damage == "missing":
+        old.unlink()
+    else:
+        old.write_bytes(b"ruined" * 1000)
+    found = household.do("restore", "--archive", archive)
+    assert found["state"] == "stopped" and household.database() != old
+    assert found["kept"] == (str(old) if damage == "damaged" else "nothing, the file was missing")
+    assert damage == "missing" or old.read_bytes() == b"ruined" * 1000
+    assert not household.pids("app")
+    household.do("start")
+    token = household.ask("POST", "/api/login", {"username": "alice", "password": PASSWORD})["token"]
+    recipe, = household.ask("GET", "/api/recipes", token=token)["recipes"]
+    assert (recipe["id"], recipe["title"]) == (saved["id"], "Soup")
+    assert household.ask("GET", f"/api/recipes/{saved['id']}", token=token)["revision_id"] == saved["revision_id"]
+
+
+def test_restore_across_versions(prepared, migrated, checkout):
+    """A49."""
+    prepared.do("restore", "--archive", prepared.archive)
+    prepared.update(migrated)
+    later = prepared.do("backup")["archive"]
+    prepared.do("restore", "--archive", prepared.archive)
+    assert prepared.record()["pairs"][-1]["release"] == migrated
+    prepared.run(up=False)
+    prepared.do("start")
+    prepared.ask("POST", "/api/login", {"username": "alice", "password": PASSWORD})
+    assert rows(prepared.database(), "test_notes") == []
+    prepared.do("stop")
+    prepared.do("rollback", "--leave-records")
+    before = prepared.record()
+    prepared.do("restore", "--archive", later, code=OTHER_VERSION)
+    assert prepared.record() == before
+    prepared.do("restore", "--archive", later.replace(".manifest.json", ".sqlite"), code=UNUSABLE)
+
+
+def test_the_pair_is_on_disk_before_the_next_step(household, monkeypatch):
+    """A41, a power cut: a file is written out before it gets its name, and its folder after."""
+    installation, done = Installation(operator.load(str(household.file))), []
+    real_sync, real_replace, real_rename = os.fsync, os.replace, os.rename
+
+    def sync(handle):
+        done.append(("sync", Path(os.readlink(f"/proc/self/fd/{handle}")).name))
+        real_sync(handle)
+    monkeypatch.setattr(os, "fsync", sync)
+    monkeypatch.setattr(os, "replace", lambda a, b: (done.append(("name", Path(b).name)), real_replace(a, b)))
+    monkeypatch.setattr(os, "rename", lambda a, b: (done.append(("name", Path(b).name)), real_rename(a, b)))
+    installation.save(installation.record())
+    assert done == [("sync", ".current.json.unfinished"), ("name", "current.json"), ("sync", "stockpot")]
+    done.clear()
+    (household.home / "new").write_bytes(b"x")
+    change._place(household.home / "new", household.home / "data/placed")
+    assert done == [("sync", "new"), ("name", "placed"), ("sync", "data")]
+
+
+# --- The private address ----------------------------------------------------------
+
+TAILSCALE = """#!/usr/bin/env python3
+import json, pathlib, sys
+place = pathlib.Path(__file__).with_name("serve.json")
+state = json.loads(place.read_text())
+with open(place.with_name("calls"), "a") as calls:
+    print(*sys.argv[1:], file=calls)
+if sys.argv[1:] == ["serve", "status", "--json"]:
+    print(json.dumps(state))
+elif sys.argv[1:3] == ["serve", "--bg"]:
+    port = sys.argv[3].removeprefix("--https=")
+    state.setdefault("TCP", {})[port] = {"HTTPS": True}
+    state.setdefault("Web", {})[f"pc.example.ts.net:{port}"] = {"Handlers": {"/": {"Proxy": sys.argv[4]}}}
+elif sys.argv[1] == "serve" and sys.argv[3] == "off":
+    port = sys.argv[2].removeprefix("--https=")
+    del state["TCP"][port], state["Web"][f"pc.example.ts.net:{port}"]
+else:
+    sys.exit("unexpected " + repr(sys.argv))
+place.write_text(json.dumps(state))
+"""
+
+
+def test_the_address_command_touches_one_port(household):
+    """A50, S13."""
+    fake, state = household.base / "bin/tailscale", household.base / "bin/serve.json"
+    fake.write_text(TAILSCALE)
+    fake.chmod(0o755)
+    others = {"TCP": {"443": {"HTTPS": True}, "8443": {"HTTPS": True}}, "Web": {
+        "pc.example.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8000"}}},
+        "pc.example.ts.net:8443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8767"}}}}}
+    state.write_text(json.dumps(others))
+    household.do("address", "map", "--replace", code=FAILED)  # The app is down.
+    household.run()
+    done = household.try_to("address", "map")
+    assert done.returncode == UNUSABLE and "127.0.0.1:8000" in done.stderr
+    household.do("address", "unmap", code=UNUSABLE)
+    assert json.loads(state.read_text()) == others
+    state.write_text(json.dumps({**others, "AllowFunnel": {"pc.example.ts.net:8443": True}}))
+    done = household.try_to("address", "map", "--replace")
+    assert done.returncode == FAILED and "Funnel" in done.stderr
+    state.write_text("not json")
+    household.do("address", "map", "--replace", code=FAILED)
+    state.write_text(json.dumps(others))
+    found = household.do("address", "map", "--replace")
+    assert found["address"] == f"https://pc.example.ts.net/ leads to http://127.0.0.1:{household.port}"
+    assert household.do("address", "map") == household.do("address", "show") == found
+    now = json.loads(state.read_text())
+    assert now["Web"]["pc.example.ts.net:8443"] == others["Web"]["pc.example.ts.net:8443"]
+    assert household.do("address", "unmap")["address"] == "none"
+    assert json.loads(state.read_text()) == {
+        "TCP": {"8443": {"HTTPS": True}}, "Web": {"pc.example.ts.net:8443": others["Web"]["pc.example.ts.net:8443"]}}
+    assert "reset" not in (household.base / "bin/calls").read_text()
+
+
+def test_the_runbook_lists_every_command_and_code():
+    """A51. Each has a test above, which names the command and the constant of its code."""
+    guide = (BACKEND.parent / "docs/platform/operations.md").read_text()
+    commands, codes = (guide.split(f"\n## {title}\n")[1].split("\n## ")[0] for title in ("Commands", "Exit codes"))
+    assert set(re.findall(r"^\| `([a-z-]+)", commands, re.M)) == set(COMMANDS)
+    assert [int(code) for code in re.findall(r"^\| (\d) \|", codes, re.M)] == list(range(7))
+    tests = Path(__file__).read_text()
+    for name in COMMANDS:
+        assert re.search(rf'"{name}"|\.{name}\(', tests), name
+    settings = guide.split("\n## Operator file\n")[1].split("\n## ")[0]
+    assert set(re.findall(r"^\| `(STOCKPOT_\w+)", settings, re.M)) == set(operator.NAMES)
+    example = (BACKEND.parent / "deploy/platform.env.example").read_text()
+    assert set(re.findall(r"^#?(STOCKPOT_\w+)=", example, re.M)) == set(operator.NAMES)
+    switch = guide.split("\n## Switch from v1\n")[1].split("\n## ")[0]
+    assert "### Go back to v1" in switch

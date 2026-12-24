@@ -1,0 +1,105 @@
+"""Builds a release: one commit in its own folder, with its dependencies and page, needing nothing from a checkout."""
+from contextlib import suppress
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tarfile
+
+from platform_deploy import processes
+from platform_deploy.installation import now, read_json, write
+from platform_deploy.problems import UNUSABLE, Problem
+from platform_deploy.settings import clean_environment
+
+PARTS = ("backend", "frontend", "deploy")
+COMPLETE = "complete.json"
+PAGE = "frontend/dist-platform"
+SOURCE = Path(__file__).resolve().parents[2]  # The release or checkout that these commands run from.
+RELEASE = SOURCE.name
+
+
+def say(step):
+    """Tell the operator what happens now."""
+    with suppress(OSError):  # The terminal can be gone. That is no reason to stop halfway.
+        print(f"-- {step}", file=sys.stderr, flush=True)
+
+
+def git(checkout, *arguments):
+    # A hook sets GIT_DIR for its own repository, which can be another one.
+    done = subprocess.run(["git", "-C", str(checkout), *arguments], env=clean_environment(), capture_output=True,
+                          text=True)
+    if done.returncode:
+        raise Problem(f"git {arguments[0]} failed in {checkout}: {done.stderr.strip()}", UNUSABLE)
+    return done.stdout.strip()
+
+
+def commit_of(checkout, name):
+    return git(checkout, "rev-parse", "--verify", "--end-of-options", name + "^{commit}")
+
+
+def is_complete(folder):
+    found = read_json(folder / COMPLETE)
+    return bool(found) and found["commit"] == folder.name
+
+
+def build(installation, hold, checkout, commit):
+    """Make the release of this commit, unless it is there. An unfinished one is made again from the start."""
+    folder = installation.releases / commit
+    if is_complete(folder):
+        say(f"release {commit} is built already")
+        return
+    say(f"building release {commit}")
+    if folder.exists():
+        shutil.rmtree(folder)
+    folder.mkdir(mode=0o700)
+    archive = folder / "source.tar"
+    git(checkout, "archive", "--format=tar", f"--output={archive}", commit, *PARTS)
+    with tarfile.open(archive) as source:
+        source.extractall(folder, filter="tar")
+    archive.unlink()
+    write(folder / "backend" / "BUILD", commit + "\n")
+
+    # Copies, because uv would otherwise share each file with its cache and with every checkout.
+    task(installation, hold, ["uv", "sync", "--frozen", "--no-dev", "--link-mode=copy", "--compile-bytecode"],
+         folder / "backend")
+    task(installation, hold, ["npm", "ci", "--no-audit", "--no-fund"], folder / "frontend")
+    task(installation, hold, ["node", "node_modules/vite/bin/vite.js", "build", "--config", "vite.platform.config.ts",
+                              "--mode", "production"], folder / "frontend")
+    if not (folder / PAGE / "platform.html").is_file():
+        raise Problem("the build of the page left no platform.html")
+    shutil.rmtree(folder / "frontend" / "node_modules")
+    os.sync()  # A power cut must not leave a complete release with empty files.
+    write(folder / COMPLETE, json.dumps({"commit": commit, "built": now()}) + "\n")
+
+
+def task(installation, hold, command, folder):
+    """Run a program to its end. It ends with this command, and until then no other command can start."""
+    code, _ = _finish(processes.start(installation.home, "task", command, folder=folder, locks=hold.files,
+                                      environment=clean_environment()))
+    if code:
+        raise Problem(f"{command[0]} {command[1]} failed with {code}")
+
+
+def admin(installation, commit, command, *arguments, locks=()):
+    """Run an operator command of a release. Returns its exit code and what it printed, by name."""
+    folder = installation.releases / commit
+    code, printed = _finish(processes.start(
+        installation.home, "task", [python(folder), "-m", "platform_app.admin", command, *arguments],
+        folder=folder / "backend", environment=clean_environment(), locks=locks, capture=True))
+    return code, dict(line.split(": ", 1) for line in printed.splitlines() if ": " in line)
+
+
+def _finish(process):
+    try:
+        printed, _ = process.communicate()
+    except BaseException:
+        process.terminate()
+        process.wait()
+        raise
+    return process.returncode, (printed or b"").decode(errors="replace")
+
+
+def python(folder):
+    return folder / "backend" / ".venv" / "bin" / "python"
