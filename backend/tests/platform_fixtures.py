@@ -83,7 +83,7 @@ def whole(document):
 
 def recipe_of(reply):
     """A save's reply as opening the recipe shows it, without the count that belongs to that save."""
-    return {name: value for name, value in reply.items() if name != "unmatched_foods"}
+    return {name: value for name, value in reply.items() if name != "unmatched_food_count"}
 
 
 @pytest.fixture

@@ -9,6 +9,9 @@ from sqlalchemy import text
 from uuid import uuid4
 
 
+Choice = Literal["automatic", "passive", "deliberate"]
+
+
 class Observation(BaseModel):
     version: Literal[1] = 1
     actor_id: str
@@ -21,7 +24,7 @@ class Observation(BaseModel):
     alternatives: list[str] | None = None
     result: str
     context: dict[str, str] | None = None
-    choice: Literal["automatic", "passive", "deliberate"]
+    choice: Choice
 
 
 def record(connection, operation_id: str, event_key: str, event: Observation):
