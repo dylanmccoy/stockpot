@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `1a663ff`, **88 of 143 tickets merged**. None is in progress, 48 tickets are planned and seven are deferred. **[H08](H08.md), [B12](B12.md), [B02](B02.md), [B06](B06.md), [B13](B13.md) and [U02](U02.md) are ready.**
+At `origin/main` `1a663ff`, **88 of 149 tickets merged**. None is in progress, 54 tickets are planned and seven are deferred. **[H08](H08.md), [B12](B12.md), [B02](B02.md), [B06](B06.md), [B13](B13.md), [U02](U02.md), [T04](T04.md), [T05](T05.md), [T01](T01.md) and [T02](T02.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -233,6 +233,19 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U11A — Change what is used](U11A.md) | U10, U12, U14 | Planned |
 | [U17C — Dev mode: the recipe tools](U17C.md) | U07, U08A, U09B | Planned |
 | [U18 — Motion and the final check](U18.md) | U05B, U06A, U06B, U08B, U11A, U11B, U12, U13, U15, U16, U17B, U17C | Planned |
+
+## Developer tools
+
+Dylan asked for these on 2026-12-23. They change how we build and test, not what the household sees. T stands for tool. **None of them blocks another ticket**, [R01B1](R01B1.md) or the switch. A T ticket still changes the tree that R01B1 pins, so merge it before the pin or after [R01D](R01D.md). The ingredient parsing library has its own ticket, [B13](B13.md).
+
+| Ticket | Direct prerequisites | Status |
+| --- | --- | --- |
+| [T04 — Measure imports on 1,155 real pages](T04.md) | None | Planned |
+| [T05 — Measure ingredient reading on 75,000 labelled lines](T05.md) | None | Planned |
+| [T06 — Check cup weights against USDA figures](T06.md) | B12 | Planned |
+| [T01 — Generate the client's API types from the server](T01.md) | None | Planned |
+| [T02 — Let a tool search for wrong amounts](T02.md) | None | Planned |
+| [T03 — Try TanStack Query on the shopping list](T03.md) | U14 | Planned |
 
 ## Deferred within this backlog
 
