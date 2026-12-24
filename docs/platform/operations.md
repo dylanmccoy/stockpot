@@ -55,7 +55,7 @@ The only place that settings come from. `.env` files and exported variables chan
 | `address show`, `address map`, `address unmap` | The private address. `map --replace` takes the port over from another program |
 
 - Results are `name: value` lines on stdout. Progress and problems are on stderr.
-- One command at a time. While an update, rollback, restore or migration runs, nothing else starts the app.
+- One command at a time. `status`, `backup` and `address` work at any time. While an update, rollback, restore or migration runs, nothing else starts the app.
 - Nothing is ever deleted from `releases`, `data` and `archives`. The logs in `run` start over at 10 MB and keep one older file.
 
 ## Exit codes
@@ -103,6 +103,7 @@ $task = @{ Distro = "Ubuntu"; Installation = "/home/you/.local/share/stockpot-ho
 ```
 
 - It starts within a minute. Check with `status`.
+- If only Linux restarts, the task starts it again within five minutes.
 - After the next restart of Windows, compare `linux_started` with the times of `app` and `worker` in `status`.
 - If WSL does not start with nobody signed in, register again with `-LogonType Password`.
 

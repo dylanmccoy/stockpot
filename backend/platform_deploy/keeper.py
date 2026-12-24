@@ -347,13 +347,19 @@ class Backup:
         self.process = None
 
 
+def _last_line(log):
+    try:
+        return log.read_text(encoding="utf-8", errors="replace").splitlines()[-1]
+    except (OSError, IndexError):
+        return None
+
+
 def note_backup(installation, database, code, problem=None):
     """Record how a backup went, because the archives alone do not show one that failed."""
     found = {**(read_json(installation.run / "backup.json") or {}), "database": database, "tried": now()}
     if code == DONE:
         found.update(good=found["tried"], problem=None)
     else:
-        lines = (installation.run / "backup.log").read_text(encoding="utf-8", errors="replace").splitlines()
-        found["problem"] = problem or (lines[-1] if lines else f"it ended with {code}")
+        found["problem"] = problem or _last_line(installation.run / "backup.log") or f"it ended with {code}"
         say(f"the backup failed: {found['problem']}")
     write(installation.run / "backup.json", json.dumps(found))

@@ -649,7 +649,7 @@ def test_an_update_that_fails_at_any_step_goes_back(prepared, checkout, migrated
     ("update", 1, UPDATE_STEPS[:7]), ("update", 8, UPDATE_STEPS[7:]),
     ("rollback", 1, ["stopping", "backing", "trying", "switching", "placing current.json", "waiting", "confirming",
                      "placing platform.sh", "placing current.json"]),
-    ("restore", 1, ["restoring", "trying", "placing platform", "putting", "placing stopped", "placing platform.sh",
+    ("restore", 1, ["restoring", "trying", "placing platform", "putting", "placing stopped",
                     "placing current.json"])])
 def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migrated, command, first, steps):
     """A41, A42: a kill of everything, as when the power goes, and then the boot command."""
@@ -943,6 +943,60 @@ def test_the_pair_is_on_disk_before_the_next_step(household, monkeypatch):
     assert done == [("sync", "new"), ("name", "placed"), ("sync", "data")]
 
 
+def test_a_restore_does_not_confirm_a_release_that_never_answered(prepared, checkout):
+    bad = fails_live(checkout, checkout.first)
+    assert prepared.update(bad)["state"] == "stopped"
+    prepared.do("restore", "--archive", prepared.archive)
+    assert "unconfirmed" in prepared.status(code=FAILED)
+    prepared.run(up=False)
+    until(lambda: prepared.status()["keeper"] == "running", message="the keeper")
+    prepared.do("start", code=FAILED)
+    until(lambda: "before" not in prepared.record(), 120, "the way back")
+    prepared.up(checkout.first)
+    assert (prepared.home / "platform.sh").resolve().parts[-3] == checkout.first
+
+
+def test_a_password_reset_never_goes_to_a_database_that_is_replaced(household):
+    household.run()
+    household.register()
+    with Installation(operator.load(str(household.file))).lock():
+        household.do("reset-password", "--username", "alice", code=IN_USE, stdin="a-new-password\n")
+    household.ask("POST", "/api/login", {"username": "alice", "password": PASSWORD})
+    household.do("reset-password", "--username", "alice", stdin="a-new-password\n")
+    household.ask("POST", "/api/login", {"username": "alice", "password": "a-new-password"})
+
+
+def test_after_a_restore_the_question_names_the_day_of_the_update(prepared, migrated):
+    prepared.run()
+    prepared.update(migrated)
+    since = prepared.record()["pairs"][-1]["since"]
+    prepared.save_recipe(prepared.token, "Bread")
+    archive = prepared.do("backup")["archive"]
+    prepared.do("stop")
+    time.sleep(1.1)
+    prepared.do("restore", "--archive", archive)
+    done = prepared.try_to("rollback")
+    assert done.returncode == UNUSABLE and f"recorded since {since}:" in done.stdout
+    assert "recipes: 1 added" in done.stdout
+
+
+def test_a_command_leaves_a_running_backup_alone(household):
+    """And a backup that fails before `run` ever ran is recorded too."""
+    slow = household.home / "releases" / household.checkout.first / "backend/platform_app/admin.py"
+    slow.write_text(slow.read_text().replace("def main(argv=None):\n", (
+        "def main(argv=None):\n    import pathlib, time\n"
+        f"    pathlib.Path({str(household.base / 'began')!r}).touch()\n    time.sleep(3)\n"), 1))
+    process = household.begin("backup")
+    until(lambda: (household.base / "began").exists())
+    household.do("stop")
+    assert process.poll() is None
+    assert process.wait(30) == 0, process.stdout.read()
+    household.database().write_bytes(b"ruined" * 1000)
+    done = household.try_to("backup")
+    assert done.returncode not in (0, 143) and "Errno" not in done.stderr
+    assert json.loads((household.home / "run/backup.json").read_text())["problem"]
+
+
 # --- The private address ----------------------------------------------------------
 
 TAILSCALE = """#!/usr/bin/env python3
@@ -984,6 +1038,12 @@ def test_the_address_command_touches_one_port(household):
     state.write_text(json.dumps({**others, "AllowFunnel": {"pc.example.ts.net:8443": True}}))
     done = household.try_to("address", "map", "--replace")
     assert done.returncode == FAILED and "Funnel" in done.stderr
+    # `tailscale funnel` without `--bg` is a session of its own.
+    state.write_text(json.dumps({**others, "Foreground": {"1": {"AllowFunnel": {"pc.example.ts.net:10000": True}}}}))
+    household.do("address", "map", "--replace", code=FAILED)
+    assert household.do("address", "show", code=FAILED)["funnel"] == "on for pc.example.ts.net:10000"
+    state.write_text(json.dumps({"Foreground": {"1": others}}))
+    household.do("address", "map", code=UNUSABLE)
     state.write_text("not json")
     household.do("address", "map", "--replace", code=FAILED)
     state.write_text(json.dumps(others))

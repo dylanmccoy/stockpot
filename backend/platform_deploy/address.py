@@ -34,16 +34,23 @@ def _ask(settings, *arguments):
 def _look(settings):
     """The addresses of our port, where they lead, and which ports the whole internet can reach."""
     found = _ask(settings, "serve", "status", "--json")
-    ours = f":{settings.https_port}"
+    targets, public = {}, set()
+    # What someone serves without `--bg` lasts as long as their terminal, and has a part of its own.
+    for part in (found, *(found.get("Foreground") or {}).values()):
+        targets |= _targets(part, settings.https_port)
+        public |= {place for place, on in (part.get("AllowFunnel") or {}).items() if on}
+    return targets, sorted(public)
+
+
+def _targets(part, port):
     targets = {}
-    for place, site in (found.get("Web") or {}).items():
-        if place.endswith(ours):
+    for place, site in (part.get("Web") or {}).items():
+        if place.endswith(f":{port}"):
             for path, handler in (site.get("Handlers") or {}).items():
                 targets[f"https://{place.removesuffix(':443')}{path}"] = handler.get("Proxy") or "something else"
-    if not targets and str(settings.https_port) in (found.get("TCP") or {}):
-        targets[f"port {settings.https_port}"] = "something else"
-    public = sorted(place for place, on in (found.get("AllowFunnel") or {}).items() if on)
-    return targets, public
+    if not targets and str(port) in (part.get("TCP") or {}):
+        targets[f"port {port}"] = "something else"
+    return targets
 
 
 def address(installation, action, replace=False):

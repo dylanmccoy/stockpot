@@ -109,14 +109,15 @@ def restore(installation, archive):
             say("restoring")
             _run_admin(installation, hold, release, "restore", "--archive", archive, "--to", restored)
             version = _migrate(installation, hold, release, restored)["version"]
-            pair = {**current, "database": new_name(), "version": version, "since": now()}
+            pair = {**current, "database": new_name(), "version": version}
             say("trying it")
             app.try_out(installation, hold, {**pair, "database": _within(installation, restored)})
             _place(restored, installation.database(pair))
         say("putting it in use")
         installation.set_stopped(True)
-        _launch_from(installation, release)
-        installation.save({"pairs": [*record["pairs"][:-1], pair]})
+        # A release that never answered stays unconfirmed, so the next start can still go back from it.
+        unconfirmed = {"before": record["before"]} if "before" in record else {}
+        installation.save({"pairs": [*record["pairs"][:-1], pair], **unconfirmed})
     kept = installation.database(current)
     return [*_shown(installation, pair), ("kept", kept if kept.exists() else "nothing, the file was missing")]
 

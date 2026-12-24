@@ -85,8 +85,10 @@ def task(installation, hold, command, folder):
 def admin(installation, commit, command, *arguments, locks=()):
     """Run an operator command of a release. Returns its exit code and what it printed, by name."""
     folder = installation.releases / commit
+    # The next command that takes the locks ends every "task", and one without them is none of its business.
+    role = "task" if locks else "look"
     code, printed = _finish(processes.start(
-        installation.home, "task", [python(folder), "-m", "platform_app.admin", command, *arguments],
+        installation.home, role, [python(folder), "-m", "platform_app.admin", command, *arguments],
         folder=folder / "backend", environment=clean_environment(), locks=locks, capture=True))
     return code, dict(line.split(": ", 1) for line in printed.splitlines() if ": " in line)
 

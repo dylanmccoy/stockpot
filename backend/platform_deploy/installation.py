@@ -91,19 +91,24 @@ class Installation:
     # --- Locks ----------------------------------------------------------------
 
     @contextmanager
-    def lock(self):
-        """One command at a time, and nobody else starts the app or worker meanwhile. Yields the hold on starting."""
+    def one_at_a_time(self):
+        """For a command that needs the database to stay in use, while the app may be started."""
         with open(self.run / "command.lock", "a", encoding="utf-8") as command:
             try:
                 fcntl.flock(command, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise Problem("another update, rollback, restore, migration, start or stop is running",
-                              IN_USE) from None
-            with open(self.run / "start.lock", "a", encoding="utf-8") as start:
-                hold = Hold(self, command, start)
-                hold.take()
-                self._sweep()
-                yield hold
+                raise Problem("another command is running: update, rollback, restore, migrate, start, stop or "
+                              "reset-password", IN_USE) from None
+            yield command
+
+    @contextmanager
+    def lock(self):
+        """One command at a time, and nobody else starts the app or worker meanwhile. Yields the hold on starting."""
+        with self.one_at_a_time() as command, open(self.run / "start.lock", "a", encoding="utf-8") as start:
+            hold = Hold(self, command, start)
+            hold.take()
+            self._sweep()
+            yield hold
 
     def busy(self):
         return holder(self.run / "command.lock") is not None
