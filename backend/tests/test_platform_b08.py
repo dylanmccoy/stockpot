@@ -433,14 +433,20 @@ def test_a_count_after_a_merge_keeps_the_highest(kitchen, pair):
     assert kitchen.level(b) == 0.53125
 
 
+@pytest.mark.parametrize("onward", [False, True])
 @pytest.mark.parametrize("lower", ["recalibrate", "remove"])
-def test_a_merged_food_that_never_ran_out_does_not_start_again(kitchen, pair, lower):
+def test_a_merged_food_that_never_ran_out_does_not_start_again(kitchen, pair, lower, onward):
     a, b = pair
     kitchen.count(a, "250")
     kitchen.count(b, "600")
     merged = kitchen.merge(a, b)
     # Less than A brought is left, but not nothing.
     kitchen.do(b, lower, amount={"recalibrate": "200", "remove": "650"}[lower])
+    if onward:
+        # Moving on to a third food and back is not running out either.
+        c = kitchen.food("Spring onions")
+        kitchen.count(c, "400")
+        kitchen.part(kitchen.merge(b, c))
     kitchen.do(b, "add", amount="300")
     kitchen.split(merged, kitchen.shares(merged, "250", "250"))
     assert (kitchen.level(a), kitchen.level(b)) == (1, 250 / 600)
@@ -458,6 +464,20 @@ def test_package_sizes_of_merged_foods(kitchen, pair):
     kitchen.count(b, "0")
     kitchen.count(b, "100")
     assert kitchen.level(b) == 0.2
+
+
+def test_only_the_first_count_is_compared_with_the_package(kitchen, pair):
+    a, b = pair
+    kitchen.default(b, "500")
+    kitchen.count(b, "600")
+    kitchen.count(a, "600")
+    merged = kitchen.merge(a, b)
+    kitchen.do(b, "remove", amount="600")
+    # B keeps 200 g of the highest, which is less than its package.
+    kitchen.split(merged, kitchen.shares(merged, "500", "100"))
+    assert kitchen.level(b) == 0.5
+    kitchen.count(b, "110")
+    assert kitchen.level(b) == 0.55
 
 
 def test_a_merge_leaves_one_package_size_for_both_foods(kitchen, pair):

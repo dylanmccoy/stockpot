@@ -593,8 +593,8 @@ def _standing(entries):
 def fullness(c, household, held, redirects):
     """How full each of these counted balances is, from 0 to 1, by food, unit, state and basis.
 
-    It is what is left of the most there was since there was nothing. A count is also compared with the
-    package size saved now, which matters for the first one since then. The history is replayed for that, because the totals it saved
+    It is what is left of the most there was since there was nothing. The first count since then is also
+    compared with the package size saved now. The history is replayed for that, because the totals it saved
     still hold what was undone later. A balance that needs a count has none.
     """
     sizes = preferences.read(c, {"household_id": household}, "purchase.size").saved
@@ -633,7 +633,8 @@ def _highest(entries, package):
     # An undone merge, or a split that gives back what was brought, leaves both foods as if they never met.
     gone = {merge for merge, sums in moved.items() if not any(sums.values())}
     # `held` is what was there at the time, and `now` is without the merges that are gone.
-    held, now, highest = {}, {}, {}
+    # `counted` has the foods with a count since there was nothing.
+    held, now, highest, counted = {}, {}, {}, set()
     for change in _standing(_brought(entries)):
         for entry in change:
             # The first entry of a move is the food that the amount came from.
@@ -642,19 +643,25 @@ def _highest(entries, package):
             if entry["merge_id"] in gone:
                 continue
             now[food] = now.get(food, Fraction()) + amount
+            if food != source and source in counted:
+                counted.add(food)
             if entry["action"] == "transfer" and food != source:
                 highest[food] = highest.get(food, Fraction()) + highest.pop(source, Fraction())
             elif entry["action"] in ("split", "transfer_back") and food != source and held[source] + amount > 0:
                 # The same part of the highest goes along, so both foods get the same level.
                 share = highest[source] * amount / (held[source] + amount)
                 highest[food], highest[source] = highest.get(food, Fraction()) + share, highest[source] - share
-            elif entry["action"] == "recalibrate":
+            elif entry["action"] == "recalibrate" and food not in counted:
+                counted.add(food)
                 highest[food] = max(package(food), highest.get(food, Fraction()))
             highest[food] = max(now[food], highest.get(food, Fraction()))
         for entry in change:
             food = entry["food_id"]
+            if entry["merge_id"] in gone and entry["action"] == "transfer":
+                continue  # What an undone merge took away did not run out.
             if held[food] <= 0 and now.get(food, 0) <= 0:
                 highest[food] = Fraction()
+                counted.discard(food)
     return highest
 
 
