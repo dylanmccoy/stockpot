@@ -17,6 +17,7 @@ Code = Literal[
     "grocery_list_changed",
     "household_settings_changed",
     "import_changed",
+    "import_link_changed",
     "import_task_changed",
     "interface_preferences_changed",
     "kitchen_settings_changed",
