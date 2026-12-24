@@ -11,6 +11,21 @@ Each page of the app has an address and a file here. [Pages.tsx](Pages.tsx) is t
 5. Open another page with a `Link`, `useLinkTo()` for a `CardLink`, or `useGo()` after something was done. `useGo()` does nothing once the cook has left, so a late reply moves no one. ESLint refuses `useNavigate`.
 6. Test its states in [pages.test.tsx](../pages.test.tsx) and its journey with `place(page, "Meals")` or `openLibrary(page)` from [fixtures.ts](../../../platform-e2e/fixtures.ts). Add its address to the list in [u03a.spec.ts](../../../platform-e2e/u03a.spec.ts).
 
+## Dev mode
+
+Chef mode hides the technical tools. That is about looks. The server answers the same in both.
+
+| Need | How |
+| --- | --- |
+| A control that only dev mode has | `const { dev } = useMode()` from [mode.ts](../mode.ts), then `{dev && …}` |
+| A page with such controls among others | `const { waiting } = useModeOnPage()` from [mode.tsx](mode.tsx) once in the page. While `waiting`, show that it loads. A later mode then moves no control in use |
+| A whole page that only dev mode has | `<DevPage title="…">` from [mode.tsx](mode.tsx) around it. In chef mode it says how to turn dev mode on, and nothing inside is made or asked for |
+| Words in place of a hidden tool | Say what cannot be done and that dev mode is in Settings, as [RecipeFormat.tsx](../RecipeFormat.tsx) does |
+
+- `dev` is false until the server said otherwise. Never say that dev mode is off while it is unknown ([U03B-D3](../../../../docs/platform/followups.md#decisions)).
+- Settings links to a tool that no other page opens.
+- In tests, `register(page)` turns dev mode on and `register(page, { chef: true })` does not. `renderPanel` shows a panel in dev mode unless its last argument is `"chef"`.
+
 A page inside another one, such as the editor of a recipe, uses `useInside()`: `enter()` opens it and `leave()` goes back, so Back never opens a page that is done.
 
 A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.

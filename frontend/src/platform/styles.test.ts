@@ -239,8 +239,12 @@ it("the list of old files is exact and sorted", () => {
   expect(counted(everything)).toEqual(OLD_COLORS);
 });
 
-const parts = Object.entries(everything).filter(([path]) =>
-  /^\.\/(parts(-page)?|dish|pages)\/.*\.tsx?$/.test(path),
+/** Panels that are made of the parts, beside those that are not yet. */
+const NEW_PANELS = ["AccountPanel", "DinnerTime", "PreferencesPanel", "SignIn"];
+const parts = Object.entries(everything).filter(
+  ([path]) =>
+    /^\.\/(parts(-page)?|dish|pages)\/.*\.tsx?$/.test(path) ||
+    NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );
 
 /** What is wrong with the classes and styles in a file of parts or a page. */
@@ -310,6 +314,9 @@ it("parts and pages take colors, fonts, sizes and radii from the theme", async (
     "fontSize",
   ]);
   expect(parts.length).toBeGreaterThan(10);
+  expect(parts.map(([path]) => path)).toEqual(
+    expect.arrayContaining(NEW_PANELS.map((name) => `./${name}.tsx`)),
+  );
   expect(
     parts.flatMap(([path, tsx]) =>
       strays(tsx, known).map((stray) => `${path} ${stray}`),
