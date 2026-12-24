@@ -18,9 +18,9 @@ const card = cva("relative overflow-hidden rounded-xl", {
       pink: "bg-tint-pink",
       amber: "bg-tint-amber",
     },
-    /** It holds a CardLink, so all of it can be pressed. A button, checkbox or other link in it still takes its own press. */
+    /** It holds a CardLink or a CardButton, so all of it can be pressed. A button, checkbox or other link in it still takes its own press. */
     opens: {
-      true: "[&_:is(button,label,a:not([data-card-link]))]:relative [&_:is(button,label,a:not([data-card-link]))]:z-10 [&_[data-card-link]]:outline-none has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus motion-safe:transition motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-lift",
+      true: "[&_:is(button,label,a):not([data-card-link])]:relative [&_:is(button,label,a):not([data-card-link])]:z-10 [&_[data-card-link]]:outline-none has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus motion-safe:transition motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-lift",
       false: "",
     },
   },
@@ -39,18 +39,28 @@ export function Card({
   );
 }
 
+const WHOLE = "font-bold after:absolute after:inset-0";
+
 /** The name of a card that opens something. The whole card takes the press. */
 export function CardLink({
   children,
   ...props
 }: Omit<ComponentProps<"a">, "className"> & { children: ReactNode }) {
   return (
-    <a
-      {...props}
-      data-card-link
-      className="font-bold after:absolute after:inset-0"
-    >
+    <a {...props} data-card-link className={WHOLE}>
       {children}
     </a>
   );
 }
+
+/** The same for a card that opens something on this page. */
+export const CardButton = (
+  props: Omit<ComponentProps<"button">, "className" | "type">,
+) => (
+  <button
+    {...props}
+    type="button"
+    data-card-link
+    className={"text-left " + WHOLE}
+  />
+);

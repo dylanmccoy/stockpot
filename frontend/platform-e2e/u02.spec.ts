@@ -183,8 +183,8 @@ const focusRing = (page: Page) =>
   page.evaluate(() => {
     const at = document.activeElement;
     if (!at || at === document.body) return null;
-    // A card shows the focus of the link that fills it.
-    const shown = [at, at.closest("[data-ui]:has(a)")].find(
+    // A card shows the focus of the link or button that fills it.
+    const shown = [at, at.closest("[data-ui]:has([data-card-link])")].find(
       (element) => element && getComputedStyle(element).outlineStyle !== "none",
     );
     const light = (color: string) => {

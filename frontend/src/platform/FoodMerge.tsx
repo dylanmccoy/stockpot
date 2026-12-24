@@ -1,5 +1,11 @@
-import { useRef, useState } from "react";
-import { FoodPicker, type Food } from "./Catalog";
+import { useEffect, useRef, useState } from "react";
+import { changeWord, FoodPicker, foodTitle, type Food } from "./Catalog";
+import { RecordRow } from "./foods/Records";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { More } from "./parts/More";
+import { Radio } from "./parts/Radio";
+import { Problem } from "./parts/Section";
 import { capabilities } from "./PreferencesPanel";
 import { measured } from "./readableAmount";
 import { recorded } from "./stockLevels";
@@ -9,7 +15,6 @@ import {
   usePanelRequest,
   whyRefused,
 } from "./usePanelRequest";
-import "./FoodMerge.css";
 
 type Choice = "keep" | "redirect" | "retire";
 type Decisions = Record<string, Choice>;
@@ -156,10 +161,11 @@ const PREFERENCES = new Map<string, string>(capabilities);
 
 const heading = (kind: string) => KINDS[kind]?.[0] ?? kind;
 export const oneOf = (kind: string) => KINDS[kind]?.[1] ?? kind;
-const foodName = (food: { name: string; form: string }) =>
-  food.name + (food.form ? " (" + food.form + ")" : "");
 const aboutCategory = (row: Row) =>
   row.kind === "category" || row.record?.scope === "category";
+/** A stock change is named after its action and day. The action is a word for the program. */
+const nameOf = (kind: string, name: string) =>
+  kind === "stock_change" ? name.replace(/^\w+/, changeWord) : name;
 const placeOf = (kind: string, ref: string) => kind + " " + ref;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 export const sum = (value: string, unit: string) =>
@@ -214,7 +220,9 @@ function changesSince(before: Shown, after: MergePreview, undecided: string) {
   const add = (place: string, what: string) => {
     const { kind, name } = (now.get(place) ?? old.get(place))!;
     // A row of another member has no name. Removed recipes have none either.
-    const said = name ? oneOf(kind) + " " + name : "A " + oneOf(kind);
+    const said = name
+      ? oneOf(kind) + " " + nameOf(kind, name)
+      : "A " + oneOf(kind);
     changes.push({
       place,
       text: said[0].toUpperCase() + said.slice(1) + " " + what,
@@ -282,8 +290,8 @@ function question(conflict: Conflict, result: MergePreview) {
       [],
   );
   const [other, own] = rows;
-  const surviving = foodName(survivor);
-  const retired = foodName(source);
+  const surviving = foodTitle(survivor);
+  const retired = foodTitle(source);
   const category = (side: Side) =>
     all.find((row) => row.kind === "category" && row.binding === side.id)
       ?.name ?? "no category";
@@ -397,12 +405,15 @@ function MergeRow({
   survivor,
   asked,
   changed,
+  dev,
 }: {
   row: Row;
   source: string;
   survivor: string;
   asked: boolean;
   changed: boolean;
+  /** Also say which record it is, and of which version. */
+  dev: boolean;
 }) {
   const wordings = [
     ...new Set((row.uses ?? []).flatMap((use) => use.wording ?? [])),
@@ -413,21 +424,20 @@ function MergeRow({
       .filter(Boolean)
       .join(" · ");
   return (
-    <li className="merge-row" data-group={row.group}>
-      <span>
-        {row.private
+    <RecordRow
+      title={
+        row.private
           ? "Another member’s " + oneOf(row.kind)
-          : [row.name ?? "Removed recipe", valueOf(row)]
+          : [
+              row.name ? nameOf(row.kind, row.name) : "Removed recipe",
+              valueOf(row),
+            ]
               .filter((part, n, parts) => part && parts.indexOf(part) === n)
-              .join(" · ")}
-      </span>
-      <span className="merge-tags">
-        <span className="merge-tag">{GROUPS[row.group]}</span>
-        {!!row.record?.stale && <span className="merge-tag">Out of date</span>}
-        {changed && (
-          <strong className="merge-tag">Changed since the last preview</strong>
-        )}
-      </span>
+              .join(" · ")
+      }
+      tags={[GROUPS[row.group], ...(row.record?.stale ? ["Out of date"] : [])]}
+      changed={changed && "Changed since the last preview"}
+    >
       <span>
         {/* The source is retired whatever the answers are. */}
         {asked && !(row.kind === "food" && row.treatment === "retire")
@@ -435,13 +445,15 @@ function MergeRow({
           : treatmentText(row, source, survivor)}
       </span>
       {!!wordings.length && <span>Used as {wordings.join(", ")}</span>}
-      <small>
-        Reference {row.private ? row.ref.slice(0, 12) : place} ·{" "}
-        {row.version !== undefined
-          ? "version " + row.version
-          : "content " + (row.hash ?? row.mark).slice(0, 12)}
-      </small>
-    </li>
+      {dev && (
+        <small className="text-sm text-quiet">
+          Reference {row.private ? row.ref.slice(0, 12) : place} ·{" "}
+          {row.version !== undefined
+            ? "version " + row.version
+            : "content " + (row.hash ?? row.mark).slice(0, 12)}
+        </small>
+      )}
+    </RecordRow>
   );
 }
 
@@ -463,8 +475,8 @@ function StockAmounts({
     tracking.open ||
     (formOpen && buckets.some((bucket) => bucket.form !== survivor.form));
   return (
-    <section aria-label="Stock after the merge">
-      <h5>Stock after the merge</h5>
+    <section aria-label="Stock after the merge" className="grid gap-2">
+      <h4 className="font-bold">Stock after the merge</h4>
       {!buckets.length && <p>Neither food has stock.</p>}
       {!!buckets.length && amountsOpen && (
         <p>These amounts can change with the decisions above.</p>
@@ -490,9 +502,9 @@ function StockAmounts({
               "\n",
             )}
             aria-label={title}
-            className="merge-bucket"
+            className="grid gap-1"
           >
-            <h6>{title}</h6>
+            <h5 className="font-semibold">{title}</h5>
             <ul>
               {bucket.amounts.map((amount, n) => (
                 <li key={n}>
@@ -512,8 +524,10 @@ function StockAmounts({
               <>
                 {total && !bucket.needs_count && (
                   <p>
-                    <strong>Proposed total · {total}</strong>. This is not stock
-                    on hand.
+                    <strong className="font-bold">
+                      Proposed total · {total}
+                    </strong>
+                    . This is not stock on hand.
                   </p>
                 )}
                 {bucket.needs_count && (
@@ -544,10 +558,41 @@ function StockAmounts({
 function Effective({ side, verb }: { side: Side; verb: string }) {
   return (
     <li>
-      {verb} · <strong>{foodName(side)}</strong>
+      {verb} · <strong className="font-bold">{foodTitle(side)}</strong>
       {side.requested.id !== side.id &&
         `. You chose ${side.requested.name}, which was merged into it earlier.`}
     </li>
+  );
+}
+
+/**
+ * What merging does, for someone who reads nothing else. It gives no number of records: the preview
+ * lists only the first of each kind, and cannot say how many of the others change.
+ */
+function inOneSentence(result: MergePreview, decided: boolean) {
+  const { source, survivor, buckets } = result;
+  const used = buckets.filter((bucket) => bucket.in_use);
+  const amounts = used.map(({ total, unit, amounts }) =>
+    [
+      amounts.some(({ estimated }) => estimated) && "about",
+      total !== null && sum(total, unit),
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+  const [moved, then] = !used.length
+    ? ["names and recipes", "has no tracked stock"]
+    : [
+        "names, recipes and stock",
+        used.some((bucket) => bucket.needs_count)
+          ? "needs a new count"
+          : used.every(({ unit }) => unit === "presence")
+            ? `is marked “${amounts.join(", ")}”`
+            : `has ${amounts.join(" and ")} in stock`,
+      ];
+  return (
+    (decided ? "Merging" : "With your decisions so far, merging") +
+    ` retires ${foodTitle(source)}: its ${moved} then belong to ${foodTitle(survivor)}, which ${then}.`
   );
 }
 
@@ -556,9 +601,12 @@ type Merged = { id: string; survivor_id: string };
 /** Shows what merging a food into another would touch, and merges it once that is confirmed. */
 export function FoodMerge({
   food,
+  dev = false,
   onMerged,
 }: {
   food: Food;
+  /** Say of each record which one it is. */
+  dev?: boolean;
   /** Opens the food that was kept. */
   onMerged: (survivor: string) => void;
 }) {
@@ -575,6 +623,14 @@ export function FoodMerge({
   const [unanswered, setUnanswered] = useState(false);
   // Only the latest preview may be shown. An earlier one can be for another food.
   const sequence = useRef(0);
+  const status = useRef<HTMLParagraphElement>(null);
+  const arriving = useRef(false);
+  useEffect(() => {
+    if (!arriving.current || (!shown && !error)) return;
+    arriving.current = false;
+    // On a phone the first preview starts far below the food that was pressed.
+    status.current?.scrollIntoView?.();
+  }, [shown, error]);
 
   async function preview(
     target: Food,
@@ -647,6 +703,7 @@ export function FoodMerge({
     setUnanswered(false);
     setShown(null);
     setDecisions({});
+    arriving.current = true;
     void preview(target, {}, null);
   }
 
@@ -705,39 +762,44 @@ export function FoodMerge({
       .flatMap((c) => c.rows.map((row) => placeOf(row.kind, row.ref))),
   );
   const changed = new Set(shown?.changes.map((change) => change.place));
-  const surviving = result ? foodName(result.survivor) : "";
-  const retired = result ? foodName(result.source) : "";
+  const surviving = result ? foodTitle(result.survivor) : "";
   // The digest on screen must be of the decisions on screen.
   const covered = !!result?.confirmable && !conflicts.some((c) => isWaiting(c));
-  const waits = busy || saving;
   // The categories and their settings wait for the same answer as the two foods.
   const categoryOpen = conflicts.some(
     (c) => c.kind === "category" && changesRows(c),
   );
   if (merged)
     return (
-      <section aria-label="Merge this food" className="food-merge">
+      <section aria-label="Merge this food" className="grid gap-3">
         <p role="status">
-          {foodName(food)} was merged into {merged.name}.
+          {foodTitle(food)} was merged into {merged.name}.
         </p>
-        <button type="button" onClick={() => onMerged(merged.id)}>
+        <Button
+          className="justify-self-start"
+          onClick={() => onMerged(merged.id)}
+        >
           Open {merged.name}
-        </button>
+        </Button>
       </section>
     );
   return (
-    <section aria-label="Merge this food" className="food-merge">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <section aria-label="Merge this food" className="grid w-full gap-4">
+      <Button
+        className="justify-self-start"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
         Merge into another food
-      </button>
+      </Button>
       {open && (
         <>
           <p>
-            Choose the food to keep. {foodName(food)} would be retired.
+            Choose the food to keep. {foodTitle(food)} would be retired.
             Previewing the merge saves nothing.
           </p>
           {/* The reply that is on its way is about the food chosen now. */}
-          <fieldset disabled={saving} className="merge-picker">
+          <fieldset disabled={saving}>
             <FoodPicker
               initial=""
               subject="the food to keep"
@@ -745,42 +807,35 @@ export function FoodMerge({
             />
           </fieldset>
           {survivor && (
-            <button
-              type="button"
+            <Button
+              className="justify-self-start"
               disabled={saving}
               onClick={() => void preview(survivor, decisions, shown)}
             >
               Preview again
-            </button>
+            </Button>
           )}
-          <p role="status">
-            {busy
-              ? "Working out the merge…"
-              : saving
-                ? "Merging…"
-                : error
-                  ? ""
-                  : shown?.note}
+          <p role="status" ref={status}>
+            {busy ? "Working out the merge…" : error ? "" : shown?.note}
           </p>
           {error && (
-            <p role="alert">
+            <Problem>
               {error}
               {unanswered
                 ? " It is not known whether the foods were merged. Merge again to find out. It cannot merge them twice."
                 : shown && " The last preview is still shown."}
-            </p>
+            </Problem>
           )}
           {!!shown?.changes.length && (
-            <section
-              aria-label="Changed since the last preview"
-              className="merge-changes"
-            >
-              <h5>Changed since the last preview</h5>
-              <ul>
-                {shown.changes.map((change, n) => (
-                  <li key={n}>{change.text}</li>
-                ))}
-              </ul>
+            <section aria-label="Changed since the last preview">
+              <Card tone="notice" className="grid gap-2 p-4">
+                <h4 className="font-bold">Changed since the last preview</h4>
+                <ul className="grid gap-1">
+                  {shown.changes.map((change, n) => (
+                    <li key={n}>{change.text}</li>
+                  ))}
+                </ul>
+              </Card>
             </section>
           )}
           {!!shown?.askAgain && (
@@ -793,18 +848,23 @@ export function FoodMerge({
           )}
           {shown && result && (
             <>
-              <ul>
+              <ul className="grid gap-1">
                 <Effective side={result.source} verb="Retire" />
                 <Effective side={result.survivor} verb="Keep" />
               </ul>
+              {!impossible && (
+                <Card tone="notice" className="p-4">
+                  <p>{inOneSentence(result, !conflicts.some(isWaiting))}</p>
+                </Card>
+              )}
               {!!result.conflicts.length && (
-                <section aria-label="Decisions">
-                  <h5>Decisions</h5>
+                <section aria-label="Decisions" className="grid gap-4">
+                  <h4 className="font-bold">Decisions</h4>
                   {result.conflicts.map((conflict) => {
                     const { title, help, answers } = question(conflict, result);
                     return (
-                      <fieldset key={conflict.id}>
-                        <legend>
+                      <fieldset key={conflict.id} className="grid gap-1">
+                        <legend className="font-semibold">
                           {title}
                           {!conflict.allowed.length
                             ? " · cannot be merged"
@@ -812,93 +872,104 @@ export function FoodMerge({
                         </legend>
                         {help && <p>{help}</p>}
                         {conflict.allowed.map((choice) => (
-                          <label key={choice}>
-                            <input
-                              type="radio"
-                              name={"merge " + conflict.id}
-                              checked={decisions[conflict.id] === choice}
-                              disabled={saving}
-                              onChange={() => decide(conflict.id, choice)}
-                            />
+                          <Radio
+                            key={choice}
+                            name={"merge " + conflict.id}
+                            checked={decisions[conflict.id] === choice}
+                            disabled={saving}
+                            onChange={() => decide(conflict.id, choice)}
+                          >
                             {answers[choice]}
-                          </label>
+                          </Radio>
                         ))}
                       </fieldset>
                     );
                   })}
                 </section>
               )}
-              <StockAmounts
-                result={result}
-                formOpen={conflicts.some(
-                  (c) => c.kind === "form" && isWaiting(c),
-                )}
-              />
-              <section aria-label="Records this merge touches">
-                <h5>Records this merge touches</h5>
-                {result.categories.map((category) => (
-                  <details key={category.kind}>
-                    <summary>
-                      {heading(category.kind)} · {category.row_count}
-                      {category.marks.some(({ ref }) =>
-                        changed.has(placeOf(category.kind, ref)),
-                      ) && " · changed"}
-                    </summary>
-                    <ul>
-                      {category.rows.map((row) => {
-                        const place = placeOf(row.kind, row.ref);
-                        return (
-                          <MergeRow
-                            key={row.ref}
-                            row={row}
-                            source={foodName(result.source)}
-                            survivor={surviving}
-                            asked={
-                              aboutCategory(row)
-                                ? categoryOpen ||
-                                  // Not even a setting of the food changes this one.
-                                  (waiting.has(place) &&
-                                    row.treatment !== "retire")
-                                : waiting.has(place)
-                            }
-                            changed={changed.has(place)}
-                          />
-                        );
-                      })}
-                    </ul>
-                    {category.rows_truncated && (
-                      <p>
-                        Showing {category.rows.length} of {category.row_count}.
-                        The preview covers all of them.
-                      </p>
-                    )}
-                  </details>
-                ))}
-                <p>
-                  Not listed, because they are kept copies:{" "}
-                  {result.not_listed
-                    .map((name) => NOT_LISTED[name] ?? name)
-                    .join(", ")}
-                  .
-                </p>
-              </section>
-              <button
-                type="button"
+              <More title="Everything this merge changes">
+                <StockAmounts
+                  result={result}
+                  formOpen={conflicts.some(
+                    (c) => c.kind === "form" && isWaiting(c),
+                  )}
+                />
+                <section
+                  aria-label="Records this merge touches"
+                  className="grid gap-4"
+                >
+                  <h4 className="font-bold">Records this merge touches</h4>
+                  {result.categories.map((category) => (
+                    <section
+                      key={category.kind}
+                      aria-label={heading(category.kind)}
+                      className="grid gap-2"
+                    >
+                      <h5 className="font-semibold">
+                        {heading(category.kind)} · {category.row_count}
+                        {category.marks.some(({ ref }) =>
+                          changed.has(placeOf(category.kind, ref)),
+                        ) && " · changed"}
+                      </h5>
+                      <ul className="grid gap-2">
+                        {category.rows.map((row) => {
+                          const place = placeOf(row.kind, row.ref);
+                          return (
+                            <MergeRow
+                              key={row.ref}
+                              row={row}
+                              source={foodTitle(result.source)}
+                              survivor={surviving}
+                              asked={
+                                aboutCategory(row)
+                                  ? categoryOpen ||
+                                    // Not even a setting of the food changes this one.
+                                    (waiting.has(place) &&
+                                      row.treatment !== "retire")
+                                  : waiting.has(place)
+                              }
+                              changed={changed.has(place)}
+                              dev={dev}
+                            />
+                          );
+                        })}
+                      </ul>
+                      {category.rows_truncated && (
+                        <p>
+                          Showing {category.rows.length} of {category.row_count}
+                          . The preview covers all of them.
+                        </p>
+                      )}
+                    </section>
+                  ))}
+                  <p>
+                    Not listed, because they are kept copies:{" "}
+                    {result.not_listed
+                      .map((name) => NOT_LISTED[name] ?? name)
+                      .join(", ")}
+                    .
+                  </p>
+                </section>
+              </More>
+              <Button
+                look="main"
+                className="justify-self-start"
                 disabled={!covered}
-                // A disabled button would lose the focus, and the answer can be to press it again.
-                aria-disabled={waits}
+                busy={saving && "Merging…"}
+                // A press meanwhile does nothing, and it keeps the focus.
+                aria-disabled={busy || saving}
                 aria-describedby="merge-reason"
                 onClick={() => void merge()}
               >
                 Merge foods
-              </button>
+              </Button>
               <p id="merge-reason">
                 {impossible
                   ? "These foods cannot be merged, because their forms are different."
                   : undecided.length
                     ? `Decide ${undecided.length} more first.`
                     : covered || busy
-                      ? `Retires ${retired} and moves its stock and saved choices to ${surviving}. Later changes can prevent an undo.`
+                      ? "Later changes can prevent an undo."
                       : "The last decision was not saved in the preview. Preview again first."}
               </p>
             </>

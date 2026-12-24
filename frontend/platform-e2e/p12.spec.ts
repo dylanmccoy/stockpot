@@ -32,16 +32,14 @@ test("resolve a food explicitly and keep unresolved ingredients savable", async 
   await page.getByRole("button", { name: "Onion soup" }).click();
   await page.getByRole("button", { name: "Library" }).click();
   await page.getByRole("button", { name: "Food catalog" }).click();
-  await page.getByRole("button", { name: "Show unresolved foods" }).click();
-  await expect(page.getByText("mystery herb")).toBeVisible();
-  await page.getByRole("button", { name: "Search catalog" }).count();
+  await expect(
+    page.getByRole("button", { name: "mystery herb" }),
+  ).toBeVisible();
   await page.getByLabel("Food name").fill("yellow onion");
-  await page.getByRole("button", { name: "Search catalog" }).click();
+  await page.getByRole("button", { name: "Find food" }).click();
   await page
-    .getByRole("button", { name: /Yellow onion/ })
+    .getByRole("link", { name: /Yellow onion/ })
     .first()
     .click();
-  await expect(page.getByRole("region", { name: "Food detail" })).toContainText(
-    "Onion soup",
-  );
+  await expect(page.getByRole("link", { name: "Onion soup" })).toBeVisible();
 });

@@ -14,6 +14,8 @@ import type { CookPlanView } from "../RecipeFormat";
 type Shown = {
   /** Whether Recipes lists the archived ones too. */
   archived: boolean;
+  /** What was last searched for in Foods, so Back finds it again. */
+  foodSearch: string;
   /** Until the app reloads, a refused or lost wake lock is not asked for again. */
   keepAwake: boolean;
   /** What kitchen view was opened for. It never carries over to anything else. */
@@ -53,6 +55,7 @@ export function VisitProvider({
 }) {
   const [shown, setShown] = useState<Shown>({
     archived: false,
+    foodSearch: "",
     keepAwake: true,
     kitchenFor: null,
     plan: null,

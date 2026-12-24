@@ -1,12 +1,14 @@
 import {
   act,
   fireEvent,
+  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { CatalogPanel } from "./Catalog";
+import { App } from "./App";
 import { FoodMerge, type MergePreview } from "./FoodMerge";
 import {
   inTurn,
@@ -158,10 +160,17 @@ async function choose(name = "Green onions") {
 }
 
 /** Opens the panel for Scallions and keeps Green onions. */
-async function open(preview: unknown, wait = true, merge: unknown = undefined) {
+async function open(
+  preview: unknown,
+  wait = true,
+  merge: unknown = undefined,
+  dev = false,
+) {
   const calls = serve({ ...SEARCH, [PREVIEW]: preview, [MERGE]: merge });
   const onMerged = vi.fn();
-  const view = renderPanel(<FoodMerge food={a} onMerged={onMerged} />);
+  const view = renderPanel(
+    <FoodMerge food={a} dev={dev} onMerged={onMerged} />,
+  );
   fireEvent.click(
     screen.getByRole("button", { name: "Merge into another food" }),
   );
@@ -185,17 +194,13 @@ const records = () =>
   screen.getByRole("region", { name: "Records this merge touches" });
 
 test("opens from a food and retires it", async () => {
+  const detail = { ...a, aliases: [], relations: [], recipes: [] };
   const calls = serve({
     ...SEARCH,
-    "GET /catalog/search?q=scallions": { foods: [a] },
-    "GET /catalog/foods/a": {
-      ...a,
-      aliases: [],
-      relations: [],
-      recipes: [],
-    },
-    "GET /catalog/foods/b": {
+    "GET /catalog/foods/a": inTurn(detail, {
+      ...detail,
       ...b,
+      merged_from: { id: "a", name: "Scallions" },
       aliases: [],
       relations: [],
       recipes: [],
@@ -209,16 +214,12 @@ test("opens from a food and retires it", async () => {
         history: [],
         history_truncated: false,
       },
-    },
+    }),
     [PREVIEW]: reply(),
     [MERGE]: { id: "m", survivor_id: "b" },
   });
-  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText("Food name"), {
-    target: { value: "scallions" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Search catalog" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Scallions" }));
+  window.history.replaceState(null, "", "/foods/a");
+  render(<App />);
   fireEvent.click(
     await screen.findByRole("button", { name: "Merge into another food" }),
   );
@@ -244,10 +245,9 @@ test("opens from a food and retires it", async () => {
   const heading = await screen.findByRole("heading", { name: "Green onions" });
   await waitFor(() => expect(heading).toHaveFocus());
   expect(
-    screen.getByText(/^The foods were merged into this one\./),
+    screen.getByText(/^Scallions was merged into this food\./),
   ).toBeVisible();
   expect(screen.getByText(/^250 g/)).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Scallions" })).toBeNull();
 });
 
 test("names the food each side stands for", async () => {
@@ -260,6 +260,44 @@ test("names the food each side stands for", async () => {
     screen.getByText(/You chose Scallions, which was merged into it earlier/),
   ).toHaveTextContent("Retire · Spring onions (sliced)");
   expect(screen.queryByText(/You chose Green onions/)).toBeNull();
+});
+
+test("says in one sentence what will change", async () => {
+  const levels = { unit: "presence", active: "available", total: "available" };
+  await open(
+    inTurn(
+      packs()({ decisions: {} }),
+      reply({ buckets: [] }),
+      reply({ buckets: [{ ...grams, active: null, needs_count: true }] }),
+      reply({ buckets: [{ ...grams, ...levels }] }),
+    ),
+  );
+  const sentence = () => screen.getByText(/retires Scallions/);
+  expect(sentence()).toHaveTextContent(
+    /^With your decisions so far, merging retires Scallions: its names, recipes and stock then belong to Green onions, which has 250 g in stock\.$/,
+  );
+  for (const said of [
+    /^Merging retires Scallions: its names and recipes then belong to Green onions, which has no tracked stock\.$/,
+    /stock then belong to Green onions, which needs a new count\.$/,
+    /stock then belong to Green onions, which is marked “Plenty”\.$/,
+  ]) {
+    again();
+    await waitFor(() => expect(sentence()).toHaveTextContent(said));
+  }
+});
+
+test("shows the decisions, and the full list after one press", async () => {
+  await open(packs());
+  expect(
+    screen.getByLabelText(/Keep the surviving food’s: 75 g/),
+  ).toBeVisible();
+  const records = screen.getByText("Records this merge touches");
+  expect(records).not.toBeVisible();
+  await userEvent.click(screen.getByText("Everything this merge changes"));
+  expect(records).toBeVisible();
+  expect(screen.getByText("Scallions · g · 50 g")).toBeVisible();
+  // A cook reads no references or versions.
+  expect(screen.queryByText(/Reference|version|content/)).toBeNull();
 });
 
 test("shows both amounts against the proposed total", async () => {
@@ -405,7 +443,7 @@ test("names a changed row that was cut", async () => {
   );
   again();
   expect(await changed()).toHaveTextContent(
-    "Stock change add · 2026-12-01 changed.",
+    "Stock change Added · 2026-12-01 changed.",
   );
 });
 
@@ -444,7 +482,8 @@ const DONE = {
   version: 1,
   transfer_count: 1,
 };
-const confirm = () => screen.getByRole("button", { name: "Merge foods" });
+const confirm = () =>
+  screen.getByRole("button", { name: /^(Merge foods|Merging…)$/ });
 const canConfirm = () =>
   waitFor(() => {
     expect(confirm()).toBeEnabled();
@@ -471,7 +510,7 @@ test("merging waits for every decision and says why", async () => {
   again();
   await canConfirm();
   expect(confirm()).toHaveAccessibleDescription(
-    "Retires Scallions and moves its stock and saved choices to Green onions. Later changes can prevent an undo.",
+    "Later changes can prevent an undo.",
   );
   fireEvent.click(confirm());
   fireEvent.click(confirm());
@@ -1031,6 +1070,9 @@ test("a row says where it goes, and only the stock section what stock is worth",
       at({ in_use: false }),
       at({ active: null, stale: "250", needs_count: true }),
     ),
+    true,
+    undefined,
+    true,
   );
   for (let n = 0; n < 3; n++) {
     const said = (ref: string) =>
@@ -1072,6 +1114,9 @@ test("says when another choice of theirs is used", async () => {
         category([theirs("own", "retire"), theirs("older", "outranked")]),
       ],
     }),
+    true,
+    undefined,
+    true,
   );
   const said = (ref: string) =>
     within(records())

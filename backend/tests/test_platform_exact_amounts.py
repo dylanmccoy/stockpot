@@ -27,7 +27,6 @@ POUND = Fraction("453.59237")
 EACH = 300 * 120 / CUP
 LEFT = str(POUND - 2 * EACH)
 STOCK, GROCERY = "Enter a bounded nonnegative quantity", "Enter a positive bounded quantity"
-TOO_PRECISE = "Too precise an amount for a stock record, so nothing is taken"
 TYPED = ("1/1000000000001", "1000000000001", "1/0", "x")
 keys = (f"exact-{number}" for number in counter())
 
@@ -181,10 +180,9 @@ def test_the_rest_of_a_prepared_food_is_used(platform, sent_back):
     assert held(client, food_id)["value"] == "0"
 
 
-# A recipe amount that is itself too precise, as when a batch is scaled from millilitres to pounds, takes nothing.
-@pytest.mark.parametrize("yielded, unit, extra, reason, left", [
-    ("500", "g", "200", "Current stock limited deduction", "0"), ("1", "lb", "1/2", TOO_PRECISE, LEFT)])
-def test_a_batch_uses_up_a_long_balance_and_its_output_adds_up(platform, yielded, unit, extra, reason, left):
+# A batch that is scaled from millilitres to pounds asks for an amount that is itself a long fraction.
+@pytest.mark.parametrize("yielded, unit, extra", [("500", "g", "200"), ("1", "lb", "1/2")])
+def test_a_batch_uses_up_a_long_balance_and_its_output_adds_up(platform, yielded, unit, extra):
     """The dish uses millilitres of a dough that is made by weight."""
     client = platform.register()
     cooked_twice(client)
@@ -202,7 +200,7 @@ def test_a_batch_uses_up_a_long_balance_and_its_output_adds_up(platform, yielded
     output, line_ = part(shown, scope)["output"], part(shown, scope)["lines"][0]
     made, used = Fraction(output["planned_amount"]), Fraction(output["needed_amount"])
     assert made > used and (used.denominator > 10**12) == (unit == "lb")
-    assert line_["reason"] == reason
+    assert (line_["reason"], line_["actual"]) == ("Current stock limited deduction", LEFT)
 
     body = split(scope, made=str(made), used=str(used), kept=str(made - used), credit={"food_id": dough})
     sent = {"operation_id": next(keys), "version": 1, "review_id": shown["id"], "deduct": True, "edits": []}
@@ -211,7 +209,7 @@ def test_a_batch_uses_up_a_long_balance_and_its_output_adds_up(platform, yielded
         assert why(client.post(url, json={**sent, "outputs": [{**body, name: "1/1000000000001"}]})) == (422, STOCK)
     assert why(client.post(url, json={**sent, "outputs": [{**body, "discarded_amount": "1"}]}))[0] == 422
     done(client.post(url, json={**sent, "outputs": [body]}))
-    assert held(client)["value"] == left
+    assert held(client)["value"] == "0"
     assert Fraction(held(client, dough)["value"]) == (made - used) * (POUND if unit == "lb" else 1)
 
 

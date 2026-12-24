@@ -216,7 +216,8 @@ async function addresses(page: Page) {
       ["/cooking/" + session.id, (on) => heading(on, "Cooking Soup")],
     ],
     "the rest": [
-      ["/foods", (on) => heading(on, "Food catalog")],
+      ["/foods", (on) => heading(on, "Foods")],
+      ["/foods/food:onion", (on) => heading(on, "Onion (fresh)")],
       ["/settings", (on) => heading(on, "Settings")],
       ["/preferences", (on) => heading(on, "What the app learned")],
       ["/evaluations", (on) => heading(on, "Evaluation runs")],
