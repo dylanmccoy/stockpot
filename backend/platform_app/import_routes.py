@@ -9,8 +9,8 @@ from platform_app import operations, refresh, stages
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
-    Approval, Candidate, Correction, Rejection, capture, delete_import, existing_url_matches, imported_before,
-    list_imports,
+    Approval, Candidate, Correction, Rejection, capture, delete_import, existing_url_matches, for_review,
+    imported_before, list_imports,
     read_import, record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
 from platform_app.public_url import FetchError, destination, fetch_public
@@ -91,7 +91,8 @@ def install(app, authenticate, engine, path, inference):
     @app.get("/api/imports/{import_id}")
     def import_detail(import_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return read_import(connection, actor, import_id)
+            view = read_import(connection, actor, import_id)
+        return for_review(engine, actor, view)
 
     @app.get("/api/imports/{import_id}/source")
     def import_source(import_id: str, actor=Depends(authenticate)):

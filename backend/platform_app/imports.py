@@ -11,13 +11,14 @@ from pydantic import Field
 
 from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
-from platform_app.database import one, write_transaction
+from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
-from platform_app import automatic_foods, challenge_decisions, components as component_links, operations, review_records
+from platform_app import (automatic_foods, challenge_decisions, components as component_links, import_decisions, import_doubts,
+    operations, review_records)
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.refusals import refuse
-from platform_app.stages import queue_new_import, stop_import
+from platform_app.stages import finished, queue_new_import, stop_import
 from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, with_empty_fields, execute, normalize,
     promote_group_labels, uid, write_recipe)
 from platform_app.stale import stale_edit
@@ -74,8 +75,9 @@ def operation(engine, actor, key, action, data, change):
         result = change(connection)
         return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome", "unmatched_foods") if k in result}
     # The reply drops a removed recipe by itself, so nothing needs erasing.
-    return operations.run(engine, actor, key, action, data, kept, about=[],
-                          rebuild=lambda connection, saved: _reply(connection, actor, saved))
+    return for_review(engine, actor, operations.run(
+        engine, actor, key, action, data, kept, about=[],
+        rebuild=lambda connection, saved: _reply(connection, actor, saved)))
 
 
 def valid_key(key):
@@ -109,6 +111,39 @@ def read_import(connection, actor, import_id):
             "original_document": json.loads(initial["document"]), "original_revision": initial["id"],
             "source": {k: row[k] for k in ("source_id", "digest", "origin", "method", "encoding", "media_type", "captured_at")},
             "evidence": json.loads(run["evidence"])}
+
+
+def for_review(engine, actor, view):
+    """An import as every reply gives it, with what a person should look at. Working that out can take a second for a
+    long recipe, so nothing is locked."""
+    if view["state"] != "review":
+        return {**view, "doubts": [], "review_reasons": []}
+    with read_transaction(engine) as connection:
+        checked, earlier = finished(connection, actor, view["id"]), _pasted_before(connection, actor, view["id"])
+    found = doubts_of(view, checked)
+    return {**view, "doubts": import_doubts.shown(found, view["original_document"], view["document"]),
+            "review_reasons": import_doubts.reasons(view["document"], view["evidence"], view["source"]["media_type"],
+                                                    earlier=earlier)}
+
+
+def doubts_of(view, checked):
+    """`checked` is the answer of the latest finished local AI check."""
+    evidence = view["evidence"]
+    return import_doubts.doubts(view["original_document"], view["document"], import_decisions.chosen(evidence),
+                                import_doubts.recipe_checked(checked, evidence))
+
+
+def _pasted_before(connection, actor, import_id):
+    """Whether this pasted or uploaded source has an earlier import that is open or whose recipe exists.
+
+    A link asks about that before its import is made. Another recipe of the same page shares its source.
+    """
+    return one(connection, """SELECT 1 FROM imports i JOIN import_sources s ON s.id = i.source_id
+        JOIN import_sources t ON t.household_id = s.household_id AND t.digest = s.digest AND t.id <> s.id
+        JOIN imports e ON e.source_id = t.id AND e.rowid < i.rowid
+        WHERE i.id = :id AND i.household_id = :household AND s.method IN ('paste', 'upload')
+        AND (e.state = 'review' OR e.recipe_id IS NOT NULL) LIMIT 1""",
+        id=import_id, household=actor["household_id"]) is not None
 
 
 def keep_bytes(connection, household, digest, compressed, size):
@@ -403,7 +438,8 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
     reply = operation(engine, actor, payload.operation_id, "import.candidate",
                       operations.sent(payload, import_id=import_id), action)
     with engine.connect() as connection:
-        return read_import(connection, actor, reply["id"])
+        current = read_import(connection, actor, reply["id"])
+    return for_review(engine, actor, current)
 
 
 def url_hash(url):
@@ -444,7 +480,8 @@ def existing_url_matches(engine, actor, url):
 def saved_url_reply(engine, actor, key, identity):
     with engine.connect() as connection:
         saved = operations.prior(connection, actor, key, "import.capture", identity)
-        return None if saved is None else _reply(connection, actor, saved)
+        reply = None if saved is None else _reply(connection, actor, saved)
+    return reply and for_review(engine, actor, reply)
 
 
 def record_url_failure(engine, actor, key, url, reason):

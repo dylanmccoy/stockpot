@@ -39,6 +39,14 @@ class Settled(NamedTuple):
     conflict: bool
 
 
+class Difference(NamedTuple):
+    """Something that only the page or its data says, or that they say differently."""
+    places: range  # Its lines in the settled list. Empty when that list lacks it.
+    after: int  # How many settled lines stand before it.
+    page: list
+    data: list
+
+
 def _ascii(text):
     """The text in one spelling of its case, fractions and units."""
     text = GLYPH.sub(lambda found: " " + unicodedata.normalize("NFKC", found[0]) + " ", text)
@@ -94,7 +102,7 @@ def _covers(whole, parts, start):
     return (size, share) if share >= LIKE_WORDS else (0, 0)
 
 
-def _pairs(data, visible):
+def pairs(data, visible):
     """Match two lists of lines in order, as (data lines, visible lines) ranges. One line may match several."""
     left, right = [key(line) for line in data], [key(line) for line in visible]
     # The start of a very long line tells it apart, and keeps a hostile page from taking minutes.
@@ -147,19 +155,20 @@ def _pairs_in_gap(left, right, words, rows, columns):
     return found
 
 
-def _same(ours, theirs):
+def same_words(ours, theirs):
+    """Whether two lines differ only in spacing, punctuation and the spelling of units and fractions."""
     return key(ours) == key(theirs) and numbers(ours) == numbers(theirs)
 
 
 def _choose(ours, theirs, steps):
     """The wording to use for one matched line, and whether the page and its data disagree about it."""
-    if _same(ours, theirs):
+    if same_words(ours, theirs):
         # Some data runs its words together.
         return max(ours, theirs, key=lambda text: len(re.findall(r"\w+", _ascii(text)))), False
     if steps:
-        if _same(ours, re.sub(r"^\d{1,2}\s+", "", theirs)):
+        if same_words(ours, re.sub(r"^\d{1,2}\s+", "", theirs)):
             return ours, False  # "4 Stir well": the page numbers its steps.
-        if _same(ours, re.sub(r"^[^:]{1,80}:\s*", "", theirs)):
+        if same_words(ours, re.sub(r"^[^:]{1,80}:\s*", "", theirs)):
             return theirs, False  # "Make the sauce: stir well": the page names its steps.
     return (ours if _lost(ours, theirs, steps) else theirs), True
 
@@ -182,7 +191,7 @@ def _left_out(ours, theirs):
 def covers(lines, others, labels):
     """Whether every one of `others` is in `lines`, in order and in about the same words, apart from headings."""
     labels = {key(label) for label in labels}
-    found = {n for _, theirs in _pairs(lines, others) for n in theirs}
+    found = {n for _, theirs in pairs(lines, others) for n in theirs}
     return all(n in found or other.rstrip().endswith(":") or key(other) in labels for n, other in enumerate(others))
 
 
@@ -219,18 +228,73 @@ def _with_groups(lines):
     return lines
 
 
+def _unnumbered(lines):
+    return [{**line, "text": re.sub(r"^\d+[.)]\s+", "", line["text"])} for line in lines]
+
+
+def _is_summary(data, texts, steps):
+    """Whether the data has one line for a whole list, as in "Cheese, pasta, za'atar"."""
+    return len(data) == 1 and len(texts) > 2 and not (steps and _run(key(data[0]["text"]), [key(x) for x in texts], 0))
+
+
+def _settle_pair(data, visible, ours, theirs, steps):
+    """The lines to keep of one match, and whether the page and its data disagree about them."""
+    ours_text, theirs_text = (" ".join(x[n]["text"] for n in r) for x, r in ((data, ours), (visible, theirs)))
+    same = same_words(ours_text, theirs_text)
+    found = [dict(data[n]) for n in ours]
+    if len(ours) == len(theirs) == 1:
+        found[0]["text"], other = _choose(ours_text, theirs_text, steps)
+        return found, other
+    if len(theirs) > 1 and (same and steps or not same and not _left_out(ours_text, theirs_text)):
+        found = [{**data[ours.start], **visible[n]} for n in theirs]
+    elif not same and steps and len(theirs) == 1 and not _left_out(ours_text, theirs_text) and (
+            numbers(ours_text) != numbers(theirs_text)):
+        found = [{**data[ours.start], "text": theirs_text}]
+    return found, not same
+
+
+def differences(data, shown, *, steps):
+    """What a stored conflict says line by line, from the texts of the data and those `settle` gave as shown.
+
+    Returns the texts of the settled list, and a `Difference` for each place where the two disagree.
+    """
+    data, shown = ([{"text": text} for text in texts] for texts in (data, shown))
+    if steps:
+        data, shown = _unnumbered(data), _unnumbered(shown)
+    ours_all, texts = [line["text"] for line in data], [line["text"] for line in shown]
+    if not texts:  # `cards.merge` keeps such data out of the recipe.
+        return [], [Difference(range(0), 0, [], [text]) for text in ours_all]
+    if _is_summary(data, texts, steps):
+        return texts, [Difference(range(len(texts)), 0, texts, ours_all)]
+    matched = pairs(ours_all, texts)
+    lines, found, done, seen = [], [], 0, 0
+    for ours, theirs in [*matched, (range(len(data), len(data)), range(len(texts), len(texts)))]:
+        before = len(lines)
+        for n in range(done, ours.start):
+            found.append(Difference(range(len(lines), len(lines) + 1), len(lines), [], [ours_all[n]]))
+            lines.append(ours_all[n])
+        # With nothing in common, the page's lines stand behind those of its data.
+        found += [Difference(range(0), before if matched else len(lines), [texts[n]], []) for n in range(seen, theirs.start)]
+        done, seen = ours.stop, theirs.stop
+        if ours:
+            kept, other = _settle_pair(data, shown, ours, theirs, steps)
+            if other:
+                found.append(Difference(range(len(lines), len(lines) + len(kept)), len(lines),
+                                        [texts[n] for n in theirs], [ours_all[n] for n in ours]))
+            lines += [line["text"] for line in kept]
+    return lines, found
+
+
 def settle(data, visible, lists, *, steps):
     """One list of lines from both. `lists` has the number of the HTML list that each visible line is in, or None."""
     if steps:
-        data, visible = ([{**line, "text": re.sub(r"^\d+[.)]\s+", "", line["text"])} for line in lines]
-                         for lines in (data, visible))
+        data, visible = _unnumbered(data), _unnumbered(visible)
     ours_all, texts = [line["text"] for line in data], [line["text"] for line in visible]
     if not data:
         return Settled([dict(line) for line in visible], texts, False)
     if not visible:
         return Settled([dict(line) for line in data], [], False)
-    if len(data) == 1 and len(visible) > 2 and not (steps and _run(key(ours_all[0]), [key(x) for x in texts], 0)):
-        # One line for a whole list, as in "Cheese, pasta, za'atar", is a summary.
+    if _is_summary(data, texts, steps):
         return Settled([dict(line) for line in visible], texts, True)
     own_groups, page_groups = ({line["group"] for line in lines if line.get("group")} for lines in (data, visible))
     # One section around the whole list, such as "Instructions", says less than the headings on the page.
@@ -238,25 +302,13 @@ def settle(data, visible, lists, *, steps):
     if not grouped:
         data = [{name: value for name, value in line.items() if name != "group"} for line in data]
     lines, used, done, conflict = [], set(), 0, False
-    for ours, theirs in _pairs(ours_all, texts):
+    for ours, theirs in pairs(ours_all, texts):
         conflict |= ours.start > done
         lines += [dict(line) for line in data[done:ours.start]]
         done = ours.stop
         used |= set(theirs)
-        ours_text, theirs_text = (" ".join(x[n] for n in r) for x, r in ((ours_all, ours), (texts, theirs)))
-        same = _same(ours_text, theirs_text)
-        found = [dict(data[n]) for n in ours]
-        if len(ours) == len(theirs) == 1:
-            found[0]["text"], other = _choose(ours_text, theirs_text, steps)
-            conflict |= other
-        elif len(theirs) > 1 and (same and steps or not same and not _left_out(ours_text, theirs_text)):
-            found = [{**data[ours.start], **visible[n]} for n in theirs]
-            conflict |= not same
-        elif not same:
-            conflict = True
-            if steps and len(theirs) == 1 and not _left_out(ours_text, theirs_text) and (
-                    numbers(ours_text) != numbers(theirs_text)):
-                found = [{**data[ours.start], "text": theirs_text}]
+        found, other = _settle_pair(data, visible, ours, theirs, steps)
+        conflict |= other
         for index, line in enumerate(found):
             if grouped:
                 group = data[ours[min(index, len(ours) - 1)]].get("group")
