@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { numberChangeText, type NumberChange } from "./api";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 export type InterchangeFormat = "yaml" | "json";
@@ -28,6 +29,7 @@ type EditSummary = {
   ingredients: DiffCounts;
   instruction_groups: DiffCounts;
   steps: DiffCounts;
+  number_changes?: NumberChange[];
   unresolved_count: number;
   unlinked_components_count?: number;
 };
@@ -354,6 +356,9 @@ export function InterchangePanel<TRecipe>({
                 {preview.summary.steps.added} added,{" "}
                 {preview.summary.steps.removed} removed
               </li>
+              {preview.summary.number_changes?.map((change) => (
+                <li key={change.field}>{numberChangeText(change)}</li>
+              ))}
               {preview.summary.unresolved_count > 0 && (
                 <li>
                   Unresolved lines: {preview.summary.unresolved_count} (excluded

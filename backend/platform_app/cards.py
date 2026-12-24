@@ -1,5 +1,6 @@
 """Offline recipe card extraction with snapshot-local provenance."""
 
+from collections import defaultdict
 from difflib import SequenceMatcher
 import hashlib
 import json
@@ -7,17 +8,20 @@ import re
 import textwrap
 
 from bs4 import BeautifulSoup
+import extruct
 from recipe_scrapers import scrape_html
 
+from platform_app import recipe_facts
 from platform_app.capture import BLOCKS, extract, part_fractions
 
-VERSION = "recipe-cards/2"
+VERSION = "recipe-cards/3"
 LINE_LIMIT = 4000
 STEP_LIMIT = 500
 STEP_LABEL = re.compile(r"[\s#]*(?:(?:step|direction)[\s:.#]*)?\d+[\s:.]*", re.I)
 LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
           "directions": "steps", "instructions": "steps", "method": "steps",
           "steps": "steps", "preparation": "steps"}
+LINE_FIELDS = ("ingredients", "steps")
 
 
 def plain(value):
@@ -125,6 +129,96 @@ def structured(recipe):
             "ingredients": lines[:500], "steps": instructions(recipe.get("recipeInstructions", []))}
 
 
+def name_of(document):
+    return document["title"].casefold().strip()
+
+
+def fingerprint(document):
+    """What makes two cards the same recipe. One copy may state its servings or time and another not."""
+    return json.dumps({field: value for field, value in document.items() if field not in recipe_facts.FIELDS},
+                      sort_keys=True, ensure_ascii=False)
+
+
+def wording(document):
+    """The recipe's name and the words of each part, however they are split into lines."""
+    return name_of(document), *(" ".join(line["text"] for line in document[field]).casefold() for field in LINE_FIELDS)
+
+
+def distinct(metadata, facts, sources):
+    """Each recipe in the page data once, with its source and what all its copies prove together."""
+    copies = defaultdict(list)
+    for doc, found in zip(metadata, facts):
+        copies[wording(doc)].append(found)
+    kept = {}
+    for doc, source in zip(metadata, sources):
+        kept.setdefault(fingerprint(doc), (doc, source))
+    for doc, _ in kept.values():
+        doc.update(recipe_facts.agreed(copies[wording(doc)]))
+    return list(kept.values())
+
+
+def match_data(visible, metadata):
+    """Pair each visible card with at most one item of the page data, the closest pairs first.
+
+    Returns the item's index by card index, and the cards whose item is surely their own recipe. Only those take its
+    servings and time. Different wording is shown as a conflict, but another recipe's number would look right."""
+    def lines(document):
+        return [{(field, line["text"].casefold()) for line in document[field]} for field in LINE_FIELDS]
+
+    def shared(left, right):
+        return len(left & right) / max(1, len(left | right))
+
+    def bare(ingredients):
+        """Without the checkboxes and punctuation around the words. What can be part of an amount stays."""
+        return {" ".join(re.sub(r"[^\w/.–-]+", " ", text).split()).strip(" –-").rstrip(".") for _, text in ingredients}
+
+    data = [(name_of(item), *lines(item)) for item in metadata]
+    pairs = {}
+    alike = set()  # The pairs that share at least half of their lines.
+    same_amounts = set()  # The pairs that share at least half of their ingredients, amounts included.
+    for card, document in enumerate(visible):
+        ingredients, steps = lines(document)
+        for item, (name, its_ingredients, its_steps) in enumerate(data):
+            title = SequenceMatcher(None, name, name_of(document)).ratio()
+            overlap = shared(ingredients, its_ingredients)
+            if title == 1 or (title >= 0.6 and overlap >= 0.35):
+                pairs[card, item] = (title == 1, title + overlap, shared(steps, its_steps))
+                if shared(ingredients | steps, its_ingredients | its_steps) >= 0.5:
+                    alike.add((card, item))
+                if shared(bare(ingredients), bare(its_ingredients)) >= 0.5:
+                    same_amounts.add((card, item))
+    matched = {}
+    used = set()
+    of_card, of_item = defaultdict(list), defaultdict(list)
+    for card, item in sorted(pairs, key=lambda pair: (pairs[pair], -pair[0], pair[1]), reverse=True):
+        of_card[card].append(item)
+        of_item[item].append(card)
+        if card not in matched and item not in used:
+            matched[card] = item
+            used.add(item)
+
+    words = [wording(item) for item in metadata]
+
+    def sure(card, item):
+        own = pairs[card, item]
+        rivals = [pairs[other, item] for other in of_item[item] if other != card]
+        rivals += [pairs[card, other] for other in of_card[card]
+                   if other != item and words[other] != words[item]]
+        if (card, item) not in same_amounts or any(rival >= own for rival in rivals):
+            return False
+        # With only a similar name, or beside another recipe of the same name, the steps have to fit too.
+        return (card, item) in alike or (own[0] and not any(rival[0] for rival in rivals))
+    return matched, {card for card, item in matched.items() if sure(card, item)}
+
+
+def recipes_named(html, title):
+    """The page's recipe data with this name, as written. The scraper fills the gaps of the first from the others."""
+    def joined(text):
+        return "".join(plain(text).split())[:300]  # Line breaks and markup in a name change only its spaces.
+    found = extruct.extract(html, syntaxes=["json-ld", "microdata"], uniform=True, errors="ignore")
+    return [recipe for _, recipe in recipes_in(found) if joined(recipe.get("name")) == joined(title)]
+
+
 def visible_cards(spans):
     cards = []
     current = None
@@ -176,14 +270,15 @@ def visible_cards(spans):
     return cards
 
 
-def extract_cards(raw, media_type, origin=None):
-    fallback, evidence = extract(raw, media_type)
+def extract_cards(raw, media_type, origin=None, *, check=True):
+    fallback, evidence = extract(raw, media_type, check=check)
     if media_type != "text/html":
         return fallback, {**evidence, "version": VERSION,
                           "candidates": [{"title": fallback["title"], "document": fallback}], "selected": 0}
     html = raw.decode("utf-8-sig")
     soup = BeautifulSoup(html, "html.parser")
     metadata = []
+    facts = []
     structured_sources = []
     for script_index, script in enumerate(soup.find_all("script", type=re.compile(r"^application/ld\+json", re.I))[:100]):
         content = script.string or script.get_text()
@@ -193,6 +288,7 @@ def extract_cards(raw, media_type, origin=None):
             for path, recipe in recipes_in(json.loads(content)):
                 doc = structured(recipe)
                 if doc["title"] and (doc["ingredients"] or doc["steps"]):
+                    facts.append(recipe_facts.read(recipe, plain))
                     metadata.append(doc)
                     structured_sources.append({"script": script_index, "pointer": path, "recipe": doc["title"],
                                                "fields": source_paths(recipe, path)})
@@ -201,13 +297,17 @@ def extract_cards(raw, media_type, origin=None):
     # Let the specialist handle generic microdata and RDFa when JSON-LD is absent.
     if not metadata:
         try:
-            scraper = scrape_html(part_fractions(html), origin or "https://stockpot.invalid/recipe", online=False,
+            fractions = part_fractions(html)
+            scraper = scrape_html(fractions, origin or "https://stockpot.invalid/recipe", online=False,
                                   supported_only=False, best_image=False)
             doc = {"version": 1, "title": plain(scraper.title())[:300],
                    "ingredients": [{"text": plain(x)} for x in scraper.ingredients()[:500] if plain(x)],
                    "steps": [{"text": line} for x in scraper.instructions().splitlines()
                              for line in step_lines(re.sub(r"^\d+[.)]\s+", "", x.strip()))]}
             if doc["title"] and (doc["ingredients"] or doc["steps"]):
+                # The scraper's own readings guess, so read the data itself, if only one recipe has this name.
+                own = recipes_named(fractions, doc["title"])
+                facts.append(recipe_facts.read(own[0], plain) if len(own) == 1 else {})
                 metadata.append(doc)
                 structured_sources.append({"adapter": "recipe-scrapers", "origin": origin,
                                            "fields": {"ingredients": "ingredients", "steps": "instructions"}})
@@ -217,52 +317,39 @@ def extract_cards(raw, media_type, origin=None):
     cut = [doc for doc in metadata if len(doc["steps"]) > STEP_LIMIT]
     for doc in cut:
         del doc["steps"][STEP_LIMIT:]
-    visible = visible_cards(evidence["spans"])
-    candidates = []
-    used = set()
+    # Before matching, so a page that repeats its data reads like one that states it once.
+    data = distinct(metadata, facts, structured_sources)
+    visible = []
     fingerprints = set()
-    def similarity(a, b):
-        return SequenceMatcher(None, a.casefold().strip(), b.casefold().strip()).ratio()
-
-    for card in visible:
+    for card in visible_cards(evidence["spans"]):
         doc = {"version": 1, "title": card["title"], "ingredients": card["ingredients"][:500],
                "steps": card["steps"][:500]}
-        fingerprint = json.dumps(doc, sort_keys=True, ensure_ascii=False)
-        if fingerprint in fingerprints:
-            continue
-        fingerprints.add(fingerprint)
-        scores = []
-        for i, item in enumerate(metadata):
-            if i in used:
-                continue
-            title_score = similarity(item["title"], doc["title"])
-            left = {x["text"].casefold() for x in doc["ingredients"]}
-            right = {x["text"].casefold() for x in item["ingredients"]}
-            overlap = len(left & right) / max(1, len(left | right))
-            if title_score == 1 or (title_score >= 0.6 and overlap >= 0.35):
-                scores.append((title_score + overlap, i))
-        matches = [max(scores)[1]] if scores else []
+        if fingerprint(doc) not in fingerprints:
+            fingerprints.add(fingerprint(doc))
+            visible.append((doc, card["locators"]))
+    candidates = []
+    matched, sure = match_data([doc for doc, _ in visible], [doc for doc, _ in data])
+    for position, (doc, locators) in enumerate(visible):
+        index = matched.get(position)
         conflicts = []
-        if matches:
-            index = matches[0]
-            used.add(index)
-            other = metadata[index]
-            for field in ("ingredients", "steps"):
+        if index is not None:
+            other = data[index][0]
+            if position in sure:
+                doc.update({field: other[field] for field in recipe_facts.FIELDS if field in other})
+            for field in LINE_FIELDS:
                 left = [x["text"] for x in doc[field]]
                 right = [x["text"] for x in other[field]]
                 if left != right:
                     conflicts.append({"field": field, "visible": left, "structured": right})
-        candidates.append({"title": doc["title"], "document": doc, "locators": card["locators"],
+        candidates.append({"title": doc["title"], "document": doc, "locators": locators,
                            "conflicts": conflicts,
-                           "structured_source": structured_sources[index] if matches and index < len(structured_sources) else None})
+                           "structured_source": None if index is None else data[index][1]})
     # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
-    for i, doc in enumerate(metadata):
-        if i not in used:
-            fingerprint = json.dumps(doc, sort_keys=True, ensure_ascii=False)
-            if fingerprint not in fingerprints:
-                fingerprints.add(fingerprint)
-                candidates.append({"title": doc["title"], "document": doc, "locators": [], "conflicts": [],
-                                   "structured_source": structured_sources[i] if i < len(structured_sources) else None})
+    used = set(matched.values())
+    for i, (doc, source) in enumerate(data):
+        if i not in used and fingerprint(doc) not in fingerprints:
+            candidates.append({"title": doc["title"], "document": doc, "locators": [], "conflicts": [],
+                               "structured_source": source})
     if not candidates:
         candidates.append({"title": fallback["title"], "document": fallback, "locators": [], "conflicts": []})
     candidates = candidates[:50]
