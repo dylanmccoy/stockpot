@@ -1,4 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -6,6 +13,7 @@ import { Button } from "./Button";
 import { Card } from "./Card";
 import { Checkbox } from "./Checkbox";
 import { Chip } from "./Chip";
+import { Close, Dialog } from "./Dialog";
 import { AmountInput, Input, Select } from "./Field";
 import { Failed, Loading } from "./States";
 import { say, Toaster } from "./Toast";
@@ -189,4 +197,37 @@ it("the amount input keeps the exact amount until someone edits it", async () =>
   expect(edit).not.toHaveBeenCalled();
   await userEvent.type(box, "1");
   expect(edit).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["Keep", "Delete soup"],
+  ["Delete", "Soup is gone"],
+])("after %s in a dialog the focus is on “%s”", async (press, focused) => {
+  const heading = { current: null as HTMLHeadingElement | null };
+  render(
+    <>
+      <h1 ref={heading} tabIndex={-1}>
+        Soup is gone
+      </h1>
+      <Dialog
+        title="Delete it?"
+        trigger={<Button>Delete soup</Button>}
+        actions={
+          <>
+            <Close>
+              <Button>Keep</Button>
+            </Close>
+            <Close>
+              <Button onClick={() => heading.current!.focus()}>Delete</Button>
+            </Close>
+          </>
+        }
+      />
+    </>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Delete soup" }));
+  await userEvent.click(await screen.findByRole("button", { name: press }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await act(async () => {});
+  expect(screen.getByText(focused)).toHaveFocus();
 });
