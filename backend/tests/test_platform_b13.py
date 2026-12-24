@@ -74,7 +74,7 @@ def test_another_measure_and_a_measure_in_words(line, expected):
     ("1 onion, peeled and cut into 1/2-inch cubes", ["peeled and cut into 1/2-inch cubes"], []),
     ("2 (15-ounce) cans black beans, drained and rinsed", ["drained and rinsed"], []),
     ("4 chicken legs, trimmed", ["trimmed"], []),
-    ("10 cherry tomatoes, halved", ["halved"], []), ("2 jalapeños, seeded", ["seeded"], []),
+    ("10 cherry tomatoes, quartered", ["quartered"], []), ("2 jalapeños, seeded", ["seeded"], []),
     ("1/2 cup butter, melted, plus more for the pan", ["melted"], ["plus more for the pan"]),
 ])
 def test_leftover_words_become_a_preparation(line, preparation, left):
