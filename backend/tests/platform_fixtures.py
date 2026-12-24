@@ -92,6 +92,12 @@ def unread_lines(monkeypatch):
     monkeypatch.setattr(automatic_foods, "read_line", lambda text: Interpretation(unresolved=[text]))
 
 
+def as_saved(read):
+    """A recipe read without what the read works out, to compare with the reply of a save."""
+    assert {"scale", "step_details"} <= read.keys()
+    return {name: value for name, value in read.items() if name not in ("scale", "step_details")}
+
+
 def recipe(client, operation="create", document=None):
     response = client.post("/api/recipes", json={
         "operation_id": operation, "document": document if document is not None else {"title": "Soup"}})

@@ -68,7 +68,7 @@ def test_reopen_link(platform):
     bob = platform.register("bob")
     child, parent = fixtures.linked_recipes(alice)
     url = "/api/recipes/" + parent["id"]
-    assert second.get(url).json() == parent
+    assert fixtures.as_saved(second.get(url).json()) == parent
     assert bob.get(url).status_code == 404
 ```
 
@@ -101,6 +101,8 @@ ESLint refuses it, and `waitForTimeout`. If a wait is itself under test, disable
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. The buttons come when the first replies are in, and a slower reply
 can still change what the page says.
+
+A new or finished screen checks its looks with [./looks](../../frontend/platform-e2e/looks.ts): `expectReadable(page)` runs axe in light and in dark, `expectTouchable(page)` measures the controls and `expectNoSideways(page)` the width. Open a dialog or a menu first to check that too.
 
 To run one journey at the release sizes, loop over `SCREENS` from
 [./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).

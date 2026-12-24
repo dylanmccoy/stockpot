@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 import yaml
 
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import discard_success, fail_after_write, platform, purge_preview, race_writes, recipe
+from tests.platform_fixtures import as_saved, discard_success, fail_after_write, platform, purge_preview, race_writes, recipe
 from tests.test_platform_e04a1_shared import give
 
 SAUCE = "Make the sauce"
@@ -313,7 +313,7 @@ def test_failure_after_child_rolls_back_promotion(platform):
 def opened(client, identity):
     response = client.get("/api/recipes/" + identity)
     assert response.status_code == 200, response.text
-    return response.json()
+    return as_saved(response.json())
 
 
 def promoted(client, parent=None, **changes):

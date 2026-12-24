@@ -13,7 +13,7 @@ from platform_app.interchange import export_document
 from platform_app.persistence import encode
 from platform_app.recipes import canonical_document
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, platform, queue, recipe, whole
+from tests.platform_fixtures import as_saved, clock, platform, queue, recipe, whole
 from tests.test_platform_e03a3 import bench, graph
 from tests.test_platform_e04a2 import lasagna, preview, promote
 from tests.test_platform_p07 import Remote
@@ -348,7 +348,7 @@ def saved(response, status=200):
 
 
 def opened(client, recipe):
-    return saved(client.get("/api/recipes/" + recipe["id"]))
+    return as_saved(saved(client.get("/api/recipes/" + recipe["id"])))
 
 
 def put(client, recipe, operation="edit", base=None, **changes):

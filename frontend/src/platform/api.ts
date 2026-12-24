@@ -1,5 +1,5 @@
 import { sameValue } from "./draftMerge";
-import type { Interpretation } from "./IngredientReview";
+import type { Amount, Interpretation } from "./IngredientReview";
 import { followSoon, outOfDate, rememberSignIn, tabToken } from "./signIn";
 export type Group = { id: string | null; title: string };
 export type Line = {
@@ -410,6 +410,27 @@ export type Recipe = {
   source_revision_id?: string;
   number: number;
   document: Document;
+  /** Only `GET /recipes/{id}` returns these two. The reply to a save lacks them. */
+  scale?: string;
+  step_details?: StepDetails[];
+};
+
+/** A place in a step's text. Cut it with `sliceCodePoints`. */
+type Place = { start: number; end: number };
+/** What a step says and takes. Amounts are already scaled, and a timer counts `min_seconds`. */
+export type StepDetails = {
+  step_id: string;
+  times: Array<Place & { min_seconds: number; max_seconds: number }>;
+  written_amounts: Array<
+    Place &
+      (
+        | { as_written: false; ingredient_id: string; amount: Amount }
+        /** Never scales: it belongs to no known ingredient, or it may be for one piece. */
+        | { as_written: true; ingredient_id: null; amount: null }
+      )
+  >;
+  /** `amount` is null when nobody can tell how much this step takes. */
+  ingredients: Array<{ ingredient_id: string; amount: Amount | null }>;
 };
 
 /** A recipe as `GET /recipes` lists it. */

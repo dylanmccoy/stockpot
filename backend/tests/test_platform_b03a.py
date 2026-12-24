@@ -13,7 +13,7 @@ from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_models import Interpretation
 from platform_app.ingredient_parser import interpret
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform, recipe_of, whole
+from tests.platform_fixtures import as_saved, platform, recipe_of, whole
 from tests.test_platform_b02 import approved, imported, merge, page, refreshed, remote, saved
 from tests.test_platform_e03b1 import approve as approve_image, edit as edit_image, upload
 from tests.test_platform_e04a2 import lasagna, promote
@@ -105,7 +105,7 @@ def put(client, recipe, document=None, key="edit", **changes):
 
 
 def now(client, recipe):
-    return saved(client.get("/api/recipes/" + recipe["id"]))
+    return as_saved(saved(client.get("/api/recipes/" + recipe["id"])))
 
 
 def reading(recipe, line=0):

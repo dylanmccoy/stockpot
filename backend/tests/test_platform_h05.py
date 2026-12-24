@@ -14,7 +14,7 @@ from sqlalchemy import event
 
 from platform_app import recipe_pictures
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform, purge_preview, recipe
+from tests.platform_fixtures import as_saved, platform, purge_preview, recipe
 from tests.test_platform_e03b1 import (
     LIMIT, REFUSED, declared_jpeg, declared_png, encoded, lifecycle, noise, padded, page, private_exif, purge, remove,
     rows, stored, upload)
@@ -486,7 +486,7 @@ def test_a_picture_leaves_revisions_and_open_edits_alone(platform):
     now = done(draw(alice, soup, 0, "again"))
     after = rows(platform)
     assert (after["recipes"], after["revisions"]) == (before["recipes"], before["revisions"])
-    assert alice.get(f"/api/recipes/{soup['id']}").json() == soup
+    assert as_saved(alice.get(f"/api/recipes/{soup['id']}").json()) == soup
     edited = done(phone.put(f"/api/recipes/{soup['id']}", json={
         "operation_id": "edit", "base_revision": soup["revision_id"], "document": {**soup["document"], "title": "Stew"}}))
     assert edited["number"] == 2 and "picture" not in edited["document"]

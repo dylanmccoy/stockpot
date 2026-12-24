@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from platform_app.main import create_app
-from tests.platform_fixtures import recipe_of, whole
+from tests.platform_fixtures import as_saved, recipe_of, whole
 from tests.test_platform_e04a1 import (chain, create, edit, interchange_edit, lifecycle, made,
                                        observations, review, sauce, url, use)
 from tests.test_platform_p01 import app, client, register, save
@@ -71,7 +71,7 @@ def test_restoring_a_link_to_another_households_recipe_is_refused(client, app):
 
     refused = lifecycle(client, auth, head, "restore", "restore", revision_id=parent["revision_id"])
     assert refused.status_code == 404 and refused.json()["detail"]["message"] == "Linked recipe not found"
-    assert client.get(url(parent), headers=auth).json() == head
+    assert as_saved(client.get(url(parent), headers=auth).json()) == head
     assert stored(app) == before
 
 
@@ -268,7 +268,7 @@ def test_reviews_and_previews_change_nothing_and_name_what_they_compared(client,
     checked = answer(client, auth, started, {**payload, "title": "Baked lasagna"}).json()
     assert checked["valid"] and checked["current_revision"] == parent["revision_id"], checked
     assert stored(app) == before
-    assert client.get(url(parent), headers=auth).json() == parent
+    assert as_saved(client.get(url(parent), headers=auth).json()) == parent
 
 
 def test_export_and_prompt_leave_out_household_links_and_the_child_recipe(client):

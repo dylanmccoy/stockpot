@@ -17,7 +17,7 @@ from platform_app.database import open_database, read_transaction, write_transac
 from platform_app.main import create_app
 from tests.test_platform_p01 import register
 from tests.test_platform_p20 import PAGE, capture
-from tests.platform_fixtures import purge_preview, recipe_of
+from tests.platform_fixtures import as_saved, purge_preview, recipe_of
 
 
 @pytest.fixture
@@ -88,7 +88,7 @@ def decide(client, auth, conversion, decision="approve", key="decide", version=N
 
 
 def recipe_now(client, auth, recipe):
-    return client.get("/api/recipes/" + recipe["id"], headers=auth).json()
+    return as_saved(client.get("/api/recipes/" + recipe["id"], headers=auth).json())
 
 
 def test_conversion_is_explicit_and_pinned(client, app):

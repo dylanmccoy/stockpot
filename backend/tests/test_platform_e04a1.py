@@ -11,7 +11,7 @@ from platform_app.backup import create_platform_backup, stage_restore
 from platform_app.main import create_app
 from tests import platform_fixtures as fixtures
 from tests.test_platform_p01 import app, client, register, save
-from tests.platform_fixtures import purge_preview
+from tests.platform_fixtures import as_saved, purge_preview
 
 
 def url(recipe):
@@ -43,7 +43,7 @@ def test_outputs_keep_stable_ids_and_reopen(client):
     assert output["yield"] == {"amount": "400", "unit": "g"}
     assert output["food_id"] == "food:garlic"
     assert "food_id" not in plain["document"]["outputs"][0]
-    assert client.get(url(linked), headers=auth).json() == linked
+    assert as_saved(client.get(url(linked), headers=auth).json()) == linked
 
     unchanged = edit(client, auth, linked, "noop", linked["document"]).json()
     assert unchanged["revision_id"] == linked["revision_id"]
@@ -57,7 +57,7 @@ def test_outputs_keep_stable_ids_and_reopen(client):
     del changed["document"]["outputs"][0]["yield"]
     unknown = edit(client, auth, changed, "unknown", changed["document"]).json()
     assert "yield" not in unknown["document"]["outputs"][0]
-    assert client.get(url(linked), headers=auth).json() == fixtures.recipe_of(unknown)
+    assert as_saved(client.get(url(linked), headers=auth).json()) == fixtures.recipe_of(unknown)
 
 
 def test_invalid_yield_and_foreign_identities_change_nothing(client):
@@ -77,7 +77,7 @@ def test_invalid_yield_and_foreign_identities_change_nothing(client):
     assert edit(client, alice, recipe, "foreign-output", document).status_code == 422
     document["outputs"] = [{"id": "temp:a", "label": "One"}, {"id": "temp:a", "label": "Two"}]
     assert edit(client, alice, recipe, "duplicate", document).status_code == 422
-    assert client.get(url(recipe), headers=alice).json() == recipe
+    assert as_saved(client.get(url(recipe), headers=alice).json()) == recipe
     assert [r["id"] for r in client.get("/api/recipes", headers=alice).json()["recipes"]] == [recipe["id"]]
 
 
@@ -121,7 +121,7 @@ def test_nested_links_reject_cycles_and_name_the_path(client):
 
     looped["components"] = [use(stock)]
     assert edit(client, auth, stock, "self", looped).status_code == 422
-    assert client.get(url(stock), headers=auth).json() == stock
+    assert as_saved(client.get(url(stock), headers=auth).json()) == stock
 
     # A second path to the same child is not a cycle.
     both = create(client, auth, "both", made("Pie", use(tomato, "temp:a"), use(stock, "temp:b")))
@@ -147,7 +147,7 @@ def test_foreign_and_mismatched_links_are_rejected(client):
     # Editing an existing parent is refused the same way and writes no revision.
     document = {**mine["document"], "components": [use(theirs)]}
     assert edit(client, alice, mine, "foreign-edit", document).status_code == 404
-    assert client.get(url(mine), headers=alice).json() == mine
+    assert as_saved(client.get(url(mine), headers=alice).json()) == mine
 
 
 def lifecycle(client, auth, recipe, name, key, **fields):
@@ -195,7 +195,7 @@ def test_restoring_an_old_link_rechecks_the_current_graph(client):
     assert restored.status_code == 200, restored.text
     for field in ("components", "outputs"):
         assert restored.json()["document"][field] == parent["document"][field]
-    assert client.get(url(parent), headers=auth).json() == restored.json()
+    assert as_saved(client.get(url(parent), headers=auth).json()) == restored.json()
 
 
 def test_archive_and_purge_protect_a_child_with_two_parents(client):
@@ -267,7 +267,7 @@ def test_links_survive_a_staged_backup_restore(client, app, tmp_path):
         token = other.post("/api/login", json={"username": "alice", "password": "password123"}).json()["token"]
         headers = {"Authorization": "Bearer " + token}
         for recipe in (stock, tomato, lasagna):
-            assert other.get(url(recipe), headers=headers).json() == recipe
+            assert as_saved(other.get(url(recipe), headers=headers).json()) == recipe
         assert review(other, headers, *links) == flags
     reopened.state.engine.dispose()
 
@@ -298,7 +298,7 @@ def test_review_shows_both_revisions_without_editing_the_parent(client):
         "output": child["document"]["outputs"][0], "ingredients": [], "steps": ["Make Sauce."]}
     assert state["current"] == {"revision_id": changed["revision_id"], "number": 2, "title": "Sauce",
         "output": changed["document"]["outputs"][0], "ingredients": [], "steps": ["Simmer for an hour."]}
-    assert client.get(url(parent), headers=auth).json() == parent
+    assert as_saved(client.get(url(parent), headers=auth).json()) == parent
 
 
 def test_review_flags_what_needs_repair_before_reuse(client):

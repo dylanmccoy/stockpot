@@ -7,7 +7,7 @@ The automatic reading refuses an amount when anything in its sentence or step co
 A marked passage is judged only beside its amount: the reviewer answers for the rest.
 Anything neither can read stays unsupported.
 
-`unsupported_shares` and `stated_numbers` are the whole interface.
+Conversion reviews call only `unsupported_shares` and `stated_numbers`.
 """
 from collections import Counter
 from fractions import Fraction

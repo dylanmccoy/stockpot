@@ -3,7 +3,7 @@ from fastapi.testclient import TestClient
 
 from platform_app.main import create_app
 from tests.test_platform_p18 import choice, draft, op, purchase_size, recipe, register
-from tests.platform_fixtures import recipe_of, unkeyed
+from tests.platform_fixtures import as_saved, recipe_of, unkeyed
 
 
 def choose_size(client, auth, current, size):
@@ -136,7 +136,7 @@ def test_weight_first_and_named_counts(tmp_path):
         lines = list(result["lines"].values())
         assert lines[0][0]["text"] == "120 g"
         assert lines[1][0]["text"] == "2 unit"
-        assert client.get("/api/recipes/" + r["id"], headers=auth).json() == recipe_of(r)
+        assert as_saved(client.get("/api/recipes/" + r["id"], headers=auth).json()) == recipe_of(r)
 
 
 def test_personal_display_is_scoped(tmp_path):
@@ -159,7 +159,7 @@ def test_personal_display_is_scoped(tmp_path):
         assert next(iter(alice["lines"].values()))[0]["text"] == "1/5 kg"
         assert next(iter(bob["lines"].values()))[0]["text"] == "200 g"
         assert client.get("/api/recipes/" + r["id"] + "/cook-reviews", headers=auth).json()["cook_reviews"] == [pinned]
-        assert client.get("/api/recipes/" + r["id"], headers=other).json() == recipe_of(r)
+        assert as_saved(client.get("/api/recipes/" + r["id"], headers=other).json()) == recipe_of(r)
 
 
 def test_trusted_estimates_require_explicit_setting(tmp_path):

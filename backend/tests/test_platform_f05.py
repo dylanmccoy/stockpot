@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform
+from tests.platform_fixtures import as_saved, platform
 
 
 EVIDENCE = "/api/measurements/evidence"
@@ -277,6 +277,6 @@ def test_applying_accounting_is_read_only(platform):
     assert response.status_code == 200
     line, = response.json()["lines"].values()
     assert line[0]["text"] == "120 g"
-    assert alice.get(url).json() == recipe
+    assert as_saved(alice.get(url).json()) == recipe
     assert alice.get("/api/stock").json()["foods"] == stock
     assert effects(platform) == before
