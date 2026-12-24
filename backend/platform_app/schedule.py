@@ -69,6 +69,10 @@ class _Task:
     waits_for: set = field(default_factory=set)
     # Whether the cook left it out. Its minutes then prove nothing.
     left_out: bool = False
+    # The written step that an action belongs to.
+    step_id: str | None = None
+    # Made for this dinner, while no action says when it is needed.
+    unplaced: bool = False
     # A written step beside timed actions, which its recipe's links leave out. It withholds no time from
     # what follows, but marks it, so that nobody reads an earliest time as a firm one.
     loose: bool = False
@@ -135,6 +139,9 @@ class _Part:
         """Withhold the times that a joined part leaves open, until it is done."""
         if all(task.done for part in self.within()[1:] for task in part.tasks):
             return
+        for part in self.within()[1:]:
+            for task in part.tasks:
+                task.unplaced = True
         for task in self.tasks:
             if not task.fixed:
                 task.settled = False
@@ -204,7 +211,7 @@ def _part(scope_id, dish_id, document, selections, progress, problem=None):
         return made
 
     actions = {a["id"]: task("action", a["id"], a["label"], active=_recorded(a.get("active_minutes")),
-                             passive=_recorded(a.get("passive_minutes")), cue=a.get("cue"),
+                             passive=_recorded(a.get("passive_minutes")), cue=a.get("cue"), step_id=a["step_id"],
                              optional=bool(a.get("optional"))) for a in recorded}
     makers = {output["id"]: actions[a["id"]] for a in recorded for output in a.get("outputs", [])}
     for a in recorded:
@@ -293,6 +300,78 @@ def _tasks(snapshot, plating, recorded, progress):
         last.report(progress.get(last.id, Progress()))
         tasks.append(last)
     return tasks
+
+
+def _drawn(document):
+    graph = document.get("engineering") or {}
+    return bool(graph.get("complete") and graph.get("actions"))
+
+
+def remaining(snapshot, recorded, progress, counted, waits):
+    """The minutes left without a schedule, or None when the diagrams cannot tell, and those that timers hold dinner up.
+    Quick enough for each read.
+
+    The first is the longest chain of what is left, or all of its hands-on time if that is more: one cook has one pair of
+    hands. `counted` holds the minutes that a timer has already counted for a step, by scope and step. They come off
+    the action it times, so only when one action of the step is left. `waits` holds the minutes that a timer of a step
+    still has to go. Nothing after that step starts sooner, even if the cook has checked it, and dinner is not ready
+    sooner, even if no action belongs to the step.
+    """
+    held = max((minutes for (scope_id, _), minutes in waits.items() if scope_id not in recorded), default=Fraction())
+    unknown = None, math.ceil(held)
+    if not all(_drawn(part["document"]) for dish in snapshot["dishes"] for name, part in (
+            (dish["dish_id"], dish), *((batch["batch_id"], batch) for batch in dish["batches"])) if name not in recorded):
+        return unknown
+    try:
+        tasks = [task for dish in snapshot["dishes"] for task in _dish_tasks(dish, recorded, progress)]
+    except ScheduleError:
+        return unknown
+    left, steps = {}, {}
+    for task in tasks:
+        if task.done or task.left_out:
+            continue
+        if task.kind != "action" or task.active is None or task.passive is None or task.reason or task.unplaced:
+            return unknown
+        left[task] = (task.active, task.passive)
+        steps.setdefault((task.scope_id, task.step_id), []).append(task)
+    for step, minutes in counted.items():
+        if len(steps.get(step, ())) == 1:
+            task, = steps[step]
+            active, passive = left[task]
+            left[task] = (active - min(active, max(minutes - passive, Fraction())), passive - min(passive, minutes))
+    chains = _longest(tasks, {task: sum(minutes) for task, minutes in left.items()}, waits)
+    if chains is None:
+        return unknown
+    held = max(held, chains[1])
+    return math.ceil(max(chains[0], held, sum(active for active, _ in left.values()))), math.ceil(held)
+
+
+def _longest(tasks, minutes, waits):
+    """The length of the longest chain and of the longest that a timer starts, or None for a cycle.
+
+    What is done takes no time but keeps the order. The last actions of a step end no sooner than its `waits`.
+    """
+    after = {task: [] for task in tasks}
+    waiting = {task: 0 for task in tasks}
+    for task in tasks:
+        for prior in task.waits_for & after.keys():
+            after[prior].append(task)
+            waiting[task] += 1
+    timed = {task: waits.get((task.scope_id, task.step_id), 0) for task in tasks
+             if not any(later.step_id == task.step_id and later.scope_id == task.scope_id for later in after[task])}
+    ends, held = dict.fromkeys(tasks, Fraction()), dict.fromkeys(tasks, Fraction())
+    ready, placed = [task for task in tasks if not waiting[task]], 0
+    while ready:
+        task = ready.pop()
+        placed += 1
+        ends[task] = max(ends[task] + minutes.get(task, 0), timed.get(task, 0))
+        held[task] = max(held[task] and held[task] + minutes.get(task, 0), timed.get(task, 0))
+        for later in after[task]:
+            ends[later], held[later] = max(ends[later], ends[task]), max(held[later], held[task])
+            waiting[later] -= 1
+            if not waiting[later]:
+                ready.append(later)
+    return (max(ends.values(), default=0), max(held.values(), default=0)) if placed == len(tasks) else None
 
 
 @dataclass(frozen=True)
