@@ -817,15 +817,15 @@ def test_what_was_bought_while_merged_is_not_emptied(splitting):
 def test_only_stock_that_done_did_not_see_came_in(platform, removed, stays):
     """A removal taken back by hand brings in what was not there at Done, unless it was removed after it.
 
-    The cook takes all 60 g, so “ran out” makes no count that protects the removal.
+    With nothing left at Done, the cook changes no stock and so does not protect the removal.
     """
     client = platform.register()
-    count(client, BUTTER, "360" if removed == "before" else "60")
+    count(client, BUTTER, "300" if removed == "before" else "60")
     taken = adjust(client, BUTTER, "remove", "300", "oops") if removed == "before" else None
     copy = undone(client, butter_gone(client, ran_out=[BUTTER]))
     taken = taken or adjust(client, BUTTER, "remove", "30", "oops")
     adjust(client, BUTTER, "reverse", key="fixed", reverse_id=taken["id"])
-    assert balance(client)[0][0] == ("360" if removed == "before" else "60")
+    assert balance(client)[0][0] == ("300" if removed == "before" else "60")
     assert opened(client, copy["id"])["answers"]["ran_out"] == ([BUTTER] if stays else [])
 
 
