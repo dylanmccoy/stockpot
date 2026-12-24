@@ -7,6 +7,7 @@ import {
   type RecognitionSettings,
 } from "./RecognitionPanel";
 import { Picture, type Region } from "./StoredPicture";
+import { useMode } from "./mode";
 import { Loading } from "./parts/States";
 import {
   errorText,
@@ -167,6 +168,7 @@ export function ImageReview({
   onManual: () => void;
   onRecipe: (id: string, convert: boolean) => void;
 }) {
+  const { dev } = useMode();
   const [items, setItems] = useState<Item[] | null>(null);
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [attribution, setAttribution] = useState("");
@@ -808,12 +810,14 @@ export function ImageReview({
               >
                 Open recipe
               </button>
-              <button
-                type="button"
-                onClick={() => onRecipe(source.recipe_id!, true)}
-              >
-                Convert to engineering
-              </button>
+              {dev && (
+                <button
+                  type="button"
+                  onClick={() => onRecipe(source.recipe_id!, true)}
+                >
+                  Convert to engineering
+                </button>
+              )}
             </>
           )}
           {source.recipe_removed && !gone && (

@@ -162,6 +162,10 @@ export function useSteadyPage(reading: string | null) {
           leave(room - back);
           moved -= back;
         }
+        // A page too short to scroll that far gets longer.
+        const height = scroll + moved + root.clientHeight;
+        if (moved >= 1 && height > root.scrollHeight)
+          root.style.minHeight = height + "px";
         if (Math.abs(moved) >= 1)
           window.scrollBy({ top: moved, behavior: "instant" });
         // At the top there is nothing to scroll back, so a late reply leaves the room it took.
@@ -185,6 +189,7 @@ export function useSteadyPage(reading: string | null) {
       changes.disconnect();
       for (const type of events) window.removeEventListener(type, mark, listen);
       root.style.overflowAnchor = anchoring;
+      root.style.minHeight = "";
       leave(0);
     };
   }, [reading]);

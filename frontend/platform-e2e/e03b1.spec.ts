@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { openLibrary, register, test } from "./fixtures";
+import { openLibrary, register, test, signOut } from "./fixtures";
 
 const file = (name: string) => "platform-e2e/images/" + name;
 const recipe =
@@ -380,7 +380,7 @@ test("signing out clears the transcript and the image", async ({
   await expect
     .poll(() => page.evaluate(() => JSON.stringify(sessionStorage)))
     .toContain("Private soup");
-  await button(page, "Sign out").click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(page.getByRole("img")).toHaveCount(0);
   expect(

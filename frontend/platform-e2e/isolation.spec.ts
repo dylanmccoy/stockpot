@@ -1,7 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
 import { token } from "./cooking";
-import { SCREENS, test, openLibrary, place } from "./fixtures";
+import {
+  SCREENS,
+  test,
+  openLibrary,
+  place,
+  signOut,
+  settings,
+} from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const keepApart = async ({ page }: PlaywrightTestArgs) => {
@@ -52,7 +59,8 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
   await expect(page.getByText("Remote A")).toHaveCount(0);
   await page.getByRole("button", { name: "Paste ingredients" }).click();
   await page.getByLabel("One item per line").fill("Private paste");
-  await page.getByRole("button", { name: "Sign out" }).click();
+  const privateB = page.url();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   // The browser forgets the sign-in before the server confirms.
   await expect
@@ -61,7 +69,8 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
     )
     .toBe(401);
   await register("bob_" + randomUUID());
-  // The address stays, and it says nothing about someone else's recipe.
+  // An address says nothing about someone else's recipe.
+  await page.goto(privateB);
   await expect(
     page.getByRole("heading", { name: "Page not found" }),
   ).toBeVisible();
@@ -109,7 +118,8 @@ test("while it saves, nothing can take the save back or send it twice", async ({
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeEnabled();
+  // The way to Settings, and so to signing out, stays open.
+  await expect(settings(page)).toBeVisible();
   release();
   await expect(page.getByText("Revision 1")).toBeVisible();
 });

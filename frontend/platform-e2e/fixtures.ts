@@ -1,13 +1,43 @@
 import { randomUUID } from "node:crypto";
 import { test as base, type Locator, type Page } from "@playwright/test";
 
-export async function register(page: Page) {
+/** A new person in dev mode, where the technical tools show. With `chef` they start as anyone does. */
+export async function register(page: Page, { chef = false } = {}) {
   await page.goto("/platform.html");
   await page.getByLabel("Username").fill("fixture_" + randomUUID());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
+  if (!chef) await devMode(page);
+}
+
+/** Turns dev mode on for the person this tab shows, and opens the page again with it. */
+export async function devMode(page: Page) {
+  await page.getByRole("button", { name: "New recipe" }).waitFor();
+  const url = new URL("/api/preferences/interface", page.url()).href;
+  const headers = { Authorization: "Bearer " + (await tabToken(page)) };
+  const { version } = await (await page.request.get(url, { headers })).json();
+  const saved = await page.request.put(url, {
+    headers,
+    data: { operation_id: randomUUID(), version, mode: "dev" },
+  });
+  if (!saved.ok()) throw new Error(await saved.text());
+  await page.reload();
+  await page.getByRole("button", { name: "New recipe" }).waitFor();
+}
+
+/** The way to Settings in the menu. */
+export const settings = (page: Page) =>
+  page.getByRole("link", { name: "Settings", exact: true });
+
+/** Signs out in Settings. Whoever signs in next starts on Recipes. */
+export async function signOut(
+  page: Page,
+  press = (control: Locator) => control.click(),
+) {
+  await press(settings(page));
+  await press(page.getByRole("button", { name: "Sign out" }));
 }
 
 /** One of the four places in the menu. */

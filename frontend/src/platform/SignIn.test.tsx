@@ -22,7 +22,7 @@ const controls = () =>
     expect(control).toHaveAccessibleName();
     return (
       control.getAttribute("aria-label") ||
-      control.closest("label")?.textContent ||
+      (control as HTMLInputElement).labels?.[0]?.textContent ||
       control.textContent
     );
   });

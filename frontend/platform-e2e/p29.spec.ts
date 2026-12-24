@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, place } from "./fixtures";
+import { openLibrary, place, signOut } from "./fixtures";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -103,7 +103,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await pressEnter(page.getByRole("button", { name: "P29 soup" }));
   await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
   await expect(page.getByLabel("Title")).toHaveValue("Private unsaved soup");
-  await pressEnter(page.getByRole("button", { name: "Sign out" }));
+  await signOut(page, pressEnter);
   await page.getByLabel("Username").fill(bob);
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");

@@ -34,6 +34,7 @@ type Visit = Shown & {
   lookAgain: () => void;
   /** A recipe that was just saved, for the page about to open it. */
   saved: RefObject<Recipe | null>;
+  signOut: () => void;
 };
 
 const VisitContext = createContext<Visit | null>(null);
@@ -45,7 +46,13 @@ export function useVisit() {
   return visit;
 }
 
-export function VisitProvider({ children }: { children: ReactNode }) {
+export function VisitProvider({
+  signOut,
+  children,
+}: {
+  signOut: () => void;
+  children: ReactNode;
+}) {
   const [shown, setShown] = useState<Shown>({
     archived: false,
     foodSearch: "",
@@ -66,8 +73,8 @@ export function VisitProvider({ children }: { children: ReactNode }) {
     [],
   );
   const visit = useMemo(
-    () => ({ ...shown, update, lookAgain, saved }),
-    [shown, update, lookAgain],
+    () => ({ ...shown, update, lookAgain, saved, signOut }),
+    [shown, update, lookAgain, signOut],
   );
   return (
     <VisitContext.Provider value={visit}>{children}</VisitContext.Provider>

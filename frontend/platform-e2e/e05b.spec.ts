@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { onEachDevice, register, test, place } from "./fixtures";
+import { onEachDevice, register, test, place, signOut, tap } from "./fixtures";
 
 type Seeded = {
   id: string;
@@ -346,7 +346,7 @@ onEachDevice(() => {
     await expect
       .poll(() => page.evaluate(() => JSON.stringify(sessionStorage)))
       .toContain("component_choices");
-    await page.getByRole("button", { name: "Sign out" }).tap();
+    await signOut(page, tap);
     await expect(page.getByLabel("Username")).toBeVisible();
     expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
   });

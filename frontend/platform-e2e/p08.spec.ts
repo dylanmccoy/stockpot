@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary } from "./fixtures";
+import { openLibrary, devMode } from "./fixtures";
 
 const CORE_YAML = `version: 1
 title: Herb omelet fixture
@@ -44,6 +44,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByText("⋯ Advanced import").click();
   await expect(
     page.getByRole("button", { name: "Import YAML / JSON" }),
@@ -142,6 +143,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
 
   // Start from P02 paste import so the recipe has source_import_id
   await page.getByRole("button", { name: "Import recipe" }).click();
