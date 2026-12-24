@@ -652,3 +652,43 @@ test("a lost reply is not shown as saved", async () => {
   const [first, again] = sent(calls, CHANGE);
   expect(again.body).toEqual(first.body);
 });
+
+test("a conflict keeps the level that was already shown, also when the food left the list", async () => {
+  const CONFLICT = refuse(409, {
+    code: "stock_changed",
+    message: "Stock changed. Reload the current balance.",
+    version: 4,
+  });
+  const { user, calls } = await openSalt({
+    [AVAILABLE]: inTurn({ foods: [salt("half")] }, { foods: [] }),
+    "GET /stock?q=&view=all": { foods: [salt("out", 4)] },
+    [CHANGE]: inTurn(CONFLICT, { id: "change" }),
+  });
+  await user.type(screen.getByLabelText("Reason"), "Shelf check");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Refresh stock balance" }),
+  );
+  await screen.findByRole("button", { name: "Edit Out" });
+  expect(screen.getByLabelText("Stock filter")).toHaveDisplayValue("All");
+  expect(screen.getByLabelText("Level")).toHaveDisplayValue("Half");
+  expect(screen.getByLabelText("Reason")).toHaveValue("Shelf check");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  await screen.findByText("Stock change saved.");
+  expect(sent(calls, CHANGE)[1].body).toMatchObject({
+    version: 4,
+    presence: "half",
+  });
+});
+
+test("a saved level stays on screen when the list cannot be read again", async () => {
+  const { user } = await openSalt({
+    [AVAILABLE]: inTurn({ foods: [salt("half")] }, refuse(500, "No list")),
+    [CHANGE]: { id: "change" },
+  });
+  await user.selectOptions(screen.getByLabelText("Level"), "Full");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("No list");
+  expect(screen.getByText("Stock change saved.")).toBeVisible();
+  expect(screen.getByLabelText("Level")).toHaveDisplayValue("Full");
+});

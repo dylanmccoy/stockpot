@@ -566,19 +566,36 @@ def _highest(entries):
     # An undone merge, or a split that gives back what was brought, leaves both foods as if they never met.
     gone = {merge for merge, sums in moved.items() if not any(sums.values())}
     now, highest = {}, {}
-    for change in _standing(entry for entry in entries if entry["merge_id"] not in gone):
+    for change in _standing(_brought([entry for entry in entries if entry["merge_id"] not in gone])):
         for entry in change:
             food = entry["food_id"]
             now[food] = now.get(food, Fraction()) + _difference(entry)
             if entry["action"] == "transfer" and entry is not change[0]:
                 # The first entry is the food that the amount came from.
                 highest[food] = highest.get(food, Fraction()) + highest.pop(change[0]["food_id"], Fraction())
-            counted = entry["action"] in ("recalibrate", "split", "transfer_back")
+            # A share of nothing can still have entries, for its estimate alone.
+            counted = entry["action"] == "recalibrate" or entry["action"] in ("split", "transfer_back") and _difference(entry)
             highest[food] = now[food] if counted else max(now[food], highest.get(food, Fraction()))
         for entry in change:
             if now[entry["food_id"]] <= 0:
                 highest[entry["food_id"]] = Fraction()
     return highest
+
+
+def _brought(entries):
+    """These entries, with a move for each change of a food that had run out, undone only after its merge.
+
+    Its survivor got the amount back, and the merge had none to move.
+    """
+    owner = {entry["id"]: entry["food_id"] for entry in entries}
+    for entry in entries:
+        yield entry
+        came_from = owner.get(entry["reverses_id"], entry["food_id"])
+        if came_from != entry["food_id"]:
+            back = str(_difference(entry))
+            move = {**entry, "action": "transfer", "reverses_id": None, "first_id": entry["id"] + " moved"}
+            yield {**move, "id": move["first_id"], "food_id": came_from, "before_value": back, "after_value": "0"}
+            yield {**move, "id": move["first_id"] + " in", "before_value": "0", "after_value": back}
 
 
 def _difference(entry):

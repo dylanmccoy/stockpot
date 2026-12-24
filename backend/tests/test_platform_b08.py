@@ -348,13 +348,14 @@ def test_level_of_merged_foods(kitchen, pair, last):
     assert kitchen.level(b) == 0.53125
 
 
+@pytest.mark.parametrize("estimated", [False, True])
 @pytest.mark.parametrize(("shares", "levels"), [
     (("250", "300"), (0.25, 0.5)), (("100", "450"), (1, 1)), (("0", "550"), (0, 0.34375))])
-def test_level_after_a_split(kitchen, pair, shares, levels):
+def test_level_after_a_split(kitchen, pair, shares, levels, estimated):
     a, b = pair
     use_most(kitchen, pair)
     merged = kitchen.merge(a, b)
-    kitchen.do(b, "remove", amount="300")
+    kitchen.do(b, "remove", amount="300", estimated=estimated)
     kitchen.split(merged, kitchen.shares(merged, *shares))
     assert (kitchen.on_hand(a), kitchen.on_hand(b)) == shares
     assert (kitchen.level(a), kitchen.level(b)) == levels
@@ -369,6 +370,22 @@ def test_level_of_foods_merged_twice(kitchen):
     assert (kitchen.on_hand(c), kitchen.level(c)) == ("1250", 0.625)
     kitchen.part(later)
     assert (kitchen.level(b), kitchen.level(c)) == (0.53125, 1)
+
+
+@pytest.mark.parametrize(("most", "level"), [("100", 0.25), ("600", 0.171875)])
+def test_an_undo_after_the_merge_brings_the_amount_to_the_survivor(kitchen, pair, most, level):
+    a, b = pair
+    kitchen.count(b, most)
+    if most != "100":
+        kitchen.do(b, "remove", amount="500")
+    kitchen.count(a, "1000")
+    used = kitchen.do(a, "remove", amount="1000")
+    # Nothing is left to move, so the merge has no entry of its own.
+    kitchen.merge(a, b)
+    kitchen.reverse(b, used)
+    assert kitchen.on_hand(b) == "1100"
+    kitchen.do(b, "remove", amount="825")
+    assert (kitchen.on_hand(b), kitchen.level(b)) == ("275", level)
 
 
 def test_reading_levels_is_one_read(kitchen):

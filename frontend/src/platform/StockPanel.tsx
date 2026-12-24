@@ -115,7 +115,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   const [unit, setUnit] = useState("g");
   const [state, setState] = useState("");
   const [basis, setBasis] = useState("");
-  /** The level the cook picked, or null while the form shows the saved one. */
+  /** The level picked or being saved, or null while the form shows the saved one. */
   const [picked, setPicked] = useState<string | null>(null);
   const [estimated, setEstimated] = useState(false);
   const [reason, setReason] = useState("");
@@ -131,6 +131,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       "/stock?q=" + encodeURIComponent(q) + "&view=" + filter,
     );
     if (stock && serial === inventoryRequest.current) setFoods(stock.foods);
+    return stock?.foods;
   }
   useEffect(() => {
     const serial = ++inventoryRequest.current;
@@ -149,7 +150,6 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setUnit("g");
     setState("");
     setBasis("");
-    setPicked(null);
     setEstimated(false);
     setReason("");
   }
@@ -162,6 +162,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setStale(false);
     setNotice("");
     resetDraft();
+    setPicked(null);
   }
   async function show(id: string) {
     selection.current = id;
@@ -171,6 +172,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setStale(false);
     setNotice("");
     resetDraft();
+    setPicked(null);
     await loadHistory(id);
   }
   async function loadHistory(id: string) {
@@ -182,7 +184,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       setHistory(found.changes);
   }
   /** Looking around never waits for a save. The latest choice wins. */
-  async function browse(fn: () => Promise<void>) {
+  async function browse(fn: () => Promise<unknown>) {
     setError("");
     setNotice("");
     try {
@@ -235,7 +237,10 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           resetDraft();
         }
         await load();
-        if (shown()) await loadHistory(food.id);
+        if (shown()) {
+          setPicked(null);
+          await loadHistory(food.id);
+        }
       } catch (e) {
         if (confirmed) throw e;
         const why = whyRefused(e);
@@ -258,6 +263,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     });
   function change(reverse?: Change) {
     if (!food) return;
+    // A reload must not swap the level that is being saved for another device's.
+    if (!reverse && food.mode === "presence") setPicked(presence);
     const u =
       reverse?.unit ?? (food.mode === "presence" ? "presence" : baseUnit(unit));
     const s = reverse?.state ?? (food.mode === "presence" ? "" : state);
@@ -308,6 +315,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   );
   function selectBalance(b: Balance) {
     resetDraft();
+    setPicked(null);
     setUnit(b.unit === "presence" ? "g" : b.unit);
     setState(b.state);
     setBasis(b.basis);
@@ -582,7 +590,13 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                       type="button"
                       onClick={() =>
                         void browse(async () => {
-                          await load();
+                          const listed = await load();
+                          // The food may have left this view, but not the entry.
+                          if (listed && !listed.some((f) => f.id === food.id)) {
+                            setQuery("");
+                            setView("all");
+                            await load("", "all");
+                          }
                           setStale(false);
                         })
                       }
