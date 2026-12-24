@@ -46,10 +46,10 @@ class Output(StrictModel):
     """How the cook split what one batch made, in the unit of its recipe's output."""
 
     scope_id: meals.Identity
-    actual_amount: str = Field(max_length=60)
-    used_amount: str = Field(max_length=60)
-    retained_amount: str = Field(max_length=60)
-    discarded_amount: str = Field(max_length=60)
+    actual_amount: str = Field(max_length=200)
+    used_amount: str = Field(max_length=200)
+    retained_amount: str = Field(max_length=200)
+    discarded_amount: str = Field(max_length=200)
     credit: Credit | None = None
 
 
@@ -131,11 +131,13 @@ def check(outputs, reviewed, batches):
     if len(found) != len(outputs) or any(not reviewed.get(scope) for scope in found):
         raise HTTPException(422, "Split the output of each batch in this cook review once")
     for scope, output in found.items():
-        made, *parts = (quantity(getattr(output, name)) for name in AMOUNTS)
-        if sum(parts, Fraction()) != made:
+        shown = [Fraction(reviewed[scope][name]) for name in ("planned_amount", "needed_amount") if reviewed[scope][name]]
+        made, used, discarded = (quantity(getattr(output, name), *shown) for name in ("actual_amount", "used_amount", "discarded_amount"))
+        left = made - used - discarded  # The screen fills this in as kept.
+        if quantity(output.retained_amount, left) != left:
             raise HTTPException(422, "What was used, kept and thrown away must add up to what was made")
         if output.credit:
-            if not quantity(output.retained_amount):
+            if not Fraction(output.retained_amount):
                 raise HTTPException(422, "Nothing was kept of this batch, so nothing can be added to stock")
             _credited(output, batches[scope])
     return found
@@ -147,7 +149,7 @@ def _credited(output, batch):
     if not unit:
         raise HTTPException(422, f"Stock cannot count “{batch['unit']}”. Record this batch without adding it to stock.")
     info = unit_info(batch["unit"], convention)
-    amount = quantity(output.retained_amount) * (info[2] if info else 1)
+    amount = Fraction(output.retained_amount) * (info[2] if info else 1)
     quantity(str(amount))  # Refuses one too large or too precise for a stock record.
     return amount, unit
 
@@ -201,7 +203,7 @@ def keep(connection, actor, outputs, batches, *, operation_id, reason):
         if output.credit:
             credit = _add(connection, actor, output, batch, created, operation_id, reason)
         made[scope] = {"unit": batch["unit"], "planned_amount": batch["total"], "needed_amount": batch["needed"],
-                       **{name: str(quantity(getattr(output, name))) for name in AMOUNTS}, "credit": credit}
+                       **{name: str(Fraction(getattr(output, name))) for name in AMOUNTS}, "credit": credit}
     return made
 
 
