@@ -90,7 +90,8 @@ def _as_written(line):
 
 
 def _minutes(snapshot, done, timers, recorded, reported, finish_at, now):
-    """A saved schedule says when dinner is ready. Without one, or once that has passed or nothing is left, the diagrams do."""
+    """A saved schedule says when dinner is ready, unless a timer ends later. Without one, or once that has passed or
+    nothing is left, the diagrams do."""
     progress = {}
     for scope_id, document in documents(snapshot).items():
         for action in (document.get("engineering") or {}).get("actions", []):
@@ -105,8 +106,10 @@ def _minutes(snapshot, done, timers, recorded, reported, finish_at, now):
             said = reported.get(name)
             if (scope_id, step_id) in done or said and said["completed_at"]:
                 progress[name] = schedule.Progress(completed=Fraction())
-    found = schedule.remaining(snapshot, recorded, progress, *_timed(timers, now))
-    return -((now - finish_at) // timedelta(minutes=1)) if finish_at and finish_at > now and found != 0 else found
+    left, held = schedule.remaining(snapshot, recorded, progress, *_timed(timers, now))
+    if finish_at and finish_at > now and left != 0:
+        return max(-((now - finish_at) // timedelta(minutes=1)), held)
+    return left
 
 
 def _timed(timers, now):

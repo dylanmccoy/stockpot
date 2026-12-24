@@ -979,6 +979,34 @@ def test_a_timer_that_runs_holds_dinner_back(kitchen, noon):
     assert minutes(client, identity) == 0
 
 
+def test_a_timer_of_a_step_without_an_action_counts(kitchen):
+    client = kitchen.register()
+    made = recipe(client, "rested", method(action("mix", "5", "0"), action("bake", "5", "0", after=["mix"]),
+                                           steps=["temp:rest"]))
+    started = pressed(client, recipe_id=made["id"], timer=timer(step(made, 2), seconds=1800))
+    identity, own = started["id"], scope(client, started["id"])
+    # That step is not done, and the diagram says nothing about it.
+    assert minutes(client, identity) is None
+    saved(check(client, identity, 1, (own, "step", step(made, 2))), 2)
+    assert minutes(client, identity) == 30
+    saved(check(client, identity, 2, *((own, "step", step(made, index)) for index in range(2))), 3)
+    assert minutes(client, identity) == 30
+
+
+def test_a_timer_ends_after_the_schedule(kitchen, noon):
+    client = kitchen.register()
+    made = recipe(client, "late", method(action("simmer", "0", "20"), action("serve", "5", "0", after=["simmer"])))
+    identity = pressed(client, recipe_id=made["id"])["id"]
+    saved(schedule(client, identity, 1, ready_by_at=iso("12:30")), 2)
+    noon.advance(10 * 60)
+    assert minutes(client, identity) == 20
+    # The simmering starts late and takes longer. The serving waits for it.
+    timed(client, identity, 2, scope(client, identity), step(made), 2400)
+    assert minutes(client, identity) == 45
+    noon.advance(60)
+    assert minutes(client, identity) == 44
+
+
 def test_a_schedule_that_nobody_follows_gives_no_minutes(kitchen, noon):
     client = kitchen.register()
     made = dinner(client)
