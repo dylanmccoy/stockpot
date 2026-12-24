@@ -164,9 +164,9 @@ def test_the_steak_dinner_makes_one_list(platform):
 def test_choices_left_out_stay_off_the_list(platform):
     client = platform.register()
     quantity_mode(client, OIL)
-    parsley = food(client, "Parsley")["id"]
+    parsley = food(client, "Parsley root")["id"]
     made = cook(client, "Greens", either("30"),
-                line("5 g parsley (optional)", choice("parsley", parsley, "5"), optional=True))
+                line("5 g parsley (optional)", choice("parsley root", parsley, "5"), optional=True))
     chosen = {**picked(made, 0, 0), **picked(made, 1, 0, included=False, inclusion_explicit=True)}
     found = shop(client, [dish_of(made, selections=chosen)])
     entry, = found["lines"]

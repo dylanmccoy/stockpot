@@ -188,8 +188,8 @@ A physical check that establishes the new working balance or stock level.
 
 **Stock level**:
 How much of a food is left. A food tracked by presence has a word: out, a little, half,
-plenty or full. A counted one has its amount as a part of the most there was since the
-last count or since it ran out.
+plenty or full. A counted one has its amount as a part of the most there was since it
+last ran out. The first count since then is also compared with the package size.
 _Avoid_: status, which is what a recipe's stock check says
 
 **Prepared output**:

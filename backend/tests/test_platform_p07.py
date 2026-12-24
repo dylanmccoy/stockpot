@@ -505,7 +505,7 @@ def saved_card(client, auth, remote, index, *cards):
     """Import a page of several cards and approve the one at `index`."""
     remote.body = "".join(cards).encode()
     draft = client.post("/api/imports/url", headers=auth, json={"operation_id": "first", "url": URL}).json()
-    if index:
+    if index != draft["evidence"]["selected"]:
         draft = client.post(f"/api/imports/{draft['id']}/candidate", headers=auth, json={
             "operation_id": "card", "draft_id": draft["draft_id"], "index": index}).json()
     done = client.post(f"/api/imports/{draft['id']}/approve", headers=auth, json={
@@ -586,10 +586,13 @@ def metadata(title, *lines, step):
 
 
 def twice(sugar, eggs, step):
-    """One recipe that is read as two cards. A title in the page header is ignored, so the visible card has none."""
+    """One recipe that is read as two cards. A title in the page header is ignored, so the visible card has none.
+
+    The page data words each line differently, so nothing shows that both are the same recipe.
+    """
     lines = (sugar, eggs, "100 g butter", "150 g flour")
     return "<header><h1>Cake</h1></header>" + card("", *lines, step=step).replace("<h1></h1>", "") + metadata(
-        "Cake", *lines, step=["Beat the eggs", step])
+        "Cake", *(f"{line}, weighed" for line in lines), step=["Beat the eggs", step])
 
 
 @pytest.mark.parametrize("index", [0, 1])

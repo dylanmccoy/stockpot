@@ -157,7 +157,7 @@ def test_what_an_undo_settles_is_not_asked(kitchen, stocked):
     a, b = stocked
     kitchen.default(a, "50")
     kitchen.default(b, "75")
-    kitchen.relate(a, kitchen.food("Leek"))
+    kitchen.relate(a, kitchen.food("Wild leek"))
     merged = kitchen.merge(a, b)
     kitchen.buy(b, "2", "can")
     kitchen.buy(b)
@@ -309,7 +309,7 @@ def test_a_changed_value_goes_to_the_named_food(kitchen, kind, named, both):
 
 def test_a_manual_choice_of_the_surviving_food(kitchen, stocked):
     a, b = stocked
-    leek, chive, shallot = (kitchen.food(name) for name in ("Leek", "Chives", "Shallots"))
+    leek, chive, shallot = (kitchen.food(name) for name in ("Wild leek", "Wild chives", "Shallots"))
     for food, others in ((leek, (a, b)), (chive, (b,))):
         for each in others:
             kitchen.relate(each, food)
@@ -319,12 +319,12 @@ def test_a_manual_choice_of_the_surviving_food(kitchen, stocked):
         kitchen.send("/learning/override", {"capability": "food.choice", "subject": food, "value": b})
     listed = {row["name"]: (row["label"], row["survivor"]) for row in kitchen.undoable(merged)["bindings"]
               if row["kind"] == "manual_preference"}
-    assert listed == {name: ("independent", "Market scallions") for name in ("Leek", "Chives", "Shallots")}
+    assert listed == {name: ("independent", "Market scallions") for name in ("Wild leek", "Wild chives", "Shallots")}
     assert kitchen.undoable(merged)["separable"]
     shown = kitchen.asked(merged)
     asked = {each["name"]: (each["foods"], each["proposed"]) for each in shown["questions"] if each["kind"] == "manual_preference"}
-    assert asked == {"Leek": ([a, b], None), "Shallots": ([a], a)}
-    assert [row["name"] for row in shown["bindings"] if row["kind"] == "manual_preference"] == ["Chives"]
+    assert asked == {"Wild leek": ([a, b], None), "Shallots": ([a], a)}
+    assert [row["name"] for row in shown["bindings"] if row["kind"] == "manual_preference"] == ["Wild chives"]
     kitchen.split(merged, *kitchen.name_food(merged, a, "manual_preference"))
     assert dict(kitchen.query("SELECT subject,value FROM learning_overrides")) == {leek: a, chive: b, shallot: a}
 
@@ -387,7 +387,7 @@ def receive(kitchen, shopping, amount, line=None):
 def test_the_preview_asks_about_every_blocker(kitchen, stocked):
     """Everything that blocks an undo is a question of a split, with where it came from and where it would go."""
     a, b = stocked
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.relate(a, leek)
     for food, size in ((a, "50"), (b, "75")):
         kitchen.default(food, size)
@@ -443,7 +443,7 @@ def test_each_line_of_a_list_gets_its_food(kitchen, stocked):
 
 def test_each_line_of_a_list_made_since_gets_its_food(kitchen, pair):
     a, b = pair
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     for food in pair:
         kitchen.relate(food, leek)
     merged = kitchen.merge(a, b)
@@ -478,9 +478,9 @@ def test_a_line_that_covers_both_foods_can_become_either(kitchen, mia, pair, cho
 
 @pytest.mark.parametrize("asks", ["a", "leek", "chives"])
 def test_picks_become_a_food_their_ingredient_accepts(kitchen, stocked, asks):
-    """Leeks are satisfied by A alone. Chives satisfy only A, so they fit a line for B while both are one."""
+    """Leeks are satisfied by A alone. Wild chives satisfy only A, so they fit a line for B while both are one."""
     a, b = stocked
-    leek, chives = kitchen.food("Leek"), kitchen.food("Chives")
+    leek, chives = kitchen.food("Wild leek"), kitchen.food("Wild chives")
     kitchen.relate(a, leek)
     kitchen.relate(chives, a)
     merged = kitchen.merge(a, b)
@@ -517,7 +517,7 @@ def test_what_a_plan_keeps_of_a_linked_recipe_gets_its_food(kitchen):
 @pytest.mark.parametrize("archived", [False, True])
 def test_a_recipe_gets_a_revision_with_the_assigned_food(kitchen, stocked, archived):
     a, b = stocked
-    leek, chives = kitchen.food("Leek"), kitchen.food("Chives")
+    leek, chives = kitchen.food("Wild leek"), kitchen.food("Wild chives")
     satisfies = kitchen.relate(a, leek)
     merged = kitchen.merge(a, b)
     stands_in = kitchen.relate(chives, b)
@@ -525,18 +525,18 @@ def test_a_recipe_gets_a_revision_with_the_assigned_food(kitchen, stocked, archi
     def line(**choice):
         return {"food_id": b, "amount": {"value": "10", "unit": "g"}, **choice}
     soup = kitchen.recipe("Soup", line(food="Garden scallions"), line(food="Market scallions"),
-                          line(food="Market scallions", satisfaction={"requested_food": "Leek", "relation_id": satisfies}),
-                          line(food="Chives", food_id=chives, satisfaction={"requested_food": "Garden scallions", "relation_id": stands_in}))
+                          line(food="Market scallions", satisfaction={"requested_food": "Wild leek", "relation_id": satisfies}),
+                          line(food="Wild chives", food_id=chives, satisfaction={"requested_food": "Garden scallions", "relation_id": stands_in}))
     if archived:
         assert kitchen.client.post(f"/api/recipes/{soup['id']}/archive", json={"operation_id": "away", "base_revision": soup["revision_id"]}).is_success
     asked = kitchen.questions(merged, "recipe_revision")
     assert [(each["foods"], each["proposed"], each["line"]) for each in asked] == [
-        ([a, b], a, "100 g Garden scallions"), ([a], a, "100 g Market scallions"), ([b], b, "100 g Chives")]
+        ([a, b], a, "100 g Garden scallions"), ([a], a, "100 g Market scallions"), ([b], b, "100 g Wild chives")]
     kitchen.split(merged, *({"id": each["id"], "food_id": each["proposed"]} for each in asked))
     shown = kitchen.get(f"/recipes/{soup['id']}")
     choices = [only(only(each["interpretation"]["requirements"])["choices"]) for each in shown["document"]["ingredients"]]
     assert [(each["food_id"], each["food"]) for each in choices] == [
-        (a, "Garden scallions"), (b, "Market scallions"), (a, "Garden scallions"), (chives, "Chives")]
+        (a, "Garden scallions"), (b, "Market scallions"), (a, "Garden scallions"), (chives, "Wild chives")]
     assert choices[3]["satisfaction"]["requested_food"] == "Market scallions"
     assert (shown["number"], bool(shown.get("archived"))) == (2, archived) and shown["revision_id"] != soup["revision_id"]
     old, = kitchen.query("SELECT document FROM revisions WHERE id=?", soup["revision_id"])
@@ -568,7 +568,7 @@ def test_an_outstanding_line_takes_from_its_assigned_food(kitchen, stocked):
 
 def test_a_line_for_a_third_food_takes_from_its_assigned_food(kitchen, stocked):
     a, b = stocked
-    chives, = kitchen.named("Chives")
+    chives, = kitchen.named("Wild chives")
     kitchen.stock(chives, "500")
     kitchen.relate(chives, a)
     merged = kitchen.merge(a, b)
@@ -770,7 +770,7 @@ def test_a_reopened_review_says_what_its_food_has(kitchen, stocked):
 def test_an_assigned_line_takes_the_form_it_asks_for(kitchen, pair):
     """The review planned chives. B is on hand as it is and chopped, and the recipe asks for chopped."""
     a, b = pair
-    chives = kitchen.food("Chives", form="chopped")
+    chives = kitchen.food("Wild chives", form="chopped")
     kitchen.track(chives, "quantity")
     kitchen.relate(chives, a)
     kitchen.stock(b, "100")
@@ -871,7 +871,7 @@ def test_a_second_split_remembers_the_first_answer(kitchen, pair, second):
     """A satisfies B and has the only measurement. A line for B was planned with chives and assigned to A."""
     foods = dict(zip("abc", (*pair, *kitchen.named("Corner scallions"))))
     a, b, _ = foods.values()
-    chives, = kitchen.named("Chives")
+    chives, = kitchen.named("Wild chives")
     for food in (*foods.values(), chives):
         kitchen.stock(food, "500")
     entry(kitchen, a, "80", "before")
@@ -900,7 +900,7 @@ def test_a_second_split_remembers_the_first_answer(kitchen, pair, second):
 @pytest.mark.parametrize("mode", ["always", "untracked"])
 def test_a_line_that_takes_nothing_names_its_assigned_food(kitchen, pair, mode):
     a, b = pair
-    chives, = kitchen.named("Chives")
+    chives, = kitchen.named("Wild chives")
     kitchen.stock(chives, "90")
     kitchen.track(a, mode)
     kitchen.track(b, "quantity")
@@ -985,7 +985,7 @@ def test_a_routed_line_shows_its_food(kitchen, stocked):
 def test_the_newest_split_answers_a_line(kitchen, stocked):
     """A stands in for B and chives for A. A line for B planned with chives may become either, until A cannot stand in."""
     a, b = stocked
-    chives = kitchen.food("Chives")
+    chives = kitchen.food("Wild chives")
     kitchen.relate(a, b)
     kitchen.relate(chives, a)
     soup = kitchen.cook("Soup", (b, "30"))
@@ -1060,11 +1060,11 @@ def test_a_routed_choice_counts_for_its_food_only(kitchen, pair):
 @pytest.mark.parametrize("answer", ["a", None])
 def test_a_routed_substitution_counts_for_its_food(kitchen, pair, answer):
     a, b = pair
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     relation = kitchen.relate(a, leek, kind="substitute", quantity_factor="1", requested_unit="g", substitute_unit="g")
     merged = kitchen.merge(a, b)
     kitchen.recipe("Soup", {"food": "Market scallions", "food_id": b, "amount": {"value": "10", "unit": "g"}, "substitution": {
-        "requested_food": "Leek", "relation_id": relation, "quantity_factor": "1", "requested_amount": {"value": "10", "unit": "g"}},
+        "requested_food": "Wild leek", "relation_id": relation, "quantity_factor": "1", "requested_amount": {"value": "10", "unit": "g"}},
         "selection_evidence": {"suggestion": None, "alternatives": [b, "food:garlic"]}})
     question = only(kitchen.questions(merged, "learned_preference"))
     assert question["capability"] == "food.substitution"
@@ -1248,7 +1248,7 @@ def test_another_members_learning_counts_for_neither(kitchen, mia, stocked, merg
 
 def test_a_later_merge_is_ended_first(kitchen, stocked, changed):
     a, b = stocked
-    leek, = kitchen.named("Leek")
+    leek, = kitchen.named("Wild leek")
     body = kitchen.split_body(changed, kitchen.shares(changed))
     later = kitchen.merge(b, leek)
     shown = kitchen.asked(changed)
@@ -1257,7 +1257,7 @@ def test_a_later_merge_is_ended_first(kitchen, stocked, changed):
     assert kitchen.ask_split(changed, body).json()["detail"]["code"] == "preview_changed"
     refused = kitchen.ask_split(changed, kitchen.split_body(changed))
     assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "blocked")
-    assert "Market scallions → Leek" in refused.json()["detail"]["message"]
+    assert "Market scallions → Wild leek" in refused.json()["detail"]["message"]
     assert kitchen.dump() == before
     kitchen.part(later)
     kitchen.split(changed, kitchen.shares(changed))
@@ -1300,7 +1300,7 @@ def test_two_splits_at_once_make_one(kitchen, mia, stocked, changed, key):
 def test_an_older_merge_sees_the_assigned_shares(kitchen, stocked, shares):
     """A and C become B. The second merge is split, also with the amounts that A and B had, so what B has is not what the first left."""
     a, b = stocked
-    c, = kitchen.named("Leek")
+    c, = kitchen.named("Wild leek")
     kitchen.stock(c, "0")
     first = kitchen.merge(a, b)
     second = kitchen.merge(c, b)
@@ -1322,7 +1322,7 @@ def test_an_older_merge_sees_the_assigned_shares(kitchen, stocked, shares):
 def test_answers_that_do_not_fit_are_refused(kitchen, stocked, changed):
     a, b = stocked
     question = only(kitchen.questions(changed))["id"]
-    third = kitchen.food("Leek")
+    third = kitchen.food("Wild leek")
     # Numbers that leave something over or go beyond what is there keep the question open.
     for shares, left in (((  "101", "160"), "-1"), (("100", "100"), "60")):
         answer = kitchen.shares(changed, *shares)
@@ -1395,7 +1395,7 @@ def everything_open(kitchen, mia):
     """A merge whose split writes to every table that one can write to, and its answers."""
     a, b = full_kitchen(kitchen, mia)
     kitchen.track(a, "quantity")
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.relate(a, leek)
     merged = kitchen.merge(a, b, "redirect")
     kitchen.track(b, "quantity")

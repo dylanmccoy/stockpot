@@ -45,7 +45,7 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):
     url = {"url": "https://example.org/soup"}
     stock(alice)
     for n, line in zip(("one", "two"), soup["document"]["ingredients"]):
-        food(alice, f"Zebra {n}", operation=f"food-{n}")
+        food(alice, f"Xyzzy {n}", operation=f"food-{n}")
         for path, body in (
                 ("/api/evaluation-runs", {"manifest_id": "p09", "baseline": "platform_cards"}),
                 (f"/api/recipes/{soup['id']}/food-proposals",
@@ -58,7 +58,7 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):
         "operation_id": "recount", "food_id": "food:butter", "action": "recalibrate", "version": 1,
         "amount": "500", "unit": "g", "reason": "Counted again"}).status_code == 200
 
-    replies = (("foods", alice.get("/api/catalog/search", params={"q": "zebra"}).json()),
+    replies = (("foods", alice.get("/api/catalog/search", params={"q": "xyzzy"}).json()),
                ("history", alice.get("/api/catalog/foods/food:butter").json()["knowledge"]),
                ("runs", alice.get("/api/evaluation-runs").json()),
                ("proposals", alice.get(f"/api/recipes/{soup['id']}/food-proposals").json()),

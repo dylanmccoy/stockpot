@@ -25,6 +25,7 @@ from tests.platform_fixtures import clock, purge_preview, queue
 from tests.test_platform_p20 import PAGE as IMPORT_PAGE
 
 ONION, RED_ONION, YELLOW_ONION, GREEN_ONION = "food:onion", "food:red-onion", "food:yellow-onion", "food:green-onion"
+WHITE_ONION = "food:white-onion"
 STALE_WORDING = "1 red onion, sliced"
 LINES = {
     "onion": "1 onion", "red": "1 red onion", "cream": "1 cup cream", "alt": "1 onion or 2 shallots",
@@ -180,10 +181,10 @@ def test_request_freezes_comparison(bench):
     frozen = view["frozen"]
     assert (frozen["text"], frozen["wanted"], frozen["required_form"], frozen["alternatives"]) == (
         "1 onion", "onion", None, [])
-    assert offered(view) == {ONION: "exact", RED_ONION: "satisfies", YELLOW_ONION: "satisfies"}
-    assert refused(view) == {GREEN_ONION: "different"}
+    assert offered(view) == {ONION: "exact", RED_ONION: "satisfies", WHITE_ONION: "satisfies", YELLOW_ONION: "satisfies"}
+    assert refused(view) == {GREEN_ONION: "different", "food:onion-powder": "different"}
     assert view["versions"] == {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1",
-                                "shortlist": "1", "parser": "ingredient-rules-7"}
+                                "shortlist": "2", "parser": "ingredient-rules-7"}
     assert view["ranking"]["state"] == "queued" and view["ranking"]["attempt"] == 1
 
     added = bench.food("Onion flakes")
@@ -214,8 +215,10 @@ def test_empty_shortlist(bench):
 
 @pytest.mark.parametrize("line,classes,excluded", [
     (LINES["red"], {RED_ONION: "exact"}, {ONION: "broader", GREEN_ONION: "different", YELLOW_ONION: "different"}),
-    (LINES["cream"], {"food:cream": "exact", "food:heavy-cream": "satisfies"}, {}),
-    (LINES["shallot"], {ONION: "similar", RED_ONION: "similar", YELLOW_ONION: "similar"}, {GREEN_ONION: "different"}),
+    (LINES["cream"], {"food:cream": "exact", "food:heavy-cream": "satisfies",
+                      "food:double-cream": "satisfies", "food:whipping-cream": "satisfies"}, {}),
+    (LINES["shallot"], {
+        "food:shallot": "similar", ONION: "similar", RED_ONION: "similar", WHITE_ONION: "similar", YELLOW_ONION: "similar"}, {GREEN_ONION: "different"}),
     (("2 cloves garlic", reading("garlic", form_constraint="fresh")), {"food:garlic": "exact"},
      {"food:garlic-powder": "form"}),
 ])
@@ -253,7 +256,7 @@ def test_similar_names_do_not_cut_off_a_more_specific_food(bench):
         bench.food(f"Onion test {number:02}")
     for query in ("onion", "onions"):
         found = bench.alice.get("/api/catalog/search", params={"q": query}).json()
-        assert [food["id"] for food in found["foods"][:3]] == [ONION, RED_ONION, YELLOW_ONION]
+        assert [food["id"] for food in found["foods"][:4]] == [ONION, RED_ONION, WHITE_ONION, YELLOW_ONION]
         assert found["foods_truncated"] is True and len(found["foods"]) == 20
     _, view = bench.propose(rank=False)
     assert offered(view)[YELLOW_ONION] == "satisfies"
@@ -274,7 +277,7 @@ def test_comparison_groups(bench):
     frozen = view["frozen"]
     assert [other["food"] for other in frozen["alternatives"]] == ["shallots"]
     assert {food["name"] for food in frozen["candidates"] if food["match"] == "satisfies"} == {
-        "Red onion", "Yellow onion"}
+        "Red onion", "White onion", "Yellow onion"}
     assert not {food["name"].lower() for food in frozen["candidates"]} & {"shallot", "shallots"}
 
 
@@ -402,6 +405,7 @@ def test_request_sends_only_the_question(bench):
         "line": "1 onion or 2 shallots", "wanted": "onion", "form": None, "alternatives": ["shallots"],
         "candidates": [{"id": ONION, "name": "Onion", "form": "fresh"},
                        {"id": RED_ONION, "name": "Red onion", "form": "fresh"},
+                       {"id": WHITE_ONION, "name": "White onion", "form": ""},
                        {"id": YELLOW_ONION, "name": "Yellow onion", "form": "fresh"}]}
 
 
@@ -647,7 +651,7 @@ def test_manual_choice_without_provider(tmp_path, queue, clock):
             recipe, view = bench.propose()
             assert view["ranking_blocked"] == reason
             assert view["configured"] is (reason is None)
-            assert bench.alice.get("/api/catalog/search?q=yellow").json()["foods"][0]["id"] == YELLOW_ONION
+            assert bench.alice.get("/api/catalog/search?q=yellow onion").json()["foods"][0]["id"] == YELLOW_ONION
             approved = bench.approve(view, YELLOW_ONION).json()
             assert approved["decision"]["origin"] == "manual" and approved["decision"]["rank"] is None
             assert bench.read(recipe)["number"] == 2
@@ -691,7 +695,7 @@ def test_approval_never_counts_an_unread_unit(bench, line, food, left):
     ("2 onions", ONION, "2", None),
     ("2 onions", YELLOW_ONION, "2", None),
     ("3 large ripe onions", ONION, "3", None),
-    ("1 peeled white onion", ONION, "1", None),
+    ("1 peeled purple onion", ONION, "1", None),
     ("3 cloves garlic", "food:garlic", "3", "clove"),
     ("2 cups cold milk", "food:milk", "2", "cup"),
     ("1 cup peeled and finely diced onion", ONION, "1", "cup"),
@@ -701,7 +705,7 @@ def test_approval_never_counts_an_unread_unit(bench, line, food, left):
     ("1 cup onion cooked and cooled overnight", ONION, "1", "cup"),
     ("1 cup milk hot and simmering", "food:milk", "1", "cup"),
     ("1 cup green onion leaves and tender stalks", GREEN_ONION, "1", "cup"),
-    ("1 cup half and half", "food:cream", "1", "cup"),
+    ("1 cup half and half", "food:half-and-half", "1", "cup"),
 ])
 def test_approval_keeps_an_amount_it_can_read(bench, line, food, value, unit):
     recipe, view = bench.propose(line, rank=False)
@@ -912,7 +916,7 @@ def test_observations(bench):
     assert all(event["choice"] == "deliberate" for event in events(bench))
     selected, = events(bench, "food.selected")
     assert (selected["result"], selected["suggestion"], selected["alternatives"]) == (
-        ONION, YELLOW_ONION, [RED_ONION, YELLOW_ONION])
+        ONION, YELLOW_ONION, [RED_ONION, WHITE_ONION, YELLOW_ONION])
     requested = events(bench, "food_proposal.requested")[0]
     assert (requested["source"], requested["revision"]) == (ranked["recipe_id"], ranked["revision_id"])
 
@@ -921,7 +925,7 @@ def test_satisfied_event_without_ranking(bench):
     _, view = bench.propose(rank=False)
     assert bench.approve(view, RED_ONION).status_code == 200
     satisfied, = events(bench, "food.satisfied")
-    assert (satisfied["suggestion"], satisfied["alternatives"]) == (None, [ONION, YELLOW_ONION])
+    assert (satisfied["suggestion"], satisfied["alternatives"]) == (None, [ONION, WHITE_ONION, YELLOW_ONION])
 
 
 # --- Source conflict ---------------------------------------------------------

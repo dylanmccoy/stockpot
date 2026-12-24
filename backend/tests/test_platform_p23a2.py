@@ -201,7 +201,7 @@ def test_two_passes_make_six_independent_attempts(bench):
     for case in queued["cases"]:
         assert case["versions"] == {
             "workflow": "constrained-selection/1", "prompt": "1", "schema": "1", "validator": "1",
-            "preprocessing": "recipe-cards/3", "scorer": "recipe-lines/1", "request": "evaluation-request/1"}
+            "preprocessing": "recipe-cards/4", "scorer": "recipe-lines/1", "request": "evaluation-request/1"}
         sent = next(body for body in bench.queue.submissions
                     if body["payload"]["messages"][1]["content"] == case["messages"][1]["content"])
         assert sent["payload"]["messages"] == case["messages"] and sent["task"] == CONSTRAINED

@@ -87,6 +87,8 @@ class Blocks(HTMLParser):
         self.kind = "text"
         self.level = None
         self.item_depth = 0
+        self.lists = []  # The lists that are open, by number.
+        self.list_count = 0
         self.ignored = []
 
     def flush(self):
@@ -97,8 +99,10 @@ class Blocks(HTMLParser):
                 raise ValueError("Source block is too long")
             if len(self.spans) >= MAX_SPANS:
                 raise ValueError("Too many source blocks")
-            self.spans.append({"locator": len(self.spans), "kind": "item" if self.item_depth and self.kind != "heading" else self.kind, "text": value,
-                               **({"level": self.level} if self.level else {})})
+            kind = "item" if self.item_depth and self.kind != "heading" else self.kind
+            self.spans.append({"locator": len(self.spans), "kind": kind, "text": value,
+                               **({"level": self.level} if self.level else {}),
+                               **({"list": self.lists[-1]} if kind == "item" and self.lists else {})})
         self.kind = "text"
         self.level = None
 
@@ -112,6 +116,9 @@ class Blocks(HTMLParser):
             self.ignored.append(tag)
         elif tag in BLOCKS:
             self.flush()
+            if tag in {"ul", "ol"}:
+                self.list_count += 1
+                self.lists.append(self.list_count)
             if tag == "li":
                 self.item_depth += 1
             self.kind = "heading" if re.fullmatch(r"h[1-6]", tag) else "item" if tag == "li" else "text"
@@ -126,6 +133,8 @@ class Blocks(HTMLParser):
             return
         if tag in BLOCKS:
             self.flush()
+            if tag in {"ul", "ol"} and self.lists:
+                self.lists.pop()
             if tag == "li":
                 self.item_depth = max(0, self.item_depth - 1)
 
