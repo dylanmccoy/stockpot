@@ -468,10 +468,22 @@ def test_each_is_as_written_even_for_the_whole_line(line, text):
     assert len(written([line], text)) == 1 and isinstance(written([line], text)[0], str)
 
 
-@pytest.mark.parametrize("line", ["1 tbsp butter, plus more for the skillet", "1 tbsp butter, plus extra", "1 tbsp butter and additional for the pan"])
+@pytest.mark.parametrize("line", ["1 tbsp butter, plus more for the skillet", "1 tbsp butter, plus extra", "1 tbsp butter and additional for the pan",
+                                  *(f"1 tbsp butter, {more}" for more in (
+                                      "plus some for the pan", "plus a little for the skillet", "plus a knob for frying", "as needed", "plus butter for frying",
+                                      "at least", "to start", "for the first batch", "plus 1 tsp for the pan", "with a little for the pan"))])
 def test_a_line_with_more_of_it_has_no_total(line):
     found = step_details.read(document([line, "2 eggs"], ["Melt 1 tbsp butter in a large skillet. Add a few dumplings.", "Cook the rest, adding more butter."]), "2")
     assert [shown(each["amount"]) for each in found[0]["written_amounts"]] == [None]
+
+
+@pytest.mark.parametrize("line,text", [
+    ("2 tbsp butter, softened", "Beat 2 tbsp butter like mousse"), ("2 tbsp oil, divided", "Whisk 2 tbsp oil like mousse"),
+    ("1 lb potatoes, peeled and cut into 1-inch chunks", "Boil 1 lb potatoes until a knife slides in"),
+    ("1 cup walnuts, toasted and chopped", "Fold 1 cup walnuts into the batter with zest"),
+])
+def test_a_line_that_says_how_it_is_prepared_has_a_total(line, text):
+    assert [amount for _, _, amount in written([line], text)] == [{"2": "4 tbsp", "1": "2 lb" if "lb" in line else "2 cup"}[line[0]]]
 
 
 def test_an_amount_that_ends_a_step_is_read():
@@ -496,7 +508,8 @@ def test_a_written_amount_follows_the_diagram():
     assert reading("Melt 20 g butter", "Add 70 g butter", "2", fixed) == ["20 g", "70 g"]
     even = graph(("s0", {"quantity": "30"}), ("s1", {"remainder": True}))
     assert reading("Melt 20 g butter", "Add 70 g butter", "2", even) == ["40 g", "140 g"]
-    assert reading("Spread 10 g butter on the toast", "Bake", "2", even) == ["20 g"]
+    for text in ("Spread 10 g butter on the toast", "Stir in 10 g butter and serve", "Roll out the dough with 10 g butter"):
+        assert reading(text, "Bake", "2", even) == ["20 g"]
     assert reading("Spread 10 g butter on the toast", "Bake", "2") == [None]
     custom = graph(("s0", {"scale_mode": "custom", "custom_factor": "3"}), total=None)
     assert reading("Spread 10 g butter on the toast", "Bake", "2", custom) == ["30 g"]

@@ -13,7 +13,7 @@ from platform_app.engineering import allocated, resolved_inputs
 from platform_app.ingredient_models import Amount
 from platform_app.ingredient_parser import COUNTED, UNITS, unreadable
 from platform_app.plan_lines import factor, held_scale, recipe_factor, scale_amount, states_line
-from platform_app.step_names import ADVERBS, FUNCTION, MADE, MEASURE_WORDS, NEUTRAL, Book, Mention, gap, ingredient, words
+from platform_app.step_names import ADVERBS, DESCRIBING, FUNCTION, MADE, MEASURE_WORDS, NEUTRAL, Book, Mention, gap, ingredient, words
 from platform_app.step_text import GLYPHS, ONES, PARTS, TENS, Written, before, timed, times, written
 from platform_app.units import unit_info
 
@@ -68,8 +68,10 @@ _OPEN_LINE = re.compile(
     r"\b(?:divided|half(?!\s*-?\s*(?:and|&)\b)|third|quarter|rest|some|part|more|additional|reserved?|separated|remaining|"
     r"plus\s+(?:some|a\b|extra)|to\s+taste|(?:as|if|or|when)\s+(?:needed|desired|required|necessary)|"
     rf"optional\w*\s+for|{_EXTRA})\b", re.I)
-# "1 tbsp butter, plus more for the pan" does not say how much there is in all. "Divided" does.
-_NO_TOTAL = re.compile(rf"\b(?:more|additional|{_EXTRA})\b", re.I)
+# What may follow the food of a line that says how much there is in all: "softened", "peeled and cut into 1-inch chunks",
+# "divided". Anything else, such as "plus some for the pan", may mean more of it.
+_TAIL = re.compile(r"[,(;+]|\b(?:plus|and|with|for|as|to|or)\b(?!\s*\d)", re.I)
+_HANDLED = DESCRIBING | ADVERBS | MEASURE_WORDS | {"divided", "separated", "and", "into", "at", "in"}
 
 
 # Said in a later step, these repeat the steps before it. Only a veto: what proves an amount is in `_Recipe._scaling`.
@@ -102,7 +104,7 @@ _PLACED = frozenset("in into onto on over under until around through inside".spl
 # In the sentence of an amount, these say that it goes into one piece or serving. Only for a drawn ingredient, whose
 # amounts scale unless something says otherwise.
 _PIECE = re.compile(
-    r"\b(?:(?:shap|fill|stuff|scoop|wrap|roll|spoon|ladl|mound|portion|plat|serv)(?:e|es|s|ed|ing)?|patt(?:y|ies)|(?:meat)?balls?|shells?|tacos?|"
+    r"\b(?:(?:shap|fill|stuff|scoop|wrap|ladl|mound|portion)(?:e|es|s|ed|ing)?|patt(?:y|ies)|(?:meat)?balls?|shells?|tacos?|"
     r"tortillas?|wrappers?|buns?|burgers?|sandwich(?:es)?|omelet(?:te)?s?|pancakes?|crepes?|plates?|glass(?:es)?|muffins?|ramekins?|servings?|"
     r"portions?|dumplings?|cookies?|slices?)\b", re.I)
 _NOT_ALL = re.compile(r"\bnot\s+(?:need|use|want|require)\b", re.I)
@@ -438,6 +440,14 @@ def _stated(line, item):
     return amounts[0] if all(_units(amount) == _units(amounts[0]) for amount in amounts) else None
 
 
+def _in_all(line, item, convention):
+    """What a line comes to in all, as `_total` gives it, or None where there may be more of it."""
+    tail, amount = _TAIL.search(line["text"]), _stated(line, item)
+    if not amount or (tail and any(word.text not in _HANDLED and not word.text.endswith("ed") for word in words(line["text"][tail.start():]))):
+        return None
+    return _total(_units(amount), convention)
+
+
 def _whole_line(line, item):
     """The amount of a line that one step can take whole. "Divided" and "plus more" leave it open."""
     amount = _stated(line, item)
@@ -521,9 +531,7 @@ class _Recipe:
         self.drawn = self._draw(graph)
         self.used = self._uses()
         # What each line comes to in all, where it says so.
-        self.totals = {line["id"]: total for line in self.lines
-                       if not _NO_TOTAL.search(line["text"]) and (stated := _stated(line, self.items[line["id"]]))
-                       and (total := _total(_units(stated), self.convention))}
+        self.totals = {line["id"]: total for line in self.lines if (total := _in_all(line, self.items[line["id"]], self.convention))}
         self.accounted = self._accounted()
         # The lists that hold most of a line, as (step, list).
         self.taken = {(step.identity, place.listed) for step in self.steps for place in step.amounts
@@ -601,13 +609,13 @@ class _Recipe:
             return None
         mention = step.named.get(identity)
         if (not whole or not mention or identity in step.unsure or self.used[identity] != [step.identity]
-                or self._one_of_several(mention, whole)):
+                or self._is_one_of_more(mention, whole)):
             return None
         scaling = recipe_factor(drawn.line, drawn.inputs, drawn.total, self.multiplier, self.convention) if drawn else self.multiplier
         return _units(whole), _scaled(whole, scaling)
 
     @staticmethod
-    def _one_of_several(mention: Mention, whole):
+    def _is_one_of_more(mention: Mention, whole):
         """"The egg" where the line has three."""
         return mention.single and whole.get("unit") is None and any(high > 1 for _, high, _ in _units(whole))
 
