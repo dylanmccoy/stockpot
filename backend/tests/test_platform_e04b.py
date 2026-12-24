@@ -12,7 +12,7 @@ from platform_app import meal_plan
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import (fail_after_write, food, installation, platform, race_writes,
+from tests.platform_fixtures import (as_saved, fail_after_write, food, installation, platform, race_writes,
                                      recipe, restore_backup, stock)
 from tests.test_platform_e04a2 import lasagna, promoted
 
@@ -1220,7 +1220,7 @@ def test_review_leaves_parent_and_cooks_unchanged(platform):
     saved(client, meal, plan["version"], [choice(path, newer)])
 
     assert (rows(platform, "SELECT * FROM cook_records"), rows(platform, "SELECT * FROM cook_reviews")) == cooks
-    assert client.get("/api/recipes/" + meal["id"]).json() == meal
+    assert as_saved(client.get("/api/recipes/" + meal["id"]).json()) == meal
     old = client.get(f"/api/recipes/{red['id']}/history").json()["revisions"][-1]
     assert old["id"] == red["revision_id"] and old["document"] == red["document"]
 

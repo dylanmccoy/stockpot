@@ -292,7 +292,11 @@ test.describe("household measurements", () => {
           unit: "g",
         },
       ]);
-      expect(await get("/recipes/" + recipe.id)).toEqual(recipe);
+      expect(await get("/recipes/" + recipe.id)).toEqual({
+        ...recipe,
+        scale: "1",
+        step_details: [],
+      });
       expect(await get("/stock")).toEqual(balances);
       expect(await get("/stock/history/food:butter")).toEqual(history);
     });

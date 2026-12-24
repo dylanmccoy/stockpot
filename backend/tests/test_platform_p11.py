@@ -11,6 +11,7 @@ from platform_app.measurements import (
     Temperature,
 )
 from platform_app.units import sum_amounts, unit_info
+from tests.platform_fixtures import as_saved
 from platform_app.interchange import export_document, parse_interchange, remap_for_import
 
 
@@ -87,7 +88,7 @@ def test_authenticated_read_only_conversion_and_portable_convention(tmp_path):
         personal = client.post(url, headers=auth, json={"mode": "personal"}).json()
         assert personal["lines"][recipe["document"]["ingredients"][0]["id"]][0]["text"] == "250 ml"
         assert client.post(url, headers=auth, json={"scale": "1/0"}).status_code == 422
-        assert client.get("/api/recipes/" + recipe["id"], headers=auth).json() == recipe
+        assert as_saved(client.get("/api/recipes/" + recipe["id"], headers=auth).json()) == recipe
         for fmt in ("yaml", "json"):
             document = parse_interchange(fmt, export_document(recipe["document"], fmt))
             imported, _ = remap_for_import(document)

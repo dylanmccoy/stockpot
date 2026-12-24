@@ -1,0 +1,162 @@
+{
+  "version": "step-details-1",
+  "about": "Places count Unicode code points. `doubled` is the amount at scale 2, or null where it is as written.",
+  "cases": [
+    {
+      "text": "Heat 1 tbsp olive oil for 5 to 7 minutes.",
+      "ingredients": [
+        "3 tbsp olive oil"
+      ],
+      "times": [
+        {
+          "start": 26,
+          "end": 40,
+          "said": "5 to 7 minutes",
+          "min_seconds": 300,
+          "max_seconds": 420
+        }
+      ],
+      "written_amounts": [
+        {
+          "start": 5,
+          "end": 11,
+          "said": "1 tbsp",
+          "doubled": "2 tbsp"
+        }
+      ]
+    },
+    {
+      "text": "Bake for about 25-30 minutes.",
+      "ingredients": [],
+      "times": [
+        {
+          "start": 15,
+          "end": 28,
+          "said": "25-30 minutes",
+          "min_seconds": 1500,
+          "max_seconds": 1800
+        }
+      ],
+      "written_amounts": []
+    },
+    {
+      "text": "Sauté 🧅 for 25–30 minutes.",
+      "ingredients": [],
+      "times": [
+        {
+          "start": 12,
+          "end": 25,
+          "said": "25–30 minutes",
+          "min_seconds": 1500,
+          "max_seconds": 1800
+        }
+      ],
+      "written_amounts": []
+    },
+    {
+      "text": "Flambé the crème brûlée 👩‍🍳 with 2 tbsp café liqueur for 1½ hours.",
+      "ingredients": [
+        "2 tbsp café liqueur"
+      ],
+      "times": [
+        {
+          "start": 57,
+          "end": 65,
+          "said": "1½ hours",
+          "min_seconds": 5400,
+          "max_seconds": 5400
+        }
+      ],
+      "written_amounts": [
+        {
+          "start": 33,
+          "end": 39,
+          "said": "2 tbsp",
+          "doubled": "4 tbsp"
+        }
+      ]
+    },
+    {
+      "text": "Sauté the jalapeño, add ½ cup milk 🥛 and rest half an hour.",
+      "ingredients": [
+        "1/2 cup milk"
+      ],
+      "times": [
+        {
+          "start": 46,
+          "end": 58,
+          "said": "half an hour",
+          "min_seconds": 1800,
+          "max_seconds": 1800
+        }
+      ],
+      "written_amounts": [
+        {
+          "start": 24,
+          "end": 29,
+          "said": "½ cup",
+          "doubled": "1 cup"
+        }
+      ]
+    },
+    {
+      "text": "🇫🇷 Whisk 1 ½ cups flour with 2 eggs, then wait 1 hour 10 minutes.",
+      "ingredients": [
+        "1 1/2 cups flour",
+        "2 eggs"
+      ],
+      "times": [
+        {
+          "start": 47,
+          "end": 64,
+          "said": "1 hour 10 minutes",
+          "min_seconds": 4200,
+          "max_seconds": 4200
+        }
+      ],
+      "written_amounts": [
+        {
+          "start": 9,
+          "end": 17,
+          "said": "1 ½ cups",
+          "doubled": "3 cup"
+        },
+        {
+          "start": 29,
+          "end": 30,
+          "said": "2",
+          "doubled": "4"
+        }
+      ]
+    },
+    {
+      "text": "Purée 🍅🍅 with ⅓ cup crème fraîche and 1 cup water for a minute.",
+      "ingredients": [
+        "1/3 cup creme fraiche"
+      ],
+      "times": [
+        {
+          "start": 55,
+          "end": 63,
+          "said": "a minute",
+          "min_seconds": 60,
+          "max_seconds": 60
+        }
+      ],
+      "written_amounts": [
+        {
+          "start": 15,
+          "end": 20,
+          "said": "⅓ cup",
+          "doubled": "2/3 cup"
+        },
+        {
+          "start": 39,
+          "end": 44,
+          "said": "1 cup",
+          "doubled": null
+        }
+      ]
+    }
+  ]
+}

@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app.database import write_transaction
 from tests.test_platform_p01 import app, client, register, save
-from tests.platform_fixtures import purge_preview
+from tests.platform_fixtures import as_saved, purge_preview
 
 
 def action(client, auth, recipe, name, key, **fields):
@@ -48,7 +48,7 @@ def test_compare_restore_and_fork(client, app):
     assert action(client, auth, restored, "variants", "fork", revision_id=second["revision_id"], title="New soup").json() == fork
     fork["document"]["title"] = "Edited variant"
     assert save(client, auth, "fork-edit", fork["document"], fork["id"], fork["revision_id"]).status_code == 200
-    assert client.get(base, headers=auth).json() == restored
+    assert as_saved(client.get(base, headers=auth).json()) == restored
     assert len(client.get(base + "/history", headers=auth).json()["related"]) == 2
     assert client.get(base + "/history", headers=auth).json()["revisions"][-1]["document"]["title"] == "Soup"
     assert action(client, auth, third, "restore", "stale", revision_id=first["revision_id"]).status_code == 409
