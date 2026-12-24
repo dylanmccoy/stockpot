@@ -1,11 +1,12 @@
 # Remaining order
 
-Two feature tickets and eight household tickets come before the five release checks. The [roadmap](README.md) defines prerequisites and says what is ready. The [implementer guide](../implementation-audit.md) says how hard each ticket is.
+Two feature tickets, eight household tickets and 37 [release design](../release-design.md) tickets come before the five release checks. The [roadmap](README.md) defines prerequisites and says what is ready. The [implementer guide](../implementation-audit.md) says how hard each ticket is.
 
 | Stage | Order | Done when |
 | --- | --- | --- |
 | Feature | [P13B2](P13B2.md) → [P23A3](P23A3.md) | Both have merged |
 | Household use | [H01](H01.md), [H05](H05.md), [H06](H06.md) and [H07](H07.md) → [H02](H02.md) → [H03](H03.md). H02 also waits for P13B2 and P23A3. [H08](H08.md) and [H09](H09.md) follow H07 at any time | R01B1 can pin the candidate |
+| Release design | [Seven waves](../release-design.md#order). [B01](B01.md) and [B12](B12.md) come before H02, and nothing else there holds it up | [U18](U18.md) has walked the whole journey |
 | Release | [R01B1](R01B1.md) → [R01B2](R01B2.md) → [R01C1](R01C1.md) → [R01C2](R01C2.md) → [R01D](R01D.md), with one candidate and one report | R01D gives its verdict |
 | Conditional | [P24](P24.md), [P27A](P27A.md) → [P27B](P27B.md), [P30](P30.md), [P31A](P31A.md) → [P31B](P31B.md), [H04](H04.md) | Each [trigger](README.md#deferred-within-this-backlog) is checked by itself |
 
@@ -16,6 +17,7 @@ Fetch `origin/main` before each ticket. Use one worktree and one pair of free AP
 - **Every Ready check.** Compare the files each open ticket will edit. Keep edits to route, panel and CSS registration small. Coordinate changes to the same table.
 - **After merging both sides**, build a fresh combined fixture. Check a restart with data and a staged restore.
 - **Tracking.** Use one linked nested session, worktree and PR per ticket. Keep its reviews and fixes there. Keep both branches’ entries in the decisions register.
+- **Screens.** Two tickets that edit `RecipePage.tsx`, `main.tsx` or the theme do not run at the same time. U03 and U05 split those files so that later tickets can.
 - **Accounts.** H01 edits `main.py`, `main.tsx` and every reader of the sign-in token. H02 freezes the stored tables, so finish every other table change first.
 
 ## Finish together
