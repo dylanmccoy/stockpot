@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { test, openLibrary } from "./fixtures";
+import { test, openLibrary, devMode } from "./fixtures";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
   page,
@@ -10,6 +10,7 @@ test("a committed recipe with a lost response is recovered after reload", async 
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Recovered soup");
   const operations: string[] = [];

@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test, openLibrary } from "./fixtures";
+import { register, test, openLibrary, signOut } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -352,7 +352,7 @@ test.describe("on a touch phone", () => {
     await expect
       .poll(() => page.evaluate(() => JSON.stringify(sessionStorage)))
       .toContain("measurement_context");
-    await page.getByRole("button", { name: "Sign out" }).tap();
+    await signOut(page, tap);
     await expect(page.getByLabel("Username")).toBeVisible();
     expect(
       await page.evaluate(() => JSON.stringify(sessionStorage)),

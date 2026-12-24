@@ -8,6 +8,7 @@ import {
   place,
   openCooks,
   tap,
+  signOut,
 } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
@@ -138,7 +139,7 @@ test("signing out leaves no review behind", async ({ browser, page }) => {
   await button(page, "Review and record this meal").click();
   await amount(page, "Dish 1").fill("41");
   expect(await storedText(page)).not.toContain("41");
-  await button(page, "Sign out").click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await storedText(page)).toBe("{}{}");
   await expect(page.getByText(/Review what this meal takes/)).toHaveCount(0);
