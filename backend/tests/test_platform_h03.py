@@ -285,7 +285,7 @@ def test_app_and_worker_come_back_after_a_crash(household, queue):
     with_ai(household, queue).run()
     until(lambda: household.status()["worker"].startswith("running"), message="the worker")
     for role, child in (("app", False), ("worker", False), ("worker", True)):
-        old, = household.pids(role, child)
+        old, = until(lambda: household.pids(role, child), message=f"the {role}")
         os.kill(old, signal.SIGKILL)
         until(lambda: (now := household.pids(role, child)) and now != [old], message=f"a new {role}")
         household.up()
@@ -490,6 +490,7 @@ def test_stopped_stays_stopped(household):
     household.do("start", code=FAILED)  # Nothing is there to start it.
     household.do("stop", "--all")
     household.run(up=False)
+    until(lambda: household.status()["keeper"] == "running", message="the keeper")
     time.sleep(2)
     assert not household.pids("app")
     household.do("start")
@@ -911,6 +912,7 @@ def test_restore_across_versions(prepared, migrated, checkout):
     prepared.do("restore", "--archive", prepared.archive)
     assert prepared.record()["pairs"][-1]["release"] == migrated
     prepared.run(up=False)
+    until(lambda: prepared.status()["keeper"] == "running", message="the keeper")
     prepared.do("start")
     prepared.ask("POST", "/api/login", {"username": "alice", "password": PASSWORD})
     assert rows(prepared.database(), "test_notes") == []
