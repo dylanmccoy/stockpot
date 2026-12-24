@@ -20,8 +20,9 @@ from platform_app import (catalog, challenge_decisions, food_redirects, operatio
 from platform_app.catalog_values import counted, key, same_but_for_number
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
-from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, UNITS,
-                                            VERSION as PARSER_VERSION, WORDS, interpret, names_food)
+from platform_app.ingredient_backup import read_line
+from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, MEASURES, NUMBER_WORDS,
+                                            SAYS_AMOUNT, VERSION as PARSER_VERSION, names_food)
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
@@ -36,12 +37,7 @@ VERSIONS = {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator"
 ELIGIBLE = ("exact", "satisfies", "similar")
 ANSWER_LIMIT = 100
 LIST_LIMIT = 50
-# Wording that states an amount the parser did not read, as in "two eggs" or "a handful of parsley".
-NUMBER_WORDS = "|".join([*WORDS, "half", "quarter"])
-MEASURES = "|".join(sorted(UNITS))
 HOLDERS = {*COUNTED, *COUNTED.values(), *INFORMAL}
-SAYS_AMOUNT = re.compile(
-    rf"\d|(?<!\w)(?:{NUMBER_WORDS}|couple|few|several|{MEASURES})(?!\w)|^an?(?!\w)|(?<!\w)(?:of|an?)$")
 # A second amount after the one the parser read, as in "1 lb 2 oz". One after a slash restates the first.
 SECOND_AMOUNT = re.compile(
     rf"(?!\s*/).*?(?:\d|(?<!\w)(?:{NUMBER_WORDS}))[\s-]*(?:fl(?:uid)?\s+)?(?:{MEASURES})(?!\w)")
@@ -265,7 +261,7 @@ def _shortlist(connection, household, wanted, required_form):
 def _choices(line):
     """The line's reading, whether approval must save it, and its choices by position."""
     saved = line.get("interpretation")
-    reading = saved or interpret(line["text"]).model_dump()
+    reading = saved or read_line(line["text"]).model_dump()
     requirements = reading.get("requirements") or []
     if not requirements or reading.get("needs_review") or reading.get("source_text") not in (None, line["text"]):
         raise HTTPException(422, UNREADABLE)
@@ -656,7 +652,8 @@ def create(engine, actor, recipe_id, payload, provider):
         proposal_id = uid()
         frozen = {
             "proposal_id": proposal_id, "recipe_id": recipe_id, "revision_id": recipe["revision_id"],
-            "actor": actor["id"], "versions": VERSIONS, "text": line["text"], "wanted": choice["food"],
+            "actor": actor["id"], "versions": {**VERSIONS, "parser": reading.get("parser_version") or PARSER_VERSION},
+            "text": line["text"], "wanted": choice["food"],
             "required_form": required_form, "reading": reading, "saves_reading": saves_reading,
             "alternatives": [{"food": other["food"], "food_id": other.get("food_id")}
                              for index, other in enumerate(reading["requirements"][requirement]["choices"])

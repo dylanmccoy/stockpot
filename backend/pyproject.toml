@@ -13,6 +13,7 @@ dependencies = [
     "pillow>=13.0.0",
     "recipe-scrapers>=15.14.0",
     "tzdata>=2026.6",
+    "ingredient-parser-nlp==2.11.0",
 ]
 
 [dependency-groups]
