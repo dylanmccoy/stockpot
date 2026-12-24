@@ -3,7 +3,7 @@
 Pure: it reads what `meal_plan` and `stock_check` returned and never the database, so one read can sort
 every recipe. `sort` judges one row of the stock check. `needs` lists everything a plan asks for.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction as F
 
 from platform_app.food_uses import use_line
@@ -44,8 +44,11 @@ class Need:
     unit: str | None = None
     state: str = ""
     basis: str = ""
-    # Every food that would do for it. Only the one the cook picked, if there is one.
-    accepts: frozenset = frozenset()
+    # Every food that would do for it, with what to buy of that one instead: an amount and its unit, or None if
+    # nobody can say. Only the food that the cook picked, if there is one.
+    accepts: dict = field(default_factory=dict)
+    # The line it is read from. The line keeps its ID when it is worded or read anew, and its needs do not.
+    ingredient_id: str | None = None
 
 
 def needs(plan):
@@ -99,7 +102,7 @@ def _line(row, dish, batch, asked):
         if share and share["needed"] and row["mode"] != "presence":
             amount, unit, state, basis = share["needed"][1], share["unit"], whole["state"], whole["basis"]
     return Need(row["dish_id"], status, row["optional"], *_named(source, line, batch, row["food_id"]), row["food_id"],
-                *_counted(amount, unit), state, basis, _accepted(row, selection))
+                *_counted(amount, unit), state, basis, _accepted(row, selection), line["ingredient_id"])
 
 
 def _counted(amount, unit):
@@ -108,22 +111,22 @@ def _counted(amount, unit):
 
 
 def _accepted(row, selection):
-    if selection.get("stock_food_id"):
-        return frozenset([row["food_id"]])
-    return frozenset(option["food_id"] for option in row["options"] if option["food_id"]
-                     and (not selection["explicit"] or option["choice_id"] == selection["choice_id"]))
+    return {option["food_id"]: (F(option["shortfall"]), option["unit"]) if option["shortfall"] is not None else None
+            for option in row["options"] if option["food_id"]
+            and (option["food_id"] == row["food_id"] if selection.get("stock_food_id")
+                 else not selection["explicit"] or option["choice_id"] == selection["choice_id"])}
 
 
 def _doubt(warning, dish, batch):
     """What the stock check was never asked: an unread line, an amount that waits for the cook, or a whole linked recipe."""
     if warning["code"] == "unresolved_line":
         return Need(dish["dish_id"], UNSURE, bool(warning["optional"]), name=warning["text"],
-                    covers=_covers(batch, ingredient_id=warning["ingredient_id"], words=warning["text"]))
+                    covers=_covers(batch, ingredient_id=warning["ingredient_id"], words=warning["text"]), ingredient_id=warning["ingredient_id"])
     if warning["code"] == "pending_scale":
         line = _requirement(batch, warning["requirement_id"])
         food = line["choice"].get("food_id")
         return Need(dish["dish_id"], UNSURE, bool(warning["optional"]), *_named(batch, line, batch, food), food,
-                    accepts=frozenset([food] if food else []))
+                    accepts={food: None} if food else {}, ingredient_id=line["ingredient_id"])
     use = next(each for each in dish["uses"] if each["path"] == warning["path"])
     amount = use["supply"]["unresolved"]
     return _made(dish, use, UNSURE, amount if F(amount) else None)
@@ -146,4 +149,4 @@ def _made(dish, use, status, amount):
     food = use["supply"]["food"]
     what = {name: use[name] for name in ("revision_id", "output_id") if use[name]}
     return Need(dish["dish_id"], status, False, [{"path": use["path"], **what, **({} if food else {"words": use["label"]})}],
-                use["label"], food and food["id"], *_counted(amount, use["supply"]["unit"]), accepts=frozenset([food["id"]] if food else []))
+                use["label"], food and food["id"], *_counted(amount, use["supply"]["unit"]), accepts={food["id"]: None} if food else {})

@@ -485,10 +485,18 @@ def _holds_some(option):
 
 
 def _left(item, option):
-    """Whether any of a counted food is left when its need cannot be counted, over every food the line accepts."""
+    """Whether any of a counted food is left when its need cannot be counted, over every food the line accepts.
+
+    As in `_at_best`, an author's alternative that nobody can tell leaves doubt, and a food that only satisfies
+    one does when some is on hand.
+    """
     if option.get("mode") != "quantity" or option.get("need"):
         return None
-    found = {each.get("on_hand") or ("unclear" if _holds_some(each) else "none") for each in item["eligible"] or item["options"]}
+    found, named = set(), set()
+    for each in item["eligible"] or item["options"]:
+        doubt = _holds_some(each) or _might_cover(each) and each["choice_id"] not in named
+        found.add(each.get("on_hand") or ("unclear" if doubt else "none"))
+        named.add(each["choice_id"])
     return next(word for word in ("some", "unclear", "none") if word in found)
 
 
@@ -623,11 +631,12 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
         status, short, used, fraction = evaluate(option, remaining)
         option_rows = {}
         for candidate in item["all_options"]:
-            candidate_status, _, candidate_used, _ = evaluate(candidate, remaining)
+            candidate_status, candidate_short, candidate_used, _ = evaluate(candidate, remaining)
             available = candidate_status in ("sufficient", "available", "low", "always") or bool(candidate_used)
             option_key = (candidate["choice_id"], candidate.get("food_id"))
             entry = {"choice_id": candidate["choice_id"], "food_id": candidate.get("food_id"),
-                     "food": candidate["food"], "status": candidate_status, "available": available}
+                     "food": candidate["food"], "status": candidate_status, "available": available,
+                     "unit": candidate.get("unit"), "shortfall": str(candidate_short) if candidate_short is not None else None}
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
         remaining = consume(option, remaining, resource_order)

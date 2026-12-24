@@ -253,7 +253,8 @@ def remove(engine, actor, identity, payload):
 # Items that a recipe added. `shopping_recipes` decides what they hold
 
 # What adding a recipe again can change on an item, and what undoing that puts back.
-WORKED_OUT = ("name", "amount", "unit", "uncertain", "optional", "ticked_by", "ticked_at", "revision_id", "requirement_ids")
+WORKED_OUT = ("name", "food_id", "amount", "unit", "state", "basis", "uncertain", "optional", "ticked_by", "ticked_at", "revision_id",
+              "requirement_ids")
 
 
 def still_to_buy(c, household, recipe_ids):
@@ -271,8 +272,9 @@ def add_worked_out(c, actor, items, operation_id):
 def rework(c, actor, row, changes, operation_id):
     """Change some of `WORKED_OUT` on one stored item."""
     after = {**{name: row[name] for name in WORKED_OUT}, **changes}
-    execute(c, """UPDATE shopping_items SET name=:name,amount=:amount,unit=:unit,uncertain=:uncertain,optional=:optional,ticked_by=:ticked_by,
-        ticked_at=:ticked_at,revision_id=:revision_id,requirement_ids=:requirement_ids,version=version+1 WHERE id=:id""", id=row["id"], **after)
+    execute(c, """UPDATE shopping_items SET name=:name,food_id=:food_id,amount=:amount,unit=:unit,state=:state,basis=:basis,uncertain=:uncertain,
+        optional=:optional,ticked_by=:ticked_by,ticked_at=:ticked_at,revision_id=:revision_id,requirement_ids=:requirement_ids,
+        version=version+1 WHERE id=:id""", id=row["id"], **after)
     _observe(c, actor, operation_id, "changed", row["id"], {**row, **after}, [name for name in WORKED_OUT if after[name] != row[name]])
 
 

@@ -366,6 +366,99 @@ def test_adding_again_without_a_change_keeps_everything(platform):
     assert [item["result"] for item in add(alice, pie, key="retitled")] == ["kept"] * 3
 
 
+def test_a_line_keeps_its_item_when_stock_picks_another_food(platform):
+    """The item stays with its food, for as much of that food as is short."""
+    alice = platform.register()
+    quantity_mode(alice, OIL)
+    pie = cook(alice, "Pie", either("100"))
+    [item] = add(alice, pie)
+    count(alice, OIL, "60")
+    assert only(plan(alice, [dish_of(pie)])["rows"])["food_id"] == OIL
+    assert add(alice, pie, key="again") == [{**item, "result": "kept"}]
+    [more] = add(alice, asked(pie, "2"), key="twice")
+    assert (more["id"], more["food"]["id"], more["name"], more["amount"]) == (item["id"], BUTTER, "Butter", "200")
+    assert len(listed(alice)["items"]) == 1
+    # Choosing the oil is a decision of the cook, so it is added.
+    assert only(add(alice, asked(pie, selections=picked(pie, 0, 1)), key="oil"))["result"] == "added"
+
+
+def test_a_line_keeps_its_item_when_a_food_that_satisfies_it_is_picked(platform):
+    alice = platform.register()
+    pie = cook(alice, "Pie", butter("100"))
+    [item] = add(alice, pie)
+    count(alice, "food:unsalted-butter", "10")
+    assert only(plan(alice, [dish_of(pie)])["rows"])["food_id"] == "food:unsalted-butter"
+    assert add(alice, pie, key="again") == [{**item, "result": "kept"}]
+
+
+def test_a_line_keeps_its_item_when_its_food_is_tracked_another_way(platform):
+    alice = platform.register()
+    pie = cook(alice, "Pie", butter("100"), butter("40"))
+    [item] = add(alice, pie)
+    done(tick(alice, item))
+    presence(alice, BUTTER, "out")
+    [plain] = add(alice, pie, key="present or not")
+    assert (plain["id"], plain["amount"], plain["unit"], plain["earlier_amount"], plain["ticked_by"]) == (item["id"], None, None, "140", "alice")
+    assert only(add(alice, pie, key="again"))["result"] == "kept" and len(listed(alice)["items"]) == 1
+    quantity_mode(alice, BUTTER)
+    [counted] = add(alice, pie, key="counted")
+    assert (counted["id"], counted["amount"], counted["unit"], counted["ticked_by"]) == (item["id"], "140", "g", None)
+    done(undo(alice, add="counted"))
+    assert without(only(listed(alice)["items"])) == {**without(plain), "version": 5}
+
+
+def test_reading_a_line_gives_its_item_the_food(platform):
+    alice = platform.register()
+    made = cook(alice, "Stew", {"text": "a knob of butter"}, line("200 g butter", choice("gribiche", None, "200")))
+    first = add(alice, made)
+    lines = made["document"]["ingredients"]
+    unread = {"source_text": "a knob of butter", "requirements": [{"choices": [choice("butter", BUTTER, "30")]}]}
+    held = lines[1]["interpretation"]["requirements"][0]
+    named = {**lines[1]["interpretation"], "requirements": [{**held, "choices": [{**held["choices"][0], "food": "butter", "food_id": BUTTER}]}]}
+    edited = done(change(alice, only([each for each in first if each["unit"]]), amount="500"))
+    edit(alice, made, {**lines[0], "interpretation": unread}, {**lines[1], "interpretation": named})
+    found = {each["id"]: each for each in add(alice, made, key="read")}
+    assert set(found) == {each["id"] for each in first} == {each["id"] for each in listed(alice)["items"]}
+    assert found.pop(edited["id"])["amount"] == "500"
+    [knob] = found.values()
+    assert (knob["name"], knob["food"]["id"], knob["amount"], knob["uncertain"]) == ("Butter", BUTTER, "30", False)
+    done(undo(alice, add="read"))
+    assert {each["name"]: each["food"] for each in listed(alice)["items"]} == {"a knob of butter": None, "200 g butter": None}
+
+
+def test_a_line_read_as_two_foods_keeps_both(platform):
+    alice = platform.register()
+    made = cook(alice, "Stew", {"text": "salt and pepper"})
+    [unread] = add(alice, made)
+    [one] = made["document"]["ingredients"]
+    edit(alice, made, {**one, "interpretation": {"source_text": one["text"], "requirements": [
+        {"choices": [said("fancy salt")]}, {"choices": [said("odd pepper")]}]}})
+    found = add(alice, made, key="read")
+    assert [(each["name"], each["result"]) for each in found] == [("fancy salt", "changed"), ("odd pepper", "added")]
+    assert found[0]["id"] == unread["id"] and [each["result"] for each in add(alice, made, key="again")] == ["kept", "kept"]
+
+
+def test_alternatives_without_a_food_keep_their_units_apart(platform):
+    alice = platform.register()
+    made = cook(alice, "Dip", line("200 g gribiche or 100 ml aioli", choice("gribiche", None, "200"), choice("aioli", None, "100", "ml")))
+    both = asked(made, selections=picked(made, 0, 0)), asked(made, selections=picked(made, 0, 1))
+    assert [(each["amount"], each["unit"]) for each in add(alice, *both)] == [("200", "g"), ("100", "ml")]
+    assert [each["result"] for each in add(alice, *both, key="again")] == ["kept", "kept"]
+
+
+@pytest.mark.parametrize("state, expected", [("untracked", "unsure"), ("unknown", "unsure"), (None, "unsure"), ("out", "missing")])
+def test_an_alternative_nobody_checked_leaves_doubt(platform, state, expected):
+    """“To taste” is judged as an amount is: the other food may well do, so nothing is called missing."""
+    alice = platform.register()
+    if state == "untracked":
+        track(alice, OIL, state)
+    elif state:
+        presence(alice, OIL, state)
+    taste = cook(alice, "Pan", line("butter or olive oil", said("butter", food_id=BUTTER), said("olive oil", food_id=OIL)))
+    assert [item["status"] for item in add(alice, taste)] == [expected]
+    assert [item["status"] for item in add(alice, cook(alice, "Pie", either("100")), key="amount")] == [expected]
+
+
 def test_other_items_for_the_same_food_stay(platform):
     alice = platform.register()
     pie, tart = cook(alice, "Pie", butter("100")), cook(alice, "Tart", butter("100"))

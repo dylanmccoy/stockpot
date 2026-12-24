@@ -4,6 +4,7 @@ One request works out its recipes together, so they share what is in stock once.
 of its own. Adding again finds them and sets them to what is short now, but never one that somebody
 edited by hand. `shortages` says what is short, and `shopping` owns the items.
 """
+from dataclasses import replace
 from fractions import Fraction as F
 import json
 
@@ -88,8 +89,8 @@ def _plan(c, actor, asked, heads):
 def _places(food, unit, state, basis, covers):
     """What makes two needs of one recipe the same thing to buy. A need without a food or a unit stands alone."""
     if food and unit:
-        return {("food", food, unit, key(state), key(basis))}
-    return {(_what(each), food or each.get("substitute")) for each in covers}
+        return {(food, unit, key(state), key(basis))}
+    return {(_what(each), food or each.get("substitute"), unit) for each in covers}
 
 
 def _what(cover):
@@ -97,33 +98,74 @@ def _what(cover):
     return cover.get("ingredient_id") or cover.get("requirement_id") or cover["path"][-1]
 
 
-def _spots(covers):
-    return {(*each["path"], _what(each)) for each in covers}
+def _spots(covers, ingredient_id=None):
+    """Where in the recipe these are. A need is also found by its line, which outlives it."""
+    return {(*each["path"], identity) for each in covers
+            for identity in (each.get("ingredient_id"), each.get("requirement_id"), ingredient_id) if identity} | {
+            (*each["path"],) for each in covers if "ingredient_id" not in each and "requirement_id" not in each}
+
+
+def _substitutes(covers):
+    return {each.get("substitute") for each in covers}
+
+
+def _where(need):
+    return _places(need.food_id, need.unit, need.state, need.basis, need.covers)
 
 
 class _Item:
-    """One item of the list and the needs that count on it now. `row` is None for a new one."""
+    """One item of the list and the needs that count on it now. `row` is empty for a new one."""
 
-    def __init__(self, recipe_id, places, food=None, row=None):
-        self.recipe_id, self.places, self.food, self.row, self.needs = recipe_id, places, food, row, []
+    def __init__(self, recipe_id, food=None, row=None):
+        self.recipe_id, self.food, self.row, self.needs = recipe_id, food, row or {}, []
         # Lines of the same thing that stock covers. They count towards nothing, but an edit speaks for them too.
         self.covered = []
         self.covers = json.loads(row["requirement_ids"]) if row else []
         self.spots = _spots(self.covers)
         self.edited = bool(row and (row["amount_edited"] or row["food_edited"]))
+        # Nobody can say how much of its food would do now, so it stays as it is.
+        self.unclear = False
+
+    @property
+    def places(self):
+        """What it is for: its needs, or what the row says until it has any."""
+        if self.needs:
+            return set().union(*map(_where, self.needs))
+        return _places(self.food, self.row["unit"], self.row["state"], self.row["basis"], self.covers)
+
+    def holds(self, need):
+        return bool(self.spots & _spots(need.covers, need.ingredient_id))
 
     def stands_for(self, need):
         """Whether this item, edited by hand, already says what to buy for a need.
 
         It does for what it covers, unless the cook has since chosen another food and nobody chose this one by hand.
         """
-        if not self.spots & _spots(need.covers):
+        if not self.holds(need):
             return False
         if self.row["food_edited"]:
             return True
-        if {each.get("substitute") for each in self.covers} != {each.get("substitute") for each in need.covers}:
+        return _substitutes(self.covers) == _substitutes(need.covers) and (
+            not self.food or not need.food_id or self.food in need.accepts)
+
+    def take_over(self, need):
+        """Count a need that this item covered before in another unit or food, if it still can. Returns whether it does.
+
+        The item keeps its food while that would do. Then it is for as much of that food as is short.
+        """
+        if not self.holds(need) or _substitutes(self.covers) != _substitutes(need.covers):
             return False
-        return not self.food or not need.food_id or self.food in need.accepts
+        if self.food and self.food != need.food_id:
+            if self.food not in need.accepts:
+                return False
+            amount, unit = need.accepts[self.food] or (None, None)
+            self.unclear |= not amount
+            need = replace(need, food_id=self.food, amount=amount, unit=unit, state=self.row["state"], basis=self.row["basis"])
+        alike = {(each.food_id, each.unit, key(each.state), key(each.basis)) for each in (*self.needs, need)}
+        if self.needs and (len(alike) > 1 or not need.food_id):
+            return False
+        self.needs.append(need)
+        return True
 
     @property
     def deciding(self):
@@ -132,13 +174,15 @@ class _Item:
 
     def worked_out(self, revision_id, names):
         """The columns that these needs come to."""
-        first, amounts = self.needs[0], [need.amount for need in self.needs if need.amount is not None]
+        first, amounts, row = self.needs[0], [need.amount for need in self.needs if need.amount is not None], self.row
         covers = list({encode([*sorted(_spots([each]))]): each for need in (*self.needs, *self.covered) for each in need.covers}.values())
-        name = names[first.food_id] if first.food_id else first.name
-        if self.row and (first.food_id or self.row["name"] != self.covers[0].get("words")):
-            # Somebody renamed it, or it goes by its food.
-            name = self.row["name"]
-        return {"name": name, "amount": str(sum(amounts, F())) if amounts else None, "unit": first.unit,
+        # An item that got its food, or was renamed, keeps its name.
+        named = row and (row["food_id"] or row["name"] != self.covers[0].get("words"))
+        name = row["name"] if named else names[first.food_id] if first.food_id else first.name
+        return {"name": name, "food_id": row and row["food_id"] or first.food_id,
+                "amount": str(sum(amounts, F())) if amounts else None, "unit": first.unit,
+                **{column: row[column] if row and key(row[column]) == key(value) else value
+                   for column, value in (("state", first.state), ("basis", first.basis))},
                 "uncertain": int(self.deciding.sort == UNSURE), "optional": int(self.deciding.optional or self.deciding.sort == LOW),
                 "revision_id": revision_id, "requirement_ids": encode(covers)}
 
@@ -149,28 +193,34 @@ def _shared_out(rows, redirects, wanted):
     `rows` are the open items of these recipes, oldest first, and `wanted` pairs each need with its recipe, also
     what stock covers.
     """
-    items = []
-    for row in rows:
-        food = food_redirects.resolve(redirects, row["food_id"]) if row["food_id"] else None
-        items.append(_Item(row["recipe_id"], _places(food, row["unit"], row["state"], row["basis"], json.loads(row["requirement_ids"])), food, row))
+    items = [_Item(row["recipe_id"], food_redirects.resolve(redirects, row["food_id"]) if row["food_id"] else None, row) for row in rows]
+
+    def own(recipe_id):
+        return [item for item in items if item.recipe_id == recipe_id]
+
+    left = []
     for recipe_id, need in wanted:
         if need.sort == HAD:
             continue
-        places = _places(need.food_id, need.unit, need.state, need.basis, need.covers)
-        own = [item for item in items if item.recipe_id == recipe_id]
-        fitting = [item for item in own if not item.edited and item.places & places]
-        chosen = next((item for item in own if item.edited and item.stands_for(need)), None) or next(
-            (item for item in fitting if item.spots & _spots(need.covers)), None) or next(iter(fitting), None)
+        chosen = next((item for item in own(recipe_id) if item.edited and item.stands_for(need)), None) or next(
+            (item for item in own(recipe_id) if not item.edited and item.holds(need) and item.places & _where(need)), None)
+        if chosen:
+            chosen.needs.append(need)
+        else:
+            left.append((recipe_id, need))
+    for recipe_id, need in left:
+        # Its item may be in another unit or food than it is now, as stock or the recipe changed.
+        if any(item.take_over(need) for item in own(recipe_id) if item.row and not item.edited):
+            continue
+        chosen = next((item for item in own(recipe_id) if not item.edited and item.places & _where(need)), None)
         if not chosen:
-            chosen = _Item(recipe_id, places)
+            chosen = _Item(recipe_id)
             items.append(chosen)
         chosen.needs.append(need)
     for recipe_id, need in wanted:
         if need.sort == HAD and need.food_id and need.unit:
-            places = _places(need.food_id, need.unit, need.state, need.basis, need.covers)
-            own = [item for item in items if item.recipe_id == recipe_id]
-            alike = [item for item in own if item.needs and not item.edited and item.places & places]
-            holding = [item for item in own if item.spots & _spots(need.covers)]
+            alike = [item for item in own(recipe_id) if item.needs and not item.edited and item.places & _where(need)]
+            holding = [item for item in own(recipe_id) if item.holds(need)]
             for item in (holding or alike)[:1]:
                 if item in alike:
                     item.covered.append(need)
@@ -190,8 +240,8 @@ def _same(before, after):
 def _changes(item, after):
     """What is different on an item that was on the list, or None. A higher amount has to be bought again, so it takes the tick."""
     row = item.row
-    if item.edited or all(row[name] == after[name] for name in ("name", "amount", "unit", "uncertain", "optional")) and _same(
-            row["requirement_ids"], after["requirement_ids"]):
+    same = all(row[name] == value for name, value in after.items() if name not in ("revision_id", "requirement_ids"))
+    if item.edited or item.unclear or same and _same(row["requirement_ids"], after["requirement_ids"]):
         return None
     more = after["amount"] is not None and (
         row["amount"] is None or row["unit"] != after["unit"] or F(after["amount"]) > F(row["amount"]))
@@ -211,8 +261,7 @@ def add(engine, actor, payload):
         for item in found:
             after = item.worked_out(heads[item.recipe_id], names)
             if not item.row:
-                first = item.needs[0]
-                new.append((item, {**after, "recipe_id": item.recipe_id, "food_id": first.food_id, "state": first.state, "basis": first.basis}))
+                new.append((item, {**after, "recipe_id": item.recipe_id}))
             elif changes := _changes(item, after):
                 shopping.rework(c, actor, item.row, changes, payload.operation_id)
                 before[item.row["id"]] = {name: item.row[name] for name in shopping.WORKED_OUT}
