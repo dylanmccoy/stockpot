@@ -13,7 +13,7 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, write_transaction
 from platform_app.lists import capped
-from platform_app import challenge_decisions, components as component_links, operations, review_records
+from platform_app import automatic_foods, challenge_decisions, components as component_links, operations, review_records
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.refusals import refuse
@@ -72,7 +72,7 @@ def operation(engine, actor, key, action, data, change):
 
     def kept(connection):
         result = change(connection)
-        return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome") if k in result}
+        return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome", "unmatched_foods") if k in result}
     # The reply drops a removed recipe by itself, so nothing needs erasing.
     return operations.run(engine, actor, key, action, data, kept, about=[],
                           rebuild=lambda connection, saved: _reply(connection, actor, saved))
@@ -256,10 +256,15 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
 
 
 def review(engine, actor, import_id, payload, kind):
+    data = operations.sent(payload, import_id=import_id)
+    read = automatic_foods.read_first(engine, actor, payload.operation_id, "import.approve", data, lambda connection: (
+        read_import(connection, actor, import_id)["document"], None)) if kind == "approve" else None
+
     def action(connection):
+        unmatched = 0
         current = read_import(connection, actor, import_id)
         if current["state"] == "approved" and kind == "approve" and current["draft_id"] == payload.draft_id:
-            return current
+            return {**current, "unmatched_foods": 0}
         if current["draft_id"] != payload.draft_id or current["state"] != "review":
             raise stale_edit("import_changed", "Import changed", current_draft_id=current["draft_id"])
         if kind == "edit":
@@ -283,7 +288,8 @@ def review(engine, actor, import_id, payload, kind):
             # The recipe, decision and observation commit together under the same write lock.
             # Saved recipes own fresh line identities. The reviewed snapshot remains immutable.
             document = Document.model_validate(fresh_copy(current["document"]))
-            saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id, document=document))
+            saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id, document=document), read=read)
+            unmatched = saved["unmatched_foods"]
             execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                     recipe=saved["id"], id=import_id)
             record(connection, payload.operation_id, "import.approved", Observation(
@@ -297,9 +303,8 @@ def review(engine, actor, import_id, payload, kind):
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
                 action="import.rejected", source=import_id, revision=payload.draft_id,
                 result="rejected", choice="deliberate", context=review_records.rejected(payload)))
-        return read_import(connection, actor, import_id)
-    return operation(engine, actor, payload.operation_id, "import." + kind,
-                     operations.sent(payload, import_id=import_id), action)
+        return {**read_import(connection, actor, import_id), **({"unmatched_foods": unmatched} if kind == "approve" else {})}
+    return operation(engine, actor, payload.operation_id, "import." + kind, data, action)
 
 
 def list_imports(connection, actor):

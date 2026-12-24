@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from platform_app.database import open_database, write_transaction
 from platform_app.main import create_app
-from tests.platform_fixtures import as_saved, installation, race_writes, whole
+from tests.platform_fixtures import as_saved, installation, race_writes, recipe_of, whole
 
 
 @pytest.fixture
@@ -131,7 +131,7 @@ def test_installation_restart_and_legacy_refusal(tmp_path):
     app.state.engine.dispose()
     restarted = create_app(path)
     with TestClient(restarted) as client:
-        assert as_saved(client.get("/api/recipes/" + recipe["id"], headers=auth).json()) == recipe
+        assert as_saved(client.get("/api/recipes/" + recipe["id"], headers=auth).json()) == recipe_of(recipe)
     restarted.state.engine.dispose()
 
 def test_logout_revokes_token(client):
@@ -152,7 +152,7 @@ def test_failed_edit_keeps_head_and_observation_scope(client, app):
         connection.exec_driver_sql("CREATE TRIGGER fail_edit BEFORE INSERT ON observations BEGIN SELECT RAISE(ABORT, 'fixture'); END")
     with pytest.raises(IntegrityError):
         save(client, auth, "edit", {"title": "Changed"}, first["id"], first["revision_id"])
-    assert as_saved(client.get("/api/recipes/" + first["id"], headers=auth).json()) == first
+    assert as_saved(client.get("/api/recipes/" + first["id"], headers=auth).json()) == recipe_of(first)
     with app.state.engine.connect() as connection:
         assert connection.execute(text("SELECT count(*) FROM revisions")).scalar_one() == 1
         assert connection.execute(text("SELECT count(*) FROM operations")).scalar_one() == 1
@@ -167,4 +167,4 @@ def test_a_replacement_names_every_field(client, field):
     refused = client.put(url, headers=auth, json={"operation_id": "partial", "base_revision": first["revision_id"],
                                                   "document": document})
     assert refused.status_code == 422 and field in refused.text
-    assert as_saved(client.get(url, headers=auth).json()) == first
+    assert as_saved(client.get(url, headers=auth).json()) == recipe_of(first)

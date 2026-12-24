@@ -1100,7 +1100,7 @@ def _(k):
 
 @sample("POST /api/recipes/{recipe_id}/food-proposals")
 def _(k):
-    recipe = k.send("POST", "/api/recipes", {"document": {"title": "Soup", "ingredients": [{"text": "1 onion"}]}})
+    recipe = k.send("POST", "/api/recipes", {"document": {"title": "Soup", "ingredients": [{"text": "1 cooking onion"}]}})
     body = {"base_revision": recipe["revision_id"], "ingredient_id": recipe["document"]["ingredients"][0]["id"],
             "choice": None, "rank": True}
     return {"recipe_id": recipe["id"]}, body, {"choice": {"requirement": 0, "choice": 0}, "rank": False}

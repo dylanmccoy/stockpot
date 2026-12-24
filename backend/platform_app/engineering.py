@@ -94,6 +94,35 @@ def normalize_graph(graph, ingredient_map, step_map, document=None):
     return data
 
 
+def check_total(total, line, convention):
+    """Refuse a declared total that the line's reading, or its wording when nobody read it, does not say."""
+    convention = convention or "us_customary"
+    interpretation = line.get("interpretation") or {}
+    if interpretation.get("automatic"):
+        interpretation = {}  # Matching foods must never decide whether a graph can be saved.
+    if line.get("unresolved") or interpretation.get("needs_review") or (
+        interpretation.get("source_text") and interpretation["source_text"] != line.get("text")
+    ):
+        raise ValueError("Review the changed ingredient before completing its allocation")
+    requirements = interpretation.get("requirements") or []
+    if not requirements and line.get("text"):
+        from platform_app.ingredient_parser import interpret
+        parsed = interpret(line["text"]).model_dump()
+        if not parsed.get("needs_review") and not parsed.get("unresolved"):
+            requirements = parsed.get("requirements") or []
+    if len(requirements) > 1:
+        raise ValueError("A total cannot represent multiple ingredient requirements")
+    if not requirements:
+        raise ValueError("Review the ingredient amount before declaring a total")
+    for choice in requirements[0]["choices"]:
+        amount = choice["amount"]
+        if not amount.get("value") or amount.get("sum"):
+            raise ValueError("Engineering total needs an exact ingredient amount")
+        a, b = unit_info(amount.get("unit"), convention), unit_info(total["unit"], convention)
+        if not a or not b or a[1] != b[1] or Fraction(amount["value"]) * a[2] != Fraction(total["quantity"]) * b[2]:
+            raise ValueError("Engineering total disagrees with ingredient amount or unit")
+
+
 def validate_graph(graph, ingredients, steps, document=None):
     actions = graph["actions"]
     complete = graph["complete"]
@@ -132,29 +161,7 @@ def validate_graph(graph, ingredients, steps, document=None):
         convention = document.get("convention") or "us_customary"
         lines = {l["id"]: l for l in document.get("ingredients", [])}
         for total in graph["totals"]:
-            line = lines.get(total["ingredient_id"], {})
-            interpretation = line.get("interpretation") or {}
-            if line.get("unresolved") or interpretation.get("needs_review") or (
-                interpretation.get("source_text") and interpretation["source_text"] != line.get("text")
-            ):
-                raise ValueError("Review the changed ingredient before completing its allocation")
-            requirements = interpretation.get("requirements") or []
-            if not requirements and line.get("text"):
-                from platform_app.ingredient_parser import interpret
-                parsed = interpret(line["text"]).model_dump()
-                if not parsed.get("needs_review") and not parsed.get("unresolved"):
-                    requirements = parsed.get("requirements") or []
-            if len(requirements) > 1:
-                raise ValueError("A total cannot represent multiple ingredient requirements")
-            if not requirements:
-                raise ValueError("Review the ingredient amount before declaring a total")
-            for choice in requirements[0]["choices"]:
-                amount = choice["amount"]
-                if not amount.get("value") or amount.get("sum"):
-                    raise ValueError("Engineering total needs an exact ingredient amount")
-                a, b = unit_info(amount.get("unit"), convention), unit_info(total["unit"], convention)
-                if not a or not b or a[1] != b[1] or Fraction(amount["value"]) * a[2] != Fraction(total["quantity"]) * b[2]:
-                    raise ValueError("Engineering total disagrees with ingredient amount or unit")
+            check_total(total, lines.get(total["ingredient_id"], {}), convention)
     order = {line["id"]: n for n, line in enumerate((document or {}).get("steps", []))}
     action_order = {a["id"]: n for n, a in enumerate(actions)}
     step_for = {a["id"]: a["step_id"] for a in actions}

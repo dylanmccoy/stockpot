@@ -17,7 +17,7 @@ from platform_app.database import open_database, read_transaction, write_transac
 from platform_app.main import create_app
 from tests.test_platform_p01 import register
 from tests.test_platform_p20 import PAGE, capture
-from tests.platform_fixtures import as_saved, purge_preview
+from tests.platform_fixtures import as_saved, purge_preview, recipe_of
 
 
 @pytest.fixture
@@ -36,7 +36,7 @@ def client(app):
 def save(client, auth, document, key="seed"):
     response = client.post("/api/recipes", headers=auth, json={"operation_id": key, "document": document})
     assert response.status_code == 201, response.text
-    return response.json()
+    return recipe_of(response.json())
 
 
 def butter_document(steps=("Melt 60 g butter.", "Stir in the rest.")):

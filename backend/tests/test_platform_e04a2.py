@@ -736,7 +736,7 @@ def test_duplicate_stale_and_foreign_edits_are_refused(platform):
     newer = save_parent(client, parent, {**parent["document"], "components": [{**used, "amount": "300"}]}).json()
     stale = edit_in_place(client, parent, json.dumps(payload), "stale")
     assert stale.status_code == 409, stale.text
-    assert opened(client, parent["id"]) == newer
+    assert opened(client, parent["id"]) == fixtures.recipe_of(newer)
 
 
 def test_relink_rejects_a_cycle_then_resolves(platform):
@@ -797,5 +797,5 @@ def test_restoring_a_foreign_link_is_refused(platform):
     refused = lifecycle(client, head, "restore", "restore", revision_id=parent["revision_id"])
 
     assert refused.status_code == 404 and refused.json()["detail"]["message"] == "Linked recipe not found"
-    assert opened(client, parent["id"]) == head
+    assert opened(client, parent["id"]) == fixtures.recipe_of(head)
     assert everything(platform.app) == before
