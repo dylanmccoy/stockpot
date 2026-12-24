@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, openLibrary, tap } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 const lasagna = {
@@ -99,7 +99,7 @@ async function tick(page: Page, target: Locator) {
 
 async function reopen(page: Page, title: string) {
   await page.reload();
-  await enter(page, page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, (link) => enter(page, link));
   await enter(page, page.getByRole("button", { name: title, exact: true }));
 }
 
@@ -199,7 +199,7 @@ test.describe("on a touch phone", () => {
   }) => {
     await seed(page);
     await page.reload();
-    await button(page, "Load library").tap();
+    await openLibrary(page, tap);
     await button(page, "Lasagna").tap();
     await recipeLoaded(page);
     await page.getByRole("button", { name: "Edit recipe" }).tap();

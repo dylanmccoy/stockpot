@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary, place } from "./fixtures";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -45,7 +46,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   });
   expect(created.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "P29 soup" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   const checklist = page.getByLabel("Cooking checklist");
@@ -83,7 +84,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "P29 soup" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(
@@ -98,7 +99,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await expect(page.getByLabel("Title")).toHaveValue("Private unsaved soup");
   await page.context().setOffline(false);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "P29 soup" }));
   await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
   await expect(page.getByLabel("Title")).toHaveValue("Private unsaved soup");
@@ -127,13 +128,11 @@ test("interrupted stock writes stay unconfirmed until a successful retry", async
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(
-    page.getByRole("button", { name: "Food stock", exact: true }),
-  ).toBeVisible();
+  await expect(place(page, "Stock")).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );
-  await page.getByRole("button", { name: "Food stock", exact: true }).tap();
+  await place(page, "Stock").tap();
   await page.getByRole("button", { name: "Browse tracking settings" }).tap();
   await page
     .getByRole("button", { name: /Butter.*quantity/ })

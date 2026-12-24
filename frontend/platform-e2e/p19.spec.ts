@@ -1,5 +1,5 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register, test } from "./fixtures";
+import { SCREENS, register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const recordCooking = async ({ page, request }: PlaywrightTestArgs) => {
@@ -51,7 +51,7 @@ const recordCooking = async ({ page, request }: PlaywrightTestArgs) => {
   });
   expect(response.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cook fixture" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await pressEnter(page.getByRole("button", { name: "Mark as cooked" }));
@@ -72,7 +72,7 @@ const recordCooking = async ({ page, request }: PlaywrightTestArgs) => {
   });
   expect((await history.json()).changes[0].after_value).toBe("250");
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cook fixture" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(

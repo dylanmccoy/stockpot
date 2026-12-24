@@ -182,7 +182,7 @@ onEachDevice(() => {
   test("task actions by touch", async ({ page }) => {
     await register(page);
     await cook(page, meal);
-    await button(page, "Resume cooking").tap();
+    await page.getByRole("link", { name: "Resume cooking" }).tap();
     await button(page, /^Resume Rice/).tap();
     await readyBy(page);
     await guided(page).tap();

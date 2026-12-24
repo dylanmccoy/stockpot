@@ -1,3 +1,4 @@
+import { useLocation } from "react-router-dom";
 import type { RecipeSummary } from "../api";
 import { Failed, Loading } from "../parts/States";
 import { RecipeLibrary } from "../RecipeLibrary";
@@ -8,6 +9,7 @@ import { useVisit } from "./visit";
 
 export function Recipes() {
   const go = useGo();
+  const { key: at } = useLocation();
   const { archived, update } = useVisit();
   const { state, data, error, again } = useLoad(
     async (read) => {
@@ -16,7 +18,8 @@ export function Recipes() {
       );
       return reply?.recipes ?? null;
     },
-    { key: String(archived) },
+    // Pressing Recipes again looks again.
+    { key: at + String(archived) },
   );
   return (
     <Old title="Recipes">

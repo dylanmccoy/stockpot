@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openLibrary } from "./fixtures";
 
 test("an import correction committed before a lost response resumes safely", async ({
   page,
@@ -35,7 +36,7 @@ test("an import correction committed before a lost response resumes safely", asy
   await page.getByRole("button", { name: "Save review corrections" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByRole("button", { name: "Load saved imports" }).click();
   page.on("request", (r) => {
@@ -71,7 +72,7 @@ test("a rejected import correction can be repaired after reload", async ({
   await page.getByRole("button", { name: "Save review corrections" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByRole("button", { name: "Load saved imports" }).click();
   await page.getByRole("button", { name: /Import .*review/ }).click();

@@ -1,6 +1,6 @@
 import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
 import { call, dish, fits, make, mash, press, twoDevices } from "./cooking";
-import { onEachDevice, register, storedText, test } from "./fixtures";
+import { onEachDevice, register, storedText, test, place } from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -50,7 +50,7 @@ async function cook(page: Page) {
   await call(page, "POST", "/cook-sessions", { ...body, preview_digest });
 }
 async function open(page: Page) {
-  await button(page, "Resume cooking").click();
+  await page.getByRole("link", { name: "Resume cooking" }).click();
   await button(page, /^Resume Mash, Mash/).click();
   await expect(button(page, "Review and record this meal")).toBeVisible();
 }
@@ -112,7 +112,7 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await press(page, button(page, "All cook sessions"));
   await expect(button(page, /^Resume Mash/)).toHaveCount(0);
   await press(page, button(page, "Back to library"));
-  await button(page, "Food stock").click();
+  await place(page, "Stock").click();
   await button(page, "Browse tracking settings").click();
   await page
     .getByRole("button", { name: /Butter · quantity/ })
@@ -152,7 +152,7 @@ onEachDevice(() => {
     await register(page);
     await count(page, "80");
     await cook(page);
-    await button(page, "Resume cooking").tap();
+    await page.getByRole("link", { name: "Resume cooking" }).tap();
     await button(page, /^Resume Mash, Mash/).tap();
     await button(page, "Review and record this meal").tap();
     await button(page, "Discard this review").tap();

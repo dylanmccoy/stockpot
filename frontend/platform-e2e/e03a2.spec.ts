@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { onEachDevice } from "./fixtures";
+import { onEachDevice, openLibrary } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
@@ -66,7 +66,7 @@ const seed = (page: Page, title: string) =>
 
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
   await recipeLoaded(page);
 }

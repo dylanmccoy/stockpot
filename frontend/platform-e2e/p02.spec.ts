@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 test("capture, correct, resume and approve inert pasted HTML", async ({
   page,
@@ -27,7 +28,7 @@ test("capture, correct, resume and approve inert pasted HTML", async ({
   await page.getByRole("button", { name: "Save review corrections" }).click();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("Sea salt");
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByRole("button", { name: "Load saved imports" }).click();
   await page.getByRole("button", { name: /Import .*review/ }).click();

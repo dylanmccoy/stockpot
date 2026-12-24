@@ -362,9 +362,11 @@ export function RecipeEditor({
         document={document}
         recipeId={recipe?.id}
         onChange={onChange}
-        promote=<fieldset disabled={busy} className="session">
-          {promote}
-        </fieldset>
+        promote={
+          <fieldset disabled={busy} className="session">
+            {promote}
+          </fieldset>
+        }
       />
       <label>
         Revision reason (optional)

@@ -9,6 +9,7 @@ import {
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
+import { openLibrary } from "./fixtures";
 
 const shots = process.env.E02A2_SHOTS;
 
@@ -172,7 +173,7 @@ async function signUp(page: Page, name: string) {
 
 async function openEngineering(page: Page, title = "Carbonara") {
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
   await recipeLoaded(page);
   await expect(

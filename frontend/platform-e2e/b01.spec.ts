@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expect, type Locator } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { SCREENS, tabToken, test } from "./fixtures";
+import { SCREENS, tabToken, test, openLibrary } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = "shots/b01";
@@ -20,7 +20,7 @@ async function openKitchen(
   press: (target: Locator) => Promise<void>,
 ) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Lentil soup" }).click();
   await recipeLoaded(page);
   await press(page.getByRole("button", { name: "Kitchen view" }));

@@ -224,7 +224,7 @@ export async function cook(page: Page, documents: object[], multiplier = "1") {
     call<Session>(device, "GET", "/cook-sessions/" + id);
 }
 export async function open(page: Page, title: string) {
-  await button(page, "Resume cooking").click();
+  await page.getByRole("link", { name: "Resume cooking" }).click();
   await button(page, new RegExp("^Resume " + title)).click();
   await expect(plan(page)).toBeVisible();
 }

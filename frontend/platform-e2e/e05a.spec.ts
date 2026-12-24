@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { expect, type Browser, type Page } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, place } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true };
@@ -73,8 +73,7 @@ async function household(browser: Browser, page: Page) {
   return { recipes, other, context };
 }
 
-const openMeals = async (page: Page) =>
-  page.getByRole("button", { name: "Meals", exact: true }).click();
+const openMeals = async (page: Page) => place(page, "Meals").click();
 const headings = (page: Page) =>
   page
     .getByRole("region", { name: "Meals" })

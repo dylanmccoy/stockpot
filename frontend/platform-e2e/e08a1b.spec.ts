@@ -197,7 +197,7 @@ onEachDevice(() => {
   test("a schedule by touch", async ({ page }) => {
     await register(page);
     await cook(page, [...four, salad]);
-    await button(page, "Resume cooking").tap();
+    await page.getByRole("link", { name: "Resume cooking" }).tap();
     await button(page, /^Resume Potatoes/).tap();
     await plan(page).getByText("Plan the times").tap();
     await page.getByLabel(/Plating time/).fill("5");

@@ -6,7 +6,7 @@ import {
   type Page,
   type PlaywrightTestArgs,
 } from "@playwright/test";
-import { onEachDevice } from "./fixtures";
+import { onEachDevice, openLibrary } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = process.env.E02A3_SHOTS;
@@ -183,7 +183,7 @@ async function create(
 }
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: title }).click();
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await recipeLoaded(page);

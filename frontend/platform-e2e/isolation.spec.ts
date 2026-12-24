@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
 import { token } from "./cooking";
-import { SCREENS, test } from "./fixtures";
+import { SCREENS, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const keepApart = async ({ page }: PlaywrightTestArgs) => {
@@ -27,7 +27,7 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
   const first = await create("Private A", "a");
   await create("Private B", "b");
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Private A" }).click();
   await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
   await page.getByLabel("Title").fill("Local A");

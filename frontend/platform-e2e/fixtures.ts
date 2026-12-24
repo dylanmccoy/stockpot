@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { test as base, type Page } from "@playwright/test";
+import { test as base, type Locator, type Page } from "@playwright/test";
 
 export async function register(page: Page) {
   await page.goto("/platform.html");
@@ -8,6 +8,27 @@ export async function register(page: Page) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
+}
+
+/** One of the four places in the menu. */
+export const place = (
+  page: Page,
+  name: "Recipes" | "Meals" | "Shopping" | "Stock",
+) =>
+  page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("link", { name, exact: true });
+
+export const tap = (control: Locator) => control.tap();
+
+/** Opens Recipes from the menu and waits for the list. A reload stays on the page it was on. */
+export async function openLibrary(
+  page: Page,
+  press = (control: Locator) => control.click(),
+) {
+  await press(place(page, "Recipes"));
+  await page.getByRole("heading", { name: "Recipe library" }).waitFor();
+  await page.getByText("Loading your recipes…").waitFor({ state: "hidden" });
 }
 
 /** The sign-in of the person this tab shows. */

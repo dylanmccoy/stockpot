@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { onEachDevice, test } from "./fixtures";
+import { onEachDevice, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -43,7 +43,7 @@ const remainder = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
   await expect(page.getByRole("heading", { name: "Pancakes" })).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Pancakes" }));
   await recipeLoaded(page);
   const actions = page.getByLabel("Engineering actions");

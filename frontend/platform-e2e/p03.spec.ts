@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { call } from "./cooking";
-import { SCREENS, test } from "./fixtures";
+import { SCREENS, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -113,7 +113,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await expect(page.getByText("Status · approved")).toBeVisible();
 
       await page.reload();
-      await press("Load library");
+      await openLibrary(page);
       expect(
         (
           await call<{ recipes: Array<{ title: string }> }>(

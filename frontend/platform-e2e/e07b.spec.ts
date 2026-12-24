@@ -58,7 +58,7 @@ async function cook(page: Page) {
   };
 }
 async function open(page: Page) {
-  await button(page, "Resume cooking").click();
+  await page.getByRole("link", { name: "Resume cooking" }).click();
   await button(page, /^Resume Mash, Mash/).click();
   await expect(timers(page)).toBeVisible();
 }
@@ -290,7 +290,7 @@ onEachDevice(() => {
   test("timers and guidance by touch", async ({ page }) => {
     await register(page);
     const session = await cook(page);
-    await button(page, "Resume cooking").tap();
+    await page.getByRole("link", { name: "Resume cooking" }).tap();
     await button(page, /^Resume Mash, Mash/).tap();
     await timers(page).getByText("Start a timer").tap();
     await page.getByLabel("Timer name").fill("Simmer the potatoes");
@@ -324,7 +324,7 @@ onEachDevice(() => {
     // eslint-disable-next-line no-restricted-syntax -- The wait is the rule under test.
     await page.waitForTimeout(1100);
     await button(page, "Acknowledge Rest").tap();
-    await button(page, "Resume cooking").tap();
+    await page.getByRole("link", { name: "Resume cooking" }).tap();
     await expect(page.getByText("Cooking is paused")).toHaveCount(0);
     expect((await session.now()).timers.map((t) => t.label)).toEqual(["Chill"]);
   });

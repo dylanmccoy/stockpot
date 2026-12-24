@@ -17,7 +17,7 @@ import {
   steakDinner,
   type Seeded,
 } from "./dinners";
-import { onEachDevice, test } from "./fixtures";
+import { onEachDevice, test, openLibrary } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 const width = (page: Page) =>
@@ -31,7 +31,7 @@ async function openRecipe(
   act: (target: Locator) => Promise<void> = (target) => target.click(),
 ) {
   await page.reload();
-  await act(button(page, "Load library"));
+  await openLibrary(page, act);
   await act(button(page, title));
   await recipeLoaded(page);
   await act(button(page, "Engineering"));

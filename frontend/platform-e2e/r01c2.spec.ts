@@ -13,7 +13,14 @@ import {
   type Seeded,
   refuseWakeLock,
 } from "./dinners";
-import { onEachDevice, register, test } from "./fixtures";
+import {
+  onEachDevice,
+  register,
+  test,
+  openLibrary,
+  place,
+  tap,
+} from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
@@ -26,7 +33,7 @@ const { fits, plan } = cooking;
 
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await button(page, "Load library").tap();
+  await openLibrary(page, tap);
   await button(page, title).tap();
   await recipeLoaded(page);
 }
@@ -102,7 +109,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await sunday(page);
   const open = async (device: Page) => {
     await device.reload();
-    await button(device, "Meals").tap();
+    await place(device, "Meals").tap();
     await button(device, "Sunday (3 dishes)").tap();
     await expect(device.getByText("Ready to use.")).toBeVisible();
     await button(device, "Show totals").tap();
@@ -173,7 +180,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await expect(salt(other)).toContainText("50 g salt");
   await expect(linked(other, "dish 2: Pizza")).toContainText("Make 150 g");
   await page.reload();
-  await button(page, "Meals").tap();
+  await place(page, "Meals").tap();
   await button(page, "Sunday (3 dishes)").tap();
   await button(page, "Discard changes").tap();
   await expect(page.getByLabel("Include dish 3: Greens")).toBeChecked();
@@ -256,7 +263,7 @@ const guidedCook = async (page: Page, other: Page) => {
     return { timers, checks, task_progress, schedule };
   };
   const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
-  await button(page, "Resume cooking").tap();
+  await page.getByRole("link", { name: "Resume cooking" }).tap();
   await cooking.button(page, /^Resume Mash/).tap();
   await expect(page.getByText(/could not be kept awake/)).toBeVisible();
   await plan(page).getByText("Plan the times").tap();
@@ -320,7 +327,7 @@ const guidedCook = async (page: Page, other: Page) => {
       steps: [{ ...first, text: "Burn the butter." }, ...rest],
     },
   });
-  await button(other, "Resume cooking").tap();
+  await other.getByRole("link", { name: "Resume cooking" }).tap();
   await cooking.button(other, /^Resume Mash/).tap();
   await expect(other.getByText("Cooking is paused")).toBeVisible();
   await expect(other.getByRole("checkbox", { name: melt })).toBeChecked();
@@ -329,7 +336,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await expect(other.getByText("Burn the butter.")).toHaveCount(0);
 
   // The dinner is recorded, then the recipe goes back to what was cooked.
-  await button(page, "Resume cooking").tap();
+  await page.getByRole("link", { name: "Resume cooking" }).tap();
   await button(page, "Review and record this meal").tap();
   await button(page, "Record this meal").tap();
   const record = page.getByRole("region", { name: "Cook record", exact: true });
@@ -489,7 +496,7 @@ const recovery = async (page: Page, other: Page, stranger: Page) => {
   await expect(links(page)).toContainText("400 g of Filling");
   await expect(links(page)).not.toContainText("Needs relinking");
   await page.reload();
-  await button(page, "Meals").tap();
+  await place(page, "Meals").tap();
   await button(page, "Lasagna night (1 dish)").tap();
   await button(page, "Review changes to dish 1: Lasagna").tap();
   await button(page, "Use current revision for dish 1: Lasagna").tap();

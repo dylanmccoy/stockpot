@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { BUTTER, button, call, line, seed } from "./dinners";
-import { SCREENS, test } from "./fixtures";
+import { SCREENS, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -9,7 +9,7 @@ import { recipeLoaded } from "./loaded";
 const press = (page: Page, name: string) => pressEnter(button(page, name));
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await press(page, "Load library");
+  await openLibrary(page, pressEnter);
   await press(page, title);
   await recipeLoaded(page);
 }
@@ -177,7 +177,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await expect(page.getByText("Revision 3")).toBeVisible();
       await expect(steps(page)).toHaveText(["Simmer for an hour."]);
       await page.reload();
-      await press(page, "Resume cooking");
+      await pressEnter(page.getByRole("link", { name: "Resume cooking" }));
       await pressEnter(button(page, /^Resume Stew/));
       await expect(pinned).toBeChecked();
       expect(await cooking()).toEqual(before);

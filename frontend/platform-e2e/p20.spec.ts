@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, test } from "./fixtures";
+import { SCREENS, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const source = (title: string, last: string) =>
@@ -23,7 +23,7 @@ async function capture(page: Page, html: string) {
 
 async function reopen(page: Page) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByRole("button", { name: "Load saved imports" }).click();
   await page.getByRole("button", { name: /Import .*review/ }).click();

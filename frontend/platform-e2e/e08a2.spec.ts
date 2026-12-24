@@ -118,7 +118,7 @@ onEachDevice(() => {
   test("a conflict answered by touch", async ({ page }) => {
     await register(page);
     await cook(page, [ovens[0], bake("Bread", "Oven", "hot")]);
-    await button(page, "Resume cooking").tap();
+    await page.getByRole("link", { name: "Resume cooking" }).tap();
     await button(page, /^Resume Pie/).tap();
     await readyBy(page);
     await expect(shared(page)).toContainText("not every temperature is clear");
