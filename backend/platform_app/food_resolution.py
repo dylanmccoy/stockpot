@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 from fastapi import Depends, HTTPException
 from pydantic import Field, field_validator
 
-from platform_app import (catalog, challenge_decisions, food_redirects, operations, owned_jobs, owner_work, source_families,
+from platform_app import (card_lines, catalog, challenge_decisions, food_redirects, operations, owned_jobs, owner_work, source_families,
                           span_resolution)
 from platform_app.catalog_values import counted, key, same_but_for_number
 from platform_app.database import one, read_transaction
@@ -364,7 +364,7 @@ def _target(line, position):
 
 
 def _conflict(connection, household, recipe_id, wording):
-    """What the source page and its metadata each said, when only the page had this line."""
+    """What the source page and its metadata each said, when only one of them had this line."""
     run = one(connection, """SELECT r.evidence FROM imports i JOIN import_runs r ON r.import_id = i.id
         WHERE i.recipe_id = :recipe AND i.household_id = :h ORDER BY i.rowid DESC LIMIT 1""",
         recipe=recipe_id, h=household)
@@ -380,6 +380,10 @@ def _conflict(connection, household, recipe_id, wording):
             same_place = len(visible) == len(structured)
             return {"visible": wording, "structured": [structured[visible.index(wording)]] if same_place
                     else [line for line in structured if line not in visible]}
+        if conflict["field"] == "ingredients" and wording in structured and wording not in visible:
+            shown = card_lines.closest(wording, visible)
+            if shown:
+                return {"visible": shown, "structured": [wording]}
     return None
 
 
