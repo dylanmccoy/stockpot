@@ -163,6 +163,19 @@ def test_only_a_change_of_what_to_buy_counts_as_edited(platform):
         assert done(change(alice, edited, f"rename {number}", name="M"))["amount_edited"] is True
 
 
+def test_an_exact_amount_can_be_sent_back(platform):
+    """A shortage that the app worked out can be longer than anything a person may type."""
+    alice = platform.register()
+    exact = f"{10**40 + 1}/{3 * 10**39}"
+    put(platform, "Rice", amount=exact, unit="g")
+    [item] = listed(alice)["items"]
+    renamed = done(change(alice, item, "name", name="Brown rice"))
+    sent = done(change(alice, renamed, "all", name="Rice", amount=exact, unit="g"))
+    assert (sent["amount"], sent["amount_edited"], sent["version"]) == (exact, False, 3)
+    refused(change(alice, sent, "other", amount=f"{10**40 + 3}/{3 * 10**39}"), 422, "invalid_request")
+    refused(post(alice, {"name": "Rice", "amount": exact}, key="typed"), 422, "invalid_request")
+
+
 def test_another_food_drops_what_was_said_of_the_old_one(platform):
     alice = platform.register()
     put(platform, "Onions", food_id=SCALLIONS, state="chopped", basis="400 g can")

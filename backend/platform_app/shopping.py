@@ -51,9 +51,9 @@ class Operation(Model):
 class Buy(Model):
     """What to buy. The amounts are checked by `_settled`."""
     food_id: str | None = Field(default=None, min_length=1, max_length=128)
-    amount: str | None = Field(default=None, max_length=60)
+    amount: str | None = Field(default=None, max_length=200)
     unit: Unit | None = None
-    package_size: str | None = Field(default=None, max_length=60)
+    package_size: str | None = Field(default=None, max_length=200)
     packages: int | None = Field(default=None, ge=1, le=1000000)
 
 
@@ -74,13 +74,13 @@ class Change(Versioned, Buy):
     name: Name = ""
 
 
-def _settled(wanted):
-    """What to buy as it is stored, or a refusal of values that do not fit together."""
+def _settled(wanted, shown=None):
+    """What to buy as it is stored, or a refusal of values that do not fit together. The exact amounts `shown` can be sent back."""
     if wanted["packages"] is not None and wanted["package_size"] is None:
         raise HTTPException(422, "A package count requires a package size")
     if wanted["package_size"] is not None and not wanted["unit"]:
         raise HTTPException(422, "A package size requires a unit")
-    return {**wanted, **{name: str(groceries.positive(wanted[name])) for name in ("amount", "package_size")
+    return {**wanted, **{name: str(groceries.positive(wanted[name], shown and shown[name])) for name in ("amount", "package_size")
                          if wanted[name] is not None}}
 
 
@@ -201,7 +201,7 @@ def update(engine, actor, identity, payload):
             food = _food_in_use(c, household, redirects, sent["food_id"])
             # The client sends the food it was shown. When that is still this item's food, the item keeps its own ID.
             sent["food_id"] = row["food_id"] if food and food == _food_in_use(c, household, redirects, row["food_id"]) else food
-        stored = _settled({name: sent.get(name, row[name]) for name in ("name", *WANTED)})
+        stored = _settled({name: sent.get(name, row[name]) for name in ("name", *WANTED)}, shown=row)
         changed = [name for name in ("name", *WANTED) if stored[name] != row[name]]
         if changed:
             # What was said of the state and package belongs to the food that was there.
