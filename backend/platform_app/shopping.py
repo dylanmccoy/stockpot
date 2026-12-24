@@ -333,6 +333,16 @@ def unbuy(c, actor, rows, operation_id):
         _observe(c, actor, operation_id, "unbought", row["id"], row)
 
 
+def returned_since(c, actor, operation_id):
+    """How often each item was put back on the list after one write of this person. Only the events say so."""
+    return dict(execute(c, """SELECT json_extract(o.envelope,'$.source'),COUNT(*)
+        FROM observations o JOIN learning_observation_order q ON q.observation_id=o.id
+        WHERE o.household_id=:h AND json_extract(o.envelope,'$.action')='shopping.item_unbought' AND q.sequence>(
+            SELECT MAX(p.sequence) FROM observations own JOIN learning_observation_order p ON p.observation_id=own.id
+            WHERE own.actor_id=:actor AND own.operation_id=:operation)
+        GROUP BY 1""", h=actor["household_id"], actor=actor["id"], operation=operation_id).all())
+
+
 # The recipes and foods that items name
 
 

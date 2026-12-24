@@ -706,6 +706,7 @@ def test_undo_is_refused_once_an_item_changed(platform):
     assert refused(undo(alice, add="more"), 409, "shopping_item_changed")["item_ids"] == [item["id"]]
     assert rows(platform) == before and item["amount"] == "200"
     done(untick(mia, item))
+    refused(undo(alice, "still", add="more"), 409, "shopping_item_changed")
     # What was only kept does not hold up an undo, and a later add does.
     done(change(mia, first[1], name="Known"))
     third = add(alice, asked(pie, "3"), key="third")
@@ -713,8 +714,8 @@ def test_undo_is_refused_once_an_item_changed(platform):
     assert done(undo(alice, "latest", add="third"))["items"][0]["amount"] == "200"
     refused(undo(alice, "twice", add="third"), 409, "shopping_item_changed")
     assert third[1]["result"] == "kept"
-    # The third add was taken back, so the one before it can be too.
-    assert done(undo(alice, "in turn", add="more"))["items"][0]["amount"] == "100"
+    # The amount is the one that the earlier add left, but a later add changed the item.
+    refused(undo(alice, "in turn", add="more"), 409, "shopping_item_changed")
     done(remove(mia, listed(alice)["items"][0]))
     tart = add(alice, cook(alice, "Tart", butter("5")), key="tart")
     done(remove(mia, tart[0], "gone"))
@@ -743,7 +744,25 @@ def test_an_add_can_be_undone_only_while_nothing_of_it_is_bought(platform):
     assert done(undo(alice, "after the return")) == {"items": [], "removed_item_ids": [item["id"]]}
 
 
-def test_a_purchase_taken_back_is_not_asked_for_twice(platform):
+def test_an_undo_never_takes_back_another_persons_add(platform):
+    alice = platform.register()
+    mia = member(platform)
+    pie = cook(alice, "Pie", butter("100"))
+    add(alice, pie)
+    add(alice, asked(pie, "2"), key="twice")
+    done(undo(alice, add="twice"))
+    [hers] = add(mia, asked(pie, "2"), key="hers")
+    assert (hers["amount"], hers["result"]) == ("200", "changed")
+    refused(undo(alice, "once more", add="twice"), 409, "shopping_item_changed")
+    # Neither do two purchases that were taken back hide a change between them.
+    for number in range(2):
+        [item] = listed(alice)["items"]
+        give_back(alice, receive(alice, item, f"buy {number}"), f"return {number}")
+    refused(undo(alice, "and again", add="twice"), 409, "shopping_item_changed")
+    assert done(undo(mia, "hers back", add="hers"))["items"][0]["amount"] == "100"
+
+
+def test_an_item_whose_purchase_was_taken_back_takes_the_whole_need(platform):
     alice = platform.register()
     pie = cook(alice, "Pie", butter("100"))
     [item] = add(alice, pie)
