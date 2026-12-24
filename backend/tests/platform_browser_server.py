@@ -129,7 +129,7 @@ def term(field, start, end, kind, value=None, reason=None):
     return {"field": field, "start": start, "end": end, "kind": kind, "value": value, "reason": reason}
 
 
-# Measurement reviews by line. "2 cups flour" first claims the wrong number, so it can be retried.
+# Measurement reviews by line. "2 cups flour, sifted twice" first claims the wrong number, so it can be retried.
 SPANS = {
     "🍋 2 cups flour, sifted twice": [
         term("quantity", 2, 3, "number", "2"), term("unit", 4, 8, "unit", "cup"), term("food", 9, 14, "words"),
@@ -137,8 +137,9 @@ SPANS = {
     "2 glugs milk": [
         term("quantity", 0, 1, "number", "2"), term("unit", 2, 7, "unknown", reason="unfamiliar"),
         term("food", 8, 12, "words")],
-    "2 cups flour": [
-        term("quantity", 0, 1, "number", "3"), term("unit", 2, 6, "unit", "cup"), term("food", 7, 12, "words")],
+    "2 cups flour, sifted twice": [
+        term("quantity", 0, 1, "number", "3"), term("unit", 2, 6, "unit", "cup"), term("food", 7, 12, "words"),
+        term("other", 14, 26, "unknown", reason="unfamiliar")],
 }
 
 

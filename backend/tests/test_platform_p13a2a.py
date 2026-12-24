@@ -13,7 +13,7 @@ from platform_app.database import read_transaction
 from platform_app.preference_subjects import subject_key
 from tests.food_references import LOOKUP
 from tests.platform_fixtures import (cook_session, dish_of, installation, meal, measurement, platform,
-                                     previewed, recipe, redirect, restore_backup)
+                                     previewed, recipe, redirect, restore_backup, unread_lines)
 from tests.test_platform_e04b import use
 from tests.test_platform_e07a import member
 from tests.test_platform_e09b import split
@@ -883,7 +883,7 @@ def test_a_retired_name_is_valid_wording(kitchen, pair):
     assert kitchen.query("SELECT food_key FROM measurement_preferences") == [("id:" + c,)]
 
 
-def test_approving_a_retired_food_links_the_survivor(kitchen, pair):
+def test_approving_a_retired_food_links_the_survivor(kitchen, pair, unread_lines):
     a, c = pair
     made = recipe(kitchen.client, "plain", {"title": "Salad", "ingredients": [{"text": "100 g roma tomatoes"}]})
     asked = {"base_revision": made["revision_id"], "ingredient_id": made["document"]["ingredients"][0]["id"],

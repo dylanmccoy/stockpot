@@ -13,7 +13,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import operations, recognition_jobs
+from platform_app import automatic_foods, operations, recognition_jobs
 from platform_app.capture import check_secrets, extract
 from platform_app.database import one, read_transaction
 from platform_app.image_copy import ImageRefused, sanitize
@@ -198,27 +198,34 @@ def edit(engine, actor, source_id, payload):
 
 def approve(engine, actor, source_id, payload):
     """Save the transcript as one recipe and pin image, text version and revision to each other."""
-    def action(connection):
+    def documents(connection):
         row = current(connection, actor, source_id, payload.version)
+        text = row["text"] if row["state"] == "review" else ""
+        return (reading(text)["document"] if text.strip() else {"ingredients": []}), None
+
+    data = operations.sent(payload, source_id=source_id)
+    read = automatic_foods.read_first(engine, actor, payload.operation_id, "image.approve", data, documents)
+
+    def action(connection):
+        row, unmatched = current(connection, actor, source_id, payload.version), 0
         recipe_id, revision_id = row["recipe_id"], row["approved_revision"]
         if row["state"] == "review":
             if not row["text"].strip():
                 raise HTTPException(422, "Type the recipe before approving it.")
-            read = reading(row["text"])
+            parsed = reading(row["text"])
             saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id,
-                document=Document.model_validate(read["document"])))
-            recipe_id, revision_id = saved["id"], saved["revision_id"]
+                document=Document.model_validate(parsed["document"])), read=read)
+            recipe_id, revision_id, unmatched = saved["id"], saved["revision_id"], saved["unmatched_foods"]
             execute(connection, """UPDATE image_sources SET state = 'approved', recipe_id = :recipe,
                 approved_revision = :revision, approved_version = :version, reading_rules = :rules WHERE id = :id""",
-                recipe=recipe_id, revision=revision_id, version=row["version"], rules=read["rules"], id=source_id)
+                recipe=recipe_id, revision=revision_id, version=row["version"], rules=parsed["rules"], id=source_id)
             recognition_jobs.stop(connection, row)
             observe(connection, actor, payload.operation_id, "approved", source_id, recipe_id, revision_id)
         elif recipe_id is None:
             raise _changed(row, "The recipe from this image was permanently removed.")
         return {"id": source_id, "state": "approved", "version": row["version"], "recipe_id": recipe_id,
-                "revision_id": revision_id}
-    return operations.run(engine, actor, payload.operation_id, "image.approve",
-                          operations.sent(payload, source_id=source_id), action,
+                "revision_id": revision_id, "unmatched_foods": unmatched}
+    return operations.run(engine, actor, payload.operation_id, "image.approve", data, action,
                           about=lambda reply: [reply["recipe_id"]])
 
 

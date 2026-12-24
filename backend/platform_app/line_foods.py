@@ -8,7 +8,7 @@ import re
 from typing import NamedTuple
 
 from platform_app.catalog_values import key
-from platform_app.ingredient_parser import INFORMAL, NUMBER, PREPS
+from platform_app.ingredient_parser import INFORMAL, NUMBER, PREPS, SO_MUCH
 from platform_app.units import unit_info
 
 
@@ -16,6 +16,7 @@ class Name(NamedTuple):
     text: str
     own: bool = False  # Counts only for a food that the household named so itself.
     kept: bool = False  # Counts only for a food that is sold in jars, not for a fresh one.
+    fresh: bool = False  # Said to be fresh, so it does not count for a food from the cupboard, as Breadcrumbs are.
 
 
 class Asked(NamedTuple):
@@ -145,6 +146,8 @@ def _shared_first(choices, place):
 
 def _same_food(note, counted):
     """Whether words after a comma leave the food as it is. Of a counted one, as in "1 lemon, juice only", a part does."""
+    if note.startswith("or ") and SO_MUCH.match(note, 3):
+        return True
     words = note.split()
     if not counted and not PARTS.isdisjoint(words) and WHAT_BECOMES_OF_THEM.isdisjoint(words):
         return False
@@ -230,8 +233,9 @@ def asks_for(reading, requirement, position):
     whole = [each for note in (kinds or ([] if counted else said)) if alone for each in (f"{note} {name}", f"{name} {note}")]
     asked = whole + ([] if kinds else [name])
     bases = [f"{made} {each}".strip() for each in asked]
-    if "fresh" in forms:  # A name without a form already means the fresh food.
-        bases = [each for base in bases for each in (f"fresh {base}", base)]
+    plain = ()
+    if "fresh" in forms:  # A name without a form already means the fresh food, unless that food is kept in the cupboard.
+        plain, bases = bases, [each for base in bases for each in (f"fresh {base}", base)]
     # "Chopped parsley or coriander": what is said of the first may be said of both. "Finely chopped" stays in its name.
     done = [said for other in choices[:place] if _shares_amount(other, choice)
             for said in (other["food"], *(other.get("preparation") or []))]
@@ -242,6 +246,6 @@ def asks_for(reading, requirement, position):
     may_mean = ()
     for base in bases:
         found, doubt = _names(base, kind, unit, preparation, words, unread)
-        names, may_mean = [*names, *found], may_mean or doubt
+        names, may_mean = [*names, *(each._replace(fresh=base in plain) for each in found)], may_mean or doubt
     canned = not CANS.isdisjoint(re.findall(r"\w+", unit))
     return ask._replace(name=bases[-1], names=tuple(names), may_mean=may_mean, canned=canned)

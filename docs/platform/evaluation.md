@@ -47,3 +47,35 @@ Before household use, seed the suite with curated fixtures and verified challeng
 6. Explicit preferences and approved alias corrections can take effect immediately. Review unit spellings, source-derived conversion rules and site selectors. Test arithmetic, parser and generated code changes with counterexamples. Keep site-specific rules declarative, versioned and optional. Roll back when layout drift breaks coverage.
 
 A developer should be able to select a workflow and manifest, start a run, return after inference completes and inspect changed examples. From `backend/`, replay a manifest offline with `uv run python -m platform_app.evaluation replay --manifest tests/fixtures/p09/manifest.json --baseline platform_cards`.
+
+## Measure imports on real pages
+
+Run this before and after a change to the importer. [T04](tickets/T04.md) has the details. From `backend/`:
+
+| Command | Does |
+| --- | --- |
+| `uv run python -m scripts.measure_imports fetch` | Downloads 57 MB once: the 1,155 saved pages that recipe-scrapers tests itself with, at one pinned commit. They take 414 MB in `~/.cache/stockpot/recipe-scrapers/<commit>`, or in the folder that `STOCKPOT_PAGES` names |
+| `uv run python -m scripts.measure_imports run` | Scores every page without a network, in under a minute, and saves a report beside the pages. `--ignore-credential-check` also reads the pages that look like they hold a credential |
+| `uv run python -m scripts.measure_imports compare <before.json> <after.json>` | Names each page that got better or worse. `--show <page>`, also for `run`, prints one page's expected lines and what the code in this worktree imports now |
+
+**Bias** · The expected answers are the library's own output, and since [#389](https://github.com/dylanmccoy/stockpot/pull/389) the importer asks that library first. A high score shows agreement with the library and not a correct import. Use the numbers to find pages to read, not as accuracy.
+
+Pages of 1,155 unless a column says otherwise. “The same” means the same lines in the same order after `normalize_text`:
+
+| Importer | Credential check | Refused | Ingredients the same | In letters and digits only | In a candidate not selected | In any candidate | Steps the same | Ingredients and groups, of 467 | Wrong number, of pages read |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `744f1e37`, and `fe5c1e06` before #388 | on | 899 | 145 | 161 | 47 | 179 | 116 | 5 | 37 of 256 |
+| `744f1e37`, and `fe5c1e06` before #388 | off | 5 | 393 | 581 | 303 | 647 | 368 | 31 | 161 of 1,150 |
+| `51603680` with #388, and `a8b19f01` before #389 | on | 316 | 312 | 434 | 219 | 491 | 288 | 24 | 115 of 839 |
+| `51603680` with #388, and `a8b19f01` before #389 | off | 5 | 393 | 581 | 303 | 647 | 368 | 31 | 161 of 1,150 |
+| `62f3baef` with #389, and `cda6ce3f`, `main` on 2026-12-24 | on | 316 | 692 | 782 | 1 | 692 | 607 | 262 | 69 of 839 |
+| `62f3baef` with #389, and `cda6ce3f`, `main` on 2026-12-24 | off | 5 | 946 | 1,068 | 2 | 946 | 823 | 371 | 96 of 1,150 |
+| recipe-scrapers 15.14.0 alone | – | 17 | 1,135 | 1,135 | – | – | 1,118 | 456 | 17 of 1,138 |
+
+- **Check on or off** · Since [#388](https://github.com/dylanmccoy/stockpot/pull/388) the product checks pasted and saved pages for credentials, and not a page that it fetched by its address. “On” stands for the first, “off” for the second. Before #388 it checked every page, so “on” stands for both and no user saw the “off” rows.
+- **Wrong number** · A number that differs from the expected line. Many are right, such as the grams that a page adds in its data, or the number of a step that we leave out. Read the page before calling one a fault.
+- **Extra lines** · That row pairs lines first, so a line that should not be there counts in no number. It shows in “Ingredients the same” and “Steps the same”.
+- **Library alone** · It counts as refused when it raises an error for any part of a page.
+- **Private** · The pages belong to their sites. Never copy one, an expected answer or a line into Git, a test or a PR. Page names and counts are fine.
+- **Not evidence** · Nobody checked these answers by hand, so they never count as [verified](#evidence-and-datasets), and no household learns from them.
+- **Another pinned commit** · It is a reviewed change to `COMMIT` and `TREE` in [the script](../../backend/scripts/measure_imports.py), with this table measured again.
