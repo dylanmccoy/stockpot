@@ -650,7 +650,8 @@ def test_reading_an_old_recipe_changes_nothing(platform):
 def test_a_bare_document_is_read(platform):
     alice = platform.register()
     made = fixtures.recipe(alice)
-    assert alice.get("/api/recipes/" + made["id"]).json() == {**made, "scale": "1", "step_details": []}
+    assert alice.get("/api/recipes/" + made["id"]).json() == {
+        **made, "scale": "1", "step_details": [], "last_rating": None, "last_note": None}
     assert step_details.read({"title": "Soup"}) == []
     assert own(["2 onions"], ["Fry the onions"], engineering=None, convention=None) == [{"i0": "2"}]
 
