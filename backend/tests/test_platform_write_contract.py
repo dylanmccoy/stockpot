@@ -1408,6 +1408,8 @@ def installed(tmp_path, signed_up, monkeypatch):
     app = create_app(path, "fixture-code", inference=PROVIDER)
     with TestClient(app) as first, TestClient(app) as second, TestClient(app) as guest:
         first.headers["Authorization"], second.headers["Authorization"] = alice["authorization"], bob["authorization"]
+        for member in (first, second):
+            member.get("/api/account")  # The first use on a new UTC day renews the sign-in, which is a write of its own.
         result = Installed(app, first, second, guest)
         result.remote = remote
         yield result

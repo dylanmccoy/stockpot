@@ -14,6 +14,8 @@ type Probe = {
   hold: string;
   fail: boolean;
   held: number;
+  /** Requests the server has not answered yet. */
+  asking: number;
   let_go: () => void;
   /** Ends every wait for a first reply that is still running. */
   expire: () => void;
@@ -48,6 +50,7 @@ function install([controls, limit]: [string, number]) {
     hold: "",
     fail: false,
     held: 0,
+    asking: 0,
     places: {},
     clicked: [],
     read: { press: "", click: "" },
@@ -78,7 +81,8 @@ function install([controls, limit]: [string, number]) {
   }) as typeof window.clearTimeout;
   window.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
-    const reply = await real(input, init);
+    probe.asking++;
+    const reply = await real(input, init).finally(() => probe.asking--);
     if (probe.hold && new RegExp(probe.hold).test(url)) {
       probe.held++;
       await new Promise<void>((go) => waiting.push(go));
@@ -241,7 +245,9 @@ async function openDinner(
   await holdBack(page, hold, fail);
   await recipe.click();
   if (hold)
-    await expect.poll(() => page.evaluate(() => window.probe.held)).toBe(1);
+    await expect
+      .poll(() => page.evaluate(() => window.probe.held), { timeout: 15_000 })
+      .toBe(1);
   await expect(
     page.getByRole("heading", { name: title, exact: true }),
   ).toBeVisible();
@@ -291,6 +297,20 @@ const frames = (page: Page) =>
         next();
       }),
   );
+/** Until every reply that nothing holds is drawn, so that only the held one can move the page. */
+const settled = (page: Page) =>
+  expect
+    .poll(
+      async () => {
+        const asking = () => page.evaluate(() => window.probe.asking);
+        const left = await asking();
+        if (left) return left;
+        await frames(page);
+        return asking();
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(0);
 /** Every control that was ever in more than one place. */
 const moved = (page: Page) =>
   page.evaluate(() =>
@@ -345,6 +365,7 @@ for (const width of WIDTHS)
     test("past the time limit a late reply neither misplaces a tap nor moves the button used", async ({
       page,
     }) => {
+      test.slow(); // It opens the page eight times, which takes over 20 s on a busy machine.
       await start(page, width);
       const plan = page.getByRole("button", {
         name: /^(Open|Close) cooking plan$/,
@@ -357,6 +378,7 @@ for (const width of WIDTHS)
             await expect(history(page)).toBeHidden();
             await page.evaluate(() => window.probe.expire());
             await expect(history(page)).toBeVisible();
+            await settled(page);
             await plan.evaluate((node) =>
               node.scrollIntoView({ block: "center", behavior: "instant" }),
             );
