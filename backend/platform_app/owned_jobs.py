@@ -566,8 +566,9 @@ def get(conn, *, household_id, job_id):
 
 
 def next_local(conn, *, owner_kind):
-    """When the next unfinished job can be claimed, or None without one. A read, so waiting takes no write lock."""
-    return _one(conn, """SELECT MIN(CASE state WHEN 'queued' THEN next_due ELSE claim_expires END) AS at FROM owned_jobs
+    """When the next unfinished job can be claimed, 0 for now, or None without one. A read, so waiting takes no write
+    lock. A waiting job is due whatever its times say, because the clock can be set back."""
+    return _one(conn, """SELECT MIN(CASE state WHEN 'queued' THEN 0 ELSE claim_expires END) AS at FROM owned_jobs
         WHERE owner_kind = :k AND state IN ('queued', 'sending')""", k=owner_kind)["at"]
 
 
@@ -585,8 +586,8 @@ def release_lost(conn, *, owner_kind, now, detail):
 
 def claim_local(conn, *, owner_kind, now, lease_seconds=LEASE_SECONDS):
     """Claim the job that has waited longest, or None. Commit before starting it."""
-    row = _one(conn, """SELECT id FROM owned_jobs WHERE owner_kind = :k AND state = 'queued' AND next_due <= :now
-        ORDER BY next_due, rowid LIMIT 1""", k=owner_kind, now=now)
+    row = _one(conn, """SELECT id FROM owned_jobs WHERE owner_kind = :k AND state = 'queued'
+        ORDER BY next_due, rowid LIMIT 1""", k=owner_kind)
     if row is None:
         return None
     conn.execute(text("""UPDATE owned_jobs SET state = 'sending', claim_token = :token, claim_expires = :expires,

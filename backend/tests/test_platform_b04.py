@@ -223,6 +223,24 @@ def test_a_finished_check_changes_the_count(tmp_path, pages, clock, queue):
         assert now["doubt_count"] == len(draft["doubts"]) > link["doubt_count"]
 
 
+def test_a_check_that_finishes_during_the_count(kitchen, pages, monkeypatch):
+    alice = kitchen.register()
+    pages.pages[READ] = DOUBTED
+    paste(alice)
+    work(kitchen)
+    checks, whole = [None], imports.for_review
+    monkeypatch.setattr(import_links, "finished", lambda *args: checks[-1])
+
+    def meanwhile(engine, actor, view):
+        found = whole(engine, actor, view)
+        if len(checks) == 1:
+            checks.append({"recipes": []})  # Too late for this count.
+            return found
+        return {**found, "doubts": found["doubts"] * 2}
+    monkeypatch.setattr(import_links, "for_review", meanwhile)
+    assert [links(alice)[0]["doubt_count"] for _ in range(3)] == [1, 2, 2]
+
+
 def test_a_list_of_many_open_imports_stays_quick(kitchen, pages, monkeypatch):
     alice = kitchen.register()
     for n in range(4):
@@ -565,6 +583,26 @@ def test_a_failure_keeps_its_message_and_offers_paste(kitchen, pages, monkeypatc
     assert (again["stage"], again["problem"], again["reason"], again["fallback"], again["retries_left"]) == ("waiting", None, None, None, 2)
     work(kitchen)
     assert links(alice)[1]["stage"] == "saved"
+
+
+@pytest.mark.parametrize("body", [b"Only words", b"\xff\xfe<p>", b"<p>\x00</p>", b"<p>Api key: sk-1234567890abcdef1234567890</p>",
+                                  b"<ul>" + b"<li>1 egg</li>" * 20001])
+def test_every_message_of_today_is_kept(kitchen, pages, body):
+    alice = kitchen.register()
+    pages.pages[READ] = body
+    old = alice.post("/api/imports/url", json={"operation_id": "old", "url": URL})
+    assert old.status_code == 422
+    paste(alice)
+    work(kitchen)
+    [link] = links(alice)
+    assert (link["problem"], link["reason"]) == ("page_unreadable", old.json()["detail"]["message"])
+
+
+def test_a_clock_that_is_set_back_holds_no_link(kitchen, clock):
+    alice = kitchen.register()
+    paste(alice)
+    clock.advance(-3600)
+    assert work(kitchen) == 1 and links(alice)[0]["stage"] == "saved"
 
 
 def test_three_retries_keep_the_answer(kitchen, pages):

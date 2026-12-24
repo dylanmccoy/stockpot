@@ -37,7 +37,7 @@ AT_ONCE = 3
 LISTED_SECONDS = 24 * 3600
 COUNT_SECONDS = 1.0  # what one list may spend on counting doubts
 COUNTS_KEPT = 1000
-OUR_REFUSALS = ("No recipe content ", "Source ", "Too many ")  # any other message may quote the page
+OUR_REFUSALS = ("HTML source ", "No recipe content ", "Source ", "Too many ")  # any other message may quote the page
 UNREADABLE = "This page could not be read as a recipe. Paste the recipe instead."
 INTERRUPTED = "Reading this page was interrupted three times. Try again or paste the recipe."
 UNEXPECTED = "Something went wrong while this page was read. Try again or paste the recipe."
@@ -137,15 +137,7 @@ class Counts:
             return None  # It was removed just now.
         if view["state"] != "review" or view["draft_id"] != key[1]:
             return None
-        return self._keep(key, for_review(self.engine, actor, view))
-
-    def keep(self, actor, view):
-        """Take the count from an import that was read for review just now."""
-        key = self._key(actor, view["id"])
-        if key and key[1] == view["draft_id"]:
-            self._keep(key, view)
-
-    def _keep(self, key, view):
+        view = for_review(self.engine, actor, view)  # Newer than the key if a check finished meanwhile. The key then changes.
         known = len(view["doubts"]), tuple(view["review_reasons"])
         with self._lock:
             self._known[key] = known
@@ -343,10 +335,8 @@ class Links:
             self._end(connection, job, state="complete", result={"import_id": import_id})
             owned_jobs.blank_input(connection, **_owner(actor, job["owner_id"]))
         with self.threads.saving():
-            made = capture(self.engine, actor, _key(job), raw, media, "url", final_url, decision=decision,
-                           inference=self.inference, identity=capture_identity(["url", url, decision], True), also=finish,
-                           save_when_clear=True)
-        self.counts.keep(actor, made)
+            capture(self.engine, actor, _key(job), raw, media, "url", final_url, decision=decision, also=finish,
+                    inference=self.inference, identity=capture_identity(["url", url, decision], True), save_when_clear=True)
 
     def _refused(self, job, exc):
         detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}

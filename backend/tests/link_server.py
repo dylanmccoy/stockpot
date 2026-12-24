@@ -43,7 +43,7 @@ STEPS = {
     "read": lambda: setattr(import_links, "capture", kill),
     "finishing": lambda: setattr(owned_jobs, "blank_input", then_kill(owned_jobs.blank_input)),
     "saving": lambda: setattr(imports, "save_as_recipe", then_kill(imports.save_as_recipe)),
-    "committed": lambda: setattr(import_links.Counts, "keep", kill),
+    "committed": lambda: setattr(import_links, "capture", then_kill(import_links.capture)),
 }
 
 
