@@ -1,17 +1,24 @@
 """B10B: one undo returns stock, plans and the list to before Done, and the cook can be finished again."""
+import json
+import sqlite3
+
 import pytest
 
 from tests.platform_fixtures import cook_session, dish_of, platform, stock
+from tests.test_platform_b07 import kitchen, noon
 from tests.test_platform_b10a import (DAY, FLOUR, Dinner, finish, finished, history, on_list, ranged, rest, said, saved_meal, spoken, summary)
+from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, presence, quantity_mode, recount, track
 from tests.test_platform_e05a import everything, rows
 from tests.test_platform_e05b import BUTTER, OIL, butter, choice, cook, line
-from tests.test_platform_e07a import member, opened
-from tests.test_platform_e09a import RECORDS, URL, balance, refused, toast
-from tests.test_platform_e09b import Kitchen, review
+from tests.test_platform_e07a import abandon, as_checks, check, member, opened, step
+from tests.test_platform_e07b import start as start_timer, write
+from tests.test_platform_e09a import RECORDS, URL, balance, change, refused, toast
+from tests.test_platform_e09b import Kitchen, review, split
 from tests.test_platform_exact_amounts import flour, measurement, session_of
-from tests.test_platform_h06 import listed as planned
-from tests.test_platform_h07 import listed as shopping
+from tests.test_platform_h06 import change as change_plan, drop, from_meal, link, listed as planned, plan, shown as shown_plan
+from tests.test_platform_h07 import add, change as change_item, listed as shopping, remove, tick, untick
+from tests.test_platform_h09 import buy
 from tests.test_platform_p13b2 import Kitchen as Splitting
 
 
@@ -276,16 +283,553 @@ def test_a_merge_that_moves_nothing_refuses(splitting):
     protected(splitting, record, "merged", a)
 
 
-@pytest.mark.parametrize("how", ["part", "split"])
-def test_the_end_of_an_earlier_merge_refuses(splitting, how):
+def test_a_split_of_an_earlier_merge_refuses(splitting):
     a, b = splitting.named("Garden scallions", "Market scallions")
     splitting.stock(a, "100")
     splitting.stock(b, "150")
     merge = splitting.merge(a, b)
     record = pressed(splitting, (b, "20"))
-    if how == "part":
-        # Without lowering stock nothing keeps the merge from being undone, and nothing of the cook has to come back.
-        undone(splitting.client, record, "first")
-        record = pressed(splitting, (b, "20"), key="again")
     splitting.split(merge, splitting.shares(merge, "100", "130"))
     protected(splitting, record, "merged", b)
+
+
+def test_undoing_an_earlier_merge_refuses(splitting):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(b, "150")
+    merge = splitting.merge(a, b)
+    record = pressed(splitting, (b, "20"))
+    splitting.part(merge)
+    protected(splitting, record, "merged", b)
+
+
+def test_what_was_kept_and_used_since_refuses(platform):
+    evening = Kitchen(platform.register())
+    client = evening.client
+    record = finished(client, evening.session, review(client, evening.session), outputs=[evening.keep()])
+    adjust(client, evening.food, "remove", "1")
+    before = everything(platform)
+    detail = refused(undo(client, record), 409, "undo_refused")
+    assert (detail["problem"], detail["food"]) == ("used", {"id": evening.food, "name": "Dough"})
+    assert detail["message"] == "Less Dough is left than this cook added, so this cook cannot be taken back."
+    assert previewed(client, record)["problem"] == "used" and everything(platform) == before
+
+
+@pytest.mark.parametrize(("problem", "since"), [
+    ("changed", [("add", {})]), ("counted", [("recalibrate", {"presence": "out"})]), ("changed", [("add", {}), ("remove", {})])])
+def test_any_later_change_of_a_level_refuses(platform, problem, since):
+    client = platform.register()
+    presence(client, BUTTER, "low")
+    record = butter_gone(client, ran_out=[BUTTER])
+    for number, (action, fields) in enumerate(since):
+        adjust(client, BUTTER, action, key=f"since-{number}", unit="presence", **fields)
+    before = everything(platform)
+    assert refused(undo(client, record), 409, "undo_refused")["problem"] == problem
+    assert everything(platform) == before
+
+
+def test_what_was_not_changed_by_the_cook_does_not_refuse(splitting):
+    a, b, c, d = splitting.named("Garden scallions", "Market scallions", "Wild chives", "Wild leeks")
+    for food, amount in ((a, "100"), (b, "150"), (c, "70"), (d, "10")):
+        splitting.stock(food, amount)
+    splitting.stock(a, "1", "bunch")
+    splitting.track(b, "untracked")
+    splitting.track(b, "quantity")
+    splitting.change(b, "recalibrate", "150")
+    splitting.merge(a, b)
+    record = pressed(splitting, (b, "20"), ran_out=[])
+    assert splitting.on_hand(b) == "230"
+    held = splitting.held(b, "bunch")
+    splitting.change(b, "recalibrate", "4", unit="bunch", version=held["version"])
+    splitting.track(d, "untracked")
+    splitting.change(c, "recalibrate", "1")
+    splitting.change(c, "add", "5")
+    undone(splitting.client, record)
+    assert (splitting.on_hand(b), splitting.on_hand(b, "bunch"), splitting.on_hand(c)) == ("250", "4", "6")
+
+
+@pytest.mark.parametrize("last", [0, 1])
+def test_only_one_of_two_cooks_of_a_food_is_taken_back(splitting, last):
+    butter, = splitting.named("Farm butter")
+    splitting.stock(butter, "100")
+    records = [pressed(splitting, (butter, "20"), key=key) for key in ("one", "two")]
+    undone(splitting.client, records.pop(last), "first")
+    assert splitting.on_hand(butter) == "80"
+    protected(splitting, records[0], "reversed", butter)
+
+
+def test_one_protected_food_keeps_everything(splitting):
+    first, second, third = splitting.named("Wild leeks", "Wild chives", "Wild ramps")
+    for food in (first, second, third):
+        splitting.stock(food, "100")
+    record = pressed(splitting, (first, "10"), (second, "10"), (third, "10"), ran_out=[third], leftovers=[rest()])
+    splitting.change(third, "recalibrate", "7")
+    splitting.track(second, "untracked")
+    splitting.track(second, "quantity")
+    splitting.change(second, "recalibrate", "7")
+    with splitting.engine.begin() as db:
+        db.exec_driver_sql("UPDATE foods SET name = 'Tame chives' WHERE id = ?", (second,))
+    protected(splitting, record, "tracking_changed", second, "Tame chives")
+
+
+def test_a_cook_recorded_in_parts_is_not_taken_back(platform):
+    client = platform.register()
+    curry, rice = cook(client, "Curry"), cook(client, "Rice")
+
+    def refuses(record, problem):
+        before = everything(platform)
+        detail = refused(undo(client, record, "refused " + record["id"]), 409, "undo_refused")
+        assert (detail["problem"], detail["food"]) == (problem, None) and detail["message"]
+        assert previewed(client, record) == {"problem": problem, "reason": detail["message"], "food": None, "kept": []}
+        assert everything(platform) == before
+    session = cook_session(client, [dish_of(curry, id="curry"), dish_of(rice, id="rice")])
+    first = finished(client, session, review(client, session, "curry"), "first")
+    refuses(first, "partly_recorded")
+    last = finished(client, session, review(client, session, operation="rest", version=2), "last")
+    refuses(first, "several_records")
+    refuses(last, "several_records")
+    other = cook_session(client, [dish_of(curry, id="curry"), dish_of(rice, id="rice")], "other")
+    part = finished(client, other, review(client, other, "curry", operation="part"), "part")
+    assert abandon(client, other["id"], 2).status_code == 200
+    refuses(part, "partly_recorded")
+
+
+# Pressing Undo
+
+
+def test_the_reply_is_the_copy(platform):
+    evening = Dinner(platform.register())
+    client, mia = evening.client, member(platform)
+    ticked = ("pizza", "step", step(evening.pizza)), ("salad", "ingredient", evening.salad["document"]["ingredients"][0]["id"])
+    assert check(client, evening.session["id"], 1, *ticked).status_code == 200
+    record = evening.press(version=2).json()["cook_record"]
+    looked = previewed(mia, record)
+    copy = undone(mia, record)
+    assert set(copy) == {"id", "state", "version", "checks", "checks_version", "paused_at", "guidance", "task_progress", "timers",
+                         "cook_records", "schedule_version", "undone_record_id", "answers", "kept"}
+    assert looked == {"problem": None, "reason": None, "food": None, "kept": copy["kept"]}
+    assert (copy["state"], copy["version"], copy["cook_records"], copy["undone_record_id"]) == ("active", 1, [], record["id"])
+    assert copy["checks"] == as_checks(*ticked)
+    read = client.get(f"{RECORDS}/{record['id']}").json()
+    told = read.pop("undone")
+    assert read == record
+    assert (told["undone_by"], told["cook_session_id"]) == ("mia", copy["id"]) and told["undone_at"].endswith("+00:00")
+
+
+def test_a_cook_is_taken_back_once(platform):
+    evening = Dinner(platform.register())
+    client = evening.client
+    first = evening.press().json()
+    record = first["cook_record"]
+    copy = undone(client, record)
+    before = everything(platform)
+    assert undone(client, record) == copy
+    again = refused(undo(client, record, "again"), 409, "already_closed")
+    assert again["cook_session_id"] == copy["id"] and "alice" in again["message"]
+    look = client.post(f"{RECORDS}/{record['id']}/undo/preview", json={})
+    assert refused(look, 409, "already_closed") == again
+    repeated = evening.press()
+    assert (repeated.status_code, repeated.json()) == (200, first)
+    assert everything(platform) == before and evening.kitchen.stock() == ("1000", "0")
+
+
+def test_the_preview_writes_nothing(platform):
+    evening = Dinner(platform.register())
+    record = evening.press().json()["cook_record"]
+    before = everything(platform)
+    assert previewed(evening.client, record) == {"problem": None, "reason": None, "food": None, "kept": []}
+    assert everything(platform) == before
+
+
+# Leftovers and the list
+
+
+def leftovers_of(client, record):
+    return client.get(f"/api/planned-meals/{record['leftovers'][0]['planned_meal_id']}").json()
+
+
+def test_what_done_added_goes(platform):
+    evening = Dinner(platform.register())
+    client, mia = evening.client, member(platform)
+    add(client, "butter")
+    record = evening.press().json()["cook_record"]
+    # Making room and losing the plan they came from is nobody's change of the leftovers.
+    rice = cook(client, "Rice")
+    plan(client, "room", recipe_id=rice["id"], planned_on=DAY, slot="lunch", position=0)
+    assert drop(mia, evening.plan).is_success
+    assert len(on_list(client)) == 2 and leftovers_of(client, record)["leftover_of_id"] is None
+    assert undone(client, record)["kept"] == []
+    assert [each["recipe_id"] for each in planned(client, DAY, "2026-12-26")] == [rice["id"]]
+    assert [name for name, *_ in on_list(client)] == ["butter"]
+
+
+@pytest.mark.parametrize("fields", [{"planned_on": "2026-12-27"}, {"slot": "dinner"}, {"position": 0}, {"portions": 2},
+                                    {"leftover_of_id": None}])
+def test_changed_leftovers_stay(platform, fields):
+    evening = Dinner(platform.register())
+    client = evening.client
+    plan(client, "first", recipe_id=cook(client, "Rice")["id"], planned_on=DAY, slot="lunch")
+    record = evening.press().json()["cook_record"]
+    moved = change_plan(member(platform), leftovers_of(client, record), **fields)
+    assert moved.status_code == 200, moved.text
+    looked = previewed(client, record)["kept"]
+    copy = undone(client, record)
+    only, = copy["kept"]
+    assert (only["kind"], only["id"], only["name"], only["problem"]) == ("planned_meal", moved.json()["id"], "Pizza", "changed")
+    assert only["reason"] and looked == copy["kept"] and leftovers_of(client, record) == moved.json()
+    # The next Done would plan them a second time.
+    assert [each["scope_id"] for each in copy["answers"]["leftovers"]] == ["salad"]
+
+
+def test_what_is_gone_stops_nothing(platform):
+    evening = Dinner(platform.register())
+    client = evening.client
+    record = evening.press().json()["cook_record"]
+    assert drop(client, leftovers_of(client, record)).is_success
+    assert remove(client, shopping(client)["items"][0]).is_success
+    copy = undone(client, record)
+    assert copy["kept"] == [] and on_list(client) == [] and planned(client, DAY, "2026-12-26") == []
+    # Someone removed the first, and it is offered again.
+    assert [each["scope_id"] for each in copy["answers"]["leftovers"]] == ["pizza", "salad"]
+
+
+@pytest.mark.parametrize(("problem", "since"), [
+    ("ticked", lambda client, item: tick(client, item)),
+    ("changed", lambda client, item: change_item(client, item, name="Good butter")),
+    ("changed", lambda client, item: untick(client, tick(client, item).json())),
+    ("bought", lambda client, item: buy(client, (tick(client, item).json(), {"amount": "250", "unit": "g"})))])
+def test_a_list_item_that_was_touched_stays(platform, problem, since):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    record = butter_gone(client, ran_out=[BUTTER])
+    item, = shopping(client)["items"]
+    since(client, item)
+    looked, before = previewed(client, record)["kept"], shopping(client)
+    copy = undone(client, record)
+    only, = copy["kept"]
+    assert (only["kind"], only["id"], only["problem"]) == ("shopping_item", item["id"], problem) and only["reason"]
+    assert only["name"] == ("Good butter" if problem == "changed" and before["items"][0]["name"] == "Good butter" else "Butter")
+    assert looked == copy["kept"] and shopping(client) == before
+    assert balance(client) == [("350" if problem == "bought" else "100", False)]
+
+
+# The planned meal
+
+
+def test_every_plan_of_the_cook_follows_the_copy(platform):
+    client = platform.register()
+    curry, rice, soup = cook(client, "Curry"), cook(client, "Rice"), cook(client, "Soup")
+    session = cook_session(client, [dish_of(each, id=each["id"]) for each in (curry, rice, soup)])
+    plans = [link(client, plan(client, each["title"] if "title" in each else each["id"], recipe_id=each["id"]), each["id"],
+                  session=session["id"]).json() for each in (curry, rice, soup)]
+    record = finished(client, session, review(client, session))
+    assert [shown_plan(client, each)["status"] for each in plans] == ["cooked"] * 3
+    moved = change_plan(client, plans[1], planned_on="2026-12-28").json()
+    assert drop(client, plans[2]).is_success
+    copy = undone(client, record)
+    assert shown_plan(client, plans[0]) == {**plans[0], "version": plans[0]["version"] + 1, "status": "cooking", "cook_session_id": copy["id"]}
+    assert shown_plan(client, moved) == {**moved, "version": moved["version"] + 1, "status": "cooking", "cook_session_id": copy["id"]}
+
+
+def test_a_plan_of_another_cook_is_left_alone(platform):
+    client = platform.register()
+    made = cook(client, "Curry")
+    session = cook_session(client, [dish_of(made, id="dish")])
+    saved = link(client, plan(client, recipe_id=made["id"]), session=session["id"]).json()
+    record = finished(client, session, review(client, session))
+    other = cook_session(client, [dish_of(made, id="dish")], "other")
+    now = link(client, saved, "elsewhere", session=other["id"]).json()
+    undone(client, record)
+    assert shown_plan(client, saved) == now
+
+
+def test_an_undone_cook_fulfils_no_plan(platform):
+    client = platform.register()
+    made = cook(client, "Curry")
+    sunday = saved_meal(client, made)
+    session = from_meal(client, sunday)
+    record = finished(client, session, review(client, session))
+    undone(client, record)
+    for key, subject in (("dish", {"recipe_id": made["id"]}), ("whole", {"meal_id": sunday["id"]})):
+        saved = plan(client, key, **subject)
+        detail = refused(link(client, saved, key, session=session["id"]), 409, "already_closed")
+        assert "taken back" in detail["message"]
+
+
+# The copy
+
+
+def strip(record):
+    """A record without what differs between two of the same: its IDs and times, and whether a food was new."""
+    def plain(value):
+        if isinstance(value, dict):
+            return {name: plain(each) for name, each in value.items() if name not in (
+                "id", "cook_session_id", "created_at", "new_food", "stock_change_id", "shopping_item_id", "planned_meal_id", "answers",
+                "undone")}
+        return [plain(each) for each in value] if isinstance(value, list) else value
+    return plain(record)
+
+
+def again(client, copy, key="again", **changes):
+    """Press Done on the copy with the answers it came with."""
+    shown = review(client, copy, operation="review " + key, version=opened(client, copy["id"])["version"])
+    return finished(client, copy, shown, key, **{**copy["answers"], **changes})
+
+
+def test_the_copy_is_the_same_cook(kitchen, noon):
+    client = kitchen.register()
+    mia = member(kitchen)
+    made = cook(client, "Toast", butter("10"), steps=[{"text": "Toast it."}])
+    session = cook_session(client, [dish_of(made, id="dish")])
+    identity = session["id"]
+    assert client.patch(f"{URL}/{identity}", json={
+        "operation_id": "guided", "version": 1, "guidance": "guided", "checks": as_checks(("dish", "step", step(made))) and [
+            {**each, "checked": True} for each in as_checks(("dish", "step", step(made)))]}).status_code == 200
+    assert start_timer(client, identity, 2, seconds=60).status_code == 201
+    assert client.put(f"{URL}/{identity}/schedule", json={
+        "operation_id": "plan", "version": 3, "mode": "start_now", "ready_by_at": None, "time_zone": "America/New_York",
+        "plating_minutes": "0", "equipment_answers": []}).status_code == 200
+    assert write(client, identity, "pause", 4).status_code == 200
+    before = opened(client, identity)
+    record = finished(client, session, review(client, session, version=5))
+    noon.advance(13 * 60 * 60)
+    copy = undone(mia, record)
+    now = opened(client, copy["id"])
+    assert {**now["snapshot"], "undone_record_id": None} == {**before["snapshot"], "undone_record_id": None}
+    assert now["snapshot"]["undone_record_id"] == record["id"]
+    for name in ("checks", "guidance", "started_at", "started_by"):
+        assert now[name] == before[name] and before[name]
+    assert (now["timers"], now["schedule"], now["paused_at"], now["task_progress"]) == ([], None, None, [])
+    pins = rows(kitchen, "SELECT cook_session_id, recipe_id, revision_id FROM cook_session_pins")
+    assert {pin[1:] for pin in pins if pin[0] == identity} == {pin[1:] for pin in pins if pin[0] == copy["id"]} != set()
+    listed, = client.get(URL).json()["cook_sessions"]
+    assert (listed["id"], listed["forgotten"]) == (copy["id"], False)
+    was = opened(client, identity)
+    assert (was["state"], was["answers"], was["cook_record_id"]) == ("completed", None, record["id"])
+    assert was["undone"] == client.get(f"{RECORDS}/{record['id']}").json()["undone"] and now["undone"] is None
+
+
+def test_the_answers_make_the_same_record(platform):
+    evening = Dinner(platform.register())
+    client = evening.client
+    evening.body["outputs"] = [evening.kitchen.keep(credit=named("Spare dough"))]
+    first = evening.press().json()["cook_record"]
+    spare = next(scope for scope in first["scopes"] if scope["output"])["output"]["credit"]["food_id"]
+    copy = undone(client, first)
+    assert copy["answers"] == {**evening.body, "outputs": [{**evening.body["outputs"][0], "credit": {"food_id": spare}}]}
+    before = everything(platform)
+    assert opened(client, copy["id"])["answers"] == copy["answers"] and everything(platform) == before
+    second = again(client, copy)
+    assert strip(second) == strip(first) and second["answers"] == copy["answers"]
+    assert [name for name, in rows(platform, "SELECT name FROM foods WHERE name LIKE 'Spare%'")] == ["Spare dough"]
+    closed = opened(client, copy["id"])
+    assert (closed["state"], closed["answers"], closed["undone"]) == ("completed", None, None)
+
+
+def test_two_batches_kept_as_one_new_food_name_it(platform):
+    client = platform.register()
+    dough = cook(client, "Dough", line("350 g flour", choice("flour", FLOUR, "350")),
+                 outputs=[{"id": "temp:dough", "label": "Dough", "yield": {"amount": "500", "unit": "g"}}])
+    pizza = cook(client, "Pizza", components=[use(dough, "500", "g")])
+    session = cook_session(client, [dish_of(pizza, id="one"), dish_of(pizza, id="two")])
+    shown = review(client, session)
+    batches = [scope["scope_id"] for scope in shown["scopes"] if scope["batch_id"]]
+    record = finished(client, session, shown, outputs=[
+        split(batch, made="500", used="400", kept="100", credit=named("Spare dough")) for batch in batches])
+    food, = {scope["output"]["credit"]["food_id"] for scope in record["scopes"] if scope["output"]}
+    assert grams(client, food)[0] == "200"
+    copy = undone(client, record)
+    assert [output["credit"] for output in copy["answers"]["outputs"]] == [{"food_id": food}] * 2
+    assert grams(client, food)[0] == "0"
+    again(client, copy)
+    assert grams(client, food)[0] == "200" and len(rows(platform, "SELECT id FROM foods WHERE name = 'Spare dough'")) == 1
+
+
+def test_answers_name_the_food_in_use(splitting):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(a, "100")
+    client = splitting.client
+    copy = undone(client, pressed(splitting, (a, "20"), ran_out=[a]))
+    assert copy["answers"]["ran_out"] == [a]
+    splitting.merge(a, b)
+    copy["answers"] = opened(client, copy["id"])["answers"]
+    assert copy["answers"]["ran_out"] == [b]
+    record = again(client, copy)
+    assert record["ran_out"][0]["food_id"] == b and splitting.on_hand(b) == "0"
+
+
+def test_a_food_that_only_left_the_copy_did_not_run_out(splitting):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(a, "100")
+    splitting.stock(b, "150")
+    merge = splitting.merge(a, b)
+    copy = undone(splitting.client, pressed(splitting, (a, "20"), ran_out=[b]))
+    assert (copy["answers"]["ran_out"], splitting.on_hand(b)) == ([b], "250")
+    splitting.change(b, "add", "10")
+    splitting.split(merge, splitting.shares(merge, "100", "160"), *splitting.name_food(merge, a, "cook_session"))
+    copy["answers"] = opened(splitting.client, copy["id"])["answers"]
+    assert copy["answers"]["ran_out"] == []
+    again(splitting.client, copy)
+    assert (splitting.on_hand(a), splitting.on_hand(b)) == ("80", "160")
+
+
+def test_the_copy_keeps_the_food_of_a_split(splitting):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(a, "100")
+    splitting.stock(b, "150")
+    merge, client = splitting.merge(a, b), splitting.client
+    splitting.change(b, "add", "10")
+    session = cook_session(client, [dish_of(splitting.cook("Soup", (a, "30")), id="dish")])
+    splitting.split(merge, splitting.shares(merge, "100", "160"), *splitting.name_food(merge, a, "cook_session"))
+    shown = review(client, session)
+    record = finished(client, session, shown, edits=[change(shown, amount="25")])
+    assert (splitting.on_hand(a), splitting.on_hand(b)) == ("75", "160")
+    copy = undone(client, record)
+    assert (splitting.on_hand(a), splitting.on_hand(b)) == ("100", "160")
+    assert [each["line_id"] for each in review(client, copy, operation="ids")["scopes"][0]["lines"]] == [
+        each["line_id"] for each in shown["scopes"][0]["lines"]]
+    again(client, copy)
+    assert (splitting.on_hand(a), splitting.on_hand(b)) == ("75", "160")
+
+
+def test_a_food_merged_and_split_between_two_dones(splitting):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(a, "100")
+    splitting.stock(b, "150")
+    client = splitting.client
+    copy = undone(client, pressed(splitting, (a, "20")))
+    merge = splitting.merge(a, b)
+    splitting.change(b, "add", "10")
+    splitting.split(merge, splitting.shares(merge, "100", "160"))
+    record = again(client, copy)
+    assert (splitting.on_hand(a), splitting.on_hand(b)) == ("80", "160")
+    undone(client, record, "last")
+    assert (splitting.on_hand(a), splitting.on_hand(b)) == ("100", "160")
+
+
+def test_answers_shrink_with_each_part(platform):
+    evening = Dinner(platform.register())
+    client = evening.client
+    copy = undone(client, evening.press().json()["cook_record"])
+    whole = copy["answers"]
+    finished(client, copy, review(client, copy, "salad", operation="salad"), "salad", dishes=[said("salad", 1)])
+    left = opened(client, copy["id"])["answers"]
+    assert (left["dishes"], left["edits"], left["outputs"], left["leftovers"]) == (
+        [whole["dishes"][0]], [], whole["outputs"], [whole["leftovers"][0]])
+    assert left["ran_out"] == [evening.kitchen.flour]
+    last = again(client, {**copy, "answers": left}, "rest")
+    assert [each["scope_id"] for each in last["scopes"] if not each["batch_id"]] == ["pizza"] and evening.kitchen.stock() == ("0", "600")
+
+
+def test_done_and_undo_twice(platform):
+    evening = Kitchen(platform.register(), linked=False)
+    client, flour = evening.client, evening.flour
+    session, answers, spare = evening.session, {
+        "outputs": [evening.keep(credit=named("Spare dough"))], "dishes": [said("pizza", 5, "More lime")], "ran_out": [flour],
+        "leftovers": [rest("pizza")]}, None
+
+    def seen():
+        kept = grams(client, spare)[0]
+        return grams(client, flour)[0], kept, summary(client, evening.pizza)[0], len(on_list(client)), len(planned(client, DAY, DAY))
+    for number in range(2):
+        record = finished(client, session, review(client, session, operation=f"review-{number}"), f"done-{number}", **answers)
+        spare = next(scope for scope in record["scopes"] if scope["output"])["output"]["credit"]["food_id"]
+        assert seen() == ("0", "600", 1, 1, 1) and spoken(client, evening.pizza) == (5, "More lime")
+        session = undone(client, record, f"undo-{number}")
+        assert seen() == ("1000", "0", 0, 0, 0) and spoken(client, evening.pizza) == (None, None)
+        answers = session["answers"]
+
+
+@pytest.mark.parametrize("by_plan", [False, True])
+def test_cook_goes_on_with_the_copy(platform, by_plan):
+    client = platform.register()
+    made = cook(client, "Curry", butter("10"))
+    count(client, BUTTER, "100")
+    saved = plan(client, recipe_id=made["id"])
+    named_plan = {"planned_meal_id": saved["id"]} if by_plan else {}
+    session = client.post(URL, json={"operation_id": "start", "recipe_id": made["id"], "planned_meal_id": saved["id"]}).json()
+    copy = undone(client, finished(client, session, review(client, session)))
+    pressed_again = client.post(URL, json={"operation_id": "press", "recipe_id": made["id"], **named_plan}).json()
+    assert (pressed_again["id"], pressed_again["reused"]) == (copy["id"], True)
+    assert abandon(client, copy["id"], pressed_again["version"]).status_code == 200
+    assert balance(client) == [("100", False)] and shown_plan(client, saved)["status"] == "planned"
+
+
+# Records from before B10A
+
+
+def test_a_record_from_before_answers_were_kept(platform):
+    evening = Kitchen(platform.register())
+    client = evening.client
+    record = finished(client, evening.session, review(client, evening.session), outputs=[evening.keep()])
+    old = {name: value for name, value in record.items() if name not in ("ran_out", "leftovers", "answers")}
+    old["scopes"] = [{name: value for name, value in scope.items() if name not in ("rating", "note")} for scope in old["scopes"]]
+    with sqlite3.connect(platform.path) as db:
+        name, trigger = db.execute("SELECT name, sql FROM sqlite_schema WHERE type='trigger' AND tbl_name='meal_cook_records' AND sql LIKE '%UPDATE%'").fetchone()
+        db.execute(f"DROP TRIGGER {name}")
+        db.execute("UPDATE meal_cook_records SET result = ?", (json.dumps(old),))
+        db.execute(trigger)
+    assert previewed(client, record)["problem"] is None
+    copy = undone(client, record)
+    assert (copy["answers"], copy["kept"]) == (None, []) and evening.stock() == ("1000", "0")
+    assert opened(client, copy["id"])["answers"] is None
+    assert finished(client, copy, review(client, copy, operation="next"), "next")["id"] and evening.stock() == ("300", "0")
+
+
+# What reads afterwards
+
+
+def test_history_leaves_an_undone_cook_out(platform):
+    client = platform.register()
+    curry = cook(client, "Curry")
+    sunday = saved_meal(client, curry)
+    made = []
+    for key in ("one", "two"):
+        session = from_meal(client, sunday, key)
+        made.append(finished(client, session, review(client, session, operation="review " + key), key))
+    undone(client, made[1])
+    for query in ({}, {"recipe_id": curry["id"]}, {"meal_id": sunday["id"]}):
+        assert [each["id"] for each in history(client, **query)] == [made[0]["id"]]
+    assert "undone" not in client.get(f"{RECORDS}/{made[0]['id']}").json()
+    assert opened(client, made[0]["cook_session_id"])["undone"] is None
+
+
+def test_a_recipe_reads_as_before_the_cook(platform):
+    client = platform.register()
+    made = cook(client, "Curry")
+
+    def read():
+        return client.get(f"/api/recipe-summaries/{made['id']}").json(), spoken(client, made)
+
+    def press(key, *answer):
+        session = cook_session(client, [dish_of(made, id="dish")], key)
+        return finished(client, session, review(client, session, operation="review " + key), key, dishes=[said("dish", *answer)])
+    press("one", 3, "Less salt")
+    before = read()
+    record = press("two", 5, "More lime")
+    assert (summary(client, made), spoken(client, made)) == ((2, 1, 5), (5, "More lime"))
+    undone(client, record)
+    assert (summary(client, made), spoken(client, made)) == ((1, 0, 3), (3, "Less salt")) and read() == before
+
+
+def delete_meal(client, saved, key="gone"):
+    return client.request("DELETE", f"/api/meals/{saved['id']}", json={"operation_id": key, "version": saved["version"]})
+
+
+def test_a_saved_meal_can_be_gone(platform):
+    client = platform.register()
+    curry = cook(client, "Curry", butter("10"))
+    count(client, BUTTER, "100")
+    sunday = saved_meal(client, curry)
+    session = from_meal(client, sunday)
+    shown = review(client, session)
+    record = finished(client, session, shown, dishes=[said(shown["scopes"][0]["scope_id"], 5)], leftovers=[rest(None)])
+    assert delete_meal(client, sunday).is_success and planned(client, DAY, DAY) == []
+    copy = undone(client, record)
+    assert copy["kept"] == [] and balance(client) == [("100", False)] and copy["answers"]["leftovers"] == [rest(None)]
+    record = again(client, copy)
+    assert record["scopes"][0]["rating"] == 5 and balance(client) == [("90", False)]
+    assert (record["leftovers"][0]["planned_meal_id"], record["leftovers"][0]["problem"]) == (None, "meal_deleted")
+    monday = saved_meal(client, curry, name="Monday", operation="monday")
+    session = from_meal(client, monday, "monday cook")
+    undone(client, finished(client, session, review(client, session, operation="monday review"), "monday"), "monday undo")
+    assert delete_meal(client, monday, "too soon").status_code == 409
