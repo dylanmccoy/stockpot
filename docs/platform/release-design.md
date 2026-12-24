@@ -31,9 +31,16 @@ Dylan approved this design and its tickets on 2026-12-23. [Roadmap rows](tickets
 | [U09A](tickets/U09A.md) | The layout for three or more branches | Before it is built |
 | [U18](tickets/U18.md) | The app on a phone | Before the release candidate is pinned |
 
+### How to ask
+
+1. Finish everything else first: the other criteria, both reviews and CI.
+2. Post what Dylan must look at as one PR comment, with pictures or a table and one question that yes or no answers. Pictures under `frontend/shots/` are not in Git, so also give their full path.
+3. Leave that box unticked and the PR a draft. End with **not finished · waiting for Dylan**, the PR and the question. The coordinator asks Dylan and resumes the ticket.
+4. After the yes, link it in the proof table, tick the box and run `ready`. A no is new work on the same ticket. Never decide for Dylan, also when told to work unattended.
+
 ## Design files
 
-The approved screens are clickable files and pictures in `.scratch/ui-pass/design/` of the main checkout. They are not in Git, because they hold photos under another licence. A builder gets the full path.
+The approved screens are clickable files and pictures in `/home/dylan/projects/dylan/recipe/.scratch/ui-pass/design/`. They are not in Git or in a ticket's worktree, because they hold photos under another licence. Read them there by full path. If the folder is missing, stop and say so.
 
 | Screen | Files |
 | --- | --- |

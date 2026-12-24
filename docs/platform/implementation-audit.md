@@ -39,11 +39,11 @@ The counts include nine rules that every screen ticket repeats.
 
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
-| [B01](tickets/B01.md) · Personal settings, and the last columns the screens need | Expert | 8 | Move `touched_at` on every write to a cook, and prove that no other route answers differently by mode. |
+| [B01](tickets/B01.md) · Personal settings, and the last columns the screens need | Expert | 9 | Move `touched_at` on every write that raises a cook's version, and prove that no other read answers differently by mode. |
 | [B12](tickets/B12.md) · Know the common foods | Expert | 6 | Match no line to a wrong food. Show the list to Dylan before it merges. |
 | [B02](tickets/B02.md) · Servings and total time on a recipe | Guided | 6 | Keep old digests, and carry both fields through every path that copies a recipe. |
 | [B06](tickets/B06.md) · Read amounts and times inside steps | Guided | 6 | Give no amount when it is not certain. Check positions in the browser with accents, fractions and emoji. |
-| [B08](tickets/B08.md) · Stock levels in one tap, and undo without a reason | Guided | 5 | Find every place that reads a level, and prove that half and full count as available. |
+| [B08](tickets/B08.md) · Stock levels in one tap, and undo without a reason | Guided | 7 | Find every place that reads a level, and prove that half and full count as available. |
 | [U01](tickets/U01.md) · React 19 | Guided | 2 | Show that no screen changed, in v1 too. |
 | [B03](tickets/B03.md) · Save an import in one press, with its foods matched | Expert | 8 | Never record an automatic food as the cook’s choice. Save a clean import once under a race. |
 | [U02](tickets/U02.md) · One theme and one set of parts | Expert | 16 | Change one theme value and see it everywhere, while old screens, print and v1 look the same. |
