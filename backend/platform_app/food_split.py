@@ -24,7 +24,7 @@ from platform_app import (
     meal_completion, meals, measurement_evidence, recipes, shopping,
 )
 from platform_app.catalog_values import key
-from platform_app.draw_down import quantity
+from platform_app.draw_down import shares_of
 from platform_app.food_merge_commit import name_in
 from platform_app.food_merge_undo import SHARED, every_requirement
 from platform_app.merge_preview import digest_of
@@ -44,7 +44,7 @@ class Assignment(BaseModel):
     """The answer to one question: what each food gets of a balance, or the food that is meant."""
     model_config = ConfigDict(extra="forbid")
     id: Identity
-    shares: dict[Identity, Annotated[str, StringConstraints(max_length=60, pattern=rf"^(\d+(\.\d+|/\d+)?|{'|'.join(WORDS)})$")]] = Field(
+    shares: dict[Identity, Annotated[str, StringConstraints(max_length=200, pattern=rf"^(\d+(\.\d+|/\d+)?|{'|'.join(WORDS)})$")]] = Field(
         default_factory=dict, max_length=2)
     # None for neither food, which only a measurement or a learned choice can be about.
     food_id: Identity | None = None
@@ -148,8 +148,8 @@ class _Split(food_merge_undo.Work):
                     raise HTTPException(422, "Choose one of the foods that this question offers")
             if balance and any((share in WORDS) != (question.more["unit"] == "presence") for share in given.shares.values()):
                 raise HTTPException(422, "Share an amount in numbers, and give each food a word where only words are kept")
-            self.answers[given.id] = {food: share if share in WORDS else str(quantity(share)) for food, share in given.shares.items()
-                                      } if balance else given.food_id
+            self.answers[given.id] = given.food_id if not balance else (
+                given.shares if question.more["unit"] == "presence" else shares_of(question.more["now"], given.shares))
         if assignments:
             self.balances = []
             self._tracking()

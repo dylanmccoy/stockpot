@@ -333,11 +333,9 @@ def test_an_amount_too_precise_for_stock_does_not_block_the_record(platform):
         "checked": [], "component_choices": [], "selections": {}})
     assert response.status_code == 200, response.text
     reviewed = review(client, dinner)
-    assert reviewed["rows"] == []
-    assert [entry["reason"] for entry in reviewed["not_taken"]] == [
-        "Too precise an amount for a stock record, so nothing is taken"]
-    record(client, reviewed)
-    assert on_hand(client, food_id) == [("250", "g")]
+    long = "100001000100001/100000000000000"
+    assert taken(record(client, reviewed)) == [("Red sauce", long, long, "Deducted")]
+    assert on_hand(client, food_id) == [(str(250 - Fraction(long)), "g")]
 
 
 # Stock that changed, estimates and recording without deduction

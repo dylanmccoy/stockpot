@@ -1,5 +1,6 @@
 """E09A: review and record a whole meal through the public API."""
 from contextlib import closing, contextmanager
+from fractions import Fraction
 import json
 import sqlite3
 
@@ -763,10 +764,10 @@ def test_an_amount_too_precise_for_stock_blocks_nothing(platform):
     made = cook(client, "Toast", butter("1"), {**butter("20"), "text": "20 g more"})
     session = cook_session(client, [dish_of(made, "1/999999937", id="dish")], multiplier="1/999999893")
     shown = review(client, session)
-    assert [each["actual"] for each in lines(shown)] == ["0", "0"]
-    assert lines(shown)[0]["reason"] == "Too precise an amount for a stock record, so nothing is taken"
+    tiny = "1/999999830000006741"
+    assert [(each["actual"], each["reason"]) for each in lines(shown)][0] == (tiny, "Deducted")
     recorded(client, session, shown, edits=[change(shown, amount="10")])
-    assert balance(client) == [("90", False)]
+    assert balance(client) == [(str(90 - 20 * Fraction(tiny)), False)]
 
 
 def test_each_line_is_observed_once(platform):
