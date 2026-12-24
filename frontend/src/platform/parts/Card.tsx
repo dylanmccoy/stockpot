@@ -18,9 +18,9 @@ const card = cva("relative overflow-hidden rounded-xl", {
       pink: "bg-tint-pink",
       amber: "bg-tint-amber",
     },
-    /** It holds a CardLink, so all of it can be pressed. */
+    /** It holds a CardLink, so all of it can be pressed. A button in it still takes its own press. */
     opens: {
-      true: "has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus motion-safe:transition motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-lift",
+      true: "[&_button]:relative [&_button]:z-10 has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus motion-safe:transition motion-safe:hover:-translate-y-1 motion-safe:hover:shadow-lift",
       false: "",
     },
   },

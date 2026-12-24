@@ -135,20 +135,42 @@ const NAMED = new RegExp(
 const WRITTEN =
   /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/gi;
 
+/** The code without its comments. A string is kept whole, as it can hold the start of one. */
+const uncommented = (text: string, css: boolean) =>
+  text.replace(
+    css
+      ? /("(?:[^"\\\n]|\\.)*")|\/\*[^]*?\*\//g
+      : /("(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|\/\*[^]*?\*\/|<!--[^]*?-->|(?<!:)\/\/.*/g,
+    (_, kept?: string) => kept ?? "",
+  );
+const strings = (code: string) => code.match(/"[^"\n]*"|`[^`]*`/g) ?? [];
+
 /** Every color a file writes itself, instead of taking it from the theme. */
 function colors(path: string, text: string) {
-  const code = text
-    .replace(/\/\*[^]*?\*\/|<!--[^]*?-->/g, "")
-    .replace(path.endsWith(".css") ? "" : /(?<!:)\/\/.*/g, "");
+  const css = path.endsWith(".css");
+  const code = uncommented(text, css);
   // A color's name is also a word, so it counts only where a color can stand.
-  const places = path.endsWith(".css")
+  const places = css
     ? (code.replace(/"[^"]*"/g, "").match(/(?<=[\w-]\s*:)[^;{}]+(?=[;}])/g) ??
       [])
     : [
-        ...(code.match(/\b(?:fill|stroke|stopColor|color)="[^"]*"/g) ?? []),
-        ...(code.match(/\bstyle=(?:"[^"]*"|\{\{[^]*?\}\})/g) ?? []),
-        ...(code.match(/(?<=[\w]-)\[[^\]\s"]*\]/g) ?? []),
-      ].map((place) => place.replace(/[a-z-]+\s*[:=]/gi, ""));
+        // What a style, an attribute or an object with such a name is set to.
+        ...(
+          code.match(
+            /\b(?:fill|stroke|\w*[cC]olor|background\w*|border\w*|outline\w*|\w*[sS]hadow)\s*[=:](?!=)[^;,}]*/g,
+          ) ?? []
+        ).flatMap((place) => strings(place)),
+        ...(code.match(/\bstyle="[^"]*"/g) ?? []).map((style) =>
+          style.replace(/[a-z-]+\s*[:=]/gi, ""),
+        ),
+        // A class with a value of its own, such as `border-[1px_solid_red]` or `[color:red]`.
+        ...strings(code)
+          .flatMap(
+            (text) =>
+              text.match(/(?<=\w-)\[[^\]\s]*\]|\[[\w-]+:[^\]\s]*\]/g) ?? [],
+          )
+          .map((value) => value.replace(/_/g, " ").replace(/^\[[\w-]+:/, "")),
+      ];
   return [
     ...(code.match(WRITTEN) ?? []),
     ...places.flatMap((place) => place.match(NAMED) ?? []),
@@ -171,10 +193,14 @@ it("refuses a color outside the theme", () => {
         '// #fff\n<p style={{ color: "white", red: 1 }} className="red bg-[#123456] text-[navy]">red</p>',
       "./C.tsx":
         '<path fill="tan" stroke="currentColor" /> /* "#abc" */ + "https://a/#add-recipe"',
+      "./E.tsx":
+        'const s = { color: "white" }; el.style.background = "navy"; <i fill={on ? "red" : "none"} accept="image/*" /> <b className="border-[1px_solid_red] [color:tan]" /> /* red */ "#123456"',
+      "./F.tsx":
+        'const field = rows[field]; useMemo(go, [field]); <p title="[mark]x" className="tint-pink">{color === "red"}</p>',
       "./parts/D.css": ".tint-pink { color: var(--color-tint-pink); top: 0 }",
       "../../x.html": '<meta content="#a8430b" />',
     }),
-  ).toEqual(["A.css 3", "B.tsx 3", "C.tsx 1", "x.html 1"]);
+  ).toEqual(["A.css 3", "B.tsx 3", "C.tsx 1", "E.tsx 6", "x.html 1"]);
 });
 
 // The old screens' colors, one line per file in the order of the alphabet. A file's own ticket

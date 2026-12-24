@@ -15,7 +15,7 @@ type Control = {
   id: string;
   className: string;
   "aria-describedby"?: string;
-  "aria-invalid"?: true;
+  "aria-invalid"?: ComponentProps<"input">["aria-invalid"];
 };
 
 function Field({
@@ -63,9 +63,22 @@ function apart<P extends Words>(all: P) {
   return [{ label, hideLabel, hint, error, className }, props] as const;
 }
 
+/** The caller's own description and mark stay beside those of the field. */
+const joined = <P extends Partial<Control>>(props: P, field: Control) => ({
+  ...props,
+  ...field,
+  "aria-describedby":
+    [props["aria-describedby"], field["aria-describedby"]]
+      .filter(Boolean)
+      .join(" ") || undefined,
+  "aria-invalid": field["aria-invalid"] ?? props["aria-invalid"],
+});
+
 export function Input(all: Words & Omit<ComponentProps<"input">, "id">) {
   const [words, props] = apart(all);
-  return <Field {...words}>{(field) => <input {...props} {...field} />}</Field>;
+  return (
+    <Field {...words}>{(field) => <input {...joined(props, field)} />}</Field>
+  );
 }
 
 /** An exact amount. See AmountBox for `value`, `unit` and `onEdit`. */
@@ -75,7 +88,7 @@ export function AmountInput(
   const [words, props] = apart(all);
   return (
     <Field {...words}>
-      {(field) => <AmountBox inputMode="decimal" {...props} {...field} />}
+      {(field) => <AmountBox inputMode="decimal" {...joined(props, field)} />}
     </Field>
   );
 }
@@ -84,6 +97,6 @@ export function AmountInput(
 export function Select(all: Words & Omit<ComponentProps<"select">, "id">) {
   const [words, props] = apart(all);
   return (
-    <Field {...words}>{(field) => <select {...props} {...field} />}</Field>
+    <Field {...words}>{(field) => <select {...joined(props, field)} />}</Field>
   );
 }

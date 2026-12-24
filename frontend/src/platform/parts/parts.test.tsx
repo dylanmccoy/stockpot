@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { Button } from "./Button";
 import { Card } from "./Card";
@@ -8,6 +9,7 @@ import { Chip } from "./Chip";
 import { AmountInput, Input, Select } from "./Field";
 import { Failed, Loading } from "./States";
 import { say, Toaster } from "./Toast";
+import { useDeviceTheme } from "./useDeviceTheme";
 
 afterEach(() => vi.useRealTimers());
 
@@ -44,6 +46,50 @@ it("Undo runs once and closes its own toast", async () => {
   expect(undo).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("Soup removed")).toBeNull();
   expect(screen.getByText("Saved")).toBeInTheDocument();
+});
+
+it("a screen can say something before the Toaster is there", async () => {
+  const Screen = () => {
+    useEffect(() => say("Saved on the way"), []);
+    return null;
+  };
+  render(
+    <>
+      <Screen />
+      <Toaster />
+    </>,
+  );
+  expect(await screen.findByText("Saved on the way")).toBeInTheDocument();
+});
+
+it("a field keeps the description and the mark of its caller", () => {
+  render(
+    <>
+      <p id="note">From the label</p>
+      <Input label="Milk" hint="In cups" aria-describedby="note" aria-invalid />
+      <Select label="Unit" aria-describedby="note" />
+    </>,
+  );
+  const milk = screen.getByRole("textbox", { name: "Milk" });
+  expect(milk).toBeInvalid();
+  expect(milk).toHaveAccessibleDescription("From the label In cups");
+  expect(
+    screen.getByRole("combobox", { name: "Unit" }),
+  ).toHaveAccessibleDescription("From the label");
+});
+
+it("the page follows the device until the last screen that asked is gone", () => {
+  const Screen = () => {
+    useDeviceTheme();
+    return null;
+  };
+  const marked = () => document.documentElement.dataset.theme;
+  const first = render(<Screen />);
+  const second = render(<Screen />);
+  first.unmount();
+  expect(marked()).toBe("device");
+  second.unmount();
+  expect(marked()).toBeUndefined();
 });
 
 it("every toast stays, however many come", () => {

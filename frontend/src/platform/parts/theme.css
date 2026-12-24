@@ -221,9 +221,14 @@
     -webkit-text-size-adjust: 100%;
   }
 
-  /* An old panel inside a new screen looks as it did. */
+  /* An old panel inside a new screen looks as it did, so on a dark page it is a light island. */
   :where([data-old]) {
     font: 1rem / 1.5 var(--font-old);
     color: var(--color-ink);
+  }
+
+  html[data-theme="device"]:not([data-kitchen-theme]) [data-old] {
+    color-scheme: light;
+    background: var(--color-page);
   }
 }

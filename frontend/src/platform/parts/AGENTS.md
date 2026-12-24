@@ -7,7 +7,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 1. Call `useDeviceTheme()` from [useDeviceTheme.ts](useDeviceTheme.ts) in the screen. Only then does it follow a dark device. Do it once nothing on the screen uses an old sheet.
 2. Render `<Toaster />` once, near the root. `say(words, undo)` works from anywhere.
 3. Put `data-ui` on the outermost element. Inside it, plain elements lose the browser's look and the old sheets'. Each part brings its own.
-4. Put `data-old` around an old panel inside such a screen. It keeps its look.
+4. Put `data-old` around an old panel inside such a screen. It keeps its look, and stays light on a dark page.
 5. Remove the screen's old `.css` file, its line in `OLD_COLORS` and its lines in `KNOWN`, both in [styles.test.ts](../styles.test.ts).
 6. Test it with [looks.ts](../../../platform-e2e/looks.ts): `expectReadable`, `expectTouchable` and `expectNoSideways`.
 
@@ -31,7 +31,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 
 | Need | Part |
 | --- | --- |
-| A press | [Button](Button.tsx) · `look` is `main`, `plain`, `bare`, `danger`, `bar` or `inline`. `busy="Saving…"` while it works |
+| A press | [Button](Button.tsx) · `look` is `main`, `plain`, `bare`, `danger`, `bar` or `inline`. `busy="Saving…"` while it works. A link takes `buttonLook()` |
 | A text, an exact amount, a list | [Input, AmountInput, Select](Field.tsx) · Each needs a `label`. `error` says what is wrong |
 | On or off | [Checkbox](Checkbox.tsx), or [Chip](Chip.tsx) in a row of `Chips` to filter |
 | A box, a notice, a recipe card | [Card](Card.tsx) · `tone`. With `opens` and a `CardLink` all of it can be pressed |

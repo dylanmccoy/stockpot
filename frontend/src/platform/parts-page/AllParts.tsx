@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Band } from "../parts/Band";
 import { Bar, Level } from "../parts/Bar";
-import { Button } from "../parts/Button";
+import { Button, buttonLook } from "../parts/Button";
 import { Card, CardLink, type Tone } from "../parts/Card";
 import { Checkbox } from "../parts/Checkbox";
 import { Chip, Chips } from "../parts/Chip";
@@ -47,6 +47,7 @@ export function AllParts() {
   const [amount, setAmount] = useState("1/3");
   const [saving, setSaving] = useState(false);
   const [removed, setRemoved] = useState(false);
+  const [undone, setUndone] = useState(0);
   const [failed, setFailed] = useState(false);
   return (
     <div data-ui className="flex min-h-dvh flex-col">
@@ -54,29 +55,29 @@ export function AllParts() {
         <div className="grid gap-1">
           <p>
             Every part, and two screens made of them:{" "}
-            <Button
-              look="inline"
-              nativeButton={false}
-              render={<a href="?page=recipes" />}
+            <a
+              data-ui
+              href="?page=recipes"
+              className={buttonLook({ look: "inline" })}
             >
               a list
-            </Button>
+            </a>
             ,{" "}
-            <Button
-              look="inline"
-              nativeButton={false}
-              render={<a href="?page=recipe" />}
+            <a
+              data-ui
+              href="?page=recipe"
+              className={buttonLook({ look: "inline" })}
             >
               a recipe
-            </Button>{" "}
+            </a>{" "}
             and{" "}
-            <Button
-              look="inline"
-              nativeButton={false}
-              render={<a href="?page=photo" />}
+            <a
+              data-ui
+              href="?page=photo"
+              className={buttonLook({ look: "inline" })}
             >
               one with a photo
-            </Button>
+            </a>
             .
           </p>
           <p className="text-sm font-semibold text-accent-strong">
@@ -160,6 +161,7 @@ export function AllParts() {
             ))}
             <Card opens tone="peach" className="p-3">
               <CardLink href="?page=recipe">Opens a recipe</CardLink>
+              <Button onClick={() => say("Added")}>Add</Button>
             </Card>
           </div>
         </Part>
@@ -211,6 +213,14 @@ export function AllParts() {
                 <option>millilitres</option>
               </Select>
               <Checkbox>In stock</Checkbox>
+              <Button
+                onClick={() => {
+                  setRemoved(true);
+                  say("Cream removed", () => setRemoved(false));
+                }}
+              >
+                Remove cream
+              </Button>
             </Sheet>
             <Menu
               trigger={
@@ -237,7 +247,17 @@ export function AllParts() {
               Remove with Undo
             </Button>
             <Button onClick={() => say("Saved")}>Say it is saved</Button>
+            <Button
+              onClick={() =>
+                say("Counted", () => setUndone((times) => times + 1))
+              }
+            >
+              Say what Undo does
+            </Button>
           </Row>
+          {undone > 0 && (
+            <p>Undone {undone === 1 ? "1 time" : `${undone} times`}</p>
+          )}
         </Part>
         <Part name="Level">
           <p>Flour, 250 g. This week needs 400 g</p>

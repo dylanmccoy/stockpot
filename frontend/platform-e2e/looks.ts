@@ -14,11 +14,106 @@ const axeSource =
     "utf8",
   ) +
   `;axe.configure({ checks: [{ id: "color-contrast", options: {
-    ignoreUnicode: true, ignoreLength: false, ignorePseudo: false,
+    ignoreUnicode: false, ignoreLength: true, ignorePseudo: false,
     boldValue: 700, boldTextPt: ${LARGE_PT}, largeTextPt: ${LARGE_PT},
     contrastRatio: { normal: { expected: 4.5 }, large: { expected: 3 } },
     pseudoSizeThreshold: 0.25, shadowOutlineEmMax: 0.2, textStrokeEmMin: 0.03,
   } }] });`;
+
+/**
+ * Hides each picture that is cropped by its box and lies behind no text. axe goes by the size of
+ * the whole picture, and would not measure the words beside the box.
+ */
+const hideCropped = (page: Page) =>
+  page.evaluate(() => {
+    const texts = [...document.querySelectorAll("body *")]
+      .filter((element) =>
+        [...element.childNodes].some(
+          (node) => node.nodeType === 3 && node.textContent?.trim(),
+        ),
+      )
+      .map((element) => ({ element, box: element.getBoundingClientRect() }));
+    // Words in a box with its own color, such as a bar, do not lie on the picture under it.
+    const shielded = (words: Element, picture: Element) => {
+      for (
+        let box: Element | null = words;
+        box && !box.contains(picture);
+        box = box.parentElement
+      )
+        if (getComputedStyle(box).backgroundColor.startsWith("rgb("))
+          return true;
+      return false;
+    };
+    for (const picture of document.querySelectorAll<HTMLElement>("img, svg")) {
+      let { left, right, top, bottom } = picture.getBoundingClientRect();
+      for (let box = picture.parentElement; box; box = box.parentElement) {
+        if (getComputedStyle(box).overflow === "visible") continue;
+        const edge = box.getBoundingClientRect();
+        left = Math.max(left, edge.left);
+        right = Math.min(right, edge.right);
+        top = Math.max(top, edge.top);
+        bottom = Math.min(bottom, edge.bottom);
+      }
+      const behind = texts.some(
+        ({ element, box }) =>
+          box.left < right &&
+          box.right > left &&
+          box.top < bottom &&
+          box.bottom > top &&
+          !shielded(element, picture),
+      );
+      if (!behind) picture.dataset.unmeasured = "";
+    }
+    const sheet = document.createElement("style");
+    sheet.id = "unmeasured";
+    sheet.textContent = "[data-unmeasured] { visibility: hidden !important; }";
+    document.head.append(sheet);
+  });
+const showCropped = (page: Page) =>
+  page.evaluate(() => {
+    document.getElementById("unmeasured")?.remove();
+    for (const picture of document.querySelectorAll<HTMLElement>(
+      "[data-unmeasured]",
+    ))
+      delete picture.dataset.unmeasured;
+  });
+
+type Rule = Awaited<ReturnType<AxeBuilder["analyze"]>>["violations"][number];
+
+/**
+ * Whether part of the element cannot be seen now: a box with its own color, such as a sticky bar
+ * or a message, lies over it, or a row that scrolls cuts it off.
+ */
+const covered = (page: Page, selector: string) =>
+  page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const { left, right, top, bottom } = element.getBoundingClientRect();
+      for (let box = element.parentElement; box; box = box.parentElement) {
+        const edge = box.getBoundingClientRect();
+        if (
+          getComputedStyle(box).overflowX !== "visible" &&
+          (left < edge.left - 1 || right > edge.right + 1)
+        )
+          return true;
+      }
+      const across = [0.02, 0.25, 0.5, 0.75, 0.98];
+      return across.some((x) =>
+        across.some((y) => {
+          let box = document.elementFromPoint(
+            left + (right - left) * x,
+            top + (bottom - top) * y,
+          );
+          for (; box && !box.contains(element); box = box.parentElement) {
+            if (element.contains(box)) return false;
+            if (getComputedStyle(box).backgroundColor.startsWith("rgb("))
+              return true;
+          }
+          return false;
+        }),
+      );
+    });
 
 /** What axe finds on the page as it is now, in one color scheme. */
 async function faults(page: Page, colorScheme: "light" | "dark") {
@@ -34,26 +129,23 @@ async function faults(page: Page, colorScheme: "light" | "dark") {
         .map((animation) => animation.finished.catch(() => {})),
     ),
   );
+  await hideCropped(page);
   const { violations, incomplete } = await new AxeBuilder({ page, axeSource })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
-  // axe cannot measure text over a gradient or a picture, and does not call that a fault.
-  const unsure = incomplete
-    .filter(({ id }) => id === "color-contrast")
-    .map((rule) => ({
-      ...rule,
-      nodes: rule.nodes.filter(({ any }) =>
-        any.some(({ data }) =>
-          ["bgGradient", "bgImage"].includes(data?.messageKey),
-        ),
-      ),
-    }));
-  return [...violations, ...unsure].flatMap(({ id, nodes }) =>
-    nodes.map(
-      ({ target, any }) =>
-        `${colorScheme} · ${id} · ${target.join(" ")} · ${any[0]?.message ?? ""}`,
-    ),
+  await showCropped(page);
+  const words = ({ id }: Rule, { target, any }: Rule["nodes"][number]) =>
+    `${colorScheme} · ${id} · ${target.join(" ")} · ${any[0]?.message ?? ""}`;
+  const found = violations.flatMap((rule) =>
+    rule.nodes.map((node) => words(rule, node)),
   );
+  // Where axe cannot tell, such as over a picture or in the color of its own background, a person
+  // has to look. Only words that cannot be seen whole right now are left out.
+  for (const rule of incomplete.filter(({ id }) => id === "color-contrast"))
+    for (const node of rule.nodes)
+      if (!(await covered(page, node.target.join(" "))))
+        found.push(words(rule, node));
+  return found;
 }
 
 /**

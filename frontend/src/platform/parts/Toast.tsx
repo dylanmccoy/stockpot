@@ -1,19 +1,30 @@
 import { Toast as BaseToast } from "@base-ui/react/toast";
+import { useEffect } from "react";
 import { Button } from "./Button";
 
 const messages = BaseToast.createToastManager();
+/** What was said before there was a Toaster to show it. Null while there is one. */
+let early: Array<() => void> | null = [];
 
 /**
  * Says what was done, with Undo if that can be taken back. It stays for 10 seconds, and for as
- * long as the pointer or focus is on it (U02-D1). Undo closes it.
+ * long as the pointer or focus is on it (U02-D1). Undo runs once and closes it.
  */
 export function say(words: string, undo?: () => void) {
+  if (early) {
+    early.push(() => say(words, undo));
+    return;
+  }
+  let undone = false;
   const id = messages.add({
     title: words,
     timeout: 10_000,
     actionProps: undo && {
       children: "Undo",
       onClick: () => {
+        // It still takes a second press while it fades.
+        if (undone) return;
+        undone = true;
         messages.close(id);
         undo();
       },
@@ -50,13 +61,23 @@ function Messages() {
 
 /** Shows what `say` says. Once on the page, near its root. */
 export function Toaster() {
+  // The provider below listens by now, because the effects of a child run first.
+  useEffect(() => {
+    const waiting = early ?? [];
+    early = null;
+    for (const speak of waiting) speak();
+    return () => {
+      early = [];
+    };
+  }, []);
   return (
     // An older message is never pushed out before its time.
     <BaseToast.Provider toastManager={messages} limit={Infinity}>
       <BaseToast.Portal>
         <BaseToast.Viewport
           data-ui
-          className="fixed inset-x-3 bottom-20 z-50 mx-auto flex max-w-dialog flex-col-reverse gap-2 md:bottom-6"
+          // Above a dialog or sheet, which can say something too.
+          className="fixed inset-x-3 bottom-20 z-60 mx-auto flex max-w-dialog flex-col-reverse gap-2 md:bottom-6"
         >
           <Messages />
         </BaseToast.Viewport>

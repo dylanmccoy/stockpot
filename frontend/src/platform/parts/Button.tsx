@@ -21,7 +21,7 @@ const button = cva(
       },
       shape: {
         text: "inline-flex min-h-11 min-w-11 gap-2 rounded-lg px-5 py-2",
-        icon: "inline-flex size-11 rounded-lg text-xl",
+        icon: "inline-flex size-11 flex-none rounded-lg text-xl",
         inline: "inline-flex min-h-7",
       },
       off: {
@@ -44,7 +44,18 @@ type Props = Omit<BaseButton.Props, "className"> & {
   className?: string;
 };
 
-/** For a link, `render={<a href="…" />} nativeButton={false}`. */
+/** The look alone, for a link: `<a data-ui href="…" className={buttonLook({ look: "main" })}>`. */
+export const buttonLook = ({
+  look = "plain",
+  icon,
+  className,
+}: Pick<Props, "look" | "icon" | "className"> = {}) =>
+  button({
+    look,
+    shape: look === "inline" ? "inline" : icon ? "icon" : "text",
+    className,
+  });
+
 export function Button({
   look = "plain",
   icon,

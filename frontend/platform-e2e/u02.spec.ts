@@ -362,6 +362,107 @@ test("the contrast helper fails in light and in dark", async ({ page }) => {
     }
 });
 
+test("the contrast helper fails where axe cannot tell", async ({ page }) => {
+  await open(page);
+  for (const [style, words] of [
+    ["color: #fff; background: #fff", "Words"],
+    ["color: #a8430b; background: #ffd3ae", "1"],
+    ["background: linear-gradient(#fff, #000)", "Words"],
+    ["position: relative; color: #ddd", '<i class="behind"></i>Words'],
+    // Over a picture, and beside one that its box crops.
+    [
+      "position: relative; color: #ddd",
+      '<img class="behind" src="data:image/svg+xml,<svg/>">Words',
+    ],
+    [
+      "color: #ddd; background: #fff",
+      '<span style="display: block; height: 9px; overflow: hidden"><img src="data:image/svg+xml,<svg/>" style="height: 90px; width: 90px"></span>Words',
+    ],
+  ]) {
+    await page.evaluate(
+      ([look, html]) => {
+        document.getElementById("bad")?.remove();
+        document.body.insertAdjacentHTML(
+          "afterbegin",
+          `<style>.behind { position: absolute; inset: 0; background: #fff; z-index: -1 }</style>
+           <p id="bad" style="${look}">${html}</p>`,
+        );
+      },
+      [style, words],
+    );
+    await expect(expectReadable(page), style).rejects.toThrow("#bad");
+  }
+});
+
+test("Undo runs once and can be reached above an open sheet", async ({
+  page,
+}) => {
+  await open(page);
+  const removed = page.getByText("Removed", { exact: true });
+  await button(page, "Open a sheet").click();
+  await button(page, "Remove cream").click();
+  await expect(removed).toBeAttached();
+  await button(page, "Undo").click();
+  await expect(removed).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Heavy cream" })).toBeVisible();
+  // The second press comes while the message still fades.
+  await page.keyboard.press("Escape");
+  await button(page, "Say what Undo does").click();
+  await button(page, "Undo").dblclick();
+  await expect(page.getByText("Undone 1 time")).toBeVisible();
+});
+
+test("a long name leaves the dialog its close button", async ({ page }) => {
+  await page.setViewportSize(SCREENS.phone);
+  await open(page);
+  await button(page, "Open a dialog").click();
+  await page
+    .getByRole("dialog")
+    .getByRole("heading")
+    .evaluate((heading) => {
+      heading.textContent =
+        "Remove slow-roasted pork shoulder with apples, fennel and Worcestershiresauce?";
+    });
+  await expectTouchable(page);
+  await expectNoSideways(page);
+});
+
+test("a card that opens still has buttons, and a link is a link", async ({
+  page,
+}) => {
+  await open(page);
+  await expect(page.getByRole("link", { name: "a list" })).toBeVisible();
+  await button(page, "Add").click();
+  await expect(page.getByText("Added")).toBeVisible();
+  await page.getByRole("region", { name: "Card" }).getByRole("link").click();
+  await page.waitForURL("**/parts.html?page=recipe");
+});
+
+test("an old panel stays light inside a dark screen", async ({ page }) => {
+  await open(page);
+  await page.evaluate(() =>
+    document.querySelector("main")!.insertAdjacentHTML(
+      "beforeend",
+      `<div data-old id="old"><p>Words</p><p class="interchange-conflict">Someone changed this</p>
+       <p class="interchange-hint">A hint</p><label>Name <input value="Soup"></label></div>`,
+    ),
+  );
+  const old = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll("#old, #old *")].map((element) => {
+        const { color, backgroundColor, colorScheme } =
+          getComputedStyle(element);
+        return [color, backgroundColor, colorScheme === "light dark"];
+      }),
+    );
+  await expectReadable(page);
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" });
+  const light = await old();
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect.poll(() => background(page)).toBe(DARK);
+  expect(await old()).toEqual(light);
+});
+
 /** What the eye gets from each element: its colors and its native look. */
 const looks = (page: Page) =>
   page.evaluate(() =>
