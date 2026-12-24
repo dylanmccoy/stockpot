@@ -190,17 +190,29 @@ class Review(ComponentModel):
 def review(connection, household, uses):
     """Compare each link's reviewed revision with the child as it is now. Writes nothing."""
     redirects = food_redirects.saved(connection, household)
-    return [{"id": use.id, **_link_state(connection, household, redirects, use)} for use in uses]
+    return [{"id": use.id, **link_state(redirects, use, lambda recipe: find_recipe(connection, household, recipe),
+                                        lambda recipe, revision: find_revision(connection, household, recipe, revision))}
+            for use in uses]
 
 
-def _link_state(connection, household, redirects, use):
+def find_recipe(connection, household, recipe_id):
+    return one(connection, "SELECT head_id, archived FROM recipes WHERE id = :id AND household_id = :household",
+               id=recipe_id, household=household)
+
+
+def find_revision(connection, household, recipe_id, revision_id):
+    """One revision of a recipe of this household, or None."""
+    return one(connection, """SELECT v.id, v.number, v.document FROM revisions v JOIN recipes r ON r.id = v.recipe_id
+        WHERE v.id = :id AND r.id = :recipe AND r.household_id = :household""",
+        id=revision_id, recipe=recipe_id, household=household)
+
+
+def link_state(redirects, use, recipe_of, revision_of):
+    """The flags and both sides of one link. The two functions find a recipe and one of its revisions, or None."""
     if not use.recipe_id:
         return {"flags": ["unlinked"], "reviewed": None, "current": None}
-    recipe = one(connection, "SELECT head_id, archived FROM recipes WHERE id = :id AND household_id = :household",
-                 id=use.recipe_id, household=household)
-    rows = [recipe and one(connection, "SELECT id, number, document FROM revisions WHERE id = :id AND recipe_id = :recipe",
-                           id=identity, recipe=use.recipe_id)
-            for identity in (use.revision_id, recipe and recipe["head_id"])]
+    recipe = recipe_of(use.recipe_id)
+    rows = [recipe and revision_of(use.recipe_id, identity) for identity in (use.revision_id, recipe and recipe["head_id"])]
     if not all(rows):
         return {"flags": ["missing"], "reviewed": None, "current": None}
     reviewed, current = (_snapshot(row, use.output_id) for row in rows)

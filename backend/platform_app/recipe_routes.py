@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Query
 from pydantic import Field
 
-from platform_app import components, recipe_pictures, step_details
+from platform_app import components, recipe_pictures, recipe_summaries, step_details
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
 from platform_app.ingredient_backup import read_line
@@ -37,6 +37,16 @@ def install(app, authenticate, engine):
         return {"recipes": [{**row, "archived": bool(row["archived"]), "outputs": json.loads(row["outputs"] or "[]"),
                              "family_title": titles[row["family_id"]], "picture": pictures[row["id"]]}
                             for row in rows if include_archived or not row["archived"]]}
+
+    @app.get("/api/recipe-summaries")
+    def list_summaries(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return {"recipes": recipe_summaries.read_all(connection, actor)}
+
+    @app.get("/api/recipe-summaries/{recipe_id}")
+    def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return {**recipe_summaries.read_one(connection, actor, recipe_id, scale), "scale": scale}
 
     @app.get("/api/recipes/{recipe_id}")
     def get_recipe(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):

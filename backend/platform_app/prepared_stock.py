@@ -7,7 +7,7 @@ Reads only: neither a preview nor a saved plan reserves stock.
 from dataclasses import dataclass, field
 from fractions import Fraction
 
-from platform_app import stock, stock_check
+from platform_app import stock_check
 from platform_app.draw_down import BalanceKey
 from platform_app.measurements import unit_info
 from platform_app.persistence import encode
@@ -115,15 +115,14 @@ class Balance:
 class Shelf:
     """The household's balances, shared by every linked use in one plan.
 
-    `convert` turns an amount into another unit by exact evidence, or returns None.
+    `stocked` is what `stock_check.load` found. `convert` turns an amount into another unit by exact
+    evidence, or returns None.
     `writable` says whether an exact number is still small enough to send back.
     """
 
-    def __init__(self, connection, household, convert, writable):
-        self.connection, self.household = connection, household
+    def __init__(self, stocked, convert, writable):
+        self._stocked, self.foods = stocked, stocked.foods
         self.convert, self.writable = convert, writable
-        self._tracking = stock.tracking_preferences(connection, household)
-        self.foods, _, self._rows = stock_check.snapshot(connection, household, self._tracking.redirects)
         self._balances = {}
 
     def offer(self, entry, convention, output, choice, flags):
@@ -143,11 +142,11 @@ class Shelf:
                 supply.flag("unmapped")
             return supply
         supply.food = {"id": food["id"], "name": food["name"]}
-        rows = self._rows.get(food["id"], [])
+        rows = self._stocked.balances.get(food["id"], [])
         supply.recorded = stock_check.stock_details(rows)
         if not supply.suppliable:
             return supply
-        supply.mode = stock.setting(self.connection, self.household, food["id"], self._tracking)[0]
+        supply.mode = self._stocked.mode(food["id"])
         if supply.mode == "untracked":
             supply.flag("untracked")
         elif supply.mode == "presence":
