@@ -289,7 +289,8 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
         raise HTTPException(422, str(exc)) from exc
     compressed = zlib.compress(raw)
     identity = identity or capture_identity([digest, media_type, method, origin], save_when_clear)
-    clear = save_when_clear and not import_doubts.doubts(document, document, import_decisions.chosen(evidence), None)
+    clear = (save_when_clear and not import_doubts.reasons(document, evidence, media_type, earlier=False)
+             and not import_doubts.doubts(document, document, import_decisions.chosen(evidence), None))
     read = automatic_foods.read_first(engine, actor, key, "import.capture", identity,
                                       lambda connection: (document, None)) if clear else None
 
@@ -327,8 +328,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
         if also:
             also(connection)
         current = read_import(connection, actor, import_id)
-        if clear and not import_doubts.reasons(document, evidence, media_type,
-                                               earlier=_pasted_before(connection, actor, import_id)):
+        if clear and not evidence.get("recheck_of") and not _pasted_before(connection, actor, import_id):
             return save_as_recipe(connection, actor, key, current, document, read, decided="automatic")
         return current
     return operation(engine, actor, key, "import.capture", identity, action)

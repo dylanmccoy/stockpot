@@ -30,10 +30,10 @@ _MEASURE = re.compile(r"\b(?:cans?|tins?|jars?|bags?|boxe?s?|packs?|packets?|pac
                       r"heads?|handfuls?|pinche?s?|dash|dashes|sprigs?|small|medium|large|heaped|about|and|or|to)\b|\s+", re.I)
 # Lines that only name what follows them.
 _HEADING = re.compile(
-    r"(?:(?:recipe|cook['’]?s|chef['’]?s|baker['’]?s)\s+)?(?:notes?|tips?|nutrition(?:al)?(?:\s+(?:facts|information|info|values?))?|"
+    r"(?:(?:recipe|cook['’]?s|chef['’]?s|baker['’]?s)\s+)?(?:notes?|tips?|nutrition(?:al)?(?:\s+(?:facts|information|info|values?))?(?:\s*\(.*\))?|"
     r"equipment|tools|storage|substitutions?|variations?|faqs?|comments?|reviews?|ingredients?|directions?|instructions?|method|"
     r"preparation)|(?:for\s+)?(?:dough|topping|filling|sauce|icing|frosting|glaze|marinade|dressing|garnish|crust|batter)s?|"
-    r"for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
+    r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
 
 
 class Doubt(NamedTuple):

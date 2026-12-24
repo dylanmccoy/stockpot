@@ -32,7 +32,7 @@ OTHER_SECTION = re.compile(
     r"ratings?|related|more recipes|you (?:may|might)|videos?|shop|meal plan\w*|plan your|get started|newsletter|subscribe|"
     r"substitut\w+|storage|faqs?|about|instructions?|directions?|method|how to|preparation|recipes?|step \d+/\d+)\b", re.I)
 # Of those, the headings that start steps, as in "How to make the icing".
-MORE_STEPS = re.compile(r"\b(?:instructions?|directions?|method|how to|preparation|step \d+/\d+)\b", re.I)
+MORE_STEPS = re.compile(r"\b(?:instructions?|directions?|method|how to|preparation|recipe|step \d+/\d+)\b", re.I)
 
 
 class Settled(NamedTuple):

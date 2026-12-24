@@ -385,6 +385,7 @@ ICED = card(["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Bake fo
     (b"<h3>To finish</h3><ol><li>Cool on a rack, then brush with melted butter.</li></ol>", True),
     (b"<ul><li>Cool on a rack, then brush with butter</li></ul>", True),
     (b"<h3>How to make the icing</h3><ol><li>Whisk the sugar with lemon juice until smooth.</li></ol>", True),
+    (b"<h3>Icing recipe</h3><ol><li>Whisk the sugar with lemon juice until smooth.</li></ol>", True),
     (b"<h3>Icing instructions</h3><ol><li>Whisk the sugar with lemon juice until smooth.</li></ol>", True),
     (b"<h3>Notes</h3><ul><li>Cool it on a rack before you slice it.</li></ul>", False),
     (b"<ul><li>Share on Facebook</li></ul>", False),
@@ -417,6 +418,7 @@ def test_an_ingredient_in_a_second_list(platform, ingredients, steps, more):
     (["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Notes", "Freezes well for a month."], ["heading_as_line"]),
     (["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Nutrition Facts", "Calories 300"], ["heading_as_line"]),
     (["2 cups flour", "Topping", "1 cup sugar"], ["Mix the flour.", "Add the topping of sugar."], ["heading_as_line"]),
+    (["2 cups flour", "To serve", "1 cup sugar"], ["Step 1/1", "Mix the flour and sugar."], ["heading_as_line"]),
     (["For the dough:", "2 cups flour"], ["Mix the flour for the dough."], ["heading_as_line"]),
     (["2 cups flour", "1 egg", "Salt"], ["Mix the flour, egg and salt.", "For the best crust, bake it at once."], []),
 ])
