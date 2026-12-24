@@ -250,9 +250,13 @@ def search(connection, household, query, limit=SEARCH_LIMIT):
 
 
 def _ever_held(connection, household, redirects):
-    """The foods in use now that the household has ever had some of. An entry that was undone does not count."""
+    """The foods in use now that the household has ever had some of.
+
+    An entry that was undone does not count. Nor does one that a merge brought in: the merged food has its own
+    entries, which count for the survivor until the merge is undone.
+    """
     return {food_redirects.resolve(redirects, food) for food in execute(connection, """SELECT DISTINCT food_id
-        FROM stock_changes c WHERE household_id=:h AND action<>'mode' AND after_value NOT IN ('0','out','unknown')
+        FROM stock_changes c WHERE household_id=:h AND action NOT IN ('mode','transfer') AND after_value NOT IN ('0','out','unknown')
         AND NOT EXISTS (SELECT 1 FROM stock_changes u WHERE u.reverses_id=c.id)""", h=household).scalars()}
 
 

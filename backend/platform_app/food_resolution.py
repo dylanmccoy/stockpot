@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 import time
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, Literal
 
 from fastapi import Depends, HTTPException
 from pydantic import Field, field_validator
@@ -20,15 +20,15 @@ from platform_app import (catalog, challenge_decisions, food_redirects, operatio
 from platform_app.catalog_values import counted, key, same_but_for_number
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
-from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, PREPS, UNITS,
+from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, UNITS,
                                             VERSION as PARSER_VERSION, WORDS, interpret, names_food)
+from platform_app.line_foods import asks_for
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
     promote_group_labels, read_recipe, uid)
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
-from platform_app.units import unit_info
 
 OWNER = "food_proposal"
 TASK = "food-rank"
@@ -120,77 +120,18 @@ def _whole(name):
     return rf"(?<!\w){re.escape(name)}(?:es|s)?(?!\w)"
 
 
+# These name a food only by themselves. "Water chestnuts" are not water, nor is "pepper jack" pepper.
+ALONE = {"water", "pepper", "peppers"}
+
+
+def _ends_with(name, food):
+    """Whether `name` is a kind of `food`, as "canned diced tomatoes" is of "tomatoes"."""
+    return same_but_for_number(" ".join(name.split()[-len(food.split()):]), food)
+
+
 def _named(name, wording):
     # Most names are nowhere in the wording, and a pattern for each is slow.
     return name in wording and re.search(_whole(name), wording) is not None
-
-
-class Asked(NamedTuple):
-    """What one choice of a line asks for, read with the words around its name."""
-    wanted: str  # The whole wording of the food.
-    name: str  # The wording without a container or a measure that the reader left in it.
-    form: str | None
-    names: tuple[str, ...]  # The names to look up. The first one that a food has counts.
-    may_mean: tuple[str, ...] = ()  # Names it could stand for when none of them does.
-    canned: bool = False
-
-
-CANS = {"can", "cans", "tin", "tins"}
-IN_A_TIN = re.compile(r"tins?\s+(?:of\s+)?(.+)")
-# A little ground pepper, which the reader leaves beside the name, as in "a few grinds of black pepper".
-SHAKEN = re.compile(rf"(?:(?:an?|few|some|several|good|generous)\s+)*(?:{'|'.join(sorted(INFORMAL))}|pinch|grind|twist|turn)(?:es|s)?"
-                    r"\s+(?:of\s+)?((?:\S+\s+){0,3}pepper)")
-SPOONS = {"tsp", "tbsp", "pinch", "pinches"}
-CUT_UP = {"dice", "diced", "chop", "chopped", "slice", "sliced", "seeded", "cored"}
-
-
-def _pepper(name, kind, unit, preparation, notes):
-    """The names for "pepper" and "red pepper": a vegetable when counted or cut up, a spice by the spoon."""
-    red = name.startswith("red ")
-    vegetable = "red bell pepper" if red else "bell pepper"
-    measure, size, _ = unit_info(unit, "us_customary") or (key(unit or ""), None, None)
-    by_spoon = measure in SPOONS
-    cut = not CUT_UP.isdisjoint(re.findall(r"\w+", key(" ".join([*preparation, *notes]))))
-    if kind == "measured" and measure in ("", "unit"):
-        return (vegetable,)
-    if cut and not by_spoon and (kind == "unspecified" or size in ("mass", "volume")):
-        return (vegetable,)
-    if red or cut or preparation:
-        return ()
-    if name == "peppers":
-        return (vegetable,) if kind == "unspecified" else ()
-    return ("black pepper",) if by_spoon or kind != "measured" else ()
-
-
-def asks_for(reading, requirement, position):
-    """What this choice of a line's reading asks for.
-
-    A name by itself is not always enough. "1 pepper" is a vegetable and "1 tsp pepper" a spice, a can of
-    tomatoes is not fresh ones, and "2 sticks cinnamon" is not the ground one.
-    """
-    choice = reading["requirements"][requirement]["choices"][position]
-    amount, preparation = choice["amount"], choice.get("preparation") or []
-    kind, unit = amount["kind"], key((amount["sum"][0] if amount.get("sum") else amount).get("unit") or "")
-    name = wanted = key(choice["food"])
-    if kind == "measured" and not unit and (tin := IN_A_TIN.fullmatch(name)):
-        name, unit = tin[1], "tin"
-    elif not unit and (shaken := SHAKEN.fullmatch(name)):
-        name, kind, unit = shaken[1], "measured", "pinch"
-    ask = Asked(wanted, name, choice.get("form_constraint"), (name,))
-    if unit in CANS:
-        done, food = {action: word for word, action in PREPS.items()}, name.removeprefix("canned ")
-        cut = [f"canned {done.get(key(word), key(word))} {food}" for word in preparation]
-        return ask._replace(names=(*cut, "canned " + food), canned=True)
-    if name == "cinnamon" and unit in ("stick", "sticks"):
-        return ask._replace(names=("cinnamon sticks",))
-    if name.removesuffix("s") in ("pepper", "red pepper"):
-        # Words that nothing read may be about another choice of the line.
-        alone = len(reading["requirements"]) == len(reading["requirements"][0]["choices"]) == 1
-        notes = reading.get("unresolved") or [] if alone else []
-        return ask._replace(names=_pepper(name, kind, unit, preparation, notes), may_mean=(
-            ("red bell pepper", "red pepper flakes", "cayenne pepper") if name.startswith("red ")
-            else ("black pepper", "bell pepper")))
-    return ask
 
 
 class Foods:
@@ -231,12 +172,12 @@ class Foods:
             return exact
         if asked.may_mean:
             return set().union(*map(self.exact, asked.may_mean))
-        wanted = asked.wanted
-        canned = asked.canned and {identity for identity, names in self.names.items()
-                                   if any(name.startswith("canned ") and _named(asked.name, name) for name in names)}
+        canned = asked.canned and {identity for identity, names in self.names.items() if any(
+            _ends_with(name, asked.name) and (name.startswith(("canned ", "tinned ")) or name not in self.starters) for name in names)}
         if canned:
             return canned
-        named = {identity for identity, names in self.names.items() if any(_named(name, wanted) for name in names)}
+        named = {identity for identity, names in self.names.items()
+                 if any(name not in ALONE and _named(name, asked.wanted) for name in names)}
         return {identity for identity in named
                 if not any(self.relation("satisfies", other, {identity}) for other in named - {identity})}
 
@@ -247,7 +188,7 @@ class Foods:
         if wanted in names:
             return ""
         # A longer name wins, so "green onion" is not read as "green" beside "onion".
-        for name in sorted(names, key=lambda name: (-len(name), name)):
+        for name in sorted(names - ALONE, key=lambda name: (-len(name), name)):
             rest, found = re.subn(counted(name), " ", wanted, count=1)
             if found:
                 return " ".join(word for word in rest.split() if word not in DESCRIPTIONS)
@@ -259,7 +200,7 @@ class Foods:
         names = {name for found in self.names.values() for name in found if name[:-1] in wanted}
         if any(same_but_for_number(name, wanted) for name in names):
             return False
-        for name in sorted(names, key=lambda name: (-len(name), name)):
+        for name in sorted(names - ALONE, key=lambda name: (-len(name), name)):
             rest, found = re.subn(counted(name), "\0", wanted, count=1)
             if found:
                 break
@@ -276,17 +217,13 @@ class Foods:
                     if any(same_but_for_number(name, wanted) for name in names)})
 
     def on_line(self, asked):
-        """The foods a line asks for. Use this for a recipe line, and `exact` only for a name by itself.
-
-        A name the household gave counts before the rules of `asks_for`. Beside a can it counts after them, and
-        never when a starter food has it too, because that one is not canned.
-        """
-        own = set()
-        if asked.name not in asked.names and not any(same_but_for_number(name, asked.name) for name in self.starters):
-            own = self.exact(asked.name)
-        if own and not asked.canned:
-            return own
-        return next(filter(None, map(self.exact, asked.names)), own)
+        """The foods a line asks for. Use this for a recipe line, and `exact` only for a name by itself."""
+        for name, own in asked.names:
+            if own and any(same_but_for_number(starter, name) for starter in self.starters):
+                continue
+            if found := self.exact(name):
+                return found
+        return set()
 
     def understood(self, asked):
         """What `on_line` and `meant` find, worked out once for a wording that many foods are held against."""
@@ -346,15 +283,18 @@ def _shortlist(connection, household, asked):
     words, unknown = set(asked.wanted.split()), not any(foods.understood(asked))
     # A line can ask for a food by another name than it is written, as "1 can tomatoes" does.
     near = {}
-    for name in dict.fromkeys([*asked.names, *asked.may_mean, asked.wanted]):
+    for name in dict.fromkeys([*(name.text for name in asked.names), *asked.may_mean, asked.wanted]):
         for found in catalog.search(connection, household, name):
             near.setdefault(found["id"], found)
     for found in near.values():
         identity = found["id"]
         # When the wording names no known food, only a shared word or a near-spelling makes one worth offering.
-        # Otherwise "dragon fruit" would offer Salmon.
-        if unknown and found["score"] < MISSPELLED and not any(words & set(name.split()) for name in foods.names[identity]):
-            continue
+        # Otherwise "dragon fruit" would offer Salmon, and "coconut water" Tap water.
+        if unknown:
+            names = foods.names[identity]
+            shared = (words - ALONE) & {word for name in names for word in name.split()}
+            if not shared and (found["score"] < MISSPELLED or names & ALONE & words):
+                continue
         kind, relation = foods.classify(asked, identity)
         food = {"food_id": identity, "name": found["name"], "form": found["form"]}
         if kind in ELIGIBLE:

@@ -110,6 +110,21 @@ LINES_TO_FOODS = {
     "1 stick cinnamon": "cinnamon-sticks", "2 sticks of cinnamon": "cinnamon-sticks", "2 cinnamon sticks": "cinnamon-sticks",
     "1 stick butter": "butter", "1 tsp cinnamon": "cinnamon", "1/2 tsp cloves": "ground-cloves",
     "3 cloves garlic": "garlic", "4 whole cloves": "whole-cloves", "3 cloves": (),
+    "1 tbsp cloves, minced": None, "1 jar minced garlic": "jarred-garlic", "1 jar honey": "honey",
+    # a form after a comma
+    "1 tsp oregano, dried": "dried-oregano", "1/2 tsp ginger, ground": "ground-ginger", "1 tsp cloves, whole": "whole-cloves",
+    "1 cup black beans, dried": "dried-black-beans", "1 cup milk, evaporated": "evaporated-milk",
+    "1 lb beef, ground": "ground-beef", "1 cup basil, fresh": "fresh-basil", "1 lb mozzarella, fresh": "fresh-mozzarella",
+    "6 oz salmon, canned": "canned-salmon", "1 cup tomatoes, tinned, diced": "canned-diced-tomatoes",
+    "tomatoes, 2 cans": None, "black beans, 1 can": "black-beans", "cinnamon, 2 sticks": "cinnamon-sticks",
+    "1 cup tomatoes, canned": None, "1 cup walnuts, ground": None, "1 tsp oregano, dried and crumbled": None,
+    "1 cup parsley, washed and dried": None, "1 tsp basil or oregano, dried": None, "pepper, 1 cup": None,
+    "1 lb chicken thighs, patted dry": "chicken-thigh", "1 lb shrimp, thawed if frozen": "shrimp",
+    # leaves, not the ground spice
+    "1 bunch coriander": "cilantro", "1/2 cup chopped coriander": "cilantro", "1 tsp coriander": "coriander",
+    # a name inside a longer one
+    "1 can tuna in water": None, "1 can water chestnuts": None, "1 cup coconut water": None,
+    "1 cup pepper jack cheese": None, "2 serrano peppers": None, "1 can chicken": None,
     # what Dylan and an American kitchen mean
     "1 cup basil": "fresh-basil", "1 tsp dried basil": "dried-basil", "1 tbsp dill": "fresh-dill",
     "1 tbsp ginger": "fresh-ginger", "1 tsp ground ginger": "ground-ginger", "1 tbsp chili powder": "chili-powder",
@@ -191,6 +206,19 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
                      for line, food in LINES_TO_FOODS.items()}
 
 
+def test_a_can_counts_for_both_foods_after_or(kitchen):
+    foods = foods_of(kitchen)
+    assert on_line(foods, "1 can tuna or salmon") == [{"food:canned-tuna"}, {"food:canned-salmon"}]
+    assert on_line(foods, "1 can corn or peas") == [{"food:corn"}, set()]
+
+
+@pytest.mark.parametrize("unit", ["cans.", "Tin", "large can", "14.5 oz can"])
+def test_a_can_typed_by_hand_is_a_can(kitchen, unit):
+    reading = interpret("1 cup diced tomatoes").model_dump()
+    reading["requirements"][0]["choices"][0]["amount"]["unit"] = unit
+    assert foods_of(kitchen).on_line(food_resolution.asks_for(reading, 0, 0)) == {"food:canned-diced-tomatoes"}
+
+
 def test_what_a_household_named_or_chose_wins(kitchen):
     flakes = kitchen.food("Red pepper", HERBS)
     peaches, soup = kitchen.food("Canned peaches"), kitchen.food("Tomato soup")
@@ -199,6 +227,10 @@ def test_what_a_household_named_or_chose_wins(kitchen):
     assert [on_line(foods, line) for line in ("1 red pepper", "1 tsp red pepper", "1 can peaches", "1 can tomato soup")] == [
         [{flakes}], [{flakes}], [{peaches}], [{soup}]]
     assert (on_line(foods, "2 tomatoes"), on_line(foods, "1 can tomatoes")) == ([{fresh}], [set()])
+
+    diced, chicken = kitchen.food("Diced tomatoes"), kitchen.food("Tinned chicken")
+    foods = foods_of(kitchen)
+    assert [on_line(foods, line) for line in ("1 can diced tomatoes", "1 can chicken")] == [[{diced}], [{chicken}]]
 
     kampot = kitchen.food("Kampot pepper", HERBS)
     kitchen.merge("food:pepper", kampot)
@@ -232,7 +264,14 @@ def test_a_comparison_reads_the_words_around_the_name(kitchen):
     # Nothing is exact here, so a person picks from what it may mean.
     assert {"food:pepper", "food:bell-pepper"} <= compare("1 cup pepper")[2].keys()
     assert {"food:red-bell-pepper", "food:red-pepper-flakes", "food:cayenne-pepper"} <= compare("1 tsp red pepper")[2].keys()
-    assert {"food:crushed-tomatoes", "food:canned-diced-tomatoes"} <= compare("1 can tomatoes")[2].keys()
+    marzano = kitchen.food("San Marzano tomatoes")
+    assert compare("1 can tomatoes")[2].keys() == {
+        marzano, "food:crushed-tomatoes", "food:canned-diced-tomatoes", "food:whole-peeled-tomatoes"}
+    assert {"food:fresh-oregano", "food:dried-oregano"} <= compare("1 tsp oregano, dried and crumbled")[2].keys()
+    # A name inside a longer one offers nothing.
+    for text, wrong in (("1 can tuna in water", "food:tap-water"), ("1 cup coconut water", "food:tap-water"),
+                        ("1 cup pepper jack cheese", "food:pepper"), ("2 serrano peppers", "food:pepper")):
+        assert wrong not in compare(text)[2]
 
 
 @pytest.mark.parametrize("name", UNSURE)
@@ -365,7 +404,14 @@ def test_stock_moved_by_a_merge_or_undone_counts_for_what_is_left(kitchen):
     slip = kitchen.change("food:chicken-thigh", "add", "500", version=1)
     kitchen.change("food:chicken-thigh", "reverse", version=2, reverse_id=slip["id"])
     kitchen.present("food:olive-oil", "out")
-    assert found(kitchen, "chicken")[:2] == ["food:chicken-wing", "food:chicken-breast"]
+    undone = kitchen.food("Freezer breasts")
+    kitchen.stock(undone, "500")
+    merge = kitchen.merge(undone, "food:chicken-breast")
+    assert found(kitchen, "chicken")[0] == "food:chicken-breast"
+    seen = kitchen.client.post(f"/api/foods/merges/{merge['id']}/undo/preview", json={}).json()["preview_digest"]
+    kitchen.send(f"/foods/merges/{merge['id']}/undo", {"preview_digest": seen})
+    assert found(kitchen, "chicken")[:3] == [
+        "food:chicken-wing", "food:chicken-breast", "food:chicken-broth"]
 
 
 def test_another_household_changes_no_order(platform, kitchen):
