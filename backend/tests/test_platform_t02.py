@@ -221,9 +221,9 @@ COUNTED = {"bag": "bags", "bulb": "bulbs", "bunch": "bunches", "handful": "handf
 # These keep the wording, because a cup is not the same everywhere.
 REGIONAL = ("fl oz", "fluid ounce", "fluid ounces", "us cup", "metric tbsp", "uk pints", "imperial pint")
 WRITTEN += [(unit, unit) for unit in REGIONAL]
-# "Minced beef" is left out, because the reader moves its first word to the preparation.
+# "Minced beef" and "freshly grated nutmeg" are left out, because the reader moves such words to the preparation.
 NAMED = [name for name in sorted({food[1] for food in FOODS} | {name for names in NAMES.values() for name in names})
-         if name.split()[0].lower() not in ("minced", "grated")]
+         if not re.match("(?:freshly )?(?:minced|grated) ", name, re.I)]
 SAYS_NUMBER = re.compile(r"\d|\b(?:two|five|half)\b", re.I)
 
 
