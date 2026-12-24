@@ -1978,9 +1978,10 @@ test("a tab that missed a change of person starts clean", async () => {
     window.dispatchEvent(new Event("pageshow"));
     // Without waiting, because a press could come at once.
     expect(screen.queryByDisplayValue("Private soup")).toBeNull();
-    expect(screen.getByRole("button", { name: shown })).toBeEnabled();
     expect(JSON.stringify(inTab())).not.toContain("Private soup");
     expect(tabToken()).toBe(next);
+    expect(await screen.findByRole("button", { name: shown })).toBeEnabled();
+    expect(screen.queryByDisplayValue("Private soup")).toBeNull();
   }
   // Closed meanwhile, then reopened with its old tab storage.
   first.unmount();
@@ -1993,7 +1994,8 @@ test("a tab that missed a change of person starts clean", async () => {
   localStorage.setItem(SHARED, "bob");
   Object.entries(kept).forEach(([k, v]) => sessionStorage.setItem(k, v));
   render(<App />);
-  expect(screen.getByLabelText("Title")).toHaveValue("");
+  expect(screen.queryByDisplayValue("Private soup")).toBeNull();
+  expect(await screen.findByLabelText("Title")).toHaveValue("");
   expect(tabToken()).toBe("bob");
   expect(calls.every(({ method }) => method === "GET")).toBe(true);
 });

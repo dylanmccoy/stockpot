@@ -427,6 +427,11 @@ async function holdMode(page: Page) {
     await page.unroute("**/api/preferences/interface");
   };
 }
+/** Lets the page draw `count` times. */
+const frames = (page: Page, count: number) =>
+  page.evaluate(async (left) => {
+    while (left--) await new Promise((done) => requestAnimationFrame(done));
+  }, count);
 const LATE = [
   ["Recipes", "/recipes", "Loading your recipes…", "Soup", "Evaluation runs"],
   [
@@ -470,7 +475,7 @@ for (const [name, path, waits, control, tool] of LATE)
       // Until everything that is not held back is drawn.
       await expect(async () => {
         const first = await place();
-        await page.waitForTimeout(300);
+        await frames(page, 20);
         expect(await place()).toBe(first);
       }).toPass();
       if (pressed) {
@@ -478,9 +483,7 @@ for (const [name, path, waits, control, tool] of LATE)
         const before = await place();
         await page.mouse.down();
         await release();
-        await page.evaluate(
-          () => new Promise((done) => requestAnimationFrame(done)),
-        );
+        await frames(page, 2);
         expect(await place()).toBe(before);
         await page.mouse.up();
         await expect(used).toHaveCount(0);
