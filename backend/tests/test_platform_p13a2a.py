@@ -883,7 +883,7 @@ def test_a_retired_name_is_valid_wording(kitchen, pair):
     assert kitchen.query("SELECT food_key FROM measurement_preferences") == [("id:" + c,)]
 
 
-def test_approving_a_retired_food_links_the_survivor(kitchen, pair):
+def test_approving_a_retired_food_links_the_survivor(kitchen, pair, unread_lines):
     a, c = pair
     made = recipe(kitchen.client, "plain", {"title": "Salad", "ingredients": [{"text": "100 g roma tomatoes"}]})
     asked = {"base_revision": made["revision_id"], "ingredient_id": made["document"]["ingredients"][0]["id"],

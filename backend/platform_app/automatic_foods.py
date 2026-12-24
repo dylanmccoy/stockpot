@@ -66,6 +66,12 @@ def settle(connection, household, document, previous, read):
     return lines, unmatched
 
 
+def as_unread(line):
+    """A line without its automatic reading, for whatever must not take a match for somebody's edit."""
+    automatic = (line.get("interpretation") or {}).get("automatic")
+    return {name: value for name, value in line.items() if not (automatic and name == "interpretation")}
+
+
 def _known(previous):
     """The saved lines by ID, and the wording of each that has no automatic reading.
 

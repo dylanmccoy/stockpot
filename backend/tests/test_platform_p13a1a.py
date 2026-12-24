@@ -70,7 +70,7 @@ class Kitchen:
 
 
 @pytest.fixture
-def kitchen(platform):
+def kitchen(platform, unread_lines):
     return Kitchen(platform)
 
 

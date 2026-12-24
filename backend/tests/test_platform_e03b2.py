@@ -934,7 +934,7 @@ def test_approval_and_conversion_after_acceptance(bench):
     assert [bench.count(table) for table in ("recipes", "conversions")] == [0, 0]
     first = approve(bench.alice, source, 2, key="one").json()
     assert approve(bench.alice, source, 2, key="one").json() == first
-    assert approve(bench.alice, source, 2, key="two").json() == first
+    assert approve(bench.alice, source, 2, key="two").json() == {**first, "unmatched_foods": 0}
     assert [bench.count(table) for table in ("recipes", "revisions", "conversions")] == [1, 1, 0]
     recipe = bench.alice.get("/api/recipes/" + first["recipe_id"]).json()
     document = recipe["document"]

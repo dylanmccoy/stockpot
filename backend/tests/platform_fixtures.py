@@ -13,7 +13,9 @@ from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy import event
 
+from platform_app import automatic_foods
 from platform_app.backup import create_platform_backup, stage_restore
+from platform_app.ingredient_models import Interpretation
 from platform_app.main import create_app
 from tests.fake_queue import FakeQueue
 
@@ -79,11 +81,22 @@ def whole(document):
             "engineering": None, "outputs": [], "components": [], **document}
 
 
+def recipe_of(reply):
+    """A save's reply as opening the recipe shows it, without the count that belongs to that save."""
+    return {name: value for name, value in reply.items() if name != "unmatched_foods"}
+
+
+@pytest.fixture
+def unread_lines(monkeypatch):
+    """Recipes keep their lines unread, as those from before B03A, so that a test can give the first reading."""
+    monkeypatch.setattr(automatic_foods, "read_line", lambda text: Interpretation(unresolved=[text]))
+
+
 def recipe(client, operation="create", document=None):
     response = client.post("/api/recipes", json={
         "operation_id": operation, "document": document if document is not None else {"title": "Soup"}})
     assert response.status_code == 201, response.text
-    return response.json()
+    return recipe_of(response.json())
 
 
 def linked_recipes(client):

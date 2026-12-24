@@ -157,7 +157,7 @@ class Challenges(Reviews):
 
 
 @pytest.fixture
-def bench(tmp_path, queue, clock, monkeypatch):
+def bench(tmp_path, queue, clock, monkeypatch, unread_lines):
     clock.value = time.time()
     monkeypatch.setattr(evaluation_queue, "now", clock)
     for name, case_id in (("squash", SQUASH), ("toast", TOAST), ("soup", SOUP)):

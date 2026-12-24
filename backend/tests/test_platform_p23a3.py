@@ -303,7 +303,7 @@ READ = {"requirements": [{"choices": [{"food": "flour", "amount": {"value": "2",
 
 
 @pytest.fixture
-def home(tmp_path, queue):
+def home(tmp_path, queue, unread_lines):
     with fixtures.installation(tmp_path / "platform.sqlite", inference=Provider(queue.url)) as platform:
         platform.alice = platform.register("alice")
         yield platform
@@ -639,7 +639,7 @@ class Everything(p23b2.Challenges):
 
 
 @pytest.fixture
-def full(tmp_path, queue, clock, monkeypatch):
+def full(tmp_path, queue, clock, monkeypatch, unread_lines):
     clock.value = time.time()
     monkeypatch.setattr(evaluation_queue, "now", clock)
     for name, case_id in (("squash", p23b2.SQUASH), ("toast", p23b2.TOAST)):

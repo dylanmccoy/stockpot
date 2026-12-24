@@ -21,7 +21,7 @@ def url(recipe):
 def create(client, auth, key, document):
     response = save(client, auth, key, document)
     assert response.status_code == 201, response.text
-    return response.json()
+    return fixtures.recipe_of(response.json())
 
 
 def edit(client, auth, recipe, key, document):
@@ -57,7 +57,7 @@ def test_outputs_keep_stable_ids_and_reopen(client):
     del changed["document"]["outputs"][0]["yield"]
     unknown = edit(client, auth, changed, "unknown", changed["document"]).json()
     assert "yield" not in unknown["document"]["outputs"][0]
-    assert client.get(url(linked), headers=auth).json() == unknown
+    assert client.get(url(linked), headers=auth).json() == fixtures.recipe_of(unknown)
 
 
 def test_invalid_yield_and_foreign_identities_change_nothing(client):
@@ -254,7 +254,7 @@ def test_links_survive_a_staged_backup_restore(client, app, tmp_path):
     stock, tomato, lasagna = chain(client, auth)
     fed = deepcopy(tomato["document"])
     fed["outputs"][0]["food_id"] = "food:garlic"
-    tomato = edit(client, auth, tomato, "food", fed).json()
+    tomato = fixtures.recipe_of(edit(client, auth, tomato, "food", fed).json())
     links = [*tomato["document"]["components"], *lasagna["document"]["components"]]
     flags = review(client, auth, *links)
     assert [state["flags"] for state in flags] == [[], ["changed"], ["changed"]]

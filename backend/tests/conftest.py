@@ -48,6 +48,7 @@ PasswordHash.recommended = classmethod(
 )
 
 from tests import route_cache
+from tests.platform_fixtures import unread_lines  # noqa: F401  Any platform test may ask for it.
 
 route_cache.install()
 

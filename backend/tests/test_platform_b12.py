@@ -303,7 +303,7 @@ def test_what_a_household_named_or_chose_wins(kitchen):
     assert [on_line(foods, line) for line in ("1 tsp pepper", "1 pepper")] == [[{kampot}], [{"food:bell-pepper"}]]
 
 
-def test_a_comparison_reads_the_words_around_the_name(kitchen):
+def test_a_comparison_reads_the_words_around_the_name(kitchen, unread_lines):
     def compare(text):
         recipe = kitchen.send("/recipes", {"document": {"title": text, "ingredients": [{"text": text}]}})
         view = kitchen.send(f"/recipes/{recipe['id']}/food-proposals", {
@@ -419,7 +419,7 @@ def test_own_foods_and_merges_work_beside_the_list(kitchen):
 
 
 @pytest.mark.parametrize("form,direct", [("dried", False), ("", True)], ids=["another form", "put in the file"])
-def test_a_food_with_a_starter_name_keeps_its_records(kitchen, form, direct):
+def test_a_food_with_a_starter_name_keeps_its_records(kitchen, unread_lines, form, direct):
     if direct:  # As a list that grows later would find it. The route refuses the name today.
         refused = kitchen.client.post("/api/catalog/foods", json={"operation_id": "same", "name": "Leek", "form": form})
         assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "already_exists")
@@ -523,7 +523,7 @@ def test_a_wording_without_a_known_food_offers_only_near_names(kitchen):
         assert offered("basil") == ["Fresh basil"]
 
 
-def test_a_comparison_names_its_shortlist_version(kitchen):
+def test_a_comparison_names_its_shortlist_version(kitchen, unread_lines):
     line = kitchen.send("/recipes", {"document": {"title": "Pie", "ingredients": [{"text": "2 leeks"}]}})
     proposal = kitchen.send(f"/recipes/{line['id']}/food-proposals", {
         "base_revision": line["revision_id"], "ingredient_id": line["document"]["ingredients"][0]["id"], "rank": False})

@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from platform_app.main import create_app
-from tests.platform_fixtures import whole
+from tests.platform_fixtures import recipe_of, whole
 from tests.test_platform_e04a1 import (chain, create, edit, interchange_edit, lifecycle, made,
                                        observations, review, sauce, url, use)
 from tests.test_platform_p01 import app, client, register, save
@@ -59,7 +59,7 @@ def linked_then_unlinked(client, auth, child):
     parent = create(client, auth, "parent", made("Lasagna", use(child)))
     document = deepcopy(parent["document"])
     del document["components"]
-    return parent, edit(client, auth, parent, "unlink", document).json()
+    return parent, recipe_of(edit(client, auth, parent, "unlink", document).json())
 
 
 def test_restoring_a_link_to_another_households_recipe_is_refused(client, app):

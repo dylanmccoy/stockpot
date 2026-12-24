@@ -772,7 +772,7 @@ def test_both_values_survive_restart_and_restore(tmp_path, remote):
     with fixtures.installation(source) as original:
         client = original.register()
         draft = imported(client, remote, STATED)
-        bread = saved(put(client, approved(client, draft), servings=6))
+        bread = fixtures.recipe_of(saved(put(client, approved(client, draft), servings=6)))
         history = revisions(client, bread)
 
     def check(instance):

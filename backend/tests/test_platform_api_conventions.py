@@ -32,7 +32,7 @@ def test_every_list_is_named(platform):
 
 
 @pytest.mark.parametrize("limit, truncated", [(1, True), (2, False)])
-def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):
+def test_a_capped_list_says_so(platform, monkeypatch, unread_lines, limit, truncated):
     monkeypatch.setattr(catalog, "SEARCH_LIMIT", limit)
     monkeypatch.setattr(catalog, "HISTORY_LIMIT", limit)
     monkeypatch.setattr(evaluation_runs, "LIST_LIMIT", limit)
@@ -67,7 +67,7 @@ def test_a_capped_list_says_so(platform, monkeypatch, limit, truncated):
         assert (len(reply[name]), reply[f"{name}_truncated"]) == (limit, truncated), name
 
 
-def test_a_list_summarises_records_the_get_route_returns_whole(platform):
+def test_a_list_summarises_records_the_get_route_returns_whole(platform, unread_lines):
     alice = platform.register("alice")
     soup = recipe(alice, document={"title": "Soup", "ingredients": [{"text": "1 onion"}],
                                    "outputs": [{"label": "Soup", "yield": {"amount": "400", "unit": "g"}}]})

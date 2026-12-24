@@ -492,7 +492,7 @@ def test_a_line_keeps_its_item_when_its_food_is_tracked_another_way(platform):
     assert without(only(listed(alice)["items"])) == {**without(plain), "version": 5}
 
 
-def test_reading_a_line_gives_its_item_the_food(platform):
+def test_reading_a_line_gives_its_item_the_food(platform, unread_lines):
     alice = platform.register()
     made = cook(alice, "Stew", {"text": "a knob of butter"}, line("200 g butter", choice("gribiche", None, "200")))
     first = add(alice, made)
@@ -511,7 +511,7 @@ def test_reading_a_line_gives_its_item_the_food(platform):
     assert {each["name"]: each["food"] for each in listed(alice)["items"]} == {"a knob of butter": None, "200 g butter": None}
 
 
-def test_a_line_read_as_two_foods_keeps_both(platform):
+def test_a_line_read_as_two_foods_keeps_both(platform, unread_lines):
     alice = platform.register()
     made = cook(alice, "Stew", {"text": "salt and pepper"})
     [unread] = add(alice, made)

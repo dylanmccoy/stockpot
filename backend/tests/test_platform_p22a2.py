@@ -158,7 +158,7 @@ class Bench:
 
 
 @pytest.fixture
-def bench(tmp_path, queue, clock):
+def bench(tmp_path, queue, clock, unread_lines):
     clock.value = time.time()  # Routes queue work with the real time.
     with fixtures.installation(tmp_path / "platform.sqlite", inference=Provider(queue.url)) as platform:
         yield Bench(platform, queue, clock)
@@ -184,7 +184,7 @@ def test_request_freezes_comparison(bench):
     assert offered(view) == {ONION: "exact", RED_ONION: "satisfies", WHITE_ONION: "satisfies", YELLOW_ONION: "satisfies"}
     assert refused(view) == {GREEN_ONION: "different", "food:onion-powder": "different"}
     assert view["versions"] == {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1",
-                                "shortlist": "2", "parser": "ingredient-rules-8"}
+                                "shortlist": "2", "parser": "ingredient-rules-9"}
     assert view["ranking"]["state"] == "queued" and view["ranking"]["attempt"] == 1
 
     added = bench.food("Onion flakes")
@@ -373,7 +373,7 @@ def test_opening_a_line_says_what_can_be_compared(bench):
 
 @pytest.mark.parametrize("verification,reason", [
     (None, "Local AI is not configured"), ("disabled", "Local AI checks are disabled")])
-def test_opening_a_line_without_a_provider_says_why(tmp_path, queue, clock, verification, reason):
+def test_opening_a_line_without_a_provider_says_why(tmp_path, queue, clock, unread_lines, verification, reason):
     provider = Provider(queue.url, verification=verification) if verification else None
     with fixtures.installation(tmp_path / "platform.sqlite", inference=provider) as platform:
         bench = Bench(platform, queue, clock)
@@ -640,7 +640,7 @@ def test_first_reading_is_shown(bench):
         want["optional"], want["divided"], shown["parser_version"], shown["unresolved"])
 
 
-def test_manual_choice_without_provider(tmp_path, queue, clock):
+def test_manual_choice_without_provider(tmp_path, queue, clock, unread_lines):
     clock.value = time.time()
     for number, (provider, reason) in enumerate((
             (None, "Local AI is not configured"),

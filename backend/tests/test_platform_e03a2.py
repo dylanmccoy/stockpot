@@ -41,7 +41,7 @@ def client(app):
 def save(client, auth, document, key="seed"):
     response = client.post("/api/recipes", headers=auth, json={"operation_id": key, "document": document})
     assert response.status_code == 201, response.text
-    return response.json()
+    return fixtures.recipe_of(response.json())
 
 
 def butter_document(steps=("Melt 60 g butter.", "Stir in the rest.")):
@@ -413,7 +413,7 @@ def imported_copy(client, auth, fmt="yaml"):
     response = client.post("/api/interchange/import", headers=auth, json={
         "operation_id": "import", "format": fmt, "content": content})
     assert response.status_code == 201, response.text
-    return response.json()
+    return fixtures.recipe_of(response.json())
 
 
 @pytest.mark.parametrize("fmt", ["yaml", "json"])
