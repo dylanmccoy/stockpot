@@ -13,7 +13,12 @@ import { PromoteGroup } from "../PromoteGroup";
 import { RecipeEditor } from "../RecipeEditor";
 import type { EditRequest } from "../RecipePage";
 import { usePanelRequest, whyRefused } from "../usePanelRequest";
-import { useRecoverableDraft, type DraftKind } from "../useRecoverableDraft";
+import {
+  dropConfirmed,
+  keptSave,
+  useRecoverableDraft,
+  type DraftKind,
+} from "../useRecoverableDraft";
 import { useVisit } from "./visit";
 
 const empty = (): Document => ({
@@ -56,22 +61,23 @@ const recipeDraft: Omit<Kind, "send"> = {
   }),
 };
 
-/** Refuses while the editor holds text that is not in the draft and would be lost. */
+/** What to do first about text in the editor that is not in the draft and would be lost. */
+function openText() {
+  if (window.document.querySelector("[data-ingredient-review-open]"))
+    return "Apply or cancel the open ingredient review before saving.";
+  if (window.document.querySelector("[data-pasted-lines]"))
+    return "Insert or cancel the pasted lines before saving.";
+  return null;
+}
 function checkOpenText() {
-  if (window.document.querySelector("[data-ingredient-review-open]")) {
-    throw new Error(
-      "Apply or cancel the open ingredient review before saving.",
-    );
-  }
-  if (window.document.querySelector("[data-pasted-lines]")) {
-    throw new Error("Insert or cancel the pasted lines before saving.");
-  }
+  const first = openText();
+  if (first) throw new Error(first);
 }
 
 /**
  * The recipe editor with its draft. Typing goes on while it saves. Leaving the page keeps the
- * draft, and a reply that comes after that changes nothing. The next visit sends the same save
- * again and learns its outcome.
+ * draft, and a reply that comes after that changes nothing on screen. The next visit sends a save
+ * that is still open again and learns its outcome.
  */
 export function RecipeDraft({
   recipe,
@@ -115,8 +121,14 @@ export function RecipeDraft({
           ...(value.reason ? { reason: value.reason } : {}),
           base_revision: saved ? revision : null,
         },
+        // Or the next new recipe would start as this one.
+        saved ? undefined : () => dropConfirmed("recipe:new", "new", id),
       ),
   });
+  /** A new recipe has a record once it is saved, also while the editor stays open. */
+  const edited = draft.record ?? recipe;
+  /** Learns first whether a new recipe was saved, or what is typed next would change that one. */
+  const [checking, setChecking] = useState(false);
   const document = draft.value?.document ?? null;
   const changed = useRef(draft.changed);
   changed.current = draft.changed;
@@ -134,6 +146,7 @@ export function RecipeDraft({
 
   useLayoutEffect(() => {
     const { draft: proposed, reason = "" } = request ?? {};
+    const unsettled = !recipe && keptSave("recipe:new", "new");
     const confirming = draft.open(
       recipe,
       proposed || reason
@@ -141,6 +154,10 @@ export function RecipeDraft({
         : undefined,
     );
     if (confirming) void run(async () => void (await confirming));
+    if (unsettled) {
+      setChecking(true);
+      void run(saveAndClose).finally(() => setChecking(false));
+    }
     // A late reply must find no draft open here.
     return draft.close;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -161,17 +178,24 @@ export function RecipeDraft({
     try {
       outcome = await draft.save();
     } catch (failed) {
-      if (recipe && whyRefused(failed)?.stale) {
-        const latest = await read<Recipe>("/recipes/" + recipe.id);
+      if (edited && whyRefused(failed)?.stale) {
+        const latest = await read<Recipe>("/recipes/" + edited.id);
         if (latest) draft.review(latest);
       }
       throw failed;
     }
     if (!outcome?.saved) return null;
-    const { saved, edited } = outcome;
-    if (edited && !compare) draft.keep();
-    onSaved(saved!, edited);
-    return edited ? null : saved;
+    const { saved } = outcome;
+    if (outcome.edited && !compare) draft.keep();
+    // It was opened while this saved. A new recipe would move to its own page without it.
+    const open = !!openText();
+    if (open) say("Recipe saved.");
+    if (!open || recipe) onSaved(saved!, outcome.edited || open);
+    return outcome.edited || open ? null : saved;
+  }
+  async function saveAndClose() {
+    const saved = await save();
+    if (saved) onDone(saved);
   }
   async function saveAndStay() {
     let saved: Recipe | null = null;
@@ -187,15 +211,15 @@ export function RecipeDraft({
     await onPromoted();
   }
   async function reloadParent() {
-    if (!recipe) return;
-    const latest = await read<Recipe>("/recipes/" + recipe.id);
+    if (!edited) return;
+    const latest = await read<Recipe>("/recipes/" + edited.id);
     if (!latest) return;
     if (changed.current) return draft.review(latest);
     draft.start(latest);
     onSaved(latest, false);
   }
 
-  if (!draft.value)
+  if (!draft.value || checking)
     return (
       <>
         {error && <p role="alert">{error}</p>}
@@ -207,7 +231,7 @@ export function RecipeDraft({
     <>
       {error && <p role="alert">{error}</p>}
       <RecipeEditor
-        recipe={recipe}
+        recipe={edited}
         document={draft.value.document}
         latest={draft.latest}
         reason={reason}
@@ -216,8 +240,8 @@ export function RecipeDraft({
         promote={
           <PromoteGroup
             document={draft.value.document}
-            recipe={recipe}
-            dirty={!!recipe && draft.changed}
+            recipe={edited}
+            dirty={!!edited && draft.changed}
             awaitingReview={!!draft.latest}
             onSave={saveAndStay}
             onRun={(action) =>
@@ -241,12 +265,7 @@ export function RecipeDraft({
           setError("");
           onSaved(latest, true);
         }}
-        onSave={() =>
-          void run(async () => {
-            const saved = await save();
-            if (saved) onDone(saved);
-          })
-        }
+        onSave={() => void run(saveAndClose)}
         onCancel={() => {
           draft.discard();
           onDone(null);

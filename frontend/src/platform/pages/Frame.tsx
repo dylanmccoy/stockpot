@@ -38,25 +38,33 @@ const Places = ({ className }: { className: string }) => (
   </nav>
 );
 
-/** Shows while the household cooks something. It looks again on each page change. U10 replaces it. */
-function ResumeCooking() {
+/**
+ * What the household cooks. It looks again on each page change. "Retry connection" does too, so
+ * there is always a request that says whether the server can be reached.
+ */
+function useCooks() {
   const { key } = useLocation();
-  const { data } = useLoad(
+  const { retries } = useVisit();
+  return useLoad(
     async (read) => {
       const reply = await read<{ cook_sessions: CookSessionSummary[] }>(
         "/cook-sessions",
       );
       return reply?.cook_sessions ?? null;
     },
-    { key },
-  );
-  if (!data?.length) return null;
-  const [first, ...others] = data;
+    { key: key + " " + retries },
+  ).data;
+}
+
+/** Shows while the household cooks something. U10 replaces it. */
+function ResumeCooking({ cooks }: { cooks: CookSessionSummary[] | null }) {
+  if (!cooks?.length) return null;
+  const [first, ...others] = cooks;
   return (
     <Bar label="Cooking now">
       <p>
         {others.length
-          ? data.length + " cooks are open"
+          ? cooks.length + " cooks are open"
           : "Cooking " + dinnerName(first.meal_name, first.dish_titles)}
       </p>
       <Link to="/cooking" className={buttonLook({ look: "bar" })}>
@@ -117,6 +125,7 @@ export function Frame({
   const desktop = useMedia("(min-width: 44rem)");
   const offline = !useOnline();
   const bottom = useRoomBelow();
+  const cooks = useCooks();
   // A new page starts at its top. For Back and Forward the browser remembers the place.
   useLayoutEffect(() => {
     if (opened) window.scrollTo(0, 0);
@@ -153,7 +162,7 @@ export function Frame({
       >
         {!kitchen && (
           <>
-            <ResumeCooking />
+            <ResumeCooking cooks={cooks} />
             {!desktop && (
               <Places className="flex flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
             )}

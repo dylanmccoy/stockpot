@@ -272,6 +272,158 @@ test("what is typed while it saves goes into the next save without a question", 
   );
 });
 
+test("a new recipe that was saved after leaving is not in the next new recipe", async () => {
+  const save = held();
+  const { user, calls } = visit("/recipes/new", {
+    "POST /recipes": save.route,
+  });
+  await user.type(await screen.findByLabelText("Title"), "Soup");
+  await press("Save recipe");
+  await goTo("Recipes");
+  await save.answer(soup);
+  await user.click(await screen.findByRole("button", { name: "New recipe" }));
+  expect(await screen.findByLabelText("Title")).toHaveValue("");
+
+  // Back before the reply: nothing can be typed until it is known what was saved.
+  await user.type(screen.getByLabelText("Title"), "Stew");
+  await press("Save recipe");
+  await goTo("Recipes");
+  await user.click(await screen.findByRole("button", { name: "New recipe" }));
+  expect(await screen.findByText("Checking your last save…")).toBeVisible();
+  expect(screen.queryByLabelText("Title")).toBeNull();
+  await save.answer(stew);
+  await waitFor(() => expect(address()).toBe("/recipes/stew"));
+  const [, first, again] = sent(calls, "POST /recipes");
+  expect(again.body).toEqual(first.body);
+  expect(JSON.stringify({ ...sessionStorage })).not.toContain("Stew");
+});
+
+test("a new recipe whose save cannot be checked keeps its text", async () => {
+  const { user } = visit("/recipes/new", { "POST /recipes": lost });
+  await user.type(await screen.findByLabelText("Title"), "Soup");
+  await press("Save recipe");
+  await screen.findByText(OFFLINE);
+  await goTo("Recipes");
+  await user.click(await screen.findByRole("button", { name: "New recipe" }));
+  expect(await screen.findByLabelText("Title")).toHaveValue("Soup");
+  expect(screen.getByRole("alert")).toBeVisible();
+});
+
+test("“Retry connection” asks the server also after a lost save", async () => {
+  const cooks = vi.fn(() => ({ cook_sessions: [] }));
+  const { user } = visit("/recipes/new", {
+    "POST /recipes": lost,
+    "GET /cook-sessions": cooks,
+  });
+  await user.type(await screen.findByLabelText("Title"), "Soup");
+  await press("Save recipe");
+  await screen.findByText(OFFLINE);
+  const before = cooks.mock.calls.length;
+  await press("Retry connection");
+  await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
+  expect(cooks.mock.calls.length).toBe(before + 1);
+  expect(screen.getByLabelText("Title")).toHaveValue("Soup");
+});
+
+test("lines pasted while it saves keep the editor open", async () => {
+  for (const [path, method] of [
+    ["/recipes/new", "POST /recipes"],
+    ["/recipes/soup/edit", "PUT /recipes/soup"],
+  ]) {
+    const save = held();
+    const { user, calls, unmount } = visit(path, {
+      [method]: save.route,
+      "PUT /recipes/soup": save.route,
+    });
+    await user.type(await screen.findByLabelText("Title"), " verde");
+    await press("Save recipe");
+    await press("Paste ingredients");
+    await user.type(screen.getByLabelText("One item per line"), "1 onion");
+    await save.answer(recipe("soup", "Soup verde", 2));
+    expect(await screen.findByText("Recipe saved.")).toBeVisible();
+    expect(screen.getByLabelText("One item per line")).toHaveValue("1 onion");
+    await press("Insert lines");
+    await press("Save recipe");
+    await waitFor(() =>
+      expect(sent(calls, "PUT /recipes/soup").pop()?.body).toMatchObject({
+        base_revision: "soup2",
+        document: { ingredients: [{ text: "1 onion" }] },
+      }),
+    );
+    await save.answer(recipe("soup", "Soup verde", 3));
+    await waitFor(() => expect(address()).toBe("/recipes/soup"));
+    unmount();
+  }
+});
+
+test("a late refusal for one picture says nothing about the next", async () => {
+  // jsdom draws no pictures.
+  URL.createObjectURL = () => "blob:card";
+  URL.revokeObjectURL = () => undefined;
+  const save = held();
+  const record = (id: string) => ({
+    ["GET /image-sources/" + id]: {
+      id,
+      state: "review",
+      version: 1,
+      attribution: null,
+      captured_at: "2026-12-24T10:00:00Z",
+      recipe_id: null,
+      recipe_removed: false,
+      transcript_id: id,
+      origin: null,
+      approved_version: null,
+      width: 9,
+      height: 9,
+      recognition: null,
+      local: {
+        configured: false,
+        images: false,
+        destination: null,
+        reason: "Off",
+        can_recognize: false,
+        worker: { alive: false },
+      },
+    },
+    ["GET /image-sources/" + id + "/transcript"]: {
+      text: "Card " + id,
+      version: 1,
+      reading: {
+        document: { title: "Card", ingredients: [], steps: [] },
+        unassigned: [],
+        warnings: [],
+      },
+    },
+    ["GET /image-sources/" + id + "/image"]: () => new Response("stored"),
+  });
+  const { user } = visit("/images/b", {
+    ...record("a"),
+    ...record("b"),
+    "PATCH /image-sources/a/transcript": save.route,
+    "PUT /image-sources/a/transcript": save.route,
+  });
+  expect(await screen.findByLabelText("Transcription")).toHaveValue("Card b");
+  await move(() => {
+    // As the router would, so Back leads to another entry.
+    window.history.pushState({ key: "a" }, "", "/images/a");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await waitFor(() =>
+    expect(screen.getByLabelText("Transcription")).toHaveValue("Card a"),
+  );
+  await user.type(screen.getByLabelText("Transcription"), "!");
+  await press("Save text");
+  await move(() => window.history.back());
+  await waitFor(() =>
+    expect(screen.getByLabelText("Transcription")).toHaveValue("Card b"),
+  );
+  await save.answer(refuse(404, "Not found"));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByLabelText("Transcription")).toHaveValue("Card b");
+  await user.type(screen.getByLabelText("Transcription"), "!");
+  expect(screen.getByRole("button", { name: "Save text" })).toBeEnabled();
+});
+
 test("the menu says which place is open and what cooks", async () => {
   const cook = (id: string, dish: string) => ({
     id,

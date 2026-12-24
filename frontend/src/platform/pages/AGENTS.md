@@ -13,6 +13,8 @@ Each page of the app has an address and a file here. [Pages.tsx](Pages.tsx) is t
 
 A page inside another one, such as the editor of a recipe, uses `useInside()`: `enter()` opens it and `leave()` goes back, so Back never opens a page that is done.
 
+A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.
+
 ## Finish an old screen
 
 An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so does the menu above it.
