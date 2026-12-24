@@ -3,7 +3,7 @@ import pytest
 from fastapi.routing import APIRoute
 
 from platform_app import catalog, evaluation_runs, food_resolution, imports
-from tests.platform_fixtures import food, measurement, platform, recipe, stock
+from tests.platform_fixtures import food, measurement, platform, recipe, stock, unread_lines
 
 RECIPE = "/api/recipes/{recipe_id}"
 

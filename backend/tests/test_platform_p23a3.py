@@ -24,7 +24,7 @@ from platform_app.worker import Stop, run
 from platform_app.worker_ticks import Worker
 from tests import (platform_fixtures as fixtures, test_platform_e03b1 as e03b1, test_platform_p22a1b as p22a1b,
                    test_platform_p23b1a as p23b1a, test_platform_p23b2 as p23b2, test_platform_p23b3 as p23b3)
-from tests.platform_fixtures import clock, queue
+from tests.platform_fixtures import clock, queue, unread_lines
 from tests.test_platform_p22a1b import GOOD, synthetic
 from tests.test_platform_p23a2 import manifest
 from tests.test_platform_p23b1a import dataset

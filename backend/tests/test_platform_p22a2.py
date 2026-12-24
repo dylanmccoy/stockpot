@@ -21,7 +21,7 @@ from platform_app.database import read_transaction, write_transaction
 from platform_app.queue_client import Provider
 from platform_app.worker_ticks import Worker
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, purge_preview, queue
+from tests.platform_fixtures import clock, purge_preview, queue, unread_lines
 from tests.test_platform_p20 import PAGE as IMPORT_PAGE
 
 ONION, RED_ONION, YELLOW_ONION, GREEN_ONION = "food:onion", "food:red-onion", "food:yellow-onion", "food:green-onion"

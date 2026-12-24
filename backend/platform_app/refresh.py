@@ -69,7 +69,7 @@ def canonical(document, field):
         titles = {group["id"]: group["title"] for group in document.get(groups_key, [])}
         return {
             "groups": [group["title"] for group in document.get(groups_key, [])],
-            "lines": [{**_without_ids(automatic_foods.as_unread(line)), "group": titles.get(line.get("group"))}
+            "lines": [automatic_foods.as_unread({**_without_ids(line), "group": titles.get(line.get("group"))})
                       for line in document.get(lines_key, [])],
         }
     return _without_ids(document.get(FIELDS[field][0]))

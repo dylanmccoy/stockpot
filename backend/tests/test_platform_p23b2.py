@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from platform_app import (challenges, evaluation, evaluation_queue, evaluation_runs, source_families, span_resolution)
 from platform_app.queue_client import Provider
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, purge_preview, queue
+from tests.platform_fixtures import clock, purge_preview, queue, unread_lines
 from tests.test_platform_p22b import (GLUGS, GLUGS_TERMS, LEMON, LEMON_TERMS, Reviews, quantity, term, unit, unknown,
                                       words)
 from tests.test_platform_p23a2 import HYBRID, answer_to, manifest

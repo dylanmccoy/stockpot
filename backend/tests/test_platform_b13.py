@@ -17,7 +17,7 @@ from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_benchmark import compare
 from platform_app.ingredient_parser import VERSION, interpret
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform
+from tests.platform_fixtures import platform, unread_lines
 
 BACKEND = Path(__file__).parents[1]
 CORPORA = [json.loads((BACKEND / "tests/fixtures" / name).read_text(encoding="utf-8"))

@@ -80,6 +80,10 @@ def test_reopen_link(platform):
 - `recipe(alice)`, `food(alice)`, `measurement(alice, food)` and `stock(alice)`
   return public responses. Pass a new `operation` for new writes. Stock starts
   from version 0 on a quantity-tracked food, defaulting to 600 g of butter.
+- Saving a recipe also replies with `unmatched_foods`, which opening it does not show.
+  `recipe(alice)` leaves it out. For a save of your own, compare `recipe_of(reply)`.
+- A saved line gets its food by itself ([B03A](tickets/B03A.md)). For a test that starts from a line
+  nobody read, import `unread_lines` and request it, or write a line that no food matches.
 - Use `discard_success(send)` before repeating an identical request.
   `race_writes(engine, first, second)` takes two callables using separate clients
   and waits up to ten seconds for both write transactions. The context manager
