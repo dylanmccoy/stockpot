@@ -3382,6 +3382,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/shopping-offers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shopping Offers */
+        get: operations["shopping_offers_api_shopping_offers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/stock": {
         parameters: {
             query?: never;
@@ -4504,8 +4521,17 @@ export interface components {
             /** Unresolved */
             unresolved?: string[];
         };
-        /** Item */
+        /**
+         * Item
+         * @description Without a `food_id` the app looks for one in the name. Null says that the cook wants none.
+         */
         Item: {
+            /**
+             * Added From
+             * @default typed
+             * @enum {string}
+             */
+            added_from?: "typed" | "buy_soon" | "usual" | "buy_too";
             /** Amount */
             amount?: string | null;
             /** Food Id */
@@ -15017,6 +15043,40 @@ export interface operations {
                 "application/json": components["schemas"]["platform_app__shopping_recipes__Undo"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    shopping_offers_api_shopping_offers_get: {
+        parameters: {
+            query: {
+                today: string;
+                time_zone: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
