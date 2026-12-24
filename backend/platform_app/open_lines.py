@@ -25,8 +25,8 @@ def _open(line):
     return foods if foods or not choices or reading.get("unresolved") else None
 
 
-def _named(food, requirement, choice):
-    return {"food": food, "requirement": requirement, "choice": choice}
+def _named(food, r, c):
+    return {"food": food, "requirement": r, "choice": c}
 
 
 def _choices(requirements):

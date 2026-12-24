@@ -52,13 +52,14 @@ export function NeedsAttention() {
         </Failed>
       )}
       {data && !words.length && !data.unread.length && (
-        <p>Every ingredient in your recipes has its food.</p>
+        <p>No ingredient is waiting for a food.</p>
       )}
       {!!words.length && (
         <>
           <p>
             Your recipes use these words, and no food is chosen for them yet.
-            Without one, stock and shopping lists leave them out.
+            Until then, their stock is not checked and cooking takes nothing
+            from it.
           </p>
           <ul aria-label="Words without a food" className="grid gap-2">
             {shown.map((word) => (
@@ -128,10 +129,10 @@ export function NeedsAttention() {
           <WordChoice
             word={chosen}
             onChanged={() => void again()}
-            onSaved={(words) => {
+            onSaved={(message) => {
               saved.current = true;
               setOpen(false);
-              say(words);
+              say(message);
             }}
           />
         )}
@@ -148,7 +149,7 @@ function WordChoice({
 }: {
   word: OpenWord;
   onChanged: () => void;
-  onSaved: (words: string) => void;
+  onSaved: (message: string) => void;
 }) {
   const [at, setAt] = useState(0);
   const place = places[at];

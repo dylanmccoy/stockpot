@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { changeWord, FoodPicker, type Food } from "./Catalog";
+import { changeWord, FoodPicker, foodTitle, type Food } from "./Catalog";
 import { RecordRow } from "./foods/Records";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
@@ -161,8 +161,6 @@ const PREFERENCES = new Map<string, string>(capabilities);
 
 const heading = (kind: string) => KINDS[kind]?.[0] ?? kind;
 export const oneOf = (kind: string) => KINDS[kind]?.[1] ?? kind;
-const foodName = (food: { name: string; form: string }) =>
-  food.name + (food.form ? " (" + food.form + ")" : "");
 const aboutCategory = (row: Row) =>
   row.kind === "category" || row.record?.scope === "category";
 /** A stock change is named after its action and day. The action is a word for the program. */
@@ -292,8 +290,8 @@ function question(conflict: Conflict, result: MergePreview) {
       [],
   );
   const [other, own] = rows;
-  const surviving = foodName(survivor);
-  const retired = foodName(source);
+  const surviving = foodTitle(survivor);
+  const retired = foodTitle(source);
   const category = (side: Side) =>
     all.find((row) => row.kind === "category" && row.binding === side.id)
       ?.name ?? "no category";
@@ -560,7 +558,7 @@ function StockAmounts({
 function Effective({ side, verb }: { side: Side; verb: string }) {
   return (
     <li>
-      {verb} · <strong className="font-bold">{foodName(side)}</strong>
+      {verb} · <strong className="font-bold">{foodTitle(side)}</strong>
       {side.requested.id !== side.id &&
         `. You chose ${side.requested.name}, which was merged into it earlier.`}
     </li>
@@ -581,23 +579,28 @@ function inOneSentence(result: MergePreview, decided: boolean) {
   );
   const left = used.some((bucket) => bucket.needs_count)
     ? "with stock that needs a new count"
-    : used.length
-      ? "with " + amounts.join(" and ") + " in stock"
-      : "without tracked stock";
+    : !used.length
+      ? "without tracked stock"
+      : used.every(({ unit }) => unit === "presence")
+        ? `marked “${amounts.join(", ")}”`
+        : "with " + amounts.join(" and ") + " in stock";
   // These two are said already, and a category still serves its other foods.
   const others = categories.filter(
     ({ kind }) => !["food", "balance", "category"].includes(kind),
   );
   const changing = others
     .flatMap(({ rows }) => rows)
-    .filter(({ treatment }) => !["keep", "unchanged"].includes(treatment));
+    // What is resolved stays as written, such as each revision of a recipe.
+    .filter(
+      ({ treatment }) => !["keep", "unchanged", "resolve"].includes(treatment),
+    );
   const records = changing.length === 1 ? "record changes" : "records change";
   const count =
     changing.length +
     (others.some((each) => each.rows_truncated) ? " or more" : "");
   return (
     (decided ? "Merging" : "With your decisions so far, merging") +
-    ` retires ${foodName(source)} and leaves ${foodName(survivor)} ${left}` +
+    ` retires ${foodTitle(source)} and leaves ${foodTitle(survivor)} ${left}` +
     (changing.length ? `, and ${count} other ${records} with it.` : ".")
   );
 }
@@ -768,7 +771,7 @@ export function FoodMerge({
       .flatMap((c) => c.rows.map((row) => placeOf(row.kind, row.ref))),
   );
   const changed = new Set(shown?.changes.map((change) => change.place));
-  const surviving = result ? foodName(result.survivor) : "";
+  const surviving = result ? foodTitle(result.survivor) : "";
   // The digest on screen must be of the decisions on screen.
   const covered = !!result?.confirmable && !conflicts.some((c) => isWaiting(c));
   // The categories and their settings wait for the same answer as the two foods.
@@ -779,7 +782,7 @@ export function FoodMerge({
     return (
       <section aria-label="Merge this food" className="grid gap-3">
         <p role="status">
-          {foodName(food)} was merged into {merged.name}.
+          {foodTitle(food)} was merged into {merged.name}.
         </p>
         <Button
           className="justify-self-start"
@@ -801,7 +804,7 @@ export function FoodMerge({
       {open && (
         <>
           <p>
-            Choose the food to keep. {foodName(food)} would be retired.
+            Choose the food to keep. {foodTitle(food)} would be retired.
             Previewing the merge saves nothing.
           </p>
           {/* The reply that is on its way is about the food chosen now. */}
@@ -924,7 +927,7 @@ export function FoodMerge({
                             <MergeRow
                               key={row.ref}
                               row={row}
-                              source={foodName(result.source)}
+                              source={foodTitle(result.source)}
                               survivor={surviving}
                               asked={
                                 aboutCategory(row)

@@ -108,6 +108,13 @@ const CHANGES: Record<string, string> = {
 export const changeWord = (action: string) =>
   CHANGES[action] ?? stockAction(action);
 
+/** What of a food a household counts in a unit of its own. */
+const BASES: Record<string, string> = {
+  purchase: "as bought",
+  consumption: "as used",
+  usable: "the part that can be used",
+};
+
 /** What was measured and saved for a food, and how its stock came about. */
 export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
   if (!knowledge) return null;
@@ -134,7 +141,7 @@ export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
       <ul className="grid gap-1 empty:hidden">
         {accounting.map((a, i) => (
           <li key={"a" + i}>
-            {joined("Accounting unit", a.unit, a.state, a.basis)}
+            {joined("Counted in " + a.unit, a.state, BASES[a.basis] ?? a.basis)}
           </li>
         ))}
         {purchase_defaults.map((p, i) => (
@@ -475,18 +482,24 @@ export function DraftFood({
   onCancel?: () => void;
 }) {
   const { read, write, run, busy, error } = usePanelRequest();
+  const [saving, setSaving] = useState(false);
   const [name, setName] = useState(initial);
   const [form, setForm] = useState("");
   const [categories, setCategories] = useState<Category[]>([]);
   const [category, setCategory] = useState("");
   const create = () =>
     run(async () => {
-      const food = await write<Food>("/catalog/foods", "POST", {
-        name,
-        form,
-        category_id: category || null,
-      });
-      if (food) onCreated(food);
+      setSaving(true);
+      try {
+        const food = await write<Food>("/catalog/foods", "POST", {
+          name,
+          form,
+          category_id: category || null,
+        });
+        if (food) onCreated(food);
+      } finally {
+        setSaving(false);
+      }
     });
   const load = () =>
     run(async () => {
@@ -544,8 +557,8 @@ export function DraftFood({
         <Button
           look="main"
           aria-label={named("Save draft food")}
-          disabled={busy || !name.trim()}
-          focusableWhenDisabled={busy}
+          disabled={(busy && !saving) || !name.trim()}
+          busy={saving && "Saving…"}
           onClick={() => void create()}
         >
           Save draft food

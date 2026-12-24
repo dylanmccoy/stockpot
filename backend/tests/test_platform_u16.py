@@ -5,8 +5,12 @@ Flour is counted as 3,000 ml or 1 lb, and 1 US cup of it is 120 g.
 from fractions import Fraction
 import json
 
+from fastapi import HTTPException
+from hypothesis import assume, given, strategies as st
+import pytest
 from sqlalchemy import event, text
 
+from platform_app.draw_down import shares_of
 from tests.platform_fixtures import as_saved, food, measurement, platform, recipe, stock
 from tests.test_platform_e09a import change, lines, recorded
 from tests.test_platform_e09a import review as review_meal
@@ -116,6 +120,25 @@ def test_only_the_rest_of_a_balance_can_be_long(platform):
         assert response.status_code == 422, shares
         kitchen.refused_split(merge, 422, "invalid_request", {"id": question, "shares": shares})
     assert kitchen.dump() == before
+
+
+typed_shares = st.builds(Fraction, st.integers(0, 10**12), st.integers(1, 10**12))
+# Nobody could type these: each has more than a trillion parts.
+long_amounts = st.builds(Fraction, st.integers(1, 10**30), st.integers(10**12 + 1, 10**18)).filter(
+    lambda amount: amount.denominator > 10**12)
+
+
+@given(long_amounts, typed_shares, long_amounts)
+def test_any_balance_is_shared_to_the_last_part(balance, typed, other):
+    """All of it or the exact rest is accepted, whatever its length. Any other long share is refused."""
+    assume(typed <= balance)
+    for a, b in ((balance, Fraction()), (balance - typed, typed)):
+        shared = shares_of(str(balance), {"a": str(a), "b": str(b)})
+        assert (Fraction(shared["a"]), Fraction(shared["b"])) == (a, b)
+        assert a + b == balance
+    assume(other != balance - typed)
+    with pytest.raises(HTTPException):
+        shares_of(str(balance), {"a": str(other), "b": str(typed)})
 
 
 # Needs attention

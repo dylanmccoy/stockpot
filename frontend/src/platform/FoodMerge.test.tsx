@@ -272,6 +272,21 @@ test("says in one sentence what will change", async () => {
         categories: [
           foods,
           category([row("setting", "s", { treatment: "retire" })]),
+          // Every revision of a recipe stays as written.
+          category([
+            row("recipe_revision", "1", { treatment: "resolve" }),
+            row("recipe_revision", "2", { treatment: "resolve" }),
+          ]),
+        ],
+      }),
+      reply({
+        buckets: [
+          {
+            ...grams,
+            unit: "presence",
+            active: "available",
+            total: "available",
+          },
         ],
       }),
     ),
@@ -290,6 +305,12 @@ test("says in one sentence what will change", async () => {
   await waitFor(() =>
     expect(sentence()).toHaveTextContent(
       "with stock that needs a new count, and 1 other record changes with it.",
+    ),
+  );
+  again();
+  await waitFor(() =>
+    expect(sentence()).toHaveTextContent(
+      "leaves Green onions marked “Plenty”.",
     ),
   );
 });

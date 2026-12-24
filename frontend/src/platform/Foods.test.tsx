@@ -78,13 +78,15 @@ test("Foods finds a food, and Back finds the search again", async () => {
 });
 
 test("Foods adds a food and opens it, and adds a category", async () => {
+  let answer!: () => void;
   const { user, calls } = visit("/foods", {
     "GET /catalog/categories": inTurn(
       { categories: [{ id: "c", name: "Baking" }] },
       { categories: [{ id: "d", name: "Snacks" }] },
     ),
     "POST /catalog/categories": { id: "d" },
-    "POST /catalog/foods": mint,
+    "POST /catalog/foods": () =>
+      new Promise((resolve) => (answer = () => resolve(mint))),
   });
   await user.click(await screen.findByText("Categories"));
   expect(await screen.findByText("Baking")).toBeVisible();
@@ -94,6 +96,8 @@ test("Foods adds a food and opens it, and adds a category", async () => {
   await user.click(screen.getByText("Add a food"));
   await user.type(screen.getByLabelText("Name"), "Mint");
   await user.click(button("Save draft food"));
+  expect(await screen.findByRole("button", { name: "Saving…" })).toHaveFocus();
+  await act(async () => answer());
   expect(await title("Mint")).toBeVisible();
   expect(sent(calls, "POST /catalog/foods")[0].body).toMatchObject({
     name: "Mint",
@@ -249,7 +253,7 @@ test("Needs attention shows its other states", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("Out of order");
   await user.click(button("Try again"));
   expect(
-    await screen.findByText("Every ingredient in your recipes has its food."),
+    await screen.findByText("No ingredient is waiting for a food."),
   ).toBeVisible();
   await user.click(screen.getByRole("link", { name: "Stockpot" }));
   await screen.findByRole("heading", { name: "Recipe library" });
@@ -635,9 +639,7 @@ test("stock, units and history read as words", async () => {
   });
   expect(await screen.findByText("Plenty")).toBeVisible();
   expect(screen.getByText("40 g")).toBeVisible();
-  expect(
-    screen.getByText("Accounting unit · g · consumption"),
-  ).toBeInTheDocument();
+  expect(screen.getByText("Counted in g · as used")).toBeInTheDocument();
   expect(
     screen.getByText(
       `Counted · now A little · ${new Date(at).toLocaleString()}`,

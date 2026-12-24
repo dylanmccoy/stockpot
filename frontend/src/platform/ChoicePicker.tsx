@@ -4,6 +4,7 @@ import type { Amount } from "./IngredientReview";
 import { multiplyAmount, type Picked } from "./lineFood";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
+import { Problem } from "./parts/Section";
 
 /** Picks a food for one choice of a line. A substitution is asked about first. */
 export function ChoicePicker({
@@ -53,7 +54,7 @@ export function ChoicePicker({
                 The requested unit must match {requested_unit}.
               </p>
             )}
-            {error && <p role="alert">{error}</p>}
+            {error && <Problem>{error}</Problem>}
             <div className="flex flex-wrap gap-2">
               <Button
                 look="main"
