@@ -381,7 +381,7 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
             return current
         source = one(connection, "SELECT source_id FROM imports WHERE id = :id", id=import_id)
         existing = one(connection, """SELECT i.id FROM imports i JOIN import_runs r ON r.import_id = i.id
-            WHERE i.source_id = :source AND i.household_id = :household
+            WHERE i.source_id = :source AND i.household_id = :household AND i.state <> 'rejected'
             AND json_extract(r.evidence, '$.selected') = :selected
             AND json_extract(r.evidence, '$.regeneration') IS NULL ORDER BY i.rowid LIMIT 1""",
             source=source["source_id"], household=actor["household_id"], selected=payload.index)
