@@ -174,10 +174,11 @@ def change(c, actor, p):
     return write(c, actor, p)[0]
 
 
-def write(c, actor, p, exact=None):
+def write(c, actor, p, exact=None, tracking=None):
     """`change`, with every ledger entry it wrote.
 
     `exact` is an amount that the app worked out, in the balance's own unit. It replaces the typed one of `p`.
+    Pass `tracking` when changing several foods, as for `setting`.
 
     An addition goes to the survivor's row. A removal empties that one first, then those of the retired
     foods, nearest first. A count puts everything on the survivor's row. Each entry says what the whole
@@ -185,7 +186,7 @@ def write(c, actor, p, exact=None):
     """
     h = actor["household_id"]
     redirects = food_redirects.saved(c, h)
-    mode, _, _ = setting(c, h, p.food_id)
+    mode, _, _ = setting(c, h, p.food_id, tracking)
     foods = food_redirects.alike(redirects, p.food_id)
     if mode not in ("quantity", "presence"):
         raise HTTPException(409, "This food does not track a balance")
@@ -259,18 +260,73 @@ def _entries(c, household, foods, identity):
 
 def _refuse_reversal(c, household, redirects, targets, mode):
     """Refuse to undo a change twice, or one that a later check or merge already settled."""
-    if one(c, "SELECT id FROM stock_changes WHERE reverses_id IN (SELECT value FROM json_each(:ids))",
-           ids=encode([target["id"] for target in targets])):
+    if _reversed(c, targets):
         raise HTTPException(409, "Change already reversed")
+    if _settled_by(c, household, redirects, targets, mode):
+        raise HTTPException(409, PROTECTED)
+
+
+def _reversed(c, targets):
+    return one(c, "SELECT id FROM stock_changes WHERE reverses_id IN (SELECT value FROM json_each(:ids))",
+               ids=encode([target["id"] for target in targets])) is not None
+
+
+def _settled_by(c, household, redirects, targets, mode):
+    """The kinds of later entries that keep this change from being undone."""
     # A check of the survivor covers the foods merged into it. A redirect does not say when it was made,
     # so one from before the merge counts too.
     after = {food for target in targets for food in food_redirects.path(redirects, target["food_id"])}
-    if one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))
+    return set(execute(c, """SELECT DISTINCT action FROM stock_changes WHERE household_id=:h
+            AND food_id IN (SELECT value FROM json_each(:foods))
             AND sequence>:seq AND (action='mode' OR (unit=:u AND state=:s AND basis=:b
-            AND (:presence OR action IN ('recalibrate','reverse','transfer','transfer_back','split')))) LIMIT 1""", h=household, foods=encode(sorted(after)),
+            AND (:presence OR action IN ('recalibrate','reverse','transfer','transfer_back','split'))))""", h=household, foods=encode(sorted(after)),
             seq=targets[-1]["sequence"], u=targets[0]["unit"], s=targets[0]["state"], b=targets[0]["basis"],
-            presence=mode == "presence"):
-        raise HTTPException(409, PROTECTED)
+            presence=mode == "presence").scalars())
+
+
+# What can have happened to a food since a change that keeps the change from being undone, in the order to say it.
+Protection = Literal["merged", "tracking_changed", "reversed", "counted", "changed", "used"]
+_PROTECTS: dict[str, Protection] = {
+    "transfer": "merged", "transfer_back": "merged", "split": "merged", "mode": "tracking_changed", "reverse": "reversed",
+    "recalibrate": "counted", "add": "changed", "remove": "changed"}
+
+
+def protection(c, household, identity, tracking) -> set[Protection]:
+    """Everything that keeps this change from being undone now. `take_back` can undo it when there is nothing."""
+    redirects, asked = tracking.redirects, entry(c, household, identity)
+    targets = _entries(c, household, [asked["food_id"]], identity)
+    mode = setting(c, household, asked["food_id"], tracking)[0]
+    found: set[Protection] = {_PROTECTS[action] for action in _settled_by(c, household, redirects, targets, mode)}
+    if _reversed(c, targets):
+        found.add("reversed")
+    if mode != asked["mode"]:
+        found.add("tracking_changed")
+    elif mode == "quantity":
+        held = balance(c, household, asked["food_id"], *(asked[name] for name in ("unit", "state", "basis")))
+        added = sum(Fraction(target["after_value"]) - Fraction(target["before_value"]) for target in targets)
+        if Fraction(held["value"] if held else 0) < added:
+            found.add("used")
+    return found
+
+
+def entry(c, household, identity):
+    """One entry of the household's stock history, which never loses one."""
+    return execute(c, "SELECT * FROM stock_changes WHERE id=:id AND household_id=:h", id=identity, h=household).mappings().one()
+
+
+def take_back(c, actor, operation_id, identity, reason, tracking):
+    """Undo a change in whatever its balance is now. The caller checked `protection` in this transaction."""
+    asked = entry(c, actor["household_id"], identity)
+    held = balance(c, actor["household_id"], asked["food_id"], *(asked[name] for name in ("unit", "state", "basis")))
+    assert held
+    write(c, actor, Change(operation_id=operation_id, food_id=asked["food_id"], action="reverse", reverse_id=identity,
+                           version=held["version"], reason=reason), tracking=tracking)
+
+
+def tracking_changed_since(c, household, foods, moment):
+    """Whether one of these foods was tracked another way since. An untracked food has no entry to count from."""
+    return one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND action='mode' AND created_at>=:moment
+        AND food_id IN (SELECT value FROM json_each(:foods))""", h=household, moment=moment, foods=encode(sorted(foods))) is not None
 
 
 # Said when an older change can no longer be undone.
