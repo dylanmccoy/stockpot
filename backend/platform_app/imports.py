@@ -4,20 +4,22 @@ import hashlib
 import json
 import zlib
 from datetime import datetime, timezone
+from typing import Annotated
 from urllib.parse import urlsplit, urlunsplit
 
 from fastapi import HTTPException
-from pydantic import Field
+from pydantic import AfterValidator, Field, model_validator
 
 from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
-from platform_app.database import one, write_transaction
+from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
-from platform_app import automatic_foods, challenge_decisions, components as component_links, operations, review_records
+from platform_app import (automatic_foods, challenge_decisions, components as component_links, import_decisions, import_doubts,
+    operations, review_records)
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
-from platform_app.observations import Observation, record
+from platform_app.observations import Choice, Observation, record
 from platform_app.refusals import refuse
-from platform_app.stages import queue_new_import, stop_import
+from platform_app.stages import finished, queue_new_import, stop_import
 from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, with_empty_fields, execute, normalize,
     promote_group_labels, uid, write_recipe)
 from platform_app.stale import stale_edit
@@ -34,7 +36,35 @@ class Rejection(review_records.Reason, Review):
     """Closing an import without a recipe."""
 
 
-class Approval(Review):
+class Answer(StrictModel):
+    """What a person said about one doubt, or null where they left it open."""
+    id: str = Field(min_length=1, max_length=128)
+    answer: import_doubts.Answer | None
+
+
+def each_once(answers):
+    if len({each.id for each in answers}) < len(answers):
+        raise ValueError("List each doubt once")
+    return answers
+
+
+Answers = Annotated[list[Answer], Field(max_length=5000), AfterValidator(each_once)]
+
+
+class Answered(StrictModel):
+    """What a person made of a draft. `doubts` lists every doubt that was shown."""
+    document: WholeDocument | None = None
+    doubts: Answers | None = None
+
+    @model_validator(mode="after")
+    def document_with_doubts(self):
+        if self.document is not None and self.doubts is None:
+            raise ValueError("Send the doubts that were shown with the document")
+        return self
+
+
+class Approval(Answered, Review):
+    """Without `doubts` this is the approval that asks about whole lists."""
     reviewed_conflicts: bool = False
 
 
@@ -66,16 +96,17 @@ def origin_url(value):
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
 
 
-def operation(engine, actor, key, action, data, change):
+def operation(engine, actor, key, action, data, change, *, doubts=True):
     """Keep only what names the result. A retry rebuilds its reply from the import as it is now."""
     valid_key(key)
 
     def kept(connection):
         result = change(connection)
-        return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome", "unmatched_foods") if k in result}
+        return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome", "unmatched_food_count") if k in result}
     # The reply drops a removed recipe by itself, so nothing needs erasing.
-    return operations.run(engine, actor, key, action, data, kept, about=[],
-                          rebuild=lambda connection, saved: _reply(connection, actor, saved))
+    reply = operations.run(engine, actor, key, action, data, kept, about=[],
+                           rebuild=lambda connection, saved: _reply(connection, actor, saved))
+    return for_review(engine, actor, reply) if doubts else reply
 
 
 def valid_key(key):
@@ -109,6 +140,39 @@ def read_import(connection, actor, import_id):
             "original_document": json.loads(initial["document"]), "original_revision": initial["id"],
             "source": {k: row[k] for k in ("source_id", "digest", "origin", "method", "encoding", "media_type", "captured_at")},
             "evidence": json.loads(run["evidence"])}
+
+
+def for_review(engine, actor, view):
+    """An import as every reply gives it, with what a person should look at. Working that out can take a second for a
+    long recipe, so nothing is locked."""
+    if view["state"] != "review":
+        return {**view, "doubts": [], "review_reasons": []}
+    with read_transaction(engine) as connection:
+        checked, earlier = finished(connection, actor, view["id"]), _pasted_before(connection, actor, view["id"])
+    found = doubts_of(view, checked)
+    return {**view, "doubts": import_doubts.shown(found, view["original_document"], view["document"]),
+            "review_reasons": import_doubts.reasons(view["document"], view["evidence"], view["source"]["media_type"],
+                                                    earlier=earlier)}
+
+
+def doubts_of(view, checked):
+    """`checked` is the answer of the latest finished local AI check."""
+    evidence = view["evidence"]
+    return import_doubts.doubts(view["original_document"], view["document"], import_decisions.chosen(evidence),
+                                import_doubts.recipe_checked(checked, evidence))
+
+
+def _pasted_before(connection, actor, import_id):
+    """Whether this pasted or uploaded source has an earlier import that is open or whose recipe exists.
+
+    A link asks about that before its import is made. Another recipe of the same page shares its source.
+    """
+    return one(connection, """SELECT 1 FROM imports i JOIN import_sources s ON s.id = i.source_id
+        JOIN import_sources t ON t.household_id = s.household_id AND t.digest = s.digest AND t.id <> s.id
+        JOIN imports e ON e.source_id = t.id AND e.rowid < i.rowid
+        WHERE i.id = :id AND i.household_id = :household AND s.method IN ('paste', 'upload')
+        AND (e.state = 'review' OR e.recipe_id IS NOT NULL) LIMIT 1""",
+        id=import_id, household=actor["household_id"]) is not None
 
 
 def keep_bytes(connection, household, digest, compressed, size):
@@ -193,9 +257,15 @@ def add_import(connection, actor, source_id, document, evidence):
     return import_id, revision, run_id
 
 
+def capture_identity(source, save_when_clear):
+    """What makes two captures the same request. One that may not save itself is what it was before it could."""
+    return [*source, "save_when_clear"] if save_when_clear else source
+
+
 def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None, inference=None,
-            refresh_of=None, selected=None, also=None):
-    """`also(connection)` runs in the same transaction, once the import is saved."""
+            refresh_of=None, selected=None, also=None, save_when_clear=False):
+    """`also(connection)` runs in the same transaction, once the import is saved. With `save_when_clear` an import that
+    needs nobody to look at it becomes a recipe there too."""
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(422, "Source must contain between 1 byte and 20 MB")
     if media_type not in ("text/plain", "text/html"):
@@ -218,6 +288,12 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     compressed = zlib.compress(raw)
+    identity = identity or capture_identity([digest, media_type, method, origin], save_when_clear)
+    clear = (save_when_clear and not import_doubts.reasons(document, evidence, media_type, earlier=False)
+             and not import_doubts.doubts(document, document, import_decisions.chosen(evidence), None))
+    read = automatic_foods.read_first(engine, actor, key, "import.capture", identity,
+                                      lambda connection: (document, None)) if clear else None
+
     def action(connection):
         matches = []
         if method == "url":
@@ -251,8 +327,42 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
         queue_new_import(connection, actor, import_id, inference)
         if also:
             also(connection)
-        return read_import(connection, actor, import_id)
-    return operation(engine, actor, key, "import.capture", identity or [digest, media_type, method, origin], action)
+        current = read_import(connection, actor, import_id)
+        if clear and not evidence.get("recheck_of") and not _pasted_before(connection, actor, import_id):
+            return save_as_recipe(connection, actor, key, current, document, read, decided="automatic")
+        return current
+    return operation(engine, actor, key, "import.capture", identity, action)
+
+
+def save_as_recipe(connection, actor, key, current, document, read, *, decided: Choice = "deliberate"):
+    """Make a recipe of an open import. The recipe, the decision and the observations commit together.
+
+    Saved recipes own fresh line identities. The reviewed draft stays as it was.
+    """
+    saved = write_recipe(connection, actor, Save(operation_id=key, document=Document.model_validate(fresh_copy(document))),
+                         read=read, decided=decided)
+    execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
+            recipe=saved["id"], id=current["id"])
+    record(connection, key, "import.approved", Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=now(), action="import.approved",
+        source=current["id"], revision=current["draft_id"], result=saved["id"], choice=decided))
+    return {**read_import(connection, actor, current["id"]), "unmatched_food_count": saved["unmatched_food_count"]}
+
+
+def correct(connection, actor, key, current, document):
+    """Make a changed document the import's new draft. Returns whether it changed."""
+    if document == with_empty_fields(current["document"]):
+        return False
+    revision, timestamp = uid(), now()
+    execute(connection, "INSERT INTO import_drafts VALUES (:id, :import, :parent, :doc, :actor, :time, 'correction')",
+            id=revision, **{"import": current["id"]}, parent=current["draft_id"], doc=encode(document),
+            actor=actor["id"], time=timestamp.isoformat())
+    execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=current["id"])
+    record(connection, key, "import.corrected", Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=timestamp, action="import.corrected",
+        source=current["id"], revision=revision, result="correction", choice="deliberate",
+        context=review_records.corrected_import(current["document"], document)))
+    return True
 
 
 def review(engine, actor, import_id, payload, kind):
@@ -261,41 +371,19 @@ def review(engine, actor, import_id, payload, kind):
         read_import(connection, actor, import_id)["document"], None)) if kind == "approve" else None
 
     def action(connection):
-        unmatched = 0
         current = read_import(connection, actor, import_id)
         if current["state"] == "approved" and kind == "approve" and current["draft_id"] == payload.draft_id:
-            return {**current, "unmatched_foods": 0}
+            return {**current, "unmatched_food_count": 0}
         if current["draft_id"] != payload.draft_id or current["state"] != "review":
             raise stale_edit("import_changed", "Import changed", current_draft_id=current["draft_id"])
         if kind == "edit":
-            document = normalize(payload.document, current["document"])
-            if document != with_empty_fields(current["document"]):
-                revision, timestamp = uid(), now()
-                execute(connection, "INSERT INTO import_drafts VALUES (:id, :import, :parent, :doc, :actor, :time, 'correction')",
-                        id=revision, **{"import": import_id}, parent=payload.draft_id, doc=encode(document),
-                        actor=actor["id"], time=timestamp.isoformat())
-                execute(connection, "UPDATE imports SET head_id = :head WHERE id = :id", head=revision, id=import_id)
-                record(connection, payload.operation_id, "import.corrected", Observation(
-                    actor_id=actor["id"], household_id=actor["household_id"], time=timestamp,
-                    action="import.corrected", source=import_id, revision=revision,
-                    result="correction", choice="deliberate",
-                    context=review_records.corrected_import(current["document"], document)))
+            correct(connection, actor, payload.operation_id, current, normalize(payload.document, current["document"]))
         elif kind == "approve":
             conflicts = current["evidence"].get("candidates", [])
             selected = current["evidence"].get("selected", 0)
             if conflicts and conflicts[selected].get("conflicts") and not getattr(payload, "reviewed_conflicts", False):
                 raise HTTPException(422, "Review the conflicting source evidence before approval")
-            # The recipe, decision and observation commit together under the same write lock.
-            # Saved recipes own fresh line identities. The reviewed snapshot remains immutable.
-            document = Document.model_validate(fresh_copy(current["document"]))
-            saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id, document=document), read=read)
-            unmatched = saved["unmatched_foods"]
-            execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
-                    recipe=saved["id"], id=import_id)
-            record(connection, payload.operation_id, "import.approved", Observation(
-                actor_id=actor["id"], household_id=actor["household_id"], time=now(),
-                action="import.approved", source=import_id, revision=payload.draft_id,
-                result=saved["id"], choice="deliberate"))
+            return save_as_recipe(connection, actor, payload.operation_id, current, current["document"], read)
         else:
             execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
             stop_import(connection, actor, import_id)
@@ -303,7 +391,7 @@ def review(engine, actor, import_id, payload, kind):
                 actor_id=actor["id"], household_id=actor["household_id"], time=now(),
                 action="import.rejected", source=import_id, revision=payload.draft_id,
                 result="rejected", choice="deliberate", context=review_records.rejected(payload)))
-        return {**read_import(connection, actor, import_id), **({"unmatched_foods": unmatched} if kind == "approve" else {})}
+        return read_import(connection, actor, import_id)
     return operation(engine, actor, payload.operation_id, "import." + kind, data, action)
 
 
@@ -328,50 +416,41 @@ def delete_import(engine, actor, import_id, key):
     Never deletes approved recipes, immutable recipe revisions, or prior observations.
     """
     def change(connection):
-        row = one(connection, """SELECT i.id, i.source_id, s.digest
-            FROM imports i JOIN import_sources s ON s.id = i.source_id
-            WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
-            id=import_id, household=actor["household_id"])
-        if not row:
-            raise HTTPException(404, "Import not found")
-
-        source_id = row["source_id"]
-        digest = row["digest"]
-        stop_import(connection, actor, import_id, erase=True)
-        challenge_decisions.forget(connection, actor["household_id"], "import", [import_id])
-        execute(connection, "UPDATE imports SET head_id = NULL WHERE id = :id", id=import_id)
-        execute(connection, "DELETE FROM import_runs WHERE import_id = :id", id=import_id)
-        execute(connection, "DELETE FROM import_drafts WHERE import_id = :id", id=import_id)
-        execute(connection, "DELETE FROM imports WHERE id = :id", id=import_id)
-
-        remaining_source_refs = one(
-            connection,
-            "SELECT count(*) AS n FROM imports WHERE source_id = :source_id",
-            source_id=source_id,
-        )["n"]
-        source_deleted = False
-        if remaining_source_refs == 0:
-            execute(connection, "DELETE FROM import_sources WHERE id = :source_id AND household_id = :household",
-                    source_id=source_id, household=actor["household_id"])
-            source_deleted = True
-
-        remaining_blob_refs = release_bytes(connection, actor["household_id"], digest)
-        blob_deleted = remaining_blob_refs == 0
-
+        removed = remove_import(connection, actor, import_id)
         record(connection, key, "import.deleted", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=now(),
             action="import.deleted", source=import_id, revision=None,
-            result="deleted_blob" if blob_deleted else "retained_shared_blob", choice="deliberate",
+            result="deleted_blob" if removed["blob_deleted"] else "retained_shared_blob", choice="deliberate",
         ))
-        return {
-            "deleted_import_id": import_id,
-            "source_deleted": source_deleted,
-            "blob_deleted": blob_deleted,
-            "remaining_blob_references": remaining_blob_refs,
-        }
+        return removed
 
     return operations.run(engine, actor, key, "import.delete", {"import_id": import_id}, change, about=[])
 
+
+def remove_import(connection, actor, import_id):
+    """Delete an import with its drafts and evidence, and its source once nothing else names it."""
+    row = one(connection, """SELECT i.id, i.source_id, s.digest
+        FROM imports i JOIN import_sources s ON s.id = i.source_id
+        WHERE i.id = :id AND i.household_id = :household AND s.household_id = :household""",
+        id=import_id, household=actor["household_id"])
+    if not row:
+        raise HTTPException(404, "Import not found")
+
+    source_id = row["source_id"]
+    stop_import(connection, actor, import_id, erase=True)
+    challenge_decisions.forget(connection, actor["household_id"], "import", [import_id])
+    execute(connection, "UPDATE imports SET head_id = NULL WHERE id = :id", id=import_id)
+    execute(connection, "DELETE FROM import_runs WHERE import_id = :id", id=import_id)
+    execute(connection, "DELETE FROM import_drafts WHERE import_id = :id", id=import_id)
+    execute(connection, "DELETE FROM imports WHERE id = :id", id=import_id)
+
+    shared = one(connection, "SELECT 1 FROM imports WHERE source_id = :source_id", source_id=source_id) is not None
+    if not shared:
+        execute(connection, "DELETE FROM import_sources WHERE id = :source_id AND household_id = :household",
+                source_id=source_id, household=actor["household_id"])
+    remaining = release_bytes(connection, actor["household_id"], row["digest"])
+    return {"deleted_import_id": import_id, "source_deleted": not shared,
+            "blob_deleted": remaining == 0, "remaining_blob_references": remaining}
 
 
 def select_candidate(engine, actor, import_id, payload, *, inference=None):
@@ -401,9 +480,10 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
         queue_new_import(connection, actor, new_id, inference)
         return read_import(connection, actor, new_id)
     reply = operation(engine, actor, payload.operation_id, "import.candidate",
-                      operations.sent(payload, import_id=import_id), action)
+                      operations.sent(payload, import_id=import_id), action, doubts=False)
     with engine.connect() as connection:
-        return read_import(connection, actor, reply["id"])
+        current = read_import(connection, actor, reply["id"])
+    return for_review(engine, actor, current)
 
 
 def url_hash(url):
@@ -444,7 +524,8 @@ def existing_url_matches(engine, actor, url):
 def saved_url_reply(engine, actor, key, identity):
     with engine.connect() as connection:
         saved = operations.prior(connection, actor, key, "import.capture", identity)
-        return None if saved is None else _reply(connection, actor, saved)
+        reply = None if saved is None else _reply(connection, actor, saved)
+    return reply and for_review(engine, actor, reply)
 
 
 def record_url_failure(engine, actor, key, url, reason):

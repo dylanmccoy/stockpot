@@ -28,6 +28,7 @@ Code = Literal[
     "purchase_protected",
     "recipe_archived",
     "review_required",
+    "undo_refused",
     "wrong_password",
     "wrong_state",
 ]

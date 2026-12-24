@@ -417,7 +417,9 @@ def _(k):
 @sample("POST /api/imports/{import_id}/approve")
 def _(k):
     draft = k.capture()
-    return {"import_id": draft["id"]}, {"draft_id": draft["draft_id"]}, {}
+    return ({"import_id": draft["id"]}, {"draft_id": draft["draft_id"], "document": draft["document"],
+             "doubts": [{"id": doubt["id"], "answer": None} for doubt in draft["doubts"]]},
+            {"document": titled(draft["document"]), "doubts": []})
 
 
 @sample("POST /api/imports/{import_id}/reject")
@@ -429,6 +431,11 @@ def _(k):
 @sample("DELETE /api/imports/{import_id}")
 def _(k):
     return {"import_id": k.capture()["id"]}, {}, {}
+
+
+@sample("POST /api/imports/{import_id}/undo")
+def _(k):
+    return {"import_id": k.sourced()["source_import_id"]}, {}, {}
 
 
 @sample("POST /api/imports/{import_id}/candidate")
@@ -490,7 +497,9 @@ def _(k):
 def _(k):
     source = k.image()
     k.send("PATCH", f"/api/image-sources/{source['id']}/transcript", {"version": 1, "text": "Soup"})
-    return {"source_id": source["id"]}, {"version": 2}, {}
+    soup = fixtures.whole({"title": "Soup"})
+    return ({"source_id": source["id"]}, {"version": 2, "document": soup, "doubts": []},
+            {"document": titled(soup), "doubts": [{"id": "other", "answer": None}]})
 
 
 @sample("POST /api/image-sources/{source_id}/recognize")

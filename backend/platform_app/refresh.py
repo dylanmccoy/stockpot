@@ -356,7 +356,7 @@ def merge(engine, actor, import_id, payload):
             actor_id=actor["id"], household_id=actor["household_id"], time=now(),
             action="recipe.refresh_merged", source=recipe_id, revision=saved["revision_id"],
             result=outcome, choice="deliberate"))
-        return {**read_import(connection, actor, import_id), "outcome": outcome, "unmatched_foods": saved["unmatched_foods"]}
+        return {**read_import(connection, actor, import_id), "outcome": outcome, "unmatched_food_count": saved["unmatched_food_count"]}
     reply = operation(engine, actor, payload.operation_id, "import.merge", data, action)
     # Replays return the original outcome with the saved head as it stands now.
     if reply.get("recipe_id") is None:  # permanently removed since the original response

@@ -11,6 +11,7 @@ Code = Literal[
     "challenge_changed",
     "cook_session_changed",
     "cooking_plan_changed",
+    "doubts_changed",
     "engineering_conversion_changed",
     "evidence_changed",
     "grocery_list_changed",
