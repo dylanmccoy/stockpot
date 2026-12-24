@@ -40,6 +40,7 @@ SUBFOLDER = "tests/test_data"
 COMMAND = "uv run python -m scripts.measure_imports"
 BIAS = ("The expected answers are recipe-scrapers' own output, and our importer asks that library first since #389. "
         "A high score shows that we agree with the library, not that an import is right.")
+LIBRARY_NOTE = "The library alone refuses a page if it raises an error for any part of it."
 FORMAT = 1
 
 READERS = {"importer": "Importer", "library": "Library alone"}
@@ -97,7 +98,7 @@ def tree_id(path: pathlib.Path) -> bytes:
 
 def is_pinned(pages: pathlib.Path) -> bool:
     try:
-        return tree_id(pages).hex() == TREE
+        return not pages.is_symlink() and tree_id(pages).hex() == TREE
     except (OSError, ValueError):
         return False
 
@@ -335,14 +336,14 @@ def table(report: dict) -> str:
         if row not in counts[reader]:
             return "–"
         count, of = counts[reader][row]
-        return f"{count:,} of {of:,}" + (f" ({count / of:.0%})" if of else "")
+        return f"{count:,} of {of:,}" + (f" ({count / of:.1%})" if of else "")
     head = [("", *READERS.values()), ("Refused", *(cell(reader, "refused") for reader in READERS))]
     names = [name for reader in READERS for name in counts[reader]["reasons"]]
     head += [("  " + name, *(f"{counts[reader]['reasons'].get(name, 0):,}" for reader in READERS))
              for name in dict.fromkeys(names)]
     head += [(label, *(cell(reader, row) for reader in READERS)) for row, (label, _, _) in ROWS.items()]
     width = max(len(line[0]) for line in head)
-    return "\n".join(f"{label:<{width}}  {ours:>20}  {theirs:>20}" for label, ours, theirs in head)
+    return "\n".join(f"{label:<{width}}  {ours:>22}  {theirs:>22}" for label, ours, theirs in head)
 
 
 def run(*, ignore: bool, processes: int) -> pathlib.Path:
@@ -351,7 +352,7 @@ def run(*, ignore: bool, processes: int) -> pathlib.Path:
     started = time.monotonic()
     names, unanswered = page_names(root / "pages")
     results = in_workers(measure, root / "pages", names, processes=processes, ignore=ignore)
-    report = {"format": FORMAT, "bias": BIAS, "code": code, "pages_commit": COMMIT,
+    report = {"format": FORMAT, "bias": f"{BIAS} {LIBRARY_NOTE}", "code": code, "pages_commit": COMMIT,
               "library_version": evaluation._package_version("recipe-scrapers"), "ignore_credential_check": ignore,
               "counts": totals(results), "without_expected_answer": unanswered, "pages": results}
     name = code["commit"][:12] + ("-changed" if code["changed"] else "") + ("-no-credential-check" if ignore else "")
@@ -363,8 +364,9 @@ def run(*, ignore: bool, processes: int) -> pathlib.Path:
     print(conditions(report))
     print(BIAS + "\n")
     print(table(report))
+    print(f"\n{LIBRARY_NOTE}")
     if unanswered:
-        print(f"\nLeft out, without an expected answer: {', '.join(unanswered)}")
+        print(f"Left out, without an expected answer: {', '.join(unanswered)}")
     print(f"\n{len(names):,} pages in {time.monotonic() - started:.0f} s with {processes} processes. Saved as {path}")
     return path
 
@@ -466,6 +468,9 @@ def main(argv: list[str] | None = None) -> int:
             run(ignore=options.ignore_credential_check, processes=options.processes)
     except Refused as refusal:
         print(refusal, file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"`{COMMAND} {options.command}` stopped: {error}", file=sys.stderr)
         return 1
     return 0
 
