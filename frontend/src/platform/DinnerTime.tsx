@@ -31,6 +31,9 @@ export function DinnerTime() {
   );
   const typed = useRef<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  /** Save was pressed, and the form is gone while the last change is checked. */
+  const pressed = useRef(false);
   const draft = useRecoverableDraft<Household, string>({
     scope: () => "household",
     revision: ({ version }) => String(version),
@@ -55,6 +58,8 @@ export function DinnerTime() {
   });
   const { value, latest, changed, unconfirmed } = draft;
   typed.current = value;
+  /** Someone else's time is saved, and which one is not known yet. */
+  const unseen = outcome === "refused" && !!error && !latest;
   const saved = outcome && outcome !== "refused" ? outcome.saved : null;
 
   /** Shows the time the server has, beside one typed here that is not saved. */
@@ -75,6 +80,13 @@ export function DinnerTime() {
     void open(data);
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const checking = value === null;
+  useLayoutEffect(() => {
+    if (checking || !pressed.current) return;
+    pressed.current = false;
+    button.current?.focus();
+  }, [checking]);
+
   const save = () =>
     run(async () => {
       setOutcome(null);
@@ -83,6 +95,7 @@ export function DinnerTime() {
         let reply: Awaited<ReturnType<typeof draft.save>> = null;
         if (unconfirmed && latest) {
           // Whether it arrived comes first. Then the time typed since, unless a person must choose.
+          pressed.current = true;
           if (await draft.open(latest)) {
             draft.keep();
             reply = await draft.save();
@@ -168,7 +181,8 @@ export function DinnerTime() {
           <Button
             type="submit"
             busy={busy && "Saving…"}
-            disabled={!changed && !latest && !unconfirmed}
+            ref={button}
+            disabled={!changed && !latest && !unconfirmed && !unseen}
             focusableWhenDisabled
           >
             Save dinner time
@@ -181,7 +195,7 @@ export function DinnerTime() {
           )}
           {!busy && !unconfirmed && (problem || error) && (
             <Problem>
-              {outcome === "refused" && error && !latest
+              {unseen
                 ? `Someone changed the dinner time, so yours was not saved. The new time could not load. ${error}`
                 : problem || error}
             </Problem>

@@ -38,10 +38,11 @@ afterEach(() => pasted.remove());
 
 type Path = {
   put: unknown[];
+  reason?: string;
   get?: unknown;
   /** The buttons that are pressed. "open" and "close" are about pasted lines. */
   press: string[];
-  /** Whether the diagram is finished, in each save that is sent. */
+  /** Whether the diagram is finished, in each save that is sent. The last one closes the editor. */
   finished: boolean[];
 };
 const PATHS: Record<string, Path> = {
@@ -54,6 +55,17 @@ const PATHS: Record<string, Path> = {
     put: [unfit, saved],
     press: [SAVE, "open", UNFINISHED, "close", SAVE],
     finished: [true, true],
+  },
+  "a lost reply with a reason, then saved": {
+    reason: "Less salt",
+    put: [unfit, lost, saved],
+    press: [SAVE, UNFINISHED, SAVE],
+    finished: [true, false, false],
+  },
+  "a lost reply, then refused": {
+    put: [unfit, lost, wrong, wrong, saved],
+    press: [SAVE, UNFINISHED, SAVE, SAVE],
+    finished: [true, false, false, true, true],
   },
   "refused for another reason": {
     put: [unfit, wrong, saved],
@@ -74,7 +86,7 @@ const PATHS: Record<string, Path> = {
 };
 
 test.each(Object.keys(PATHS))("an unfinished diagram · %s", async (name) => {
-  const { put, get = soup, press, finished } = PATHS[name];
+  const { put, reason, get = soup, press, finished } = PATHS[name];
   window.history.replaceState(null, "", PATH + "/edit");
   const calls = serve({
     "GET /recipes": { recipes: [] },
@@ -87,6 +99,10 @@ test.each(Object.keys(PATHS))("an unfinished diagram · %s", async (name) => {
   fireEvent.change(await screen.findByLabelText("Title"), {
     target: { value: "Onion soup" },
   });
+  if (reason)
+    fireEvent.change(screen.getByLabelText(/^Revision reason/), {
+      target: { value: reason },
+    });
   for (const step of press) {
     if (step === "open") document.body.append(pasted);
     else if (step === "close") pasted.remove();
@@ -100,6 +116,7 @@ test.each(Object.keys(PATHS))("an unfinished diagram · %s", async (name) => {
         (body.document as typeof soup.document).engineering!.complete,
     ),
   ).toEqual(finished);
+  expect(window.location.pathname).toBe(PATH);
 });
 
 test("someone else saved, and that cannot load · it says that the recipe changed", async () => {

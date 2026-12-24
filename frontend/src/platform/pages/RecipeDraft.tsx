@@ -12,6 +12,7 @@ import { Loading } from "../parts/States";
 import { PromoteGroup } from "../PromoteGroup";
 import { RecipeEditor } from "../RecipeEditor";
 import type { EditRequest } from "../RecipePage";
+import { sameValue } from "../draftMerge";
 import { usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   dropConfirmed,
@@ -58,15 +59,16 @@ const recipeDraft: Omit<Kind, "send"> = {
     reason: "",
   }),
   prepare: (draft) => ({ ...draft, document: prepareDraft(draft.document) }),
-  adopt: (draft, sent, saved) => ({
-    ...draft,
-    document: adoptIdentities(
-      asSent({ ...draft, unfinished: sent.unfinished }),
-      sent.document,
-      saved.document,
-    ),
-    unfinished: undefined,
-  }),
+  adopt: (draft, sent, saved) => {
+    const marked = { ...draft, unfinished: sent.unfinished };
+    // Another press only took the mark away. That is no later edit.
+    if (sameValue(marked, sent)) return saved;
+    return {
+      ...draft,
+      document: adoptIdentities(asSent(marked), sent.document, saved.document),
+      unfinished: undefined,
+    };
+  },
   merge: (draft, latest, base) => ({
     ...draft,
     document: reconcileDraftWithLatest(
@@ -205,7 +207,10 @@ export function RecipeDraft({
       if (edited && whyRefused(failed)?.stale) {
         // That it changed matters more than why the newest one could not load.
         const latest = await read<Recipe>("/recipes/" + edited.id).catch(
-          () => null,
+          (e) => {
+            if (e instanceof TypeError) update({ cutOff: true });
+            return null;
+          },
         );
         if (latest) draft.review(latest);
       }

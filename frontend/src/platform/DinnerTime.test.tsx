@@ -165,6 +165,42 @@ test.each(Object.keys(PATHS))("the dinner time after %s", async (name) => {
   expect(await field()).toHaveValue(path.field);
 });
 
+test("a refusal whose new time cannot load can be tried again", async () => {
+  startSignIn("alice");
+  open(inTurn(at(3, "18:30"), lost, at(4, "19:15")), taken);
+  await type("18:00");
+  await save();
+  await waitFor(() => expect(says()).toMatch(NO_TIME));
+  await type("18:30");
+  expect(says()).toMatch(NO_TIME);
+  await save();
+  // Nothing typed is left to choose from.
+  await waitFor(() =>
+    expect(says()).toBe("Someone already changed it to 7:15 PM."),
+  );
+  expect(await field()).toHaveValue("19:15");
+});
+
+test("a reload after another time was typed, and the focus of a repeated save", async () => {
+  startSignIn("alice");
+  const put = inTurn(lost, lost, at(4, "19:15"));
+  const { unmount } = open(at(3, "18:30"), put);
+  await type("19:15");
+  await save();
+  await waitFor(() => expect(says()).toMatch(UNKNOWN));
+  await type("20:00");
+  unmount();
+  open(at(4, "19:15"), put);
+  await field();
+  await waitFor(() => expect(says()).toMatch(UNKNOWN));
+  await type("19:15");
+  await save();
+  await waitFor(() => expect(says()).toBe("Saved."));
+  expect(
+    screen.getByRole("button", { name: "Save dinner time" }),
+  ).toHaveFocus();
+});
+
 test("a time typed during a repeated save is not sent before Save is pressed", async () => {
   startSignIn("alice");
   const slow = held();
