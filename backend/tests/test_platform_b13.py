@@ -55,6 +55,8 @@ def said(line):
     ("2 cups water (about 480 ml)", ("2", "cup", "water", [], [], [])),
     ("200 g (7 oz) dark chocolate", ("200", "g", "dark chocolate", [], [], [])),
     ("2-3 tbsp soy sauce (30-45 ml)", ("2-3", "tbsp", "soy sauce", [], [], [])),
+    ("2 cups water (about 480 ml).", ("2", "cup", "water", [], [], [])),
+    ("1 cup flour (120 g) *", ("1", "cup", "flour", [("120", "g")], [], [])),
     # Eight ounces are a cup by volume, and by weight only for some foods.
     ("1 cup honey (8 oz)", ("1", "cup", "honey", [], [], [])),
     ("1 cup pecans (4 oz)", ("1", "cup", "pecans", [("4", "oz")], [], [])),
@@ -99,6 +101,11 @@ def test_a_line_the_rules_read_is_unchanged():
     # Words that can change the food, or that only say what it is for.
     "1 cup tomatoes, canned", "2 tbsp ginger, ground", "1 cup basil, dried", "1 tsp pepper, white", "Olive oil, for frying",
     "2 tablespoons butter, plus more for greasing",
+    # A measure of what is left after a preparation, without a comma to say so, and words that follow the food.
+    "1 cup dried chickpeas cooked (500 g)", "1 lemon juiced (45 g)", "1 lemon (45 g) juiced",
+    "1 cup flour (120 g) with butter", "2 tbsp flour (16 g) for dusting",
+    "1 drop cookie dough (8 oz)", "1 cup beef stock, cubes", "2 cups flour (240 g), and then half",
+    "1.000 g flour (8 cups)", "1 cup rice (200 g) for every person", "1 TL Salz (6 g)",
     # A second food or amount, or an amount for each.
     "1 cup flour (120 g) and 2 eggs", "1 cup chicken broth (homemade or canned)", "1 cup flour (120 g) per loaf",
     "1 cup sugar (plus 2 tbsp)", "4 to 2 cups flour (240 g)", "1 lb 2 oz pork shoulder", "1 cup milk (2%)",

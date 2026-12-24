@@ -21,32 +21,40 @@ from platform_app.units import unit_info
 logger = logging.getLogger(__name__)
 CONFIDENCE = 0.9
 LENGTH_LIMIT = 300  # The longest food name. The library is slow on long text, which is no ingredient line.
+# The rules and the library read English. To both, "1 TL Salz" is one thing called "TL Salz".
+OTHER_UNITS = re.compile(r"(?<!\w)(?:TL|EL|tassen?|prisen?|ta[zç]as?|x[ií]caras?|cucharad(?:it)?as?|colher(?:es)?|cuill[eè]res?|cucchiai(?:ni|no|o)?)(?!\w)", re.I)
+# Many countries write "1.000 g" for a thousand.
+THOUSANDS = re.compile(r"(?<![\d.,])[1-9]\d{0,2}\.\d{3}(?!\d)")
 HUGE = re.compile(r"\d{7}|\de[+-]?\d", re.I)  # The library writes "1e9999999999" out in full, which never ends.
 
 # An amount for each person or piece, or one that something is taken from.
-NOT_THE_WHOLE = re.compile(r"(?<!\w)(?:per|each|apiece|minus|less)(?!\w)", re.I)
+NOT_THE_WHOLE = re.compile(r"(?<!\w)(?:per|each|every|apiece|minus|less)(?!\w)", re.I)
 BRACKETS = re.compile(r"\s*\(([^()]*)\)")
 SAYS_HOW = re.compile(r"\b(?:optional|divided)\b", re.I)  # The rules read these in brackets, when nothing else is there.
 JOINS = re.compile(r"(?<!\w)(?:and|or|plus|with)(?!\w)|[&+/]", re.I)
 # "Juice of 1 lemon" needs one lemon, and says what to do with it.
 TAKEN_FROM = re.compile(r"((?:finely\s+)?(?:grated\s+)?(?:juice|zest)(?:\s+(?:and|&)\s+(?:juice|zest))?)\s+of\s+(?:the\s+)?(?=\S)", re.I)
 INFORMAL_WORDS = {word + ending: word for word in INFORMAL - {"drops"} for ending in ("", "s", "es")}
-IN_WORDS = re.compile(rf"((?:an?|one|{NUMBER})\s+)({'|'.join(sorted(INFORMAL_WORDS, key=len, reverse=True))})(?=\s+\S)", re.I)
+# With "of", because "1 drop cookie dough" is a dough.
+IN_WORDS = re.compile(rf"((?:an?|one|{NUMBER})\s+)({'|'.join(sorted(INFORMAL_WORDS, key=len, reverse=True))})(?=\s+of\s+\S)", re.I)
 CONTAINERS = {"bag", "box", "can", "jar", "package"}  # A size beside one of these is what it holds.
 
 # Only these words are known to say what a cook does with the food. Words that make another product of it, as "canned",
 # "dried", "ground" and "white" do, are not among them, so they stay in sight.
 LENGTH = re.compile(rf"(?<!\S)(?:about\s+)?{NUMBER}(?:\s*(?:[-–]|to)\s*{NUMBER})?[\s-]*(?:inch(?:es)?|in\.|cm|mm|\"|”)(?![a-z])", re.I)
-PREPARES = frozenset([*PREPS, *"""
-    melted cooled softened chilled warmed cold warm room temperature at peeled unpeeled scrubbed washed rinsed trimmed
+ACTIONS = frozenset([*PREPS, *"""
+    melted cooled softened chilled warmed cold warm temperature peeled unpeeled scrubbed washed rinsed trimmed
     seeded deseeded cored stemmed pitted hulled husked shelled deveined squeezed drained patted thawed defrosted
     cubed halved quartered julienned shredded crushed smashed mashed torn crumbled snipped shaved sifted whisked separated
-    cut broken pounded butterflied scored tied zested juiced toasted soaked overnight packed
-    finely coarsely roughly thinly thickly lightly firmly loosely well very freshly gently slightly
+    cut broken pounded butterflied scored tied zested juiced toasted soaked packed removed discarded
+    """.split()])
+# These only go with an action. Alone they may name another food, as in "beef stock, cubes", or say how much, as in "and then half".
+DETAILS = frozenset("""
+    room at finely coarsely roughly thinly thickly lightly firmly loosely well very freshly gently slightly overnight
     and then in into to lengthwise crosswise diagonally half halves quarters wedges rounds cubes chunks pieces slices strips
     matchsticks rings batons coins florets ribbons bite bite-size bite-sized size sized small medium large thick thin inch
-    seeds stems core skin pith ends tops removed discarded
-    """.split()])
+    seeds stems core skin pith ends tops
+    """.split())
 
 
 class _Found(NamedTuple):
@@ -161,18 +169,19 @@ def _close(low, high, size, other_low, other_high, other_size):
 
 
 def _same_food(food, found: _Found):
-    """Whether the rules' name is the library's, maybe with words that describe it, as in "chopped walnuts"."""
+    """Whether the rules' name is the library's, maybe with words before it that describe it, as in "chopped walnuts".
+
+    Words after it say more: "flour with butter", "flour for dusting", or "chickpeas cooked", which weigh more than dried ones.
+    """
     said, name = _words(food), _words(found.food)
-    for start in range(len(said) - len(name) + 1):
-        if name and said[start:start + len(name)] == name:
-            return not names_food(" ".join(said[:start] + said[start + len(name):]))
-    return False
+    before = len(said) - len(name)
+    return bool(name) and said[max(before, 0):] == name and not names_food(" ".join(said[:max(before, 0)]))
 
 
 def _prepares(words, found: _Found):
     """Whether these words only say what to do with the food, by the library's account and by ours."""
     known = _words(LENGTH.sub(" ", words))
-    return bool(known) and PREPARES.issuperset(known) and found.preparation.issuperset(known)
+    return not ACTIONS.isdisjoint(known) and (ACTIONS | DETAILS).issuperset(known) and found.preparation.issuperset(known)
 
 
 class _Trimmed(NamedTuple):
@@ -185,7 +194,7 @@ class _Trimmed(NamedTuple):
 
 
 def _trimmed(text, rules: Interpretation, found: _Found) -> _Trimmed | None:
-    measures, notes, rest = [], [], text
+    measures, notes, rest, after = [], [], text, text
     # The rules read some sizes in brackets, as in "2 (15 oz) cans beans".
     for bracket in [] if rules.requirements else BRACKETS.finditer(text):
         inside = bracket[1].strip()
@@ -196,7 +205,10 @@ def _trimmed(text, rules: Interpretation, found: _Found) -> _Trimmed | None:
             return None  # It may measure what is left after a preparation, as in "1 lemon, juiced (3 tbsp)".
         measures.extend([measure] if measure else [])
         notes.extend([] if measure else [inside])
-        rest = rest.replace(bracket[0], "" if text[bracket.end():].startswith(",") else " ", 1).strip()
+        after = text[bracket.end():]
+        rest = rest.replace(bracket[0], "" if after.startswith(",") else " ", 1).strip()
+    if not re.search(r"\w", after):  # The dot or star after a last bracket is no part of the food.
+        rest = rest.rstrip(" .,;:!*")
     taken = TAKEN_FROM.match(rest)
     if taken:
         rest = rest[taken.end():]
@@ -231,7 +243,7 @@ def _states_another(words):
 
 def _checked(text, rules: Interpretation) -> Interpretation | None:
     """The line as both readers understand it, or None when a check fails or nothing is gained."""
-    if len(text) > LENGTH_LIMIT or HUGE.search(text) or unreadable(text) or NOT_THE_WHOLE.search(text):
+    if len(text) > LENGTH_LIMIT or HUGE.search(text) or THOUSANDS.search(text) or OTHER_UNITS.search(text) or unreadable(text) or NOT_THE_WHOLE.search(text):
         return None
     found = _ask(text)
     if found is None or re.search(rf"\d|(?<!\w)(?:{NUMBER_WORDS}|and|or)(?!\w)|&", found.food, re.I):
