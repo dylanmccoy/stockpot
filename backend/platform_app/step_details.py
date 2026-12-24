@@ -108,6 +108,7 @@ _PIECE = re.compile(
     r"tortillas?|wrappers?|buns?|burgers?|sandwich(?:es)?|omelet(?:te)?s?|pancakes?|crepes?|plates?|glass(?:es)?|muffins?|ramekins?|servings?|"
     r"portions?|dumplings?|cookies?|slices?)\b", re.I)
 _NOT_ALL = re.compile(r"\bnot\s+(?:need|use|want|require)\b", re.I)
+_SIZES = frozenset("inch inches cm mm centimeter centimeters centimetre centimetres".split())
 _ONE_OF_SEVERAL = re.compile(r"\bat\s+a\s+time\b|\bfor\s+(?:one|1|a\s+single)\b", re.I)
 
 
@@ -333,6 +334,9 @@ class _Reader:
 
     def _is_plain(self, amounts):
         """Whether the step is nothing more than plain cooking of what is listed."""
+        # "1/4 cup batter" is a part of what the cook made.
+        if any(not identity and not amount.counted for amount, identity in amounts):
+            return False
         named, rest = self._named(), self._without(amounts)
         return not re.search(rf"[\d{GLYPHS}]", rest) and all(
             index in named or word.text in _PLAIN or not rest[word.start:word.end].strip() for index, word in enumerate(self.said))
@@ -347,7 +351,8 @@ class _Reader:
             if first >= len(self.said) or self.prose[match.end():self.said[first].start].strip():
                 continue
             place = bisect_left(self.starts, match.start())
-            if self.said[first].text in _PARTS or (place and self.said[place - 1].text in _PLACED):
+            # "1/4 inch thick" is a size.
+            if self.said[first].text in _PARTS or self.said[first].text in _SIZES or (place and self.said[place - 1].text in _PLACED):
                 continue
             last = first
             while last < len(self.said) and self.said[last].text not in FUNCTION and (
@@ -540,6 +545,8 @@ class _Recipe:
         self.repeated = {step.identity for step in self.steps[:repeating[-1]]} if repeating else set()
         partial = {place.identity for step in self.steps for place in step.amounts if place.identity} - self.accounted
         # Nothing in the recipe is more than plain cooking, and one amount at most leaves some of its line.
+        # "For each cocktail" may stand in a step of its own.
+        self.in_rounds = any(step.one_of_several for step in self.steps)
         self.plain = all(step.plain for step in self.steps) and len(partial) < 2
 
     def _draw(self, graph):
@@ -590,7 +597,7 @@ class _Recipe:
             share = drawn.factor_of_share(step.identity, terms, self.convention)
             if share is not None:
                 return share
-            return None if step.one_of_several or place.piece or repeated else drawn.common_factor()
+            return None if self.in_rounds or place.piece or repeated else drawn.common_factor()
         if identity in self.accounted or self.plain or self._most(identity, terms):
             return self.multiplier
         # What stands in one list with most of another line goes in with it, once.

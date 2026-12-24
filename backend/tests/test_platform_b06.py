@@ -233,7 +233,7 @@ def test_a_part_or_a_condition_gives_no_amount(text):
     "Melt all the butter until cool enough to handle", "Add the butter for the last 5 minutes", "Add the butter and pour in half the batter",
     "Melt the butter. Reserve 1 cup of the liquid.", "Melt the butter and set aside", "Set a skillet over medium heat and melt the butter",
     "Melt the butter, saving a little of the water", "Rub in the butter and make a well", "Add the butter and form a mound", "Add the butter and 7 g yeast to one side",
-    "Melt the butter in a 9x13 pan", "Melt the butter and stir with a wooden spoon", "Melt the butter at 350°F for a minute", "Melt the softened butter",
+    "Melt the butter in a 9x13 pan", "Slice the butter 1/4 inch thick", "Shape the butter into 20 balls, 1 1/2 inches wide", "Melt the butter and stir with a wooden spoon", "Melt the butter at 350°F for a minute", "Melt the softened butter",
 ])
 def test_other_parts_leave_the_whole_amount(text):
     assert own(["100 g butter"], [text]) == [{"i0": "100 g"}]
@@ -435,6 +435,7 @@ MELT = "Melt 1 tbsp butter in a skillet. Add 2 eggs and cook until set."
     [MELT, "Make 3 more omelets."], [MELT, "Continue until the batter is gone."], [MELT, "Melt it while you make the next omelet."],
     [MELT, "Do this four times."], [MELT, "Carry on with the others."], [MELT, "Now cook the other three."], [MELT, "You should get 4 omelets."],
     ["Each person gets an omelet.", MELT], ["Work with a single tortilla.", MELT], ["Cook in four rounds.", MELT],
+    ["Heat 1 tbsp butter in a nonstick skillet. Pour in 1/4 cup batter and swirl. Cook until golden."],
     # Nothing says how often, and two lines are used only in part.
     [MELT],
 ])
@@ -517,6 +518,8 @@ def test_a_written_amount_follows_the_diagram():
     for one in ("Fill the shells with 10 g butter", "Shape 10 g butter into a ball", "Place 10 g butter on a plate", "Melt 10 g butter in each pan", "Make one omelet at a time. Melt 10 g butter", "For one serving, melt 10 g butter"):
         assert reading(one, "Bake", "2", even) == [None]
     assert reading("Melt 10 g butter", "Repeat with the others", "2", even) == [None]
+    for first in ("For each cocktail, fill a shaker with ice", "Make one omelet at a time"):
+        assert reading(first, "Melt 10 g butter", "2", even) == [None]
 
 
 def test_a_written_amount_that_differs_wins():
