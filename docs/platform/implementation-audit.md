@@ -53,6 +53,7 @@ The counts include the screen rules at the end of each screen ticket.
 | [B09](tickets/B09.md) · What every recipe lacks, in one read | Expert | 8 | Agree with the stock check for every recipe, with a number of queries that does not grow. Measure first. |
 | [U03A](tickets/U03A.md) · Menu and page addresses | Expert | 15 | Open every address signed in, signed out and after reload, in production serving too. |
 | [U04A](tickets/U04A.md) · Dish drawings | Guided | 8 | Go through every word by a test, and show Dylan the page. |
+| [B14](tickets/B14.md) · Fix what the real pages show | Expert | 13 | Fix by rules about pages, never by site. Read every page that changes, and never weaken the credential check. |
 | [B04](tickets/B04.md) · Import a link in the background | Expert | 11 | Keep the worker’s claim and sweep away from local fetches. Kill the process at each step and count the imports. |
 | [B10A](tickets/B10A.md) · Finish dinner in one request | Expert | 11 | Fail after each write in turn and show that nothing was saved. Two people press Done. |
 | [B11B](tickets/B11B.md) · What to buy soon, and usual items | Guided | 10 | Share stock once between the plans, and count only real purchases. |
