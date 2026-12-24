@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Connect, type Plugin } from "vite";
 
 const proxy = {
   "/api": process.env.PLATFORM_API_TARGET || "http://127.0.0.1:8019",
@@ -29,8 +29,28 @@ const fontLicence: Plugin = {
   },
 };
 
+/** What the server does too (platform_app/main.py): every page is `platform.html`. */
+const sendApp: Connect.NextHandleFunction = (req, _, next) => {
+  const path = req.url?.split("?")[0] ?? "";
+  if (
+    req.method === "GET" &&
+    // A page is opened. The files of the app are asked for as anything.
+    req.headers.accept?.includes("text/html") &&
+    !/^\/(?:api|assets)(?:\/|$)|^\/parts\.html$/.test(path)
+  )
+    req.url = "/platform.html";
+  next();
+};
+const pages: Plugin = {
+  name: "pages",
+  configureServer: ({ middlewares }) => void middlewares.use(sendApp),
+  configurePreviewServer: ({ middlewares }) => void middlewares.use(sendApp),
+};
+
 export default defineConfig(({ mode }) => ({
-  plugins: [oldSheets, tailwindcss(), react(), fontLicence],
+  // Vite would answer any other address with index.html, which is v1.
+  appType: "mpa",
+  plugins: [pages, oldSheets, tailwindcss(), react(), fontLicence],
   build: {
     outDir: "dist-platform",
     rollupOptions: {
