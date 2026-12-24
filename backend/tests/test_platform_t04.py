@@ -167,7 +167,10 @@ def test_a_bad_folder_gives_the_command_to_run(pages, capsys):
     assert tool.is_pinned(pages / "pages")
     (pages / "pages/extra.py").write_text("raise SystemExit")
     refused()
+    (pages / "pages/extra.py").unlink()
     (pages / "pages").rename(pages / "elsewhere")
+    refused()
+    (pages / "pages").symlink_to(pages / "elsewhere")
     refused()
 
 
@@ -222,6 +225,13 @@ def test_letters_groups_and_other_candidates_are_told_apart(monkeypatch):
     assert rows({**right, "ingredients": [{"text": "2 cup rice (white)"}, {"text": "salt"}]}) == {"steps", "wrong_number"}
 
 
+def test_the_selected_candidate_is_the_import(monkeypatch):
+    first, second = ({"ingredients": [{"text": text}], "steps": []} for text in ("salt", "rice"))
+    evidence = {"candidates": [{"document": first}, {"document": second}], "selected": 1}
+    monkeypatch.setattr(cards, "extract_cards", lambda *_: (second, evidence))
+    assert tool.importer(b"", "") == (second, [first], second)
+
+
 def test_each_page_is_read_at_its_own_address(pages, monkeypatch):
     def refuses(raw, media_type, origin):
         raise type(origin.removeprefix(ADDRESS), (Exception,), {})
@@ -266,7 +276,14 @@ def test_a_page_that_reaches_out_stops_the_run(pages, monkeypatch, capsys, reach
     assert not (pages / "reports").exists()
 
 
-def test_page_text_needs_show(pages, capfd):
+def test_page_text_needs_show(pages, monkeypatch, capfd):
+    read = cards.extract_cards
+
+    def talks(raw, *arguments):
+        os.write(1, raw)
+        os.write(2, raw)
+        return read(raw, *arguments)
+    monkeypatch.setattr(cards, "extract_cards", talks)
     first = run()
     path = next((pages / "reports").glob("*.json"))
     assert tool.main(["compare", str(path), str(path)]) == 0
