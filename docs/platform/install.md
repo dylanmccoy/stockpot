@@ -1,17 +1,13 @@
 # Private platform development installation
 
 The platform uses its own application factory and database. The existing Stockpot
-service and database are unchanged. Set an absolute path to a **new** file.
-Use a separate file per worktree. For a changed development schema, select
-another unused path and recreate synthetic fixtures. Leave existing files
-untouched. Startup creates the complete schema on an unused path and otherwise
-accepts only a file with exactly the current schema. It refuses any other file
-without changing it and names the path. Then choose another path, or open that
-file with the build that created it.
-If the first start fails, the path stays unused, so start again.
-Backup and restore are Python functions in [backup.py](../../backend/platform_app/backup.py)
-and apply the same check. Keep the matching build with any backup you intend to reopen.
-Before retaining real data, follow the [schema policy](implementation.md#schema-changes).
+service and database are unchanged. Set an absolute path to a **new** file and
+use a separate file per worktree.
+
+- **Unused path** · Startup creates the complete schema there. If the first start fails, the path stays unused, so start again.
+- **Current file** · Startup opens it.
+- **Older version** · Startup refuses it unchanged and names the [`migrate`](#move-to-a-newer-version) command. The app never migrates by itself.
+- **Any other file** · Startup refuses it unchanged and names the path. Choose another path, or open the file with the build that made it.
 
 From `backend`, set `STOCKPOT_PLATFORM_DB` to the new file and
 `STOCKPOT_PLATFORM_REGISTRATION_CODE` to a private code to enable registration.
@@ -31,6 +27,100 @@ to serve that build at the API root. This is an isolated development installatio
 Never point it at the household database or expose it publicly.
 
 Use the [roadmap](tickets/README.md) to check feature availability and the [release rehearsal](tickets/R01B1.md) for startup and recovery checks.
+
+## Operator commands
+
+Run them from `backend` of the build in use, as `uv run python -m platform_app.admin <command>`. Linux only.
+
+| Command | Arguments | Prints | Does |
+| --- | --- | --- | --- |
+| `backup` | `--database <file> --archives <folder>` | `archive`, `version`, `build` | Saves a checked copy. The app and worker can keep running |
+| `verify` | `--archive <manifest>` | `archive`, `version`, `build` | Checks an archive completely |
+| `status` | `--archives <folder> --max-age-hours <hours>` | `archive`, `version`, `build`, `age_hours`, then `damaged` for each damaged archive that is newer | Finds the newest good archive |
+| `restore` | `--archive <manifest> --to <unused path>` | `database`, `version`, `build`, `sessions_ended` | Writes the archive to a new file |
+| `reset-password` | `--database <file> --username <name>` | `username`, `sessions_ended` | Sets a new password and signs that person out everywhere |
+| `migrate` | `--database <file> --archives <folder>` | `version`. After a move also `from`, `archive`, `kept` | [Moves a file to this build's version](#move-to-a-newer-version) |
+
+- Every argument is required, and every path is absolute. Nothing is read from the environment.
+- Results are one `name: value` line each on stdout. Problems are on stderr.
+- An archive is a `platform-<time>.manifest.json` file with the `.sqlite` file beside it. Keep the two together. Name the manifest in a command.
+- Use one archive folder per database. Nothing is ever deleted from it. A new folder is readable by you alone.
+- `version` is the version of the stored tables and starter foods, such as `1`. `build` is the commit that made the archive.
+- `status` says on stderr why it passed over a newer archive. An archive of a later build is passed over too, but is not `damaged`.
+
+### Exit codes
+
+| Exit | Meaning | Commands |
+| --- | --- | --- |
+| 0 | Done. For `migrate` also: the file is current already | all |
+| 1 | It failed or the archive is damaged. The database is unchanged | `backup`, `verify`, `restore`, `reset-password`, `migrate` |
+| 2 | An argument, a path or the password cannot be used | all |
+| 3 | The file is in use or stayed locked, or another backup is writing to the folder | `backup`, `reset-password`, `migrate` |
+| 4 | The file is no platform database, or of a version this command does not take | `backup`, `verify`, `restore`, `reset-password`, `migrate` |
+| 5 | No good archive is as young as the limit | `status` |
+
+### Try them
+
+On a temporary database, with the app running on it:
+
+```sh
+export STOCKPOT_TRY="$(mktemp -d)"
+uv run python -m platform_app.admin backup --database "$STOCKPOT_TRY/platform.sqlite" --archives "$STOCKPOT_TRY/archives"
+uv run python -m platform_app.admin status --archives "$STOCKPOT_TRY/archives" --max-age-hours 30
+```
+
+### Restore a backup
+
+1. Run `verify` on the archive.
+2. Run `restore` with an unused path. It never writes over a file.
+3. Stop the app and its worker. Move the damaged database away, together with any `-journal` or `-wal` file beside it.
+4. Start the app and worker on the restored file.
+
+- Everyone is signed out, and open join codes are cancelled.
+- The passwords are those of the day of the backup. Reset one again if it was reset since.
+- If the archive has an older version, run `migrate` on the restored file, or use [the earlier build](#go-back-to-an-earlier-build).
+
+### Reset a forgotten password
+
+Run `reset-password`. It asks for the new password twice and does not show it. In a script, send it as one line on
+stdin. It has 8 to 128 characters. The app can keep running. The next request from an old session is signed out.
+
+### Move to a newer version
+
+1. Stop the app and its worker. `migrate` exits 3 while either has the file open.
+2. From the new build, run `migrate`.
+3. Start the app and worker of the new build.
+
+- It first makes and verifies a backup, then changes a copy of it. The copy takes the place of the file only when it passes every check.
+- `kept` is the original, beside the database. Keep it until you trust the new version.
+- After a failure or a kill the original is still in place. Run the same command again.
+- The file must be on a Linux file system, not under `/mnt/c`. Otherwise `migrate` exits 1.
+
+### Go back to an earlier build
+
+A build opens its own version only, and nothing migrates backwards. What was recorded since the backup stays behind.
+
+1. Run `verify` on the archive and note its `version` and `build`.
+2. Get that build:
+
+   ```sh
+   git worktree add --detach /absolute/unused/folder <build>
+   ```
+
+   The archive that `migrate` made is older than the build it names. For that one use the release you ran before, or the
+   last commit with that version. For version 1 that is the parent of the commit that added version 2:
+
+   ```sh
+   git rev-parse "$(git log --diff-filter=A --format=%H -- backend/platform_app/schema_versions/0002.json)^"
+   ```
+
+3. In its `backend` run `uv sync --frozen`, then its own `restore` to an unused path. After `migrate` you can also copy the `kept` file to an unused path.
+4. Stop the newer app and worker. Start the earlier build on that file.
+
+### Name the build
+
+`backup` and `migrate` need to know their build. A release without Git holds one line in `backend/BUILD`, the commit it was built from.
+A checkout needs no file. Its archives name the commit, with `-dirty` after it if `backend` has other changes.
 
 ## Local AI checks (optional)
 

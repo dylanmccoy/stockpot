@@ -85,7 +85,7 @@ def install(number, patch=setattr):
     made = [Version(place, schema.identity_of(each), each) for place, each in enumerate(features, 2)]
     patch(database, "FEATURES", features[number - 2])
     patch(migrations, "versions", lambda: (FIRST, *made)[:number])
-    patch(migrations, "STEPS", {2: _to_second, 3: _to_third})
+    patch(migrations, "STEPS", dict([(2, _to_second), (3, _to_third)][:number - 1]))
 
 
 # --- Killing and failing at every point ----------------------------------------

@@ -166,7 +166,7 @@ def change(path, sql, *values):
 
 def kept_rows(path, like):
     """Every row with its row ID, in the columns that the file `like` has."""
-    names = [name for name, in query(like, "SELECT name FROM sqlite_schema WHERE type='table'")]
+    names = [name for name, in query(like, "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*'")]
     columns = {name: [f'"{row[1]}"' for row in query(like, f'PRAGMA table_info("{name}")')] for name in names}
     return {name: dict((row[0], row[1:]) for row in query(path, f'SELECT rowid, {", ".join(found)} FROM "{name}"'))
             for name, found in columns.items()}
@@ -595,7 +595,7 @@ def filled(full, tmp_path):
         for table, values in {
             "purge_authorizations": (one("SELECT id FROM recipes"),),
             "owned_job_grants": (home, "key", "kind", "owner", "task", "calls", 1.5, 2.5),
-            "import_stage_grants": ("grant", home, "budget", "import", "task", "calls", 3.5, user, "key", None),
+            "import_stage_grants": ("grant", home, "budget", "import", "task", "calls", 3.5, user, "key", None, "hash", "2026-12-24"),
             "meal_cook_undos": (one("SELECT id FROM meal_cook_records"), user, "2026-12-24T00:00:00+00:00"),
             "learning_invalidations": (home, "observation", 1, "2026-12-24T00:00:00+00:00", "[]"),
         }.items():
@@ -670,6 +670,7 @@ def test_a_new_starter_food_keeps_the_households_own(command, home, archives, la
     with fixtures.installation(home) as instance:
         client = instance.login()
         own = fixtures.food(client, "Dragon fruit")
+        Kitchen(instance, client=client).track(own["id"], "quantity")
         fixtures.stock(client, own["id"], "300", operation="own")
         recipe = fixtures.recipe(client, "salad", {"title": "Salad", "ingredients": [{
             "text": "100 g dragon fruit", "interpretation": {"requirements": [{"choices": [{
