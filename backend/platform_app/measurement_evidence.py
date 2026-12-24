@@ -572,7 +572,6 @@ class AccountingPreference(BaseModel):
     food: str = Field(min_length=1, max_length=300)
     food_id: str | None = Field(default=None, max_length=128)
     state: str = Field(default="", max_length=100)
-    ci_probe: str | None = None
     basis: Basis
     unit: str = Field(min_length=1, max_length=80)
 
