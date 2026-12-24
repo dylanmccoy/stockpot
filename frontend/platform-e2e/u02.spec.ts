@@ -136,33 +136,47 @@ test("follows the device while open", async ({ page }) => {
   await expect.poll(() => background(page)).toBe(LIGHT);
 });
 
-for (const [device, viewport] of Object.entries(SCREENS))
-  test(`contrast, focus and target sizes · ${device}`, async ({ page }) => {
-    await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const search of PAGES) {
-      await open(page, search);
-      await expectReadable(page);
-      await expectTouchable(page);
-    }
-    await open(page);
-    await button(page, "Let it fail").click();
-    await button(page, "Save").click();
-    await button(page, "Remove with Undo").click();
-    await expectReadable(page);
-    await expectTouchable(page);
-    for (const [name, role] of [
+/** What the contrast and target sizes are measured on. One test each, because a measurement takes seconds. */
+const LOOKS: Array<[name: string, show: (page: Page) => Promise<unknown>]> = [
+  ...PAGES.map((search): (typeof LOOKS)[number] => [
+    search || "all parts",
+    (page) => open(page, search),
+  ]),
+  [
+    "after a failure and an Undo",
+    async (page) => {
+      await open(page);
+      await button(page, "Let it fail").click();
+      await button(page, "Save").click();
+      await button(page, "Remove with Undo").click();
+    },
+  ],
+  ...(
+    [
       ["Open a dialog", "dialog"],
       ["Open a sheet", "dialog"],
       ["More", "menu"],
-    ] as const) {
+    ] as const
+  ).map(([name, role]): (typeof LOOKS)[number] => [
+    name,
+    async (page) => {
       await open(page);
       await button(page, name).click();
       await expect(page.getByRole(role)).toBeVisible();
+    },
+  ]),
+];
+for (const [device, viewport] of Object.entries(SCREENS))
+  for (const [name, show] of LOOKS)
+    test(`contrast and target sizes · ${name} · ${device}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await show(page);
       await expectReadable(page);
       await expectTouchable(page);
-    }
-  });
+    });
 
 /** What has focus, and the contrast of its ring with what the ring is drawn on. */
 const focusRing = (page: Page) =>
@@ -394,13 +408,13 @@ test.describe("on a phone", () => {
   });
 });
 
-test("the contrast helper refuses poor contrast in light and in dark", async ({
-  page,
-}) => {
-  await open(page);
-  // The accent on the band, 4.37:1, small and at 20 px bold.
-  for (const size of ["font-size: 16px", "font: bold 20px sans-serif"])
-    for (const scheme of ["light", "dark"]) {
+// The accent on the band, 4.37:1, small and at 20 px bold.
+for (const size of ["font-size: 16px", "font: bold 20px sans-serif"])
+  for (const scheme of ["light", "dark"])
+    test(`the contrast helper refuses poor contrast · ${size} · ${scheme}`, async ({
+      page,
+    }) => {
+      await open(page);
       await page.evaluate(
         ([style, bad]) => {
           document.getElementById("bad")?.remove();
@@ -422,26 +436,33 @@ test("the contrast helper refuses poor contrast in light and in dark", async ({
       );
       expect(failure).toContain(`${scheme} · color-contrast · #bad`);
       expect(failure).not.toContain(`${other} · color-contrast`);
-    }
-});
+    });
 
-test("the contrast helper reports what axe leaves open", async ({ page }) => {
-  await open(page);
-  for (const [style, words] of [
-    ["color: #fff; background: #fff", "Words"],
-    ["color: #a8430b; background: #ffd3ae", "1"],
-    ["background: linear-gradient(#fff, #000)", "Words"],
-    ["position: relative; color: #ddd", '<i class="behind"></i>Words'],
-    // Over a picture, and beside one that its box crops.
-    [
-      "position: relative; color: #ddd",
-      '<img class="behind" src="data:image/svg+xml,<svg/>">Words',
-    ],
-    [
-      "color: #ddd; background: #fff",
-      '<span style="display: block; height: 9px; overflow: hidden"><img src="data:image/svg+xml,<svg/>" style="height: 90px; width: 90px"></span>Words',
-    ],
-  ]) {
+for (const [name, style, words] of [
+  ["white on white", "color: #fff; background: #fff", "Words"],
+  ["one character", "color: #a8430b; background: #ffd3ae", "1"],
+  ["a gradient", "background: linear-gradient(#fff, #000)", "Words"],
+  [
+    "a box behind",
+    "position: relative; color: #ddd",
+    '<i class="behind"></i>Words',
+  ],
+  // Over a picture, and beside one that its box crops.
+  [
+    "a picture behind",
+    "position: relative; color: #ddd",
+    '<img class="behind" src="data:image/svg+xml,<svg/>">Words',
+  ],
+  [
+    "a cropped picture beside",
+    "color: #ddd; background: #fff",
+    '<span style="display: block; height: 9px; overflow: hidden"><img src="data:image/svg+xml,<svg/>" style="height: 90px; width: 90px"></span>Words',
+  ],
+])
+  test(`the contrast helper reports what axe leaves open · ${name}`, async ({
+    page,
+  }) => {
+    await open(page);
     await page.evaluate(
       ([look, html]) => {
         document.getElementById("bad")?.remove();
@@ -454,8 +475,7 @@ test("the contrast helper reports what axe leaves open", async ({ page }) => {
       [style, words],
     );
     await expect(expectReadable(page), style).rejects.toThrow("#bad");
-  }
-});
+  });
 
 test("Undo runs once and can be reached above an open sheet", async ({
   page,
