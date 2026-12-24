@@ -29,7 +29,7 @@ class Edit(StrictModel):
 
     scope_id: meals.Identity
     line_id: meals.Identity
-    amount: str | None = Field(default=None, max_length=60)
+    amount: str | None = Field(default=None, max_length=200)
     accept_estimate: bool = Field(default=False, strict=True)
     skip: bool = Field(default=False, strict=True)
     note: str = Field(default="", max_length=1000)
@@ -151,7 +151,7 @@ def _checked(edits, reviewed):
     for key, edit in found.items():
         line = reviewed[key]
         if edit.amount is not None:
-            draw_down.quantity(edit.amount)
+            draw_down.quantity(edit.amount, *([Fraction(line["requested"])] if line["requested"] else []))
         if line["available"] is None and (edit.amount is not None or edit.skip or edit.accept_estimate):
             raise HTTPException(422, "Nothing can be taken from stock for this line")
     return found
@@ -213,7 +213,7 @@ def drop_reviews(connection, identity, scopes, reason):
 
 
 def _untaken(line, edit):
-    amount = line["requested"] if not edit or edit.amount is None else str(draw_down.quantity(edit.amount))
+    amount = line["requested"] if not edit or edit.amount is None else str(Fraction(edit.amount))
     return {**line, "requested": amount, "actual": "0", "changes": [], "unused": [],
             "reason": line["reason"] if line["available"] is None else NOT_DEDUCTED}
 

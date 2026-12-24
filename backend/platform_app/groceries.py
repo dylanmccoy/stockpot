@@ -54,7 +54,7 @@ class LineEdit(Model):
     selected: bool
     package_size: str | None = Field(max_length=60)
     packages: int | None = Field(ge=1, le=1000000)
-    purchase_amount: str | None = Field(max_length=60)
+    purchase_amount: str | None = Field(max_length=200)
     unit: str | None = Field(max_length=80)
     remember_size: bool = False
     default_version: int | None = Field(default=None, ge=0)
@@ -72,7 +72,7 @@ class Delete(Operation):
 class ReceiveLine(Model):
     id: str = Field(min_length=1, max_length=128)
     packages: int | None = Field(default=None, ge=1, le=1000000)
-    amount: str | None = Field(default=None, max_length=60)
+    amount: str | None = Field(default=None, max_length=200)
     # What the cook's copy of the list said about this food. Left out, it is not checked.
     default_version: int | None = Field(default=None, ge=0)
     tracking: str | None = Field(default=None, max_length=20)
@@ -92,7 +92,8 @@ class Default(Operation):
     version: int = Field(ge=0)
 
 
-def positive(value):
+def positive(value, shown=None):
+    """An amount above zero that someone typed, or the exact one they were `shown`, sent back."""
     import re
     if not value or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", value):
         raise HTTPException(422, "Enter a positive bounded quantity")
@@ -100,7 +101,7 @@ def positive(value):
         n = F(value)
     except (ValueError, ZeroDivisionError) as exc:
         raise HTTPException(422, "Enter a positive bounded quantity") from exc
-    if n <= 0 or n > 10**12 or n.denominator > 10**12:
+    if n <= 0 or (not shown or n != F(shown)) and (n > 10**12 or n.denominator > 10**12):
         raise HTTPException(422, "Enter a positive bounded quantity")
     return n
 
@@ -254,7 +255,7 @@ def update(engine, actor, identity, payload):
                 if not unit or edit.packages is not None:
                     raise HTTPException(422, "A purchase amount requires a unit")
                 planned = {"package_size": None, "packages": None,
-                           "purchase_amount": str(positive(edit.purchase_amount) * unit_factor)}
+                           "purchase_amount": str(positive(edit.purchase_amount, line.get("purchase_amount")) * unit_factor)}
             else:
                 if edit.packages is not None:
                     raise HTTPException(422, "A package count requires a package size")
@@ -341,13 +342,14 @@ def needs_count(c, household, food, unit=None, state="", basis=""):
     return bool(row and row["stale"])
 
 
-def credit(c, actor, operation_id, food, purchase, *, unit=None, state="", basis="", amount=None):
-    """Add to one balance, or mark a presence item available when no unit is given."""
+def credit(c, actor, operation_id, food, purchase, *, unit=None, state="", basis="", amount=None, exact=None):
+    """Add to one balance, or mark a presence item available when no unit is given. An `exact` amount was checked before."""
     row = balance_row(c, actor["household_id"], food, unit, state, basis)
-    return stock.change(c, actor, stock.Change(operation_id=operation_id, food_id=food, action="add",
+    added = stock.Change(operation_id=operation_id, food_id=food, action="add",
         version=row["version"] if row else 0,
         unit=unit or "g", state=state, basis=basis, amount=None if amount is None else str(amount),
-        reason="Received purchase " + purchase))
+        reason="Received purchase " + purchase)
+    return stock.change(c, actor, added) if exact is None else stock.write(c, actor, added, exact)[0]
 
 
 def receive_line(c, actor, operation_id, line, entry, purchase, now):
@@ -393,10 +395,11 @@ def receive_line(c, actor, operation_id, line, entry, purchase, now):
             raise HTTPException(422, "A package count requires a package size")
         if entry.amount is None:
             raise HTTPException(422, "Enter the purchased amount")
-        amount, packages = positive(entry.amount), None
+        amount, packages = positive(entry.amount, line["outstanding_amount"]), None
         if line.get("purchase_amount") and amount > F(line["outstanding_amount"]):
             raise HTTPException(422, "Received purchase exceeds the outstanding amount")
-    changed = credit(c, actor, operation_id, food, purchase, unit=unit, state=state, basis=basis, amount=amount)
+    changed = credit(c, actor, operation_id, food, purchase, unit=unit, state=state, basis=basis,
+                     **({"amount": amount} if packages else {"exact": amount}))
     return {"received_purchase_id": purchase, "operation_id": operation_id, "created_at": now.isoformat(), "package_size": line.get("package_size"),
             "packages": packages, "amount": str(amount), "unit": unit, "stock_change_id": changed["id"]}, None
 
