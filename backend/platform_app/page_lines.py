@@ -7,6 +7,7 @@ A rule here needs proof from the page or its data. Without it a line stays, and 
 
 from bisect import bisect_left
 from collections import Counter
+from collections.abc import Collection
 from itertools import groupby
 import re
 from typing import NamedTuple
@@ -320,13 +321,13 @@ def _one_copy(spans, texts, places, region):
     for said in (exact, {place: places[place] for place in region}):
         if set().union(*said.values()) != every:
             continue
-        seen, best, start = Counter(), None, 0
+        seen, best, start = Counter(), [], 0
         for end, place in enumerate(region):
             seen.update(said[place])
             while all(seen[n] > 1 for n in said[region[start]]):
                 seen.subtract(said[region[start]])
                 start += 1
-            if len(+seen) == len(every) and (best is None or region[end] - region[start] < best[-1] - best[0]):
+            if len(+seen) == len(every) and (not best or region[end] - region[start] < best[-1] - best[0]):
                 best = region[start:end + 1]
         others = [place for place in range(region[0], region[-1] + 1) if spans[place]["kind"] == "item"
                   and not best[0] <= place <= best[-1] and place not in places]
@@ -463,7 +464,7 @@ def _continues(before, after):
     return not numbers(after) or re.search(r"\d\s*$", before) is not None and re.match(r"\s*\d", after) is not None
 
 
-def under_headings(data, headings=frozenset(), longest=300):
+def under_headings(data, headings: Collection[str] = (), longest=300):
     """Data that lists its section names as lines, with each line in its section."""
     if any(each.get("group") for each in data):
         return data

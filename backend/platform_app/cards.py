@@ -73,8 +73,8 @@ def divided(soup):
     lines = [line for line in lines if line]
     if len(lines) == 1:
         return numbered(lines[0])
-    counted = [re.match(rf"{n}\s?[.)]\s*(?=[^\W\d_])", line) for n, line in enumerate(lines, 1)]
-    return [line[found.end():] for found, line in zip(counted, lines)] if all(counted) else lines
+    counted = [found for n, line in enumerate(lines, 1) if (found := re.match(rf"{n}\s?[.)]\s*(?=[^\W\d_])", line))]
+    return [found.string[found.end():] for found in counted] if len(counted) == len(lines) else lines
 
 
 def without_icon_names(html):
@@ -397,10 +397,8 @@ def visible_cards(spans):
     list_started = False
     parts = {}
 
-    def start(title, level):
-        nonlocal current, title_level, parts
-        parts = {name: [] for name in LINE_FIELDS}
-        current, title_level = {"title": title, "locators": [], "parts": parts}, level
+    def start(title):
+        return {"title": title, "locators": [], "parts": {name: [] for name in LINE_FIELDS}}
 
     # A list item that is more than the word itself, such as one with a button, is a part of the site's menu.
     parts_of = Counter(span["item"] for span in spans if "item" in span)
@@ -412,7 +410,8 @@ def visible_cards(spans):
         if label in LABELS:
             if current is None:
                 # A heading below that of the ingredients is a section, and one beside it another part of the page.
-                start("Untitled import", level)
+                current, title_level = start("Untitled import"), level
+                parts = current["parts"]
             field = LABELS[label]
             group = None
             list_started = False
@@ -424,7 +423,8 @@ def visible_cards(spans):
                 current = None
                 field = None
             if current is None:
-                start(value[:300], level)
+                current, title_level = start(value[:300]), level
+                parts = current["parts"]
                 current["locators"].append({"field": "title", "locator": span["locator"]})
                 field = None
             elif field:
