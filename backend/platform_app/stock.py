@@ -41,7 +41,7 @@ class Change(Mutation):
     unit: str = Field(default="g", min_length=1, max_length=80)
     state: str = Field(default="", max_length=100)
     basis: str = Field(default="", max_length=100)
-    amount: str | None = Field(default=None, max_length=60)
+    amount: str | None = Field(default=None, max_length=200)
     presence: Presence | None = None
     estimated: bool = False
     reason: str = Field(min_length=1, max_length=500)
@@ -143,7 +143,8 @@ def opaque_unit(raw):
     return None
 
 
-def canonical(amount, unit) -> tuple[Fraction, str]:
+def canonical(amount, unit, *shown) -> tuple[Fraction, str]:
+    """A typed amount in the unit stock counts it in. The exact ones `shown`, in that unit, can be sent back."""
     normalized = " ".join(unit.lower().strip().rstrip(".").split())
     explicit = any(normalized.startswith(prefix) for prefix in ("us ", "metric ", "uk ", "imperial "))
     token = ALIASES.get(normalized, normalized)
@@ -157,7 +158,8 @@ def canonical(amount, unit) -> tuple[Fraction, str]:
         if not isinstance(amount, str) or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", amount):
             raise ValueError()
         value = Fraction(amount)
-        if value < 0 or value > 10**12 or value.denominator > 10**12:
+        known = value * (info[2] if info else 1) in shown
+        if value < 0 or not known and (value > 10**12 or value.denominator > 10**12):
             raise ValueError()
     except (ValueError, TypeError, ZeroDivisionError):
         raise HTTPException(422, UNBOUNDED)
@@ -172,8 +174,10 @@ def change(c, actor, p):
     return write(c, actor, p)[0]
 
 
-def write(c, actor, p):
+def write(c, actor, p, exact=None):
     """`change`, with every ledger entry it wrote.
+
+    `exact` is an amount that the app worked out, in the balance's own unit. It replaces the typed one of `p`.
 
     An addition goes to the survivor's row. A removal empties that one first, then those of the retired
     foods, nearest first. A count puts everything on the survivor's row. Each entry says what the whole
@@ -199,11 +203,14 @@ def write(c, actor, p):
             raise HTTPException(409, "This change cannot be reversed in the current mode")
     else:
         state, basis = p.state, p.basis
-        unit = canonical(p.amount, p.unit)[1] if mode == "quantity" else "presence"
+        unit = canonical("1", p.unit)[1] if mode == "quantity" else "presence"
     if unit == "presence" and (state or basis):
         raise HTTPException(422, "Presence has no quantity state or package basis")
     rows = _rows(c, h, redirects, foods).get((foods[0], unit, state, basis), [])
     held = combined(rows) if rows else None
+    if p.action != "reverse" and mode == "quantity" and exact is None:
+        # The screen sends the whole balance back to remove all of it.
+        exact, _ = canonical(p.amount, p.unit, *([Fraction(held["value"])] if held and p.action == "remove" else []))
     version = held["version"] if held else 0
     if version != p.version:
         raise stale_edit("stock_changed", "Stock changed. Reload the current balance.", version=version)
@@ -221,16 +228,16 @@ def write(c, actor, p):
     else:
         if p.presence is not None:
             raise HTTPException(422, "Quantity cannot include a presence state")
-        quantity, _ = canonical(p.amount, p.unit)
+        assert exact is not None
         if p.action == "recalibrate":
-            ledger.count(quantity)
+            ledger.count(exact)
         elif p.action == "add":
-            ledger.add(quantity)
-        elif quantity > ledger.total and not (held and held["stale"]):  # An uncounted balance is refused below.
+            ledger.add(exact)
+        elif exact > ledger.total and not (held and held["stale"]):  # An uncounted balance is refused below.
             # The version matched, so reloading cannot help.
             raise HTTPException(422, "Removal exceeds available stock")
         else:
-            ledger.remove(quantity)
+            ledger.remove(exact)
     if held and held["stale"] and p.action != "recalibrate":
         raise HTTPException(409, "Count this stock before using it again")
     entries = ledger.save()
