@@ -53,6 +53,9 @@ test("shows every word with its name and drawing", async ({ page }) => {
       expect(size).toBeGreaterThan(90);
     }
   }
+  const links = await page.getByRole("link").all();
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) await expect(link).toHaveAccessibleName(/\w/);
 });
 
 test("drawings are hidden from screen readers", async ({ page }) => {

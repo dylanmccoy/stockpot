@@ -9,7 +9,7 @@ import pytest
 from platform_app import view_preferences
 
 from platform_app.main import create_app
-from tests.platform_fixtures import purge_preview
+from tests.platform_fixtures import as_saved, purge_preview
 
 
 def register(client, name):
@@ -143,7 +143,7 @@ def test_a_fresh_install_reopens_saved_view_records(tmp_path):
         read = client.get(url, headers=headers, params={"recipe_id": recipe["id"]}).json()
         assert read == before
         assert (read["format"], read["recipe_override"]) == ("engineering", "traditional")
-        assert client.get("/api/recipes/" + recipe["id"], headers=headers).json() == recipe
+        assert as_saved(client.get("/api/recipes/" + recipe["id"], headers=headers).json()) == recipe
     assert view_records() == records
 
 
