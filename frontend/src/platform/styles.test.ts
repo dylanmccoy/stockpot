@@ -240,7 +240,7 @@ it("the list of old files is exact and sorted", () => {
 });
 
 const parts = Object.entries(everything).filter(([path]) =>
-  /^\.\/parts(-page)?\/.*\.tsx$/.test(path),
+  /^\.\/(parts(-page)?|dish)\/.*\.tsx?$/.test(path),
 );
 
 /** What is wrong with the classes and styles in a file of parts. */
