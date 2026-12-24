@@ -96,7 +96,8 @@ now checks fresh creation against the current feature definitions.
 
 **Version boundaries.** The schema identity marks database compatibility only. It is
 derived from the current definitions and seeds, stored in `platform_version` and compared
-together with the file's actual structure.
+together with the file's actual structure. Each identity that shipped has a number, its
+[schema version](implementation.md#schema-changes).
 Keep recipe `document.version` 1, observation envelope 1, backup manifest
 `schema_version` 1 and evaluation formats independent. A revision ID selects
 immutable content. Its number orders history. A mutable plan, preference or review
