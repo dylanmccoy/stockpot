@@ -61,7 +61,9 @@ steps:
   - {id: s2, group: m1, text: "Season to taste, if desired.", optional: true}
 ```
 
-The document has no fields yet for attribution, author, URL, servings, times, equipment, notes, tags, cuisine or language. Unknown fields are refused. An imported line with no trustworthy parse remains usable with its original text. Optional engineering data references these same IDs. Full portable export includes approved structure. It leaves out private history and observations.
+`servings` is how many people one batch serves, a whole number from 1 to 1,000. `total_minutes` is the time from start to finish, a whole number from 1 to 10,080, which is one week. Both are optional. A missing or null value means nobody gave it, never zero, and an export leaves it out.
+
+The document has no fields yet for attribution, author, URL, single times such as preparing or resting, equipment, notes, tags, cuisine or language. Unknown fields are refused. An imported line with no trustworthy parse remains usable with its original text. Optional engineering data references these same IDs. Full portable export includes approved structure. It leaves out private history and observations.
 
 ### Outputs and linked recipes
 

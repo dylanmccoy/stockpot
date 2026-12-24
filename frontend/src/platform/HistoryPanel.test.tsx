@@ -412,3 +412,43 @@ it.each([
     }).disabled,
   ).toBe(!!why);
 });
+
+it("names servings and total time and shows their numbers", async () => {
+  serve({
+    ...routes(),
+    "GET /recipes/r/history": {
+      ...history,
+      revisions: [
+        {
+          ...history.revisions[0],
+          summary: [
+            { kind: "replaced", field: "servings", before: 4, after: 6 },
+            { kind: "added", field: "total_minutes", after: 90 },
+            { kind: "removed", field: "servings", before: 6 },
+          ],
+        },
+      ],
+    },
+  });
+  renderPanel(
+    <HistoryPanel
+      recipe={recipe}
+      onChange={vi.fn()}
+      onRemoved={vi.fn()}
+      onOpen={vi.fn()}
+      onClose={vi.fn()}
+    />,
+  );
+  await screen.findByLabelText("Revision to use");
+  fireEvent.click(screen.getByText(/Revision 1 by alice/));
+  expect(
+    screen
+      .getAllByRole("listitem")
+      .map((item) => item.textContent)
+      .slice(0, 3),
+  ).toEqual([
+    "replaced Servings 4 to 6",
+    "added Total time 90 min",
+    "removed Servings 6",
+  ]);
+});

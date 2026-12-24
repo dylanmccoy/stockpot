@@ -14,7 +14,7 @@ from platform_app.observations import Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.units import Convention
 from platform_app.engineering import Engineering, normalize_graph
-from platform_app import components as component_links, food_redirects, operations
+from platform_app import components as component_links, food_redirects, operations, recipe_facts
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
@@ -57,6 +57,8 @@ class Line(StrictModel):
 class Document(StrictModel):
     version: int = Field(default=1, strict=True, ge=1, le=1)
     title: str = Field(min_length=1, max_length=300)
+    servings: recipe_facts.Servings | None = None
+    total_minutes: recipe_facts.TotalMinutes | None = None
     convention: Convention | None = None
     ingredient_groups: list[Group] = Field(default_factory=list, max_length=100)
     ingredients: list[Line] = Field(default_factory=list, max_length=500)
@@ -85,6 +87,11 @@ class Replace(StrictModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
+def with_empty_fields(document):
+    """A stored document that also names the fields added since, empty. It then compares with a normalized one."""
+    return {**Document(title="Empty").model_dump(), **document}
+
+
 def canonical_reading(reading):
     """A reading without catalog IDs that are null. An import stores them, and a missing one means the same."""
     def known(choice):
@@ -102,6 +109,7 @@ def canonical_document(document):
     return {
         "version": document.get("version", 1),
         "title": document["title"],
+        **recipe_facts.stated(document),
         **({"engineering": document["engineering"]} if document.get("engineering") else {}),
         **({"convention": document["convention"]} if document.get("convention") else {}),
         **({"outputs": document["outputs"]} if document.get("outputs") else {}),
@@ -364,7 +372,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
     """
     if current and current.get("archived"):
         raise refuse(409, "recipe_archived", "Unarchive the recipe before editing")
-    document = {**Document(title="Empty").model_dump(), **document}
+    document = with_empty_fields(document)
     check_foods(connection, actor, document)
     component_links.validate_links(connection, actor, recipe_id, document)
     previous = current["document"] if current else None

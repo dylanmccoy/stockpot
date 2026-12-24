@@ -2,9 +2,11 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   RequestError,
   SessionChangedError,
+  reconcileDraftWithLatest,
   request,
   requestImage,
   sessionFetch,
+  type Document,
 } from "./api";
 import {
   endSignIn,
@@ -224,4 +226,33 @@ test("a sign-in that came and went drops the reply to an earlier one", async () 
   endSignIn();
   answer(reply(200, { token: "carol" }));
   await late;
+});
+
+test("an unchanged value follows the latest revision when a draft is kept", () => {
+  const document = (changes: Partial<Document>): Document => ({
+    version: 1,
+    title: "Soup",
+    ingredients: [],
+    steps: [],
+    ...changes,
+  });
+  const base = document({ servings: 4, total_minutes: 30 });
+  const latest = document({
+    title: "Broth",
+    convention: "metric",
+    servings: 8,
+    total_minutes: null,
+  });
+  expect(
+    reconcileDraftWithLatest({ ...base, servings: 6 }, latest, base),
+  ).toMatchObject({
+    title: "Broth",
+    convention: "metric",
+    servings: 6,
+    total_minutes: null,
+  });
+  // A cook who empties a value means it, whatever anyone else typed.
+  expect(
+    reconcileDraftWithLatest({ ...base, servings: null }, latest, base),
+  ).toMatchObject({ servings: null });
 });
