@@ -42,7 +42,6 @@ type Removal = Dependencies & {
   preview_digest: string;
 };
 
-/** What a reader calls the fields that hold one number, with their unit. */
 /** The number in an amount, or undefined for wording such as "to taste". */
 function measured(amount: {
   value?: string | null;

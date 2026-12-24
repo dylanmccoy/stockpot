@@ -497,7 +497,7 @@ test("sends null for a draft without the fields and shows what the page gave", a
   });
   const user = userEvent.setup();
   renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
-  await screen.findByText("Servings: not given · Total time: not given");
+  await screen.findByText("Servings: not found · Total time: not found");
   await user.type(screen.getByLabelText("Reviewed title"), "!");
   await user.click(
     screen.getByRole("button", { name: "Save review corrections" }),

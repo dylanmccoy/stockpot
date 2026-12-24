@@ -86,9 +86,9 @@ export const withFacts = (doc: Document): Document => ({
 });
 
 /** Both numbers in words, for reading. */
-export const factsText = (doc: Document) =>
-  `Servings: ${doc.servings ?? "not given"} · Total time: ${
-    doc.total_minutes ? doc.total_minutes + " min" : "not given"
+export const factsText = (doc: Document, missing = "not given") =>
+  `Servings: ${doc.servings ?? missing} · Total time: ${
+    doc.total_minutes ? doc.total_minutes + " min" : missing
   }`;
 
 const NUMBERS: Record<string, [name: string, unit: string]> = {

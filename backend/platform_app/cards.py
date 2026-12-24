@@ -1,5 +1,6 @@
 """Offline recipe card extraction with snapshot-local provenance."""
 
+from collections import defaultdict
 from difflib import SequenceMatcher
 import hashlib
 import json
@@ -15,6 +16,7 @@ VERSION = "recipe-cards/2"
 LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
           "directions": "steps", "instructions": "steps", "method": "steps",
           "steps": "steps", "preparation": "steps"}
+LINE_FIELDS = ("ingredients", "steps")
 
 
 def plain(value):
@@ -96,20 +98,79 @@ def structured(recipe):
             "ingredients": lines[:500], "steps": instructions(recipe.get("recipeInstructions", []))[:500]}
 
 
+def name_of(document):
+    return document["title"].casefold().strip()
+
+
 def fingerprint(document):
     """What makes two cards the same recipe. One copy may state its servings or time and another not."""
     return json.dumps({field: value for field, value in document.items() if field not in recipe_facts.FIELDS},
                       sort_keys=True, ensure_ascii=False)
 
 
+def wording(document):
+    """The recipe's name and the words of each part, however they are split into lines."""
+    return name_of(document), *(" ".join(line["text"] for line in document[field]).casefold() for field in LINE_FIELDS)
+
+
+def same_recipe(one, other):
+    """Whether two wordings are copies of one recipe. A copy may leave a part out."""
+    parts = list(zip(one[1:], other[1:]))
+    return (one[0] == other[0] and any(left and left == right for left, right in parts)
+            and all(left == right or not left or not right for left, right in parts))
+
+
 def share_facts(metadata, facts):
-    """Give each copy of a recipe in the page data what its copies say together."""
-    copies = {}
-    for doc, found in zip(metadata, facts):
-        copies.setdefault(fingerprint(doc), []).append((doc, found))
-    for group in copies.values():
-        for doc, _ in group:
-            doc.update(recipe_facts.agreed([found for _, found in group]))
+    """Give each copy of a recipe in the page data what its copies prove together."""
+    words = [wording(doc) for doc in metadata]
+    for doc, own in zip(metadata, words):
+        doc.update(recipe_facts.agreed([found for other, found in zip(words, facts)
+                                        if other is own or same_recipe(own, other)]))
+
+
+def match_data(visible, metadata):
+    """Pair each visible card with at most one item of the page data, the closest pairs first.
+
+    Returns the item's index by card index, and the cards whose item is surely their own recipe. Only those take its
+    servings and time. Different wording is shown as a conflict, but another recipe's number would look right."""
+    def lines(document):
+        return [{(field, line["text"].casefold()) for line in document[field]} for field in LINE_FIELDS]
+
+    def shared(left, right):
+        return len(left & right) / max(1, len(left | right))
+
+    data = [(name_of(item), *lines(item)) for item in metadata]
+    pairs = {}
+    alike = set()  # The pairs that share at least half of their lines.
+    for card, document in enumerate(visible):
+        ingredients, steps = lines(document)
+        for item, (name, its_ingredients, its_steps) in enumerate(data):
+            title = SequenceMatcher(None, name, name_of(document)).ratio()
+            overlap = shared(ingredients, its_ingredients)
+            if title == 1 or (title >= 0.6 and overlap >= 0.35):
+                pairs[card, item] = (title == 1, title + overlap, shared(steps, its_steps))
+                if shared(ingredients | steps, its_ingredients | its_steps) >= 0.5:
+                    alike.add((card, item))
+    matched = {}
+    used = set()
+    of_card, of_item = defaultdict(list), defaultdict(list)
+    for card, item in sorted(pairs, key=lambda pair: (pairs[pair], -pair[0], pair[1]), reverse=True):
+        of_card[card].append(item)
+        of_item[item].append(card)
+        if card not in matched and item not in used:
+            matched[card] = item
+            used.add(item)
+
+    words = [wording(item) for item in metadata]
+
+    def sure(card, item):
+        own = pairs[card, item]
+        rivals = [pairs[other, item] for other in of_item[item] if other != card]
+        rivals += [pairs[card, other] for other in of_card[card]
+                   if other != item and not same_recipe(words[item], words[other])]
+        # Two recipes with one name need more than the name to tell them apart.
+        return all(rival < own and ((card, item) in alike or rival[0] < own[0]) for rival in rivals)
+    return matched, {card for card, item in matched.items() if sure(card, item)}
 
 
 def same_name_recipes(soup, title):
@@ -216,71 +277,45 @@ def extract_cards(raw, media_type, origin=None):
             # Unsupported or incomplete metadata falls back to visible source.
             pass
     share_facts(metadata, facts)
-    visible = visible_cards(evidence["spans"])
-    candidates = []
-    used = set()
+    visible = []
     fingerprints = set()
-    def similarity(a, b):
-        return SequenceMatcher(None, a.casefold().strip(), b.casefold().strip()).ratio()
-
-    def words(document):
-        return {(field, line["text"].casefold()) for field in ("ingredients", "steps") for line in document[field]}
-
-    def closer(card, item):
-        """Compare the card with the page's other visible cards of its name: 1 when it is the closest to the data."""
-        def shared(document):
-            return len(words(document) & words(item)) / max(1, len(words(document) | words(item)))
-        rivals = [shared(other) for other in visible
-                  if other["title"].casefold().strip() == card["title"].casefold().strip()
-                  and any(other[field] != card[field] for field in ("ingredients", "steps"))]
-        best = max(rivals, default=-1)
-        return (shared(card) > best) - (shared(card) < best)
-
-    named = {card["title"].casefold().strip() for card in visible}
-    kept_apart = set()
-    for card in visible:
+    for card in visible_cards(evidence["spans"]):
         doc = {"version": 1, "title": card["title"], "ingredients": card["ingredients"][:500],
                "steps": card["steps"][:500]}
-        if fingerprint(doc) in fingerprints:
-            continue
-        fingerprints.add(fingerprint(doc))
-        scores = []
-        for i, item in enumerate(metadata):
-            if i in used:
-                continue
-            title_score = similarity(item["title"], doc["title"])
-            left = {x["text"].casefold() for x in doc["ingredients"]}
-            right = {x["text"].casefold() for x in item["ingredients"]}
-            overlap = len(left & right) / max(1, len(left | right))
-            # Data that names another card on the page belongs to that card.
-            similar = title_score >= 0.6 and overlap >= 0.35 and item["title"].casefold().strip() not in named
-            if (title_score == 1 or similar) and closer(card, item) >= 0:
-                scores.append((title_score + overlap, i))
-        matches = [max(scores)[1]] if scores else []
+        if fingerprint(doc) not in fingerprints:
+            fingerprints.add(fingerprint(doc))
+            visible.append((doc, card["locators"]))
+    candidates = []
+    matched, sure = match_data([doc for doc, _ in visible], metadata)
+    data_prints = [fingerprint(doc) for doc in metadata]
+    for position, (doc, locators) in enumerate(visible):
+        index = matched.get(position)
         conflicts = []
-        if matches:
-            index = matches[0]
-            used.add(index)
+        if index is not None:
             other = metadata[index]
-            if closer(card, other) > 0:
+            if position in sure:
                 doc.update({field: other[field] for field in recipe_facts.FIELDS if field in other})
-            if any(other[field] and not doc[field] for field in ("ingredients", "steps")):
-                kept_apart.add(index)
-            for field in ("ingredients", "steps"):
+            for field in LINE_FIELDS:
                 left = [x["text"] for x in doc[field]]
                 right = [x["text"] for x in other[field]]
                 if left != right:
                     conflicts.append({"field": field, "visible": left, "structured": right})
-        candidates.append({"title": doc["title"], "document": doc, "locators": card["locators"],
+            if (data_prints.count(data_prints[index]) > 1 and any(other[field] and not doc[field] for field in LINE_FIELDS)
+                    and all(other[field] or not doc[field] for field in LINE_FIELDS)):
+                # The page repeats the data and shows only a part of it. Of the two cards, the complete one stays.
+                doc, locators, conflicts = other, [], []
+        candidates.append({"title": doc["title"], "document": doc, "locators": locators,
                            "conflicts": conflicts,
-                           "structured_source": structured_sources[index] if matches and index < len(structured_sources) else None})
+                           "structured_source": structured_sources[index]
+                           if index is not None and index < len(structured_sources) else None})
     # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
-    # A repeat of matched data is the same recipe, but it stays if the visible card lacks its ingredients or steps.
-    fingerprints |= {fingerprint(metadata[i]) for i in used - kept_apart}
+    # A repeat of matched data is the same recipe.
+    used = set(matched.values())
+    fingerprints |= {data_prints[i] for i in used}
     for i, doc in enumerate(metadata):
         if i not in used:
-            if fingerprint(doc) not in fingerprints:
-                fingerprints.add(fingerprint(doc))
+            if data_prints[i] not in fingerprints:
+                fingerprints.add(data_prints[i])
                 candidates.append({"title": doc["title"], "document": doc, "locators": [], "conflicts": [],
                                    "structured_source": structured_sources[i] if i < len(structured_sources) else None})
     if not candidates:

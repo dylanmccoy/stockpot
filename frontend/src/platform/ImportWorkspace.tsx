@@ -631,7 +631,7 @@ export function ImportWorkspace({
                   }
                 />
               </label>
-              <p>{factsText(document)}</p>
+              <p>{factsText(document, "not found")}</p>
               {(["ingredients", "steps"] as const).map((field) => (
                 <fieldset key={field}>
                   <legend>
@@ -729,7 +729,7 @@ export function ImportWorkspace({
                 <section>
                   <h3>Newer review available</h3>
                   <p>{latest.document.title}</p>
-                  <p>{factsText(latest.document)}</p>
+                  <p>{factsText(latest.document, "not found")}</p>
                   <h4>Ingredients</h4>
                   <ul>
                     {latest.document.ingredients.map((l) => {

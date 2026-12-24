@@ -87,7 +87,7 @@ class Replace(StrictModel):
     reason: str | None = Field(default=None, max_length=500)
 
 
-def every_field(document):
+def with_empty_fields(document):
     """A stored document that also names the fields added since, empty. It then compares with a normalized one."""
     return {**Document(title="Empty").model_dump(), **document}
 
@@ -372,7 +372,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
     """
     if current and current.get("archived"):
         raise refuse(409, "recipe_archived", "Unarchive the recipe before editing")
-    document = every_field(document)
+    document = with_empty_fields(document)
     check_foods(connection, actor, document)
     component_links.validate_links(connection, actor, recipe_id, document)
     previous = current["document"] if current else None

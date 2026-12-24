@@ -165,9 +165,53 @@ def test_two_cards_as_close_to_the_data_take_nothing():
     assert [facts(card) for card in cards(raw)] == [(None, None), (None, None)]
 
 
-def test_repeated_data_stays_a_card_when_the_visible_recipe_lacks_its_steps():
+LOAF = {"recipeYield": "4 servings", "totalTime": "PT30M", "recipeInstructions": ["Mix", "Bake"]}
+CHILLED = {"recipeYield": "8 servings", "totalTime": "PT2H", "recipeInstructions": ["Mix", "Chill"]}
+
+
+def shown_card(title, lines, *steps):
+    listed = ("".join(f"<li>{text}</li>" for text in texts) for texts in (lines, steps))
+    return "<h1>{}</h1><h2>Ingredients</h2><ul>{}</ul><h2>Steps</h2><ol>{}</ol>".format(title, *listed)
+
+
+@pytest.mark.parametrize("data", [(LOAF, CHILLED), (CHILLED, LOAF)])
+@pytest.mark.parametrize("steps, expected", [
+    (["Mix", "Bake"], (4, 30)), (["Mix", "Chill"], (8, 120)), (["Mix"], (None, None)), (["Fry", "Rest"], (None, None))])
+def test_a_card_takes_the_values_of_the_recipe_with_its_steps(data, steps, expected):
+    first = cards(page(*data, visible=shown_card("Bread", ["1 cup flour"], *steps)))[0]
+    assert facts(first) == expected
+
+
+def test_a_card_with_only_the_name_of_other_data_takes_nothing():
+    raw = page(LOAF, CHILLED, visible=shown_card("Bread", ["1 cup flour"], "Mix", "Bake")
+               + shown_card("Bread", ["2 cups rye"], "Fry"))
+    assert [facts(card) for card in cards(raw)] == [(4, 30), (None, None)]
+
+
+@pytest.mark.parametrize("easy_first", [True, False])
+def test_of_two_similar_names_the_closest_takes_the_data(easy_first):
+    lines = ["3 apples", "1 cup flour", "2 tbsp sugar"]
+    easy = shown_card("Easy apple pie", [*lines[:2], "1 egg"], "Stir")
+    best = shown_card("Best apple pie", lines, "Fold", "Bake")
+    raw = page({"name": "Apple pie", "recipeIngredient": lines, "recipeInstructions": ["Fold", "Bake"], "recipeYield": 8},
+               visible=easy + best if easy_first else best + easy)
+    assert {card["title"]: facts(card) for card in cards(raw)} == {
+        "Easy apple pie": (None, None), "Best apple pie": (8, None)}
+
+
+@pytest.mark.parametrize("listed, whole_text, servings", [
+    ("4 servings", "4", 4), ("4 servings", "24", None), (["24", "24 cookies"], "24", None)])
+@pytest.mark.parametrize("visible", ["", shown_card("Bread", ["1 cup flour"], "Mix.", "Bake.")])
+def test_copies_that_split_their_steps_differently_are_one_recipe(listed, whole_text, servings, visible):
+    raw = page({"recipeYield": listed, "recipeInstructions": ["Mix.", "Bake."]},
+               {"recipeYield": whole_text, "recipeInstructions": "Mix. Bake."}, visible=visible)
+    assert {facts(card) for card in cards(raw)} == {(servings, None)}
+
+
+def test_repeated_data_replaces_a_visible_recipe_without_steps():
+    """Two cards were offered before, and a cook may have chosen the complete one."""
     raw = page({"recipeYield": 4}, {}, visible="<h1>Bread</h1><h2>Ingredients</h2><ul><li>1 cup flour</li></ul>")
-    assert [(len(card["steps"]), *facts(card)) for card in cards(raw)] == [(0, 4, None), (1, 4, None)]
+    assert [(card["steps"], *facts(card)) for card in cards(raw)] == [([{"text": "Bake"}], 4, None)]
 
 
 def test_microdata_recipes_with_one_name_are_not_mixed():
