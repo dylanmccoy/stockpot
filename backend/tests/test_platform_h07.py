@@ -458,10 +458,11 @@ def test_removing_a_recipe_keeps_its_items(platform):
     put(platform, "Other", **link(stew))
     put(platform, "Bought", **link(soup), **bought(platform))
     first = listed(alice)
+    named = sorted([first["items"][0]["id"], first["bought_items"][0]["id"]])
     ticked = done(tick(alice, first["items"][0]))
     done(lifecycle(alice, soup["id"], "archive"))
     seen = purge_preview(alice, f"/api/recipes/{soup['id']}")
-    assert seen["shopping_item_count"] == 2 and seen["blocked_reason"] is None
+    assert seen["shopping_items"] == named and seen["blocked_reason"] is None
     done(purge(alice, soup["id"]))
     after = listed(alice)
     assert after["items"] == [{**ticked, "recipe": None, "version": 3}, first["items"][1]]
@@ -469,13 +470,13 @@ def test_removing_a_recipe_keeps_its_items(platform):
     assert after["bought_items"] == [{**first["bought_items"][0], "recipe": None, "version": 2}]
     refused(tick(alice, first["items"][0]), 410, "removed")
     pie = fixtures.recipe(alice, "pie")
-    assert "shopping_item_count" not in done(alice.get(f"/api/recipes/{pie['id']}/dependencies"))
+    assert "shopping_items" not in done(alice.get(f"/api/recipes/{pie['id']}/dependencies"))
     with read_transaction(platform.app.state.engine) as c:
         assert c.exec_driver_sql("PRAGMA foreign_key_check").all() == []
         assert c.exec_driver_sql("SELECT count(*) FROM shopping_items WHERE requirement_ids IS NOT NULL").scalar_one() == 1
 
 
-@pytest.mark.parametrize("change_list", ["added", "removed"])
+@pytest.mark.parametrize("change_list", ["added", "removed", "swapped"])
 def test_an_item_changed_after_the_preview_stops_removal(platform, change_list):
     alice = platform.register()
     soup = fixtures.recipe(alice)
@@ -483,10 +484,10 @@ def test_an_item_changed_after_the_preview_stops_removal(platform, change_list):
     put(platform, **link)
     done(lifecycle(alice, soup["id"], "archive"))
     seen = purge_preview(alice, f"/api/recipes/{soup['id']}")
-    if change_list == "added":
-        put(platform, "Tea", **link)
-    else:
+    if change_list != "added":
         done(remove(alice, listed(alice)["items"][0]))
+    if change_list != "removed":
+        put(platform, "Tea", **link)
     before = rows(platform)
     refused(lifecycle(alice, soup["id"], "purge", preview_digest=seen["preview_digest"]), 409, "preview_changed")
     assert rows(platform) == before

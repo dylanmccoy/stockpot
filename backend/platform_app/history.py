@@ -221,10 +221,10 @@ def dependencies(connection, actor, recipe_id):
     used_in = meals.uses(connection, actor["household_id"], recipe_id)
     cooking, abandoned = cook_sessions.uses(connection, recipe_id)
     picture = recipe_pictures.summary(connection, recipe_id)
-    shopping_items = shopping.count_of(connection, recipe_id)
+    shopping_items = shopping.added_for(connection, recipe_id)
     return {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
             **({"picture": picture} if picture else {}),
-            **({"shopping_item_count": shopping_items} if shopping_items else {}),
+            **({"shopping_items": shopping_items} if shopping_items else {}),
             **({"dependent_engineering_conversion_count": conversions} if conversions else {}),
             **({"dependent_recipes": parents} if parents else {}),
             **({"dependent_meals": used_in} if used_in else {}),

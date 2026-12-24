@@ -32,7 +32,7 @@ from platform_app.stale import stale_edit
 
 # Why an item is on the list. Saved items keep these words, so only add to them.
 Reason = Literal["typed", "recipe", "ran_out", "buy_soon", "usual", "buy_too"]
-BOUGHT = 100
+BOUGHT_LIMIT = 100
 # What to buy, apart from its name. Changing any of it by hand marks the item as edited.
 WANTED = ("food_id", "amount", "unit", "package_size", "packages")
 
@@ -122,8 +122,8 @@ def read(c, actor):
     household = actor["household_id"]
     # Items added together share a time, and the row number keeps the order they were sent in.
     still = _rows(c, household, "i.received_at IS NULL ORDER BY i.added_at,i.rowid")
-    bought = _rows(c, household, "i.received_at IS NOT NULL ORDER BY i.received_at DESC,i.rowid DESC LIMIT :limit", limit=BOUGHT + 1)
-    return {"items": _show(c, household, still), **capped("bought_items", _show(c, household, bought), BOUGHT)}
+    bought = _rows(c, household, "i.received_at IS NOT NULL ORDER BY i.received_at DESC,i.rowid DESC LIMIT :limit", limit=BOUGHT_LIMIT + 1)
+    return {"items": _show(c, household, still), **capped("bought_items", _show(c, household, bought), BOUGHT_LIMIT)}
 
 
 def _items(c, actor, identities):
@@ -239,9 +239,9 @@ def remove(engine, actor, identity, payload):
 # The recipes and foods that items name
 
 
-def count_of(c, recipe_id):
-    """How many items, also bought ones, were added for this recipe."""
-    return one(c, "SELECT COUNT(*) AS count FROM shopping_items WHERE recipe_id=:id", id=recipe_id)["count"]
+def added_for(c, recipe_id):
+    """The items, also bought ones, that were added for this recipe."""
+    return execute(c, "SELECT id FROM shopping_items WHERE recipe_id=:id ORDER BY id", id=recipe_id).scalars().all()
 
 
 def forget_recipe(c, recipe_id):
