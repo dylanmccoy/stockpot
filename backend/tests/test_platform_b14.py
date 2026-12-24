@@ -313,7 +313,7 @@ def test_headings_of_tools(name, sure):
     ("ADVERTISEMENT", "Advertisement", True), ("ADVERTISEMENT", "Werbung", True), ("ADVERTISEMENT", "Annonce", True),
     ("ADVERTISEMENT", "Advertisement cookies", False), ("ADVERTISEMENT", "Bake it.", False),
     ("FOOD", "2 eggs", True), ("FOOD", "150 g cream", True), ("FOOD", "olive oil (1 tbsp)", True),
-    ("FOOD", "serves 4", False), ("FOOD", "calories 193", False), ("FOOD", "568 (135)", False)])
+    ("FOOD", "serves 4", False), ("FOOD", "calories 193", False), ("FOOD", "900 (215)", False)])
 def test_what_a_whole_text_has_to_be(pattern, text, holds):
     assert bool(getattr(page_lines, pattern).fullmatch(text)) is holds
 
