@@ -265,6 +265,12 @@ def test_a_short_step_or_a_name_with_a_colon_stays():
     assert foods.sections() == [(None, FLOUR), ("For the icing:", SALT)]
 
 
+@pytest.mark.parametrize("text,waits", [("0 as needed oil", True), ("0.0 oil", True), ("0.5 cup oil", False), ("0,5 dl oil", False), ("00 flour", False)])
+def test_an_ingredient_with_an_amount_of_nothing(text, waits):
+    read = Import(page(data([*FOODS, text], [MIX, f"{BAKE} Brush it with oil and more flour."]), [*FOODS, text], [MIX, f"{BAKE} Brush it with oil and more flour."]))
+    assert ("line_without_words" in read.reasons) is waits
+
+
 def test_food_in_a_second_list_below_the_tools_is_no_tool():
     for between in ("", "<h3>For the topping</h3>"):
         read = Import(page(data(), items(FOODS) + "<h3>Tools</h3>" + items(["Bowl"]) + between + items(["50 g sugar", "2 eggs"])))

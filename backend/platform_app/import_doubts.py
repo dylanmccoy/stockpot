@@ -38,6 +38,8 @@ _HEADING = re.compile(
 
 # "3-4 hours." is the end of the step before it.
 _ONLY_A_TIME = re.compile(r"\W*\d[\d\s/.,–-]*[^\W\d_]+\W*")
+# "0 as needed oil" has the number of a site that has no amount.
+_NOTHING = re.compile(r"\W*0(?:[.,]0+)?(?![\d.,/⁄])")
 # "Looking for more soups?" is the title of something else and no step, and "To make the icing" that of the next ones.
 _LEADS_ON = re.compile(r"[^.!?]+\?\s*|to\s+make\s+the(?:\s+[^\W\d_]+){1,3}\W*", re.I)
 
@@ -263,7 +265,8 @@ def reasons(draft, evidence, media_type, *, earlier):
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
         "line_without_words": not all(_WORD.search(text) for text in lines) or any(
             _only_an_amount(line["text"]) for line in draft["ingredients"]) or any(
-            page and _ONLY_A_TIME.fullmatch(line["text"]) for line in draft["steps"]),
+            page and _ONLY_A_TIME.fullmatch(line["text"]) for line in draft["steps"]) or any(
+            page and _NOTHING.match(line["text"]) for line in draft["ingredients"]),
         "heading_as_line": any(_is_heading(text) for text in lines) or any(
             page and _LEADS_ON.fullmatch(line["text"]) for line in draft["steps"]) or page and any(map(_POINTS.search, lines)),
         "tools_among_ingredients": page and (any(map(page_lines.names_tools, _sections(draft))) or any(
