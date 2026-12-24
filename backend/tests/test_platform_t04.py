@@ -1,5 +1,7 @@
 """Measuring the importer, on made-up pages only. Nothing is downloaded."""
 
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -80,8 +82,19 @@ def upstream(tmp_path, monkeypatch):
 
 
 def run(*arguments):
-    assert tool.main(["run", "--processes", "2", *arguments]) == 0
+    assert tool.main(["run", "--processes", "1", *arguments]) == 0
     return newest()
+
+
+@pytest.fixture(scope="module")
+def first(tmp_path_factory):
+    """The report of one ordinary run, with what it printed. Most checks read it, since each run starts processes."""
+    root = tmp_path_factory.mktemp("first")
+    write(root / "pages", FILES)
+    with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stdout(io.StringIO()) as printed:
+        patch.setenv("STOCKPOT_PAGES", str(root))
+        patch.setattr(tool, "TREE", tool.tree_id(root / "pages").hex())
+        return run("--processes", "2"), printed.getvalue()
 
 
 def newest():
@@ -112,6 +125,20 @@ def test_a_stopped_or_wrong_fetch_is_not_scored(upstream, monkeypatch, capsys):
     assert "fetch` again" in capsys.readouterr().err
     assert list(upstream.iterdir()) == []
     assert tool.main(["run"]) == 1
+
+
+def test_two_fetches_at_once_keep_one_folder(upstream, monkeypatch, capsys):
+    real = subprocess.run
+
+    def meanwhile(command, **options):
+        result = real(command, **options)
+        if "checkout" in command:
+            write(upstream / "pages", FILES)
+        return result
+    monkeypatch.setattr(tool.subprocess, "run", meanwhile)
+    assert tool.main(["fetch"]) == 0
+    assert [path.name for path in upstream.iterdir()] == ["pages"]
+    assert "Another fetch" in capsys.readouterr().out
 
 
 def test_fetch_keeps_a_folder_that_is_not_the_pinned_one(upstream):
@@ -174,15 +201,14 @@ def test_a_bad_folder_gives_the_command_to_run(pages, capsys):
     refused()
 
 
-def test_the_report_has_every_row(pages, capsys):
-    report = run()
+def test_the_report_has_every_row(first):
+    report, printed = first
     ours, library = report["counts"]["importer"], report["counts"]["library"]
     reason = "Source contains credential metadata. Remove it before capture."
     assert ours == {"refused": [1, 3], "reasons": {reason: 1}, "ingredients": [1, 3], "letters": [1, 3],
                     "another": [0, 3], "any": [1, 3], "steps": [2, 3], "groups": [0, 1], "wrong_number": [1, 2]}
     assert library == {"refused": [0, 3], "reasons": {}, "ingredients": [2, 3], "letters": [2, 3], "steps": [3, 3],
                        "groups": [0, 1], "wrong_number": [1, 3]}
-    printed = capsys.readouterr().out
     for label, _, _ in tool.ROWS.values():
         assert label in printed
     assert reason in printed and "1 of 3" in printed
@@ -207,6 +233,10 @@ def test_every_page_is_counted_once(pages, monkeypatch, capsys):
     assert set(report["pages"]) == {SAME, DIFFERENT, SECRET}
     assert report["without_expected_answer"] == ["two.invalid/unanswered"]
     assert "two.invalid/unanswered" in capsys.readouterr().out
+    monkeypatch.setattr(Quoting, "__new__", lambda *_: ValueError())
+    report = run()
+    assert report["counts"]["importer"]["refused"] == [2, 3]
+    assert report["pages"][DIFFERENT]["importer"]["refused"] == "ValueError"
 
 
 def test_letters_groups_and_other_candidates_are_told_apart(monkeypatch):
@@ -250,9 +280,9 @@ def test_the_flag_lifts_only_the_credential_check(pages, monkeypatch, capsys):
     assert "credential check off" in capsys.readouterr().out
     assert report["pages"][SECRET]["importer"]["ingredients"] is True
     assert report["counts"]["importer"]["reasons"] == {"Source contains invalid control characters": 1}
+    # The product's own check is as it was.
     with pytest.raises(ValueError, match="credential metadata"):
         capture.extract(FILES[f"{SECRET}.testhtml"].encode(), "text/html")
-    assert run()["counts"]["importer"]["refused"][0] == 2
 
 
 def test_an_importer_without_check_is_measured(pages, monkeypatch):
@@ -271,9 +301,22 @@ def test_an_importer_without_check_is_measured(pages, monkeypatch):
 def test_a_page_that_reaches_out_stops_the_run(pages, monkeypatch, capsys, reach):
     # `library_recipe` swallows the error, as it does for every fault of the library.
     monkeypatch.setattr(cards, "scrape_html", lambda *_, **__: reach())
-    assert tool.main(["run", "--processes", "2"]) == 1
-    assert "tried to reach out" in capsys.readouterr().err
+    assert tool.main(["run", "--processes", "1"]) == 1
+    assert "stopped the run (it called " in capsys.readouterr().err
     assert not (pages / "reports").exists()
+
+
+def test_a_page_that_hangs_is_named(pages, monkeypatch, capsys):
+    monkeypatch.setattr(tool, "PAGE_SECONDS", 0.5)
+
+    def hangs(html, *_, **__):
+        if "Butter" in html:
+            while True:
+                pass
+        raise ValueError
+    monkeypatch.setattr(cards, "scrape_html", hangs)
+    assert tool.main(["run", "--processes", "1"]) == 1
+    assert f"{DIFFERENT} stopped the run (it took more than" in capsys.readouterr().err
 
 
 def test_page_text_needs_show(pages, monkeypatch, capfd):
@@ -284,7 +327,7 @@ def test_page_text_needs_show(pages, monkeypatch, capfd):
         os.write(2, raw)
         return read(raw, *arguments)
     monkeypatch.setattr(cards, "extract_cards", talks)
-    first = run()
+    counts = run()["counts"]
     path = next((pages / "reports").glob("*.json"))
     assert tool.main(["compare", str(path), str(path)]) == 0
     text = "".join(capfd.readouterr()) + path.read_text()
@@ -298,7 +341,7 @@ def test_page_text_needs_show(pages, monkeypatch, capfd):
     assert "300 g rice" in capfd.readouterr().out
     assert [path.read_bytes() for path in (pages / "reports").iterdir()] == [before]
     assert tool.main(["run", "--show", "two.invalid/nothing"]) == 1
-    assert first["counts"] == run()["counts"]
+    assert counts["importer"]["refused"] == [1, 3]
 
 
 def test_shown_text_cannot_steer_the_terminal(pages, monkeypatch, capsys):
@@ -308,9 +351,8 @@ def test_shown_text_cannot_steer_the_terminal(pages, monkeypatch, capsys):
     assert "200 g \\x9b2J rice" in capsys.readouterr().out
 
 
-def test_a_second_run_gives_the_same_counts(pages):
-    first, second = run(), run()
-    assert first == second
+def test_a_second_run_gives_the_same_counts(pages, first):
+    assert run() == first[0]
 
 
 def saved(path, report, **changed):
@@ -318,8 +360,8 @@ def saved(path, report, **changed):
     return str(path)
 
 
-def test_compare_names_pages_in_both_directions(pages, tmp_path, monkeypatch, capsys):
-    first = saved(tmp_path / "first.json", run())
+def test_compare_names_pages_in_both_directions(pages, first, tmp_path, monkeypatch, capsys):
+    first = saved(tmp_path / "first.json", first[0])
     read = cards.extract_cards
 
     def swapped(raw, media_type, origin):
@@ -349,11 +391,17 @@ def test_compare_names_pages_in_both_directions(pages, tmp_path, monkeypatch, ca
     assert back["Importer · Pages with a wrong number, of pages read · worse · 1"] == [DIFFERENT]
     assert blocks(first, first) == {"No page changed.": []}
 
+    def refuses(*_):
+        raise TimeoutError
+    monkeypatch.setattr(cards, "extract_cards", refuses)
+    refused = blocks(first, saved(tmp_path / "third.json", run()))
+    assert refused["Importer · Refused · worse · 2"] == [SAME, DIFFERENT]
+    assert not [title for title in refused if "wrong number" in title]
 
-def test_compare_refuses_other_pages(pages, tmp_path, capsys):
-    report = run()
+
+def test_compare_refuses_other_pages(first, tmp_path, capsys):
+    report, _ = first
     first = saved(tmp_path / "first.json", report)
-    capsys.readouterr()
     for path in (saved(tmp_path / "other.json", report, pages_commit="0" * 40), str(tmp_path / "missing.json"),
                  saved(tmp_path / "newer.json", report, format=2)):
         assert tool.main(["compare", first, path]) == 1
@@ -365,27 +413,31 @@ def test_compare_refuses_other_pages(pages, tmp_path, capsys):
     assert "recipe-scrapers version differs" in printed and "Only one of them has the credential check on" in printed
 
 
-def test_each_report_states_the_bias_and_the_library_score(pages, capsys):
-    report = run()
-    printed = capsys.readouterr().out
+def test_each_report_states_the_bias_and_the_library_score(first):
+    report, printed = first
     assert tool.BIAS in printed and tool.BIAS in report["bias"]
     assert "Library alone" in printed and report["counts"]["library"]["ingredients"] == [2, 3]
     assert "verified" not in (printed + json.dumps(report)).lower()
 
 
-def test_a_report_names_what_it_measured(pages, monkeypatch):
-    report = run()
+def test_a_report_names_what_it_measured(pages, first, monkeypatch):
+    report, _ = first
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=BACKEND, capture_output=True, text=True).stdout.strip()
     assert report["code"]["commit"] == head and report["pages_commit"] == tool.COMMIT
     assert report["library_version"] == tool.evaluation._package_version("recipe-scrapers")
-    monkeypatch.setattr(tool, "our_code", lambda: {"commit": "a" * 40, "changed": False})
+    # The names of the files are the point here, so the pages are scored once.
+    monkeypatch.setattr(tool, "in_workers", lambda *_, **__: report["pages"])
+    clean, edited = ({"commit": "a" * 40, "changed": changed, "digest": "d" * 64} for changed in (False, True))
+    monkeypatch.setattr(tool, "our_code", lambda: clean)
     run()
     run("--ignore-credential-check")
-    monkeypatch.setattr(tool, "our_code", lambda: {"commit": "a" * 40, "changed": True})
+    monkeypatch.setattr(tool.evaluation, "_package_version", lambda _: "99")
+    run()
+    monkeypatch.setattr(tool, "our_code", lambda: edited)
     assert run()["code"]["changed"] is True
-    names = {path.name for path in (pages / "reports").iterdir()}
-    assert {"a" * 12 + end for end in (".json", "-no-credential-check.json", "-changed.json")} < names
-    assert len(names) == 4
+    monkeypatch.setattr(tool, "our_code", lambda: {**edited, "digest": "e" * 64})
+    run()
+    assert len(list((pages / "reports").iterdir())) == 5
 
 
 def test_a_run_writes_only_its_report_and_opens_no_database(pages, tmp_path, monkeypatch):

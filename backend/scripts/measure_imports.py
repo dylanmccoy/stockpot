@@ -20,6 +20,7 @@ import json
 import multiprocessing
 import os
 import pathlib
+import signal
 import stat
 import subprocess
 import sys
@@ -42,6 +43,7 @@ BIAS = ("The expected answers are recipe-scrapers' own output, and our importer 
         "A high score shows that we agree with the library, not that an import is right.")
 LIBRARY_NOTE = "The library alone refuses a page if it raises an error for any part of it."
 FORMAT = 1
+PAGE_SECONDS = 60  # The slowest page takes a few.
 
 READERS = {"importer": "Importer", "library": "Library alone"}
 # Each row, whether True is good, and whether only the importer has it.
@@ -131,6 +133,9 @@ def fetch() -> None:
         new = pathlib.Path(work, SUBFOLDER)
         if not is_pinned(new):
             raise Refused(f"The download is not the pinned page folder, so run `{COMMAND} fetch` again.")
+        if is_pinned(pages):
+            print(f"Another fetch has put the pages in {pages}")
+            return
         if pages.exists() or pages.is_symlink():
             old = root / f"pages-replaced-{time.time_ns()}"
             pages.rename(old)
@@ -148,7 +153,8 @@ def checked_folder() -> pathlib.Path:
 
 # One page, in a worker
 
-attempts: list[str] = []
+# Why the page in hand has to stop the run. The importer swallows the errors of the library, so raising is not enough.
+troubles: list[str] = []
 
 
 def start_worker(ignore_credential_check: bool) -> None:
@@ -160,9 +166,14 @@ def start_worker(ignore_credential_check: bool) -> None:
     # `evaluation._block_network` misses some calls and does not say that a page tried.
     def refuse(event, _arguments):
         if event in FORBIDDEN:
-            attempts.append(event)
+            troubles.append(f"it called {event}")
             raise RuntimeError("A saved page may not do this")
     sys.addaudithook(refuse)
+
+    def too_slow(*_):
+        troubles.append(f"it took more than {PAGE_SECONDS} s")
+        raise TimeoutError
+    signal.signal(signal.SIGALRM, too_slow)
     if ignore_credential_check:
         setattr(capture, "check_secrets", lambda *_: None)
 
@@ -203,7 +214,7 @@ def library(raw: bytes, origin: str) -> tuple[dict, list[dict], dict | None]:
 def reason(error: Exception) -> str:
     """The importer's own fixed sentence. Another message can quote the page, so it gives only its type."""
     text = str(error)
-    if isinstance(error, ValueError) and f'"{text}"' in inspect.getsource(capture):
+    if text and isinstance(error, ValueError) and f'"{text}"' in inspect.getsource(capture):
         return text
     return type(error).__name__
 
@@ -243,6 +254,11 @@ def score(answer: dict, read, raw: bytes, origin: str) -> dict:
     }
 
 
+def start_page() -> None:
+    troubles.clear()
+    signal.setitimer(signal.ITIMER_REAL, PAGE_SECONDS)
+
+
 def load(pages: pathlib.Path, name: str) -> tuple[bytes, dict, str]:
     answer = json.loads((pages / f"{name}.json").read_bytes())
     # With another address the library skips its rules for the site.
@@ -250,24 +266,24 @@ def load(pages: pathlib.Path, name: str) -> tuple[bytes, dict, str]:
 
 
 def measure(pages: pathlib.Path, name: str) -> tuple[str, dict, list[str]]:
-    attempts.clear()
+    start_page()
     raw, answer, origin = load(pages, name)
     result = {"importer": score(answer, importer, raw, origin), "library": score(answer, library, raw, origin)}
     for row, (_, _, ours_only) in ROWS.items():
         if ours_only:
             del result["library"][row]
-    return name, result, list(attempts)
+    return name, result, list(troubles)
 
 
 def page_text(pages: pathlib.Path, name: str) -> tuple[str, dict, list[str]]:
-    attempts.clear()
+    start_page()
     raw, answer, origin = load(pages, name)
     shown = {"Expected": {**answer, "ingredients": answer["groups"] or answer["ingredients"]}}
     try:
         shown["Imported"] = importer(raw, origin)[0]
     except Exception as error:
         shown["Imported"] = {"refused": reason(error)}
-    return name, shown, list(attempts)
+    return name, shown, list(troubles)
 
 
 def in_workers(task, pages: pathlib.Path, names: list[str], *, processes: int, ignore: bool) -> dict:
@@ -275,9 +291,9 @@ def in_workers(task, pages: pathlib.Path, names: list[str], *, processes: int, i
     with ProcessPoolExecutor(processes, multiprocessing.get_context("fork"), start_worker, (ignore,)) as pool:
         try:
             done = {}
-            for name, result, tried in pool.map(task, [pages] * len(names), names):
-                if tried:
-                    raise Refused(f"The page {name} tried to reach out ({', '.join(sorted(set(tried)))}), "
+            for name, result, why in pool.map(task, [pages] * len(names), names):
+                if why:
+                    raise Refused(f"The page {name} stopped the run ({', '.join(sorted(set(why)))}), "
                                   "so nothing was scored.")
                 done[name] = result
             return done
@@ -296,7 +312,9 @@ def our_code() -> dict:
 
     def git(*arguments):
         return subprocess.run(["git", *arguments], cwd=here, capture_output=True, text=True, check=True).stdout.strip()
-    return {"commit": git("rev-parse", "HEAD"), "changed": bool(git("status", "--porcelain", "--", "platform_app"))}
+    files = b"".join(path.read_bytes() for path in sorted((here / "platform_app").rglob("*.py")))
+    return {"commit": git("rev-parse", "HEAD"), "changed": bool(git("status", "--porcelain", "--", "platform_app")),
+            "digest": hashlib.sha256(files).hexdigest()}
 
 
 def page_names(pages: pathlib.Path) -> tuple[list[str], list[str]]:
@@ -355,8 +373,10 @@ def run(*, ignore: bool, processes: int) -> pathlib.Path:
     report = {"format": FORMAT, "bias": f"{BIAS} {LIBRARY_NOTE}", "code": code, "pages_commit": COMMIT,
               "library_version": evaluation._package_version("recipe-scrapers"), "ignore_credential_check": ignore,
               "counts": totals(results), "without_expected_answer": unanswered, "pages": results}
-    name = code["commit"][:12] + ("-changed" if code["changed"] else "") + ("-no-credential-check" if ignore else "")
-    path = root / "reports" / f"{name}.json"
+    # Whatever sets two runs apart is in the name, so the one before is still there to compare with.
+    name = [code["commit"][:12], *([f"changed-{code['digest'][:8]}"] if code["changed"] else []),
+            f"library-{report['library_version']}", *(["no-credential-check"] if ignore else [])]
+    path = root / "reports" / f"{'-'.join(name)}.json"
     path.parent.mkdir(exist_ok=True)
     part = path.with_suffix(f".{os.getpid()}.part")
     part.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
@@ -411,9 +431,9 @@ def changes(before: dict, after: dict) -> list[tuple[str, dict[str, list[str]]]]
             "other reason": [name for name, old, new in pairs
                              if old["refused"] and new["refused"] and old["refused"] != new["refused"]]}))
         for row, (label, good, _) in ROWS.items():
-            # A refused page shows no wrong number.
+            # A page that is now refused shows no wrong number, which is not better.
             moved = [(name, bool(new[row])) for name, old, new in pairs
-                     if row in new and bool(old[row]) != bool(new[row])]
+                     if row in new and new[row] is not None and bool(old[row]) != new[row]]
             found.append((f"{title} · {label}", {
                 "better": [name for name, value in moved if value == good],
                 "worse": [name for name, value in moved if value != good]}))
