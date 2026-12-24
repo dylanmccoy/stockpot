@@ -4,8 +4,8 @@ from fastapi import Depends, HTTPException, Query
 from platform_app import food_redirects, preferences
 from platform_app.database import read_transaction
 from platform_app.measurement_evidence import (
-    AccountingPreference, ObservationInput, list_evidence, recipe_candidates, save_accounting,
-    save_evidence, usable_evidence,
+    AccountingList, AccountingPreference, EvidenceList, ObservationInput, SavedAccounting, SavedEvidence,
+    list_evidence, recipe_candidates, save_accounting, save_evidence, usable_evidence,
 )
 from platform_app.measurements import Presentation, SumRequest, Temperature, present, present_temperature
 from platform_app.preference_subjects import PERSONAL_UNITS
@@ -15,21 +15,21 @@ from platform_app.units import sum_amounts
 
 
 def install(app, authenticate, engine):
-    @app.get("/api/measurements/accounting")
+    @app.get("/api/measurements/accounting", responses={200: {"model": AccountingList}})
     def accounting_preferences(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"preferences": preferences.accounting_units(connection, actor)}
 
-    @app.post("/api/measurements/accounting")
+    @app.post("/api/measurements/accounting", responses={200: {"model": SavedAccounting}})
     def remember_accounting(payload: AccountingPreference, actor=Depends(authenticate)):
         return save_accounting(engine, actor, payload)
 
-    @app.get("/api/measurements/evidence")
+    @app.get("/api/measurements/evidence", responses={200: {"model": EvidenceList}})
     def measurement_evidence(food: str | None = Query(default=None, max_length=300), actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"evidence": list_evidence(connection, actor, food)}
 
-    @app.post("/api/measurements/evidence")
+    @app.post("/api/measurements/evidence", responses={200: {"model": SavedEvidence}})
     def record_measurement_evidence(payload: ObservationInput, actor=Depends(authenticate)):
         return save_evidence(engine, actor, payload)
 

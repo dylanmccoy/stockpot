@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { startedAt, type CookReview, type ReviewLine } from "./cookSessionApi";
+import {
+  startedAt,
+  type CookEdit,
+  type CookReview,
+  type ReviewLine,
+} from "./cookSessionApi";
 import {
   FreshPortions,
   NEW,
@@ -267,7 +272,7 @@ export function MealCompletion({
       // Recording accepts every estimate it is not told to leave, and this screen says which ones it leaves.
       edits: listed(review!)
         .filter(({ key, line }) => edits[key] || line.needs_approval)
-        .map(({ key, scope, line }) => {
+        .map(({ key, scope, line }): CookEdit => {
           const edit = edits[key] ?? NONE;
           return {
             scope_id: scope,

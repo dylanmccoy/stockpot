@@ -1,0 +1,70 @@
+{
+ "evidence saved": [
+  200,
+  "{\"id\":\"ID0\",\"food\":\"Flour\",\"food_id\":null,\"state\":\"sifted\",\"form\":\"\",\"convention\":\"metric\",\"basis\":\"consumption\",\"context\":\"level\",\"source\":\"kitchen scale\",\"from_amount\":{\"kind\":\"measured\",\"value\":\"1\",\"min\":null,\"max\":null,\"unit\":\"cup\",\"approximate\":false},\"to_amount\":{\"kind\":\"measured\",\"value\":\"120\",\"min\":null,\"max\":null,\"unit\":\"g\",\"approximate\":false},\"certainty\":\"exact\",\"provenance\":\"measured\",\"unit_kind\":null,\"package_size\":null,\"supersedes\":null,\"version\":\"food-evidence-1\"}"
+ ],
+ "evidence repeated": [
+  200,
+  "{\"basis\":\"consumption\",\"certainty\":\"exact\",\"context\":\"level\",\"convention\":\"metric\",\"food\":\"Flour\",\"food_id\":null,\"form\":\"\",\"from_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"cup\",\"value\":\"1\"},\"id\":\"ID0\",\"package_size\":null,\"provenance\":\"measured\",\"source\":\"kitchen scale\",\"state\":\"sifted\",\"supersedes\":null,\"to_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"g\",\"value\":\"120\"},\"unit_kind\":null,\"version\":\"food-evidence-1\"}"
+ ],
+ "evidence as written": [
+  200,
+  "{\"id\":\"ID1\",\"food\":\"Flour\",\"food_id\":null,\"state\":\"sifted\",\"form\":\"\",\"convention\":\"metric\",\"basis\":\"consumption\",\"context\":\"level\",\"source\":\"kitchen scale\",\"from_amount\":{\"kind\":\"measured\",\"value\":\"1\",\"min\":null,\"max\":null,\"unit\":\"cup\",\"source_unit\":\"cups\",\"approximate\":false},\"to_amount\":{\"kind\":\"measured\",\"value\":\"120\",\"min\":null,\"max\":null,\"unit\":\"g\",\"approximate\":false},\"certainty\":\"exact\",\"provenance\":\"measured\",\"unit_kind\":null,\"package_size\":null,\"supersedes\":null,\"version\":\"food-evidence-1\"}"
+ ],
+ "evidence of a package": [
+  200,
+  "{\"id\":\"ID2\",\"food\":\"Fixture flour\",\"food_id\":\"ID3\",\"state\":\"sifted\",\"form\":\"\",\"convention\":\"metric\",\"basis\":\"consumption\",\"context\":\"level\",\"source\":\"kitchen scale\",\"from_amount\":{\"kind\":\"measured\",\"value\":\"1\",\"min\":null,\"max\":null,\"unit\":\"cup\",\"approximate\":false},\"to_amount\":{\"kind\":\"measured\",\"value\":\"120\",\"min\":null,\"max\":null,\"unit\":\"g\",\"approximate\":false},\"certainty\":\"exact\",\"provenance\":\"measured\",\"unit_kind\":\"package\",\"package_size\":{\"kind\":\"measured\",\"value\":\"400\",\"min\":null,\"max\":null,\"unit\":\"g\",\"approximate\":false},\"supersedes\":null,\"version\":\"food-evidence-1\"}"
+ ],
+ "evidence corrected": [
+  200,
+  "{\"id\":\"ID4\",\"food\":\"Flour\",\"food_id\":null,\"state\":\"sifted\",\"form\":\"\",\"convention\":\"metric\",\"basis\":\"consumption\",\"context\":\"level\",\"source\":\"kitchen scale\",\"from_amount\":{\"kind\":\"measured\",\"value\":\"1\",\"min\":null,\"max\":null,\"unit\":\"cup\",\"approximate\":false},\"to_amount\":{\"kind\":\"measured\",\"value\":\"120\",\"min\":null,\"max\":null,\"unit\":\"g\",\"approximate\":false},\"certainty\":\"exact\",\"provenance\":\"measured\",\"unit_kind\":null,\"package_size\":null,\"supersedes\":\"ID0\",\"version\":\"food-evidence-1\"}"
+ ],
+ "evidence corrected twice": [
+  409,
+  "{\"detail\":{\"code\":\"evidence_changed\",\"message\":\"Evidence changed or belongs to another household\"}}"
+ ],
+ "evidence repeated after a correction": [
+  200,
+  "{\"basis\":\"consumption\",\"certainty\":\"exact\",\"context\":\"level\",\"convention\":\"metric\",\"food\":\"Flour\",\"food_id\":null,\"form\":\"\",\"from_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"cup\",\"value\":\"1\"},\"id\":\"ID0\",\"package_size\":null,\"provenance\":\"measured\",\"source\":\"kitchen scale\",\"state\":\"sifted\",\"supersedes\":null,\"to_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"g\",\"value\":\"120\"},\"unit_kind\":null,\"version\":\"food-evidence-1\"}"
+ ],
+ "evidence with a used key": [
+  409,
+  "{\"detail\":{\"code\":\"key_reused\",\"message\":\"Idempotency key was used for different input\"}}"
+ ],
+ "evidence not valid": [
+  422,
+  "{\"detail\":{\"code\":\"invalid_request\",\"message\":\"Part of this request is missing or not valid.\",\"fields\":[{\"field\":\"convention\",\"message\":\"Input should be 'us_customary', 'metric' or 'uk'\"}]}}"
+ ],
+ "evidence of no known food": [
+  404,
+  "{\"detail\":{\"code\":\"not_found\",\"message\":\"Catalog item not found\"}}"
+ ],
+ "evidence listed": [
+  200,
+  "{\"evidence\":[{\"id\":\"ID1\",\"basis\":\"consumption\",\"certainty\":\"exact\",\"context\":\"level\",\"convention\":\"metric\",\"food\":\"Flour\",\"food_id\":null,\"form\":\"\",\"from_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"source_unit\":\"cups\",\"unit\":\"cup\",\"value\":\"1\"},\"package_size\":null,\"provenance\":\"measured\",\"source\":\"kitchen scale\",\"state\":\"sifted\",\"supersedes\":null,\"to_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"g\",\"value\":\"120\"},\"unit_kind\":null,\"version\":\"food-evidence-1\"},{\"id\":\"ID2\",\"basis\":\"consumption\",\"certainty\":\"exact\",\"context\":\"level\",\"convention\":\"metric\",\"food\":\"Fixture flour\",\"food_id\":\"ID3\",\"form\":\"\",\"from_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"cup\",\"value\":\"1\"},\"package_size\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"g\",\"value\":\"400\"},\"provenance\":\"measured\",\"source\":\"kitchen scale\",\"state\":\"sifted\",\"supersedes\":null,\"to_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"g\",\"value\":\"120\"},\"unit_kind\":\"package\",\"version\":\"food-evidence-1\"},{\"id\":\"ID4\",\"basis\":\"consumption\",\"certainty\":\"exact\",\"context\":\"level\",\"convention\":\"metric\",\"food\":\"Flour\",\"food_id\":null,\"form\":\"\",\"from_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"cup\",\"value\":\"1\"},\"package_size\":null,\"provenance\":\"measured\",\"source\":\"kitchen scale\",\"state\":\"sifted\",\"supersedes\":\"ID0\",\"to_amount\":{\"approximate\":false,\"kind\":\"measured\",\"max\":null,\"min\":null,\"unit\":\"g\",\"value\":\"120\"},\"unit_kind\":null,\"version\":\"food-evidence-1\"}]}"
+ ],
+ "unit saved": [
+  200,
+  "{\"food\":\"Flour\",\"food_id\":null,\"state\":\"sifted\",\"basis\":\"consumption\",\"unit\":\"g\"}"
+ ],
+ "unit repeated": [
+  200,
+  "{\"basis\":\"consumption\",\"food\":\"Flour\",\"food_id\":null,\"state\":\"sifted\",\"unit\":\"g\"}"
+ ],
+ "unit of a food": [
+  200,
+  "{\"food\":\"Fixture flour\",\"food_id\":\"ID3\",\"state\":\"sifted\",\"basis\":\"consumption\",\"unit\":\"g\"}"
+ ],
+ "unit with a used key": [
+  409,
+  "{\"detail\":{\"code\":\"key_reused\",\"message\":\"Idempotency key was used for different input\"}}"
+ ],
+ "unit not valid": [
+  422,
+  "{\"detail\":{\"code\":\"invalid_request\",\"message\":\"Food and unit cannot be blank\"}}"
+ ],
+ "units listed": [
+  200,
+  "{\"preferences\":[{\"food_key\":\"id:ID3\",\"state\":\"sifted\",\"basis\":\"consumption\",\"unit\":\"g\"},{\"food_key\":\"name:flour\",\"state\":\"sifted\",\"basis\":\"consumption\",\"unit\":\"g\"}]}"
+ ]
+}

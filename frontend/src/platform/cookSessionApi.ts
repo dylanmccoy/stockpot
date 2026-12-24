@@ -1,4 +1,4 @@
-import type { Document, Line } from "./api";
+import type { Body, Document, Line } from "./api";
 import type { ScaledInput } from "./EngineeringTable";
 import type { MealWarning } from "./mealApi";
 import {
@@ -54,10 +54,7 @@ export type TaskProgress = {
   added_passive_minutes: string;
 };
 /** Added to what was reported before. "0" where nothing changes. */
-export type TaskDelay = Pick<
-  TaskProgress,
-  "delay_minutes" | "added_active_minutes" | "added_passive_minutes"
->;
+export type TaskDelay = Omit<Body<"Delay">, "version">;
 /** Exact minutes, such as 5 or 5/2, as a number. */
 export function minutesOf(minutes: string) {
   const [over, under = "1"] = minutes.split("/");
@@ -86,13 +83,7 @@ export type Progress = {
   task_progress: TaskProgress[];
 };
 /** What the cook said about one tool that these tasks need: one at a time, or room for all at once. */
-export type EquipmentAnswer = {
-  task_ids: string[];
-  tool: string;
-  use: "exclusive" | "shared";
-  /** An oven's, for the tasks whose own is unclear. */
-  temperature: string | null;
-};
+export type EquipmentAnswer = Body<"EquipmentAnswer">;
 /** Tasks that need one tool at one moment, which no answer covers. The times are when all of them do. */
 export type EquipmentConflict = {
   cause: "temperature" | "unclear_temperature" | "capacity" | "same_tool";
@@ -102,13 +93,7 @@ export type EquipmentConflict = {
   finish_at: string | null;
 };
 /** When to cook. `ready_by_at` is null to start now. */
-export type ScheduleRequest = {
-  mode: "start_now" | "ready_by";
-  ready_by_at: string | null;
-  time_zone: string;
-  plating_minutes: string;
-  equipment_answers: EquipmentAnswer[];
-};
+export type ScheduleRequest = Omit<Body<"Schedule">, "version">;
 /** Why a task has no firm time. Times beside a reason are only the earliest. */
 export type NoTime =
   | "not_worked_out"
@@ -375,13 +360,7 @@ export type RecordedOutput = SplitAmounts &
     } | null;
   };
 /** How the cook split what one batch made. The server adds nothing up. */
-export type SentOutput = SplitAmounts & {
-  scope_id: string;
-  credit:
-    | { food_id: string }
-    | { new_food: { name: string; mode: "quantity" } }
-    | null;
-};
+export type SentOutput = Body<"platform_app__meal_outputs__Output">;
 /** A dish or batch of a review or record, which can hold only some of the meal. */
 type CookedScope<L, O> = Scope & {
   dish_title: string;
@@ -419,15 +398,7 @@ export type CookRecordSummary = Pick<
   partial: boolean;
 };
 /** What the cook changed about one reviewed line. */
-export type CookEdit = {
-  scope_id: string;
-  line_id: string;
-  amount: string | null;
-  skip: boolean;
-  /** Only for a line that needs approval. Left out, an estimate is taken. */
-  accept_estimate?: boolean;
-  note: string;
-};
+export type CookEdit = Body<"platform_app__meal_completion__Edit">;
 
 /** What to call each dish and batch of one record, by scope, without the rest of the cook session. */
 export function scopeNames(scopes: CookRecord["scopes"]) {

@@ -700,7 +700,7 @@ def test_a_gap_is_closed_only_by_a_merged_pr(repo, finished):
     assert repo.run("preflight", "F05", cwd=tree)[0] == 0
 
 
-def test_a_new_platform_module_needs_a_map_row(repo, finished):
+def test_a_new_platform_module_needs_a_map_row(repo, npm, finished):
     tree, _ = finished
     folder = "backend/platform_app/"
     repo.commit(tree, "F05: Module", {
@@ -746,7 +746,7 @@ def test_preflight_reports_broken_code_and_failing_changed_tests(repo, finished)
     assert "FAIL Changed backend tests" in out and "test_more" in out
 
 
-def test_preflight_reports_a_type_error_in_checked_code(repo, finished):
+def test_preflight_reports_a_type_error_in_checked_code(repo, npm, finished):
     tree, _ = finished
     repo.commit(tree, "F05: Mistype", {
         "backend/platform_app/AGENTS.md": "# Map\n\n[`amount`](amount.py)\n",
@@ -755,6 +755,133 @@ def test_preflight_reports_a_type_error_in_checked_code(repo, finished):
     code, out = repo.run("preflight", "F05", cwd=tree)
     assert code == 1
     assert "FAIL Python types" in out and "amount.py:2" in out
+
+
+# API types and merge order
+
+TYPES = "frontend/src/platform/apiSchema.d.ts"
+
+
+@pytest.fixture
+def npm(repo):
+    """Stand-ins for npm and npx. Here the API types are current if they give the number of files in `routes`."""
+    scripts = {"api:check": 'test "$(cat src/platform/apiSchema.d.ts)" = "$(ls ../backend/platform_app/routes | wc -l)" || { echo "Run npm run api:types"; exit 1; }',
+               "typecheck": "! grep -r broken src"}
+    cases = "".join(f"{name}) {command};;\n" for name, command in scripts.items())
+    (repo.gh / "npm").write_text(f'#!/bin/sh\ncase "$3" in\n{cases}esac\n')
+    # ESLint warns about a file that it ignores, and a warning fails.
+    (repo.gh / "npx").write_text('#!/bin/sh\ncase "$*" in eslint*apiSchema*|*eslint*apiSchema*) echo ignored; exit 1;; esac\n')
+    for name in ("npm", "npx"):
+        (repo.gh / name).chmod(0o755)
+    repo.on_main("Client", {TYPES: "1\n", "backend/platform_app/routes/one.txt": "", "frontend/src/screen.ts": "", "shared.txt": "a\n"})
+    tool = repo.root / "frontend/node_modules/.bin/openapi-typescript"
+    tool.parent.mkdir(parents=True)
+    tool.touch()
+    (repo.root / "backend/.venv").mkdir()
+
+
+def pull_request(repo, number, files):
+    """A PR on its own copy of main, as GitHub keeps it."""
+    git(repo.root, "checkout", "-q", "--detach", "origin/main")
+    sha = repo.commit(repo.root, f"PR {number}", files)
+    git(repo.root, "push", "-q", "origin", f"HEAD:refs/pull/{number}/head")
+    git(repo.root, "checkout", "-q", "main")
+    return sha
+
+
+def route(name, count):
+    return {TYPES: f"{count}\n", f"backend/platform_app/routes/{name}.txt": ""}
+
+
+def test_preflight_stops_on_stale_api_types(repo, npm, finished):
+    tree, _ = finished
+    module = {"backend/platform_app/AGENTS.md": "# Map\n\n[`main`](main.py)\n", "backend/platform_app/main.py": "x = 1\n"}
+    repo.commit(tree, "F05: Route", {**module, "backend/platform_app/routes/two.txt": ""})
+    code, out = repo.run("preflight", "F05", cwd=tree)
+    assert code == 1
+    assert "FAIL API types · exit 1\n      Run npm run api:types" in out
+    assert (tree / TYPES).read_text() == "1\n" and not git(tree, "status", "--porcelain")
+
+
+def test_preflight_checks_api_types_after_a_package_change(repo, npm, finished):
+    tree, _ = finished
+    repo.commit(tree, "F05: Route", {"backend/platform_app/routes/two.txt": ""})
+    for name in ("backend/uv.lock", "frontend/package.json", "frontend/package-lock.json", "backend/platform_app/foods.csv"):
+        assert "npm run api:types" in ticket_workflow.code_gates(tree, [name])["API types"]
+    assert "API types" not in ticket_workflow.code_gates(tree, ["backend/platform_app/AGENTS.md"])
+
+
+def test_preflight_accepts_regenerated_api_types(repo, npm, finished):
+    tree, _ = finished
+    repo.commit(tree, "F05: Route", {**route("two", 2), "frontend/src/screen.ts": "export {};\n"})
+    _, out = repo.run("preflight", "F05", cwd=tree)
+    assert {"ok   API types", "ok   Types", "ok   Frontend lint"} <= set(out.splitlines())
+
+
+def test_merges_names_the_pr_that_breaks_the_types(repo, npm):
+    pull_request(repo, 1, route("two", 2))
+    pull_request(repo, 2, route("three", 2))
+    pull_request(repo, 3, {"frontend/src/screen.ts": "broken\n"})
+    for each in ("1", "2"):
+        assert repo.run("merges", each) == (0, f"ok   #{each}\n\nThese can merge in this order\n")
+    # Both say 2, so Git merges them without a conflict.
+    code, out = repo.run("merges", "1", "2", "3")
+    assert (code, out.splitlines()[:2]) == (1, ["ok   #1", "FAIL #2 · exit 1"]) and "npm run api:types" in out
+    code, out = repo.run("merges", "1", "3")
+    assert code == 1 and "FAIL #3" in out and "screen.ts" in out
+
+
+def test_merges_names_the_pr_that_conflicts(repo, npm):
+    pull_request(repo, 1, {"shared.txt": "b\n"})
+    pull_request(repo, 2, {"shared.txt": "c\n"})
+    conflict = (1, "ok   #1\nFAIL #2 · conflicts in shared.txt\n")
+    assert repo.run("merges", "1", "2") == conflict
+    # GitHub does not know this setting, so it refuses the merge all the same.
+    repo.on_main("Union", {".gitattributes": "shared.txt merge=union\n"})
+    assert repo.run("merges", "1", "2") == conflict
+    assert repo.run("merges", "9") == (2, "There is no PR #9\n")
+
+
+def test_merges_reads_each_pr_while_others_fetch(repo, npm, monkeypatch):
+    pull_request(repo, 1, {"shared.txt": "b\n"})
+    repo.on_main("Later", {"shared.txt": "c\n"})
+    plain = ticket_workflow.run
+
+    def busy(*command, cwd=None):
+        if "merge-tree" in command:
+            git(repo.root, "fetch", "-q", "origin")
+        return plain(*command, cwd=cwd)
+
+    monkeypatch.setattr(ticket_workflow, "run", busy)
+    assert repo.run("merges", "1") == (1, "FAIL #1 · conflicts in shared.txt\n")
+
+
+def test_merges_blames_no_pr_for_what_is_wrong_already(repo, npm):
+    pull_request(repo, 1, {"other.txt": ""})
+    repo.on_main("Stale", {"backend/platform_app/routes/two.txt": ""})
+    code, out = repo.run("merges", "1")
+    assert code == 1 and "FAIL origin/main, before any PR" in out and "#1" not in out
+    (repo.root / "frontend/node_modules/.bin/openapi-typescript").unlink()
+    code, out = repo.run("merges", "1")
+    assert code == 2 and "npm ci" in out
+
+
+def test_merges_changes_no_branch_or_worktree(repo, npm):
+    pull_request(repo, 1, route("two", 2))
+    (repo.root / "shared.txt").write_text("unsaved")
+
+    def state():
+        return [git(repo.root, *args) for args in (("for-each-ref",), ("status", "--porcelain"), ("worktree", "list"), ("ls-remote", "origin"))]
+
+    before = state()
+    assert repo.run("merges", "1")[0] == 0
+    assert state() == before and not repo.calls("pr")
+
+
+def test_merges_says_when_a_pr_has_other_packages(repo, npm):
+    pull_request(repo, 1, {"frontend/package-lock.json": "{}"})
+    code, out = repo.run("merges", "1")
+    assert code == 0 and "the answer may be wrong: frontend/package-lock.json" in out
 
 
 # cleanup

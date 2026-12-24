@@ -7,8 +7,10 @@ import {
   type Candidate,
   type Convention,
   type Evidence,
+  type EvidenceInput,
   type Provenance,
 } from "./measurementApi";
+import type { Body } from "./api";
 import { usePanelRequest } from "./usePanelRequest";
 
 const measured = (value: string | null, unit: string | null): Amount => ({
@@ -19,23 +21,24 @@ const measured = (value: string | null, unit: string | null): Amount => ({
   max: null,
   approximate: false,
 });
-const initial = () => ({
-  food: "",
-  food_id: null as string | null,
-  state: "",
-  form: "",
-  convention: "us_customary" as Convention,
-  context: "",
-  source: "",
-  unit_kind: null as "item" | "package" | null,
-  package_size: null as Amount | null,
-  basis: "consumption" as Basis,
-  from_amount: measured(null, null),
-  to_amount: measured(null, null),
-  certainty: "exact" as "exact" | "estimated",
-  provenance: "measured" as Provenance,
-  supersedes: null as string | null,
-});
+const initial = () =>
+  ({
+    food: "",
+    food_id: null as string | null,
+    state: "",
+    form: "",
+    convention: "us_customary" as Convention,
+    context: "",
+    source: "",
+    unit_kind: null as "item" | "package" | null,
+    package_size: null as Amount | null,
+    basis: "consumption" as Basis,
+    from_amount: measured(null, null),
+    to_amount: measured(null, null),
+    certainty: "exact" as "exact" | "estimated",
+    provenance: "measured" as Provenance,
+    supersedes: null as string | null,
+  }) satisfies EvidenceInput;
 
 export function MeasurementEvidencePanel() {
   const [open, setOpen] = useState(false);
@@ -419,7 +422,7 @@ export function MeasurementEvidencePanel() {
                   state,
                   basis,
                   unit,
-                });
+                } satisfies Body<"AccountingPreference">);
                 if (saved) setMessage("Accounting unit saved.");
               });
             }}

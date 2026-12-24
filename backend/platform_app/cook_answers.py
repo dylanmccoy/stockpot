@@ -25,7 +25,7 @@ def _no_flag(value):
 Rating = Annotated[Literal[5, 3, 1], BeforeValidator(_no_flag)]
 
 
-class Dish(StrictModel):
+class DishAnswer(StrictModel):
     scope_id: meals.Identity
     rating: Rating | None = None
     note: str | None = Field(default=None, max_length=4000)
@@ -43,7 +43,7 @@ class Leftovers(StrictModel):
 class Answers(StrictModel):
     """Every answer is optional, so a cook can press Done at once."""
 
-    dishes: list[Dish] = Field(default_factory=list, max_length=1000)
+    dishes: list[DishAnswer] = Field(default_factory=list, max_length=1000)
     ran_out: list[meals.Identity] = Field(default_factory=list, max_length=15000)
     leftovers: list[Leftovers] = Field(default_factory=list, max_length=1000)
 
