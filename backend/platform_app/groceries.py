@@ -349,7 +349,7 @@ def credit(c, actor, operation_id, food, purchase, *, unit=None, state="", basis
         version=row["version"] if row else 0,
         unit=unit or "g", state=state, basis=basis, amount=None if amount is None else str(amount),
         reason="Received purchase " + purchase)
-    return stock.write(c, actor, added, exact, tracking)[0]
+    return stock.change(c, actor, added) if exact is None and tracking is None else stock.write(c, actor, added, exact, tracking)[0]
 
 
 def receive_line(c, actor, operation_id, line, entry, purchase, now):
