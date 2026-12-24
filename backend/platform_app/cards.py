@@ -28,6 +28,7 @@ SEARCHES = 6  # Fields to look for in the lists of one page.
 
 
 # Text without any of these needs no parser.
+ICON_NAME = re.compile(r"<(?:title|desc)\b[^<>]*>[^<]*(?=</(?:title|desc)\b)", re.I)
 MARKUP = re.compile(r"<|&[#a-z]", re.I)
 
 
@@ -74,6 +75,13 @@ def divided(soup):
         return numbered(lines[0])
     counted = [re.match(rf"{n}\s?[.)]\s*(?=[^\W\d_])", line) for n, line in enumerate(lines, 1)]
     return [line[found.end():] for found, line in zip(counted, lines)] if all(counted) else lines
+
+
+def without_icon_names(html):
+    """The page without the names that its drawn icons have, such as "Info". Nobody sees them, but a reader of the
+    page's data takes them for the first word of an ingredient."""
+    body = re.search(r"<body\b", html, re.I)
+    return html if not body else html[:body.start()] + ICON_NAME.sub(lambda found: found[0][:found[0].index(">") + 1], html[body.start():])
 
 
 def numbered(text):
@@ -513,6 +521,8 @@ def cleaned(entry, card, tools):
     names = set(names_in(recipe.get("recipeInstructions"))) | {card_lines.key(line["group"]) for line in doc["steps"] if line.get("group")}
     foods = {card_lines.key(line["text"]) for line in ingredients} | {card_lines.key(line.text) for line in shown}
     steps, shown_steps = page_lines.steps(doc["steps"], runs["steps"], names, foods)
+    sections = [line.get("group") for line in ingredients] + [line.group for line in shown]
+    steps = page_lines.going_on(steps, {card_lines.key(name) for name in sections if name})
     data = {**doc, "ingredients": ingredients, "steps": steps}
     card = with_lines({**card, "lines": runs}, {"ingredients": shown, "steps": shown_steps})
     card = with_lines(card, {"ingredients": shown, "steps": page_lines.beside_one_text(steps, shown_steps)}, role="line")
@@ -556,7 +566,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
     if media_type != "text/html":
         return fallback, {**evidence, "version": VERSION,
                           "candidates": [{"title": fallback["title"], "document": fallback}], "selected": 0}
-    html = raw.decode("utf-8-sig")
+    html = without_icon_names(raw.decode("utf-8-sig"))
     soup = BeautifulSoup(html, "html.parser")
     metadata = []  # Per recipe in the page data: our reading, its source, the data itself and its servings and time.
     structured_sources = []

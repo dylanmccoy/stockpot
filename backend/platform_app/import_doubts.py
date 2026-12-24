@@ -9,7 +9,7 @@ import hashlib
 import re
 from typing import Literal, NamedTuple
 
-from platform_app import card_lines, step_details
+from platform_app import card_lines, page_lines, step_details
 from platform_app.cards import LABELS, STEP_LABEL
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode, uid
@@ -33,7 +33,13 @@ _HEADING = re.compile(
     r"(?:(?:recipe|cook['’]?s|chef['’]?s|baker['’]?s)\s+)?(?:notes?|tips?|nutrition(?:al)?(?:\s+(?:facts|information|info|values?))?(?:\s*\(.*\))?|"
     r"equipment|tools|storage|substitutions?|variations?|faqs?|comments?|reviews?|ingredients?|directions?|instructions?|method|"
     r"preparation)|(?:for\s+)?(?:dough|topping|filling|sauce|icing|frosting|glaze|marinade|dressing|garnish|crust|batter)s?|"
-    r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
+    r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|to\s+make\s+the(?:\s+[^\W\d_]+){1,3}|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
+
+
+# "12-18 months." is the end of the step before it.
+_ONLY_A_TIME = re.compile(r"\W*\d[\d\s/.,–-]*[^\W\d_]+\W*")
+# "Looking for more soups?" is the title of something else and no step.
+_QUESTION = re.compile(r"[^.!?]+\?\s*")
 
 
 class Doubt(NamedTuple):
@@ -251,8 +257,10 @@ def reasons(draft, evidence, media_type, *, earlier):
         "no_page_data": media_type == "text/html" and not chosen.get("structured_source"),
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
         "line_without_words": not all(_WORD.search(text) for text in lines) or any(
-            _only_an_amount(line["text"]) for line in draft["ingredients"]),
-        "heading_as_line": any(_is_heading(text) for text in lines),
+            _only_an_amount(line["text"]) for line in draft["ingredients"]) or any(
+            _ONLY_A_TIME.fullmatch(line["text"]) for line in draft["steps"]),
+        "heading_as_line": any(_is_heading(text) for text in lines) or any(_QUESTION.fullmatch(line["text"]) for line in draft["steps"]),
+        "tools_among_ingredients": any(page_lines.names_tools(title) for title in _sections(draft)),
         "steps_run_together": bool(chosen.get("steps_run_together")) and len(draft["steps"]) == 1,
         "repeated_lines": any(_repeats(draft[field]) > 1 for field in FIELDS),
     }
@@ -309,6 +317,12 @@ def _only_an_amount(text):
 def _is_heading(text):
     return bool(_WORD.search(text)) and (
         text.rstrip().endswith(":") or bool(STEP_LABEL.fullmatch(text) or _HEADING.fullmatch(text.strip(" *#-–—."))))
+
+
+def _sections(draft):
+    """The section names of the ingredients. A draft that is not saved yet has them on its lines."""
+    names = {group["id"]: group["title"] for group in draft.get("ingredient_groups") or []}
+    return {names.get(line["group"], line["group"]) for line in draft["ingredients"] if line.get("group")}
 
 
 def _repeats(lines):

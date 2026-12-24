@@ -36,6 +36,10 @@ TOOLS = re.compile(
     r"(?:\s+(?:needed|required|used|list|de cuisine|de cocina|(?:for|you.ll need|you need|to make)\b.{0,40}))?", re.I)
 
 
+# Such a section has mostly tools, but it can name food too.
+EXTRAS = re.compile(r"extra (?:nodig|benodigd)|(?:dit heb je )?(?:verder|ook|nog) nodig", re.I)
+
+
 # "Ingredients for 6 cakes" above the first one.
 OF_THE_LIST = re.compile(r"(?:ingredi[eë]n\w*|ingr[ée]dients?|zutaten)(?:\s+(?:for|per|für|voor|pour|para)\s.{1,30})?\s*:?", re.I)
 
@@ -210,7 +214,10 @@ def find(spans, texts, *, steps, taken):
             parts.append((span, each))
     if not steps and 4 * sum(_is_sentence(each.text) for _, each in parts) > len(parts):
         return None  # The list went on into the method.
-    lines = _as_the_data_says(texts, whole(parts, steps=steps), items=items, steps=steps)
+    # The data's last step can go on into the text behind the list, such as "Links:" and a link.
+    end = max((n for n in range(start, last + 1) if spans[n]["kind"] == "item"), default=last)
+    behind = [own for span in spans[end + 1:end + 1 + NEAR] if steps and items and span["kind"] != "item" and len(own := key(span["text"][:4000])) >= 12]
+    lines = _as_the_data_says(texts, whole(parts, steps=steps), items=items, steps=steps, behind=behind)
     if len({each.group for each in lines}) == 1:
         lines = [each._replace(group=None) for each in lines]  # The name of the whole list, such as "Procedure".
     kept = {locator for each in lines for locator in each.locators}
@@ -224,11 +231,12 @@ def section(heading):
     return None if is_step_number(name) else name
 
 
-def _as_the_data_says(texts, page, *, items, steps):
+def _as_the_data_says(texts, page, *, items, steps, behind=()):
     """The lines of a list that only its likeness to the data found, so its parts can be badly divided.
 
     A line that says less than its data, or more beside an amount that is the same, stands for the data. What stays
-    different is another amount, an amount that the data lacks, and a list item that the data does not have.
+    different is another amount, an amount that the data lacks, a list item that the data does not have, and the text
+    `behind` the list that the data has in its last step.
     """
     result, done = [], 0
     for ours, theirs in [*card_lines.pairs(texts, [each.text for each in page]), (range(0), range(len(page), len(page)))]:
@@ -244,7 +252,8 @@ def _as_the_data_says(texts, page, *, items, steps):
         elif key(told) == key(shown) and (steps or len(ours) == len(lines)):
             result += lines if len(lines) != len(ours) else [
                 each._replace(text=texts[n]) for n, each in zip(ours, lines)] if _amounts(told) == _amounts(shown) else lines
-        elif len(ours) > 1 or _differs(told, shown) or steps and len(key(shown)) > len(key(told)) + 12:
+        elif (len(ours) > 1 or _differs(told, shown) or steps and len(key(shown)) > len(key(told)) + 12
+              or any(own in key(told) and own not in key(shown) for own in behind)):
             result += lines if len(ours) > 1 or steps else [_join(lines)]
         else:
             result.append(_join(lines)._replace(text=told))
@@ -388,6 +397,12 @@ def _more_sections(spans, label, start, first, last):
 
 
 # What is not the recipe
+
+def names_tools(heading):
+    """Whether a heading is one of kitchen tools, or of things that are mostly tools."""
+    name = heading.strip(" :.!*")
+    return bool(TOOLS.fullmatch(name) or EXTRAS.fullmatch(name))
+
 
 def tools(spans, texts):
     """The keys of these lines that the page lists as kitchen tools and nowhere else."""
@@ -577,6 +592,19 @@ def steps(data, page, names, ingredients):
         if n in inside or not around:
             kept.append(each)
     return data, kept
+
+
+def going_on(steps, sections):
+    """The steps, with the ones after "Dough" in that section too, when the data names only the first step of each part
+    and all these names are sections of the ingredients."""
+    named = [each["group"] for each in steps if each.get("group")]
+    if not named or len(set(named)) < len(named) or not {key(name) for name in named} <= sections:
+        return steps
+    result, group = [], None
+    for each in steps:
+        group = each.get("group") or group
+        result.append({**each, "group": group} if group else each)
+    return result
 
 
 # "Step 2Meanwhile" is a number and a step without a space. In "Step 25 eggs" the number could be the step's.

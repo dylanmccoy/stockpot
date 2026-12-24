@@ -166,6 +166,15 @@ def test_what_stands_beside_one_text_of_steps():
     assert "Beat the sugar with the milk." in icing.steps or not icing.clear
 
 
+def test_text_behind_the_list_is_not_quietly_part_of_the_last_step():
+    links = "Links: Chicken soup, great for a cold day!"
+    for after in ("<p>Links:</p><p>Chicken soup, great for a cold day!</p>", f"<div>{links}</div>"):
+        read = Import(page(data(steps=[MIX, f"{BAKE} {links}"]), after=after))
+        assert not read.clear
+    # Text that the page shows nowhere is the data's own.
+    assert Import(page(data(steps=[MIX, f"{BAKE} Then let it cool on a rack."]))).steps[0] == MIX
+
+
 # --- Steps --------------------------------------------------------------------
 
 @pytest.mark.parametrize("method", [
@@ -226,10 +235,37 @@ def test_section_names_stay_on_their_lines():
         {"@type": "HowToStep", "name": "Make the dough", "text": MIX}]}
     assert Import(f"<html>{data(steps=[inside])}<h1>Bun</h1></html>").sections("steps") == [("Dough", MIX)]
 
+    # The data names only the first step of each part.
+    parts = [{"@type": "HowToStep", "name": "Dough", "text": MIX}, BAKE, {"@type": "HowToStep", "name": "Top", "text": "Beat the sugar with the milk."}]
+    foods = "<h3>Dough</h3>" + items(FOODS) + "<h3>Top</h3>" + items(["50 g sugar"])
+    sectioned = Import(page(data([*FOODS, "50 g sugar"], parts), foods, [MIX, BAKE, "Beat the sugar with the milk."]))
+    assert [name for name, _ in sectioned.sections("steps")] == ["Dough", "Dough", "Top"]
+
     told = data(["For the dough:", FLOUR, "Fresh herbs", "For the top:", SALT])
     for html in (f"<html>{told}<h1>Bun</h1></html>", page(told, ["For the dough:", FLOUR, "Fresh herbs", "For the top:", SALT])):
         assert Import(html).sections() == [
             ("For the dough:", FLOUR), ("For the dough:", "Fresh herbs"), ("For the top:", SALT)]
+
+
+def test_a_line_that_is_none_makes_the_import_wait():
+    for last, code in (("Looking for more buns?", "heading_as_line"), ("To make the icing", "heading_as_line"), ("12-18 months.", "line_without_words")):
+        read = Import(page(data(steps=[MIX, BAKE, last]), steps=[MIX, BAKE, last]))
+        assert code in read.reasons, last
+        assert MIX in read.steps
+        assert BAKE in read.steps
+    for tools in ("Equipment", "Extra nodig"):
+        read = Import(page(data([FLOUR, SALT, "Baking tray"]), items(FOODS) + f"<h3>{tools}</h3>" + items(["Baking tray"]), heads=DUTCH))
+        assert "Baking tray" not in read.foods or "tools_among_ingredients" in read.reasons
+    assert Import(page(data(steps=[MIX, "Is it brown? Then take it out."]), steps=[MIX, "Is it brown? Then take it out."])).clear
+
+
+def test_the_name_of_an_icon_is_no_word_of_a_line():
+    icon = "<svg><title>Info</title><path d='M1'/></svg>"
+    food = lambda text: f'<li itemprop="recipeIngredient">{icon} {text}</li>'
+    html = ("<html><head><title>Bun</title></head><body itemscope itemtype='https://schema.org/Recipe'><h1 itemprop='name'>Bun</h1>"
+            f"<h2>Ingredients</h2><ul>{food(FLOUR)}{food(SALT)}</ul><h2>Directions</h2><ol itemprop='recipeInstructions'>"
+            f"<li>{MIX}</li><li>{BAKE}</li></ol></body></html>")
+    assert Import(html).foods == FOODS
 
 
 # --- Codes and brackets -------------------------------------------------------
