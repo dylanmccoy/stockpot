@@ -186,6 +186,33 @@ test("a typed amount waits for preview and clearing it returns to automatic", as
   expect(sent()).toEqual([{ ...pin, ...untouched }]);
 });
 
+test("a recipe's plan shows saved fractions as decimals and typed ones as typed", async () => {
+  const saved = { stock_amount: "59147/250", extra_amount: "5/2" };
+  const user = await open(
+    plan([linked("Left")], {
+      component_choices: [{ ...pin, ...untouched, ...saved }],
+    }),
+  );
+  const stock = screen.getByRole("textbox", {
+    name: "From stock for Left (g)",
+  });
+  const extra = screen.getByRole("textbox", {
+    name: "Extra to make for Left (g)",
+  });
+  expect(stock).toHaveValue("236.588");
+  expect(extra).toHaveValue("2.5");
+  for (const box of [stock, extra]) {
+    await user.clear(box);
+    await user.type(box, "3/10");
+    expect(box).toHaveValue("3/10");
+  }
+  request.mockResolvedValueOnce(plan([linked("Left")]));
+  await user.click(screen.getByRole("button", { name: "Preview plan" }));
+  expect(sent()).toEqual([
+    { ...pin, ...untouched, stock_amount: "3/10", extra_amount: "3/10" },
+  ]);
+});
+
 test("make all takes no explicit amount", async () => {
   const user = await open(
     plan([linked("Left")], {
