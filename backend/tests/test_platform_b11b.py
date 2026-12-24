@@ -4,17 +4,23 @@ Unless a test says otherwise, today is Thursday 24 December 2026 in UTC, whateve
 """
 from datetime import date, datetime, timedelta, timezone
 from itertools import count as numbers
+import json
+import time
 
 import pytest
 
 from platform_app import food_merge_undo, stock, stock_settings
 from tests.platform_fixtures import dish_of, meal, platform
-from tests.test_platform_b09 import EGG, eggs, summary, unmatched
+from tests.test_platform_b09 import EGG, eggs, fill, queries, summary, unmatched
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, track
 from tests.test_platform_e05a import archive, edit, everything
 from tests.test_platform_e05b import BUTTER, OIL, butter, choice, cook, either, line, picked
+from tests.test_platform_e07a import member
+from tests.test_platform_e09b import Kitchen as Pizza
 from tests.test_platform_h06 import cook_record, cooking, from_meal, leftovers, link, plan as plan_meal, record
+from tests.test_platform_h07 import add, change as change_item, done, kitchen, listed, pair, post, remove, tick
+from tests.test_platform_h09 import buy as put_in_stock, undo as undo_purchase
 
 URL = "/api/shopping-offers"
 WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY = (f"2026-12-{day}" for day in range(23, 28))
@@ -520,3 +526,216 @@ def test_only_the_way_it_is_tracked_now_counts(platform):
     assert soon(alice) == []
     count(alice, SALT, "500")
     assert soon(alice) == []
+
+
+def test_what_counts_as_a_purchase(platform, at):
+    alice = platform.register()
+    at("2026-12-20")
+    [lemons] = add(alice, {"name": "lemons", "food_id": LEMON, "amount": "2", "unit": "unit"}, key="first")
+    put_in_stock(alice, lemons, key="receive first")
+    at("2026-12-21")
+    change(alice, LEMON, "add", "1")
+    at("2026-12-22")
+    change(alice, LEMON, "recalibrate", "9")
+    change(alice, LEMON, "add", "1")
+    undo(alice, LEMON)
+    change(alice, LEMON, "remove", "9")
+    assert usual(alice) == []
+    at(WEDNESDAY)
+    change(alice, LEMON, "add", "1")
+    change(alice, LEMON, "remove", "1")
+    assert usual(alice) == [("Lemon", 3)]
+
+
+def test_an_undone_shopping_trip_is_no_purchase(platform, buy):
+    alice = platform.register()
+    buy(alice, LEMON, "2026-12-20", "2026-12-21")
+    [lemons] = add(alice, {"name": "lemons", "food_id": LEMON, "amount": "2", "unit": "unit"})
+    change(alice, LEMON, "remove", "2")
+    purchase = put_in_stock(alice, lemons)
+    assert usual(alice) == []
+    done(undo_purchase(alice, purchase))
+    done(remove(alice, listed(alice)["items"][0]))
+    buy(alice, LEMON, "2026-12-22")
+    change(alice, LEMON, "remove", "1")
+    assert usual(alice) == [("Lemon", 3)]
+
+
+def test_merged_foods_count_as_one(kitchen, pair, buy):
+    alice, (garden, market) = kitchen.client, pair
+    buy(alice, garden, "2026-12-01", "2026-12-08", unit="g")
+    buy(alice, market, "2026-12-08", "2026-12-16", unit="g")
+    change(alice, garden, "remove", "2", "g")
+    change(alice, market, "remove", "2", "g")
+    assert usual(alice) == [] and [status for _, status, _ in soon(alice, WEDNESDAY)] == ["out", "out"]
+    merge = kitchen.merge(garden, market)
+    name = kitchen.name(market)
+    assert usual(alice) == [(name, 3)] and soon(alice) == [(name, "out", None)]
+    [item] = add(alice, {"name": "Something green", "food_id": garden})
+    assert read(alice) == NOTHING
+    done(remove(alice, item))
+    kitchen.part(merge)
+    assert usual(alice) == [] and [status for _, status, _ in soon(alice)] == ["out", "out"]
+
+
+def test_a_merged_food_ran_out_when_both_had(kitchen, pair, at):
+    alice, (garden, market) = kitchen.client, pair
+    at("2026-10-01")
+    change(alice, garden, "add", "5", "g")
+    change(alice, garden, "remove", "5", "g")
+    change(alice, market, "add", "5", "g")
+    at("2026-12-01")
+    change(alice, market, "remove", "5", "g")
+    kitchen.merge(garden, market)
+    assert soon(alice) == [(kitchen.name(market), "out", None)]
+
+
+def test_leftovers_are_not_offered(platform):
+    alice = platform.register()
+    pizza = Pizza(alice)
+    pizza.record(pizza.keep())
+    dough = alice.get("/api/stock").json()["foods"]
+    name = next(each["name"] for each in dough if each["id"] == pizza.food)
+    held = {each["id"]: each["balances"] for each in dough}[pizza.food]
+    assert held and name not in [found for found, *_ in soon(alice)]
+    change(alice, pizza.food, "remove", str(int(held[0]["value"]) - 1), "g")
+    assert name not in [found for found, *_ in soon(alice)]
+    planned(alice, cook(alice, "Bread", line("1 g dough", choice("dough", pizza.food, "1"))))
+    assert name not in [found for found, *_ in soon(alice)], "The week uses up the last of it"
+    change(alice, pizza.food, "remove", "1", "g")
+    assert (name, "short", FRIDAY) in soon(alice)
+
+
+def test_food_on_the_list_is_not_offered(platform, buy):
+    alice = platform.register()
+    buy(alice, LEMON, "2026-12-20", "2026-12-21", "2026-12-22")
+    change(alice, LEMON, "remove", "3")
+    for title in ("Lemon tart", "Lemonade"):
+        planned(alice, cook(alice, title, line("1 lemon", choice("lemon", LEMON, "1", "unit"))))
+    found = read(alice)
+    assert [[each["food"]["id"] for each in found[part]] for part in ("buy_soon", "usual", "buy_too")] == [[LEMON]] * 3
+    assert found["buy_too"][0]["recipes"] == sorted(found["buy_too"][0]["recipes"], key=lambda each: each["title"]) and [
+        each["title"] for each in found["buy_too"][0]["recipes"]] == ["Lemon tart", "Lemonade"]
+    gone = {**NOTHING, "week": found["week"]}
+    for number, item in enumerate(({"name": "Something", "food_id": LEMON}, {"name": "LEMONS", "food_id": None})):
+        [saved] = add(alice, item, key=f"add {number}")
+        assert read(alice) == gone and [each["missing"] for each in gone["week"]] == [[{"food_id": LEMON, "name": "Lemon"}]] * 2
+        saved = done(tick(alice, saved, key=f"tick {number}"))
+        assert read(alice) == gone, "A ticked item is still to be received"
+        done(remove(alice, saved, key=f"remove {number}"))
+        assert read(alice) == found
+    add(alice, {"name": "Lemon juice", "food_id": None}, key="other")
+    assert read(alice) == found
+
+
+def test_buy_too_needs_two_recipes(platform):
+    alice = platform.register()
+    cook(alice, "Zesty tart", eggs())
+    assert read(alice)["buy_too"] == []
+    cook(alice, "Apple tart", eggs())
+    cook(alice, "Unsure tart", eggs(), unmatched())
+    cook(alice, "Two things", eggs(), butter("5"))
+    [found] = read(alice)["buy_too"]
+    assert (found["food"]["name"], [each["title"] for each in found["recipes"]]) == ("Egg", ["Apple tart", "Zesty tart"])
+    others = [("lemon", LEMON), ("jasmine rice", RICE), ("butter", BUTTER)]
+    for name, food in others:
+        for number in range(3 if food == RICE else 2):
+            cook(alice, f"{name} {number}", line(f"1 {name}", choice(name, food, "1", "unit")))
+    assert [each["food"]["name"] for each in read(alice)["buy_too"]] == ["Jasmine rice", "Butter", "Egg"]
+
+
+# Days, time and households
+
+
+@pytest.mark.parametrize("zone, today, moment, days", [
+    ("Pacific/Kiritimati", FRIDAY, "2026-12-24T10:30", 0), ("UTC", FRIDAY, "2026-12-24T10:30", 1),
+    ("Pacific/Pago_Pago", FRIDAY, "2026-12-24T10:30", 2), ("UTC", THURSDAY, "2026-12-26T10:30", 0),
+    ("America/New_York", "2026-03-10", "2026-03-08T04:30", 3), ("America/New_York", "2026-03-10", "2026-03-09T04:30", 1),
+    ("America/New_York", "2026-11-03", "2026-11-01T04:30", 2), ("America/New_York", "2026-11-03", "2026-11-02T04:30", 2)])
+def test_days_are_counted_in_the_browsers_zone(platform, buy, zone, today, moment, days):
+    alice = platform.register()
+    last = date.fromisoformat(today) - timedelta(days)
+    earlier = [(last - timedelta(gap)).isoformat() + "T18:00" for gap in (2, 1)] if days < 2 or zone != "UTC" else []
+    buy(alice, LEMON, *earlier, moment)
+    found = read(alice, today, zone)
+    if days:
+        assert found["buy_soon"][0]["reason"] == f"You buy it about every day. Last bought {days} day{'s' if days > 1 else ''} ago"
+    else:
+        assert found["buy_soon"] == [] and not found["usual"]
+
+
+def test_the_number_of_queries_does_not_grow(platform):
+    alice = platform.register()
+    counts, made = [], []
+    for rounds in (1, 5):
+        fill(platform, len(made) * 10, 3 * rounds, linked=True)
+        for _ in range(rounds):
+            number = len(made)
+            food = prepared_food(alice, f"Broth {number}", operation=f"broth {number}")
+            for _ in range(3):
+                change(alice, food, "add", "1", "g")
+            sauce = cook(alice, f"Sauce {number}", butter("10"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}}])
+            soup = cook(alice, f"Soup {number}", either("10"), components=[use(sauce, "50")])
+            dinner = meal(alice, [(soup, "1"), (soup, "2")], operation=f"meal {number}", name=f"Meal {number}")
+            edit(alice, soup, operation=f"edit {number}", title=f"Soup {number}, better")
+            planned(alice, soup, slot="lunch")
+            planned(alice, dinner, slot="lunch")
+            other = meal(alice, [(sauce, "1")], operation=f"other {number}", name=f"Sauces {number}")
+            session = from_meal(alice, other, key=f"cook meal {number}")
+            link(alice, planned(alice, other, SATURDAY), key=f"meal {number}", session=session["id"])
+            session = cooking(alice, sauce, key=f"cook {number}")
+            link(alice, planned(alice, sauce, SUNDAY), key=f"{number}", session=session["id"])
+            made.append(soup)
+        with queries(platform) as statements:
+            assert len(read(alice)["week"]) == 4 * len(made)
+        counts.append(len(statements))
+    assert counts[0] == counts[1] < 100
+
+
+def test_a_full_week_answers_in_time(platform):
+    """B11B-A17. The best of three reads, since other tests run beside this one."""
+    alice = platform.register()
+    fill(platform, 0, 300)
+    recipes = alice.get("/api/recipes").json()["recipes"][:21]
+    for number, made in enumerate(recipes):
+        planned(alice, made, (date(2026, 12, 24) + timedelta(number // 3)).isoformat(), ("breakfast", "lunch", "dinner")[number % 3])
+    took = []
+    for _ in range(3):
+        started = time.perf_counter()
+        shown = read(alice)
+        took.append(time.perf_counter() - started)
+        assert len(shown["week"]) == 21
+    print("best of three:", min(took))
+    assert min(took) <= 3, took
+
+
+def test_only_the_household_reads(platform, buy):
+    alice, bob = platform.register(), platform.register("bob")
+    buy(bob, LEMON, "2026-12-20", "2026-12-21", "2026-12-22")
+    change(bob, LEMON, "remove", "3")
+    for title in ("One", "Two"):
+        planned(bob, cook(bob, title, eggs()))
+    found = read(bob)
+    assert [len(found[part]) for part in ("buy_soon", "usual", "buy_too", "week")] == [2, 1, 1, 2]
+    assert read(alice) == NOTHING
+    add(alice, {"name": "Lemon", "food_id": LEMON})
+    assert read(bob) == found
+    assert read(member(platform, "cara")) == read(alice)
+    with platform.client() as stranger:
+        assert ask(stranger).status_code == 401
+
+
+def test_invalid_input_is_refused(platform):
+    alice = platform.register()
+    good = {"today": THURSDAY, "time_zone": "UTC"}
+    for wrong in ({"today": None}, {"today": "2026-02-30"}, {"today": "20261224"}, {"time_zone": None}, {"time_zone": "Mars/Olympus"}):
+        response = alice.get(URL, params={name: value for name, value in {**good, **wrong}.items() if value})
+        assert (response.status_code, response.json()["detail"]["code"]) == (422, "invalid_request"), wrong
+
+
+def test_levels_are_those_of_the_stock_list(platform):
+    alice = platform.register()
+    count(alice, BUTTER, "300")
+    change(alice, BUTTER, "remove", "240", "g")
+    [entry], [food] = read(alice)["buy_soon"], [each for each in alice.get("/api/stock").json()["foods"] if each["id"] == BUTTER]
+    assert [each["level"] for each in entry["left"]] == [each["level"] for each in food["balances"]] == [0.2]
