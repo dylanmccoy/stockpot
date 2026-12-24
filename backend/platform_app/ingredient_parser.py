@@ -1,4 +1,4 @@
-"""Conservative ingredient interpretation with an independently benchmarkable adapter."""
+"""The rules for ingredient lines. They read only what the wording proves."""
 
 from fractions import Fraction
 import re

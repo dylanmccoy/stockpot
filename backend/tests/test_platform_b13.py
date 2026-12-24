@@ -57,8 +57,6 @@ def said(line):
     ("2-3 tbsp soy sauce (30-45 ml)", ("2-3", "tbsp", "soy sauce", [], [], [])),
     ("2 cups water (about 480 ml).", ("2", "cup", "water", [], [], [])),
     ("1 cup flour (120 g) *", ("1", "cup", "flour", [("120", "g")], [], [])),
-    # Eight ounces are a cup by volume, and by weight only for some foods.
-    ("1 cup honey (8 oz)", ("1", "cup", "honey", [], [], [])),
     ("1 cup pecans (4 oz)", ("1", "cup", "pecans", [("4", "oz")], [], [])),
     # Words that are no preparation stay in sight.
     ("2 cups spinach (see note)", ("2", "cup", "spinach", [], [], ["see note"])),
@@ -96,7 +94,7 @@ def test_a_line_the_rules_read_is_unchanged():
     # The size of one, or a measure of what is left after a preparation.
     "4 (6 oz) salmon fillets", "2 cans (14 oz) tomatoes", "1 can (14 oz) tomatoes", "4 chicken breasts (6 oz each)",
     "1 dozen eggs (2 oz)", "2 onions (1 lb), chopped", "1 onion (about 1 cup), chopped", "juice of 1 lemon (3 tbsp)",
-    "1 lemon, juiced (about 3 tbsp)", "1 cup dried chickpeas (about 3 cups cooked)",
+    "1 lemon, juiced (about 3 tbsp)", "1 cup dried chickpeas (about 3 cups cooked)", "8 oz (1 cup) milk",
     "200 g (12 oz) dark chocolate", "2-3 cups spinach (100 g)",
     # Words that can change the food, or that only say what it is for.
     "1 cup tomatoes, canned", "2 tbsp ginger, ground", "1 cup basil, dried", "1 tsp pepper, white", "Olive oil, for frying",
@@ -105,7 +103,13 @@ def test_a_line_the_rules_read_is_unchanged():
     "1 cup dried chickpeas cooked (500 g)", "1 lemon juiced (45 g)", "1 lemon (45 g) juiced",
     "1 cup flour (120 g) with butter", "2 tbsp flour (16 g) for dusting",
     "1 drop cookie dough (8 oz)", "1 cup beef stock, cubes", "2 cups flour (240 g), and then half",
-    "1.000 g flour (8 cups)", "1 cup rice (200 g) for every person", "1 TL Salz (6 g)",
+    "1.000 g flour (8 cups)", "1 cup rice (200 g) for every person", 
+    # A word that food names do not use, so it may be a unit.
+    "2 doz eggs, separated", "500 gr potatoes, peeled", "2 pkgs cream cheese, softened", "2 msk butter, melted", "2 nos onions, peeled",
+    "1 pkt yeast (7 g)", "1 TL Salz (6 g)", "1 Teelöffel Salz (6 g)",
+    # Another product, and ounces that may be fluid.
+    "1/2 tsp red pepper, crushed", "2 tbsp sesame oil, toasted", "1/4 cup lemon, juiced", "1/4 cup lime, squeezed",
+    "1 cup honey (8 oz)", "2 cups (16 oz) pasta",
     # A second food or amount, or an amount for each.
     "1 cup flour (120 g) and 2 eggs", "1 cup chicken broth (homemade or canned)", "1 cup flour (120 g) per loaf",
     "1 cup sugar (plus 2 tbsp)", "4 to 2 cups flour (240 g)", "1 lb 2 oz pork shoulder", "1 cup milk (2%)",

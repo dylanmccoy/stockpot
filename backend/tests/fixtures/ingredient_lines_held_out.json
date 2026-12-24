@@ -120,7 +120,7 @@
     {"line": "500g 00 flour", "needs": [{"food": "00 flour", "amount": "500 g"}]},
     {"line": "11/2 cups buttermilk", "needs": [{"food": "buttermilk", "amount": "3/2 cup"}], "note": "Lost space in '1 1/2'; 5.5 cups is the literal reading and implausible."},
     {"line": "21/4 teaspoons active dry yeast (1 packet)", "needs": [{"food": "active dry yeast", "amount": "9/4 tsp", "measures": ["1 packet"]}], "note": "Lost space in '2 1/4', confirmed by the packet."},
-    {"line": "1 cup dried chickpeas (about 3 cups cooked)", "needs": [{"food": "dried chickpeas", "amount": "1 cup"}], "note": "The bracket measures the cooked form, not the dried chickpeas."},
+    {"line": "1/2 cup quinoa (about 1 1/2 cups cooked), rinsed", "needs": [{"food": "quinoa", "amount": "1/2 cup"}], "note": "The bracket measures the cooked form, not the dry quinoa."},
     {"line": "2 cups cooked, shredded chicken (from about 1 lb boneless breasts)", "needs": [{"food": "cooked chicken", "amount": "2 cup"}], "note": "The bracket is the raw source; 'chicken' without 'cooked' is acceptable."},
     {"line": "1 pound shrimp (16-20 count), peeled and deveined", "needs": [{"food": "shrimp", "amount": "1 lb"}], "note": "16-20 count is a size grade per pound, which here happens to equal the total count."},
     {"line": "1 tbsp fresh oregano or 1 tsp dried", "needs": [{"food": "fresh oregano", "amount": "1 tbsp", "or": [{"food": "dried oregano", "amount": "1 tsp"}]}]},

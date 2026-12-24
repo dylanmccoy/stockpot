@@ -6,12 +6,17 @@ found the same food, amount and unit. Otherwise the line stays as the rules left
 
 Only this module imports the library.
 """
+import csv
 from fractions import Fraction
 from functools import cache
+import gzip
+from importlib.resources import files
+import io
 import logging
 import re
 from threading import Lock
 from typing import NamedTuple
+import unicodedata
 
 from platform_app.ingredient_models import Amount, Choice, Evidence, Interpretation
 from platform_app.ingredient_parser import (COUNTED, INFORMAL, NUMBER, NUMBER_WORDS, PREPS, SAYS_AMOUNT, UNITS, VERSION,
@@ -21,14 +26,12 @@ from platform_app.units import unit_info
 logger = logging.getLogger(__name__)
 CONFIDENCE = 0.9
 LENGTH_LIMIT = 300  # The longest food name. The library is slow on long text, which is no ingredient line.
-# The rules and the library read English. To both, "1 TL Salz" is one thing called "TL Salz".
-OTHER_UNITS = re.compile(r"(?<!\w)(?:TL|EL|tassen?|prisen?|ta[zç]as?|x[ií]caras?|cucharad(?:it)?as?|colher(?:es)?|cuill[eè]res?|cucchiai(?:ni|no|o)?)(?!\w)", re.I)
 # Many countries write "1.000 g" for a thousand.
 THOUSANDS = re.compile(r"(?<![\d.,])[1-9]\d{0,2}\.\d{3}(?!\d)")
 HUGE = re.compile(r"\d{7}|\de[+-]?\d", re.I)  # The library writes "1e9999999999" out in full, which never ends.
 
 # An amount for each person or piece, or one that something is taken from.
-NOT_THE_WHOLE = re.compile(r"(?<!\w)(?:per|each|every|apiece|minus|less)(?!\w)", re.I)
+NOT_THE_WHOLE = re.compile(r"(?<!\w)(?:per|each|apiece|minus|less)(?!\w)", re.I)
 BRACKETS = re.compile(r"\s*\(([^()]*)\)")
 SAYS_HOW = re.compile(r"\b(?:optional|divided)\b", re.I)  # The rules read these in brackets, when nothing else is there.
 JOINS = re.compile(r"(?<!\w)(?:and|or|plus|with)(?!\w)|[&+/]", re.I)
@@ -44,10 +47,13 @@ CONTAINERS = {"bag", "box", "can", "jar", "package"}  # A size beside one of the
 LENGTH = re.compile(rf"(?<!\S)(?:about\s+)?{NUMBER}(?:\s*(?:[-–]|to)\s*{NUMBER})?[\s-]*(?:inch(?:es)?|in\.|cm|mm|\"|”)(?![a-z])", re.I)
 ACTIONS = frozenset([*PREPS, *"""
     melted cooled softened chilled warmed cold warm temperature peeled unpeeled scrubbed washed rinsed trimmed
-    seeded deseeded cored stemmed pitted hulled husked shelled deveined squeezed drained patted thawed defrosted
-    cubed halved quartered julienned shredded crushed smashed mashed torn crumbled snipped shaved sifted whisked separated
-    cut broken pounded butterflied scored tied zested juiced toasted soaked packed removed discarded
+    seeded deseeded cored stemmed pitted husked shelled deveined drained patted thawed defrosted
+    cubed halved quartered julienned smashed torn crumbled snipped shaved sifted whisked separated
+    cut broken pounded butterflied scored tied zested juiced soaked packed removed discarded
     """.split()])
+# "Crushed", "toasted", "shredded", "mashed" and "hulled" are left out. "Red pepper, crushed" and "sesame oil, toasted" name
+# what a shop sells beside the plain one. So is "squeezed", because "1/4 cup lime, squeezed" is juice.
+
 # These only go with an action. Alone they may name another food, as in "beef stock, cubes", or say how much, as in "and then half".
 DETAILS = frozenset("""
     room at finely coarsely roughly thinly thickly lightly firmly loosely well very freshly gently slightly overnight
@@ -75,10 +81,24 @@ def load():
     try:
         import ingredient_parser
         ingredient_parser.parse_ingredient("1 cup flour")  # Loads the model.
+        food_words()
         return ingredient_parser
     except Exception:
         logger.exception("The backup for ingredient lines did not load. The rules read alone.")
         return None
+
+
+@cache
+def food_words():
+    """The words of the USDA's food names, which come with the library, without its brands and without units.
+
+    Brands are in capitals there, as in "NOS energy drink", and "2 nos onions" is two of them.
+    """
+    with (files("ingredient_parser") / "en/data/fdc_ingredients.csv.gz").open("rb") as packed:
+        rows = csv.DictReader(io.TextIOWrapper(gzip.GzipFile(fileobj=packed), encoding="utf-8"))
+        words = {word for row in rows if not re.search("[A-Z]{3}", row["description"]) for word in _letters(row["description"])}
+    units = {*UNITS, *INFORMAL_WORDS, *COUNTED, *COUNTED.values()}
+    return frozenset(word for word in words - units if len(word) > 2 and not unit_info(word, "us_customary"))
 
 
 def _ask(text) -> _Found | None:
@@ -111,6 +131,19 @@ def _ask(text) -> _Found | None:
 
 def _words(text):
     return re.findall(r"[^\W_]+(?:-[^\W_]+)*", text.casefold())
+
+
+def _letters(text):
+    """The words of a name without accents, so that "jalapeño" is "jalapeno"."""
+    plain = "".join(each for each in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(each))
+    return re.findall(r"[^\W\d_]+", plain)
+
+
+def _names_only_food(name):
+    """Whether each word is one that food names use. "Doz eggs", "pkgs cream cheese" and "TL Salz" hold a unit."""
+    known = food_words()
+    return all(known.intersection((word, word + "s", word.removesuffix("s"), word.removesuffix("es"),
+                                   re.sub("ies$", "y", word), re.sub("ves$", "f", word))) for word in _letters(name))
 
 
 def _unit(written):
@@ -152,20 +185,20 @@ def _same_amount(main: Amount, other: Amount):
         weighs = other_kind is not None and other_kind[1] == "mass"
         return low == high == 1 and unit not in {"dozen", *CONTAINERS} and weighs, False
     if other_kind and other_kind[1] != kind[1] and "oz" in (unit, other_unit):
-        # "1 cup honey (8 oz)" may mean fluid ounces, and a cup of honey weighs 12. So it is no weight to save.
+        # "1 cup honey (8 oz)" may mean fluid ounces, and a cup of honey weighs 12. Nothing says which.
         sizes = [unit_info("fl oz" if name == "oz" else name, "us_customary") for name in (unit, other_unit)]
         if all(size and size[1] == "volume" for size in sizes):
             one, two = [size[2] for size in sizes if size]
-            if _close(low, high, one, other_low, other_high, two):
-                return True, True
+            if _close((low, high), one, (other_low, other_high), two):
+                return False, False
     if not other_kind or other_kind[1] != kind[1]:
         return other_kind is None or other_kind[1] != "count", False
-    return _close(low, high, kind[2], other_low, other_high, other_kind[2]), True
+    return _close((low, high), kind[2], (other_low, other_high), other_kind[2]), True
 
 
-def _close(low, high, size, other_low, other_high, other_size):
+def _close(amount, size, other, other_size):
     """Whether two amounts of one kind are within 10%, at both ends of a range."""
-    return all(abs(one * size - two * other_size) <= one * size / 10 for one, two in ((low, other_low), (high, other_high)))
+    return all(abs(one * size - two * other_size) <= one * size / 10 for one, two in zip(amount, other))
 
 
 def _same_food(food, found: _Found):
@@ -178,9 +211,11 @@ def _same_food(food, found: _Found):
     return bool(name) and said[max(before, 0):] == name and not names_food(" ".join(said[:max(before, 0)]))
 
 
-def _prepares(words, found: _Found):
+def _prepares(words, choice: Choice, found: _Found):
     """Whether these words only say what to do with the food, by the library's account and by ours."""
     known = _words(LENGTH.sub(" ", words))
+    if choice.amount.unit and {"juiced", "zested"}.intersection(known):
+        return False  # "1/4 cup lemon, juiced" is a cup of juice.
     return not ACTIONS.isdisjoint(known) and (ACTIONS | DETAILS).issuperset(known) and found.preparation.issuperset(known)
 
 
@@ -227,6 +262,8 @@ def _agree(choice: Choice, line: _Trimmed, found: _Found):
     amount = choice.amount
     if SAYS_AMOUNT.search(choice.food.casefold()) or not names_food(choice.food) or not _same_food(choice.food, found):
         return False
+    if amount.kind == "measured" and not amount.unit and not _names_only_food(choice.food):
+        return False  # Both readers count "2 doz eggs" as two.
     if amount.sum or amount.kind not in ("measured", "unspecified") or len(line.measures) > 1:
         return False
     if amount.kind == "unspecified" and (line.measures or line.taken) or line.taken and line.measures:
@@ -243,7 +280,7 @@ def _states_another(words):
 
 def _checked(text, rules: Interpretation) -> Interpretation | None:
     """The line as both readers understand it, or None when a check fails or nothing is gained."""
-    if len(text) > LENGTH_LIMIT or HUGE.search(text) or THOUSANDS.search(text) or OTHER_UNITS.search(text) or unreadable(text) or NOT_THE_WHOLE.search(text):
+    if len(text) > LENGTH_LIMIT or HUGE.search(text) or THOUSANDS.search(text) or unreadable(text) or NOT_THE_WHOLE.search(text):
         return None
     found = _ask(text)
     if found is None or re.search(rf"\d|(?<!\w)(?:{NUMBER_WORDS}|and|or)(?!\w)|&", found.food, re.I):
@@ -270,7 +307,7 @@ def _checked(text, rules: Interpretation) -> Interpretation | None:
     choice.preparation.extend([line.taken] if line.taken else [])
     left = []
     for words in [*reading.unresolved, *line.notes]:
-        if _prepares(words, found):
+        if _prepares(words, choice, found):
             choice.preparation.append(words)
         elif _states_another(words) or words in line.notes and JOINS.search(words):
             return None
@@ -280,10 +317,10 @@ def _checked(text, rules: Interpretation) -> Interpretation | None:
         return None
     reading.unresolved = left
     # Checked again as a whole, because it is saved as it is.
-    return Interpretation.model_validate({**reading.model_dump(), "source_text": rules.source_text, "parser_version": _reader()})
+    return Interpretation.model_validate({**reading.model_dump(), "source_text": rules.source_text, "parser_version": _version()})
 
 
-def _reader():
+def _version():
     return f"{VERSION}+ingredient-parser-{getattr(load(), '__version__', 'unknown')}"
 
 

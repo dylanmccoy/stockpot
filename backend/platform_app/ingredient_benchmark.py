@@ -9,6 +9,7 @@ from app.services.ingredient_parse import parse_ingredient
 from platform_app.ingredient_backup import left_unread, read_line
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.ingredient_parser import interpret, names_food, SAYS_AMOUNT, VERSION
+from platform_app.units import unit_info
 
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
 
@@ -70,7 +71,7 @@ def replay(corpus):
 # --- What a cook would understand ---------------------------------------------
 
 # Words that describe a food and still make another product of it.
-PRODUCTS = frozenset("canned dried ground smoked unsalted salted frozen".split())
+PRODUCTS = frozenset("canned dried ground smoked unsalted salted frozen crushed toasted shredded mashed hulled".split())
 
 
 def _parts(amount: Amount):
@@ -105,6 +106,13 @@ def _names(need, food):
     return any(_food_words(food) == _food_words(name) for name in (need["food"], *need.get("also", [])))
 
 
+def _same_kind(amount, measure):
+    """Whether both are weights, or both volumes. Such a measure may be left out, since it says the same again."""
+    kinds = [info[1] for written in (amount, measure) for term in (_expected(written) or [])[:1]
+             if (info := unit_info(term[2], "us_customary"))]
+    return len(kinds) == 2 and kinds[0] == kinds[1]
+
+
 def faults(case, reading):
     """Each amount or food that a reading gives and the line does not say, or that it loses without a word."""
     found = []
@@ -117,13 +125,17 @@ def faults(case, reading):
         for need, choice in zip(options, requirement.choices):
             if _parts(choice.amount) != _expected(need["amount"]):
                 found.append(f"amount of {choice.food} for {need['amount']}")
-            if not _names(need, choice.food):
+            # "Tomatoes" is right for canned ones while "canned" is among the words left over.
+            if not any(_names(need, name) for name in (choice.food, " ".join([choice.food, *reading.unresolved]))):
                 found.append(f"{choice.food} for {need['food']}")
             if choice.package and _parts(choice.package) != _expected(need.get("holds", "")):
                 found.append(f"size of {choice.food}")
             stated = [_expected(measure) for measure in need.get("measures", [])]
             if any(_parts(other.amount) not in stated for other in choice.equivalents):
                 found.append(f"another measure of {choice.food}")
+            if not reading.unresolved and len(choice.equivalents) < sum(not _same_kind(need["amount"], measure)
+                                                                        for measure in need.get("measures", [])):
+                found.append(f"lost a measure of {choice.food}")
     return found
 
 
