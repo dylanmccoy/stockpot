@@ -25,6 +25,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
+from hypothesis import HealthCheck, settings
+from hypothesis.internal.conjecture import providers
+from hypothesis.internal.constants_ast import Constants
 from pwdlib import PasswordHash
 from pwdlib.hashers.argon2 import Argon2Hasher
 from sqlalchemy.engine import Engine
@@ -39,6 +42,19 @@ MEMORY = Path("/dev/shm")
 if "PYTEST_DEBUG_TEMPROOT" not in os.environ and os.access(MEMORY, os.W_OK) and (
         shutil.disk_usage(MEMORY).free > 2 * 1024**3):
     os.environ["PYTEST_DEBUG_TEMPROOT"] = str(MEMORY)
+
+# Properties try the same cases in every run and on every worker. `derandomize` alone does not do that,
+# because Hypothesis also tries constants from whatever project modules are loaded. It has no setting
+# for that, so this replaces a private function. `pyproject.toml` pins the version that has it.
+if not hasattr(providers, "_get_local_constants"):
+    raise pytest.UsageError("Hypothesis no longer has providers._get_local_constants, so properties would try other cases "
+                            "in each run. Find what replaced it, or go back to the version in uv.lock.")
+providers._get_local_constants = lambda nothing=Constants(): nothing
+# A busy machine is slow, and that is not a failure.
+settings.register_profile("same", derandomize=True, database=None, deadline=None, max_examples=200,
+                          suppress_health_check=[HealthCheck.too_slow])
+settings.register_profile("explore", settings.get_profile("same"), derandomize=False, max_examples=5000)
+settings.load_profile("same")
 
 # Production hashing costs about 60 ms and 64 MB per password, and most tests register a
 # user. Both apps build their hasher at import, so this must run before they are imported.
