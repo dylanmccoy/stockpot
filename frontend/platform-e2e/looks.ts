@@ -23,6 +23,17 @@ const axeSource =
 /** What axe finds on the page as it is now, in one color scheme. */
 async function faults(page: Page, colorScheme: "light" | "dark") {
   await page.emulateMedia({ colorScheme });
+  // A color that still fades to its new value would be measured halfway.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter(
+          ({ effect }) => effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map((animation) => animation.finished.catch(() => {})),
+    ),
+  );
   const { violations, incomplete } = await new AxeBuilder({ page, axeSource })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
