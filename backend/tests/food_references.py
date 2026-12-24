@@ -22,6 +22,7 @@ FOOD_ID = {
     "learning_overrides": "subject value",
     "learning_resets": "subject",
     "grocery_lists": "data",
+    "shopping_items": "food_id",
     "cook_plans": "data",
     "meal_dishes": "selections component_choices",
     "import_drafts": "document",
@@ -126,6 +127,9 @@ NO_FOOD_ID = {
     "recipes": "id",
     "revisions": "id created_at reason",
     "sessions": "token_hash",
+    "shopping_items": (
+        "id added_at added_from name amount unit state basis package_size requirement_ids ticked_at received_purchase_id "
+        "received_at received_amount received_unit"),
     "source_blobs": "digest compressed",
     "stock_balances": "unit state basis value",
     "stock_changes": "id unit state basis mode action before_value after_value created_at reason",
@@ -143,7 +147,7 @@ INDIRECT = {
         "cook_records.result", "cook_sessions.snapshot", "food_proposals.frozen", "food_proposals.decision",
         "owned_jobs.frozen_input", "observations.envelope", "operations.response"},
     "stock_changes": {
-        "stock_changes.id", "stock_changes.reverses_id", "stock_changes.first_id", "meal_cook_scopes.credit_change_id", "grocery_lists.data",
+        "stock_changes.id", "stock_changes.reverses_id", "stock_changes.first_id", "meal_cook_scopes.credit_change_id", "grocery_lists.data", "shopping_items.stock_change_id",
         "cook_records.result", "meal_cook_records.result", "observations.envelope", "operations.response"},
     "measurement_evidence": {
         "measurement_evidence.id", "measurement_evidence.payload", "food_merges.effects", "food_split_routes.record_id", "learning_invalidations.observation_id",
@@ -156,7 +160,7 @@ LOOKUP = {
     # Read as the food that stands for it now.
     "live": (
         "food category alias relationship setting balance default accounting_unit evidence manual_preference "
-        "learned_preference learning_reset grocery_list cooking_plan meal").split(),
+        "learned_preference learning_reset grocery_list shopping_item cooking_plan meal").split(),
     # Kept as written. Work that acts on it follows the redirect.
     "pinned": (
         "recipe_revision import_draft engineering_conversion prompt_exchange food_proposal cook_review cook_session "

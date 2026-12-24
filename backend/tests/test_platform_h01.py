@@ -171,6 +171,7 @@ SHARED = {
     "PUT /api/preferences/household": ["/api/preferences/household"],
     "POST /api/meals": ["/api/meals", "/api/meals/{id}"],
     "POST /api/meals/groceries": ["/api/groceries?kind=meal", "/api/groceries/{id}"],
+    "POST /api/shopping-list/items": ["/api/shopping-list"],
     "POST /api/cook-sessions": ["/api/cook-sessions", "/api/cook-sessions/{id}"],
     "POST /api/cook-sessions/{cook_session_id}/cook-reviews": ["/api/cook-sessions/{cook_session_id}/cook-reviews"],
     "POST /api/cook-records": ["/api/recipes/{recipe_id}/cook-records"],

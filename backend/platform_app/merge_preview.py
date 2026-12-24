@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import (
     conversion, cook_plan, cook_records, cook_sessions, food_merge, food_redirects, food_resolution, groceries, grocery_meals,
-    imports, learning_evidence, meal_completion, meals, preferences, prompt_exchange, recipes, stock,
+    imports, learning_evidence, meal_completion, meals, preferences, prompt_exchange, recipes, shopping, stock,
 )
 from platform_app.food_uses import EDITABLE, IMMUTABLE
 from platform_app.persistence import encode, execute
@@ -26,13 +26,13 @@ LIMIT = 50
 # In the order they are shown. Every table that can hold a food ID has a kind, apart from `NOT_LISTED`.
 KINDS = (
     "food", "category", "alias", "relationship", "setting", "balance", "default", "accounting_unit", "evidence",
-    "manual_preference", "learned_preference", "learning_reset", "grocery_list", "grocery_meal", "cooking_plan", "meal",
-    "recipe_revision", "import_draft", "engineering_conversion", "prompt_exchange", "food_proposal", "cook_review",
+    "manual_preference", "learned_preference", "learning_reset", "grocery_list", "grocery_meal", "shopping_item",
+    "cooking_plan", "meal", "recipe_revision", "import_draft", "engineering_conversion", "prompt_exchange", "food_proposal", "cook_review",
     "cook_session", "meal_cook_review", "cook_record", "meal_cook_record", "leftover_credit", "stock_change",
 )
 # Copies of what was once sent, seen or worked out. None is ever read back as a live record of a food.
 NOT_LISTED = ("saved_replies", "observations", "learning_runs", "background_jobs")
-OWNERS = (groceries, grocery_meals, cook_plan, meals, recipes, imports, conversion, prompt_exchange, food_resolution,
+OWNERS = (groceries, grocery_meals, shopping, cook_plan, meals, recipes, imports, conversion, prompt_exchange, food_resolution,
           cook_records, cook_sessions, meal_completion, stock)
 LEARNED = ("food.choice", "food.identity", "food.substitution", "purchase.size", "measurement.accounting",
            "measurement.estimate")

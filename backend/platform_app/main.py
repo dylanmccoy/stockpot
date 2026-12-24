@@ -38,6 +38,7 @@ from platform_app import (
     recognition_routes,
     refusals,
     regeneration,
+    shopping,
     stock_routes,
     training_export,
 )
@@ -75,6 +76,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     recognition_routes.install(app, authenticate, engine, inference)
     stock_routes.install(app, authenticate, engine)
     groceries.install(app, authenticate, engine)
+    shopping.install(app, authenticate, engine)
     learning.install(app, authenticate, engine)
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
     evaluation_bundle.install(app, authenticate, engine)
