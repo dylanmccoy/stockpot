@@ -4,7 +4,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
-from platform_app import operations
+from platform_app import automatic_foods, operations
 from platform_app.database import read_transaction
 from platform_app.interchange import (
     InterchangeError, broken_links, export_document, parse_interchange, remap_for_import,
@@ -113,21 +113,26 @@ def install(app, authenticate, engine):
 
     @app.post("/api/interchange/import", status_code=201)
     def import_interchange(payload: InterchangeImport, actor=Depends(authenticate)):
-        def change(connection):
+        def parsed(_connection):
             try:
-                doc = parse_interchange(payload.format, payload.content)
+                return remap_for_import(parse_interchange(payload.format, payload.content))[0], None
             except InterchangeError as exc:
                 raise HTTPException(422, {"message": exc.errors[0]["message"], "errors": exc.errors}) from exc
-            normalized, _ = remap_for_import(doc)
-            return persist_document(connection, actor, uid(), None, normalized, payload.operation_id,
-                                    action="recipe.imported")
 
-        return operations.run(engine, actor, payload.operation_id, "interchange.import",
-                              operations.sent(payload), change, about=lambda reply: [reply["id"]])
+        data = operations.sent(payload)
+        read = automatic_foods.read_first(engine, actor, payload.operation_id, "interchange.import", data, parsed)
+
+        def change(connection):
+            normalized, _ = parsed(connection)
+            return persist_document(connection, actor, uid(), None, normalized, payload.operation_id,
+                                    action="recipe.imported", read=read)
+
+        return operations.run(engine, actor, payload.operation_id, "interchange.import", data, change,
+                              about=lambda reply: [reply["id"]])
 
     @app.put("/api/recipes/{recipe_id}/interchange")
     def edit_recipe_interchange(recipe_id: str, payload: InterchangeEdit, actor=Depends(authenticate)):
-        def change(connection):
+        def edited(connection):
             current = read_recipe(connection, actor, recipe_id)
             if current.get("archived"):
                 raise refuse(409, "recipe_archived", "Unarchive the recipe before editing")
@@ -135,12 +140,21 @@ def install(app, authenticate, engine):
                 raise recipe_changed(current)
             try:
                 doc = parse_interchange(payload.format, payload.content)
-                normalized, _ = validate_for_edit(doc, current["document"])
+                return validate_for_edit(doc, current["document"])[0], current
             except InterchangeError as exc:
                 raise HTTPException(422, {"message": exc.errors[0]["message"], "errors": exc.errors}) from exc
-            return persist_document(connection, actor, recipe_id, current, normalized, payload.operation_id,
-                                    action="recipe.interchange_saved")
 
-        return operations.run(engine, actor, payload.operation_id, "interchange.edit",
-                              operations.sent(payload, recipe_id=recipe_id), change,
+        def documents(connection):
+            normalized, current = edited(connection)
+            return normalized, current["document"]
+
+        data = operations.sent(payload, recipe_id=recipe_id)
+        read = automatic_foods.read_first(engine, actor, payload.operation_id, "interchange.edit", data, documents)
+
+        def change(connection):
+            normalized, current = edited(connection)
+            return persist_document(connection, actor, recipe_id, current, normalized, payload.operation_id,
+                                    action="recipe.interchange_saved", read=read)
+
+        return operations.run(engine, actor, payload.operation_id, "interchange.edit", data, change,
                               about=lambda reply: [reply["id"]])

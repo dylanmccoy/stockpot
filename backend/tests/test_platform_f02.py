@@ -73,7 +73,7 @@ def test_discarded_save_response_replays(platform):
     assert saved["number"] == 2 and saved["document"]["title"] == "Updated soup"
     assert saved["revision_id"] != first["revision_id"]
     replay = alice.put(url, json=edit)
-    assert replay.status_code == 200 and replay.json() == saved
+    assert replay.status_code == 200 and fixtures.recipe_of(replay.json()) == saved
     assert alice.put(url, json={**edit, "operation_id": "stale"}).status_code == 409
     assert alice.put(url, json={**edit, "document": fixtures.whole({"title": "Changed"})}).status_code == 409
     assert as_saved(alice.get(url).json()) == saved
@@ -92,7 +92,7 @@ def test_identical_concurrent_saves_commit_once(platform):
         lambda: other.post("/api/recipes", json=body))
     assert left.status_code == right.status_code == 201
     assert left.json() == right.json()
-    assert as_saved(alice.get("/api/recipes/" + left.json()["id"]).json()) == left.json()
+    assert as_saved(alice.get("/api/recipes/" + left.json()["id"]).json()) == fixtures.recipe_of(left.json())
     assert save_counts(platform) == dict(recipes=1, revisions=1, operations=1, observations=1)
 
 

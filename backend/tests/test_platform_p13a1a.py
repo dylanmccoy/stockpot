@@ -7,7 +7,7 @@ import pytest
 from platform_app import food_merge
 from platform_app.database import read_transaction, write_transaction
 from platform_app.food_redirects import resolve
-from tests.platform_fixtures import food, measurement, platform, stock, unkeyed
+from tests.platform_fixtures import food, measurement, platform, stock, unkeyed, unread_lines
 from tests.test_platform_persistence_contract import dump
 
 PRODUCE, HERBS, PANTRY = "category:produce", "category:herbs", "category:pantry"
@@ -70,7 +70,7 @@ class Kitchen:
 
 
 @pytest.fixture
-def kitchen(platform):
+def kitchen(platform, unread_lines):
     return Kitchen(platform)
 
 

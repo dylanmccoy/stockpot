@@ -59,6 +59,30 @@ beforeEach(() => {
 });
 
 describe("ingredient review", () => {
+  it("drops the mark of an automatic reading when it is applied unchanged", async () => {
+    const apply = vi.fn();
+    const interpretation: Interpretation = {
+      automatic: true,
+      source_text: "Salt",
+      unresolved: [],
+      requirements: [],
+    };
+    renderPanel(
+      <IngredientReview
+        line={{ id: "i1", text: "Salt", interpretation }}
+        onApply={apply}
+      />,
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Review interpretation" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Apply interpretation" }),
+    );
+    expect(apply).toHaveBeenCalledOnce();
+    expect(apply.mock.calls[0][0]).not.toHaveProperty("automatic");
+  });
+
   it("preserves unresolved evidence and identities when adding a requirement", async () => {
     const apply = vi.fn();
     renderPanel(

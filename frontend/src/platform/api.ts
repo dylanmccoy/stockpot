@@ -228,6 +228,43 @@ export function prepareDraft(doc: Document): Document {
   });
 }
 
+/** Drops the names in a reading that the saved line does not hold, because the server refuses them. */
+function keepHeldNames(
+  reading: NonNullable<Line["interpretation"]>,
+  saved: Line["interpretation"],
+) {
+  const held = new Map(
+    (saved?.requirements ?? []).map((r) => [
+      r.id,
+      new Set(r.choices.map((c) => c.id)),
+    ]),
+  );
+  return {
+    ...reading,
+    requirements: reading.requirements.map((r) => {
+      const choices = held.get(r.id);
+      return {
+        ...r,
+        id: choices ? r.id : undefined,
+        choices: r.choices.map((c) =>
+          choices?.has(c.id) ? c : { ...c, id: undefined },
+        ),
+      };
+    }),
+  };
+}
+
+/**
+ * The reading a draft's line has beside the latest revision. One the draft never changed follows
+ * the latest, so that saving chooses no food and undoes no choice.
+ */
+function reconciledReading(line: Line, latest?: Line, base?: Line) {
+  const reading = line.interpretation ?? null;
+  if (latest && base && sameValue(reading, base.interpretation ?? null))
+    return latest.interpretation ?? null;
+  return reading && keepHeldNames(reading, latest?.interpretation);
+}
+
 export function reconcileDraftWithLatest(
   draft: Document,
   latest: Document,
@@ -261,17 +298,13 @@ export function reconcileDraftWithLatest(
       groups: [...(latest[groupField] ?? []), ...keptTempGroups],
       lines: draft[field].map((line) => ({
         ...line,
-        // Its reading's names belong to the line it was, which the latest revision dropped.
-        ...(!ids.has(line.id) && line.interpretation
+        ...(field === "ingredients"
           ? {
-              interpretation: {
-                ...line.interpretation,
-                requirements: line.interpretation.requirements.map((r) => ({
-                  ...r,
-                  id: undefined,
-                  choices: r.choices.map((c) => ({ ...c, id: undefined })),
-                })),
-              },
+              interpretation: reconciledReading(
+                line,
+                latest[field].find((l) => l.id && l.id === line.id),
+                base?.[field].find((l) => l.id && l.id === line.id),
+              ),
             }
           : {}),
         id: ids.has(line.id)
@@ -370,16 +403,21 @@ export function adoptIdentities(
   const lines = (field: "ingredients" | "steps") =>
     rename(draft[field]).map((line, at) => {
       const before = sent[field].findIndex((l) => l.id === draft[field][at].id);
-      const review = line.interpretation;
-      // The server also names the parts of a reading. Take them while it is unchanged.
-      const named =
-        review && sameValue(review, sent[field][before]?.interpretation)
-          ? saved[field][before]?.interpretation
-          : null;
+      const review = line.interpretation ?? null;
+      const stored = saved[field][before]?.interpretation ?? null;
+      // The server names the parts of a reading, and adds or drops an automatic one. Follow it while this is unchanged.
+      const follows =
+        before >= 0 &&
+        (review || stored) &&
+        sameValue(review, sent[field][before].interpretation ?? null);
       return {
         ...line,
         group: name(line.group),
-        ...(named ? { interpretation: named } : {}),
+        ...(follows
+          ? { interpretation: stored }
+          : review && before >= 0
+            ? { interpretation: keepHeldNames(review, stored) }
+            : {}),
       };
     });
   return {

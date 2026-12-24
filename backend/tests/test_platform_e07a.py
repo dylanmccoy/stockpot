@@ -42,11 +42,11 @@ def send(client, operation, body):
 
 def refused(client, body, status, code, operation="refused"):
     """The refusal of a Start that must leave nothing behind."""
-    before = client.get(URL).json()
+    before = client.get(URL).json()["cook_sessions"]
     response = send(client, operation, body)
     detail = response.json()["detail"]
     assert (response.status_code, detail["code"]) == (status, code), response.text
-    assert client.get(URL).json() == before
+    assert client.get(URL).json()["cook_sessions"] == before
     return detail
 
 
@@ -122,7 +122,7 @@ def test_reading_and_previewing_create_nothing(platform):
     before = everything(platform)
     previewed(client, [dish_of(made, id="mash")])
     plan_view(client, made)
-    assert client.get(URL).json() == {"cook_sessions": []}
+    assert client.get(URL).json()["cook_sessions"] == []
     assert client.get(f"{URL}/none").status_code == 404
     assert everything(platform) == before
 
@@ -375,7 +375,7 @@ def test_cook_sessions_stay_in_their_household(platform):
         assert send(who, "one-off", {"multiplier": "1", "dishes": body["dishes"],
                                      "preview_digest": body["preview_digest"]}).status_code == status
     assert guest.get(URL).status_code == 401
-    assert stranger.get(URL).json() == {"cook_sessions": []}
+    assert stranger.get(URL).json()["cook_sessions"] == []
     assert everything(platform) == before
 
 
@@ -388,7 +388,7 @@ def test_a_second_member_shares_the_cook_session(platform):
     assert check(other, identity, 1, ("mash", "step", step(made))).status_code == 200
     assert opened(client, identity)["checks"] == as_checks(("mash", "step", step(made)))
     assert abandon(other, identity, 2).status_code == 200
-    assert client.get(URL).json() == {"cook_sessions": []}
+    assert client.get(URL).json()["cook_sessions"] == []
 
 
 # The frozen contract

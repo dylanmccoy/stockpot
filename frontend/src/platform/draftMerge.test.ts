@@ -227,3 +227,83 @@ test("a line removed elsewhere is offered as new, with a new reading", () => {
     JSON.parse(JSON.stringify(reading())),
   );
 });
+
+test("a draft takes a reading the server added, and loses one it dropped", () => {
+  const { sent, saved } = lostSave();
+  const automatic = { ...reading("r2", "c2"), automatic: true };
+  const [salt, oil] = saved.ingredients;
+  const adopted = adoptIdentities(
+    { ...sent, ingredients: [sent.ingredients[0], sent.ingredients[1]] },
+    sent,
+    {
+      ...saved,
+      ingredients: [
+        { ...salt, interpretation: automatic },
+        { ...oil, interpretation: null },
+      ],
+    },
+  );
+  expect(adopted.ingredients.map((line) => line.interpretation)).toEqual([
+    automatic,
+    null,
+  ]);
+});
+
+test("a reading the draft never changed follows the latest revision", () => {
+  const { saved } = lostSave();
+  const line = saved.ingredients[1];
+  const automatic = { ...reading("r1", "c1"), automatic: true };
+  const base = {
+    ...saved,
+    ingredients: [{ ...line, interpretation: automatic }],
+  };
+  const chosen = reading("r1", "c1");
+  chosen.requirements[0].choices[0].food = "Shallot";
+  const reworded = { ...reading("r9", "c9"), automatic: true };
+  for (const theirs of [chosen, reworded, null]) {
+    const latest = {
+      ...base,
+      ingredients: [{ ...line, interpretation: theirs }],
+    };
+    const merged = reconcileDraftWithLatest(
+      { ...base, title: "Dinner" },
+      latest,
+      base,
+    );
+    expect(merged.title).toBe("Dinner");
+    expect(merged.ingredients[0].interpretation ?? null).toEqual(theirs);
+  }
+});
+
+test("a reading the draft changed keeps only the names that the latest line holds", () => {
+  const { sent, saved } = lostSave();
+  const line = saved.ingredients[1];
+  const base = {
+    ...saved,
+    ingredients: [{ ...line, interpretation: reading("r1", "c1") }],
+  };
+  const mine = { ...reading("r1", "c1"), unresolved: ["how much"] };
+  const draft = { ...base, ingredients: [{ ...line, interpretation: mine }] };
+  const replaced = {
+    ...base,
+    ingredients: [{ ...line, interpretation: reading("r9", "c9") }],
+  };
+  const names = (doc: typeof saved) =>
+    doc.ingredients[0].interpretation!.requirements.map((r) => [
+      r.id,
+      ...r.choices.map((c) => c.id),
+    ]);
+  const merged = reconcileDraftWithLatest(draft, replaced, base);
+  expect(names(merged)).toEqual([[undefined, undefined]]);
+  expect(merged.ingredients[0].interpretation!.unresolved).toEqual([
+    "how much",
+  ]);
+  expect(names(reconcileDraftWithLatest(draft, base, base))).toEqual([
+    ["r1", "c1"],
+  ]);
+  // The same on one device, when a save that replaced the reading was still under way.
+  expect(names(adoptIdentities(draft, base, replaced))).toEqual([
+    [undefined, undefined],
+  ]);
+  expect(sent.ingredients).toHaveLength(2);
+});

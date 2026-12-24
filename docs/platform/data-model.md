@@ -117,6 +117,11 @@ action references and keeps the reviewed child links. A portable import as a cop
 gets fresh IDs and requires explicit local relinking. Never join by label.
 An optional output `food_id` maps prepared stock. Missing yield stays unknown.
 
+[B03A](tickets/B03A.md) adds `automatic` to a line's `interpretation`. True means that saving
+the recipe read the line and matched its foods, and nobody chose them. The field is absent
+otherwise. Read a cook's choice only where it is absent. `recipe.saved` covers a match, and
+no `food.selected` is recorded. The number of foods without a match is in the save's reply only.
+
 [E03A1](tickets/E03A1.md) stores a household review, attributed to its actor.
 POST `/api/recipes/{id}/engineering-conversions` pins `base_revision`. PATCH
 `/api/engineering-conversions/{id}` checks draft `version` and keeps the edited `document`,

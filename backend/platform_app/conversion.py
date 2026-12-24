@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field, field_validator
 
-from platform_app import conversion_jobs, operations, review_records
+from platform_app import automatic_foods, conversion_jobs, operations, review_records
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction
@@ -184,7 +184,7 @@ def _reading_problem(line):
 
 def _read_requirements(line):
     """The line's requirements, or none when any of its wording is unread."""
-    interpretation = line.get("interpretation") or {}
+    interpretation = automatic_foods.as_unread(line).get("interpretation") or {}  # As the graph itself is checked.
     if interpretation.get("source_text") not in (None, line["text"]):
         return []  # The reading describes wording the line no longer has.
     if line.get("unresolved") or interpretation.get("needs_review") or interpretation.get("unresolved"):

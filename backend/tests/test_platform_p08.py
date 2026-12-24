@@ -730,6 +730,8 @@ def test_p02_source_import_id_and_ordinary_editor_round_trip(client, app):
     # Edit via interchange YAML: add groups, keep duplicates, mark unresolved & optional
     exported_yaml = client.get(f"/api/recipes/{recipe_id}/export?format=yaml", headers=alice).json()["content"]
     edited_doc = parse_interchange("yaml", exported_yaml).model_dump()
+    for each in edited_doc["ingredients"]:
+        each["requirements"] = None  # The dump names them twice.
     edited_doc["ingredient_groups"] = [{"id": "temp:pot", "title": "Pot"}]
     edited_doc["ingredients"][0]["group"] = "temp:pot"
     edited_doc["ingredients"][1]["group"] = "temp:pot"

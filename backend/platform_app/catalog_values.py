@@ -12,13 +12,13 @@ def counted(name):
     return whole if not irregular else rf"(?:{whole}|(?<!\w){re.escape(name[:-1])}{irregular}(?!\w))"
 
 
-def _plurals(name):
+def plurals(name):
     return {name + "s", name + "es", *{"y": [name[:-1] + "ies"], "f": [name[:-1] + "ves"]}.get(name[-1:], ())}
 
 
 def same_but_for_number(one, other):
     """Whether two names are the same or differ only in number, as in "onion" and "onions"."""
-    return one == other or other in _plurals(one) or one in _plurals(other)
+    return one == other or other in plurals(one) or one in plurals(other)
 
 
 # Categories nobody measures out of the cupboard, so they start tracked by level. The other curated ones go by amount.

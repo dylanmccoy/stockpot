@@ -710,7 +710,7 @@ def test_completing_closes_timers_and_stays_readable(kitchen, noon):
     found = opened(client, session["id"])
     assert (found["state"], found["timers"], found["cook_record_id"]) == ("completed", [], done["cook_record"]["id"])
     assert found["checks"] == as_checks(("dish", "step", line_id))
-    assert client.get(URL).json() == {"cook_sessions": []}
+    assert client.get(URL).json()["cook_sessions"] == []
 
 
 # Shared rules
