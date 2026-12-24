@@ -116,7 +116,7 @@ it("a busy button keeps the focus and takes no press", async () => {
 it("a part hands on its ref and its place", () => {
   const input = { current: null as HTMLInputElement | null };
   const select = { current: null as HTMLSelectElement | null };
-  const button = { current: null as HTMLElement | null };
+  const button = { current: null as HTMLButtonElement | null };
   render(
     <Card data-testid="card" className="mt-4">
       <Input label="Name" ref={input} />
