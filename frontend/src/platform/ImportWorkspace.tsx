@@ -3,6 +3,7 @@ import { IngredientReview } from "./IngredientReview";
 import { LocalCheckPanel } from "./LocalCheckPanel";
 import {
   adoptIdentities,
+  factsText,
   groupTitle,
   originHeader,
   prepareDraft,
@@ -10,6 +11,7 @@ import {
   refusal,
   sessionFetch,
   updateLineGroup,
+  withFacts,
   type Document,
 } from "./api";
 import { rememberSignIn } from "./signIn";
@@ -61,7 +63,7 @@ export function ImportWorkspace({
   const edit = useRecoverableDraft<ImportDraft, Document>({
     scope: (item) => "import:" + item.id,
     revision: (item) => item.draft_id,
-    value: (item) => item.document,
+    value: (item) => withFacts(item.document),
     prepare: prepareDraft,
     adopt: adoptIdentities,
     merge: (draft, latest, base) =>
@@ -629,6 +631,7 @@ export function ImportWorkspace({
                   }
                 />
               </label>
+              <p>{factsText(document, "not found")}</p>
               {(["ingredients", "steps"] as const).map((field) => (
                 <fieldset key={field}>
                   <legend>
@@ -726,6 +729,7 @@ export function ImportWorkspace({
                 <section>
                   <h3>Newer review available</h3>
                   <p>{latest.document.title}</p>
+                  <p>{factsText(latest.document, "not found")}</p>
                   <h4>Ingredients</h4>
                   <ul>
                     {latest.document.ingredients.map((l) => {

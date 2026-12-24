@@ -355,3 +355,35 @@ it("a refused regeneration keeps the field choices", async () => {
   await screen.findByText("The saved source or recipe changed.");
   expect(kept).toBeChecked();
 });
+
+it("labels both fields", async () => {
+  const offered = (field: string, incoming: string) => ({
+    field,
+    status: "incoming",
+    default: "incoming",
+    choices: ["incoming", "household"],
+    incoming: [incoming],
+    household: [],
+  });
+  serve({
+    [LOAD]: {
+      proposal: {
+        ...proposal,
+        preview: {
+          base_revision: "v",
+          conflicts: [],
+          fields: [
+            offered("servings", "4"),
+            offered("total_minutes", "90 min"),
+          ],
+        },
+      },
+    },
+  });
+  renderPanel(<RefreshPanel recipe={recipe} onChange={vi.fn()} />);
+  const servings = await screen.findByRole("row", { name: /^Servings / });
+  expect(servings).toHaveTextContent("Source changed4—");
+  expect(screen.getByRole("row", { name: /^Total time / })).toHaveTextContent(
+    "Source changed90 min—",
+  );
+});

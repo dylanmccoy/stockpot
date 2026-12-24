@@ -1,5 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { groupTitle, updateLineGroup, type Document, type Recipe } from "./api";
+import {
+  factsText,
+  groupTitle,
+  updateLineGroup,
+  type Document,
+  type Recipe,
+} from "./api";
 import { ComponentLinks } from "./ComponentLinks";
 import { DiagramConnections } from "./DiagramConnections";
 import { LayoutDiscards } from "./DiagramLayout";
@@ -25,6 +31,11 @@ type Props = {
   onSave: () => void;
   onCancel: () => void;
 };
+
+const NUMBERS = [
+  { field: "servings", label: "Servings", max: 1000 },
+  { field: "total_minutes", label: "Total time (minutes)", max: 10080 },
+] as const;
 
 export function RecipeEditor({
   recipe,
@@ -91,6 +102,27 @@ export function RecipeEditor({
           onChange={(e) => onChange({ ...document, title: e.target.value })}
         />
       </label>
+      {NUMBERS.map(({ field, label, max }) => (
+        <label key={field}>
+          {label}
+          <input
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={max}
+            step={1}
+            value={document[field] ?? ""}
+            onChange={(e) =>
+              onChange({
+                ...document,
+                [field]: e.target.value === "" ? null : Number(e.target.value),
+              })
+            }
+            // Scrolling the page would otherwise change the number.
+            onWheel={(e) => e.currentTarget.blur()}
+          />
+        </label>
+      ))}
       <label>
         Source measurement convention
         <select
@@ -282,6 +314,7 @@ export function RecipeEditor({
         <section aria-label="Latest saved revision">
           <h3>Latest saved revision {latest.number}</h3>
           <p>{latest.document.title}</p>
+          <p>{factsText(latest.document)}</p>
           <h4>Ingredients</h4>
           <ul>
             {latest.document.ingredients.map((line) => {
@@ -319,7 +352,7 @@ export function RecipeEditor({
       <EngineeringEditor document={document} onChange={onChange} />
       {recipe && (
         <LayoutDiscards
-          key={recipe.id}
+          key={"layouts:" + recipe.id}
           recipeId={recipe.id}
           document={document}
         />
