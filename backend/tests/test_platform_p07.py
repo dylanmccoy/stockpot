@@ -585,10 +585,13 @@ def metadata(title, *lines, step):
 
 
 def twice(sugar, eggs, step):
-    """One recipe that is read as two cards. A title in the page header is ignored, so the visible card has none."""
+    """One recipe that is read as two cards. A title in the page header is ignored, so the visible card has none.
+
+    The page data words each line differently, so nothing shows that both are the same recipe.
+    """
     lines = (sugar, eggs, "100 g butter", "150 g flour")
     return "<header><h1>Cake</h1></header>" + card("", *lines, step=step).replace("<h1></h1>", "") + metadata(
-        "Cake", *lines, step=["Beat the eggs", step])
+        "Cake", *(f"{line}, weighed" for line in lines), step=["Beat the eggs", step])
 
 
 @pytest.mark.parametrize("index", [0, 1])
@@ -597,7 +600,7 @@ def test_refresh_of_one_recipe_read_as_two_cards(world, index):
     recipe = saved_card(client, people["alice"], remote, index, twice("200 g sugar", "2 eggs", "Bake for 30 minutes"))
     found, title = checked(client, people["alice"], remote, recipe,
                            twice("180 g sugar", "3 eggs", "Bake for 40 minutes"))
-    assert (found["outcome"], title) == ("proposed", ["Untitled import", "Cake"][index])
+    assert (found["outcome"], title) == ("proposed", ["Cake", "Untitled import"][index])
 
 
 def test_refresh_of_two_copies_in_another_order(world):

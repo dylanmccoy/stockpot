@@ -31,10 +31,14 @@ def page():
 def test_cards_groups_conflict_and_order():
     doc, evidence = extract_cards(page(), "text/html")
     assert doc["title"] == "Bread"
-    assert [v["text"] for v in doc["ingredients"]] == ["1 cup flour", "Salt", "Salt", "Tomato"]
-    assert [v["group"] for v in doc["ingredients"]] == ["Dough", "Dough", "Dough", "Sauce"]
+    assert [v["text"] for v in doc["ingredients"]] == ["1 cup flour", "Salt", "Salt"]
+    assert [v["group"] for v in doc["ingredients"]] == ["Dough", "Dough", "Dough"]
     assert [v["title"] for v in evidence["candidates"]] == ["Bread", "Soup"]
     conflict = evidence["candidates"][0]["conflicts"]
+    # The page's data decides the lines. One that only the page shows stays in the conflict.
+    assert conflict[0]["visible"] == ["1 cup flour", "Salt", "Salt", "Tomato"]
+    assert conflict[0]["structured"] == ["1 cup flour", "Salt", "Salt"]
+    assert [v["text"] for v in doc["steps"]] == ["Bake at 350 degrees"]
     assert conflict[1]["visible"] == ["Bake at 350 degrees"]
     assert conflict[1]["structured"] == ["Bake at 375 degrees"]
     assert all(evidence["spans"][v["locator"]]["text"] for v in evidence["candidates"][0]["locators"])
