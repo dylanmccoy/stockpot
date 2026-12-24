@@ -140,6 +140,11 @@ _Avoid_: review for the proposal or draft itself
 One saved state of a recipe being imported, before it is approved.
 _Avoid_: import revision
 
+**Doubt**:
+One place in an import where a person should look before it becomes a recipe, such
+as an amount that the page and its data give differently.
+_Avoid_: warning, issue, conflict
+
 **Import task**:
 One job in turning a source into a recipe, such as extracting it or finding
 extra notes. Each can be rerun without the others.

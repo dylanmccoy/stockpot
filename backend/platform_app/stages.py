@@ -66,6 +66,14 @@ def latest(connection, actor, import_id, task):
                task=task)
 
 
+def finished(connection, actor, import_id):
+    """The answer of the latest local AI check of the page that finished, or None."""
+    row = one(connection, """SELECT result FROM import_stages WHERE import_id = :import AND household_id = :household
+        AND task = :task AND state = 'complete' AND result IS NOT NULL ORDER BY rowid DESC LIMIT 1""",
+              **{"import": import_id}, household=actor["household_id"], task=selection.TASK)
+    return json.loads(row["result"]) if row else None
+
+
 def _evidence(connection, import_id):
     run = one(connection, "SELECT evidence FROM import_runs WHERE import_id = :import", **{"import": import_id})
     return json.loads(run["evidence"]) if run else {}

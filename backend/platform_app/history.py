@@ -278,6 +278,28 @@ def purge_preview(connection, actor, recipe_id, payload):
             "preview_digest": hashlib.sha256(encode(confirmed).encode()).hexdigest()}
 
 
+def remove_recipe(connection, actor, recipe_id):
+    """Delete a recipe with its revisions and everything that goes with them. The caller has checked what still uses it."""
+    execute(connection, "INSERT INTO purge_authorizations VALUES (:id)", id=recipe_id)
+    execute(connection, "UPDATE recipes SET head_id = NULL WHERE id = :id", id=recipe_id)
+    execute(connection, "UPDATE imports SET recipe_id = NULL WHERE recipe_id = :id", id=recipe_id)
+    execute(connection, "UPDATE image_sources SET recipe_id = NULL, approved_revision = NULL WHERE recipe_id = :id",
+            id=recipe_id)
+    recipe_pictures.remove(connection, recipe_id)
+    planned_meals.forget_recipe(connection, recipe_id)
+    shopping.forget_recipe(connection, recipe_id)
+    operations.forget(connection, recipe_id, "The recipe was permanently removed")
+    # Closed reviews and prompt exchanges no longer need the source. Open ones blocked removal above.
+    conversion_jobs.forget_recipe(connection, actor["household_id"], recipe_id)
+    execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
+    execute(connection, "DELETE FROM prompt_exchanges WHERE recipe_id = :id", id=recipe_id)
+    food_resolution.forget_recipe(connection, actor["household_id"], recipe_id)
+    cook_sessions.forget_recipe(connection, recipe_id)
+    execute(connection, "DELETE FROM revisions WHERE recipe_id = :id", id=recipe_id)
+    execute(connection, "DELETE FROM purge_authorizations WHERE recipe_id = :id", id=recipe_id)
+    execute(connection, "DELETE FROM recipes WHERE id = :id", id=recipe_id)
+
+
 def operation(engine, actor, recipe_id, action, payload):
     def change(connection):
         current = read_recipe(connection, actor, recipe_id)
@@ -310,24 +332,7 @@ def operation(engine, actor, recipe_id, action, payload):
                 raise stale_edit("preview_changed", "Dependencies changed. Review removal again.")
             if preview["blocked_reason"]:
                 raise HTTPException(409, preview["blocked_reason"])
-            execute(connection, "INSERT INTO purge_authorizations VALUES (:id)", id=recipe_id)
-            execute(connection, "UPDATE recipes SET head_id = NULL WHERE id = :id", id=recipe_id)
-            execute(connection, "UPDATE imports SET recipe_id = NULL WHERE recipe_id = :id", id=recipe_id)
-            execute(connection, "UPDATE image_sources SET recipe_id = NULL, approved_revision = NULL WHERE recipe_id = :id",
-                    id=recipe_id)
-            recipe_pictures.remove(connection, recipe_id)
-            planned_meals.forget_recipe(connection, recipe_id)
-            shopping.forget_recipe(connection, recipe_id)
-            operations.forget(connection, recipe_id, "The recipe was permanently removed")
-            # Closed reviews and prompt exchanges no longer need the source. Open ones blocked removal above.
-            conversion_jobs.forget_recipe(connection, actor["household_id"], recipe_id)
-            execute(connection, "DELETE FROM conversions WHERE recipe_id = :id", id=recipe_id)
-            execute(connection, "DELETE FROM prompt_exchanges WHERE recipe_id = :id", id=recipe_id)
-            food_resolution.forget_recipe(connection, actor["household_id"], recipe_id)
-            cook_sessions.forget_recipe(connection, recipe_id)
-            execute(connection, "DELETE FROM revisions WHERE recipe_id = :id", id=recipe_id)
-            execute(connection, "DELETE FROM purge_authorizations WHERE recipe_id = :id", id=recipe_id)
-            execute(connection, "DELETE FROM recipes WHERE id = :id", id=recipe_id)
+            remove_recipe(connection, actor, recipe_id)
             result = {"removed": recipe_id}
         else:
             raise ValueError("Unknown lifecycle action")
