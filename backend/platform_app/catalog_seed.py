@@ -4,7 +4,7 @@ The list was written for this app and Dylan decides what is in it. A name belong
 differs only in number. Where British and American cooks mean different foods, the American meaning counts. A
 name that means two things in an American kitchen is in no row, because a wrong match is worse than none.
 A can is its own food, so only a food that is the same in a can has a "canned" name, as beans do. What the
-words around a name change is in `food_resolution.Foods.on_line`. A new or changed row changes the schema identity.
+words around a name change is in `line_foods.py`. A new or changed row changes the schema identity.
 """
 from platform_app.catalog_values import key
 

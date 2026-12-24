@@ -47,7 +47,7 @@ MISSED = {
     "2 lb bone-in and skin-on chicken thighs", "1 lb mushrooms cleaned and thickly sliced",
     "1 lb shrimp peeled and tails removed", "1 cup peeled and diced carrots", "Flour for dusting",
     "100 g / 3.5 oz dark chocolate", "Butter for greasing a pan", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
-    "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes",
+    "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
 }
 # What F01 to P12 shipped: name, form, category and starting tracking.
 FIRST = {
@@ -111,6 +111,17 @@ LINES_TO_FOODS = {
     "1 stick butter": "butter", "1 tsp cinnamon": "cinnamon", "1/2 tsp cloves": "ground-cloves",
     "3 cloves garlic": "garlic", "4 whole cloves": "whole-cloves", "3 cloves": (),
     "1 tbsp cloves, minced": None, "1 jar minced garlic": "jarred-garlic", "1 jar honey": "honey",
+    "1 jar marinara sauce": "marinara-sauce", "1 jar jalapenos": None, "1 jar tomatoes": None, "1 jar salmon": None,
+    # a kind after a comma
+    "1 tsp pepper, white": "white-pepper", "1 tsp pepper, cayenne": "cayenne-pepper", "1 pepper, jalapeno": "jalapeno",
+    "1 pepper, red": "red-bell-pepper", "1 cup sugar, brown": "brown-sugar", "2 potatoes, sweet": "sweet-potato",
+    "2 cups flour, almond": "almond-flour", "1 cup milk, coconut": "coconut-milk", "1 cup cream, sour": "sour-cream",
+    "1 can beans, black": "black-beans", "1 tsp pepper, white, ground": "white-pepper",
+    "2 cups flour, rice": None, "1 cup rice, wild": None,
+    # words after a comma that leave the food as it is
+    "1 onion, finely chopped": "onion", "2 eggs, room temperature": "egg", "1 cup flour, plus more for dusting": "flour",
+    "2 apples, green": "apple", "1 lb salmon, skin on": "salmon", "1/4 cup parsley, leaves only": "parsley",
+    "2 lb chicken thighs, bone-in, skin-on": "chicken-thigh", "1 cup butter, softened": "butter",
     # a form after a comma
     "1 tsp oregano, dried": "dried-oregano", "1/2 tsp ginger, ground": "ground-ginger", "1 tsp cloves, whole": "whole-cloves",
     "1 cup black beans, dried": "dried-black-beans", "1 cup milk, evaporated": "evaporated-milk",
@@ -206,10 +217,29 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
                      for line, food in LINES_TO_FOODS.items()}
 
 
-def test_a_can_counts_for_both_foods_after_or(kitchen):
-    foods = foods_of(kitchen)
-    assert on_line(foods, "1 can tuna or salmon") == [{"food:canned-tuna"}, {"food:canned-salmon"}]
-    assert on_line(foods, "1 can corn or peas") == [{"food:corn"}, set()]
+@pytest.mark.parametrize("line,first,second", [
+    ("1 can tuna or salmon", "canned-tuna", "canned-salmon"), ("1 can corn or peas", "corn", None),
+    # the first word may count for both
+    ("1 tsp dried basil or oregano", "dried-basil", None), ("1 tsp each dried oregano and basil", "dried-oregano", None),
+    ("1 tsp ground cloves or ginger", "ground-cloves", None), ("1 cup canned tuna or salmon", "canned-tuna", None),
+    ("1 cup dried cranberries or blueberries", "dried-cranberries", None),
+    ("1 tsp ground cumin or coriander", "cumin", "coriander"), ("1 tsp dried basil or 1 tbsp basil", "dried-basil", "fresh-basil"),
+    # the last word may count for both
+    ("1 cup cherry or grape tomatoes", None, None), ("1 cup almond or soy milk", None, None),
+    ("8 corn or flour tortillas", None, "flour-tortilla"), ("2 tbsp lemon or lime juice", None, "lime-juice"),
+    ("1 cup apple or orange juice", None, "orange-juice"), ("2 cups butter or romaine lettuce", None, "romaine-lettuce"),
+    ("1 tbsp white wine or cider vinegar", None, "apple-cider-vinegar"), ("1/4 cup each lemon and lime juice", None, "lime-juice"),
+    ("1 cup milk or heavy cream", None, "heavy-cream"),  # A miss: nothing proves that milk stands by itself.
+    # whole names
+    ("2 tbsp olive oil or butter", "olive-oil", "butter"), ("1 onion or 2 shallots", "onion", "shallot"),
+    ("1 cup walnuts or pecan halves", "walnuts", "pecans"), ("1 tsp each salt and black pepper", "salt", "pepper"),
+    ("1 cup water or chicken broth", "tap-water", "chicken-broth"),
+    # pepper takes its count from the first choice
+    ("1 onion or pepper", "onion", "bell-pepper"), ("1 clove garlic or pepper", "garlic", None),
+    ("salt or pepper", "salt", "pepper"),
+])
+def test_choices_that_share_words_find_only_what_is_proven(kitchen, line, first, second):
+    assert on_line(foods_of(kitchen), line) == [{"food:" + food} if food else set() for food in (first, second)]
 
 
 @pytest.mark.parametrize("unit", ["cans.", "Tin", "large can", "14.5 oz can"])
@@ -228,9 +258,12 @@ def test_what_a_household_named_or_chose_wins(kitchen):
         [{flakes}], [{flakes}], [{peaches}], [{soup}]]
     assert (on_line(foods, "2 tomatoes"), on_line(foods, "1 can tomatoes")) == ([{fresh}], [set()])
 
-    diced, chicken = kitchen.food("Diced tomatoes"), kitchen.food("Tinned chicken")
+    diced, chicken, minced = map(kitchen.food, ("Diced tomatoes", "Tinned chicken", "Minced garlic"))
     foods = foods_of(kitchen)
-    assert [on_line(foods, line) for line in ("1 can diced tomatoes", "1 can chicken")] == [[{diced}], [{chicken}]]
+    assert [on_line(foods, line) for line in (
+        "1 can diced tomatoes", "2 cups diced tomatoes", "1 can chicken", "1 jar minced garlic")] == [
+        [{diced}], [{diced}], [{chicken}], [{minced}]]
+    assert on_line(foods, "2 tomatoes, diced") == [{fresh}]
 
     kampot = kitchen.food("Kampot pepper", HERBS)
     kitchen.merge("food:pepper", kampot)

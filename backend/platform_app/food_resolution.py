@@ -22,7 +22,7 @@ from platform_app.database import one, read_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, UNITS,
                                             VERSION as PARSER_VERSION, WORDS, interpret, names_food)
-from platform_app.line_foods import asks_for
+from platform_app.line_foods import CANNED, asks_for
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.recipes import (Document, StrictModel, encode, execute, normalize, persist_document,
@@ -122,6 +122,8 @@ def _whole(name):
 
 # These name a food only by themselves. "Water chestnuts" are not water, nor is "pepper jack" pepper.
 ALONE = {"water", "pepper", "peppers"}
+# A jar of anything else is not the fresh food of that name, as a can is not.
+SOLD_IN_JARS = {"category:pantry", "category:sauces", "category:baking", "category:oils", "category:dairy"}
 
 
 def _ends_with(name, food):
@@ -173,7 +175,7 @@ class Foods:
         if asked.may_mean:
             return set().union(*map(self.exact, asked.may_mean))
         canned = asked.canned and {identity for identity, names in self.names.items() if any(
-            _ends_with(name, asked.name) and (name.startswith(("canned ", "tinned ")) or name not in self.starters) for name in names)}
+            _ends_with(name, asked.name) and (name.split()[0] in CANNED or name not in self.starters) for name in names)}
         if canned:
             return canned
         named = {identity for identity, names in self.names.items()
@@ -218,12 +220,19 @@ class Foods:
 
     def on_line(self, asked):
         """The foods a line asks for. Use this for a recipe line, and `exact` only for a name by itself."""
-        for name, own in asked.names:
+        for name, own, kept in asked.names:
             if own and any(same_but_for_number(starter, name) for starter in self.starters):
                 continue
-            if found := self.exact(name):
+            found = self.exact(name)
+            if kept:
+                found = {food for food in found if self.foods[food]["category_id"] in SOLD_IN_JARS}
+            if found:
                 return found
-        return set()
+        if asked.names:
+            return set()
+        # Every meaning that the wording leaves open is the same food, as in "ground cumin or coriander".
+        meanings = [self.exact(name) for name in asked.may_mean]
+        return meanings[0] if meanings and all(each == meanings[0] for each in meanings) else set()
 
     def understood(self, asked):
         """What `on_line` and `meant` find, worked out once for a wording that many foods are held against."""
@@ -280,17 +289,16 @@ class Foods:
 def _shortlist(connection, household, asked):
     foods = Foods(connection, household)
     candidates, excluded, substitutes = [], [], []
-    words, unknown = set(asked.wanted.split()), not any(foods.understood(asked))
+    exact, meant = foods.understood(asked)
+    words, near = set(asked.wanted.split()), {found["id"]: found for found in catalog.search(connection, household, asked.wanted)}
     # A line can ask for a food by another name than it is written, as "1 can tomatoes" does.
-    near = {}
-    for name in dict.fromkeys([*(name.text for name in asked.names), *asked.may_mean, asked.wanted]):
-        for found in catalog.search(connection, household, name):
-            near.setdefault(found["id"], found)
-    for found in near.values():
+    for identity in sorted(exact | meant | {r["source_id"] for r in foods.relations if r["target_id"] in exact}):
+        near.setdefault(identity, {**foods.foods[identity], "score": 1.0})
+    for found in sorted(near.values(), key=lambda food: food["id"] not in exact):
         identity = found["id"]
         # When the wording names no known food, only a shared word or a near-spelling makes one worth offering.
         # Otherwise "dragon fruit" would offer Salmon, and "coconut water" Tap water.
-        if unknown:
+        if not exact and not meant:
             names = foods.names[identity]
             shared = (words - ALONE) & {word for name in names for word in name.split()}
             if not shared and (found["score"] < MISSPELLED or names & ALONE & words):
