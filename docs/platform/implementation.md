@@ -264,9 +264,10 @@ records which one it has. A build creates and opens only the last one and knows 
 **Do this for every change**
 
 1. Check [the data model](data-model.md) for the owner and shared IDs.
-2. Edit the definitions as in the cases below. Write them as a new file should have them, never as `ALTER TABLE`.
+2. Edit the definitions as in the cases below. Write them as a new file should have them, never as `ALTER TABLE`. For a new
+   column, search `platform_app` for `INSERT INTO <table> VALUES` and give each one the new value.
 3. From `backend/`, run `uv run python -m scripts.freeze_schema`. It writes the next version file, such as `schema_versions/0002.json`.
-4. Add the step to `migrations.py` under the number of that file:
+4. Add one step to `migrations.py` under the number of that file. It covers every change of that version:
 
    ```python
    def _add_meal_note(move):
@@ -276,19 +277,20 @@ records which one it has. A build creates and opens only the last one and knows 
    ```
 
 5. Run `uv run pytest tests/test_platform_h02.py::test_every_schema_change_has_a_migration`. It fails until steps 3 and 4 are done and lead to exactly the definitions of step 2.
-6. Prove the step on records, as below.
+6. List what is new for the shared tests, and prove the step on records, both as below.
+7. Run the whole backend suite. Step 5 alone does not find a write or list that you missed.
 
-| Change | Definitions | Step |
+| Change | Definitions | In the step |
 | --- | --- | --- |
-| New table, index or trigger, or a changed index or trigger | Add or edit its statement | Nothing to do: `lambda move: None`. They are made for you |
+| New table, index or trigger, or a changed index or trigger | Add or edit its statement | Nothing. They are made for you |
 | New column | Edit its `CREATE TABLE` in place | `move.rebuild("meals", {"note": "''"})`. The value is SQL and can use the old columns. A nullable one needs `"NULL"`. One with a `DEFAULT` needs no value |
 | Changed type, check, key or default, or only other spacing in the SQL | The same | `move.rebuild("meals")`, with a value for each column whose content changes |
 | Removed column | The same | `move.rebuild("meals", removed=("note",))` |
 | Removed table | Remove its statements | `move.run("DROP TABLE meals")` |
-| New or changed starter food, name or relationship | Edit [catalog_seed.py](../../backend/platform_app/catalog_seed.py). Keep the ID of a row that exists | Nothing to do: `lambda move: None`. Rows are added and corrected by ID |
-| Removed starter food | Remove its row | Nothing to do. It stays in files that have it, because recipes and stock name it |
+| New or changed starter food, name or relationship | Edit [catalog_seed.py](../../backend/platform_app/catalog_seed.py). Keep the ID of a row that exists, and raise `SEED_VERSION` | Nothing. Rows are added and corrected by ID |
+| Removed starter food | Remove its row | Nothing. It stays in files that have it, because recipes and stock name it |
 
-`move.run(sql, values)` runs any other statement. A step runs on a copy, in one transaction, without indexes, triggers
+If nothing is left to do, the step is `lambda move: None`. `move.run(sql, values)` runs any other statement. A step runs on a copy, in one transaction, without indexes, triggers
 or foreign keys. The result must match the new definitions, or the file stays as it was. In one step, rebuild a table before you update its rows.
 
 **New table**
@@ -312,15 +314,33 @@ or foreign keys. The result must match the new definitions, or the file stays as
 - Import a new module in `database.py` and add it once to `FEATURES`, after any table its triggers or seeds need.
 - Put rows that every installation needs in `seeds`, as `(insert SQL, values)`. A seeded table needs an `id` column.
 
+**List what is new**
+
+- Each new column that can hold text goes in [food_references.py](../../backend/tests/food_references.py), which says how.
+- A new table needs a write that fills it, with a sample in the [write contract](../../backend/tests/test_platform_write_contract.py). If its write comes with a
+  later ticket, name it with that reason in `UNFILLED` of [test_platform_persistence_contract.py](../../backend/tests/test_platform_persistence_contract.py),
+  and give it a row in the `filled` fixture of [test_platform_h02.py](../../backend/tests/test_platform_h02.py).
+
 **Prove it**
 
-- Make an old file with `make_old(path, version)` from [test_platform_h02.py](../../backend/tests/test_platform_h02.py) and insert rows with SQL.
-  Set `source` and `target` to entries of `migrations.versions()`, run `migrations.advance(connection, source, target)` and compare the rows.
-- Run [S18–S20](acceptance.md#shared-criteria) on the new definitions. [test_platform_f03.py](../../backend/tests/test_platform_f03.py)
-  already checks creation, restart and restore for every registered feature.
-- [test_platform_persistence_contract.py](../../backend/tests/test_platform_persistence_contract.py)
-  restarts, restores and purges one file filled by every retryable write. It fails
-  on a table that stays empty and on a recipe reference that purge does not handle.
+- Move records from the version before in a test of your ticket, such as `tests/test_platform_<ticket>.py`:
+
+  ```python
+  from tests.test_platform_h02 import make_old
+
+  def test_meals_get_an_empty_note(tmp_path):
+      source, target = migrations.versions()[:2]  # Versions 1 and 2. Pin yours, because more will follow.
+      path = make_old(tmp_path / "platform.sqlite", source.number)
+      with closing(sqlite3.connect(path, isolation_level=None)) as db:  # `advance` starts its own transactions.
+          db.execute("INSERT INTO households VALUES ('h')")
+          db.execute("INSERT INTO meals VALUES ('m', 'h', 'Sunday', '2', 3)")
+          migrations.advance(db, source, target)
+          assert db.execute("SELECT * FROM meals").fetchall() == [("m", "h", "Sunday", "2", 3, "")]
+  ```
+
+- [S18–S20](acceptance.md#shared-criteria) are creation, restart and restore. `uv run pytest tests/test_platform_f03.py tests/test_platform_persistence_contract.py`
+  checks them for every registered table, in a file filled by every retryable write. It also fails on a recipe reference that purge does not handle.
+- [test_platform_h02.py](../../backend/tests/test_platform_h02.py) moves such a file on to [invented later versions](../../backend/tests/later_build.py). Beyond the row for a table without a write, it needs no edit.
 - `restore` and backup checks also run on every earlier version. If you rename or remove a table or column that
   [backup.py](../../backend/platform_app/backup.py) names, such as `sessions` or `join_codes`, make it work for both.
 

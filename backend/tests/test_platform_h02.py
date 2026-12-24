@@ -463,9 +463,10 @@ def on_a_terminal(home, *entries):
             except OSError:  # Linux says so when the program has closed the terminal.
                 break
             shown += read
-            if entries and shown.rstrip().endswith(b":"):
+            # Only a prompt itself: what is typed before the next one is thrown away, and both would wait forever.
+            if entries and read.rstrip().endswith(b":"):
                 os.write(ours, entries[0].encode() + b"\n")
-                entries, shown = entries[1:], shown + b"\n"
+                entries = entries[1:]
     finally:
         os.close(ours)
     return process.wait(timeout=30), shown.decode()
