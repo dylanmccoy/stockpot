@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary, tap } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 /** Saves a recipe as the signed-in user, for the parts of a journey that are not under test. */
@@ -83,7 +83,7 @@ async function choose(page: Page, target: Locator, label: string) {
 
 async function open(page: Page, title: string) {
   await page.reload();
-  await enter(page, page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, (link) => enter(page, link));
   await enter(page, page.getByRole("button", { name: title, exact: true }));
   await expect(
     page.getByRole("heading", { name: title, level: 2 }),
@@ -217,7 +217,7 @@ test.describe("on a touch phone", () => {
     const links = linksOf(page);
     const reopen = async () => {
       await page.reload();
-      await page.getByRole("button", { name: "Load library" }).tap();
+      await openLibrary(page, tap);
       await page.getByRole("button", { name: "Lasagna", exact: true }).tap();
       await expect(
         page.getByRole("heading", { name: "Lasagna", level: 2 }),

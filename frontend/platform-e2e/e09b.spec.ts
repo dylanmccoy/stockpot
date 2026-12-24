@@ -1,6 +1,14 @@
 import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
 import { call, make, press, twoDevices, fits } from "./cooking";
-import { onEachDevice, register, storedText, test } from "./fixtures";
+import {
+  onEachDevice,
+  register,
+  storedText,
+  test,
+  place,
+  openCooks,
+  tap,
+} from "./fixtures";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -141,7 +149,7 @@ async function cook(page: Page) {
   await call(page, "POST", "/cook-sessions", { ...body, preview_digest });
 }
 async function open(page: Page) {
-  await button(page, "Resume cooking").click();
+  await openCooks(page);
   await button(page, /^Resume Pizza/).click();
   await expect(panel(page)).toBeVisible();
 }
@@ -252,7 +260,7 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   // The Stock screen shows the same balance and what added it.
   await press(page, button(page, "All cook sessions"));
   await press(page, button(page, "Back to library"));
-  await button(page, "Food stock").click();
+  await place(page, "Stock").click();
   await button(page, "Browse tracking settings").click();
   await page
     .getByRole("button", { name: /Pizza dough · quantity/ })
@@ -294,7 +302,7 @@ onEachDevice(() => {
   test("record a batch by touch", async ({ page }) => {
     await register(page);
     await cook(page);
-    await button(page, "Resume cooking").tap();
+    await openCooks(page, tap);
     await button(page, /^Resume Pizza/).tap();
     await part(page, PIZZA).tap();
     await fits(page);

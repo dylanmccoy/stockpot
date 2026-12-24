@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { SCREENS, register, test } from "./fixtures";
+import { SCREENS, register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
@@ -45,7 +45,7 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await page.getByRole("button", { name: "Unarchive recipe" }).click();
   expect((await restored).ok()).toBeTruthy();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Soup variant" }).click();
   await expect(
     page.getByRole("heading", { name: "Soup variant" }),

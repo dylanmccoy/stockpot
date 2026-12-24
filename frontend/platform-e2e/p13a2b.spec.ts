@@ -101,7 +101,6 @@ test("merge scallions by keyboard and reopen the survivor", async ({
 
   // The old name still finds the kept food, also after a reload.
   await page.reload();
-  await pressEnter(button(page, "Food catalog"));
   await page.getByLabel("Food name").focus();
   await page.keyboard.type("garden scallions");
   await page.keyboard.press("Tab");

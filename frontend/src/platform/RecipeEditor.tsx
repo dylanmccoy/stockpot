@@ -362,7 +362,11 @@ export function RecipeEditor({
         document={document}
         recipeId={recipe?.id}
         onChange={onChange}
-        promote={promote}
+        promote={
+          <fieldset disabled={busy} className="session">
+            {promote}
+          </fieldset>
+        }
       />
       <label>
         Revision reason (optional)
@@ -378,11 +382,14 @@ export function RecipeEditor({
       {!stored && (
         <p role="alert">
           This tab cannot keep a copy. Your latest changes will be lost if you
-          reload or close this page.
+          leave, reload or close this page.
         </p>
       )}
-      <button disabled={busy || !!latest}>Save recipe</button>
-      <button type="button" onClick={onCancel}>
+      <button disabled={busy || !!latest}>
+        {busy ? "Saving…" : "Save recipe"}
+      </button>
+      {/* A save on its way cannot be taken back. */}
+      <button type="button" disabled={busy} onClick={onCancel}>
         Cancel
       </button>
     </form>

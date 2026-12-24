@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
+import { openLibrary } from "./fixtures";
 
 const shots = process.env.E02A1_SHOTS;
 
@@ -121,7 +122,7 @@ async function signUp(page: Page, name: string) {
 
 async function open(page: Page, title: string) {
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
@@ -396,14 +397,14 @@ test("a plain recipe stays prose and a draft offers a repair", async ({
       ).status(),
     ).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Plain soup" }));
   await expect(page.getByText("Chop the onion.")).toBeVisible();
   await expect(page.getByRole("group", { name: "Recipe format" })).toHaveCount(
     0,
   );
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Draft stew" }));
   await expect(page.getByText("Stew the carrot.").first()).toBeVisible();
   await pressEnter(

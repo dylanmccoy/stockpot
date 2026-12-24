@@ -39,7 +39,6 @@ test("live run completes after a reload", async ({
   const name = (await heading(page).textContent()) ?? "";
 
   await page.reload();
-  await page.getByRole("button", { name: "Evaluation runs" }).click();
   await page.getByRole("button", { name: "Open " + name }).click();
   await expect(opened(page).getByText("State: Complete")).toBeVisible(SLOW);
 

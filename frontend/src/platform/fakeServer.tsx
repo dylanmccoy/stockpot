@@ -1,5 +1,6 @@
-import { render } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { render, screen } from "@testing-library/react";
+import type { UserEvent } from "@testing-library/user-event";
+import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { RequestError, type Job } from "./api";
 import { SignOutContext } from "./usePanelRequest";
@@ -64,6 +65,8 @@ export function inTurn(...replies: unknown[]): Handler {
   };
 }
 
+const NO_COOKS = "GET /cook-sessions";
+
 /** Lists that return summaries, with the route that reads one record. */
 const RECORD_ROUTES: Record<string, string> = {
   engineering_conversions: "GET /engineering-conversions/",
@@ -88,8 +91,11 @@ export function serve(routes: Record<string, unknown>) {
       const path = url.replace(/^\/api/, "");
       const body =
         typeof init.body === "string" ? (JSON.parse(init.body) as Body) : {};
-      calls.push({ method, path, body });
       const key = method + " " + path;
+      // The menu asks this on every page. A test about cooking gives its own answer.
+      if (key === NO_COOKS && !(key in routes))
+        return new Response(JSON.stringify({ cook_sessions: [] }));
+      calls.push({ method, path, body });
       if (!(key in routes) && !(key in listed))
         return refuse(500, "Unexpected request " + key);
       const route = listed[key] ?? routes[key];
@@ -166,7 +172,35 @@ export function renderPanel(panel: ReactElement, signOut = vi.fn()) {
   };
 }
 
-beforeEach(() => sessionStorage.setItem("platform-token", "alice"));
+/** Goes to Recipes, the start page, and through the menu from any other page of `App`. */
+export async function openRecipes(user: UserEvent) {
+  if (!["/", "/recipes"].includes(window.location.pathname))
+    await user.click(await screen.findByRole("link", { name: "Recipes" }));
+  await screen.findByRole("button", { name: "New recipe" });
+}
+
+/** Stands in for the address of a panel that shows the record in it. */
+export function Addressed({
+  start = null,
+  children,
+}: {
+  start?: string | null;
+  children: (
+    id: string | null,
+    onOpen: (id: string | null) => void,
+  ) => ReactElement;
+}) {
+  const [id, setId] = useState(start);
+  return children(id, setId);
+}
+
+beforeEach(() => {
+  sessionStorage.setItem("platform-token", "alice");
+  // jsdom has none.
+  vi.stubGlobal("scrollTo", vi.fn());
+  // One test's address must not open its page in the next.
+  window.history.replaceState(null, "", "/");
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();

@@ -130,7 +130,6 @@ test("compares two models by keyboard and saves the reason", async ({
   ).toBeFocused();
 
   await page.reload();
-  await page.getByRole("button", { name: "Evaluation runs" }).click();
   await page.getByRole("button", { name: "Compare two models" }).click();
   const saved = page.getByRole("button", {
     name: /^Open qualification: Needs a written reason/,

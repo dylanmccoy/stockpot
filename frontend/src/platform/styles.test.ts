@@ -240,10 +240,10 @@ it("the list of old files is exact and sorted", () => {
 });
 
 const parts = Object.entries(everything).filter(([path]) =>
-  /^\.\/(parts(-page)?|dish)\/.*\.tsx?$/.test(path),
+  /^\.\/(parts(-page)?|dish|pages)\/.*\.tsx?$/.test(path),
 );
 
-/** What is wrong with the classes and styles in a file of parts. */
+/** What is wrong with the classes and styles in a file of parts or a page. */
 function strays(tsx: string, known: (name: string) => boolean) {
   const named = [...tsx.matchAll(/className="([^"]*)"/g)].map((m) => m[1]);
   // Classes also stand in other strings. One such class makes the whole string a list of them.
@@ -274,7 +274,7 @@ function strays(tsx: string, known: (name: string) => boolean) {
   ];
 }
 
-it("parts take colors, fonts, sizes and radii from the theme", async () => {
+it("parts and pages take colors, fonts, sizes and radii from the theme", async () => {
   const require = createRequire(import.meta.url);
   const tailwind = await compile(theme, {
     loadStylesheet: (id, base) => {
@@ -317,7 +317,7 @@ it("parts take colors, fonts, sizes and radii from the theme", async () => {
   ).toEqual([]);
 });
 
-it("parts have no sheet of their own", () => {
+it("parts and pages have no sheet of their own", () => {
   expect(
     Object.keys(everything).filter((path) => /^\.\/.+\/.*\.css$/.test(path)),
   ).toEqual([]);

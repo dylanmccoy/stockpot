@@ -624,7 +624,8 @@ def preflight(root: Path, ticket: str) -> int:
 def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
     """Static checks for each side the branch changes, and the test files it changes."""
     python = [f[8:] for f in changed if f.startswith("backend/") and f.endswith(".py")]
-    script = [f[9:] for f in changed if f.startswith("frontend/") and re.search(r"\.[cm]?[jt]sx?$", f)]
+    # ESLint warns about a file whose name starts with a dot, such as its own settings.
+    script = [f[9:] for f in changed if re.match(r"frontend/(?:.+/)?[^./][^/]*\.[cm]?[jt]sx?$", f)]
     pytests = [f for f in python if re.match(r"tests/test_\w+\.py$", f)]
     vitests = [f for f in script if re.match(r"src/.+\.test\.[jt]sx?$", f)]
     steps: dict[str, tuple[str, list[str]]] = {}

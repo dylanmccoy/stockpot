@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 test("review ingredient fields, preserve wording and reopen on a phone", async ({
   page,
@@ -24,7 +25,7 @@ test("review ingredient fields, preserve wording and reopen on a phone", async (
   await expect(page.getByText("Revision 1")).toBeVisible();
   await expect(page.getByText("100 g butter, divided")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Butter toast" }).click();
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByRole("button", { name: "Review interpretation" }).click();
