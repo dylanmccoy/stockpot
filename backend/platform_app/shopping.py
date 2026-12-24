@@ -103,7 +103,7 @@ def _show(c, household, rows):
     return [{
         "id": row["id"], "version": row["version"], "name": row["name"], "food": foods[live[row["food_id"]]] if row["food_id"] else None,
         **{name: row[name] for name in ("amount", "unit", "state", "basis", "package_size", "packages")},
-        **{name: bool(row[name]) for name in ("amount_edited", "uncertain", "optional")},
+        **{name: bool(row[name]) for name in ("amount_edited", "food_edited", "uncertain", "optional")},
         "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": row["title"]} if row["recipe_id"] else None,
         **{name: row[name] for name in ("added_from", "added_by", "added_at", "ticked_by", "ticked_at", "received_purchase_id",
                                         "received_by", "received_at", "received_amount", "received_unit")}} for row in rows]
@@ -207,8 +207,9 @@ def update(engine, actor, identity, payload):
             # What was said of the state and package belongs to the food that was there.
             kept = {name: "" if "food_id" in changed else row[name] for name in ("state", "basis")}
             execute(c, """UPDATE shopping_items SET name=:name,food_id=:food_id,amount=:amount,unit=:unit,package_size=:package_size,
-                    packages=:packages,state=:state,basis=:basis,amount_edited=:edited,version=version+1 WHERE id=:id""",
-                id=identity, **stored, **kept, edited=int(row["amount_edited"] or changed != ["name"]))
+                    packages=:packages,state=:state,basis=:basis,amount_edited=:amount_edited,food_edited=:food_edited,version=version+1 WHERE id=:id""",
+                id=identity, **stored, **kept, amount_edited=int(row["amount_edited"] or changed != ["name"]),
+                food_edited=int(row["food_edited"] or "food_id" in changed))
             _observe(c, actor, payload.operation_id, "changed", identity, {**row, **stored}, changed)
         return _items(c, actor, [identity])[0]
 
@@ -259,7 +260,12 @@ def naming(c, household, wanted):
 
 
 def _picks(row):
-    """What an item's recipe asked for. A typed item was asked for by nobody, and an unread line names no food."""
+    """What an item's recipe asked for. Nobody asked for a typed item, and an unread line names no food.
+
+    A food chosen by hand need not fit the recipe, so it is not measured against it.
+    """
+    if row["food_edited"]:
+        return []
     return [Pick(row["food_id"], row["revision_id"], each.get("requirement_id"), path=tuple(each["path"]))
             for each in json.loads(row["requirement_ids"] or "[]") if "ingredient_id" not in each]
 
@@ -268,6 +274,12 @@ def assign(c, household, identity, food):
     """Make one item about the other food of a split."""
     execute(c, "UPDATE shopping_items SET food_id=:food,version=version+1 WHERE id=:id AND household_id=:h",
             food=food, id=identity, h=household)
+
+
+def parted(c, household, foods):
+    """These foods are their own again, so an open item with one shows another food than it did. Older reads are out of date."""
+    execute(c, """UPDATE shopping_items SET version=version+1 WHERE household_id=:h AND received_at IS NULL
+        AND food_id IN (SELECT value FROM json_each(:foods))""", h=household, foods=encode(foods))
 
 
 def install(app, authenticate, engine):

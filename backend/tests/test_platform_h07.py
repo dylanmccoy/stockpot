@@ -104,7 +104,7 @@ def test_a_typed_item_reads_back_for_the_household(platform):
     [item] = add(alice, "  something for Friday ")
     assert item == {
         "id": item["id"], "version": 1, "name": "something for Friday", "food": None, "amount": None, "unit": None, "state": "",
-        "basis": "", "package_size": None, "packages": None, "amount_edited": False, "uncertain": False, "optional": False,
+        "basis": "", "package_size": None, "packages": None, "amount_edited": False, "food_edited": False, "uncertain": False, "optional": False,
         "recipe": None, "added_from": "typed", "added_by": "alice", "added_at": item["added_at"], "ticked_by": None, "ticked_at": None,
         "received_purchase_id": None, "received_by": None, "received_at": None, "received_amount": None, "received_unit": None}
     assert item["added_at"].endswith("+00:00")
@@ -159,7 +159,7 @@ def test_only_a_change_of_what_to_buy_counts_as_edited(platform):
                                      {"package_size": "1", "packages": 2})):
         [fresh] = add(alice, {"name": "Milk", "amount": "2", "unit": "l"}, key=f"add {number}")
         edited = done(change(alice, fresh, f"edit {number}", **fields))
-        assert (edited["amount_edited"], edited["version"]) == (True, 2), fields
+        assert (edited["amount_edited"], edited["food_edited"], edited["version"]) == (True, "food_id" in fields, 2), fields
         assert done(change(alice, edited, f"rename {number}", name="M"))["amount_edited"] is True
 
 
@@ -594,6 +594,38 @@ def test_a_split_asks_about_an_item_that_no_longer_fits(kitchen, pair):
         name: int(name in asked) for name in versions}
 
 
+@pytest.mark.parametrize("picked", ["before the merge", "after the merge"])
+def test_a_food_chosen_by_hand_stays_through_a_merge(kitchen, pair, picked):
+    """The recipe asks for A, and someone wants B instead. A recipe's own pick of B would be asked about."""
+    a, b = pair
+    soup = kitchen.cook("Soup", (a, "100"))
+    put(kitchen.instance, "for the soup", food_id="food:butter" if picked == "after the merge" else a, **needs(soup))
+    [item] = listed(kitchen.client)["items"]
+    if picked == "before the merge":
+        item = done(change(kitchen.client, item, food_id=b))
+    merged = kitchen.merge(a, b)
+    if picked == "after the merge":
+        item = done(change(kitchen.client, item, food_id=b))
+    assert (item["food_edited"], item["amount_edited"], item["recipe"]["id"]) == (True, True, soup["id"])
+    assert kitchen.undoable(merged)["separable"] and kitchen.questions(merged) == []
+    kitchen.part(merged)
+    assert listed(kitchen.client)["items"] == [item] and stored(kitchen) == {"for the soup": b}
+
+
+def test_a_page_from_before_an_undo_cannot_change_the_food(kitchen, pair):
+    """The page shows B, for an item that is A again. Sending what it shows must not make it B."""
+    a, b = pair
+    add(kitchen.client, {"name": "typed", "food_id": a}, {"name": "other", "food_id": b}, {"name": "Milk"})
+    merged = kitchen.merge(a, b)
+    typed, other, milk = listed(kitchen.client)["items"]
+    kitchen.part(merged)
+    assert refused(change(kitchen.client, typed, amount="2", food_id=b), 409, "shopping_item_changed")["version"] == 2
+    assert stored(kitchen)["typed"] == a
+    # What still shows the same can be saved as before.
+    done(change(kitchen.client, other, "other", amount="2", food_id=b))
+    done(change(kitchen.client, milk, "milk", amount="2"))
+
+
 def test_a_bought_item_never_holds_up_a_merge(kitchen, pair):
     a, b = pair
     soup = kitchen.cook("Soup", (a, "100"))
@@ -658,7 +690,7 @@ def test_the_table_refuses_half_records(platform):
         {"received_amount": "1"}, {"received_unit": "g"}, {**whole, "received_unit": "g"}, {"stock_change_id": held},
         {**whole, "stock_change_id": "missing"}, {"packages": 1}, {"packages": 0, "package_size": "1"}, {"version": 0}, {"name": " "},
         {"added_from": None}, {"food_id": "food:missing"}, {"added_by": "nobody"}, {"household_id": "nobody"}, {"uncertain": 2},
-        {"optional": 2}, {"amount_edited": 2}, {"recipe_id": "missing", **{name: link[name] for name in ("revision_id", "requirement_ids")}}]
+        {"optional": 2}, {"amount_edited": 2}, {"food_edited": 2}, {"recipe_id": "missing", **{name: link[name] for name in ("revision_id", "requirement_ids")}}]
     for columns in wrong:
         with pytest.raises(IntegrityError):
             put(platform, **columns)

@@ -24,6 +24,7 @@ SCHEMA = Feature(ddl=(
         package_size TEXT,
         packages INTEGER CHECK (packages >= 1),
         amount_edited INTEGER NOT NULL DEFAULT 0 CHECK (amount_edited IN (0, 1)),
+        food_edited INTEGER NOT NULL DEFAULT 0 CHECK (food_edited IN (0, 1)),
         uncertain INTEGER NOT NULL DEFAULT 0 CHECK (uncertain IN (0, 1)),
         optional INTEGER NOT NULL DEFAULT 0 CHECK (optional IN (0, 1)),
         recipe_id TEXT REFERENCES recipes(id),
