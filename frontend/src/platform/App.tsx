@@ -11,6 +11,7 @@ import { request, revokeSignIn, SessionChangedError } from "./api";
 import { clearPrivateDrafts } from "./draftStorage";
 import { forgetMealDrafts } from "./mealDrafts";
 import { Frame } from "./pages/Frame";
+import { ModeProvider } from "./pages/mode";
 import { Pages } from "./pages/Pages";
 import { VisitProvider } from "./pages/visit";
 import { SignIn, type SignInInput } from "./SignIn";
@@ -65,22 +66,24 @@ export function App() {
   );
 
   /** Clears this browser at once. A server out of reach may take minutes to say so. */
-  function signOut() {
+  const signOut = useCallback(() => {
     // Another tab ended this sign-in first, so this one only follows it.
     if (outOfDate()) return followSoon();
     const revoked = revokeSignIn(tabToken()!);
     changePerson(endSignIn, { revoked });
-  }
+  }, [changePerson]);
   return (
     <BrowserRouter
       future={{ v7_startTransition: false, v7_relativeSplatPath: true }}
     >
       {tabToken() ? (
         <SignOutContext.Provider key={visit.number} value={expire}>
-          <VisitProvider>
-            <Frame onSignOut={signOut}>
-              <Pages />
-            </Frame>
+          <VisitProvider signOut={signOut}>
+            <ModeProvider>
+              <Frame>
+                <Pages />
+              </Frame>
+            </ModeProvider>
           </VisitProvider>
         </SignOutContext.Provider>
       ) : (

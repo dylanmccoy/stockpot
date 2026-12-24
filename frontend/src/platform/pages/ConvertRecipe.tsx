@@ -1,5 +1,6 @@
 import { ConversionReview } from "../ConversionReview";
 import { useInside } from "./address";
+import { DevPage } from "./mode";
 import { Old } from "./Old";
 import { useRecipe } from "./Recipe";
 
@@ -8,7 +9,7 @@ export function ConvertRecipe() {
   const { recipe, show, reload } = useRecipe();
   const address = "/recipes/" + recipe.id;
   return (
-    <Old title="Convert a recipe">
+    <DevPage title="Convert a recipe"><Old title="Convert a recipe">
       <ConversionReview
         key={recipe.id}
         recipe={recipe}
@@ -22,6 +23,6 @@ export function ConvertRecipe() {
           leave(address);
         }}
       />
-    </Old>
+    </Old></DevPage>
   );
 }

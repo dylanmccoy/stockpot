@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { numberChangeText, type NumberChange, type Recipe } from "./api";
+import { useMode } from "./mode";
 import { typedAmount } from "./readableAmount";
 import { yieldText } from "./ComponentLinks";
 import { errorText, usePanelRequest } from "./usePanelRequest";
@@ -67,6 +68,10 @@ export function HistoryPanel({
   onOpen: (id: string) => void;
   onClose: () => void;
 }) {
+  const { dev } = useMode();
+  const inDevMode = dev
+    ? ""
+    : " That is one of the technical tools. Dev mode in Settings shows them.";
   const [history, setHistory] = useState<History | null>(null);
   const [before, setBefore] = useState(recipe.revision_id);
   const [after, setAfter] = useState(recipe.revision_id);
@@ -529,7 +534,7 @@ export function HistoryPanel({
                   <p>
                     Open conversion drafts block removal (
                     {deps.dependent_engineering_conversion_count}). Finish or
-                    cancel them first.
+                    cancel them first.{inDevMode}
                   </p>
                 )}
                 {!!deps.dependent_prompt_exchanges.length && (
@@ -537,7 +542,7 @@ export function HistoryPanel({
                     Unfinished prompt exchanges block removal (
                     {deps.dependent_prompt_exchanges.length}). Unarchive the
                     recipe, then use Convert to engineering to finish or discard
-                    them.
+                    them.{inDevMode}
                   </p>
                 )}
                 {!!deps.finished_prompt_exchange_count && (

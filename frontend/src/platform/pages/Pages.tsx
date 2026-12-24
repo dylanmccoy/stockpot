@@ -1,5 +1,4 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import { Account } from "./Account";
 import { Cooking } from "./Cooking";
 import { ConvertRecipe } from "./ConvertRecipe";
 import { EditRecipe } from "./EditRecipe";
@@ -11,15 +10,16 @@ import { Meals } from "./Meals";
 import { NewRecipe } from "./NewRecipe";
 import { NotFound } from "./NotFound";
 import { Pictures } from "./Pictures";
-import { Preferences } from "./Preferences";
 import { Recipe } from "./Recipe";
 import { RecipeHistory } from "./RecipeHistory";
 import { RecipeText } from "./RecipeText";
 import { Recipes } from "./Recipes";
+import { Settings } from "./Settings";
 import { Shopping } from "./Shopping";
 import { ShoppingList } from "./ShoppingList";
 import { Stock } from "./Stock";
 import { ViewRecipe } from "./ViewRecipe";
+import { WhatItLearned } from "./WhatItLearned";
 
 /** Every address and its page. An address holds the ID of a record, never what a cook wrote. */
 export const Pages = () => (
@@ -45,8 +45,9 @@ export const Pages = () => (
     <Route path="/stock" element={<Stock />} />
     <Route path="/cooking/:id?" element={<Cooking />} />
     <Route path="/foods" element={<Foods />} />
-    <Route path="/account" element={<Account />} />
-    <Route path="/preferences" element={<Preferences />} />
+    <Route path="/settings" element={<Settings />} />
+    <Route path="/account" element={<Navigate to="/settings" replace />} />
+    <Route path="/preferences" element={<WhatItLearned />} />
     <Route path="/evaluations" element={<Evaluations />} />
     <Route path="*" element={<NotFound />} />
   </Routes>

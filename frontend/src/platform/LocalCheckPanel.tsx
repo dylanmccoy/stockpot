@@ -5,6 +5,7 @@ import {
   writePrivateDraft,
 } from "./draftStorage";
 import type { Job } from "./api";
+import { useMode } from "./mode";
 import { RegenerateStage } from "./RegenerateStage";
 import { tabToken } from "./signIn";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
@@ -84,7 +85,8 @@ const SKIPPED: Record<string, string> = {
 const unsendable = (stage: Stage | Notes) =>
   !!stage.problem && UNSENDABLE.includes(stage.problem);
 
-function statusText(stage: Stage | Notes) {
+/** `counts` leaves out how much a limit allows. */
+function statusText(stage: Stage | Notes, counts: boolean) {
   switch (stage.state) {
     case "queued":
       return stage.problem === "queue_unreachable"
@@ -113,6 +115,7 @@ function statusText(stage: Stage | Notes) {
         return "Needs attention. The queue may or may not have this check. Retrying may run it twice.";
       if (stage.problem === "unknown_job")
         return "Needs attention. The queue no longer knows this job.";
+      if (stage.problem === "limit_reached" && !counts) return "Stopped.";
       return `Stopped. ${stage.reason ?? ""}`.trim();
     default:
       return `${unsendable(stage) ? "Skipped" : "Failed"}. ${stage.reason ?? ""}`.trim();
@@ -157,6 +160,14 @@ function stopped(guards: Guards | undefined, stage: Stage | Notes | null) {
     return `Limit reached: ${guards.exhausted.map(budgetName).join(" and ")}. Extend it to continue.`;
   return null;
 }
+
+/** The same for someone who does not see the limits. */
+const DONE: Record<Task, string> = {
+  "source-selection":
+    "The local AI can do no more for this import. You can check and save this draft without it.",
+  "supplemental-notes":
+    "The local AI can pick no more notes for this import. You can check and save this draft without them.",
+};
 
 function Limits({ guards, task }: { guards: Guards; task: Task }) {
   const limit = minutes(guards.active_limit_seconds);
@@ -231,6 +242,7 @@ export function LocalCheckPanel({
   importState: string;
 }) {
   const stored = `check-extension:${importId}`;
+  const { dev } = useMode();
   const [check, setCheck] = useState<Check | null>(null);
   const [loadError, setLoadError] = useState("");
   // Kept apart from load errors, so the poll that follows a lost reply does not hide it.
@@ -322,6 +334,10 @@ export function LocalCheckPanel({
   const off = check?.verification === "disabled";
   const decisions = stage?.decisions;
 
+  /** Past a limit the server only refuses, with the count in its words. */
+  const regenerable = (guards: Guards | undefined, current: Stage | Notes) =>
+    dev || !stopped(guards, current);
+
   function actions(task: Task, current: Stage | Notes | null) {
     const guards =
       task === "source-selection" ? check?.guards : check?.notes_guards;
@@ -338,7 +354,7 @@ export function LocalCheckPanel({
         : "Retry supplemental notes";
     return (
       <>
-        {guards && <Limits guards={guards} task={task} />}
+        {dev && guards && <Limits guards={guards} task={task} />}
         {check?.configured && open && (
           <>
             {(!current ||
@@ -351,10 +367,11 @@ export function LocalCheckPanel({
                 >
                   {current ? again : first}
                 </button>
-                {reason && <p>{reason}</p>}
+                {reason && <p>{dev ? reason : DONE[task]}</p>}
               </>
             )}
-            {!underway &&
+            {dev &&
+              !underway &&
               !pending &&
               guards?.exhausted.map((budget) => (
                 <button
@@ -368,7 +385,7 @@ export function LocalCheckPanel({
               ))}
           </>
         )}
-        {pending && guards && open && (
+        {dev && pending && guards && open && (
           <section aria-label={`Confirm ${LABELS[task]} extension`}>
             <p>
               Adds {amount(pending.budget, guards.extension[pending.budget])} to
@@ -424,7 +441,7 @@ export function LocalCheckPanel({
         </>
       )}
       {!stage && check?.skip_reason && <p>{SKIPPED[check.skip_reason]}</p>}
-      {stage && <p role="status">{statusText(stage)}</p>}
+      {stage && <p role="status">{statusText(stage, dev)}</p>}
       {stage?.input_changed && (
         <p>The inputs of this check changed since it ran.</p>
       )}
@@ -449,7 +466,7 @@ export function LocalCheckPanel({
           Cancel local AI check
         </button>
       )}
-      {stage && !owed && open && (
+      {stage && !owed && open && regenerable(check?.guards, stage) && (
         <RegenerateStage
           importId={importId}
           draftId={draftId}
@@ -491,7 +508,7 @@ export function LocalCheckPanel({
           <p>
             Advice picked from the page. It is not part of the recipe steps.
           </p>
-          {notes && <p role="status">Notes: {statusText(notes)}</p>}
+          {notes && <p role="status">Notes: {statusText(notes, dev)}</p>}
           {notes?.input_changed && (
             <p>The inputs of these notes changed since they were picked.</p>
           )}
@@ -515,7 +532,7 @@ export function LocalCheckPanel({
               Cancel supplemental notes
             </button>
           )}
-          {notes && !notesOwed && open && (
+          {notes && !notesOwed && open && regenerable(check?.notes_guards, notes) && (
             <RegenerateStage
               importId={importId}
               draftId={draftId}

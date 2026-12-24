@@ -11,6 +11,7 @@ import { DiagramConnections } from "./DiagramConnections";
 import { LayoutDiscards } from "./DiagramLayout";
 import { EngineeringEditor } from "./EngineeringEditor";
 import { IngredientReview } from "./IngredientReview";
+import { useMode } from "./mode";
 
 type Props = {
   /** The saved recipe being edited, or null for a new one. */
@@ -52,6 +53,7 @@ export function RecipeEditor({
   onSave,
   onCancel,
 }: Props) {
+  const { dev } = useMode();
   const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
   const [lines, setLines] = useState("");
 
@@ -344,12 +346,17 @@ export function RecipeEditor({
           </button>
         </section>
       )}
-      <DiagramConnections
-        document={document}
-        saved={recipe?.document}
-        onChange={onChange}
-      />
-      <EngineeringEditor document={document} onChange={onChange} />
+      {/* The draft keeps the diagram whole, also while its tools are hidden. */}
+      {dev && (
+        <>
+          <DiagramConnections
+            document={document}
+            saved={recipe?.document}
+            onChange={onChange}
+          />
+          <EngineeringEditor document={document} onChange={onChange} />
+        </>
+      )}
       {recipe && (
         <LayoutDiscards
           key={"layouts:" + recipe.id}
@@ -363,9 +370,11 @@ export function RecipeEditor({
         recipeId={recipe?.id}
         onChange={onChange}
         promote={
-          <fieldset disabled={busy} className="session">
-            {promote}
-          </fieldset>
+          dev && (
+            <fieldset disabled={busy} className="session">
+              {promote}
+            </fieldset>
+          )
         }
       />
       <label>
