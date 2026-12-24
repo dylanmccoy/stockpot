@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type MutableRefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
 const MOMENT_MS = 1000;
 /** What a button meant last, and since when. */
@@ -11,9 +11,9 @@ export type Turned = { meaning: string; at: number };
  */
 export function useTurned(
   meaning: string,
-  kept?: MutableRefObject<Turned | undefined>,
+  kept?: RefObject<Turned | undefined>,
 ) {
-  const own = useRef<Turned>();
+  const own = useRef<Turned>(undefined);
   const last = kept ?? own;
   useLayoutEffect(() => {
     if (last.current?.meaning === meaning) return;

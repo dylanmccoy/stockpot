@@ -579,9 +579,7 @@ test("a reply for another account is ignored and sign-out clears drafts", async 
     sessionStorage.setItem("platform-token", "next");
     throw new RequestError("Sign in required", 401);
   }) as typeof request);
-  await act(() =>
-    user.click(screen.getByRole("button", { name: "Save meal" })),
-  );
+  await user.click(screen.getByRole("button", { name: "Save meal" }));
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByText("Meal saved.")).toBeNull();
   expect(signOut).not.toHaveBeenCalled();
