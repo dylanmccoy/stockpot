@@ -8,18 +8,17 @@ import argparse
 from datetime import datetime, timezone
 import getpass
 import math
-import os
 from pathlib import Path
 import sqlite3
 import sys
+from typing import Annotated
 import warnings
 
 from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import DBAPIError
-from typing_extensions import Annotated
 
 from platform_app import accounts, backup, migrations, upgrade
-from platform_app.database import IncompatibleDatabase, is_busy, open_database
+from platform_app.database import IncompatibleDatabase, is_busy, is_other_version, open_database
 from platform_app.schema import SchemaError
 
 DONE, FAILED, UNUSABLE, IN_USE, OTHER_VERSION, TOO_OLD = range(6)
@@ -185,14 +184,17 @@ def _complain(problem):
 
 def _code(exc):
     """The exit code for a failure, from the first cause that has its own."""
-    cause = exc
+    cause, stepped = exc, False
     while cause is not None:
         if isinstance(cause, (Refused, backup.TargetInUse)):
             return UNUSABLE
         if isinstance(cause, (upgrade.InUse, backup.FolderInUse)) or is_busy(cause):
             return IN_USE
-        if isinstance(cause, (SchemaError, IncompatibleDatabase)):
+        if isinstance(cause, IncompatibleDatabase):
             return OTHER_VERSION
+        if isinstance(cause, SchemaError):
+            return OTHER_VERSION if is_other_version(cause) and not stepped else FAILED
+        stepped = stepped or isinstance(cause, upgrade.UpgradeError)
         cause = cause.__cause__
     return FAILED
 

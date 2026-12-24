@@ -4,7 +4,7 @@ The file itself is never changed, except that SQLite finishes a write that a cra
 checked backup goes through the steps and then takes its place in one rename. Until then the original stays
 where it is, so a failure or a kill at any step leaves it in use.
 """
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -16,7 +16,7 @@ import sqlite3
 
 from platform_app import backup, migrations
 from platform_app.database import current_version, open_known
-from platform_app.schema import SchemaError, discard, side_files
+from platform_app.schema import discard, side_files
 
 
 class UpgradeError(Exception):
@@ -83,11 +83,13 @@ def _move(path, original, archives, source, target):
             try:
                 os.replace(copy, path)
             except OSError:
-                kept.unlink()
+                if path.samefile(kept):
+                    kept.unlink()
                 raise
     finally:
         discard(copy)
-    backup.sync(path.parent)
+    with suppress(OSError):  # The file has moved, whatever this says.
+        backup.sync(path.parent)
     return {"version": target.label, "from": source.label, "archive": made["manifest_path"], "kept": str(kept)}
 
 
@@ -96,7 +98,7 @@ def _advance(copy, source, target):
         with closing(sqlite3.connect(copy, isolation_level=None)) as connection:
             migrations.advance(connection, source, target)
         backup.inspect(copy)
-    except (SchemaError, sqlite3.Error, backup.RestoreError) as exc:
+    except Exception as exc:  # A step is ordinary code and can fail in any way.
         raise UpgradeError(f"the step from version {source.label} to {target.label} failed: {exc}. "
                            "The database was not changed") from exc
 

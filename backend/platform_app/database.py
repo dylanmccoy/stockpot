@@ -62,6 +62,11 @@ def open_known(path: Path):
         return _open_as(path, earlier), earlier
 
 
+def is_other_version(exc: schema.SchemaError):
+    """Whether a refused file is of no version this build knows. Otherwise it is a damaged one."""
+    return exc.identity != current_version().identity and migrations.find(exc.identity) is None
+
+
 def _earlier(exc):
     """The earlier version that a refused file says it is."""
     found = migrations.find(exc.identity)

@@ -22,7 +22,7 @@ import zlib
 
 from platform_app import build
 from platform_app.capture import MAX_BYTES
-from platform_app.database import open_known
+from platform_app.database import is_other_version, open_known
 from platform_app.schema import SchemaError, discard, side_files
 
 MANIFEST_SCHEMA_VERSION = 1
@@ -230,8 +230,9 @@ def create_platform_backup(
         raise BackupError(f"Source database not found: {source_db}")
     try:
         made_by = build.current()
-    except build.UnknownBuild as exc:
-        raise BackupError(f"Backup of {source_db} failed: {exc}.") from exc
+        _open_compatible(source_db).close()  # Before the folder is made.
+    except (build.UnknownBuild, RestoreError) as exc:
+        raise BackupError(f"Backup of {source_db} failed: {exc}") from exc
 
     try:
         if not dest_dir.is_dir():
@@ -255,7 +256,6 @@ def _create(source_db: Path, dest_dir: Path, made_by: str, now: datetime | None)
     if final_snapshot.exists() or final_snapshot.is_symlink() or final_manifest.exists() or final_manifest.is_symlink():
         raise BackupError(f"Backup archive already exists for timestamp {stamp}")
 
-    snapshot_published = False
     try:
         tmp_snapshot.unlink(missing_ok=True)
         tmp_manifest.unlink(missing_ok=True)
@@ -278,14 +278,13 @@ def _create(source_db: Path, dest_dir: Path, made_by: str, now: datetime | None)
         tmp_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         # Publish snapshot first without overwriting, then manifest.
         _publish_no_replace(tmp_snapshot, final_snapshot)
-        snapshot_published = True
         _publish_no_replace(tmp_manifest, final_manifest)
         sync(dest_dir)
     except (OSError, sqlite3.Error, RestoreError) as exc:
-        if snapshot_published:
-            final_snapshot.unlink(missing_ok=True)
+        # Nobody else writes here meanwhile, and neither name existed. The manifest goes first, as it vouches for the other.
+        for left in (final_manifest, final_snapshot, tmp_manifest):
+            left.unlink(missing_ok=True)
         discard(tmp_snapshot)
-        tmp_manifest.unlink(missing_ok=True)
         raise BackupError(f"Backup of {source_db} failed: {exc}") from exc
 
     return {
@@ -309,6 +308,9 @@ def validate_backup_archive(manifest_path: Path | str) -> dict[str, Any]:
     if manifest.get("schema_version") != MANIFEST_SCHEMA_VERSION:
         raise RestoreError(f"Unsupported backup manifest schema_version: {manifest.get('schema_version')!r}")
 
+    made_by = manifest.get("build", "")
+    if not isinstance(made_by, str) or not made_by.isprintable():
+        raise RestoreError("Manifest build is not one line of text.")
     snapshot_path = _safe_snapshot_path(manifest_path.parent, manifest.get("snapshot_file", ""))
     actual_sha, actual_size = _sha256_file(snapshot_path)
     if actual_sha != manifest.get("snapshot_sha256") or actual_size != manifest.get("byte_size"):
@@ -407,7 +409,8 @@ def newest_good_archive(folder: Path, now: datetime):
             archive = validate_backup_archive(manifest_path)
             age = now - datetime.fromisoformat(archive["manifest"]["created_at"])
         except RestoreError as exc:
-            problems.append((manifest_path, not isinstance(exc.__cause__, SchemaError), str(exc)))
+            unknown = isinstance(exc.__cause__, SchemaError) and is_other_version(exc.__cause__)
+            problems.append((manifest_path, not unknown, str(exc)))
         except (KeyError, TypeError, ValueError):
             problems.append((manifest_path, True, "Backup manifest has no usable created_at."))
         else:
@@ -462,6 +465,7 @@ def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[st
 
     return {
         "target_path": str(target_path),
+        "manifest": validated["manifest"],
         "cleared_sessions": cleared_sessions,
         "platform_db_version": validated["metadata"]["platform_db_version"],
         "table_counts": validated["metadata"]["table_counts"],
