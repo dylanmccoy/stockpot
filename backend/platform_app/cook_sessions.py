@@ -300,18 +300,19 @@ def snapshot(connection, actor, identity):
 
 
 def dishes_recorded(connection, actor, identity):
-    """What a planned meal asks of a cook session: its state, its saved meal and, for the recipe of each dish,
-    whether every dish of it is recorded. A batch of a linked recipe is no dish."""
+    """What a planned meal asks of a cook session: its state, whether it was taken back, its saved meal and, for the
+    recipe of each dish, whether every dish of it is recorded. A batch of a linked recipe is no dish."""
     row = one(connection, """SELECT state, json_extract(snapshot, '$.meal.id') AS meal_id,
-            json_extract(snapshot, '$.scopes') AS scopes
+            json_extract(snapshot, '$.scopes') AS scopes, EXISTS (SELECT 1 FROM meal_cook_undos u
+                JOIN meal_cook_records r ON r.id = u.record_id WHERE r.cook_session_id = cook_sessions.id) AS undone
         FROM cook_sessions WHERE id=:id AND household_id=:household""", id=identity, household=actor["household_id"])
     if not row:
         raise HTTPException(404, "Cook session not found")
-    made, dishes = recorded(connection, identity), {}
+    made, dishes = set() if row["undone"] else recorded(connection, identity), {}
     for scope in json.loads(row["scopes"]):
         if not scope["batch_id"]:
             dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in made
-    return {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes}
+    return {"state": row["state"], "undone": bool(row["undone"]), "meal_id": row["meal_id"], "dishes": dishes}
 
 
 def _planned(connection, identity):
@@ -424,6 +425,22 @@ def begin(connection, actor, plan, digest, multiplier, meal, now):
     for recipe_id, revision_id in _pins(plan):
         execute(connection, "INSERT INTO cook_session_pins VALUES (:id, :recipe, :revision)",
                 id=identity, recipe=recipe_id, revision=revision_id)
+    return identity
+
+
+def reopen(connection, row, snapshot, now):
+    """Open a copy of a closed cook session, with this snapshot and the same pins and checks, and return its ID.
+
+    It is the same occasion, so it keeps who started it and when. It was last touched now, or an old one would count as forgotten.
+    """
+    identity = uid()
+    execute(connection, """INSERT INTO cook_sessions (id, household_id, actor_id, started_at, touched_at, state,
+        version, checks_version, guidance, snapshot)
+        VALUES (:id, :household_id, :actor_id, :started_at, :now, 'active', 1, 1, :guidance, :snapshot)""",
+            **{**row, "id": identity, "snapshot": encode(snapshot)}, now=now.isoformat())
+    for table, columns in (("cook_session_pins", "recipe_id, revision_id"), ("cook_session_checks", "scope_id, kind, line_id")):
+        execute(connection, f"""INSERT INTO {table} (cook_session_id, {columns})
+            SELECT :id, {columns} FROM {table} WHERE cook_session_id=:source""", id=identity, source=row["id"])
     return identity
 
 

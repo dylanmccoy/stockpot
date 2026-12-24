@@ -145,7 +145,8 @@ def as_tracked(c, household, food, tracking):
 def run_out(c, actor, food, tracking, *, operation_id, reason):
     """Say that nothing is left of a food, in every unit, form and package, and return each entry that this wrote.
 
-    What already says so for certain stays as it is. A counted food without a balance has nothing to change.
+    What already says so for certain stays as it is. A counted food without a balance has nothing to change. An entry
+    says whether its balance waited for a count, since this ends that and nothing else tells.
     """
     now, entries = as_tracked(c, actor["household_id"], food, tracking), []
     presence = now["mode"] == "presence"
@@ -157,7 +158,8 @@ def run_out(c, actor, food, tracking, *, operation_id, reason):
         _, written = write(c, actor, Change(operation_id=operation_id, food_id=food, action="recalibrate", version=held["version"],
                                             presence="out" if presence else None, reason=reason, **place),
                            None if presence else Fraction(), tracking)
-        entries += [{"id": each["id"], **place, "before": each.get("before", held["value"]), "after": each.get("after", "out")}
+        entries += [{"id": each["id"], **place, "before": each.get("before", held["value"]), "after": each.get("after", "out"),
+                     "stale": held["stale"]}
                     for each in written]
     return entries
 
@@ -217,11 +219,11 @@ def change(c, actor, p):
     return write(c, actor, p)[0]
 
 
-def write(c, actor, p, exact=None, tracking=None):
+def write(c, actor, p, exact=None, tracking=None, checked=False):
     """`change`, with every ledger entry it wrote.
 
     `exact` is an amount that the app worked out, in the balance's own unit. It replaces the typed one of `p`.
-    Pass `tracking` when changing several foods, as for `setting`.
+    Pass `tracking` when changing several foods, as for `setting`. `checked` says that `protections` allows this reversal.
 
     An addition goes to the survivor's row. A removal empties that one first, then those of the retired
     foods, nearest first. A count puts everything on the survivor's row. Each entry says what the whole
@@ -262,7 +264,8 @@ def write(c, actor, p, exact=None, tracking=None):
         raise stale_edit("stock_changed", "Stock changed. Reload the current balance.", version=version)
     ledger = _Ledger(c, actor, p, mode, dict(unit=unit, state=state, basis=basis), foods, rows)
     if targets:
-        _refuse_reversal(c, h, redirects, targets, mode)
+        if not checked:
+            _refuse_reversal(c, h, redirects, targets, mode)
         if mode == "quantity":
             _undo_amounts(ledger, targets)
         else:
@@ -347,10 +350,38 @@ _PROTECTS: dict[str, Protection] = {
 
 def protection(c, household, identity, tracking) -> set[Protection]:
     """Everything that keeps this change from being undone now. `take_back` can undo it when there is nothing."""
-    redirects, asked = tracking.redirects, entry(c, household, identity)
-    targets = _entries(c, household, [asked["food_id"]], identity)
+    return _protection(c, household, _entries(c, household, [entry(c, household, identity)["food_id"]], identity), tracking)
+
+
+def protections(c, household, identities, tracking) -> dict[tuple, set[Protection]]:
+    """What keeps each balance of these changes from being put back, by food in use, unit, state and basis.
+
+    They were made together and are undone together, so none of them protects another. A balance is judged by where
+    it ends: more can have been used since than one of the changes added, if another one took some.
+    """
+    found = {}
+    for place, targets in _by_balance(c, household, identities, tracking.redirects).items():
+        found[place] = _protection(c, household, targets, tracking)
+        if merged_since(c, household, food_redirects.path(tracking.redirects, targets[0]["food_id"]), targets[-1]["sequence"]):
+            found[place].add("merged")
+    return found
+
+
+def _by_balance(c, household, identities, redirects):
+    """The entries of these changes by the balance that they belong to now, oldest first."""
+    found = {}
+    for identity in identities:
+        asked = entry(c, household, identity)
+        place = food_redirects.resolve(redirects, asked["food_id"]), asked["unit"], asked["state"], asked["basis"]
+        found.setdefault(place, {}).update({row["id"]: row for row in _entries(c, household, [asked["food_id"]], identity)})
+    return {place: sorted(rows.values(), key=lambda row: row["sequence"]) for place, rows in found.items()}
+
+
+def _protection(c, household, targets, tracking) -> set[Protection]:
+    """`targets` are entries of one balance, oldest first."""
+    asked = targets[0]
     mode = setting(c, household, asked["food_id"], tracking)[0]
-    found: set[Protection] = {_PROTECTS[action] for action in _settled_by(c, household, redirects, targets, mode)}
+    found: set[Protection] = {_PROTECTS[action] for action in _settled_by(c, household, tracking.redirects, targets, mode)}
     if _reversed(c, targets):
         found.add("reversed")
     if mode != asked["mode"]:
@@ -375,6 +406,52 @@ def take_back(c, actor, operation_id, identity, reason, tracking):
     assert held
     write(c, actor, Change(operation_id=operation_id, food_id=asked["food_id"], action="reverse", reverse_id=identity,
                            version=held["version"], reason=reason), tracking=tracking)
+
+
+def take_back_all(c, actor, operation_id, identities, reason, tracking, uncounted=()):
+    """Undo these changes as one. The caller checked `protections` in this transaction.
+
+    A balance that nothing else changed since is as sure as it was before them. Otherwise it stays an estimate if it
+    is one now. `uncounted` has the entries whose balance waited for a count, and it does so again.
+    """
+    household, redirects = actor["household_id"], tracking.redirects
+    for place, targets in _by_balance(c, household, identities, redirects).items():
+        food, unit, state, basis = place
+        foods, own = food_redirects.alike(redirects, food), [target["id"] for target in targets]
+        now = {row["food_id"]: row["estimated"] for row in _rows(c, household, redirects, foods).get(place, [])}
+        others = one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND unit=:u AND state=:s AND basis=:b AND sequence>:seq
+            AND food_id IN (SELECT value FROM json_each(:foods)) AND id NOT IN (SELECT value FROM json_each(:own))""", h=household,
+            u=unit, s=state, b=basis, seq=targets[0]["sequence"], foods=encode(foods), own=encode(own)) is not None
+        changes, first = {}, {}
+        for target in targets:
+            changes.setdefault(target["first_id"] or target["id"], []).append(target)
+            first.setdefault(target["food_id"], target["before_estimated"])
+        # What was taken comes back before what was added goes, or that could run short.
+        for identity in sorted(reversed(changes), key=lambda change: unit != "presence" and sum(map(_difference, changes[change])) > 0):
+            held = balance(c, household, food, unit, state, basis)
+            assert held
+            write(c, actor, Change(operation_id=operation_id, food_id=food, action="reverse", reverse_id=identity,
+                                   version=held["version"], reason=reason), tracking=tracking, checked=True)
+        # All that came back is on the row of the food in use.
+        estimated = {each: first.get(each, now.get(each, 0)) or others and now.get(each, 0) for each in {*now, *first, food}}
+        estimated[food] = estimated[food] or any(first.values())
+        for row in _rows(c, household, redirects, foods)[place]:
+            stale = int(row["stale"] or row["food_id"] == food and not {*own}.isdisjoint(uncounted))
+            execute(c, """UPDATE stock_balances SET estimated=:e,stale=:stale,version=version+1 WHERE household_id=:h AND food_id=:f
+                AND unit=:u AND state=:s AND basis=:b AND (estimated<>:e OR stale<>:stale)""", e=int(bool(estimated[row["food_id"]])),
+                stale=stale, h=household, f=row["food_id"], u=unit, s=state, b=basis)
+
+
+def merged_since(c, household, foods, sequence, moment=None):
+    """Whether one of these foods was merged, or a merge of it ended, after this entry. Without an entry, since `moment`.
+
+    A merge that moves nothing leaves no entry of its own. Both tables have the last one from before them, which needs no clock.
+    """
+    return one(c, """SELECT m.id FROM food_merges m LEFT JOIN food_merge_undos u ON u.merge_id=m.id
+        WHERE m.household_id=:h AND EXISTS (SELECT 1 FROM json_each(:foods) WHERE value IN (m.source_id,m.survivor_id))
+        AND (CASE WHEN :sequence IS NULL THEN m.created_at>=:at OR u.created_at>=:at
+            ELSE m.stock_sequence>=:sequence OR u.stock_sequence>=:sequence END)""",
+        h=household, foods=encode(foods), at=moment, sequence=sequence) is not None
 
 
 def tracking_changed_since(c, household, foods, moment):
