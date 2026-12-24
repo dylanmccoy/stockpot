@@ -324,6 +324,16 @@ def test_verify_names_the_damage(command, tmp_path, home, archives, how):
     assert listing(tmp_path) == before
 
 
+def test_the_database_of_a_good_archive_is_not_called_damaged(command, tmp_path, home, archives):
+    archive = saved(command, home, archives)
+    snapshot = archive.with_name(archive.name.replace(".manifest.json", ".sqlite"))
+    before = listing(tmp_path)
+    for name, more in (("verify", {}), ("restore", {"to": tmp_path / "new.sqlite"})):
+        assert command(name, archive=snapshot, **more) == 2
+        assert "Name the .manifest.json file" in command.problem
+    assert listing(tmp_path) == before
+
+
 def aged(archive, hours):
     """The same archive, made this long ago."""
     made = time.time() - hours * 3600
@@ -482,7 +492,7 @@ def on_a_terminal(home, *entries):
     return process.wait(timeout=30), shown.decode()
 
 
-def test_a_reset_password_is_shown_nowhere(command, home, caplog):
+def test_a_reset_password_is_shown_nowhere(command, home, caplog, monkeypatch):
     code, shown = on_a_terminal(home, SECRET, SECRET + "!")
     assert code == 2 and "differ" in shown and SECRET not in shown
     code, shown = on_a_terminal(home, SECRET, SECRET)
@@ -493,6 +503,9 @@ def test_a_reset_password_is_shown_nowhere(command, home, caplog):
     # Someone who types it as an argument is refused without seeing it again.
     code, shown = on_a_terminal(home, SECRET, "\x04")
     assert code == 2 and "Traceback" not in shown and SECRET not in shown
+    with monkeypatch.context() as patch:
+        patch.setattr(sys, "stdin", None)  # A shell's `<&-`
+        assert admin.main(["reset-password", "--database", str(home), "--username", "alice"]) == 2
     for wrong in (("--password", SECRET), (f"--password={SECRET}",), (SECRET,)):
         assert command("reset-password", *wrong, database=home, username="alice") == 2
         assert SECRET not in command.problem and "unrecognized arguments" in command.problem
@@ -549,15 +562,20 @@ def uncovered():
         return "The tables or starter foods changed. Run `python -m scripts.freeze_schema`, then add its step"
     if set(migrations.STEPS) != set(range(2, len(known) + 1)):
         return "Every version after the first needs its step in migrations.STEPS"
-    for source, target in zip(known, known[1:]):
-        with closing(sqlite3.connect(":memory:", isolation_level=None)) as db:
-            schema.create(db, source.features)
-            migrations.advance(db, source, target)
-            db.row_factory = sqlite3.Row
-            for table, wanted in schema.seed_rows(target.features).items():
-                found = {row["id"]: dict(row) for row in db.execute(f'SELECT * FROM "{table}"')}
-                if any(found[identity] != row for identity, row in wanted.items()):
-                    return f"Version {target.number} leaves other starter rows in {table} than a new file has"
+    with closing(sqlite3.connect(":memory:", isolation_level=None)) as oldest:
+        # A file that came all the way keeps starter rows that a fresh one of the version before never had.
+        schema.create(oldest, known[0].features)
+        for source, target in zip(known, known[1:]):
+            with closing(sqlite3.connect(":memory:", isolation_level=None)) as fresh:
+                schema.create(fresh, source.features)
+                for db in (fresh, oldest):
+                    migrations.advance(db, source, target)
+                    for table, wanted in schema.seed_rows(target.features).items():
+                        rows = db.execute(f'SELECT * FROM "{table}"')
+                        names = [column[0] for column in rows.description]
+                        found = {row["id"]: row for row in (dict(zip(names, each)) for each in rows)}
+                        if any(found[identity] != row for identity, row in wanted.items()):
+                            return f"Version {target.number} leaves other starter rows in {table} than a new file has"
     return None
 
 
@@ -582,6 +600,23 @@ def test_an_uncovered_change_is_found(monkeypatch, later):
         patch.setattr(migrations, "STEPS", {**steps, NOW + 1: lambda move: None})
         with pytest.raises(schema.SchemaError, match="different table"):
             uncovered()
+
+
+def test_a_starter_row_that_comes_back_needs_its_former_id(monkeypatch, later):
+    """Files that came from an earlier version still have the row, so its name is taken."""
+    later(2)
+    assert uncovered() is None
+    *known, last = migrations.versions()
+    feature, = last.features
+    seeds = tuple((sql, ("alias:vinegar-again", *values[1:]) if values[0] == "alias:acv" else values)
+                  for sql, values in feature.seeds)
+    assert seeds != feature.seeds
+    changed = (Feature(feature.ddl, seeds),)
+    monkeypatch.setattr(database, "FEATURES", changed)
+    monkeypatch.setattr(migrations, "versions", lambda: (
+        *known, migrations.Version(last.number, schema.identity_of(changed), changed)))
+    with pytest.raises(sqlite3.IntegrityError, match="alias_scope_name"):
+        uncovered()
 
 
 def test_the_baseline_identity_is_frozen(tmp_path):

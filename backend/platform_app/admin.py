@@ -61,6 +61,13 @@ def _existing(path):
     return path.resolve()
 
 
+def _manifest(path):
+    """An archive is named by its manifest. Its database beside that would otherwise look damaged."""
+    if not path.name.endswith(".manifest.json"):
+        raise Refused(f"{path} is not a manifest. Name the .manifest.json file of the archive")
+    return _existing(path)
+
+
 def _folder(path):
     if path.exists() and not path.is_dir():
         raise Refused(f"{path} is not a folder")
@@ -85,7 +92,7 @@ def _backup(options):
 
 
 def _verify(options):
-    checked = backup.validate_backup_archive(_existing(options.archive))
+    checked = backup.validate_backup_archive(_manifest(options.archive))
     return _archive(checked["manifest_path"], checked["manifest"])
 
 
@@ -106,7 +113,7 @@ def _status(options):
 
 
 def _restore(options):
-    archive = _existing(options.archive)
+    archive = _manifest(options.archive)
     restored = backup.stage_restore(archive, options.to)
     source = dict(_archive(archive, restored["manifest"]))
     return [("database", restored["target_path"]), ("version", source["version"]), ("build", source["build"]),
@@ -130,6 +137,8 @@ def _migrate(options):
 
 def _new_password():
     """Ask twice without showing it, or read one line from a pipe."""
+    if sys.stdin is None:
+        raise Refused("no password was entered")
     if sys.stdin.isatty():
         with warnings.catch_warnings():
             warnings.simplefilter("error", getpass.GetPassWarning)  # It would show what is typed.

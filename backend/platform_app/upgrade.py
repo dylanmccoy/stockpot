@@ -122,6 +122,8 @@ def _claimed(path, original):
         fcntl.fcntl(original, fcntl.F_SETLEASE, fcntl.F_WRLCK)
     except BlockingIOError as exc:
         raise InUse(f"in use: {path}. Stop the app and its worker, then run this again") from exc
+    except PermissionError as exc:
+        raise UpgradeError(f"only the owner of {path} can move it to a newer version") from exc
     except OSError as exc:
         raise UpgradeError(f"cannot tell whether {path} is in use, because this file system has no leases: "
                            f"{exc}") from exc

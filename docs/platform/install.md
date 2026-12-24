@@ -93,7 +93,8 @@ stdin. It has 8 to 128 characters. The app can keep running. The next request fr
 
 - It first makes and verifies a backup, then changes a copy of it. The copy takes the place of the file only when it passes every check.
 - `kept` is the original, beside the database. Keep it until you trust the new version.
-- After a failure or a kill the original is still in place. Run the same command again.
+- After a failure or a kill, run the same command again. The original is still in place, or the finished new version is.
+  In that case the second run prints only `version`. The original is beside the database as `<name>.version-<number>-<time>`, and `status` names the archive.
 - The file must be on a Linux file system, not under `/mnt/c`. Otherwise `migrate` exits 1.
 
 ### Go back to an earlier build
@@ -108,7 +109,7 @@ A build opens its own version only, and nothing migrates backwards. What was rec
    ```
 
    The archive that `migrate` made is older than the build it names. For that one use the release you ran before, or the
-   last commit with that version. For version 1 that is the parent of the commit that added version 2:
+   last commit with that version. For version 1 that is the parent of the commit that added version 2. From the repository root:
 
    ```sh
    git rev-parse "$(git log --diff-filter=A --format=%H -- backend/platform_app/schema_versions/0002.json)^"

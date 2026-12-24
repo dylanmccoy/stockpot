@@ -53,9 +53,11 @@ def _next():
 
 
 def _after_next():
+    """A column more, and a starter alias comes back that the version before dropped."""
     second = _next()
+    back = tuple(seed for seed in NOW.features[0].seeds if seed[1][0] == "alias:acv")
     return Feature(tuple(sql.replace(NOTE, "remark TEXT NOT NULL, made_by TEXT NOT NULL") for sql in second.ddl),
-                   second.seeds)
+                   (*second.seeds, *back))
 
 
 def _to_next(move):

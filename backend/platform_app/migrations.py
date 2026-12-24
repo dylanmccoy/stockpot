@@ -165,11 +165,10 @@ def _starter_rows(connection, source, target):
     before, after = schema.seed_rows(source.features), schema.seed_rows(target.features)
     for table, rows in after.items():
         for identity, row in rows.items():
-            old = before.get(table, {}).get(identity)
-            if old is None:
-                names = ", ".join(f'"{name}"' for name in row)
-                connection.execute(f'INSERT INTO "{table}" ({names}) VALUES ({", ".join("?" * len(row))})',
-                                   tuple(row.values()))
-            elif old != row:
-                changes = ", ".join(f'"{name}" = ?' for name in row)
-                connection.execute(f'UPDATE "{table}" SET {changes} WHERE id = ?', (*row.values(), identity))
+            if before.get(table, {}).get(identity) == row:
+                continue
+            # A row that an earlier version dropped and this one brings back is still there.
+            names = ", ".join(f'"{name}"' for name in row)
+            changes = ", ".join(f'"{name}" = excluded."{name}"' for name in row)
+            connection.execute(f'INSERT INTO "{table}" ({names}) VALUES ({", ".join("?" * len(row))}) '
+                               f'ON CONFLICT(id) DO UPDATE SET {changes}', tuple(row.values()))

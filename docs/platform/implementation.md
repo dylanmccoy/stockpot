@@ -287,7 +287,7 @@ records which one it has. A build creates and opens only the last one and knows 
 | Changed type, check, key or default, or only other spacing in the SQL | The same | `move.rebuild("meals")`, with a value for each column whose content changes |
 | Removed column | The same | `move.rebuild("meals", removed=("note",))` |
 | Removed table | Remove its statements | `move.run("DROP TABLE meals")` |
-| New or changed starter food, name or relationship | Edit [catalog_seed.py](../../backend/platform_app/catalog_seed.py). Keep the ID of a row that exists, and raise `SEED_VERSION` | Nothing. Rows are added and corrected by ID |
+| New or changed starter food, name or relationship | Edit [catalog_seed.py](../../backend/platform_app/catalog_seed.py). Keep the ID of a row that exists. A row that comes back gets its former ID. Raise `SEED_VERSION` | Nothing. Rows are added and corrected by ID |
 | Removed starter food | Remove its row | Nothing. It stays in files that have it, because recipes and stock name it |
 
 If nothing is left to do, the step is `lambda move: None`. `move.run(sql, values)` runs any other statement. A step runs on a copy, in one transaction, without indexes, triggers
