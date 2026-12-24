@@ -68,7 +68,7 @@ def test_reopen_link(platform):
     bob = platform.register("bob")
     child, parent = fixtures.linked_recipes(alice)
     url = "/api/recipes/" + parent["id"]
-    assert second.get(url).json() == parent
+    assert fixtures.as_saved(second.get(url).json()) == parent
     assert bob.get(url).status_code == 404
 ```
 

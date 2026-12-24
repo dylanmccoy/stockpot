@@ -14,19 +14,19 @@ ONES = {word: value for value, word in enumerate(
     "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen "
     "sixteen seventeen eighteen nineteen".split(), 1)}
 TENS = {word: value * 10 for value, word in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
-PARTS = {"half": Fraction(1, 2), "quarter": Fraction(1, 4), "third": Fraction(1, 3)}
+PARTS = {"half": Fraction(1, 2), "quarter": Fraction(1, 4), "fourth": Fraction(1, 4), "third": Fraction(1, 3)}
 GLYPHS = "½¼¾⅓⅔⅛⅜⅝⅞⅕⅖⅗⅘⅙⅚⅐⅑⅒"
 DASHES = "-‐‑‒–—−"
 MOST_SECONDS = 7 * 24 * 60 * 60
 
 _FRACTION = r"\d{1,4}[/⁄∕]\d{1,4}"
-_PART = r"(?:(?:(?:an?|one)[\s-]+)?(?:half|quarter|third)|two[\s-]+thirds|three[\s-]+quarters)\b"
+_PART = r"(?:(?:(?:an?|one)[\s-]+)?(?:half|quarter|third)|two[\s-]+thirds|three[\s-]+(?:quarters|fourths))\b"
 _WORD = rf"(?:(?:{'|'.join(TENS)})(?:[\s-](?:{'|'.join(list(ONES)[:9])}))?|{'|'.join(sorted(ONES, key=len, reverse=True))})\b"
 _DIGITS = (rf"(?:\d{{1,4}}(?:\s+|[{DASHES}]){_FRACTION}|\d{{1,4}}\s*[{DASHES}]?[{GLYPHS}]|{_FRACTION}|[{GLYPHS}]"
            r"|\d{1,3}(?:,\d{3})+(?:\.\d{1,6})?|\d{1,7}(?:\.\d{1,6})?|\.\d{1,6})")
 # "1½", "1 and 1/2", "two and a half", "half a", "twenty-five", "an"
-_NUMBER = (rf"(?:(?:{_DIGITS}|{_WORD})(?:[\s-]+and[\s-]+(?:{_FRACTION}|[{GLYPHS}]|{_PART}))?"
-           rf"|{_PART}(?:(?:\s+of)?[\s-]+an?\b)?|\ban?\b|\banother\b)")
+_NUMBER = (rf"(?:(?:{_FRACTION}|[{GLYPHS}]|{_PART})(?:\s+of)?[\s-]+an?\b|{_PART}"
+           rf"|(?:{_DIGITS}|{_WORD})(?:[\s-]+and[\s-]+(?:{_FRACTION}|[{GLYPHS}]|{_PART}))?|\ban?\b|\banother\b)")
 _START = r"(?<![\w/:.⁄∕])(?<!\d,)"
 _RANGE = (rf"{_START}(?P<low>{_NUMBER})(?:\s*(?P<join>[{DASHES}]|\bto\b|\bor\b|\band\b)\s*(?P<high>{_NUMBER}))?")
 
@@ -41,6 +41,8 @@ def number(text):
     text = text.casefold()
     for glyph in GLYPHS:
         text = text.replace(glyph, " " + unicodedata.normalize("NFKC", glyph) + " ")
+    # A dotted capital "İ" matches "i" and folds to two characters.
+    text = text.replace("\u0307", "")
     total = Fraction()
     for part in re.split(r"\band\b", text):
         value, share = None, False
@@ -49,7 +51,7 @@ def number(text):
                 top, bottom = map(int, re.split(r"[/⁄∕]", word))
                 if not 0 < top < bottom:
                     return None
-                value = (value or 0) + Fraction(top, bottom)
+                value, share = (value or 0) + Fraction(top, bottom), True
             elif word.removesuffix("s") in PARTS:
                 value, share = (value or 1) * PARTS[word.removesuffix("s")], True
             elif word in ("a", "an", "another"):
@@ -72,11 +74,11 @@ _ANY_NUMBER = rf"(?:[\d{GLYPHS}]|\.\d|(?:{_LIST})\b)"
 # What may not come right before a time: the rest of a number, a limit, or a repeat.
 _TIME_BEFORE = re.compile(
     rf"(?:[\d{GLYPHS}]\s*(?:[{DASHES}x×*+]|\bto|\bor|\band|\bby)?\s*|\b(?:{_LIST}|hundred|thousand|dozen)[\s-]+(?:(?:and|to|or|times)[\s-]+)?|"
-    r"\b(?:every|each|per|up to|under|within|below|at most|than|maximum|max|minus|less|last|final|by|once|twice|times|between)"
+    r"\bof\s+(?=$)|\bplus\s+|\+\s*|\b(?:every|each|per|up to|under|within|below|at most|than|maximum|max|minus|less|last|final|by|once|twice|times|between)"
     r"(?:\s+(?:other|the|of|about|around))*\s*|\b(?:the\s+)?(?:last|final)\s+|\bdays?\s+(?:and\s+)?|[~x×]\s*[\d.]*x\s*)$", re.I)
 _LISTED_BEFORE = re.compile(rf"[\d{GLYPHS}],\s*$")
 _JOINED_AFTER = re.compile(
-    rf"\s*(?:,\s*|\((?=\s*or\b))?(?:[{DASHES}+x×*]|\b(?:to|or|and|by)\b)?\s*(?:(?:about|around|even|maybe)\s+)?{_ANY_NUMBER}", re.I)
+    rf"\s*(?:,\s*|\((?=\s*or\b))?(?:[{DASHES}+x×*]|\b(?:to|or|and|by|plus)\b)?\s*(?:(?:about|around|even|maybe|another|an\s+extra)\s+)?{_ANY_NUMBER}", re.I)
 _TEMPERATURE_AFTER = re.compile(r"\s*(?:,\s*)?(?:to|at|and)?\s*\d+\s*(?:°|º|degrees?\b|[FC]\b)", re.I)
 # What follows must not turn the wait into a rate, a limit or a moment.
 _TIME_AFTER = re.compile(
@@ -123,7 +125,9 @@ def _time_piece(text, match):
     unit = match["unit"][0].casefold()
     piece = _Piece(match.start(), match.end(), None, None, unit)
     bounds = _bounds(match)
-    if not bounds or ((match["join"] or "").casefold() == "and" and not re.search(r"\bbetween\s+$", before(text, match.start()), re.I)):
+    # "Transfer to a second bowl" is no time.
+    ordinal = unit == "s" and match["low"].casefold() in ("a", "an", "another")
+    if not bounds or ordinal or ((match["join"] or "").casefold() == "and" and not re.search(r"\bbetween\s+$", before(text, match.start()), re.I)):
         return piece
     low, high = bounds
     if match["tail"]:
@@ -137,11 +141,15 @@ def _time_piece(text, match):
     return piece._replace(low=low * SECONDS[unit], high=high * SECONDS[unit])
 
 
+def _after(text, end):
+    """Where a time's own words end, with the period of "min." when the sentence goes on."""
+    short = re.search(r"(?:hr|min|sec)s?$|\d\s*h$", text[max(0, end - 6):end], re.I)
+    return end + 1 if short and re.match(r"\.\s*[^A-Z\s]", text[end:end + 9]) else end
+
+
 def _compound(text, first, second):
     """"1 hour 10 minutes" as one time. False when the two are apart, None when nobody can tell."""
-    gap = text[first.end:second.start].casefold()
-    if re.match(r"\w*(?:hr|min)s?$", text[first.start:first.end].split()[-1], re.I):
-        gap = gap.removeprefix(".")
+    gap = text[_after(text, first.end):second.start].casefold()
     if not re.fullmatch(r"\s*(?:,\s*)?(?:and\s+)?", gap):
         return False
     if SECONDS[second.unit] >= SECONDS[first.unit]:
@@ -153,7 +161,7 @@ def _compound(text, first, second):
 
 def _ranged(text, first, second):
     """"45 seconds to 1 minute" as one time. False when the two are apart, None when nobody can tell."""
-    if not re.fullmatch(rf"\s*(?:[{DASHES}]|to|or)\s*(?:about\s+)?", text[first.end:second.start], re.I):
+    if not re.fullmatch(rf"\s*(?:[{DASHES}]|to|or)\s*(?:about\s+)?", text[_after(text, first.end):second.start], re.I):
         return False
     if first.low is None or second.low is None or first.low != first.high or first.low >= second.high:
         return None
@@ -167,11 +175,12 @@ def _whole(text, piece):
         return False
     if _LISTED_BEFORE.search(near) and re.search(r"\bor\b", text[piece.start:piece.end], re.I):
         return False
-    if _JOINED_AFTER.match(text, piece.end) and not _TEMPERATURE_AFTER.match(text, piece.end):
+    end = _after(text, piece.end)
+    if _JOINED_AFTER.match(text, end) and not _TEMPERATURE_AFTER.match(text, end):
         return False
-    if _BEFORE_MOMENT.match(text, piece.end) and not _WAITED.search(near):
+    if _BEFORE_MOMENT.match(text, end) and not _WAITED.search(near):
         return False
-    return not _TIME_AFTER.match(text, piece.end)
+    return not _TIME_AFTER.match(text, end)
 
 
 def _pieces(text):
@@ -261,7 +270,8 @@ def written(text):
         elif (_PIECES_BEFORE.search(near) and not re.search(r"\bin\s+$", near, re.I)) or (match["low"].casefold() == "another"):
             continue
         amount = _written(match)
-        if _MULTIPLIED.search(near) or _GOES_ON.match(text, match.end()):
+        # "Three-fifths of a cup" is not one cup.
+        if _MULTIPLIED.search(near) or (amount.article and re.search(r"\bof\s+$", near, re.I)) or _GOES_ON.match(text, match.end()):
             amount = amount._replace(amounts=())
         found.append(amount)
     return _merged(text, found)

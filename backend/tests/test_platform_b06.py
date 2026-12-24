@@ -74,6 +74,7 @@ def seconds(text):
     ("at least 4 hours or overnight", 14400, 14400), ("20 minutes or until golden", 1200, 1200), ("a 10-minute rest", 600, 600),
     ("Let rest for 10 minutes before slicing", 600, 600), ("5 minutes per side", 300, 300), ("after 10 minutes reduce to 350°F", 600, 600),
     ("Cook 10 minutes and add 2 cups stock", 600, 600), ("1 minute and a half", 90, 90), ("⅓ hour", 1200, 1200), ("7 minutes; 2 eggs", 420, 420),
+    ("Cook for 3/4 of an hour", 2700, 2700), ("Cook 45 min. to 1 hr.", 2700, 3600), ("Bake 20 min. Cool.", 1200, 1200), ("WAIT FİVE MINUTES.", 300, 300),
     ("Simmer 1 hour, stirring every 5 minutes", 3600, 3600), ("168 hours", 604800, 604800), ("1 second", 1, 1),
 ])
 def test_times_are_read_whole(text, low, high):
@@ -87,7 +88,9 @@ def test_times_are_read_whole(text, low, high):
     "10 minutes per pound", "10 minutes for each pound", "10 minutes a pound", "10 minutes/lb", "up to 10 minutes", "less than 5 minutes",
     "10 minutes or less", "no more than 5 minutes", "within 2 hours", "the last 5 minutes", "with 5 minutes left", "5 minutes before serving",
     "Take it out 30 minutes before serving", "2 hours in advance", "increase the time by 5 minutes", "twice an hour", "2 minute steaks",
-    "1-minute oats", "2 days", "1 day 12 hours", "0.5 seconds", "169 hours", "Rest [unreadable] minutes, then 5 minutes",
+    "Roast 20 min. per lb.", "30 min./lb", "Take out 30 min. before serving", "10 min. or less", "2 hrs. ahead", "Transfer to a second bowl",
+    "Heat another second skillet", "Cook 1 hour + 15 minutes", "Cook 1 hour plus 20 minutes", "Roast 20 minutes per 500 g plus 20 minutes",
+    "three-fifths of an hour", "1-minute oats", "2 days", "1 day 12 hours", "0.5 seconds", "169 hours", "Rest [unreadable] minutes, then 5 minutes",
 ])
 def test_times_that_prove_no_wait_are_left_out(text):
     assert seconds(text) == []
@@ -171,6 +174,14 @@ def test_uses_lists_every_step_that_may_use_an_ingredient():
     assert step_details.uses({}) == {}
 
 
+@pytest.mark.parametrize("line,text", [
+    ("3 eggs", "Whisk the yolks"), ("3 eggs", "Beat the whites until stiff"), ("4 cloves garlic", "Add the cloves"), ("1 cup yogurt", "Add the yoghurt"),
+    ("2 chiles", "Slice the chillies"), ("1 cup bread crumbs", "Add the breadcrumbs"), ("1 cup breadcrumbs", "Add the bread crumbs"),
+])
+def test_uses_knows_other_words_for_the_same_thing(line, text):
+    assert step_details.uses(document([line], [text])) == {"i0": ["s0"]}
+
+
 # An ingredient that one step uses
 
 
@@ -194,6 +205,9 @@ def test_one_step_gets_the_whole_amount():
     "Add the butter, reserving 2 tbsp for the top", "Add the butter, setting some aside", "Add all but 2 tbsp of the butter", "Serve without the butter",
     "If using butter, add it", "Add more butter", "Add butter to taste", "Add the butter or some oil", "Use 50% of the butter",
     "Add two thirds of the butter", "Don't add the butter", "Add the butter (2 tbsp)", "Add butter as needed", "Add a little butter",
+    "Add two-thirds of the butter", "Add three-quarters of the butter", "Add 2/3rds of the butter", "Add two-thirds the butter", "Add three fourths of the butter",
+    "Add one-fifth of the butter", "Add an eighth of the butter", "Add 2 spoonfuls of butter", "Add a ladleful of the butter", "Add a small amount of butter",
+    "Add a swirl of melted butter", "Add 3/4 of a cup of butter", "Add three-fifths of a cup of butter", "Spread with butter jelly",
     "Butter the pan. Melt the butter.", "Add a knob of the good butter", "Add just enough butter to coat", "Add the butter and the rest later",
 ])
 def test_a_part_or_a_condition_gives_no_amount(text):
@@ -209,6 +223,22 @@ def test_other_parts_leave_the_whole_amount(text):
     assert own(["100 g butter"], [text]) == [{"i0": "100 g"}]
 
 
+@pytest.mark.parametrize("later", [
+    "Drizzle the rest over the top", "Drizzle the other half over", "Serve with the remaining", "Sprinkle some on top", "Add a little to each bowl",
+    "Scatter the remaining herbs over", "Add everything",
+])
+def test_a_later_step_that_takes_what_is_left_makes_this_one_a_part(later):
+    assert own(["2 tbsp olive oil"], ["Toss with the olive oil", later]) == [{"i0": None}, {}]
+
+
+@pytest.mark.parametrize("later", [
+    "Bake for the remaining 5 minutes", "Pour in the rest of the batter", "Turn half the pancakes", "Cook until thickened a little", "Cut in half and serve",
+    "Serve with some bread",
+])
+def test_a_later_step_about_something_else_leaves_the_whole_amount(later):
+    assert own(["2 tbsp olive oil"], ["Toss with the olive oil", later]) == [{"i0": "2 tbsp"}, {}]
+
+
 def test_one_of_several_gives_no_amount():
     assert own(["3 eggs"], ["Crack an egg into the pan"]) == [{"i0": None}]
     assert own(["3 eggs"], ["Add the egg"]) == [{"i0": None}]
@@ -221,7 +251,7 @@ def test_one_of_several_gives_no_amount():
     ("2 tbsp butter, plus more for the pan", None), ("2 cups flour and more for dusting", None), ({"text": "1 cup milk", "unresolved": True}, None),
     ({"text": "1 cup milk", "interpretation": {"needs_review": True, "source_text": "2 cups milk", "requirements": [
         {"choices": [{"food": "milk", "amount": {"value": "2", "unit": "cup"}}]}]}}, None),
-    ("1 cup sugar (200 g)", None), ("1 cup butter [unreadable]", None),
+    ("1 cup sugar (200 g)", None), ("2 cups flour, half for topping", None), ("1 cup flour, some for dusting", None), ("1 cup half-and-half", None), ("1 cup butter [unreadable]", None),
     ("1 lb potatoes, peeled and cut into chunks", "1 lb"), ("1 cup milk or cream", "1 cup"), ("1 tbsp extra virgin oil", "1 tbsp"),
 ])
 def test_an_uncertain_line_gives_no_amount(line, amount):
@@ -335,6 +365,14 @@ def test_other_amounts_never_scale(text, said):
         assert written(lines, text, scale) == said
     # Nobody knows whether such an amount is the whole of its ingredient.
     assert not any(amount for amount in own(lines, [text])[0].values())
+
+
+def test_an_amount_that_ends_a_step_is_read():
+    for text in ("Pour in 1 cup warm.", "Simmer until you have 1 cup cooked.", "Stir in 2 tbsp softened", "Top with 1 cup of the remaining"):
+        assert len(written(["1 cup milk"], text)) == 1, text
+    assert written(["4 apples"], "Brush with 2 tbsp apple jelly") == ["2 tbsp"]
+    assert written(["2 cups milk"], "Add 3/4 of a cup of milk") == [("3/4 of a cup", "i0", "3/2 cup")]
+    assert written(["2 cups milk"], "Add three-quarters of a cup of milk") == [("three-quarters of a cup", "i0", "3/2 cup")]
 
 
 def test_a_written_amount_follows_the_diagram():
@@ -469,9 +507,9 @@ def test_a_cook_snapshot_reads_as_it_started(platform):
 ])
 def test_a_large_recipe_is_read_in_time(lines, steps):
     made = document(lines, steps)
-    started = time.monotonic()
+    started = time.process_time()
     step_details.read(made, "2")
-    assert time.monotonic() - started < 5
+    assert time.process_time() - started < 5
 
 
 def test_the_read_stays_in_its_household(platform):

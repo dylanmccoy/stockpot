@@ -5,6 +5,7 @@ nothing around it that could make it another food. Everything else that might be
 ingredient is a possible use. A step can use what it does not name clearly.
 """
 from collections import defaultdict
+from itertools import product
 import re
 from typing import NamedTuple
 import unicodedata
@@ -52,10 +53,14 @@ BEFORE = FUNCTION - {"not"} | frozenset(
     "return transfer reserve reserving serve garnish scoop scrape spoon soften chill cool cover rest remaining "
     "leftover additional another extra other enough little few couple second last same much many most part bit "
     "half quarter third quarters thirds".split())
-FOLLOWING = FUNCTION - {"of"} | frozenset("using halfway separately alternately first later whole overnight".split())
+ADVERBS = frozenset(
+    "slowly gradually gently evenly lightly quickly carefully thoroughly completely finely thinly roughly immediately generously occasionally "
+    "constantly continuously frequently briefly vigorously firmly loosely tightly directly separately sparingly partially periodically".split())
+FOLLOWING = FUNCTION - {"of"} | ADVERBS | frozenset("using halfway separately alternately first later whole overnight".split())
 # "Butter the pan": the name is what the cook does.
 _OBJECT = frozenset("the a an your each both it them every all one two three four".split())
 _STARTS = frozenset("then now next first finally meanwhile lightly generously well liberally".split())
+_POINTING = frozenset("the your this that these those".split())
 _NAME_ENDS = frozenset("of in with at from for on without to as".split())
 
 _WORD = re.compile(rf"(?:[^\W\d_{GLYPHS}]|[\u0300-\u036f])+(?:['’](?:s|t)\b)?")
@@ -71,7 +76,8 @@ class Word(NamedTuple):
 
 def _folded(text):
     plain = "".join(each for each in unicodedata.normalize("NFKD", text) if not unicodedata.combining(each))
-    return plain.casefold().split("'")[0].split("’")[0]
+    plain = plain.casefold().split("'")[0].split("’")[0]
+    return _SPELLINGS.get(plain, plain)
 
 
 def _forms(word):
@@ -91,6 +97,12 @@ def _forms(word):
 def words(text):
     return [Word(match.start(), match.end(), folded, _forms(folded))
             for match in _WORD.finditer(text) if (folded := _folded(match[0]))]
+
+
+# Other words a step may use for the same thing.
+_KNOWN_PARTS = {"egg": ("yolk", "yolks", "whites"), "garlic": ("clove", "cloves")}
+_SPELLINGS = {"yoghurt": "yogurt", "yoghurts": "yogurts", "chilli": "chili", "chillies": "chilies", "chile": "chili", "chiles": "chilies",
+              "chilis": "chilies"}
 
 
 class Name(NamedTuple):
@@ -143,6 +155,10 @@ def ingredient(line):
         naming = {form for word in words(text) if word.text not in FUNCTION and word.text not in measures for form in word.forms}
     for food in foods if said else ():
         naming |= {form for word in words(food) if word.text not in FUNCTION for form in word.forms}
+    # "Bread crumbs" may be written as one word.
+    naming |= {"".join(each) for name in said for each in product(*name.words)} if said and max(len(name.words) for name in said) < 4 else set()
+    for name in said:
+        naming |= {part for head in name.words[-1] for part in _KNOWN_PARTS.get(head, ())}
     naming = {word for word in naming if word not in DESCRIBING and word not in ONES and word not in TENS and len(word) > 1}
     return Ingredient(line["id"], tuple(said), frozenset(naming), None if unread else readings[0])
 
@@ -182,6 +198,8 @@ class Book:
         for index, word in enumerate(said):
             if index not in covered:
                 possible |= {identity for form in word.forms for identity in self.naming.get(form, ())}
+                if index + 1 < len(said) and _joined(text, said, index):
+                    possible |= {identity for form in said[index + 1].forms for identity in self.naming.get(word.text + form, ())}
         return kept, possible
 
     def _at(self, text, said, index):
@@ -234,6 +252,13 @@ def _opens(text, said, index):
     before = text[said[index - 1].end if index else 0:said[index].start]
     if before.strip():
         return not re.search(r"[-‐‑'’%]\s*$", before)
+    first = index
+    while first and said[first - 1].text in _POINTING and not gap(text, said, first - 1).strip():
+        first -= 1
+    if first and said[first - 1].text == "of":
+        # "A ladleful of stock" and "two-thirds of the sugar" are a part of it.
+        source = said[first - 2].text if first > 1 and not gap(text, said, first - 2).strip() else ""
+        return source in _MEASURE_WORDS or source == "all"
     return not index or said[index - 1].text in BEFORE or said[index - 1].text in _MEASURE_WORDS or bool(said[index - 1].forms & ONES.keys())
 
 
@@ -248,7 +273,7 @@ def _closes(text, said, index):
     if index + 1 == len(said):
         return True
     word = said[index + 1].text
-    return word in FOLLOWING or word in ONES or word.endswith("ly")
+    return word in FOLLOWING or word in ONES
 
 
 def _done_to(text, said, first, last):

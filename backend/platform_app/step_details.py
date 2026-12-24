@@ -17,16 +17,21 @@ from platform_app.step_names import FUNCTION, MADE, NEUTRAL, Book, Mention, gap,
 from platform_app.step_text import before, timed, times, written
 from platform_app.units import unit_info
 
-# "All the ingredients" and "everything" may be any of them. "The remaining ingredients" are those no earlier step names.
+# "All the ingredients", "everything" and "the rest" may be any of them. "The remaining ingredients" are those no earlier step names.
 _ANY = re.compile(r"\b(?P<rest>(?:remaining|other|rest\s+of(?:\s+(?:the|your))?)\s+(?:[\w-]+\s+){0,2}?)?(?:ingredients?|everything)\b"
-                  r"|\bthe\s+(?P<left>rest|remainder)\b(?!\s+of\b)", re.I)
+                  r"|\bthe\s+(?:rest|remainder)\b(?!\s+of\b)", re.I)
 # Words that take a part of what they stand beside, or more of it.
-_PARTS = frozenset("half halves third thirds quarter quarters fourth some little bit part portion most much many remaining rest leftover "
+_PARTS = frozenset("half halves third thirds quarter quarters fourth fourths fifth fifths sixth sixths eighth eighths some little bit part portion most much many remaining rest leftover "
                    "remainder reserved additional extra more another few several couple enough last".split())
 _PART_OF = _PARTS | NEUTRAL | {"of", "the", "your", "this", "that", "these", "a", "an"}
+# "Scatter the remaining herbs": a step before this one took only a part. A bit of something may as well be more of it.
+_LEFT = frozenset("half halves third thirds quarter quarters fourth fourths rest leftover remainder remaining reserved".split())
+_SOME = frozenset("some little bit few several couple".split())
+_TAKEN = frozenset("on over onto for into aside back in with to and at".split())
 # What such a word may stand beside without saying anything about an ingredient.
 _NOT_FOOD = MADE | frozenset("time way side sides heat minute minutes hour hours second seconds batch batches tender thinly quickly slowly oven "
-                             "surface excess layer layers top bottom edges step steps".split())
+                             "surface excess layer layers top bottom edges step steps patties cookies pancakes balls meatballs tortillas "
+                             "dumplings loaves rolls ingredient ingredients".split())
 _ENOUGH = frozenset("cool cooled cold warm hot thick thin soft large big small long".split())
 # In such a sentence nobody can tell whether the cook uses the whole amount.
 _CONDITION = re.compile(
@@ -47,7 +52,7 @@ _ABOUT = re.compile(r"(?:\b(?:about|around|roughly|approximately|approx\.?|nearl
 _BESIDE = re.compile(r"\s*[,(:–—-]?\s*(?:(?:about|plus|minus|less|and|or|another)\s+)*", re.I)
 # A line that keeps some back, or leaves its amount to the cook, has no one amount for a step.
 _OPEN_LINE = re.compile(
-    r"\b(?:divided|more|additional|reserved?|separated|remaining|plus\s+(?:some|a\b|extra)|to\s+taste|(?:as|if|or|when)\s+(?:needed|desired|required|necessary)|"
+    r"\b(?:divided|half(?!\s*-?\s*(?:and|&)\b)|third|quarter|rest|some|part|more|additional|reserved?|separated|remaining|plus\s+(?:some|a\b|extra)|to\s+taste|(?:as|if|or|when)\s+(?:needed|desired|required|necessary)|"
     r"optional\w*\s+for|extra(?![\s-]+(?:virgin|large|small|firm|lean|fine|sharp|dry|light|dark|thick|thin|ripe|long|wide|creamy|crunchy|old|soft)\b))\b", re.I)
 
 
@@ -84,6 +89,7 @@ class _Reader:
         self.said = words(self.prose)
         self.mentions, self.possible = book.mentions(self.prose, self.said)
         self.unsure, self.doubted = set(), set()
+        self.leftover = False  # Whether it takes what is left of something that nobody names.
         self.starts, self.firsts = [word.start for word in self.said], {mention.first: mention for mention in self.mentions}
         self.stops = [stop.span() for stop in _STOP.finditer(self.prose)]
         # Said anywhere in the step, these change every amount in it.
@@ -102,8 +108,8 @@ class _Reader:
             elif mention.done:
                 self.unsure |= mention.owners
         whole = [match for match in _ANY.finditer(self.prose)]
-        rest = any(match["rest"] or match["left"] for match in whole)
-        possible = self.everyone if any(not (match["rest"] or match["left"]) for match in whole) else frozenset(self.possible)
+        rest = any(match["rest"] for match in whole)
+        possible = self.everyone if self.leftover or any(not match["rest"] for match in whole) else frozenset(self.possible)
         return _Step(self.step["id"], self.text, self.times, amounts, named, possible, frozenset(self.unsure | self.doubted), frozenset(self.doubted), rest)
 
     def _sentence(self, start, end):
@@ -153,7 +159,7 @@ class _Reader:
         beside = named and _BESIDE.fullmatch(prose, said[named.last].end, amount.start)
         if _AT_A_TIME.match(prose, amount.end):
             return amount._replace(amounts=()), None
-        nameless = not close or said[stopped].text in FUNCTION or said[stopped].text in _PARTS
+        nameless = not close or stopped >= len(said) or said[stopped].text in FUNCTION or said[stopped].text in _PARTS
         if nameless and named and beside:
             self.doubted |= named.owners
         elif nameless and not _RESULT.search(before(prose, amount.start)):
@@ -185,10 +191,9 @@ class _Reader:
             if word.text not in _PARTS or index in inside:
                 continue
             last = self.said[index - 1].text if index and not gap(self.prose, self.said, index - 1).strip() else ""
-            around = self.prose[max(0, word.start - 1):word.end + 1]
             # "For the last 5 minutes" is a part of the time.
             wait = bisect_left(self.waits, (word.end, 0))
-            if (wait < len(self.waits) and not self.prose[word.end:self.waits[wait][0]].strip()) or (last in ("in", "into", "by") and word.text not in ("some", "several", "enough", "few")) or "-" in around or (
+            if (wait < len(self.waits) and not self.prose[word.end:self.waits[wait][0]].strip()) or (last in ("in", "into", "by") and word.text not in ("some", "several", "enough", "few")) or self.prose[word.end:word.end + 1] == "-" or (
                     word.text == "enough" and last in _ENOUGH):
                 continue
             # "The remaining 1 tbsp oil" is an amount of its own.
@@ -204,6 +209,10 @@ class _Reader:
             elif not (stopped < len(self.said) and self.said[stopped].text in _NOT_FOOD
                       and not gap(self.prose, self.said, stopped - 1).strip()):
                 self.unsure |= self.everyone
+                following = self.said[index + 1].text if index + 1 < len(self.said) else ""
+                bare = stopped >= len(self.said) or self.said[stopped].text in FUNCTION or gap(self.prose, self.said, stopped - 1).strip()
+                if word.text in _LEFT or (word.text in _SOME and bare and following in _TAKEN):
+                    self.leftover = True
 
     def _conditions(self):
         for match in _CONDITION.finditer(self.prose):

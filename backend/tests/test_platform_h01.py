@@ -15,7 +15,7 @@ from sqlalchemy import event
 from platform_app import accounts, evaluation_runs
 from platform_app.database import read_transaction
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform
+from tests.platform_fixtures import as_saved, platform
 from tests.test_platform_p07 import Remote, page
 from tests.test_platform_persistence_contract import dump
 from tests.test_platform_write_contract import SAMPLES, Kitchen, installed, signed_up
@@ -391,7 +391,7 @@ def test_a_restore_cancels_open_codes_and_keeps_members(tmp_path):
         refused(join(restored, "erin", "8K3MQ9ZT4WXA0BCD"), 403, "invalid_join_code")
         people = [restored.login(name) for name in ("alice", "carol")]
         soup = fixtures.recipe(people[0])
-        assert people[1].get("/api/recipes/" + soup["id"]).json() == soup
+        assert as_saved(people[1].get("/api/recipes/" + soup["id"]).json()) == soup
         assert open_codes(people[0]) == []
     before, after = dump(path), dump(copy)
     assert len(after["users"]) == 2 and len(before["users"]) == 3
