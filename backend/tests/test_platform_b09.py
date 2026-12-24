@@ -235,8 +235,9 @@ def test_the_number_of_queries_does_not_grow(platform, linked):
     assert counts[0] == counts[1] < 80
 
 
+@pytest.mark.alone
 def test_300_recipes_answer_in_time(platform):
-    """B09-A4 asks for a second. A busy machine gets two, and the best of three reads, since other tests run beside this one."""
+    """B09-A4 asks for a second. A slow machine gets two, and the best of three reads."""
     alice = platform.register()
     fill(platform, 0, 300)
     listed(alice)
@@ -246,6 +247,7 @@ def test_300_recipes_answer_in_time(platform):
         shown = listed(alice)
         took.append(time.perf_counter() - started)
         assert len(shown) == 300 and {each["food_count"] + each["unsure_count"] for each in shown} == {12}
+    print("300 recipes in", *(f"{each:.2f} s" for each in took))
     assert min(took) < 2, took
 
 
