@@ -263,9 +263,9 @@ records which one it has. A build creates and opens only the last one and knows 
 
 **Do this for every change**
 
-1. Check [the data model](data-model.md) for the owner and shared IDs.
+1. Check [the data model](data-model.md) for the owner and shared IDs. Add a new table that shares IDs with others.
 2. Edit the definitions as in the cases below. Write them as a new file should have them, never as `ALTER TABLE`. For a new
-   column, search `platform_app` for `INSERT INTO <table> VALUES` and give each one the new value.
+   column, search `platform_app` for `INSERT INTO <table>` and give each one the new value, unless it lists its columns and the new one has a `DEFAULT`.
 3. From `backend/`, run `uv run python -m scripts.freeze_schema`. It writes the next version file, such as `schema_versions/0002.json`.
 4. Add one step to `migrations.py` under the number of that file. It covers every change of that version:
 

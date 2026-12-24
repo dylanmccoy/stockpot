@@ -357,6 +357,16 @@ def test_status_reports_the_newest_good_archive(command, tmp_path, home, archive
     assert listing(tmp_path).keys() == before.keys()
 
 
+def test_an_archive_is_on_the_disk_before_it_gets_its_name(command, home, archives, monkeypatch):
+    """Otherwise a power cut could leave a reported archive with an empty manifest."""
+    steps, sync, publish = [], backup.sync, backup._publish_no_replace
+    monkeypatch.setattr(backup, "sync", lambda path: (steps.append(("sync", path)), sync(path)))
+    monkeypatch.setattr(backup, "_publish_no_replace", lambda temp, final: (steps.append(("name", temp)), publish(temp, final)))
+    saved(command, home, archives)
+    temp, = [path for step, path in steps if step == "name" and path.name.endswith(".manifest.json.tmp")]
+    assert steps.index(("sync", temp)) < steps.index(("name", temp))
+
+
 def test_status_passes_over_an_archive_it_cannot_read(command, home, archives, monkeypatch):
     good, newest = aged(saved(command, home, archives), 5), saved(command, home, archives)
     read = backup._sha256_file
