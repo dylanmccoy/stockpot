@@ -128,8 +128,26 @@ def test_a_balance_stock_cannot_compare_is_unsure(platform):
         ("Stale", "20", "g", "unsure", "added"), ("Jar", "30", "g", "unsure", "added")]
 
 
+def test_a_food_in_another_form_is_unsure(platform):
+    alice = platform.register()
+    presence(alice, OIL, "available")
+    made = cook(alice, "Salad", line("30 g frozen oil", {**choice("olive oil", OIL, "30"), "state": "frozen"}))
+    [item] = add(alice, made)
+    assert (item["status"], *flags(item), item["amount"]) == ("unsure", True, False, None)
+
+
+@pytest.mark.parametrize("row, expected", [
+    # A search for the best split that stopped early leaves "unknown", with or without enough.
+    ({"status": "unknown", "needed": ["5", "5"], "allocated": "3", "on_hand": None}, shortages.UNSURE),
+    ({"status": "unknown", "needed": ["5", "5"], "allocated": "5", "on_hand": None}, shortages.HAD),
+    ({"status": "short", "needed": ["5", "5"], "allocated": "3", "on_hand": None}, shortages.MISSING),
+])
+def test_a_search_that_stopped_early_is_unsure(row, expected):
+    assert shortages.sort(row) == expected
+
+
 @pytest.mark.parametrize("state, expected", [
-    ("available", None), ("low", ("low", False, True)), ("out", ("missing", False, False)), ("unknown", ("unsure", True, False)),
+    ("half", None), ("available", None), ("full", None), ("low", ("low", False, True)), ("out", ("missing", False, False)), ("unknown", ("unsure", True, False)),
     (None, ("unsure", True, False)), ("untracked", ("unsure", True, False)), ("always", None)])
 def test_a_food_marked_present_or_not_has_no_amount(platform, state, expected):
     alice = platform.register()
