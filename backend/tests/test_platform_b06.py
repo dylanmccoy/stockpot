@@ -208,6 +208,7 @@ def test_one_step_gets_the_whole_amount():
     "Add two-thirds of the butter", "Add three-quarters of the butter", "Add 2/3rds of the butter", "Add two-thirds the butter", "Add three fourths of the butter",
     "Add one-fifth of the butter", "Add an eighth of the butter", "Add 2 spoonfuls of butter", "Add a ladleful of the butter", "Add a small amount of butter",
     "Add a swirl of melted butter", "Add 3/4 of a cup of butter", "Add three-fifths of a cup of butter", "Spread with butter jelly",
+    "Add double the butter", "Add another cup of butter",
     "Butter the pan. Melt the butter.", "Add a knob of the good butter", "Add just enough butter to coat", "Add the butter and the rest later",
 ])
 def test_a_part_or_a_condition_gives_no_amount(text):
@@ -233,7 +234,7 @@ def test_a_later_step_that_takes_what_is_left_makes_this_one_a_part(later):
 
 @pytest.mark.parametrize("later", [
     "Bake for the remaining 5 minutes", "Pour in the rest of the batter", "Turn half the pancakes", "Cook until thickened a little", "Cut in half and serve",
-    "Serve with some bread",
+    "Serve with some bread", "Whisk in half a cup of water", "Pour in a third of a cup of water",
 ])
 def test_a_later_step_about_something_else_leaves_the_whole_amount(later):
     assert own(["2 tbsp olive oil"], ["Toss with the olive oil", later]) == [{"i0": "2 tbsp"}, {}]
