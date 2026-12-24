@@ -64,7 +64,7 @@ def test_presence_modes_bulk_override_and_stale_counts(tmp_path):
     app = create_app(tmp_path / "stock.sqlite", "fixture")
     with TestClient(app) as client:
         a, b = register(client, "alice"), register(client, "bob")
-        for i, state in enumerate(("available", "low", "out", "unknown")):
+        for i, state in enumerate(("out", "low", "half", "available", "full", "unknown")):
             result = change(client, a, "presence" + str(i), "recalibrate", i,
                             food_id="food:cumin", presence=state)
             assert result.status_code == 200, result.text
@@ -163,6 +163,6 @@ def test_preview_race_filters_units_and_observations(tmp_path):
         with app.state.engine.begin() as c:
             events = [json.loads(e) for e in c.execute(text("SELECT envelope FROM observations")).scalars()]
         assert any(e["action"] == "stock.recalibrate" and e["alternatives"] ==
-                   ["available", "low", "out", "unknown"] for e in events)
+                   ["out", "low", "half", "available", "full", "unknown"] for e in events)
         assert any(e["action"] == "stock.setting" and "quantity" in e["alternatives"] for e in events)
     app.state.engine.dispose()

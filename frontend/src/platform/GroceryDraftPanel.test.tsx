@@ -334,7 +334,7 @@ test("presence lines receive availability without quantities", async () => {
   renderPanel(
     <GroceryDraftPanel initial={salt} onChange={vi.fn()} onClose={vi.fn()} />,
   );
-  expect(screen.getByText("Salt · marks available")).toBeVisible();
+  expect(screen.getByText("Salt · marks on hand")).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Receive checked purchases" }),
   );
@@ -434,7 +434,7 @@ test("hides removal once receipts exist and flags a line whose tracking changed"
     />,
   );
   expect(screen.getByText(/tracking changed; reload the list/)).toBeVisible();
-  expect(screen.queryByText(/marks available/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/marks on hand/)).not.toBeInTheDocument();
 });
 
 const cups = "473176473/1000000";
