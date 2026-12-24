@@ -231,9 +231,22 @@ For a trial installation. This deletes its records.
 
 ## Switch from v1
 
-Only after [R01D](tickets/R01D.md) passed and Dylan said go. v1 data is not moved. The platform starts empty.
+Only after [R01D](tickets/R01D.md) passed and Dylan said go. An agent does all of it. v1 data is not moved. The platform starts empty.
 
-1. Install the platform beside v1, as above, up to closing registration. `status` exits 0.
+**Needs Dylan in person** · Running PowerShell as administrator, opening the address on a phone, and a time to restart Windows. Nothing else.
+
+**Checks that only the switch can make** · [H03](tickets/H03.md) left these four open as [H03-G1](followups.md#bugs-and-gaps). Do each at its step, record the result there, and close the row when all passed. Until then v1 stays installed, and [H04](tickets/H04.md) waits.
+
+| Check | When | Pass |
+| --- | --- | --- |
+| [Real address](#check-the-real-address) | Before v1 stops | The phone opens the platform on a spare port, and v1 keeps its address |
+| [Windows task](#check-the-windows-task) | Before v1 stops | The task runs the platform |
+| [Nobody signed in](#check-a-start-with-nobody-signed-in) | Before v1 stops | After a restart of Windows, the platform ran before anyone signed in |
+| Way back | After step 6 | [Go back to v1](#go-back-to-v1) works. Then switch again |
+
+If a check fails and its section does not help, stop there. The household keeps using v1. Tell Dylan and open a ticket.
+
+1. Install the platform beside v1, as above, up to closing registration, but leave port 443 to v1. `status` exits 0. Then make the first three checks.
 2. Set `STOCKPOT_HTTPS_PORT` to the port of v1, which is `443`. If you tried another port, run `address unmap` before you change it. Then look where the address leads.
 
    ```sh
@@ -267,7 +280,81 @@ Only after [R01D](tickets/R01D.md) passed and Dylan said go. v1 data is not move
    "$HOUSEHOLD/platform.sh" "$FILE" address map --replace
    ```
 
-6. Open the address on a phone and sign in.
+6. Open the address on a phone and sign in. If it does not open, go back to v1 at once.
+7. The first time, before anyone records something, [go back to v1](#go-back-to-v1). When v1 answers on the phone, repeat steps 4 to 6.
+
+### Check the real address
+
+1. Set `STOCKPOT_HTTPS_PORT=8444` in the operator file. Then
+
+   ```sh
+   tailscale.exe serve status
+   "$HOUSEHOLD/platform.sh" "$FILE" address map
+   tailscale.exe serve status
+   ```
+
+   **Expect** · `address map` exits 0 and shows `https://<this PC>:8444/ leads to http://127.0.0.1:8010`. The second list has that line more, and every other line is unchanged.
+2. Open `https://<this PC>:8444` on a phone that is in Tailscale, and sign in. Then open the usual address.
+   **Expect** · The first shows the platform and the second still shows v1.
+3. Take it away again.
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" address unmap
+   tailscale.exe serve status
+   ```
+
+   **Expect** · Exit 0, `address: none`, and the list from the start.
+
+| If | Do |
+| --- | --- |
+| `map` exits 1 and names Funnel | Ask Dylan what uses it. Nothing was changed |
+| `map` exits 2 | Another program has 8444. Choose another port |
+| The phone does not open it, but `status` exits 0 | Check that the phone is connected to Tailscale, and that its access rules allow port 8444 |
+| Another line changed | Put it back with `tailscale.exe serve --bg --https=<port> <target>`, as in the first list. Never use `serve reset` |
+
+### Check the Windows task
+
+1. End the installation, so that only the task can start it.
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" stop --all
+   "$HOUSEHOLD/platform.sh" "$FILE" start
+   ```
+
+   **Expect** · `start` exits 1, because nothing runs that starts the app.
+2. Register the task as in [Start it with Windows](#start-it-with-windows). Wait a minute, then look.
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" status
+   ```
+
+   **Expect** · Exit 0, `keeper: running`, and `app` running since just now. No window is open.
+
+| If | Do |
+| --- | --- |
+| Registering says that access is denied | Use PowerShell as administrator |
+| `keeper: not running` | Run `(Get-ScheduledTaskInfo StockpotPlatform).LastTaskResult` in PowerShell, and the command that `-ShowCommand` prints. The second one shows the error |
+| It runs by hand but not from the task | Register again with `-LogonType Password` |
+
+### Check a start with nobody signed in
+
+1. Use the next restart of Windows, or ask Dylan for a time. v1 goes down with it and comes back by its own task. Leave the PC at the sign-in screen for ten minutes.
+2. After signing in, compare the times.
+
+   ```powershell
+   Get-CimInstance Win32_LogonSession | Where-Object LogonType -in 2,10,11 | Sort-Object StartTime | Select-Object -First 1 StartTime
+   ```
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" status
+   ```
+
+   **Expect** · Exit 0. `linux_started`, `app` and `worker` are all earlier than that first sign-in.
+
+| If | Do |
+| --- | --- |
+| They are later than the sign-in | Register the task again with `-LogonType Password`, and repeat the check |
+| `linux_started` is earlier, but `app` is down | Read `keeper.log` and `app.log` |
 
 ### Go back to v1
 
