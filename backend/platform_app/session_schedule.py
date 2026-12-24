@@ -65,6 +65,12 @@ def _ends(row):
             "dishes": {dish["dish_id"]: dish["ready"] for dish in solution["dishes"] if dish["ready"] is not None and not open_ended}}
 
 
+def finish_at(row):
+    """When everything is over, or None if the schedule cannot tell."""
+    finish = row["solution"]["finish"]
+    return None if finish is None or undated(row) else _add(datetime.fromisoformat(row["from_at"]), finish)
+
+
 def starts(row) -> dict[str, Any] | None:
     """When each task starts in this schedule, to plan again from, or None if it gives no clock times."""
     return None if undated(row) else {"from_at": row["from_at"], "tasks": {
