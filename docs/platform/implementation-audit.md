@@ -83,6 +83,17 @@ The counts include the screen rules at the end of each screen ticket.
 | [U17C](tickets/U17C.md) · Dev mode: the recipe tools | Guided | 12 | Keep everything the full engineering editor can do. |
 | [U18](tickets/U18.md) · Motion and the final check | Expert | 12 | Automate the whole journey without dev mode, and tick each coverage line in the running app. |
 
+## Developer tools
+
+| Ticket | Lead | Checks | Focus for the Ready check and tests |
+| --- | --- | ---: | --- |
+| [T04](tickets/T04.md) · Import measurement | Guided | 9 | Reproduce the recorded counts, and keep every page out of Git. |
+| [T05](tickets/T05.md) · Ingredient reading | Guided | 8 | Keep every line out of Git, and never score the library on what it was trained on. |
+| [T06](tickets/T06.md) · Cup weights | Guided | 8 | Match food, state and preparation by hand, and keep the table out of the app. |
+| [T01](tickets/T01.md) · Generated API types | Guided | 9 | Describe replies without changing one byte of them, saved replies included. |
+| [T02](tickets/T02.md) · Generated amount tests | Guided | 7 | Break each rule on purpose and see its test fail. Keep every run the same and short. |
+| [T03](tickets/T03.md) · TanStack Query trial | Expert | 10 | Never show one person's list to the next, and never let an older reply undo a tick. |
+
 ## Release checks
 
 Keep the same candidate and report across all five tickets. Glimmer can gather evidence on the guided rows. Each reviewer checks what the evidence actually proves.

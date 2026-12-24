@@ -125,7 +125,7 @@ def _extract(raw, imported):
     """Run the current extractor on the stored snapshot and pick the same card. No write lock is held."""
     source = imported["source"]
     try:
-        _, evidence = extract_document(raw, source["media_type"], source["origin"])
+        _, evidence = extract_document(raw, source["media_type"], source["origin"], check=source["method"] != "url")
         retained = imported["evidence"]
         index = import_decisions.match_card(retained, evidence)
         # Another card of the earlier reading can be closer to that one, as when page data was a card of its own.

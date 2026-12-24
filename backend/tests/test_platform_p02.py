@@ -131,6 +131,21 @@ def test_approval_rollback_and_concurrent_requests(client, app):
     assert len(client.get("/api/recipes", headers=auth).json()["recipes"]) == 1
 
 
+@pytest.mark.parametrize("extra", (
+    '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe","name":"Soup"}</script>',
+    "<script>{'@context':'https://schema.org','@graph':[]}</script>",
+    '<script>{"font":"https://example.org?family=A@400"}</script>',
+    "<script>var csrfToken = document.querySelector('meta')</script>",
+    "<script>load({accessToken:session.getAccessToken()})</script>",
+    """<script>let csrfToken=document.querySelector('meta[name="site"]').content</script>""",
+))
+def test_ordinary_page_code_is_not_a_credential(client, extra):
+    page = f"<h1>Soup</h1>{extra}<h2>Ingredients</h2><ul><li>Water</li></ul><h2>Steps</h2><ol><li>Boil</li></ol>"
+    response = capture(client, register(client), body=page.encode(), **{"X-Source-Method": "upload"})
+    assert response.status_code == 201, response.text
+    assert response.json()["document"]["ingredients"][0]["text"] == "Water"
+
+
 def test_credentials_and_invalid_upload_never_persist(client, app):
     auth = register(client)
     for index, body in enumerate((
@@ -141,6 +156,23 @@ def test_credentials_and_invalid_upload_never_persist(client, app):
         b'{"not": "html"}',
         b'<h1>Soup</h1><meta name="csrf-token" content="private">',
         b'<h1>Soup</h1><a href="https://user:secret@example.org">link</a>',
+        b'<h1>Soup</h1><p>Log in at https://user:secret@example.org</p>',
+        b'<h1>Soup</h1><script>{"feed":"https://user:secret@example.org"}</script>',
+        b"<h1>Soup</h1><script>login({apiKey:'0123456789abcdef'})</script>",
+        b"<h1>Soup</h1><script>password=hunter2hunter2</script>",
+        b"<h1>Soup</h1><p>password: hunter(2)hunter</p>",
+        b"<h1>Soup</h1><p>password: Summer2024()</p>",
+        b"<h1>Soup</h1><p>password: hunter()hunter</p>",
+        b"<h1>Soup</h1><script>apiKey = decrypt('sk_live_0123456789')</script>",
+        b"<h1>Soup</h1><script>apiKey = decrypt('sk_live_abcdefghijkl')</script>",
+        b"""<h1>Soup</h1><script>csrfToken = getCookie("csrf") || "9f8e7d6c5b4a39281706"</script>""",
+        b"<h1>Soup</h1><p>password: Trust()!no1else</p>",
+        b"<h1>Soup</h1><p>password: secret().2024</p>",
+        b"<h1>Soup</h1><p>password: CorrectHorse()</p>",
+        b"<h1>Soup</h1><p>https://user:p&quot;w@example.org</p>",
+        b"<h1>Soup</h1><p>https://user:o'brien@example.org</p>",
+        b"<h1>Soup</h1><p>https://user:p#ss?word@example.org</p>",
+        b"<h1>Soup</h1><p>https://user:o&#39;brien@example.org</p>",
     )):
         response = capture(client, auth, key=f"bad-{index}", body=body,
                            **{"X-Source-Method": "upload"})

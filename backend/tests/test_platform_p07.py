@@ -100,6 +100,28 @@ def test_refresh_fetches_only_on_request(world):
     assert remote.calls == 2
 
 
+def test_a_fetched_page_may_hold_the_keys_that_its_site_shows_everyone(world):
+    """A key on such a page belongs to the site. In a page that someone saved it may be theirs."""
+    client, _, remote, people = world
+    alice = people["alice"]
+    keys = ('<meta name="csrf-token" content="Zk3v9QxT7b"><script>apiKey: "0123456789abcdef"</script>'
+            '<form><input type="password" name="password" value="hunter2hunter2"></form>'
+            '<a href="https://user:secret@example.org/?token=abc">x</a>')
+    remote.body = page(extra=keys)
+    recipe = approved_recipe(client, alice, remote)
+    assert [line["text"] for line in recipe["document"]["ingredients"]] == ["200 g sugar", "2 eggs"]
+    for method in ("upload", "paste"):
+        refused = client.post("/api/imports", content=remote.body, headers={
+            **alice, "Content-Type": "text/html", "X-Operation-Key": method, "X-Source-Method": method})
+        assert refused.status_code == 422 and "credential" in refused.json()["detail"]["message"]
+    path = f"/api/imports/{recipe['source_import_id']}"
+    draft = client.get(path, headers=alice).json()["draft_id"]
+    again = client.post(path + "/regenerate/preview", headers=alice, json={"draft_id": draft, "task": "extraction"})
+    assert again.status_code == 200, again.text
+    remote.body = page(minutes="40 minutes", extra=keys)
+    assert refresh(client, alice, recipe).json()["outcome"] == "proposed"
+
+
 def test_household_edit_survives_upstream_time_change(world):
     client, _, remote, people = world
     alice = people["alice"]
