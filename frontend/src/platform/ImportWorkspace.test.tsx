@@ -477,3 +477,35 @@ test("a source still being read is never sent for the next person", async () => 
   expect(sent(calls, "POST /imports")).toEqual([]);
   delete (Blob.prototype as Partial<Blob>).arrayBuffer;
 });
+
+test("sends null for a draft without the fields and shows what the page gave", async () => {
+  const document = { version: 1, title: "Soup", ingredients: [], steps: [] };
+  const draft = {
+    id: "import",
+    state: "review",
+    draft_id: "one",
+    recipe_id: null,
+    document,
+    original_document: document,
+    source: { digest: "digest", origin: null },
+    evidence: { spans: [], warnings: [] },
+  };
+  const read = { ...document, servings: 4, total_minutes: 90 };
+  const calls = serve({
+    [LOAD]: draft,
+    [SAVE]: { ...draft, draft_id: "two", document: read },
+  });
+  const user = userEvent.setup();
+  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  await screen.findByText("Servings: not given · Total time: not given");
+  await user.type(screen.getByLabelText("Reviewed title"), "!");
+  await user.click(
+    screen.getByRole("button", { name: "Save review corrections" }),
+  );
+  await screen.findByText("Servings: 4 · Total time: 90 min");
+  expect(sent(calls, SAVE)[0].body.document).toMatchObject({
+    title: "Soup!",
+    servings: null,
+    total_minutes: null,
+  });
+});

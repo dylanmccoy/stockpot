@@ -67,12 +67,29 @@ export type Document = {
   components?: ComponentUse[];
   version: 1;
   title: string;
+  /** How many people it serves, 1 to 1,000. Null when nobody gave it. */
+  servings?: number | null;
+  /** From start to finish, 1 to 10,080 minutes. Null when nobody gave it. */
+  total_minutes?: number | null;
   convention?: "us_customary" | "metric" | "uk" | null;
   ingredient_groups?: Group[];
   ingredients: Line[];
   instruction_groups?: Group[];
   steps: Line[];
 };
+
+/** A document that names both numbers, as a save needs. One saved before they existed leaves them out. */
+export const withFacts = (doc: Document): Document => ({
+  servings: null,
+  total_minutes: null,
+  ...doc,
+});
+
+/** Both numbers in words, for reading. */
+export const factsText = (doc: Document) =>
+  `Servings: ${doc.servings ?? "not given"} · Total time: ${
+    doc.total_minutes ? doc.total_minutes + " min" : "not given"
+  }`;
 
 export function groupTitle(
   doc: Document,
@@ -184,7 +201,7 @@ export function prepareDraft(doc: Document): Document {
       line.id ? line : { ...line, id: `temp:${crypto.randomUUID()}` },
     );
   return canonicalizeDraftGroups({
-    ...doc,
+    ...withFacts(doc),
     ingredients: named(doc.ingredients),
     steps: named(doc.steps),
   });
@@ -267,6 +284,14 @@ export function reconcileDraftWithLatest(
     const { food_id: _stale, ...rest } = output;
     return now.food_id ? { ...rest, food_id: now.food_id } : rest;
   });
+  // So does any single value the draft never changed.
+  const followed = Object.fromEntries(
+    (["title", "convention", "servings", "total_minutes"] as const)
+      .filter(
+        (field) => base && (draft[field] ?? null) === (base[field] ?? null),
+      )
+      .map((field) => [field, latest[field] ?? null]),
+  );
   // An identity the latest revision does not hold must be offered as a new one.
   const identities = <T extends { id: string }>(
     entries: T[],
@@ -279,6 +304,7 @@ export function reconcileDraftWithLatest(
     );
   return canonicalizeDraftGroups({
     ...draft,
+    ...followed,
     ...(outputs ? { outputs: identities(outputs, latest.outputs) } : {}),
     ...(draft.components
       ? { components: identities(draft.components, latest.components) }
