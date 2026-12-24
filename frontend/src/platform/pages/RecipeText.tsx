@@ -16,10 +16,13 @@ export function RecipeText({ mode }: { mode: "edit" | "export" }) {
   const title = mode === "edit" ? "Edit as text" : "Export a recipe";
   const text = useLoad(
     (read) =>
-      read<{ format: InterchangeFormat; content: string }>(
-        `${address}/export?format=${format}`,
-      ),
-    { key: format },
+      read<{
+        format: InterchangeFormat;
+        revision_id: string;
+        content: string;
+      }>(`${address}/export?format=${format}`),
+    // Text that someone edits stays as it is when the recipe moves on.
+    { key: mode === "export" ? format + recipe.revision_id : format },
   );
   if (text.state !== "ready")
     return (
@@ -33,12 +36,13 @@ export function RecipeText({ mode }: { mode: "edit" | "export" }) {
   return (
     <Old title={title}>
       <InterchangePanel<Recipe>
-        key={text.data.format}
+        key={text.data.format + text.data.revision_id}
         mode={mode}
         initialFormat={text.data.format}
         initialContent={text.data.content}
         recipeId={recipe.id}
-        baseRevision={recipe.revision_id}
+        // What this text was written from. The recipe may have been saved since.
+        baseRevision={text.data.revision_id}
         recipeTitle={recipe.document.title}
         onSaved={(saved) => {
           show(saved);

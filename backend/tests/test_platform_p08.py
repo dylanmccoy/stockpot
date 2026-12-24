@@ -283,6 +283,7 @@ def test_import_export_remapping_and_household_isolation(client, app):
         assert exp.status_code == 200
         body = exp.json()
         assert body["format"] == fmt
+        assert body["revision_id"] == recipe["revision_id"]
         assert "observations" not in body["content"]
         assert "Quick herb omelet" in body["content"]
 

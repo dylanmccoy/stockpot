@@ -294,6 +294,91 @@ test("a recipe saved after going back to it shows the saved one", async () => {
   expect(screen.getByText("Revision 2")).toBeVisible();
 });
 
+/** Leaves the editor of a recipe while it saves, for another page of that recipe. */
+async function leaveWhileSaving(
+  button: string,
+  routes: Record<string, unknown>,
+) {
+  const save = held();
+  const { user, calls } = visit("/recipes/soup", {
+    "GET /recipes/soup": inTurn(soup, recipe("soup", "Soup verde", 2)),
+    "PUT /recipes/soup": save.route,
+    ...routes,
+  });
+  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await user.type(await screen.findByLabelText("Title"), " verde");
+  await press("Save recipe");
+  await move(() => window.history.back());
+  await user.click(await screen.findByRole("button", { name: button }));
+  const finish = async () => {
+    await save.answer(recipe("soup", "Soup verde", 2));
+    await waitFor(() =>
+      expect(sent(calls, "GET /recipes/soup")).toHaveLength(2),
+    );
+  };
+  return { user, calls, finish };
+}
+const text = (content: string, revision_id: string) => ({
+  format: "yaml",
+  revision_id,
+  content,
+});
+
+test("text opened before a late save never overwrites it", async () => {
+  const { user, calls, finish } = await leaveWhileSaving("Edit YAML / JSON", {
+    "GET /recipes/soup/export?format=yaml": text("title: Soup", "soup1"),
+    "POST /interchange/preview": {
+      valid: true,
+      conflict: false,
+      errors: [],
+      document: soup.document,
+    },
+    "PUT /recipes/soup/interchange": refuse(409, {
+      code: "recipe_changed",
+      message: "The recipe changed",
+    }),
+  });
+  const field = await screen.findByLabelText("Recipe YAML document");
+  await user.type(field, " rossa");
+  await finish();
+  expect(field).toHaveValue("title: Soup rossa");
+  await press("Validate preview");
+  await user.click(await screen.findByRole("button", { name: "Approve save" }));
+  expect(await screen.findByText(/^This recipe changed\./)).toBeVisible();
+  for (const route of [
+    "POST /interchange/preview",
+    "PUT /recipes/soup/interchange",
+  ])
+    expect(sent(calls, route)[0].body.base_revision).toBe("soup1");
+  expect(field).toHaveValue("title: Soup rossa");
+});
+
+test("text that is newer than the recipe on screen saves onto its own revision", async () => {
+  const { user, calls } = visit("/recipes/soup/edit-text", {
+    "GET /recipes/soup/export?format=yaml": text("title: Soup verde", "soup2"),
+    "POST /interchange/preview": { valid: true, errors: [], conflict: false },
+  });
+  await user.type(await screen.findByLabelText("Recipe YAML document"), "!");
+  await press("Validate preview");
+  await waitFor(() =>
+    expect(
+      sent(calls, "POST /interchange/preview")[0]?.body.base_revision,
+    ).toBe("soup2"),
+  );
+});
+
+test("an export follows a late save", async () => {
+  const { finish } = await leaveWhileSaving("Export YAML", {
+    "GET /recipes/soup/export?format=yaml": inTurn(
+      text("title: Soup", "soup1"),
+      text("title: Soup verde", "soup2"),
+    ),
+  });
+  await screen.findByText(/title: Soup/);
+  await finish();
+  expect(await screen.findByText(/title: Soup verde/)).toBeVisible();
+});
+
 test("a recipe and a shopping list that cannot load say so", async () => {
   for (const [path, route, title] of [
     ["/recipes/soup", "GET /recipes/soup", /could not load/],

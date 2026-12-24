@@ -37,5 +37,5 @@ An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so 
 
 - **Drafts** · A page closes its draft when it goes, and the copy in this tab stays. The next visit sends an unanswered save again with the same key.
 - **Bottom of a phone** · Anything else that sticks there goes in the `data-stays` box of [Frame.tsx](Frame.tsx). The page then leaves room for it.
-- **A save that ends after its page was left** · A page inside a recipe needs nothing: [Recipe.tsx](Recipe.tsx) reads the recipe again. Provide `LateSaveContext` for any other record that several pages share.
+- **A save that ends after its page was left** · A page inside a recipe needs nothing: [Recipe.tsx](Recipe.tsx) reads the recipe again. A panel that keeps content sends the revision that came with that content, as [RecipeText.tsx](RecipeText.tsx) does, and never the one of the recipe on screen. Provide `LateSaveContext` for any other record that several pages share.
 - **The server** · It answers every address outside `/api` and `/assets` with the app, so a wrong address shows [NotFound](NotFound.tsx).
