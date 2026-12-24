@@ -369,7 +369,10 @@ test("reading, kitchen view and print write nothing", async ({
       [steak, mash, sauce].map((r) => call(page, "GET", "/recipes/" + r.id)),
     ),
     cooked: await call(page, "GET", `/recipes/${steak.id}/cook-records`),
-    sessions: await call(page, "GET", "/cook-sessions"),
+    // The reply also tells the time, which moves on.
+    sessions: (
+      await call<{ cook_sessions: object[] }>(page, "GET", "/cook-sessions")
+    ).cook_sessions,
     lists: await call(page, "GET", "/groceries?kind=meal"),
     format: await call(page, "GET", "/preferences/recipe-view"),
     learned: await call(page, "GET", "/learning"),
