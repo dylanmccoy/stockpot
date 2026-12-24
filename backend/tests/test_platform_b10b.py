@@ -777,6 +777,74 @@ def test_what_came_in_after_the_undo_is_not_emptied(platform, since, stays):
     assert opened(client, copy["id"])["answers"]["ran_out"] == ([BUTTER] if stays else [])
 
 
+@pytest.mark.parametrize(("other", "stays"), [(None, True), ("0", True), ("150", False)])
+def test_stock_of_another_food_is_not_emptied_by_a_merge(splitting, other, stays):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(a, "100")
+    if other:
+        splitting.stock(b, other)
+    copy = undone(splitting.client, pressed(splitting, (a, "20"), ran_out=[a]))
+    splitting.merge(a, b)
+    copy["answers"] = opened(splitting.client, copy["id"])["answers"]
+    assert copy["answers"]["ran_out"] == ([b] if stays else [])
+    again(splitting.client, copy)
+    assert splitting.on_hand(b) == ("0" if stays else "230")
+
+
+def test_a_merge_with_nothing_to_move_empties_no_other_food(splitting):
+    """Done changed no stock, so the merge does not refuse the undo either."""
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.track(a, "quantity")
+    splitting.stock(b, "150")
+    record = pressed(splitting, (a, "20"), ran_out=[a])
+    splitting.merge(a, b)
+    copy = undone(splitting.client, record)
+    assert copy["answers"]["ran_out"] == [] and splitting.on_hand(b) == "150"
+
+
+def test_what_was_bought_while_merged_is_not_emptied(splitting):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(a, "100")
+    splitting.stock(b, "150")
+    copy = undone(splitting.client, pressed(splitting, (a, "20"), ran_out=[a]))
+    merge = splitting.merge(a, b)
+    splitting.change(b, "add", "250")
+    splitting.split(merge, splitting.shares(merge, "350", "150"))
+    assert splitting.on_hand(a) == "350" and opened(splitting.client, copy["id"])["answers"]["ran_out"] == []
+
+
+@pytest.mark.parametrize(("removed", "stays"), [("before", False), ("after", True)])
+def test_only_stock_that_done_did_not_see_came_in(platform, removed, stays):
+    """A removal taken back by hand brings in what was not there at Done, unless it was removed after it.
+
+    The cook takes all 60 g, so “ran out” makes no count that protects the removal.
+    """
+    client = platform.register()
+    count(client, BUTTER, "360" if removed == "before" else "60")
+    taken = adjust(client, BUTTER, "remove", "300", "oops") if removed == "before" else None
+    copy = undone(client, butter_gone(client, ran_out=[BUTTER]))
+    taken = taken or adjust(client, BUTTER, "remove", "30", "oops")
+    adjust(client, BUTTER, "reverse", key="fixed", reverse_id=taken["id"])
+    assert balance(client)[0][0] == ("360" if removed == "before" else "60")
+    assert opened(client, copy["id"])["answers"]["ran_out"] == ([BUTTER] if stays else [])
+
+
+@pytest.mark.parametrize("mode", ["untracked", "always"])
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_food_without_stock_that_was_bought_is_not_listed_again(platform, mode, when):
+    client = platform.register()
+    track(client, BUTTER, mode)
+    record = butter_gone(client, ran_out=[BUTTER])
+    copy = undone(client, record) if when == "after" else None
+    item, = add(client, {"name": "Butter", "food_id": BUTTER}) if when == "after" else shopping(client)["items"]
+    buy(client, (tick(client, item).json(), {}))
+    copy = copy or undone(client, record)
+    copy["answers"] = opened(client, copy["id"])["answers"]
+    assert copy["answers"]["ran_out"] == []
+    again(client, copy)
+    assert on_list(client) == []
+
+
 def test_answers_shrink_with_each_part(platform):
     evening = Dinner(platform.register())
     client = evening.client

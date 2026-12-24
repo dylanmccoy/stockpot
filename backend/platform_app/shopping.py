@@ -303,6 +303,12 @@ def as_stored(c, household, identities):
         AND id IN (SELECT value FROM json_each(:ids))""", h=household, ids=encode(identities)).mappings()}
 
 
+def bought_since(c, household, foods, moment):
+    """Whether one of these foods was bought since. An untracked food has no stock change that tells."""
+    return one(c, """SELECT id FROM shopping_items WHERE household_id=:h AND received_at>=:moment
+        AND food_id IN (SELECT value FROM json_each(:foods))""", h=household, moment=moment, foods=encode(foods)) is not None
+
+
 # Buying items. `shopping_purchases` decides what goes in stock
 
 

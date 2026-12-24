@@ -193,9 +193,12 @@ def _answers(connection, actor, session):
                for output in said["outputs"] if output["scope_id"] in left]
     # A food that is kept cannot have run out. Two foods of the undone cook can be one by now.
     used -= {output["credit"]["food_id"] for output in outputs if output["credit"]}
-    # Nor one that came in since, which the next Done would empty.
-    ran_out = [food for food in dict.fromkeys(food_redirects.resolve(redirects, food) for food in said["ran_out"])
-               if not stock.came_in_since(connection, household, food_redirects.alike(redirects, food), made["created_at"])]
+    # Nor one that came in since, which the next Done would empty or list again.
+    own = _stock_changes(made)
+    ran_out = dict.fromkeys(
+        food_redirects.resolve(redirects, food) for food in said["ran_out"]
+        if not stock.came_in_since(connection, household, food, made["created_at"], redirects, own)
+        and not shopping.bought_since(connection, household, food_redirects.alike(redirects, food), made["created_at"]))
     # A leftover plan that stayed is not planned again.
     planned = {plan["id"] for plan in planned_meals.as_added(connection, actor, [each["planned_meal_id"] for each in made["leftovers"]])}
     return {**said, "edits": [_edit(edit, lines[key]) for edit in said["edits"] if (key := (edit["scope_id"], edit["line_id"])) in lines],

@@ -454,12 +454,26 @@ def merged_since(c, household, foods, sequence, moment=None):
         h=household, foods=encode(foods), at=moment, sequence=sequence) is not None
 
 
-def came_in_since(c, household, foods, moment):
-    """Whether some of these foods was added or counted since, and that was not undone. What an undo returned does not count."""
-    return one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))
-        AND created_at>=:moment AND action IN ('add','recalibrate') AND after_value NOT IN ('0','out')
-        AND id NOT IN (SELECT reverses_id FROM stock_changes WHERE reverses_id IS NOT NULL)""",
-        h=household, foods=encode(foods), moment=moment) is not None
+def came_in_since(c, household, food, moment, redirects, own):
+    """Whether there can be stock of a food that was not there at this moment, apart from what undoing the `own` changes returned.
+
+    It was added, counted or shared out by a split since and not undone, or an undo returned what was gone before. Or
+    another food was merged with this one since, and that one had stock.
+    """
+    foods, newer = food_redirects.alike(redirects, food), execute(c, """SELECT source_id FROM food_merges
+        WHERE household_id=:h AND created_at>=:moment""", h=household, moment=moment).scalars().all()
+    then = {source: target for source, target in redirects.items() if source not in newer}
+    joined = [each for each in foods if each not in food_redirects.alike(then, food)]
+    return one(c, """SELECT e.id FROM stock_changes e LEFT JOIN stock_changes undone ON undone.id=e.reverses_id
+        WHERE e.household_id=:h AND e.food_id IN (SELECT value FROM json_each(:foods)) AND e.created_at>=:moment
+        AND e.after_value NOT IN ('0','out') AND (e.action IN ('add','recalibrate','split','transfer_back')
+            AND NOT EXISTS (SELECT 1 FROM stock_changes r WHERE r.reverses_id=e.id)
+            OR e.action='reverse' AND undone.created_at<:moment
+            AND COALESCE(undone.first_id,undone.id) NOT IN (SELECT value FROM json_each(:own)))
+        UNION ALL SELECT id FROM (SELECT id,after_value,ROW_NUMBER() OVER (PARTITION BY food_id,unit,state,basis ORDER BY sequence DESC) AS age
+            FROM stock_changes WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:joined)) AND created_at<:moment
+            AND action<>'mode') WHERE age=1 AND after_value NOT IN ('0','out')""",
+        h=household, foods=encode(foods), moment=moment, own=encode(own), joined=encode(joined)) is not None
 
 
 def tracking_changed_since(c, household, foods, moment):
