@@ -4,13 +4,17 @@ from difflib import SequenceMatcher
 import hashlib
 import json
 import re
+import textwrap
 
 from bs4 import BeautifulSoup
 from recipe_scrapers import scrape_html
 
-from platform_app.capture import extract
+from platform_app.capture import BLOCKS, extract, part_fractions
 
-VERSION = "recipe-cards/1"
+VERSION = "recipe-cards/2"
+LINE_LIMIT = 4000
+STEP_LIMIT = 500
+STEP_LABEL = re.compile(r"[\s#]*(?:(?:step|direction)[\s:.#]*)?\d+[\s:.]*", re.I)
 LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
           "directions": "steps", "instructions": "steps", "method": "steps",
           "steps": "steps", "preparation": "steps"}
@@ -19,18 +23,35 @@ LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
 def plain(value):
     if not isinstance(value, str):
         return ""
-    return BeautifulSoup(value, "html.parser").get_text(" ", strip=True)[:4000]
+    return BeautifulSoup(part_fractions(value), "html.parser").get_text(" ", strip=True)[:LINE_LIMIT]
+
+
+def step_lines(value):
+    """One line, or several when the text is too long for one. No word is lost."""
+    soup = BeautifulSoup(part_fractions(value), "html.parser")
+    text = soup.get_text(" ", strip=True)
+    if len(text) <= LINE_LIMIT:
+        return [text] if text else []
+    for tag in soup.find_all(list(BLOCKS)):
+        tag.insert(0, "\n")
+        tag.append("\n")
+    return [part for line in soup.get_text(" ").splitlines()
+            for part in textwrap.wrap(" ".join(line.split()), LINE_LIMIT, break_on_hyphens=False)]
+
+
+def types_of(value):
+    types = value.get("@type", [])
+    return {str(t).rsplit("/", 1)[-1].lower() for t in (types if isinstance(types, list) else [types])}
 
 
 def recipes_in(value, depth=0, path=""):
     if depth > 24:
         return
     if isinstance(value, dict):
-        types = value.get("@type", [])
-        types = types if isinstance(types, list) else [types]
-        if any(str(t).rsplit("/", 1)[-1].lower() in {"itemlist", "breadcrumblist"} for t in types):
+        types = types_of(value)
+        if types & {"itemlist", "breadcrumblist"}:
             return
-        if any(str(t).rsplit("/", 1)[-1].lower() == "recipe" for t in types):
+        if "recipe" in types:
             yield path, value
         else:
             for key, child in value.items():
@@ -40,34 +61,43 @@ def recipes_in(value, depth=0, path=""):
             yield from recipes_in(child, depth + 1, path + "/" + str(index))
 
 
+def step_fields(value, group):
+    """Where a step's words can be, best first, each with its group. Only a step can speak through its name,
+    never a section, and only when the name says more than a number or its section's name."""
+    name = plain(value.get("name"))[:300]
+    fields = [("itemListElement", name or group), ("item", group), ("text", group)]
+    label = STEP_LABEL.fullmatch(name) or (group and name.casefold().strip(" :") == group.casefold().strip(" :"))
+    if types_of(value) & {"howtostep", "howtodirection"} and not label:
+        fields.append(("name", group))
+    return [(field, inner) for field, inner in fields if field in value]
+
+
 def instructions(value, group=None, depth=0):
     if depth > 20:
         return []
     if isinstance(value, str):
-        return [{"text": plain(value), **({"group": group} if group else {})}] if plain(value) else []
+        return [{"text": line, **({"group": group} if group else {})} for line in step_lines(value)]
     if isinstance(value, list):
         return [line for item in value for line in instructions(item, group, depth + 1)]
     if isinstance(value, dict):
-        if "itemListElement" in value:
-            return instructions(value["itemListElement"], (plain(value.get("name"))[:300] or group), depth + 1)
-        if "item" in value:
-            return instructions(value["item"], group, depth + 1)
-        return instructions(value.get("text", ""), group, depth + 1)
+        for field, inner in step_fields(value, group):
+            if lines := instructions(value[field], inner, depth + 1):
+                return lines
     return []
 
 
-def instruction_paths(value, path, depth=0):
+def instruction_paths(value, path, group=None, depth=0):
     if depth > 20:
         return []
     if isinstance(value, str):
-        return [path] if plain(value) else []
+        return [path for _ in step_lines(value)]
     if isinstance(value, list):
         return [p for i, item in enumerate(value)
-                for p in instruction_paths(item, path + "/" + str(i), depth + 1)]
+                for p in instruction_paths(item, path + "/" + str(i), group, depth + 1)]
     if isinstance(value, dict):
-        for field in ("itemListElement", "item", "text"):
-            if field in value:
-                return instruction_paths(value[field], path + "/" + field, depth + 1)
+        for field, inner in step_fields(value, group):
+            if paths := instruction_paths(value[field], path + "/" + field, inner, depth + 1):
+                return paths
     return []
 
 
@@ -83,7 +113,7 @@ def source_paths(recipe, path):
         paths = []
     return {"ingredients": paths[:500],
             "steps": instruction_paths(recipe.get("recipeInstructions", []),
-                                       path + "/recipeInstructions")[:500]}
+                                       path + "/recipeInstructions")[:STEP_LIMIT]}
 
 
 def structured(recipe):
@@ -92,7 +122,7 @@ def structured(recipe):
         ingredients = [ingredients]
     lines = [{"text": plain(item)} for item in ingredients if isinstance(item, str) and plain(item)] if isinstance(ingredients, list) else []
     return {"version": 1, "title": plain(recipe.get("name"))[:300],
-            "ingredients": lines[:500], "steps": instructions(recipe.get("recipeInstructions", []))[:500]}
+            "ingredients": lines[:500], "steps": instructions(recipe.get("recipeInstructions", []))}
 
 
 def visible_cards(spans):
@@ -171,11 +201,12 @@ def extract_cards(raw, media_type, origin=None):
     # Let the specialist handle generic microdata and RDFa when JSON-LD is absent.
     if not metadata:
         try:
-            scraper = scrape_html(html, origin or "https://stockpot.invalid/recipe", online=False,
+            scraper = scrape_html(part_fractions(html), origin or "https://stockpot.invalid/recipe", online=False,
                                   supported_only=False, best_image=False)
             doc = {"version": 1, "title": plain(scraper.title())[:300],
                    "ingredients": [{"text": plain(x)} for x in scraper.ingredients()[:500] if plain(x)],
-                   "steps": [{"text": re.sub(r"^\d+[.)]\s+", "", plain(x))} for x in scraper.instructions().splitlines()[:500] if plain(x)]}
+                   "steps": [{"text": line} for x in scraper.instructions().splitlines()
+                             for line in step_lines(re.sub(r"^\d+[.)]\s+", "", x.strip()))]}
             if doc["title"] and (doc["ingredients"] or doc["steps"]):
                 metadata.append(doc)
                 structured_sources.append({"adapter": "recipe-scrapers", "origin": origin,
@@ -183,6 +214,9 @@ def extract_cards(raw, media_type, origin=None):
         except Exception:
             # Unsupported or incomplete metadata falls back to visible source.
             pass
+    cut = [doc for doc in metadata if len(doc["steps"]) > STEP_LIMIT]
+    for doc in cut:
+        del doc["steps"][STEP_LIMIT:]
     visible = visible_cards(evidence["spans"])
     candidates = []
     used = set()
@@ -238,6 +272,8 @@ def extract_cards(raw, media_type, origin=None):
         warnings.append("Ingredients are missing")
     if not first["steps"]:
         warnings.append("Steps are missing")
+    if any(doc is first for doc in cut):
+        warnings.append(f"Only the first {STEP_LIMIT} steps were read")
     return first, {**evidence, "warnings": warnings, "version": VERSION, "candidates": candidates,
                                        "selected": 0, "structured_sources": structured_sources,
                                        "snapshot": hashlib.sha256(raw).hexdigest()}
