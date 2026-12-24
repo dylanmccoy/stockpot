@@ -136,6 +136,11 @@ _Avoid_: review for the proposal or draft itself
 
 ### Importing recipes
 
+**Import link**:
+A pasted web address whose page the app reads by itself. Its **stage** says how far it is,
+from waiting to saved. The import is made once the page was read.
+_Avoid_: URL import, background job
+
 **Import draft**:
 One saved state of a recipe being imported, before it is approved.
 _Avoid_: import revision

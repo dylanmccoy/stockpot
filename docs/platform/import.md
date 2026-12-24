@@ -21,7 +21,7 @@ Use ordinary registered Python workflows. Version preprocessing, prompt, provide
 
 | Operation | Observable contract |
 | --- | --- |
-| Start | Authenticated submission returns import ID and state promptly. Repeating the same submission key returns that import |
+| Start | Authenticated submission returns import ID and state promptly. Repeating the same submission key returns that import. A [pasted link](tickets/B04.md#for-later-tickets) returns the link at once, and its import when the page was read |
 | Inspect | Return candidates, source references, current draft revision, warnings, stage progress and retryable failures. Draft readiness is independent of verification status |
 | Edit | Check expected revision, return new revision or recoverable conflict. Browser-only unsaved changes are best effort |
 | Approve | Bind candidate, reviewed revision and request key. Record source, corrections and saved recipe once. Explicit verification is a separate action |
