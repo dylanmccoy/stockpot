@@ -262,7 +262,9 @@ test("IDs show only in dev mode", async ({ page }) => {
   await page.getByLabel("Target food ID").fill(market);
   await page.getByLabel("Reason").fill("Same plant");
   await pressEnter(button(page, "Save relationship"));
-  await expect(page.getByText(/^Satisfies Market scallions/)).toBeVisible();
+  await expect(
+    page.getByText("Garden scallions counts as Market scallions · Same plant"),
+  ).toBeVisible();
 });
 
 /** 1 lb of one flour, merged into another, after a cook took 300 ml. 301 g are left, with a long rest. */
