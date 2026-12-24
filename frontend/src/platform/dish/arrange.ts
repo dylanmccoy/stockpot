@@ -124,5 +124,8 @@ export function arrange(words: DishWords | null | undefined) {
     size: look.size ?? 1,
     turn: Math.round(next() * 360),
   }));
+  // There is one pat of butter, so nothing may cover it.
+  const onTop = (piece: Piece) => Number(piece.word === "butter");
+  pieces.sort((a, b) => onTop(a) - onTop(b));
   return { look, swirl, pieces };
 }

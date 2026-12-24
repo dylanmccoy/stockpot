@@ -1,6 +1,6 @@
 # Theme and parts
 
-Every new screen is made of these parts. To see them all, run `npx vite --config vite.platform.config.ts` in `frontend/` and open `/parts.html`. `?page=recipes`, `?page=recipe` and `?page=photo` show whole screens. The household's app does not have that page.
+Every new screen is made of these parts. To see them all, run `npx vite --config vite.platform.config.ts` in `frontend/` and open `/parts.html`. `?page=recipes`, `?page=recipe` and `?page=photo` show whole screens. `?page=words` shows every word a dish is drawn from, and `?page=many` draws 300 dishes to time them. The household's app does not have that page.
 
 ## A new or finished screen
 
@@ -41,6 +41,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 | Things to do that need no button | [Menu, MenuItem](Menu.tsx) |
 | Say what was done, with Undo | [say, Toaster](Toast.tsx) · 10 seconds or longer |
 | The top of a page | [Band](Band.tsx) |
+| A dish drawn from its words | [DishDrawing](../dish/DishDrawing.tsx) · Its `className` sets the width. Put it on a `Card` with `tone={dishTone(words)}`, and the title beside it |
 | The dark bar below, how much there is | [Bar, Level](Bar.tsx) · Always say a level in words too |
 | Nothing, not yet, not worked | [Empty, Loading, Failed](States.tsx) |
 
