@@ -53,6 +53,7 @@ def said(line):
     ("4 boneless, skinless chicken breasts", ("4", None, "boneless skinless chicken breasts", [], [], [])),
     ("1 whole chicken (about 4 lb)", ("1", None, "whole chicken", [("4", "lb")], [], [])),
     ("1 cup (2 sticks) unsalted butter, softened", ("1", "cup", "unsalted butter", [("2", "stick")], ["softened"], [])),
+    ("6 bone-in, skin-on chicken thighs", ("6", None, "bone-in skin-on chicken thighs", [], [], [])),
     # A second measure of the same kind says nothing new to stock, which would take it for a conflict.
     ("2 cups water (about 480 ml)", ("2", "cup", "water", [], [], [])),
     ("200 g (7 oz) dark chocolate", ("200", "g", "dark chocolate", [], [], [])),
@@ -72,6 +73,8 @@ def test_another_measure_and_a_measure_in_words(line, expected):
     ("1/2 cup butter, melted and cooled", ["melted and cooled"], []),
     ("1 onion, peeled and cut into 1/2-inch cubes", ["peeled and cut into 1/2-inch cubes"], []),
     ("2 (15-ounce) cans black beans, drained and rinsed", ["drained and rinsed"], []),
+    ("4 chicken legs, trimmed", ["trimmed"], []),
+    ("10 cherry tomatoes, halved", ["halved"], []), ("2 jalapeños, seeded", ["seeded"], []),
     ("1/2 cup butter, melted, plus more for the pan", ["melted"], ["plus more for the pan"]),
 ])
 def test_leftover_words_become_a_preparation(line, preparation, left):
@@ -106,7 +109,10 @@ def test_a_line_the_rules_read_is_unchanged():
     "1 cup flour (120 g) with butter", "2 tbsp flour (16 g) for dusting",
     "1 drop cookie dough (8 oz)", "1 cup beef stock, cubes", "2 cups flour (240 g), and then half",
     "1.000 g flour (8 cups)", "1 cup rice (200 g) for every person", 
-    # A word that food names do not use, so it may be a unit.
+    # A word that is no part of the food's name, so it may be a unit.
+    "2 bowls strawberries, washed", "2 portions potatoes, peeled", "2 legs duck, trimmed", "1 score eggs, separated",
+    "2 bun scallions, trimmed", "2 plates pasta, cooled", "1 rack lamb, trimmed", "2 rolls butter, softened",
+    "1 cut beef, trimmed", "1 bed lettuce, washed",
     "2 doz eggs, separated", "500 gr potatoes, peeled", "2 pkgs cream cheese, softened", "2 msk butter, melted", "2 nos onions, peeled",
     "1 pkt yeast (7 g)", "1 TL Salz (6 g)", "1 Teelöffel Salz (6 g)",
     # Another product, and ounces that may be fluid.

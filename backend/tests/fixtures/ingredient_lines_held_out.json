@@ -1,6 +1,6 @@
 {
   "version": "ingredient-lines-held-out-1",
-  "about": "Lines that neither reader was tuned on. The first come from the p09 pages and other reviewed fixtures. An agent that saw neither reader wrote the rest with their meaning, before the backup ran on them. Do not tune a check on one of these: move it to ingredient_lines.json and add a fresh line.",
+  "about": "Lines that neither reader was tuned on. The first come from the p09 pages and other reviewed fixtures. An agent that saw neither reader wrote the rest with their meaning, before the backup ran on them. The quinoa line is later: the implementer wrote it, with its meaning, before running it, to replace one that moved. Do not tune a check on one of these: move it to ingredient_lines.json and add a fresh line.",
   "cases": [
     {"line": "1 cup red lentils", "needs": [{"food": "red lentils", "amount": "1 cup"}]},
     {"line": "4 cups water", "needs": [{"food": "water", "amount": "4 cup"}]},

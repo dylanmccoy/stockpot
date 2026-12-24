@@ -53,7 +53,7 @@ MISSED = {
     "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
     "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
     "1 lemon, juiced (about 3 tbsp)", "2 cups spinach (see note)", "1 cup beef stock, cubes", "1 cup ground almonds, sifted",
-    "1 cup tomatoes, canned",
+    "1 cup tomatoes, canned", "4 chicken legs, trimmed",
 }
 # What F01 to P12 shipped: name, form, category and starting tracking.
 FIRST = {

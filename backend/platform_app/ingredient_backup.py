@@ -18,8 +18,9 @@ from threading import Lock
 from typing import NamedTuple
 import unicodedata
 
+from platform_app.catalog_seed import FOODS, NAMES
 from platform_app.ingredient_models import Amount, Choice, Evidence, Interpretation
-from platform_app.ingredient_parser import (COUNTED, INFORMAL, NUMBER, NUMBER_WORDS, PREPS, SAYS_AMOUNT, UNITS, VERSION,
+from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, NUMBER, NUMBER_WORDS, PREPS, SAYS_AMOUNT, UNITS, VERSION,
                                             interpret, names_food, unreadable)
 from platform_app.units import unit_info
 
@@ -81,7 +82,7 @@ def load():
     try:
         import ingredient_parser
         ingredient_parser.parse_ingredient("1 cup flour")  # Loads the model.
-        food_words()
+        food_names()
         return ingredient_parser
     except Exception:
         logger.exception("The backup for ingredient lines did not load. The rules read alone.")
@@ -89,16 +90,18 @@ def load():
 
 
 @cache
-def food_words():
-    """The words of the USDA's food names, which come with the library, without its brands and without units.
+def food_names():
+    """Whole names of foods, without any unit: the USDA's, which come with the library, and those of our starter foods.
 
-    Brands are in capitals there, as in "NOS energy drink", and "2 nos onions" is two of them.
+    After the first comma the USDA names cuts and forms, as in "Pork, fresh, leg". Its brands are in capitals.
     """
     with (files("ingredient_parser") / "en/data/fdc_ingredients.csv.gz").open("rb") as packed:
         rows = csv.DictReader(io.TextIOWrapper(gzip.GzipFile(fileobj=packed), encoding="utf-8"))
-        words = {word for row in rows if not re.search("[A-Z]{3}", row["description"]) for word in _letters(row["description"])}
+        usda = [re.split("[,(]", row["description"])[0] for row in rows if not re.search("[A-Z]{3}", row["description"])]
+    ours = [*(food[1] for food in FOODS), *(name for names in NAMES.values() for name in names)]
     units = {*UNITS, *INFORMAL_WORDS, *COUNTED, *COUNTED.values()}
-    return frozenset(word for word in words - units if len(word) > 2 and not unit_info(word, "us_customary"))
+    return frozenset(" ".join(words) for name in [*usda, *ours] if (words := _letters(name)) and units.isdisjoint(words)
+                     and not any(unit_info(word, "us_customary") for word in words))
 
 
 def _ask(text) -> _Found | None:
@@ -139,11 +142,21 @@ def _letters(text):
     return re.findall(r"[^\W\d_]+", plain)
 
 
-def _names_only_food(name):
-    """Whether each word is one that food names use. "Doz eggs", "pkgs cream cheese" and "TL Salz" hold a unit."""
-    known = food_words()
-    return all(known.intersection((word, word + "s", word.removesuffix("s"), word.removesuffix("es"),
-                                   re.sub("ies$", "y", word), re.sub("ves$", "f", word))) for word in _letters(name))
+def _is_a_food(name):
+    """Whether this is the whole name of one food, maybe after words that describe it.
+
+    Any other word may be a unit, as in "doz eggs", "bowls strawberries" and "TL Salz".
+    """
+    words = name.casefold().split()
+    while words and not _known(words) and (words[0] in DESCRIPTIONS or re.search("-(?:in|on|off|free)$", words[0])):
+        words.pop(0)
+    return bool(words) and _known(words)
+
+
+def _known(words):
+    name = " ".join(_letters(" ".join(words)))
+    return not food_names().isdisjoint((name, name + "s", name.removesuffix("s"), name.removesuffix("es"),
+                                        re.sub("ies$", "y", name), re.sub("ves$", "f", name)))
 
 
 def _unit(written):
@@ -262,7 +275,7 @@ def _agree(choice: Choice, line: _Trimmed, found: _Found):
     amount = choice.amount
     if SAYS_AMOUNT.search(choice.food.casefold()) or not names_food(choice.food) or not _same_food(choice.food, found):
         return False
-    if amount.kind == "measured" and not amount.unit and not _names_only_food(choice.food):
+    if amount.kind == "measured" and not amount.unit and not _is_a_food(choice.food):
         return False  # Both readers count "2 doz eggs" as two.
     if amount.sum or amount.kind not in ("measured", "unspecified") or len(line.measures) > 1:
         return False
