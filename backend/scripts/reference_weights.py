@@ -59,12 +59,62 @@ class UsdaFood(NamedTuple):
     portions: list[Portion]
 
 
-def download_folder() -> Path:
-    named = os.environ.get("STOCKPOT_USDA")
-    try:
-        return Path(named).expanduser() if named else Path.home() / ".cache/stockpot/usda/sr-legacy-2018-04"
-    except RuntimeError as error:
-        raise Refused(f"The folder {named} in STOCKPOT_USDA names no home folder.") from error
+class Download(NamedTuple):
+    """One file from the web, pinned by its SHA-256. It stays outside the repository, once for all worktrees."""
+    what: str
+    url: str
+    size: int
+    sha256: str
+    file: str
+    variable: str  # Names another folder than this one, below ~/.cache/stockpot.
+    default: str
+    command: str
+
+    def folder(self) -> Path:
+        named = os.environ.get(self.variable)
+        try:
+            return Path(named).expanduser() if named else Path.home() / ".cache/stockpot" / self.default
+        except RuntimeError as error:
+            raise Refused(f"The folder {named} in {self.variable} names no home folder.") from error
+
+    def fetch(self) -> None:
+        folder = self.folder()
+        refuse_repository(folder, self.variable)
+        target = folder / self.file
+        if target.is_file() and digest(target.read_bytes()) == self.sha256:
+            print(f"{target} is already there.")
+            return
+        try:
+            with urlopen(self.url, timeout=60) as response:
+                data = response.read(self.size + 1)  # A longer file is another one, so the rest of it is not needed.
+        except (OSError, HTTPException) as error:
+            raise Refused(f"The {self.what} could not be downloaded ({error}).") from error
+        if len(data) < self.size:
+            raise Refused("The download was cut off, so nothing was saved.")
+        if digest(data) != self.sha256:
+            raise Refused(f"The file at {self.url} has another SHA-256 than the reviewed one, so nothing was saved.")
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            # Written under another name first, so a crash leaves no half file under the real one.
+            with tempfile.NamedTemporaryFile(dir=folder, delete=False) as part:
+                part.write(data)
+            os.replace(part.name, target)
+        except OSError as error:
+            raise Refused(f"The {self.what} could not be saved ({error}).") from error
+        print(f"Saved {target}.")
+
+    def read(self) -> bytes:
+        """The checked bytes, so nothing else can be read by mistake."""
+        path = self.folder() / self.file
+        data = path.read_bytes() if path.is_file() else b""
+        if digest(data) != self.sha256:
+            raise Refused(f"There is no complete {self.what} in {path.parent}, so run `{self.command}` first.")
+        return data
+
+
+def usda_download() -> Download:
+    return Download("USDA file", URL, SIZE, SOURCE["sha256"], SOURCE["file"], "STOCKPOT_USDA", "usda/sr-legacy-2018-04",
+                    FETCH)
 
 
 def git_folder(checkout: Path) -> Path | None:
@@ -79,51 +129,20 @@ def git_folder(checkout: Path) -> Path | None:
     return (own / shared.read_text(encoding="utf-8").strip() if shared.is_file() else own).resolve()
 
 
-def refuse_repository(folder: Path) -> None:
+def refuse_repository(folder: Path, variable: str) -> None:
     ours = git_folder(REPOSITORY)
     for parent in (folder.resolve(), *folder.resolve().parents):
         if parent == REPOSITORY or (ours and (parent == ours or git_folder(parent) == ours)):
-            raise Refused(f"{folder} is inside the repository, so name a folder outside it in STOCKPOT_USDA.")
+            raise Refused(f"{folder} is inside the repository, so name a folder outside it in {variable}.")
 
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def fetch() -> None:
-    folder = download_folder()
-    refuse_repository(folder)
-    target = folder / SOURCE["file"]
-    if target.is_file() and digest(target.read_bytes()) == SOURCE["sha256"]:
-        print(f"{target} is already there.")
-        return
-    try:
-        with urlopen(URL, timeout=60) as response:
-            data = response.read(SIZE + 1)  # A longer file is another one, so the rest of it is not needed.
-    except (OSError, HTTPException) as error:
-        raise Refused(f"The USDA file could not be downloaded ({error}).") from error
-    if len(data) < SIZE:
-        raise Refused("The download was cut off, so nothing was saved.")
-    if digest(data) != SOURCE["sha256"]:
-        raise Refused(f"The file at {URL} has another SHA-256 than the reviewed one, so nothing was saved.")
-    try:
-        folder.mkdir(parents=True, exist_ok=True)
-        # Written under another name first, so a crash leaves no half file under the real one.
-        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as part:
-            part.write(data)
-        os.replace(part.name, target)
-    except OSError as error:
-        raise Refused(f"The USDA file could not be saved ({error}).") from error
-    print(f"Saved {target}.")
-
-
 def read_usda() -> dict[str, UsdaFood]:
     """The USDA foods by number, read from the checked file without unpacking it on disk."""
-    path = download_folder() / SOURCE["file"]
-    data = path.read_bytes() if path.is_file() else b""
-    if digest(data) != SOURCE["sha256"]:
-        raise Refused(f"There is no complete USDA file in {path.parent}, so run `{FETCH}` first.")
-    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+    with zipfile.ZipFile(io.BytesIO(usda_download().read())) as archive:
         def rows(table: str) -> Iterator[dict[str, str]]:
             name = next(name for name in archive.namelist() if name.endswith(f"/{table}.csv"))
             with archive.open(name) as raw:
@@ -249,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
-            fetch()
+            usda_download().fetch()
             return 0
         return suggest(args.food) if args.command == "suggest" else check()
     except Refused as refusal:

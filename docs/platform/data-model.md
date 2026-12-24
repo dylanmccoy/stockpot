@@ -248,7 +248,8 @@ Keep this independent of session progress and completion keys.
 **Jobs.** [Owned jobs](../../backend/platform_app/owned_jobs.py) keys one attempt
 by household, owner kind and ID, input version and digest, task and attempt.
 The job ID is generated separately. No generic owner foreign key or actor column
-exists. The owner must authorize the actor via its own record and verify the
+exists. An [import link](tickets/B04.md#for-later-tickets) is the owner ID of its jobs and has no other record.
+Every other owner must authorize the actor via its own record and verify the
 current version before publishing. An ID in payload text grants no access.
 Import stages still use `external_id`. [Owner work](../../backend/platform_app/owner_work.py)
 dispatches owned jobs in turn with imports. Each owner kind registers one handler
