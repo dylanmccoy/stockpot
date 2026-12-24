@@ -158,6 +158,12 @@ the recipe head are unchanged. A disagreement is a conflict whose ID starts
 transferred to a later revision. Permanent removal forgets the wording the jobs
 carry.
 
+[B05](tickets/B05.md) opens a review by itself after an import. Its `provenance.method`
+is `automatic`, and `provenance.automatic` is true until a person edits, requests or
+decides it. Its job holds `automatic` in `requested`, so the worker sends it only
+while no import check and no other job needs the queue. A new recipe revision, archiving
+or a person's own draft closes such a review.
+
 **Images.** [E03B1](tickets/E03B1.md) adds two tables in
 [image_source_schema.py](../../backend/platform_app/image_source_schema.py).
 `image_sources` holds one upload: digest, size, origin, attribution, capture time,
@@ -334,8 +340,8 @@ one (batch b1, action mix). Timers have their own identity even on that action.
 - [History dependencies](../../backend/platform_app/history.py) currently rechecks
   the removal preview and confirmation in the purge transaction. Archive first.
   Variants, retained parent links including historical revisions, cooking plans, pending
-  cook reviews, cook records, grocery lists, open conversions and open prompt
-  exchanges block removal. Closed conversions and prompt exchanges go with the
+  cook reviews, cook records, grocery lists, open conversions that a person has worked on and
+  open prompt exchanges block removal. Closed conversions and prompt exchanges go with the
   recipe, as do view overrides and planned meals.
   Detach imports, preserve source bytes and suppress resurrection from saved replies.
   Keep original evidence readable until authorized removal releases its final
