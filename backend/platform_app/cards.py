@@ -14,6 +14,7 @@ from platform_app.capture import BLOCKS, extract, part_fractions
 VERSION = "recipe-cards/2"
 LINE_LIMIT = 4000
 STEP_LIMIT = 500
+STEP_LABEL = re.compile(r"[\s#]*(?:(?:step|direction)[\s:.#]*)?\d+[\s:.]*", re.I)
 LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
           "directions": "steps", "instructions": "steps", "method": "steps",
           "steps": "steps", "preparation": "steps"}
@@ -60,10 +61,15 @@ def recipes_in(value, depth=0, path=""):
             yield from recipes_in(child, depth + 1, path + "/" + str(index))
 
 
-def step_fields(value):
-    """Where a step's words can be, best first. Only a step can speak through its name, never a section."""
-    named = ("name",) if types_of(value) & {"howtostep", "howtodirection"} else ()
-    return [field for field in ("itemListElement", "item", "text", *named) if field in value]
+def step_fields(value, group):
+    """Where a step's words can be, best first, each with its group. Only a step can speak through its name,
+    never a section, and only when the name says more than a number or its section's name."""
+    name = plain(value.get("name"))[:300]
+    fields = [("itemListElement", name or group), ("item", group), ("text", group)]
+    label = STEP_LABEL.fullmatch(name) or (group and name.casefold().strip(" :") == group.casefold().strip(" :"))
+    if types_of(value) & {"howtostep", "howtodirection"} and not label:
+        fields.append(("name", group))
+    return [(field, inner) for field, inner in fields if field in value]
 
 
 def instructions(value, group=None, depth=0):
@@ -74,24 +80,23 @@ def instructions(value, group=None, depth=0):
     if isinstance(value, list):
         return [line for item in value for line in instructions(item, group, depth + 1)]
     if isinstance(value, dict):
-        for field in step_fields(value):
-            inner = (plain(value.get("name"))[:300] or group) if field == "itemListElement" else group
+        for field, inner in step_fields(value, group):
             if lines := instructions(value[field], inner, depth + 1):
                 return lines
     return []
 
 
-def instruction_paths(value, path, depth=0):
+def instruction_paths(value, path, group=None, depth=0):
     if depth > 20:
         return []
     if isinstance(value, str):
         return [path for _ in step_lines(value)]
     if isinstance(value, list):
         return [p for i, item in enumerate(value)
-                for p in instruction_paths(item, path + "/" + str(i), depth + 1)]
+                for p in instruction_paths(item, path + "/" + str(i), group, depth + 1)]
     if isinstance(value, dict):
-        for field in step_fields(value):
-            if paths := instruction_paths(value[field], path + "/" + field, depth + 1):
+        for field, inner in step_fields(value, group):
+            if paths := instruction_paths(value[field], path + "/" + field, inner, depth + 1):
                 return paths
     return []
 

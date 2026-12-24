@@ -316,3 +316,19 @@ def test_steps_past_the_limit_are_reported():
 ])
 def test_a_step_without_text_is_its_name(steps, lines, pointers):
     assert linked_steps(steps) == (lines, pointers)
+
+
+@pytest.mark.parametrize("name", ["Step 1", "step 2:", "STEP #3", "Step4.", "Direction 5", "2", "3.", "#4", "Dough", "dough:"])
+@pytest.mark.parametrize("rest", [{"image": "x"}, {"text": ""}, {"itemListElement": []}])
+def test_a_label_is_not_a_step(name, rest):
+    section = {"@type": "HowToSection", "name": "Dough", "itemListElement": [
+        {"@type": "HowToStep", "name": name, **rest}, {"@type": "HowToStep", "name": name, "text": "Knead"}]}
+    assert linked_steps([section]) == (["Knead"], ["/0/itemListElement/1/text"])
+
+
+@pytest.mark.parametrize("name", ["Boil", "Step 1: Boil the pasta", "Boil 2 eggs", "Step back", "Knead the dough"])
+def test_a_name_with_words_is_a_step(name):
+    section = {"@type": "HowToSection", "name": "Dough", "itemListElement": [{"@type": "HowToStep", "name": name}]}
+    assert linked_steps([section]) == ([name], ["/0/itemListElement/0/name"])
+    # A step under no section, or under another one, may be called Dough.
+    assert linked_steps([{"@type": "HowToStep", "name": "Dough"}]) == (["Dough"], ["/0/name"])
