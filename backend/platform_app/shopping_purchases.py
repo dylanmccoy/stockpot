@@ -28,7 +28,7 @@ REASONS: dict[Problem, str] = {
 # What happened to a food since it was bought. `stock.Protection` has the order.
 SINCE: dict[stock.Protection, str] = {
     "merged": "{} was merged or split since", "tracking_changed": "{} was tracked another way since",
-    "reversed": "A change of {} was undone since", "counted": "{} was counted since",
+    "reversed": "A change of {} was undone since", "counted": "{} was counted or set by hand since",
     "changed": "{} was added or removed again since", "used": "Less {} is left than was bought"}
 
 Identity = Annotated[str, StringConstraints(min_length=1, max_length=128)]
@@ -120,6 +120,8 @@ def _line(c, actor, row, sent, tracking, uncounted) -> tuple[Line, Problem | Non
     if mode == "presence":
         place = Place(food, "presence", "", "")
         return line._replace(place=place), "needs_count" if place in uncounted else None
+    if _counted(row["unit"]) is None:
+        line = line._replace(suggested=None)  # Nothing would count without an amount and unit sent.
     counted = _counted(line.unit)
     if counted is None:
         return line, "needs_amount"

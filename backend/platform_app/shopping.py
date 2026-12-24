@@ -246,14 +246,14 @@ def to_buy(c, actor, versions):
         ORDER BY added_at,rowid""", h=actor["household_id"], ids=encode(list(versions))).mappings().all()
     if len(found) < len(versions):
         raise HTTPException(404, "Shopping item not found")
-    if old := _now([row for row in found if row["version"] != versions[row["id"]]]):
+    if old := _versions([row for row in found if row["version"] != versions[row["id"]]]):
         raise stale_edit("shopping_item_changed", "Some items changed. Reload the list before you put them in stock.", items=old)
-    if gone := _now([row for row in found if row["received_at"] is not None]):
+    if gone := _versions([row for row in found if row["received_at"] is not None]):
         raise refuse(409, "already_bought", "Some of these items were already bought. Reload the list.", items=gone)
     return found
 
 
-def _now(rows):
+def _versions(rows):
     return [{"id": row["id"], "version": row["version"]} for row in rows]
 
 

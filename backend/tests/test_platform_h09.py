@@ -236,7 +236,7 @@ def test_an_exact_amount_is_credited_in_full(kitchen, pair):
     assert Fraction(grams(alice, food)) == Fraction(exact) * 5
 
 
-def test_a_changed_item_refuses_the_whole_receipt(kitchen, mia, pair):
+def test_a_changed_item_refuses_the_whole_purchase(kitchen, mia, pair):
     alice = kitchen.client
     items = add(alice, wanted(pair[0]), wanted(pair[1]), "Tea")
     done(tick(mia, items[2]))
@@ -247,7 +247,7 @@ def test_a_changed_item_refuses_the_whole_receipt(kitchen, mia, pair):
     assert kitchen.dump() == before
 
 
-def test_a_removed_or_bought_item_refuses_the_whole_receipt(kitchen, pair):
+def test_a_removed_or_bought_item_refuses_the_whole_purchase(kitchen, pair):
     alice = kitchen.client
     items = add(alice, wanted(pair[0]), "Tea", "Soap")
     done(remove(alice, items[1]))
@@ -489,7 +489,7 @@ def test_two_people_receive_or_undo_at_once(kitchen, mia, pair):
 
 
 @pytest.mark.parametrize("attempt", range(3))
-def test_a_receipt_and_an_undo_at_once(kitchen, mia, pair, salt, attempt):
+def test_a_purchase_and_an_undo_at_once(kitchen, mia, pair, salt, attempt):
     alice = kitchen.client
     for food in (pair[0], salt):
         first, second = add(alice, wanted(food), wanted(food, "70"), key=next(kitchen.keys))
@@ -589,16 +589,16 @@ def test_each_item_records_one_observation(kitchen, pair, salt):
         with read_transaction(kitchen.engine) as c:
             return [json.loads(text) for text, in c.exec_driver_sql("SELECT envelope FROM observations ORDER BY rowid")]
     items = add(alice, *(dict(each, name="Grandma's") for each in (
-        wanted(pair[0], None, package_size="250", packages=2), wanted(pair[0], "1", "kg"), wanted(salt, None, None), wanted(None, None, None))))
+        wanted(pair[0], None, package_size="250", packages=2), wanted(pair[0], "1", "kg"), wanted(salt, None, None), wanted(None, None, None), wanted(pair[1], "2", "tubs"))))
     before, told = learned(), len(events())
-    sent = [items[0], (items[1], {"amount": "2"}), *items[2:]]
+    sent = [items[0], (items[1], {"amount": "2"}), *items[2:4], (items[4], {"amount": "1", "unit": "kg"})]
     purchase = buy(alice, *sent)
     assert buy(alice, *sent) == purchase
     found = events()[told:]
     assert [(event["action"], event["choice"], event["suggestion"]) for event in found] == [
         ("purchase.receive", "passive", "500"), ("purchase.receive", "deliberate", "1"), ("purchase.receive", "passive", None),
-        ("shopping.item_bought", "passive", None)]
-    assert [event["source"] for event in found] == [pair[0], pair[0], salt, items[3]["id"]]
+        ("shopping.item_bought", "passive", None), ("purchase.receive", "deliberate", None)]
+    assert [event["source"] for event in found] == [pair[0], pair[0], salt, items[3]["id"], pair[1]]
     results = [json.loads(event["result"]) for event in found[:3]]
     assert [(each["package_size"], each["packages"], each["amount"], each["unit"]) for each in results] == [
         ("250", 2, "500", "g"), (None, None, "2", "kg"), (None, None, None, None)]
@@ -606,7 +606,7 @@ def test_each_item_records_one_observation(kitchen, pair, salt):
     assert {each["received_purchase_id"] for each in results} == {purchase}
     done(undo(alice, purchase))
     done(undo(alice, purchase))
-    assert [(event["action"], event["source"]) for event in events()[told + 4:]] == [("shopping.item_unbought", item["id"]) for item in items]
+    assert [(event["action"], event["source"]) for event in events()[told + 5:]] == [("shopping.item_unbought", item["id"]) for item in items]
     assert learned() == before and "Grandma" not in json.dumps(events())
 
 
