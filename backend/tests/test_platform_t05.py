@@ -261,6 +261,15 @@ def test_differs_says_what_differs(text, short, details):
     assert scored(text, short) == ("differs", details)
 
 
+def test_a_second_measure_or_a_sum_is_a_difference():
+    reading = ingredient_parser.interpret(SAME[0])
+    choice = reading.requirements[0].choices[0]
+    choice.equivalents = [ingredient_models.Evidence(amount=choice.amount)]
+    assert tool.score(line(*SAME), reading).details == ["choice"]
+    assert scored("1 cup plus 2 tbsp moonberries", "1/Q cup/U plus/C 2/C tbsp/C moonberries/B") == (
+        "differs", ["number", "unit"])
+
+
 def test_a_wrong_unit_in_the_parser_is_a_difference(monkeypatch):
     """The script does not ask the parser what a unit means, so a fault there cannot score as right."""
     def as_pints(name, region):

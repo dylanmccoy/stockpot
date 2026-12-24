@@ -139,6 +139,34 @@ say that it cannot read a line. It may never show another amount or drop one sil
 - For the rules alone and with the [backup](tickets/B13.md), run `uv run python -m platform_app.ingredient_benchmark tests/fixtures/ingredient_lines.json`, and the same for the other file.
 - `gap` names a logged defect and the stages that show it. Remove it with the fix.
 
+#### Real ingredient lines
+
+Run this before and after a change to the rules. It compares how they read 75,678 real lines with labels that people and programs gave to each word. [T05](tickets/T05.md) has the details. From `backend/`:
+
+```sh
+uv run python -m scripts.measure_ingredient_lines fetch
+uv run python -m scripts.measure_ingredient_lines run
+uv run python -m scripts.measure_ingredient_lines run --show differs
+uv run python -m scripts.measure_ingredient_lines compare <before.json> <after.json> --show differs
+```
+
+`fetch` downloads 19 MB once, for all worktrees. `STOCKPOT_LINES` names another folder. `run` takes 10 s and saves a report beside the lines. `--show` also takes `unit`, `number` and the other names that `--help` lists.
+
+| `ingredient-rules-9` at `7e975f1d` | All lines | To work with | Kept apart |
+| --- | --- | --- | --- |
+| **Same** as the labels | 21,358 (28%) | 17,121 | 4,237 |
+| **Unsure**, the product asks for help | 23,213 (31%) | 18,624 | 4,589 |
+| **Differs** from the labels | 5,404 (7%) | 4,361 | 1,043 |
+| **Not compared**, several foods or amounts | 25,703 (34%) | 20,607 | 5,096 |
+| Lines | 75,678 | 60,713 | 14,965 |
+
+Of the lines that differ, 5,020 only keep more words in the food than the labels do, such as “packed”. The unit differs in 2,100, the number in 239. A line can count in several.
+
+- **A difference is not an error** · The labels mark words, not which amount belongs to which food, and they have mistakes. Read the lines before you change a rule.
+- **One line in five is kept apart** · Never tune a rule on one. If the rules get better on the others only, they learned those lines and not the language. `--show` leaves them out.
+- **Never score the [backup](tickets/B13.md) on them** · Its library was trained on these lines.
+- **Keep the lines out of Git, tests, pull requests and messages** · They belong to recipe sites. Without `--show`, only numbers and line IDs print. For an example, write a line of your own.
+
 ### Generated cases
 
 [Hypothesis](https://hypothesis.readthedocs.io) tries a rule on 200 cases and reduces a failure to the smallest one. Copy a property from [T02](../../backend/tests/test_platform_t02.py), or the flour balance in [exact amounts](../../backend/tests/test_platform_exact_amounts.py) for actions in a row.
