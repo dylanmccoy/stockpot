@@ -189,9 +189,10 @@ def _judge(plan, remarks):
     for warning in plan["warnings"]:
         if warning["code"] == "unread_part" and not warning["optional"]:
             # With butter on hand, "olive oil or butter, plus more olive oil" still needs the oil.
-            own = {row["food_id"] for row in plan["rows"] if row["batch_id"] == warning["batch_id"]
+            own = {row["food_id"]: row["mode"] for row in plan["rows"] if row["food_id"] and row["batch_id"] == warning["batch_id"]
                    and row["ingredient_id"] == warning["ingredient_id"]}
-            if remarks.may_name_another(warning["fragments"], own - {None}):
+            if remarks.may_name_another(warning["fragments"], own.keys()) or (
+                    "quantity" in own.values() and remarks.ask_for_more(warning["fragments"])):
                 doubt_line(warning["batch_id"], warning["ingredient_id"])
     for use in dish["uses"]:
         if F(use["supply"]["stored"]):

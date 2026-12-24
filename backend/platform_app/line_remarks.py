@@ -1,9 +1,10 @@
-"""Whether what the reader left over of an ingredient line may name another food.
+"""Whether what the reader left over of an ingredient line may name another food, or asks for more of its own.
 
 "1 lb chicken breast, plus 2 cups chicken broth" is matched to the chicken alone. The broth stays a remark that
 no stock check sees, so having chicken is not having everything. A remark names no other food only when each of
 its words is known to describe or cut the line's own food, or to say how much more of it: "or to taste", "cut
-into cubes", "plus more for the pan". Any word that is not listed here may be a food.
+into cubes", "plus more for the pan". Any word that is not listed here may be a food. "Plus 200 g butter" asks
+for more of the line's own food than the stock check knows of.
 """
 from functools import cached_property
 import re
@@ -44,6 +45,9 @@ WITH_IT = frozenset("juice juices zest".split())  # "1 lemon, plus zest" is of t
 SIZE = frozenset("inch inches cm mm minute minutes hour hours day days".split())
 END = frozenset(",;()")
 ADDING = frozenset("plus & +".split())
+NUMBERS = frozenset("one two three four five six seven eight nine ten eleven twelve half quarter third couple dozen another".split())
+MORE = frozenset("extra additional more".split())
+UNCOUNTED = frozenset("dash dashes handful handfuls knob knobs pinch pinches".split()) | INFORMAL
 
 
 class Remarks:
@@ -68,7 +72,7 @@ class Remarks:
         return {first: sorted(named.items(), key=lambda pair: -len(pair[0])) for first, named in found.items()}
 
     def _parsed(self, remark):
-        """The foods that each name in a remark can mean, and whether other words may be a food too."""
+        """The foods that each name in a remark can mean, whether other words may be a food too, and whether it asks for more."""
         if remark not in self._read:
             words, named, rest, at = TOKENS.findall(key(remark)), [], [], 0
             while at < len(words):
@@ -78,14 +82,18 @@ class Remarks:
                     named.append(foods)
                 rest.append(None if foods else words[at])
                 at += len(name)
-            self._read[remark] = named, _unclear(rest)
+            self._read[remark] = named, _unclear(rest), _further(rest)
         return self._read[remark]
 
     def may_name_another(self, fragments, own):
         """Whether these remarks name, or may name, a food that `own` are not and do not stand in for."""
         def another(meant):
             return meant.isdisjoint(own) and not any(self._foods.relation("satisfies", food, meant) for food in own)
-        return any(unclear or any(map(another, named)) for named, unclear in map(self._parsed, fragments))
+        return any(unclear or any(map(another, named)) for named, unclear, _ in map(self._parsed, fragments))
+
+    def ask_for_more(self, fragments):
+        """Whether these remarks add an amount to the line, as in "plus 2 tbsp for dusting"."""
+        return any(self._parsed(remark)[2] for remark in fragments)
 
 
 def _unclear(words):
@@ -111,3 +119,36 @@ def _unclear(words):
         elif not (example and not amount or word in PLAIN or DONE.fullmatch(word) or LENGTH.fullmatch(word) or not re.search(r"\w", word)):
             return True
     return False
+
+
+def _further(words):
+    """Whether an amount is added to the line. None stands for the line's own food.
+
+    "About 3 tbsp" and "1 diced and 1 sliced" say the line's own amount again.
+    """
+    added = joined = False
+    number = more = False
+    for at, word in enumerate(words):
+        after = words[at + 1:]
+        if word in ADDING or word in ("well", "along", "together") and after[:1] in (["as"], ["with"]):
+            added, joined, number, more = True, False, False, False
+        elif word in ("and", "with", "or"):
+            added, joined, number, more = added and word != "or", word != "or" and _counts(after), False, False
+        elif word in END:
+            # "Plus more (about 2 tbsp)" still adds.
+            added, joined, number, more = added and word == "(", False, False, False
+        else:
+            number = number or _counts(words[at:])
+            more = more or word in MORE or word == "another" and _counts(after)
+            if number and (added or more or joined and word in ("for", "to")):
+                return True
+    return False
+
+
+def _counts(words):
+    """Whether these words start with an amount that someone can count, as "2 tbsp" and "a stick" but not "a pinch"."""
+    if not words or words[0] is None:
+        return False
+    if words[0] in ("a", "an"):
+        return len(words) > 1 and (words[1] is None or words[1] in {*UNITS, *COUNTED} - UNCOUNTED)
+    return (words[0] in NUMBERS or bool(AMOUNT.fullmatch(words[0]))) and words[1:2] != ["pinch"]

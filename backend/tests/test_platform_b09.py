@@ -377,7 +377,6 @@ def test_a_line_with_new_words_is_unsure(platform):
 @pytest.mark.parametrize("text, food, unit, status", [
     ("1 tsp salt, or to taste", SALT, None, "ready"),
     ("100 g butter, plus more for the pan", BUTTER, "g", "ready"),
-    ("100 g butter, plus 2 tbsp for greasing", BUTTER, "g", "ready"),
     ("2 eggs, 1 beaten and 1 whole", EGG, "unit", "ready"),
     ("100 g butter, cut into 1-inch cubes", BUTTER, "g", "ready"),
     ("100 g butter, plus 2 cups chicken broth", BUTTER, "g", "unsure"),
@@ -395,16 +394,16 @@ def test_a_remark_that_names_another_food_is_unsure(platform, text, food, unit, 
     assert judged(of(alice, made)) == (status, [], 1, [text] if status == "unsure" else [])
 
 
-# Remarks as recipes word them, by the food of their line. The first ones name no other food, and the second ones do or may.
+# Remarks as recipes word them, by the food of their line: about that food, asking for a further amount of it, and naming
+# or maybe naming another one.
 DESCRIBING = {
-    "salt": ["or to taste", "to taste", "if needed"],
-    "butter": ["at room temperature", "plus more for the pan", "plus some for dusting", "plus a pinch", "plus 1 stick",
-        "plus 2 tbsp softened butter", "plus 1 tbsp melted butter for brushing", "cut into 1-inch cubes", "plus about 2 tbsp", "cold and cubed",
+    "salt": ["or to taste", "to taste", "if needed", "or another kind"],
+    "butter": ["at room temperature", "plus more for the pan", "plus some for dusting", "plus a pinch", "cut into 1-inch cubes", "cold and cubed",
         "cut in half", "cut in 1/2-inch cubes", "plus more, softened, for the pan", "or more as needed", "plus a little more", "divided",
         "softened but not melted"],
     "lemon": ["juiced (about 3 tbsp)", "zest and juice", "plus wedges to serve", "plus zest", "plus extra wedges for serving", "juice only",
         "zested, then juiced", "seeds removed"],
-    "egg": ["1 beaten and 1 whole", "plus 1 egg, beaten", "lightly beaten", "at room temperature", "plus 1"],
+    "egg": ["1 beaten and 1 whole", "lightly beaten", "at room temperature"],
     "parsley": ["plus sprigs", "leaves only", "stems discarded", "leaves and tender stems", "leaves picked"],
     "salmon": ["skin on", "with a thick skin", "with skin", "skinned and boned", "pin bones removed", "with 1/2-inch skin"],
     "shrimp": ["tails on", "with tails", "peeled and deveined, tails left on", "thawed if frozen"],
@@ -412,16 +411,27 @@ DESCRIBING = {
     "onion": ["and a half", "cut into 1-inch pieces", "thinly sliced on the bias", "ends trimmed"],
     "green-onion": ["white and green parts separated", "white and light green parts only", "plus more for garnish"],
     "pork-chop": ["with 1 inch of fat", "bone-in", "fat trimmed", "about 1 inch thick"],
-    "flour": ["and 2 to serve", "spooned and leveled"],
+    "flour": ["spooned and leveled"],
     "coconut-milk": ["shaken well", "full-fat", "well-shaken"],
     "fresh-ginger": ["ground", "peeled and grated"],
-    "garlic": ["plus 1 clove, minced", "minced or pressed", "smashed"],
+    "garlic": ["minced or pressed", "smashed"],
     "chicken-breast": ["pounded to 1/2-inch thickness", "excess fat trimmed", "boneless, skinless", "patted dry"],
     "greek-yogurt": ["such as Fage", "full-fat"],
     "olive-oil": ["plus more for drizzling", "good quality"],
     "potato": ["see note", "scrubbed but not peeled"],
     "parmesan": ["rind removed", "freshly grated", "plus more for serving"],
     "carrot": ["1 diced and 1 sliced", "peeled and sliced into coins"],
+}
+ASKING = {
+    "butter": ["plus 200 g butter", "plus 2 tbsp for dusting", "plus 1 stick", "plus a stick", "plus a tablespoon for the pan",
+        "plus 1 tbsp melted butter for brushing", "plus 2 tbsp softened butter", "plus about 2 tbsp", "plus more (about 2 tbsp) for the pan",
+        "(plus 2 tbsp)", "+ 2 tbsp", "and 2 tbsp for greasing", "plus an extra 2 tbsp for greasing", "an extra 2 tbsp for greasing",
+        "as well as 2 tbsp for the pan"],
+    "egg": ["plus 3", "plus 1", "plus 1 egg, beaten", "plus another egg", "plus an egg", "plus one more", "with 2 more for serving"],
+    "lemon": ["plus 3 lemons for serving", "plus 1 cut into wedges", "plus half a lemon", "plus 2 extra"],
+    "garlic": ["plus 1 clove, minced"],
+    "flour": ["and 2 to serve"],
+    "sugar": ["plus 1/4 cup", "divided, plus 2 tablespoons"],
 }
 NAMING = {
     "chicken-breast": ["plus 2 cups chicken broth", "plus 2 cups dashi", "and dashi", "with dashi"],
@@ -442,14 +452,31 @@ NAMING = {
 }
 
 
-@pytest.mark.parametrize("remarks, names", [(DESCRIBING, False), (NAMING, True)])
-def test_only_known_wording_names_no_other_food(platform, remarks, names):
+@pytest.mark.parametrize("remarks, names, asks", [(DESCRIBING, False, False), (ASKING, False, True), (NAMING, True, None)])
+def test_only_known_wording_asks_for_nothing_else(platform, remarks, names, asks):
     platform.register()
     with platform.app.state.engine.connect() as connection:
-        household = connection.exec_driver_sql("SELECT household_id FROM users").scalar()
-        read = line_remarks.Remarks(Foods(connection, household))
-        wrong = [(food, words) for food, listed in remarks.items() for words in listed if read.may_name_another([words], {"food:" + food}) != names]
+        read = line_remarks.Remarks(Foods(connection, connection.exec_driver_sql("SELECT household_id FROM users").scalar()))
+        wrong = [(food, words) for food, listed in remarks.items() for words in listed
+                 if read.may_name_another([words], {"food:" + food}) != names or asks not in (None, read.ask_for_more([words]))]
     assert wrong == []
+
+
+@pytest.mark.parametrize("text, food, unit, stocked, expected", [
+    ("100 g butter, plus 200 g butter", BUTTER, "g", "100", "unsure"), ("100 g butter, plus 200 g butter", BUTTER, "g", "99", "missing"),
+    ("100 g butter, plus 2 tbsp for greasing", BUTTER, "g", "500", "unsure"), ("2 eggs, plus 3", EGG, "unit", "2", "unsure"),
+    ("1 lemon, plus 3 lemons for serving", "food:lemon", "unit", "1", "unsure"), ("100 g butter, plus more for the pan", BUTTER, "g", "100", "ready"),
+    ("1 tsp salt, plus 2 tsp for the water", SALT, None, None, "unsure"), ("1 tsp salt, plus 2 tsp for the pan", SALT, None, None, "ready")])
+def test_a_further_amount_is_unsure(platform, text, food, unit, stocked, expected):
+    alice = platform.register()
+    if stocked:
+        count(alice, food, stocked, unit)
+    else:
+        presence(alice, food, "full")
+    made = written(alice, "Dish", text)
+    assert made["document"]["ingredients"][0]["interpretation"]["unresolved"]
+    shown = of(alice, made)
+    assert (shown["status"], shown["missing_count"], shown["food_count"]) == (expected, int(expected == "missing"), 1)
 
 
 def test_the_shared_lines_name_no_other_food(platform):
@@ -483,7 +510,6 @@ def test_a_second_food_hides_behind_no_wording(platform, food, unit, text):
 
 @pytest.mark.parametrize("food, unit, text", [
     ("food:lemon", "unit", "1 lemon, plus wedges to serve"), (BUTTER, "g", "100 g butter, plus some for dusting"),
-    (BUTTER, "g", "100 g butter, plus 1 tbsp melted butter for brushing"),
     ("food:green-onion", "unit", "2 green onions, plus more for garnish")])
 def test_more_of_the_same_food_is_no_second_food(platform, food, unit, text):
     alice = platform.register()
