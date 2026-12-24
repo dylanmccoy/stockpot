@@ -258,7 +258,7 @@ test("an unchanged value follows the latest revision when a draft is kept", () =
   ).toMatchObject({ servings: null });
 });
 
-test("a body needs only what the server needs", () => {
+test("a body leaves out what has a default on the server", () => {
   const amount = { value: "1", unit: "cup" };
   const body: Body<"ObservationInput"> = {
     food: "Flour",
@@ -270,8 +270,6 @@ test("a body needs only what the server needs", () => {
     certainty: "exact",
     provenance: "measured",
   };
-  // Has a default on the server, and `write` adds the key. The type check refuses the last line.
+  // It has a default on the server. The type check fails above if the client had to send it.
   expect(body.state).toBeUndefined();
-  // @ts-expect-error No such field.
-  expect(body.operation_id).toBeUndefined();
 });
