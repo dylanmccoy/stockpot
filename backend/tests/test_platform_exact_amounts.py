@@ -4,8 +4,9 @@ Flour is counted as 1 lb, 1 US cup of it is 120 g and most cooks take 300 ml.
 """
 from fractions import Fraction
 from itertools import count as counter
-import random
 
+from hypothesis import settings, strategies as st
+from hypothesis.stateful import RuleBasedStateMachine, invariant, precondition, rule, run_state_machine_as_test
 import pytest
 
 from tests.platform_fixtures import (cook_session, dish_of, installation, measurement, platform, recipe,
@@ -72,7 +73,9 @@ def session_of(client, made):
 
 
 def held(client, food=FLOUR):
-    only, = [each for shown in client.get("/api/stock?view=all").json()["foods"] if shown["id"] == food for each in shown["balances"]]
+    # Listing every starter food takes ten times as long.
+    listed = client.get("/api/stock", params={"view": "all", "q": "flour" if food == FLOUR else ""}).json()["foods"]
+    only, = [each for shown in listed if shown["id"] == food for each in shown["balances"]]
     return only
 
 
@@ -303,43 +306,111 @@ def test_a_restored_household_goes_on_with_the_same_amount(platform, tmp_path):
         assert done(ask(client, "remove", LEFT))["value"] == "0"
 
 
-# Many cooks and purchases in a row
+# Many cooks, purchases and undos in a row
 
 
-@pytest.mark.parametrize("seed", range(8))
-def test_cooking_and_shopping_conserve_every_gram(platform, seed):
-    client, pick = platform.register(), random.Random(seed)
-    pound(client)
-    amounts = [("1", "lb"), ("5", "oz"), ("1/3", "lb"), ("3/4", "cup"), ("5/3", "cup"), ("300", "ml"), ("2", "tbsp"), ("7", "tsp")]
-    grams = {"lb": POUND, "oz": POUND / 16, "ml": 120 / CUP, "cup": Fraction(120), "tbsp": Fraction(120, 16), "tsp": Fraction(120, 48)}
-    dishes = [made_with(client, flour(*each)) for each in pick.sample(amounts, 4)]
-    for made in dishes:
-        saved(client, made)
-    has, longest = POUND, 0
-    for _ in range(14):
-        act, made = pick.choice(("cook", "cook", "meal", "shop", "buy")), pick.choice(dishes)
-        amount = made["document"]["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]["amount"]
-        need = Fraction(amount["value"]) * grams[amount["unit"]]
-        if act == "cook":
-            assert [Fraction(each[2]) for each in cooked(client, made)] == [min(has, need)]
-            has -= min(has, need)
-        elif act == "meal":
-            session = session_of(client, made)
-            shown = review_meal(client, session, operation=next(keys))
-            only, = lines(recorded(client, session, shown, operation=next(keys)))
-            assert Fraction(only["actual"]) == min(has, need)
-            has -= min(has, need)
-        elif act == "shop":
-            listed = shopping(client, made)
-            assert [Fraction(each["purchase_amount"]) for each in listed["lines"]] == ([need - has] if need > has else [])
-            if listed["lines"]:
-                listed = done(edited(client, listed))
-                assert not done(receive(client, listed, of_flour(listed)["outstanding_amount"]))["skipped"]
-                has = need
-        else:
-            value, unit = pick.choice([("1", "lb"), ("5", "oz"), ("1/3", "lb"), ("2.5", "oz")])
-            done(ask(client, "add", value, unit=unit))
-            has += Fraction(value) * grams[unit]
-        assert Fraction(held(client)["value"]) == has
-        longest = max(longest, len(held(client)["value"]))
-    assert longest <= 200
+AMOUNTS = [("1", "lb"), ("5", "oz"), ("1/3", "lb"), ("3/4", "cup"), ("5/3", "cup"), ("300", "ml"), ("2", "tbsp"), ("7", "tsp")]
+BOUGHT = [("1", "lb"), ("5", "oz"), ("1/3", "lb"), ("2.5", "oz")]
+GRAMS = {"lb": POUND, "oz": POUND / 16, "ml": 120 / CUP, "cup": Fraction(120), "tbsp": Fraction(120, 16), "tsp": Fraction(120, 48)}
+
+
+class FlourKept(RuleBasedStateMachine):
+    """One new household and the flour it must have after each action, worked out without the app."""
+
+    def __init__(self, platform):
+        super().__init__()
+        self.client, self.dishes = platform.register(next(keys)), {}
+        pound(self.client)
+        # What there was before the last change that moved something, or None once that is undone.
+        self.has, self.before = POUND, Fraction()
+
+    def now(self, has):
+        if has != self.has:
+            self.before, self.has = self.has, has
+
+    def dish(self, amount):
+        if amount not in self.dishes:
+            self.dishes[amount] = made_with(self.client, flour(*amount))
+            saved(self.client, self.dishes[amount])
+        return self.dishes[amount], Fraction(amount[0]) * GRAMS[amount[1]]
+
+    @precondition(lambda self: self.has)
+    @rule(amount=st.sampled_from(AMOUNTS))
+    def cook(self, amount):
+        made, need = self.dish(amount)
+        assert [Fraction(each[2]) for each in cooked(self.client, made)] == [min(self.has, need)]
+        self.now(self.has - min(self.has, need))
+
+    @precondition(lambda self: self.has)
+    @rule(amount=st.sampled_from(AMOUNTS))
+    def cook_a_meal(self, amount):
+        made, need = self.dish(amount)
+        session = session_of(self.client, made)
+        shown = review_meal(self.client, session, operation=next(keys))
+        only, = lines(recorded(self.client, session, shown, operation=next(keys)))
+        assert Fraction(only["actual"]) == min(self.has, need)
+        self.now(self.has - min(self.has, need))
+
+    @precondition(lambda self: self.has < POUND)
+    @rule(amount=st.sampled_from(AMOUNTS))
+    def shop(self, amount):
+        made, need = self.dish(amount)
+        listed = shopping(self.client, made)
+        assert [Fraction(each["purchase_amount"]) for each in listed["lines"]] == ([need - self.has] if need > self.has else [])
+        if listed["lines"]:
+            listed = done(edited(self.client, listed))
+            assert not done(receive(self.client, listed, of_flour(listed)["outstanding_amount"]))["skipped"]
+            self.now(need)
+
+    @rule(amount=st.sampled_from(BOUGHT))
+    def buy(self, amount):
+        done(ask(self.client, "add", amount[0], unit=amount[1]))
+        self.now(self.has + Fraction(amount[0]) * GRAMS[amount[1]])
+
+    @precondition(lambda self: self.before is not None)
+    @rule()
+    def undo(self):
+        """An undo protects what came before it, so the next one needs a new change."""
+        latest = self.client.get("/api/stock/history/" + FLOUR).json()["changes"][0]
+        done(ask(self.client, "reverse", reverse_id=latest["id"]))
+        self.has, self.before = self.before, None
+
+    @invariant()
+    def every_gram_is_there(self):
+        value = held(self.client)["value"]
+        assert Fraction(value) == self.has >= 0
+        assert len(value) <= 200
+
+
+def test_cooking_shopping_and_undo_conserve_every_gram(platform):
+    run_state_machine_as_test(lambda: FlourKept(platform), settings=settings(max_examples=10, stateful_step_count=14))
+
+
+def test_every_action_conserves_every_gram_of_every_amount(platform):
+    """Ten generated cases miss some of these."""
+    kitchen = FlourKept(platform)
+
+    def then(action, *amount):
+        before = kitchen.has
+        action(*amount)
+        kitchen.every_gram_is_there()
+        assert kitchen.has != before
+
+    kitchen.shop(("1", "lb"))
+    for action in (kitchen.cook, kitchen.cook_a_meal):
+        then(action, ("1", "lb"))
+        then(kitchen.undo)
+    then(kitchen.cook, ("1", "lb"))
+    then(kitchen.shop, ("1", "lb"))
+    then(kitchen.undo)
+    for nothing_left in (kitchen.cook, kitchen.cook_a_meal):
+        nothing_left(("1", "lb"))
+        kitchen.every_gram_is_there()
+    for bought in BOUGHT:
+        then(kitchen.buy, bought)
+        then(kitchen.undo)
+    for amount in AMOUNTS:
+        then(kitchen.shop, amount)
+        then(kitchen.cook, amount)
+        then(kitchen.undo)
+        then(kitchen.cook_a_meal, amount)

@@ -25,6 +25,7 @@ dev = [
     "ruff>=0.17.8",
     "pytest-xdist>=3.9.0",
     "basedpyright>=1.40.2",
+    "hypothesis==6.177.3",
 ]
 
 [tool.pytest.ini_options]

@@ -13,7 +13,7 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
 
 | Change | Prove | Example |
 | --- | --- | --- |
-| Parser, quantity or allocation | Exact inputs and expected outputs, boundary, ambiguous and incompatible cases. Check conservation and [measurement examples](measurements.md#required-examples) where relevant | P10, P14, E01 |
+| Parser, quantity or allocation | Exact inputs and expected outputs, boundary, ambiguous and incompatible cases. Check conservation and [measurement examples](measurements.md#required-examples) where relevant. A rule for every amount also gets [generated cases](#generated-cases) | P10, P14, E01 |
 | Authenticated resource | Success through the real HTTP boundary, 401 signed out, inaccessible foreign resource, invalid nested ID, unchanged state on failure | [P01](../../backend/tests/test_platform_p01.py) |
 | Retried or concurrent write | Same key and payload replay once. Changed payload conflicts. Race two clients on a file-backed DB. Inject failure after an early write and check all affected tables, observations and saved replies | P01, P18, P19 |
 | Persistence or references | Fresh install, populated restart and same-schema staged restore. Compare IDs, values, counts and references. Reject incompatible or damaged input before publication. Check archive and purge for new links | [F03](../../backend/tests/test_platform_f03.py), [P05](../../backend/tests/test_platform_p05.py), P06, P26 |
@@ -138,6 +138,22 @@ say that it cannot read a line. It may never show another amount or drop one sil
 - [ingredient_lines_held_out.json](../../backend/tests/fixtures/ingredient_lines_held_out.json) holds lines that no reader was tuned on. Never tune a rule or a check on one. If you must, move it to the first file and add a fresh one.
 - For the rules alone and with the [backup](tickets/B13.md), run `uv run python -m platform_app.ingredient_benchmark tests/fixtures/ingredient_lines.json`, and the same for the other file.
 - `gap` names a logged defect and the stages that show it. Remove it with the fix.
+
+### Generated cases
+
+[Hypothesis](https://hypothesis.readthedocs.io) tries a rule on 200 cases and reduces a failure to the smallest one. Copy a property from [T02](../../backend/tests/test_platform_t02.py), or the flour balance in [exact amounts](../../backend/tests/test_platform_exact_amounts.py) for actions in a row.
+
+- **Use it** when one sentence is true for every input, such as “scaling twice is scaling once”. Use plain examples when each input has an answer of its own, and a loop when all inputs fit in one, because 200 cases miss some of a long list.
+- **Check it** · Break the rule in the code on purpose and see the property fail. Then restore the code.
+- **Same cases every time** · [conftest.py](../../backend/tests/conftest.py) sets that up, so a failure in CI repeats on your machine. Editing a property gives it other cases. A new version of Hypothesis may too, so its version is pinned.
+- **Search by hand** after you change the code under a rule. This tries 5,000 new cases of each property on every run. Name the file, because a property with a count of its own, such as the flour balance, keeps it.
+
+  ```sh
+  uv run pytest tests/test_platform_t02.py --hypothesis-profile=explore
+  ```
+
+- **When a case fails** · Write the case after `Failing test case` as an ordinary test with a name and the right answer, beside the property. Do it before the fix, because later cases may never hit it again. For an ingredient line, use the [everyday lines](#ingredient-lines) instead if every stage should follow it.
+- **When you cannot fix it now** · Log a gap with that case. Mark the test `xfail(strict=True)` with the gap's ID and keep the case out of the property with `assume`. Once it is fixed the marked test fails, which says to take both away.
 
 ### Reference weights
 
