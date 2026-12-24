@@ -13,7 +13,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "api:types": "uv run --directory ../backend --frozen python -m scripts.platform_openapi | openapi-typescript --default-non-nullable=false -o src/platform/apiSchema.d.ts",
-    "api:check": "npm run --silent api:types -- --check || (echo 'The committed API types are not current. From frontend/ run: npm run api:types. Then commit src/platform/apiSchema.d.ts.' >&2; exit 1)",
+    "api:check": "npm run --silent api:types -- --check || (echo 'The API types are out of date, or could not be made. From frontend/ run: npm run api:types. Then commit src/platform/apiSchema.d.ts.' >&2; exit 1)",
     "test": "vitest",
     "test:run": "vitest run",
     "test:ui": "vitest --ui",

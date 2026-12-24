@@ -287,10 +287,11 @@ export function MealEditor({
       const body: PreviewBody = {
         multiplier,
         dishes,
-        ...(sent.base && {
-          meal_id: sent.base.id,
-          version: sent.base.version,
-        }),
+        ...(sent.base &&
+          ({
+            meal_id: sent.base.id,
+            version: sent.base.version,
+          } satisfies Partial<PreviewBody>)),
       };
       const result = await read<MealPreview>("/meals/preview", body);
       if (!result || turn !== asked.current) return;

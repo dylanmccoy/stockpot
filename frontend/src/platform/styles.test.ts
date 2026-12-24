@@ -115,7 +115,12 @@ it("keeps shared classes in platform.css", () => {
 // Colors come from parts/theme.css, which has a light and a dark value for each.
 const everything = {
   ...import.meta.glob(
-    ["./**/*.{css,ts,tsx}", "!./**/*.{test,fixture}.*", "!./parts/theme.css"],
+    [
+      "./**/*.{css,ts,tsx}",
+      "!./**/*.{test,fixture}.*",
+      "!./parts/theme.css",
+      "!./apiSchema.d.ts",
+    ],
     { query: "?raw", import: "default", eager: true },
   ),
   ...import.meta.glob(["../../platform.html", "../../parts.html"], {

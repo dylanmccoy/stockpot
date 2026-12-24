@@ -774,7 +774,10 @@ def client(repo):
     for name in ("npm", "npx"):
         (repo.gh / name).chmod(0o755)
     repo.on_main("Client", {TYPES: "1\n", "backend/platform_app/routes/one.txt": "", "frontend/src/screen.ts": "", "shared.txt": "a\n"})
-    (repo.root / "frontend/node_modules").mkdir()
+    tool = repo.root / "frontend/node_modules/.bin/openapi-typescript"
+    tool.parent.mkdir(parents=True)
+    tool.touch()
+    (repo.root / "backend/.venv").mkdir()
 
 
 def pull_request(repo, number, files):
@@ -800,6 +803,14 @@ def test_preflight_stops_on_stale_api_types(repo, client, finished):
     assert (tree / TYPES).read_text() == "1\n" and not git(tree, "status", "--porcelain")
 
 
+def test_preflight_checks_api_types_after_a_package_change(repo, client, finished):
+    tree, _ = finished
+    repo.commit(tree, "F05: Route", {"backend/platform_app/routes/two.txt": ""})
+    for name in ("backend/uv.lock", "frontend/package.json", "frontend/package-lock.json", "backend/platform_app/foods.csv"):
+        assert "npm run api:types" in ticket_workflow.code_gates(tree, [name])["API types"]
+    assert "API types" not in ticket_workflow.code_gates(tree, ["backend/platform_app/AGENTS.md"])
+
+
 def test_preflight_accepts_regenerated_api_types(repo, client, finished):
     tree, _ = finished
     repo.commit(tree, "F05: Route", {**route("two", 2), "frontend/src/screen.ts": "export {};\n"})
@@ -823,8 +834,36 @@ def test_merges_names_the_pr_that_breaks_the_types(repo, client):
 def test_merges_names_the_pr_that_conflicts(repo, client):
     pull_request(repo, 1, {"shared.txt": "b\n"})
     pull_request(repo, 2, {"shared.txt": "c\n"})
-    assert repo.run("merges", "1", "2") == (1, "ok   #1\nFAIL #2 · conflicts in shared.txt\n")
-    assert repo.run("merges", "9")[0] == 2
+    conflict = (1, "ok   #1\nFAIL #2 · conflicts in shared.txt\n")
+    assert repo.run("merges", "1", "2") == conflict
+    # GitHub does not know this setting, so it refuses the merge all the same.
+    repo.on_main("Union", {".gitattributes": "shared.txt merge=union\n"})
+    assert repo.run("merges", "1", "2") == conflict
+    assert repo.run("merges", "9") == (2, "There is no PR #9\n")
+
+
+def test_merges_reads_each_pr_while_others_fetch(repo, client, monkeypatch):
+    pull_request(repo, 1, {"shared.txt": "b\n"})
+    repo.on_main("Later", {"shared.txt": "c\n"})
+    plain = ticket_workflow.run
+
+    def busy(*command, cwd=None):
+        if "merge-tree" in command:
+            git(repo.root, "fetch", "-q", "origin")
+        return plain(*command, cwd=cwd)
+
+    monkeypatch.setattr(ticket_workflow, "run", busy)
+    assert repo.run("merges", "1") == (1, "FAIL #1 · conflicts in shared.txt\n")
+
+
+def test_merges_blames_no_pr_for_what_is_wrong_already(repo, client):
+    pull_request(repo, 1, {"other.txt": ""})
+    repo.on_main("Stale", {"backend/platform_app/routes/two.txt": ""})
+    code, out = repo.run("merges", "1")
+    assert code == 1 and "FAIL origin/main, before any PR" in out and "#1" not in out
+    (repo.root / "frontend/node_modules/.bin/openapi-typescript").unlink()
+    code, out = repo.run("merges", "1")
+    assert code == 2 and "npm ci" in out
 
 
 def test_merges_changes_no_branch_or_worktree(repo, client):

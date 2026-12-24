@@ -624,6 +624,10 @@ def preflight(root: Path, ticket: str) -> int:
 
 # Written by `npm run api:types` in frontend/. ESLint ignores it, and warns if it is named.
 API_TYPES = "src/platform/apiSchema.d.ts"
+# What that file is made from, the packages included, and the file itself.
+MAKES_TYPES = (
+    "backend/platform_app/", "backend/scripts/platform_openapi.py", "backend/uv.lock", "frontend/package", f"frontend/{API_TYPES}",
+)  # fmt: skip
 
 
 def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
@@ -641,9 +645,7 @@ def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
         steps["Python types"] = ("backend", [sys.executable, "-m", "basedpyright", "--baselinemode=lock"])
     if pytests:
         steps["Changed backend tests"] = ("backend", [sys.executable, "-m", "pytest", "-q", "--no-header", *pytests])
-    if "frontend/package-lock.json" in changed or API_TYPES in script or any(
-        f.startswith("platform_app/") or f == "scripts/platform_openapi.py" for f in python
-    ):
+    if any(f.startswith(MAKES_TYPES) and not f.endswith(".md") for f in changed):
         steps["API types"] = ("frontend", ["npm", "run", "--silent", "api:check"])
     if script:
         steps["Types"] = ("frontend", ["npm", "run", "--silent", "typecheck"])
@@ -676,10 +678,16 @@ def merges(root: Path, numbers: list[int]) -> int:
     The merges exist only as loose Git objects and in a temporary folder.
     """
     git(root, "fetch", "-q", "origin")
-    head = git(root, "rev-parse", MAIN)
+    main_head = head = git(root, "rev-parse", MAIN)
+    # GitHub ignores the merge drivers in .gitattributes, such as `union`. An empty tree names none.
+    plain = f"--attr-source={git(root, 'hash-object', '-t', 'tree', '/dev/null')}"
     for number in numbers:
-        git(root, "fetch", "-q", "origin", f"refs/pull/{number}/head")
-        merged = run("git", "-C", str(root), "merge-tree", "--write-tree", "--name-only", "--no-messages", head, "FETCH_HEAD")
+        # Not FETCH_HEAD, which any other fetch in this checkout replaces.
+        sha = git(root, "ls-remote", "origin", f"refs/pull/{number}/head").partition("\t")[0]
+        if not sha:
+            raise UnusableInput(f"There is no PR #{number}")
+        git(root, "fetch", "-q", "origin", sha)
+        merged = run("git", "-C", str(root), plain, "merge-tree", "--write-tree", "--name-only", "--no-messages", head, sha)
         if merged.returncode > 1:
             raise UnusableInput(f"Cannot merge #{number}. {merged.stderr.strip()}")
         tree, *conflicts = lines(merged.stdout)
@@ -687,9 +695,11 @@ def merges(root: Path, numbers: list[int]) -> int:
             print(f"FAIL #{number} · conflicts in {short(conflicts)}")
             return 1
         # One parent, because GitHub squashes.
-        head = git(root, "commit-tree", tree, "-p", head, "-m", f"#{number}")
+        before, head = head, git(root, "commit-tree", tree, "-p", head, "-m", f"#{number}")
         if problem := client_problem(root, head):
-            print(f"FAIL #{number} · {problem}")
+            # Main can be at fault itself.
+            broken = client_problem(root, before) if before == main_head else None
+            print(f"FAIL {MAIN}, before any PR · {broken}" if broken else f"FAIL #{number} · {problem}")
             return 1
         print(f"ok   #{number}", flush=True)
     print("\nThese can merge in this order")
@@ -699,8 +709,8 @@ def merges(root: Path, numbers: list[int]) -> int:
 def client_problem(root: Path, commit: str) -> str | None:
     """Whether the client's API types are current in this commit, and its code fits them. Uses the packages installed here."""
     packages = root / "frontend/node_modules"
-    if not packages.is_dir():
-        raise UnusableInput("Run npm ci in frontend/ first")
+    if not (packages / ".bin/openapi-typescript").exists() or not (root / "backend/.venv").is_dir():
+        raise UnusableInput("Run npm ci in frontend/ and uv sync in backend/ first")
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder)
         archive = copy / "commit.tar"
