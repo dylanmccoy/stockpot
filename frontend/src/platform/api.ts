@@ -377,7 +377,7 @@ export type StepDetails = {
     Place &
       (
         | { as_written: false; ingredient_id: string; amount: Amount }
-        /** Belongs to no known ingredient, so it never scales. */
+        /** Never scales: it belongs to no known ingredient, or it may be for one piece. */
         | { as_written: true; ingredient_id: null; amount: null }
       )
   >;

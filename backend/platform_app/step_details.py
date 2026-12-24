@@ -37,15 +37,12 @@ _NOT_FOOD = MADE | frozenset("time way side sides heat minute minutes hour hours
 _ENOUGH = frozenset("cool cooled cold warm hot thick thin soft large big small long".split())
 # In such a sentence nobody can tell whether the cook uses the whole amount.
 _CONDITION = re.compile(
-    r"\b(?:without|no(?!\s+longer)|never|(?:do|does|is|are|be|should|must|will)\s+not|not\s+(?:the|all|any|using|add\w*|yet)|omit\w*|skip\w*|"
+    r"\b(?:without|no(?!\s+longer)|never|(?:do|does|is|are|be|should|must|will)\s+not|not(?!\s+(?:only|just)\b)|omit\w*|skip\w*|"
     r"except\w*|unless|if|optional\w*|instead|avoid\w*|substitut\w*|swap\w*|leav(?:e|ing)\s+out|all\s+but|minus|adjust\w*|to\s+taste|"
     r"as\s+(?:needed|desired|required|necessary|you\s+like|much|many|little)|alternatively|either|only|up\s+to|at\s+(?:least|most)|"
     r"or(?!\s+(?:until|so|longer|overnight|just|by|as|when)\b))\b|\w+n['’]t\b|%", re.I)
 # Said anywhere in a step, these repeat its amounts. The rest of `REPEATED` counts in its own sentence.
 _WHOLE_STEP = re.compile(r"\b(?:repeat\w*|again|batch(?:es)?|likewise|similarly|ditto|do the same|(?:the )?same (?:for|with|to|in|on|into))\b", re.I)
-# Said in a later step, these repeat the steps before it.
-_REPEATS_EARLIER = re.compile(r"\b(?:repeat\w*|likewise|similarly|ditto|(?:do|in|make)\s+the\s+same|the\s+same\s+(?:way|with|for)|same\s+way|"
-                              r"continue\s+(?:with|making|until\s+all))\b", re.I)
 # "Saving a handful for the top", "keep a few leaves", "set some aside": a part of what the step names is kept back.
 _KEPT = re.compile(
     r"\b(?:(?P<verb>reserv|sav|keep|hold|withhold|retain|leav|set|sett|put|putt)(?:e|ing)?)\b(?:\s+(?:back|aside|out|over|just|only|about|roughly|maybe))*\s+"
@@ -72,30 +69,50 @@ _OPEN_LINE = re.compile(
     r"optional\w*\s+for|extra(?![\s-]+(?:virgin|large|small|firm|lean|fine|sharp|dry|light|dark|thick|thin|ripe|long|wide|creamy|crunchy|old|soft)\b))\b", re.I)
 
 
-# The words of a sentence that cooks the whole batch at once. An amount smaller than its line scales only among these:
-# in "spoon 1/4 cup onto a tortilla" or "shape 2 tbsp into a ball" a double batch makes more pieces, not larger ones.
-_BATCH = (FUNCTION - {"each", "every", "per", "both"}) | NEUTRAL | ADVERBS | MEASURE_WORDS | ONES.keys() | TENS.keys() | PARTS.keys() | frozenset(
+# Said in a later step, these repeat the steps before it. Only a veto: what proves an amount is in `_Recipe._scaling`.
+_REPEATS_EARLIER = re.compile(r"\b(?:repeat\w*|likewise|similarly|ditto|(?:do|in|make)\s+the\s+same|the\s+same\s+(?:way|with|for)|same\s+way|"
+                              r"continue\s+(?:with|making|until\s+all))\b", re.I)
+# The words of plain cooking. Among nothing else, an amount is for the whole batch. No word for a dish, a piece, a serving,
+# a part or a repeat is one of them.
+_PLAIN = ((FUNCTION - {"each", "every", "per", "both", "any", "some", "again", "once", "all"})
+          | (NEUTRAL - {"remaining", "reserved", "halved", "quartered"}) | ADVERBS | MEASURE_WORDS) | frozenset(
     "add adding stir stirring mix mixing combine combining melt melting heat heating warm warming pour pouring whisk whisking beat beating cook cooking "
     "bring boil boiling simmer simmering fry frying saute sauteing toss tossing cream creaming blend blending whip whipping brown browning sear searing "
     "soften softening sweat season deglaze dissolve bloom toast reduce reducing fold folding knead kneading sift process pulse puree marinate drain cover "
-    "turn remove set let continue start begin preheat return swirl incorporate "
+    "remove set preheat swirl incorporate serve "
     "pan saucepan skillet pot stockpot wok bowl oven dutch blender processor food mixer stand casserole jug fitted paddle hook attachment electric "
-    "medium high low moderate heavy bottomed based nonstick non stick deep wide cast iron separate same clean dry mixing hot smooth combined golden "
-    "translucent soft fragrant shimmering thick thickened light fluffy frothy creamy foamy dissolved incorporated bubbling pale stiff peaks speed another "
-    "remaining rest additional extra more other about quarters thirds halves mixture batter dough sauce soup water minutes minute hours hour".split())
+    "medium high low moderate heavy bottomed based nonstick non stick deep wide cast iron clean dry hot smooth combined golden "
+    "translucent soft fragrant shimmering thick thickened light fluffy frothy creamy foamy dissolved incorporated bubbling pale stiff peaks "
+    "about mixture batter dough sauce soup water minutes minute hours hour".split())
+# What "a" or a number may stand before in a step without being a part of an ingredient: things to cook with and what a cook makes.
+_THINGS = frozenset(
+    "pan saucepan skillet pot stockpot wok bowl oven blender processor mixer casserole jug dish tray sheet rack tin plate platter board surface "
+    "spoon fork whisk spatula knife lid towel cloth foil colander sieve ladle thermometer paddle hook "
+    "side boil simmer well mound hole ball dough paste batter sauce mixture disc disk log rectangle circle crust stir foam peak peaks crumb crumbs temperature "
+    "minute minutes hour hours time while bit".split())
+# What may stand between the amounts of one list.
+_LISTING = NEUTRAL | {"and", "with", "plus", "of", "the"}
+_ONE = re.compile(rf"\b(?:an?|{'|'.join((*ONES, *TENS))})\b|(?<![\w.])[\d{GLYPHS}]+", re.I)
+_HEAT = re.compile(r"\d+\s*(?:°|º|degrees?\b)\s*[CF]?\b|\bstep\s+\d+|\d+\s*[x×]\s*\d+", re.I)
+# "In a pan" and "over a flame" say where.
+_PLACED = frozenset("in into onto on over under until around through inside".split())
+_NOT_ALL = re.compile(r"\bnot\s+(?:need|use|want|require)\b", re.I)
+_ONE_OF_SEVERAL = re.compile(r"\bat\s+a\s+time\b|\bfor\s+(?:one|1|a\s+single)\b", re.I)
 
 
 class _Step(NamedTuple):
     identity: str
     text: str
     times: list
-    amounts: list  # (Written, tied ingredient or None, whether its sentence cooks the whole batch)
+    amounts: list  # (Written, tied ingredient or None, the number of its list)
     named: dict  # Ingredients the step names for certain, with one of the mentions.
     possible: frozenset
     unsure: frozenset  # Ingredients whose whole amount this step may not take.
     doubted: frozenset  # Ingredients with a written amount that nobody can tell, so the others may be a part of it.
     rest: bool  # Whether it uses what no earlier step names.
     repeats: bool  # Whether it does the steps before it again.
+    plain: bool  # Whether the whole step is plain cooking.
+    single: bool  # Whether it says that an amount is for one of several.
 
 
 def _blank(text, spans):
@@ -130,11 +147,12 @@ class _Reader:
     def read(self):
         if unreadable(self.step["text"]):
             return _Step(self.step["id"], self.text, times=[], amounts=[], named={}, possible=self.everyone, unsure=self.everyone,
-                         doubted=self.everyone, rest=False, repeats=False)
+                         doubted=self.everyone, rest=False, repeats=False, plain=False, single=True)
         amounts = [found for each in written(self.text) if (found := self._place(each))]
         self._parts(amounts)
         self._conditions()
         self._kept(amounts)
+        self._loose(amounts)
         named = {}
         for mention in self.mentions:
             if mention.certain:
@@ -144,9 +162,10 @@ class _Reader:
         whole = [match for match in _ANY.finditer(self.prose)]
         rest = any(match["rest"] for match in whole)
         possible = self.everyone if self.leftover or any(not match["rest"] for match in whole) else frozenset(self.possible)
-        return _Step(self.step["id"], self.text, times=self.times, amounts=[(*each, self._cooks_the_batch(each[0])) for each in amounts],
+        return _Step(self.step["id"], self.text, times=self.times, amounts=[(*each, at) for each, at in zip(amounts, self._lists(amounts))],
                      named=named, possible=possible, unsure=frozenset(self.unsure | self.doubted), doubted=frozenset(self.doubted), rest=rest,
-                     repeats=bool(_REPEATS_EARLIER.search(self.prose)))
+                     repeats=bool(_REPEATS_EARLIER.search(self.prose)), plain=self._is_plain(amounts),
+                     single=self._for_one(amounts))
 
     def _sentence(self, start, end):
         """The sentence around a place."""
@@ -265,12 +284,62 @@ class _Reader:
             # "Half a cup"
             or (word.text != "another" and any(amount.start <= word.start < amount.end for amount, _ in amounts)))
 
-    def _cooks_the_batch(self, amount):
-        """Whether every word around an amount is about the whole batch, not about one piece or serving."""
-        first, last = self._sentence(amount.start, amount.end)
+    def _lists(self, amounts):
+        """Numbers the amounts, the same number for those in one list: "2 cups flour, 1 tsp salt and an egg"."""
         named = {index for mention in self.mentions if mention.certain and not mention.single
                  for index in range(mention.first, mention.last + 1)}
-        return all(index in named or word.text in _BATCH for index, word in enumerate(self.said) if first <= word.start < last)
+        found = []
+        for n, (amount, identity) in enumerate(amounts):
+            last = amounts[n - 1] if n else None
+            joined = last and last[1] and identity and not re.search(r"[^\w\s,'’-]", self.prose[last[0].end:amount.start]) and all(
+                index in named or word.text in _LISTING for index, word in enumerate(self.said) if last[0].end <= word.start < amount.start)
+            found.append(found[-1] if joined else n)
+        return found
+
+    def _for_one(self, amounts):
+        """Whether the step says that its amounts are for one of several."""
+        prose = self.prose
+        return bool(
+            self.repeats or REPEATED.search(prose) or _SEVERAL.search(prose) or _ONE_OF_SEVERAL.search(prose)
+            or any(mention.certain and mention.single and self._counts(mention) for mention in self.mentions)
+            or any(identity and amount.article and amount.amounts and amount.amounts[0][2] in (None, "slice") for amount, identity in amounts))
+
+    def _is_plain(self, amounts):
+        """Whether the step is nothing more than plain cooking of what is listed."""
+        named = {index for mention in self.mentions if mention.certain and not mention.single
+                 for index in range(mention.first, mention.last + 1)}
+        rest = _HEAT.sub(lambda match: " " * len(match[0]), _blank(self.prose, [(amount.start, amount.end) for amount, _ in amounts]))
+        return not re.search(rf"[\d{GLYPHS}]", rest) and all(
+            index in named or word.text in _PLAIN or not rest[word.start:word.end].strip() for index, word in enumerate(self.said))
+
+    def _loose(self, amounts):
+        """"Leaving a spoonful in the bag": a quantity of nothing that is named may be a part of what is."""
+        rest = _HEAT.sub(lambda match: " " * len(match[0]), _blank(self.prose, [(amount.start, amount.end) for amount, _ in amounts]))
+        for match in re.finditer(r"\bwhat\b|\w+fuls\b", rest, re.I):
+            self._unsure_before(match.start())
+        for match in _ONE.finditer(rest):
+            first = bisect_left(self.starts, match.end())
+            if first >= len(self.said) or self.prose[match.end():self.said[first].start].strip():
+                continue
+            place = bisect_left(self.starts, match.start())
+            if self.said[first].text in _PARTS or (place and self.said[place - 1].text in _PLACED):
+                continue
+            last = first
+            while last < len(self.said) and self.said[last].text not in FUNCTION and (
+                    last == first or not gap(self.prose, self.said, last - 1).strip()):
+                last += 1
+            named = any(index in self.firsts for index in range(first, last))
+            if last == first or named or self.said[last - 1].forms & _THINGS:
+                continue
+            # "A bunch of thyme" is of something else.
+            if last + 1 < len(self.said) and self.said[last].text == "of" and self.said[last + 1].text not in ("it", "them", "this", "that", "these"):
+                continue
+            self._unsure_before(self._sentence(match.start(), match.end())[1])
+        for match in _NOT_ALL.finditer(self.prose):
+            self._unsure_before(match.start())
+
+    def _unsure_before(self, place):
+        self.unsure |= {owner for mention in self.mentions if self.said[mention.first].start < place for owner in mention.owners}
 
     def _kept(self, amounts):
         """"Saving a handful for the top": what the step names before it is not all used."""
@@ -398,14 +467,14 @@ class _Drawn:
             if first > 0 and last > 0:
                 self.shares[step] = first, last
 
-    def share_factor(self, step, terms, convention):
+    def factor_of_share(self, step, terms, convention):
         """How an amount written in a step scales where it is the step's share, or None where it is not."""
         share = self.shares.get(step)
         if share and self.total and _total(terms, convention) == _total([(share[0], share[0], self.total["unit"])], convention):
             return share[1] / share[0]
         return None
 
-    def factor(self):
+    def common_factor(self):
         """How any other amount of this ingredient scales, or None when its shares differ."""
         if all(each.get("scale_mode", "proportional") == "proportional" for each in self.inputs):
             return self.multiplier
@@ -431,6 +500,9 @@ class _Recipe:
         self.accounted = self._accounted()
         repeating = [n for n, step in enumerate(self.steps) if step.repeats]
         self.repeated = {step.identity for step in self.steps[:repeating[-1]]} if repeating else set()
+        partial = {identity for step in self.steps for _, identity, *_ in step.amounts if identity} - self.accounted
+        # Nothing in the recipe is more than plain cooking, and one amount at most leaves some of its line.
+        self.plain = all(step.plain for step in self.steps) and len(partial) < 2
 
     def _draw(self, graph):
         places = {}
@@ -455,22 +527,39 @@ class _Recipe:
         """The ingredients whose written amounts add up to the whole line, so each of them is for the whole batch."""
         terms = {}
         for step in self.steps:
-            for amount, identity, _ in step.amounts:
+            for amount, identity, *_ in step.amounts:
                 if identity:
                     terms.setdefault(identity, []).extend(each[:3] for each in amount.amounts)
         return {line["id"] for line in self.lines if line["id"] in terms and (stated := _stated(line, self.items[line["id"]]))
                 and _total(terms[line["id"]], self.convention) == _total(_units(stated), self.convention) is not None}
 
-    def _scaling(self, step, identity, terms, batch):
-        """How an amount written in a step scales, or None where nobody can tell."""
+    def _most(self, identity, terms):
+        """Whether an amount is more than half of its line, so that no cook takes it twice."""
+        line = next(line for line in self.lines if line["id"] == identity)
+        stated = _stated(line, self.items[identity])
+        whole, part = stated and _total(_units(stated), self.convention), _total(terms, self.convention)
+        return bool(whole and part and whole[0] == part[0] and part[1] * 2 > whole[2])
+
+    def _scaling(self, step, identity, terms, listed):
+        """How an amount written in a step scales, or None where nobody can tell.
+
+        "Melt 1 tbsp butter" reads the same when it is done once and when it is done for each omelet. So
+        without a diagram the numbers prove that it is done once, or the whole recipe is plain cooking.
+        """
         drawn = self.drawn.get(identity)
         if identity in step.doubted:
             return None
-        if drawn and (share := drawn.share_factor(step.identity, terms, self.convention)) is not None:
-            return share
-        if identity not in self.accounted and (not batch or step.identity in self.repeated):
-            return None
-        return drawn.factor() if drawn else self.multiplier
+        if drawn:
+            share = drawn.factor_of_share(step.identity, terms, self.convention)
+            if share is not None:
+                return share
+            return None if step.single or step.identity in self.repeated else drawn.common_factor()
+        if identity in self.accounted or self.plain or self._most(identity, terms):
+            return self.multiplier
+        # What stands in one list with most of another line goes in with it, once.
+        once = step.identity not in self.repeated and any(
+            other and at == listed and self._most(other, [each[:3] for each in amount.amounts]) for amount, other, at in step.amounts)
+        return self.multiplier if once else None
 
     def _own(self, step, line):
         """The amount of one ingredient that a step takes, before and after scaling, or None."""
@@ -498,11 +587,11 @@ class _Recipe:
     def _written(self, step):
         """The amounts written in a step, and what they say of each ingredient before scaling."""
         found, said = [], {}
-        for amount, identity, batch in step.amounts:
+        for amount, identity, listed in step.amounts:
             reply = None
             if identity:
                 terms = [(low, high, unit) for low, high, unit, _ in amount.amounts]
-                if (scaling := self._scaling(step, identity, terms, batch)) is not None:
+                if (scaling := self._scaling(step, identity, terms, listed)) is not None:
                     reply = _amount([(low * scaling, high * scaling, unit, word) for low, high, unit, word in amount.amounts],
                                     bool(_ABOUT.search(before(step.text, amount.start))))
                 said.setdefault(identity, []).append(terms)

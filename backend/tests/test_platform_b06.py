@@ -101,7 +101,7 @@ def test_times_that_prove_no_wait_are_left_out(text):
 
 
 def test_a_step_can_hold_several_times():
-    assert seconds("Cook 5 minutes, or 8 minutes for well done") != [(480, 480)]
+    assert seconds("Cook 5 minutes, or 8 minutes for well done") == []
     assert seconds("Boil 10 minutes, then bake 20 to 25 minutes and rest 5 minutes") == [(600, 600), (1200, 1500), (300, 300)]
 
 
@@ -219,6 +219,9 @@ def test_one_step_gets_the_whole_amount():
     "Add the butter, but keep back some leaves", "Add the butter. Save a handful for sprinkling.", "Add the butter (reserve a handful for the top)",
     "Add the butter (saving a pinch for garnish)", "Add the butter, setting a spoonful aside", "Add the butter, saving a few sprigs for garnish",
     "Add the butter, saving 2 spoonfuls for the sauce", "Add a half-cup of butter", "Add 1/2-cup butter", "Add half the butter",
+    "Add the butter, setting a spoonful to one side", "Add the butter, leaving a spoonful in the bag", "Add the butter, holding on to a cupful",
+    "Add the butter, less a spoonful", "Add the butter (a scoop stays in the bag)", "Add the butter, with a spoonful held back",
+    "Setting a spoonful to one side, add the butter", "Add the butter; you may not need all of it", "Add the butter, leaving what you need for the pan",
     "Butter the pan. Melt the butter.", "Add a knob of the good butter", "Add just enough butter to coat", "Add the butter and the rest later",
 ])
 def test_a_part_or_a_condition_gives_no_amount(text):
@@ -229,7 +232,8 @@ def test_a_part_or_a_condition_gives_no_amount(text):
     "Cut the butter in half and melt it", "Melt the butter, then cook for half an hour", "Add the butter, 1 tbsp at a time",
     "Melt all the butter until cool enough to handle", "Add the butter for the last 5 minutes", "Add the butter and pour in half the batter",
     "Melt the butter. Reserve 1 cup of the liquid.", "Melt the butter and set aside", "Set a skillet over medium heat and melt the butter",
-    "Melt the butter, saving a little of the water", "Melt the softened butter",
+    "Melt the butter, saving a little of the water", "Rub in the butter and make a well", "Add the butter and form a mound", "Add the butter and 7 g yeast to one side",
+    "Melt the butter in a 9x13 pan", "Melt the butter and stir with a wooden spoon", "Melt the butter at 350°F for a minute", "Melt the softened butter",
 ])
 def test_other_parts_leave_the_whole_amount(text):
     assert own(["100 g butter"], [text]) == [{"i0": "100 g"}]
@@ -419,6 +423,33 @@ def test_an_amount_for_one_piece_never_scales(text):
     assert written(["1/4 cup beef", "8 tortillas"], text) == [("1/4 cup", "i0", "1/2 cup")]
 
 
+MELT = "Melt 1 tbsp butter in a skillet. Add 2 eggs and cook until set."
+
+
+@pytest.mark.parametrize("steps", [
+    ["For each cocktail, fill a shaker with ice. Add 1 tbsp butter and 2 eggs."], ["Make one omelet at a time. " + MELT], ["Make one omelet at a time.", MELT],
+    ["To make each sandwich, layer 1 slice of cheese. " + MELT], ["For each serving, beat 2 eggs.", "Melt 1 tbsp butter in a skillet."],
+    ["Melt 1 tbsp butter. Add 1 tortilla and cook; keep warm while you cook the others."], [MELT, "Make the rest of the sandwiches."],
+    [MELT, "Make 3 more omelets."], [MELT, "Continue until the batter is gone."], [MELT, "Melt it while you make the next omelet."],
+    [MELT, "Do this four times."], [MELT, "Carry on with the others."], [MELT, "Now cook the other three."], [MELT, "You should get 4 omelets."],
+    ["Each person gets an omelet.", MELT], ["Work with a single tortilla.", MELT], ["Cook in four rounds.", MELT],
+    # Nothing says how often, and two lines are used only in part.
+    [MELT],
+])
+def test_a_part_of_a_line_scales_only_where_it_is_taken_once(steps):
+    found = step_details.read(document(["4 tbsp butter", "8 eggs", "8 tortillas"], steps), "2")
+    assert not [each for step in found for each in step["written_amounts"] if not each["as_written"]]
+
+
+def test_most_of_a_line_is_taken_once():
+    # The salt goes in with most of the flour, and the butter does not.
+    lines = ["2 cups flour", "2 tsp salt", "4 tbsp butter", "8 eggs", "2 cups spinach"]
+    assert written(lines, "Whisk 2 cups flour, 1 tsp salt. Rest a dough. Melt 1 tbsp butter in a skillet for each.") == [
+        ("2 cups", "i0", "4 cup"), ("1 tsp", "i1", "2 tsp"), "1 tbsp"]
+    assert written(lines, "Beat 8 eggs, heat 1 tbsp butter and add 1/2 cup spinach. Finish the other three.") == [("8", "i3", "16"), "1 tbsp", "1/2 cup"]
+    assert written(["4 cups cheddar"], "Scatter 3 cups cheddar over the slices") == [("3 cups", "i0", "6 cup")]
+
+
 @pytest.mark.parametrize("later", ["Repeat with the remaining dough", "Make three more the same way", "Do the same with the others", "Repeat to make 8"])
 def test_a_later_step_that_repeats_an_earlier_one(later):
     def amounts(line):
@@ -450,6 +481,11 @@ def test_a_written_amount_follows_the_diagram():
     assert reading("Melt 20 g butter", "Add 70 g butter", "2", fixed) == ["20 g", "70 g"]
     even = graph(("s0", {"quantity": "30"}), ("s1", {"remainder": True}))
     assert reading("Melt 20 g butter", "Add 70 g butter", "2", even) == ["40 g", "140 g"]
+    assert reading("Spread 10 g butter on the toast", "Bake", "2", even) == ["20 g"]
+    assert reading("Spread 10 g butter on the toast", "Bake", "2") == [None]
+    for one in ("Melt 10 g butter in each pan", "Make one omelet at a time. Melt 10 g butter", "For one serving, melt 10 g butter"):
+        assert reading(one, "Bake", "2", even) == [None]
+    assert reading("Melt 10 g butter", "Repeat with the others", "2", even) == [None]
 
 
 def test_a_written_amount_that_differs_wins():
