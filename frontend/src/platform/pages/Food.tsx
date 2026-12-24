@@ -12,7 +12,6 @@ import { PastMerges, type Ending } from "../FoodMergeUndo";
 import { FoodNames } from "../foods/FoodNames";
 import { Relationships } from "../foods/Relationships";
 import { RowLink } from "../foods/RowLink";
-import { useDevMode } from "../foods/useDevMode";
 import { Band } from "../parts/Band";
 import { Button, buttonLook } from "../parts/Button";
 import { Card } from "../parts/Card";
@@ -21,6 +20,7 @@ import { Failed, Loading } from "../parts/States";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { usePanelRequest } from "../usePanelRequest";
 import { usePageTitle } from "./address";
+import { useModeOnPage } from "./mode";
 import { NotFound } from "./NotFound";
 import { useLoad } from "./useLoad";
 
@@ -37,7 +37,7 @@ type Ended = { how: Ending; foods: Detail[]; count: number };
 function OneFood({ id }: { id: string }) {
   useDeviceTheme();
   usePageTitle("Food");
-  const dev = useDevMode();
+  const { dev, waiting } = useModeOnPage();
   const { state, data, error, again } = useLoad((read) =>
     read<Detail>(pathOf(id)),
   );
@@ -83,7 +83,9 @@ function OneFood({ id }: { id: string }) {
         </div>
       </Band>
       <div className="mx-auto grid max-w-text gap-4 px-4 py-5">
-        {state === "loading" && <Loading words="Loading this food…" />}
+        {(state === "loading" || (data && waiting)) && (
+          <Loading words="Loading this food…" />
+        )}
         {error && (
           <Failed
             title="This food could not load."
@@ -100,7 +102,7 @@ function OneFood({ id }: { id: string }) {
           </Card>
         )}
         {ended && <Parted {...ended} here={data?.id} />}
-        {data && (
+        {data && !waiting && (
           <>
             <Section title="In stock">
               <StockList food={data} />

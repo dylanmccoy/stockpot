@@ -10,7 +10,14 @@ import {
   press,
   recipe,
 } from "./cooking";
-import { onEachDevice, register, test, openCooks, tap } from "./fixtures";
+import {
+  onEachDevice,
+  register,
+  test,
+  openCooks,
+  tap,
+  signOut,
+} from "./fixtures";
 
 // The server runs on the real clock, so targets are in 2099 and worked times never depend on now.
 test.use({ timezoneId: "America/New_York" });
@@ -105,7 +112,7 @@ test("a reload keeps the answers and signing out clears them", async ({
   await expect(shared(page)).toContainText("Saved answer: one at a time.");
   await expect(option(page, "One at a time")).toBeChecked();
   await option(page, "Room for all at once").check();
-  await button(page, "Sign out").click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(
     await page.evaluate(() => JSON.stringify([sessionStorage, localStorage])),

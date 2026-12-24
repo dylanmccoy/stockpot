@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { type Line, type Recipe } from "./api";
 import { EngineeringTable, type ScaledInput } from "./EngineeringTable";
+import { useMode } from "./mode";
 import { planNotes } from "./planNotes";
 import { RecipePrint } from "./RecipePrintSheet";
 import {
@@ -103,6 +104,7 @@ export function RecipeFormat({
   children: (planNote: (lineId: string) => ReactNode) => ReactNode;
 }) {
   const graph = recipe.document.engineering;
+  const { dev } = useMode();
   const [view, setView] = useState<ViewPreference | null>(null);
   const [temporary, setTemporary] = useState<Format | null>(null);
   const shown = temporary ?? view?.effective ?? "traditional";
@@ -224,8 +226,12 @@ export function RecipeFormat({
     return (
       <>
         <p role="status">
-          Draft graph: traditional prose is shown.{" "}
-          {onRepair ? (
+          {dev
+            ? "Draft graph: traditional prose is shown. "
+            : "The diagram of this recipe is not finished, so the recipe shows as text. "}
+          {!dev ? (
+            "It can be repaired in dev mode, which is in Settings."
+          ) : onRepair ? (
             <a
               className="repair-link"
               href="#engineering-actions"

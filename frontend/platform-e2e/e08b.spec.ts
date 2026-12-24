@@ -11,7 +11,14 @@ import {
   recipe,
 } from "./cooking";
 import { pressEnter } from "./keyboard";
-import { onEachDevice, register, test, openCooks, tap } from "./fixtures";
+import {
+  onEachDevice,
+  register,
+  test,
+  openCooks,
+  tap,
+  signOut,
+} from "./fixtures";
 
 // The server runs on the real clock, so nothing here reads an actual time.
 test.use({ timezoneId: "America/New_York" });
@@ -169,7 +176,7 @@ test("a reload keeps progress and signing out clears it", async ({ page }) => {
 
   await button(page, `Delay Boil, ${RICE}`).click();
   await page.getByLabel("Start later by (min)").fill("7");
-  await button(page, "Sign out").click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(
     await page.evaluate(() => JSON.stringify([sessionStorage, localStorage])),

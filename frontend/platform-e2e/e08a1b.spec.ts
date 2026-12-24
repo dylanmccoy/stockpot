@@ -11,7 +11,14 @@ import {
   recipe,
   twoDevices,
 } from "./cooking";
-import { onEachDevice, register, test, openCooks, tap } from "./fixtures";
+import {
+  onEachDevice,
+  register,
+  test,
+  openCooks,
+  tap,
+  signOut,
+} from "./fixtures";
 
 // The server runs on the real clock, so targets are in 2099 and worked times never depend on now.
 test.use({ timezoneId: "America/New_York" });
@@ -184,7 +191,7 @@ test("signing out leaves no schedule behind", async ({ page }) => {
   await button(page, "Save schedule").click();
   await expect(page.getByText("The schedule is saved.")).toBeVisible();
   await page.getByLabel(/Plating time/).fill("44");
-  await button(page, "Sign out").click();
+  await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(
     await page.evaluate(() => JSON.stringify([sessionStorage, localStorage])),

@@ -51,7 +51,8 @@ function Popup({
         <BaseDialog.Popup
           data-ui
           className={popup({ side })}
-          finalFocus={() => returnTo?.() ?? true}
+          // A function takes the focus back even from a control that has it by now.
+          finalFocus={returnTo && (() => returnTo() ?? true)}
         >
           <div className="flex items-start justify-between gap-4">
             <BaseDialog.Title className="py-2 text-xl leading-snug font-bold">

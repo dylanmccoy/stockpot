@@ -242,6 +242,8 @@ async function openDinner(
   await openLibrary(page);
   const recipe = page.getByRole("button", { name: title, exact: true });
   await expect(recipe).toBeVisible();
+  // The page that was reloaded can still wait for the same reply.
+  await expect.poll(() => page.evaluate(() => window.probe.asking)).toBe(0);
   await holdBack(page, hold, fail);
   await recipe.click();
   if (hold)

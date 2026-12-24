@@ -1,8 +1,17 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test } from "vitest";
-import { AccountPanel } from "./AccountPanel";
+import { Account, ChangePassword, JoinCodes } from "./AccountPanel";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+
+/** The parts of Settings that this file is about. */
+const AccountPanel = () => (
+  <>
+    <Account onSignOut={() => {}} />
+    <JoinCodes />
+    <ChangePassword />
+  </>
+);
 
 const account = { "GET /account": { username: "alice" } };
 const expires = "2027-03-02T12:00:00+00:00";
@@ -30,7 +39,7 @@ test("a new code is kept in no browser storage", async () => {
     ),
     "POST /join-codes": inTurn(lost, refuse(503, "Busy"), made),
   });
-  renderPanel(<AccountPanel onClose={() => {}} />);
+  renderPanel(<AccountPanel />);
   expect(await screen.findByText("Signed in as alice.")).toBeVisible();
   await screen.findByText("No join code is open.");
   await press("Make a join code");
@@ -47,7 +56,7 @@ test("a new code is kept in no browser storage", async () => {
   expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{16}$/);
   const shown = code.match(/.{4}/g)!.join("-");
   expect(codes()).toHaveTextContent(shown);
-  expect(codes()).toHaveTextContent(new Date(expires).toLocaleString());
+  expect(codes()).toHaveTextContent(/Expires Mar 2, 2027/);
   expect(await screen.findByText(/^Made by carol/)).toBeVisible();
   const stored = JSON.stringify([{ ...localStorage }, { ...sessionStorage }]);
   expect(stored).not.toContain(code);
@@ -69,7 +78,7 @@ test("cancelling says how a code ended and moves the focus on", async () => {
       state: "used",
     }),
   });
-  renderPanel(<AccountPanel onClose={() => {}} />);
+  renderPanel(<AccountPanel />);
   await screen.findByText(/^Made by bob/);
   await press(/^Cancel code made by bob/);
   await screen.findByText("Join code cancelled.");
@@ -91,7 +100,7 @@ test("a refusal keeps the input and a late reply shows nothing", async () => {
     ),
     "POST /join-codes": late,
   });
-  const { signOut } = renderPanel(<AccountPanel onClose={() => {}} />);
+  const { signOut } = renderPanel(<AccountPanel />);
   await userEvent.type(
     screen.getByLabelText("Current password"),
     "password124",
@@ -123,7 +132,7 @@ test("a changed password clears the form", async () => {
     "GET /join-codes": { join_codes: [] },
     "POST /account/password": { ok: true },
   });
-  renderPanel(<AccountPanel onClose={() => {}} />);
+  renderPanel(<AccountPanel />);
   await userEvent.type(
     screen.getByLabelText("Current password"),
     "password123",
@@ -148,7 +157,7 @@ test("a list that cannot be read again never hides what was saved", async () => 
     }),
     "POST /join-codes": made,
   });
-  renderPanel(<AccountPanel onClose={() => {}} />);
+  renderPanel(<AccountPanel />);
   await screen.findByText("No join code is open.");
   await press("Make a join code");
   await screen.findByText(/^The open codes could not be loaded/);
@@ -170,7 +179,7 @@ test("a code that was used or cancelled meanwhile is no longer offered", async (
     "POST /join-codes": made,
     "POST /join-codes/one/cancel": { id: "one", state: "cancelled" },
   });
-  renderPanel(<AccountPanel onClose={() => {}} />);
+  renderPanel(<AccountPanel />);
   await screen.findByText(/^Made by carol/);
   await press("Make a join code");
   await screen.findByText(/^Made by alice/);

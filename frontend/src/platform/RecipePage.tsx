@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import type { Document, Line, Recipe } from "./api";
 import { ComponentSummary } from "./ComponentLinks";
 import { CookPlanPanel } from "./CookPlanPanel";
@@ -7,6 +7,7 @@ import { FoodResolutionPanel } from "./FoodResolutionPanel";
 import { ImageOrigin } from "./ImageReview";
 import type { InterchangeFormat } from "./InterchangePanel";
 import { MeasurementPanel } from "./MeasurementPanel";
+import { useMode } from "./mode";
 import { inputNote, linkNote, planNotes, yieldNote } from "./planNotes";
 import { QuickQuantity } from "./QuickQuantity";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
@@ -44,6 +45,11 @@ type Props = {
 /** The recipe reads at once. Its controls follow when nothing above them can still move them. */
 export function RecipePage(props: Props) {
   const { opening, begin } = useOpening();
+  const { waiting } = useMode();
+  // Its tools stand among the other controls, so those wait for the mode too.
+  useLayoutEffect(() => {
+    if (waiting) return begin();
+  }, [waiting, begin]);
   return (
     <OpeningContext.Provider value={begin}>
       <Page {...props} opening={opening} />
@@ -69,6 +75,7 @@ function Page({
   onImage,
   onLibrary,
 }: Props & { opening: boolean }) {
+  const { dev } = useMode();
   const [planShown, setPlanShown] = useState<CookPlanView | null>(null);
   const applied =
     planShown?.revision_id === recipe.revision_id ? planShown : null;
@@ -318,28 +325,32 @@ function Page({
             onOpen={() => onImage(recipe.source_image_id ?? null)}
           />
         )}
-        <button disabled={!!recipe.archived} onClick={onConvert}>
-          Convert to engineering
-        </button>
+        {dev && (
+          <button disabled={!!recipe.archived} onClick={onConvert}>
+            Convert to engineering
+          </button>
+        )}
         <button onClick={onHistory}>History and lifecycle</button>
         <button disabled={!!recipe.archived} onClick={() => onEdit()}>
           <span aria-hidden="true">✎ </span>Edit recipe
         </button>
-        <details className="secondary-actions">
-          <summary>⋯ More recipe actions</summary>
-          <button
-            disabled={!!recipe.archived}
-            onClick={() => onInterchange("edit", "yaml")}
-          >
-            Edit YAML / JSON
-          </button>
-          <button onClick={() => onInterchange("export", "yaml")}>
-            Export YAML
-          </button>
-          <button onClick={() => onInterchange("export", "json")}>
-            Export JSON
-          </button>
-        </details>
+        {dev && (
+          <details className="secondary-actions">
+            <summary>⋯ More recipe actions</summary>
+            <button
+              disabled={!!recipe.archived}
+              onClick={() => onInterchange("edit", "yaml")}
+            >
+              Edit YAML / JSON
+            </button>
+            <button onClick={() => onInterchange("export", "yaml")}>
+              Export YAML
+            </button>
+            <button onClick={() => onInterchange("export", "json")}>
+              Export JSON
+            </button>
+          </details>
+        )}
         <button onClick={onLibrary}>Library</button>
       </div>
     </article>

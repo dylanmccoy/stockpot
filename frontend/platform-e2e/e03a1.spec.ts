@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary } from "./fixtures";
+import { openLibrary, devMode, signOut } from "./fixtures";
 
 async function register(page: Page) {
   await page.goto("/platform.html");
@@ -11,6 +11,7 @@ async function register(page: Page) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
+  await devMode(page);
 }
 
 async function addAction(
@@ -270,7 +271,7 @@ test("signing out clears an unsaved conversion draft", async ({ page }) => {
   const stored = () =>
     page.evaluate(() => Object.values({ ...sessionStorage }).join());
   await expect.poll(stored).toContain("Unsaved label");
-  await pressEnter(page.getByRole("button", { name: "Sign out" }));
+  await signOut(page, pressEnter);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await stored()).not.toContain("Unsaved label");
 });

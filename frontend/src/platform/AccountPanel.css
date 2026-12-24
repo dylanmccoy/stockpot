@@ -1,9 +1,0 @@
-.account-panel strong {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 1.25rem;
-  white-space: nowrap;
-}
-
-.account-panel ul {
-  padding-inline-start: 1.25rem;
-}
