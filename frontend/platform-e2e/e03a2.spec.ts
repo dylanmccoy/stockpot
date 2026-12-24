@@ -481,6 +481,8 @@ for (const input of ["keyboard", "touch"] as const) {
       page,
       context,
     }, testInfo) => {
+      // It walks to each control by Tab, about 320 presses, and CI takes 30 seconds for that.
+      test.slow(input === "keyboard");
       await context.grantPermissions(["clipboard-read", "clipboard-write"]);
       const { press, enter, choose } = hands(page, input);
       await register(page);
