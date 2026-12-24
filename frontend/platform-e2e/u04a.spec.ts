@@ -58,6 +58,53 @@ test("shows every word with its name and drawing", async ({ page }) => {
   for (const link of links) await expect(link).toHaveAccessibleName(/\w/);
 });
 
+/** Pieces of these cover the most. */
+const LARGE = "salmon chicken pork beef broccoli cauliflower".split(" ");
+
+test("each ingredient can be seen on a crowded dish", async ({ page }) => {
+  const small = listed("Ingredient")
+    .map((word) => word.replace(/ /g, "_"))
+    .filter((word) => !LARGE.includes(word) && word !== "butter");
+  const crowded = listed("DishType").flatMap((type, t) =>
+    Array.from({ length: 8 }, (_, i) => {
+      // Two dishes with syrup, then every other small ingredient in turn.
+      const word = i < 2 ? "syrup" : small[(t * 6 + i) % small.length];
+      const large = [...LARGE.slice(i % 6), ...LARGE.slice(0, i % 6)];
+      const words = [word, ...large.slice(0, i % 2 ? 3 : 5)];
+      return [type.replace(/ /g, "_"), "brown", ...words].join("+");
+    }),
+  );
+  const seen: string[] = [];
+  while (seen.length < crowded.length) {
+    const some = crowded.slice(seen.length, seen.length + 72);
+    await open(page, ["named", ...some].join("&dish="));
+    seen.push(
+      ...(await page.locator(DISHES).evaluateAll((all) =>
+        all.map((svg) => {
+          svg.scrollIntoView({ block: "center" });
+          // What lies on top at 64 points of each piece.
+          const words = [...svg.querySelectorAll<SVGElement>("[data-word]")]
+            .filter((piece) => {
+              const { x, y, width, height } = piece.getBoundingClientRect();
+              return Array.from({ length: 64 }, (_, i) =>
+                document.elementFromPoint(
+                  x + (((i % 8) + 0.5) * width) / 8,
+                  y + ((Math.floor(i / 8) + 0.5) * height) / 8,
+                ),
+              ).some((top) => piece.contains(top));
+            })
+            .map((piece) => piece.dataset.word);
+          return [...new Set(words)].sort().join(" ");
+        }),
+      )),
+    );
+  }
+  crowded.forEach((dish, i) => {
+    const words = dish.split("+").slice(2);
+    expect(seen[i], dish).toBe(words.sort().join(" "));
+  });
+});
+
 test("drawings are hidden from screen readers", async ({ page }) => {
   for (const [name, count] of [
     ["words", 117],

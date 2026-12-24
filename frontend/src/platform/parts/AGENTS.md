@@ -1,6 +1,6 @@
 # Theme and parts
 
-Every new screen is made of these parts. To see them all, run `npx vite --config vite.platform.config.ts` in `frontend/` and open `/parts.html`. `?page=recipes`, `?page=recipe` and `?page=photo` show whole screens. `?page=words` shows every word a dish is drawn from, and `?page=many` draws 300 dishes to time them. The household's app does not have that page.
+Every new screen is made of these parts. To see them all, run `npx vite --config vite.platform.config.ts` in `frontend/` and open `/parts.html`. `?page=recipes`, `?page=recipe` and `?page=photo` show whole screens. `?page=words` shows every word a dish is drawn from, and `?page=many` draws 300 dishes to time them. `?page=named&dish=soup+red+cream+herbs` draws the dishes you name. The household's app does not have that page.
 
 ## A new or finished screen
 

@@ -6,6 +6,7 @@ import { Toaster } from "../parts/Toast";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { AllParts } from "./AllParts";
 import { Many } from "./Many";
+import { Named } from "./Named";
 import { SampleList } from "./SampleList";
 import { SampleRecipe } from "./SampleRecipe";
 import { Words } from "./Words";
@@ -17,6 +18,7 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   photo: () => <SampleRecipe photo={photo} />,
   words: () => <Words />,
   many: () => <Many />,
+  named: () => <Named />,
 };
 
 /** Every part, two screens made of them with made-up data, and every word a dish is drawn from. Only in development and tests. */
