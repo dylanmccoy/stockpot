@@ -135,6 +135,13 @@ def test_only_the_household_reads(platform):
         assert [stranger.get(url).status_code for url in (URL, f"{URL}/{pie['id']}")] == [401, 401]
 
 
+@pytest.mark.parametrize("scale", ["1.3333333333333333", "0.000000000000000001", "999.9999999999999999"])
+def test_a_long_scale_answers(platform, scale):
+    alice = platform.register()
+    pie = cook(alice, "Pie", butter("100"))
+    assert summary(alice, pie, scale)["scale"] == scale
+
+
 @pytest.mark.parametrize("scale", ["0", "1001", "-1", "abc", ""])
 def test_an_invalid_scale_is_refused(platform, scale):
     alice = platform.register()
@@ -380,6 +387,28 @@ def test_a_remark_that_names_another_food_is_unsure(platform, text, food, unit, 
     assert judged(of(alice, made)) == (status, [], 1, [text] if status == "unsure" else [])
 
 
+@pytest.mark.parametrize("food, unit, text", [
+    (EGG, "unit", "2 eggs, plus 4 egg yolks"), (EGG, "unit", "2 eggs, plus 1 egg white"), (EGG, "unit", "2 eggs, plus 1 cup egg substitute"),
+    (BUTTER, "g", "100 g butter, plus 1 cup butter beans"), ("food:rice", "g", "100 g rice, plus 8 rice paper wrappers"),
+    ("food:bell-pepper", "unit", "2 bell peppers, plus freshly cracked pepper"), (BUTTER, "g", "100 g butter, plus another 2 cups dashi"),
+    (BUTTER, "g", "100 g butter, plus 1 (14 oz) can dashi"), (BUTTER, "g", "100 g butter, plus 2 pieces of kombu"),
+    (BUTTER, "g", "100 g butter, plus a few sprigs of shiso"), (BUTTER, "g", "100 g butter, plus shiso for garnish")])
+def test_a_second_food_hides_behind_no_wording(platform, food, unit, text):
+    alice = platform.register()
+    count(alice, food, "5000", unit)
+    assert judged(of(alice, written(alice, "Dish", text))) == ("unsure", [], 1, [text])
+
+
+@pytest.mark.parametrize("food, unit, text", [
+    ("food:lemon", "unit", "1 lemon, plus wedges to serve"), (BUTTER, "g", "100 g butter, plus some for dusting"),
+    (BUTTER, "g", "100 g butter, plus 1 tbsp melted butter for brushing"),
+    ("food:green-onion", "unit", "2 green onions, plus more for garnish")])
+def test_more_of_the_same_food_is_no_second_food(platform, food, unit, text):
+    alice = platform.register()
+    count(alice, food, "5000", unit)
+    assert judged(of(alice, written(alice, "Dish", text))) == READY
+
+
 def test_the_chicken_with_broth(platform):
     alice = platform.register()
     count(alice, "food:chicken-breast", "1000")
@@ -461,6 +490,20 @@ def test_a_linked_recipe_without_ingredients_is_unsure(platform):
     count(alice, EGG, "1", "unit")
     child = recipe(alice, "Dough", {"title": "Dough", "outputs": [{"label": "Dough", "yield": {"amount": "400", "unit": "g"}}]})
     assert judged(of(alice, around(alice, child, "Pizza", "100", "g", eggs(), label="Dough"))) == ("unsure", [], 1, ["Dough"])
+
+
+@pytest.mark.parametrize("lines", [[], [{**butter("100"), "optional": True}]])
+def test_prepared_stock_must_cover_a_linked_recipe_without_ingredients(platform, lines):
+    alice = platform.register()
+    count(alice, EGG, "1", "unit")
+    food_id = prepared_food(alice, "Pizza dough")
+    child = recipe(alice, "Dough", {"title": "Dough", "ingredients": lines, "outputs": [
+        {"label": "Dough", "food_id": food_id, "yield": {"amount": "400", "unit": "g"}}]})
+    made = around(alice, child, "Pizza", "400", "g", eggs(), label="Dough")
+    count(alice, food_id, "1")
+    assert judged(of(alice, made)) == ("unsure", [], 2, ["Dough"])
+    count(alice, food_id, "400", operation="more", version=1)
+    assert judged(of(alice, made)) == ("ready", [], 2, [])
 
 
 def test_one_recipe_never_spoils_the_list(platform):

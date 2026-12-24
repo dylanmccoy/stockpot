@@ -132,7 +132,7 @@ def _place(path, ingredient_id=None) -> dict:
 
 
 def _check(household, inclusion, remarks, row, document, scale):
-    dish = meals.Dish(id=row["id"], recipe_id=row["id"], revision_id=row["revision_id"], factor=scale)
+    dish = meals.Dish(id=row["id"], recipe_id=row["id"], revision_id=row["revision_id"])
     try:
         initial, explanations = cook_plan.plan_lines_for(inclusion, document, scale, recipe_id=row["id"])
         plan = meal_plan.work_out(household, [meal_plan.OpenDish(dish, document, scale, initial, explanations)])
@@ -195,7 +195,7 @@ def _judge(plan, remarks):
     for use in dish["uses"]:
         if F(use["supply"]["stored"]):
             found.had.add(use["supply"]["food"]["id"])
-        elif use["batch_id"] and _says_nothing(sources[use["batch_id"]]):
+        if use["batch_id"] and F(use["supply"]["made"]) and _says_nothing(sources[use["batch_id"]]):
             found.doubt(use["path"][-1], use["label"], [_place(use["path"])])
     _in_order(found, dish["document"])
     return found
@@ -203,7 +203,8 @@ def _judge(plan, remarks):
 
 def _in_order(found, document):
     """Put what is missing or unsure in the order of the recipe, with linked recipes after its own lines."""
-    order = {line["id"]: place for place, line in enumerate([*document["ingredients"], *(document.get("components") or [])])}
+    lines: list[dict] = [*document["ingredients"], *(document.get("components") or [])]
+    order = {line["id"]: place for place, line in enumerate(lines)}
 
     def first(places):
         return min(order[place["path"][0] if place["path"] else place["ingredient_id"]] for place in places)

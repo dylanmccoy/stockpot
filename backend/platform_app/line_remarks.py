@@ -9,11 +9,17 @@ import re
 from platform_app.catalog_values import counted, key
 from platform_app.ingredient_parser import interpret, names_food
 
-# A second amount and what it is of, as in "plus 2 cups dashi". Only this wording proves a food that no list has.
-ADDED = re.compile(r"(?:(?<!\w)(?:plus|and|with)|&|\+)\s+(?=an?\s|\d|[¼-¾⅐-⅞]|(?:one|two|three|four|five|six|half)\s)")
-# These follow an amount that is no second food, as in "with 1 inch of fat" or "and 2 more".
-SIZES = re.compile(r"\W*(?:inch|inches|cm|mm|minutes?|hours?|days?|times?|pieces?|slices?|strips?|chunks?|cubes?|halves|half|quarters?|portions?"
-                   r"|batch(?:es)?|servings?|people|of|more|extra|little|bit|few|lot|each|other|another)\b")
+# These say how much of something, before or without a number.
+_MUCH = r"(?:an?|another|about|around|approximately|roughly|up to|extra|additional|more|some|few|little|bit|couple|several|the|of)\s+"
+_NUMBER = r"(?:\d|[¼-¾⅐-⅞]|(?:one|two|three|four|five|six|half)\s)"
+# What adds something to the line. "And" and "with" do so only before an amount: "peeled and chopped" adds nothing.
+ADDED = re.compile(rf"(?<!\w)(?:plus|as well as|along with|together with)\s+|\+\s*|(?:(?<!\w)(?:and|with)|&)\s+(?=(?:{_MUCH})*{_NUMBER}|an?\s+\w+\s+of\s)")
+MUCH = re.compile(rf"(?:{_MUCH})+")
+SIZE = re.compile(r"\W*(?:inch(?:es)?|in\.|cm|mm|minutes?|hours?|days?|times?|servings?|people)(?!\w)")
+# A part of the food before it, as in "plus wedges to serve", unless it is a part "of" something.
+PART = re.compile(r"\W*(?:pieces?|slices?|strips?|chunks?|cubes?|wedges?|halves|half|quarters?|portions?|batch(?:es)?|sprigs?|leaves|leaf|stalks?"
+                  r"|fronds?|sheets?|zest|juices?|skins?|liquid|pinch(?:es)?|dash(?:es)?|splash|drizzle|sprinkle|squeeze|knob|sticks?|cloves?|handful|each|others?|another|more|extra)(?!\w)(?:\s+of(?!\w))?\s*")
+PURPOSE = re.compile(r"(?<!\w)(?:for|to)(?!\w).*")
 
 
 class Remarks:
@@ -21,7 +27,7 @@ class Remarks:
 
     def __init__(self, foods):
         self._foods = foods
-        self._read = {}
+        self._added = {}
 
     @cached_property
     def _names(self):
@@ -30,7 +36,7 @@ class Remarks:
             for name in names:
                 found.setdefault(name, set()).add(food)
                 # "Pepper" by itself is no food's name, because it means two. Either one is still a food.
-                if name.endswith(" pepper"):
+                if name in ("black pepper", "white pepper"):
                     found.setdefault("pepper", set()).add(food)
         return found
 
@@ -40,27 +46,36 @@ class Remarks:
         self._ordered = sorted(self._names, key=lambda name: (-len(name), name))
         return re.compile(rf"(?<!\w)(?:{'|'.join(f'({counted(name)})' for name in self._ordered)})")
 
-    def _named(self, words):
-        """The foods that each name in these words can mean, and whether an amount of an unknown food is left."""
-        if words not in self._read:
-            named = []
-
-            def take(match):
-                named.append(self._names[self._ordered[match.lastindex - 1]])
-                return "\0"
-            rest = self._pattern.sub(take, key(words))
-            self._read[words] = named, any(_adds_food(rest[match.end():]) for match in ADDED.finditer(rest))
-        return self._read[words]
+    def _known(self, match):
+        """The foods that a name found in a remark can mean."""
+        return self._names[self._ordered[match.lastindex - 1]]
 
     def name_another(self, fragments, own):
         """Whether these remarks name a food that the line's own foods are not and do not stand in for."""
-        def another(meant):
+        def another(match):
+            meant = self._known(match)
             return meant.isdisjoint(own) and not any(self._foods.relation("satisfies", food, meant) for food in own)
-        return any(unknown or any(map(another, named)) for named, unknown in map(self._named, fragments))
+        for words in map(key, fragments):
+            if any(map(another, self._pattern.finditer(words))):
+                return True
+            if words not in self._added:
+                self._added[words] = [*_added(words)]
+            for food in self._added[words]:
+                # What is left of "egg yolks" without the egg is still a food. Of "softened butter" nothing is.
+                left = PURPOSE.sub("", self._pattern.sub(" ", food)).rstrip()
+                if names_food(left.strip()) or re.search(r"\s\swhites?$", left):
+                    return True
+        return False
 
 
-def _adds_food(words):
-    """Whether an amount of something starts here."""
-    words = re.split(r"[,;()\0]|(?<!\w)(?:plus|and|with)(?!\w)", words)[0].strip()
-    return any(choice.amount.kind == "measured" and names_food(choice.food) and not SIZES.match(choice.food.casefold())
-               for need in interpret(words).requirements for choice in need.choices) if words else False
+def _added(words):
+    """What a remark adds to its line, without the amounts, whether or not a food has that name."""
+    words = re.sub(r"\([^()]*\)", " ", words) if re.search(r"\d\s*\(", words) else words
+    for match in ADDED.finditer(words):
+        added = ADDED.split(re.split(r"[,;()]", words[match.end():])[0])[0]
+        for need in interpret(MUCH.sub("", added, count=1) if MUCH.match(added) else added).requirements:
+            for choice in need.choices:
+                food = choice.food.casefold().strip()
+                food = MUCH.sub("", food, count=1) if MUCH.match(food) else food
+                if not SIZE.match(food):
+                    yield PART.sub("", food, count=1) if PART.match(food) else food
