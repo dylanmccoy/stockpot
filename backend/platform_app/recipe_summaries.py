@@ -18,6 +18,7 @@ from platform_app.shortages import HAD, LOW, MISSING, needs
 
 READY, UNSURE = "ready", "unsure"
 CLEAN_PLATES = 5  # The rating a cook gives when everything was eaten.
+NEVER = {"cooked_count": 0, "last_cooked_at": None, "last_rating": None, "clean_plates_count": 0, "last_note": None}
 
 
 def read_all(connection, actor):
@@ -57,7 +58,7 @@ def _summaries(household, rows, scale):
             "id": row["id"], "revision_id": row["revision_id"], "title": document["title"],
             **{name: document.get(name) for name in recipe_facts.FIELDS}, "picture": picture,
             "drawing": picture["drawing"] or recipe_drawings.draw(document, names),
-            **_cooked(cooks.get(row["id"], ())),
+            **{name: value for name, value in cooks.get(row["id"], NEVER).items() if name != "last_note"},
             **check(household, inclusion, remarks, row, document, scale).shown(names)})
     return summaries
 
@@ -66,29 +67,39 @@ def _summaries(household, rows, scale):
 
 
 def _cooks(connection, household, recipe_id=None):
-    """When each recipe was cooked and what it was rated, oldest first. A cook session counts once for a recipe."""
+    """How often each recipe was cooked and what cooks last said of it.
+
+    A cook session counts once for a recipe, also with several dishes of it, by the rating given last. That is the one
+    of its latest record, or in one record the one of the later dish. A rating has the time of the record that holds it.
+    """
     found = {}
     for row in execute(connection, """
-            SELECT recipe_id, created_at, json_extract(result, '$.rating') AS rating, rowid AS place FROM cook_records
+            SELECT recipe_id, id AS cook, created_at, json_extract(result, '$.rating') AS rating,
+                json_extract(result, '$.feedback') AS note, rowid AS place, 0 AS dish FROM cook_records
             WHERE household_id = :household AND (:recipe IS NULL OR recipe_id = :recipe)
         UNION ALL
-            SELECT json_extract(scope.value, '$.recipe_id') AS recipe_id, MAX(r.created_at), NULL, 0
-            FROM meal_cook_scopes p JOIN meal_cook_records r ON r.id = p.record_id
-            JOIN cook_sessions s ON s.id = p.cook_session_id, json_each(s.snapshot, '$.scopes') scope
-            WHERE s.household_id = :household AND json_extract(scope.value, '$.scope_id') = p.scope_id
-                AND json_extract(scope.value, '$.batch_id') IS NULL
+            SELECT json_extract(scope.value, '$.recipe_id'), s.id, r.created_at, json_extract(scope.value, '$.rating'),
+                json_extract(scope.value, '$.note'), r.rowid, scope.key
+            FROM meal_cook_records r JOIN cook_sessions s ON s.id = r.cook_session_id, json_each(r.result, '$.scopes') scope
+            WHERE s.household_id = :household AND json_extract(scope.value, '$.batch_id') IS NULL
                 AND (:recipe IS NULL OR json_extract(scope.value, '$.recipe_id') = :recipe)
                 AND r.id NOT IN (SELECT record_id FROM meal_cook_undos)
-            GROUP BY s.id, json_extract(scope.value, '$.recipe_id')
-            ORDER BY created_at, place""", household=household, recipe=recipe_id).mappings():
-        found.setdefault(row["recipe_id"], []).append(row)
-    return found
+            ORDER BY created_at, place, dish""", household=household, recipe=recipe_id).mappings():
+        said = found.setdefault(row["recipe_id"], {"ratings": {}, "last": {}})
+        said["ratings"].setdefault(row["cook"], None)
+        said["last"]["last_cooked_at"] = row["created_at"]
+        if row["rating"] is not None:
+            said["ratings"][row["cook"]] = said["last"]["last_rating"] = row["rating"]
+        if (row["note"] or "").strip():
+            said["last"]["last_note"] = row["note"].strip()
+    return {recipe: {**NEVER, **said["last"], "cooked_count": len(said["ratings"]),
+                     "clean_plates_count": [*said["ratings"].values()].count(CLEAN_PLATES)} for recipe, said in found.items()}
 
 
-def _cooked(cooks):
-    ratings = [cook["rating"] for cook in cooks if cook["rating"] is not None]
-    return {"cooked_count": len(cooks), "last_cooked_at": cooks[-1]["created_at"] if cooks else None,
-            "last_rating": ratings[-1] if ratings else None, "clean_plates_count": ratings.count(CLEAN_PLATES)}
+def last_said(connection, household, recipe_id):
+    """The newest rating and the newest note that a cook gave this recipe. One without a note hides no older one."""
+    cooks = _cooks(connection, household, recipe_id).get(recipe_id, NEVER)
+    return {name: cooks[name] for name in ("last_rating", "last_note")}
 
 
 def to_judge_with(household):

@@ -184,11 +184,15 @@ def _check_kind(plan, sent):
         raise HTTPException(422, "Send scale for a planned meal to cook, and portions for leftovers")
 
 
-def _check_room(connection, plan):
+def _full(connection, plan):
     others = one(connection, """SELECT COUNT(*) AS count FROM planned_meals
         WHERE household_id = :household AND planned_on = :day AND id != :id""",
         household=plan["household_id"], day=plan["planned_on"], id=plan["id"])["count"]
-    if others >= DAY_LIMIT:
+    return others >= DAY_LIMIT
+
+
+def _check_room(connection, plan):
+    if _full(connection, plan):
         raise HTTPException(409, f"A day holds at most {DAY_LIMIT} planned meals. Remove one or pick another day.")
 
 
@@ -212,8 +216,9 @@ def _number(connection, order):
                 position=position, id=identity)
 
 
-def _observe(connection, actor, operation_id, action, row, result):
-    record(connection, operation_id, action, Observation(
+def _observe(connection, actor, operation_id, action, row, result, *, key=None):
+    """One event. A write that can make several plans gives each its own `key`."""
+    record(connection, operation_id, key or action, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc), action=action,
         source=row["id"], revision=None, result=result, choice="deliberate",
         context={name: str(row[name]) for name in FIELDS if row[name] is not None}))
@@ -248,17 +253,52 @@ def add(engine, actor, payload):
         if archived:
             raise refuse(409, "recipe_archived", "Unarchive the recipe before planning it")
         _check_room(connection, plan)
-        order = _placed(_in_slot(connection, plan), plan["id"], payload.position)
-        execute(connection, """INSERT INTO planned_meals (id, household_id, version, created_by, created_at, planned_on,
-                slot, position, kind, recipe_id, meal_id, scale, portions, leftover_of_id)
-            VALUES (:id, :household_id, 1, :actor, :now, :planned_on, :slot, :position, :kind, :recipe_id, :meal_id,
-                :scale, :portions, :leftover_of_id)""", **plan, actor=actor["id"],
-            now=datetime.now(timezone.utc).isoformat(), position=order.index(plan["id"]))
-        _number(connection, order)
+        _insert(connection, actor, plan, payload.position)
         _observe(connection, actor, payload.operation_id, "planned_meal.saved",
                  _stored(connection, actor, plan["id"]), "created")
         return read(connection, actor, plan["id"])
     return _run(engine, actor, payload, "planned_meal.add", change)
+
+
+def _insert(connection, actor, plan, position):
+    order = _placed(_in_slot(connection, plan), plan["id"], position)
+    execute(connection, """INSERT INTO planned_meals (id, household_id, version, created_by, created_at, planned_on,
+            slot, position, kind, recipe_id, meal_id, scale, portions, leftover_of_id)
+        VALUES (:id, :household_id, 1, :actor, :now, :planned_on, :slot, :position, :kind, :recipe_id, :meal_id,
+            :scale, :portions, :leftover_of_id)""", **plan, actor=actor["id"],
+        now=datetime.now(timezone.utc).isoformat(), position=order.index(plan["id"]))
+    _number(connection, order)
+
+
+def add_leftovers(connection, actor, operation_id, *, cook_session_id, recipe_id, meal_id, **asked):
+    """Plan leftovers of what a cook made, inside the write that records it, from the plan that this cook fulfils.
+
+    Returns the ID of the plan and of that one, or what keeps it from being planned.
+    """
+    household = actor["household_id"]
+    source = one(connection, """SELECT id FROM planned_meals WHERE household_id = :household AND cook_session_id = :session
+        AND recipe_id IS :recipe AND meal_id IS :meal""", household=household, session=cook_session_id, recipe=recipe_id, meal=meal_id)
+    plan = {**asked, "id": uid(), "household_id": household, "kind": "leftovers", "recipe_id": recipe_id, "meal_id": meal_id,
+            "scale": None, "leftover_of_id": source and source["id"]}
+    problem = _unplannable(connection, actor, plan)
+    if problem:
+        return {"planned_meal_id": None, "leftover_of_id": None, "problem": problem[0], "reason": problem[1]}
+    _insert(connection, actor, plan, None)
+    _observe(connection, actor, operation_id, "planned_meal.saved", _stored(connection, actor, plan["id"]), "created",
+             key="planned_meal.saved:" + plan["id"])
+    return {"planned_meal_id": plan["id"], "leftover_of_id": plan["leftover_of_id"], "problem": None, "reason": None}
+
+
+def _unplannable(connection, actor, plan):
+    """A fixed code and the words for what keeps leftovers from being planned, or None."""
+    if plan["meal_id"] and not one(connection, "SELECT id FROM meals WHERE id = :id AND household_id = :household",
+                                   id=plan["meal_id"], household=plan["household_id"]):
+        return "meal_deleted", "This saved meal was deleted, so its leftovers were not planned"
+    if plan["recipe_id"] and read_recipe(connection, actor, plan["recipe_id"]).get("archived"):
+        return "recipe_archived", "This recipe is archived, so its leftovers were not planned"
+    if _full(connection, plan):
+        return "day_full", f"That day already holds {DAY_LIMIT} planned meals, so the leftovers were not planned"
+    return None
 
 
 def edit(engine, actor, identity, payload):

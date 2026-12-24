@@ -24,9 +24,9 @@ def install(app, authenticate, engine, clock):
         return meal_completion.complete(engine, actor, cook_session_id, payload, clock)
 
     @app.get("/api/cook-records/meals")
-    def list_meal_cook_records(recipe_id: str | None = None, actor=Depends(authenticate)):
+    def list_meal_cook_records(recipe_id: str | None = None, meal_id: str | None = None, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return {"cook_records": meal_completion.history(connection, actor, recipe_id)}
+            return {"cook_records": meal_completion.history(connection, actor, recipe_id, meal_id)}
 
     @app.get("/api/cook-records/meals/{record_id}")
     def get_meal_cook_record(record_id: str, actor=Depends(authenticate)):

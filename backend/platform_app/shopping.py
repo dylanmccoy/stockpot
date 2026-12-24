@@ -174,6 +174,14 @@ def add(c, actor, wanted, operation_id, *, added_from: Reason = "typed"):
     return items(c, actor, added)
 
 
+def add_ran_out(c, actor, foods, operation_id):
+    """Put foods that ran out on the list, given as IDs in use and names. Returns the new item of each, or None if it was listed."""
+    now = datetime.now(timezone.utc).isoformat()
+    is_listed = listed(c, actor, food_redirects.saved(c, actor["household_id"]))
+    return [None if is_listed(name, food) else _insert(
+        c, actor, {**dict.fromkeys(WANTED), "food_id": food, "name": name}, operation_id, "ran_out", now) for food, name in foods]
+
+
 def _insert(c, actor, stored, operation_id, added_from, now, found=None):
     """One new item with these columns, what the app found for it, and an empty value in the others."""
     identity = uid()

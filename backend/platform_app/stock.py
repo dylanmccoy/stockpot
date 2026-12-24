@@ -133,6 +133,35 @@ def balance(c, household, food, unit, state="", basis=""):
                  if (row["unit"], row["state"], row["basis"]) == (unit, state, basis)), None)
 
 
+def as_tracked(c, household, food, tracking):
+    """How a food is tracked and each balance that counts that way. A row from another way of tracking is left out."""
+    mode = setting(c, household, food, tracking)[0]
+    held = balances(c, household, food, tracking.redirects) if mode in ("quantity", "presence") else []
+    return {"mode": mode, "stock": [
+        {**{name: row[name] for name in ("unit", "state", "basis", "value", "version")}, **{name: bool(row[name]) for name in ("estimated", "stale")}}
+        for row in held if (row["unit"] == "presence") == (mode == "presence")]}
+
+
+def run_out(c, actor, food, tracking, *, operation_id, reason):
+    """Say that nothing is left of a food, in every unit, form and package, and return each entry that this wrote.
+
+    What already says so for certain stays as it is. A counted food without a balance has nothing to change.
+    """
+    now, entries = as_tracked(c, actor["household_id"], food, tracking), []
+    presence = now["mode"] == "presence"
+    unchecked = [{"unit": "presence", "state": "", "basis": "", "value": "unknown", "estimated": False, "stale": False, "version": 0}]
+    for held in now["stock"] or (unchecked if presence else []):
+        if not held["stale"] and not held["estimated"] and (held["value"] == "out" if presence else not Fraction(held["value"])):
+            continue
+        place = {name: held[name] for name in ("unit", "state", "basis")}
+        _, written = write(c, actor, Change(operation_id=operation_id, food_id=food, action="recalibrate", version=held["version"],
+                                            presence="out" if presence else None, reason=reason, **place),
+                           None if presence else Fraction(), tracking)
+        entries += [{"id": each["id"], **place, "before": each.get("before", held["value"]), "after": each.get("after", "out")}
+                    for each in written]
+    return entries
+
+
 def recent(c, household, food):
     """What is on hand of one food and its latest changes, also those made to a food merged into it."""
     redirects = food_redirects.saved(c, household)

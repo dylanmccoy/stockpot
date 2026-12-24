@@ -51,7 +51,7 @@ Zone = Annotated[str, AfterValidator(_zone)]
 
 
 def read(connection, actor, today, time_zone):
-    calendar = _Calendar(date.fromisoformat(today), ZoneInfo(time_zone))
+    calendar = Calendar(date.fromisoformat(today), ZoneInfo(time_zone))
     plans = planned_meals.between(connection, actor, today, (calendar.today + timedelta(WEEK_DAYS - 1)).isoformat())
     saved = meals.every(connection, actor, {plan["meal_id"] for plan in plans} - {None})
     sessions = {plan["cook_session_id"] for plan in plans if plan["status"] == "cooking"}
@@ -90,7 +90,7 @@ def read(connection, actor, today, time_zone):
 
 
 @dataclass(frozen=True)
-class _Calendar:
+class Calendar:
     """The days as the cook sees them. Stored times are in UTC."""
 
     today: date

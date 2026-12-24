@@ -4136,6 +4136,15 @@ export interface components {
                 [key: string]: components["schemas"]["platform_app__plan_lines__Selection"];
             };
         };
+        /** DishAnswer */
+        DishAnswer: {
+            /** Note */
+            note?: string | null;
+            /** Rating */
+            rating?: (5 | 3 | 1) | null;
+            /** Scope Id */
+            scope_id: string;
+        };
         /** Document */
         Document: {
             /** Components */
@@ -4575,6 +4584,23 @@ export interface components {
             theme: "device" | "light" | "dark";
             /** Version */
             version: number;
+        };
+        /**
+         * Leftovers
+         * @description Portions of one dish, or of the whole saved meal when `scope_id` is null.
+         */
+        Leftovers: {
+            /** Planned On */
+            planned_on: string;
+            /** Portions */
+            portions: number;
+            /** Scope Id */
+            scope_id: string | null;
+            /**
+             * Slot
+             * @enum {string}
+             */
+            slot: "breakfast" | "lunch" | "dinner" | "snack";
         };
         /** Line */
         Line: {
@@ -6148,12 +6174,18 @@ export interface components {
         platform_app__meal_completion__Complete: {
             /** Deduct */
             deduct: boolean;
+            /** Dishes */
+            dishes?: components["schemas"]["DishAnswer"][];
             /** Edits */
             edits: components["schemas"]["platform_app__meal_completion__Edit"][];
+            /** Leftovers */
+            leftovers?: components["schemas"]["Leftovers"][];
             /** Operation Id */
             operation_id: string;
             /** Outputs */
             outputs?: components["schemas"]["platform_app__meal_outputs__Output"][];
+            /** Ran Out */
+            ran_out?: string[];
             /** Review Id */
             review_id: string;
             /** Version */
@@ -6166,7 +6198,7 @@ export interface components {
         platform_app__meal_completion__Edit: {
             /**
              * Accept Estimate
-             * @default false
+             * @default true
              */
             accept_estimate?: boolean;
             /** Amount */
@@ -7264,6 +7296,7 @@ export interface operations {
         parameters: {
             query?: {
                 recipe_id?: string | null;
+                meal_id?: string | null;
             };
             header?: {
                 authorization?: string | null;

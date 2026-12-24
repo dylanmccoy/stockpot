@@ -723,8 +723,9 @@ def test_the_number_of_queries_does_not_grow(platform):
     assert counts[0] == counts[1] < 100
 
 
+@pytest.mark.alone
 def test_a_full_week_answers_in_time(platform):
-    """B11B-A17. The best of three reads, since other tests run beside this one."""
+    """B11B-A17. The best of three reads."""
     alice = platform.register()
     fill(platform, 0, 300)
     recipes = alice.get("/api/recipes").json()["recipes"][:21]

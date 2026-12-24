@@ -8,7 +8,7 @@ reviews and records it, in one go or part by part, and closes it with `close` on
 `cook_start` starts one, or goes on with one, and `cook_steps` says where the cook is.
 
 Every write raises the one `version`, apart from opening a cook review, which changes no progress. A timer write takes any
-version, because the timer's own state decides. `checks_version` is the version that last changed a check, so a
+version, because the timer's own state decides. So does recording, because its cook review decides. `checks_version` is the version that last changed a check, so a
 client can tell a changed check from a changed timer. `schedule_version` does the same for the schedule,
 which only the writes that save it and `read` return. The server's clock decides when a timer is overdue.
 That is worked out on each read and never stored, and pausing guidance leaves every timer alone.
