@@ -339,8 +339,8 @@ def recorded_parts(connection, actor, identities):
         session = found.setdefault(row["id"], meal_plan.Recorded(frozenset(json.loads(row["recorded"]))))
         uses = {tuple(use["path"]): use for use in json.loads(row["uses"])}
         made = {path: use for path, use in uses.items() if use["batch_id"] in session.scopes}
-        session.made[row["dish_id"]] = component_batches.Made(
-            frozenset(made), frozenset(use["recipe_id"] for use in made.values()), frozenset(uses))
+        session.made[row["dish_id"]] = component_batches.Made(*(
+            frozenset((path, use["recipe_id"]) for path, use in each.items()) for each in (made, uses)))
         # A use inside a recorded batch took its stock with that batch.
         session.waiting[row["dish_id"]] = [
             (draw_down.BalanceKey(use["supply"]["food"]["id"], *(share[name] for name in ("unit", "state", "basis"))), Fraction(share["amount"]))

@@ -38,15 +38,20 @@ class _TooManyPaths(Exception):
 
 @dataclass(frozen=True)
 class Made:
-    """The linked recipes that a cook of one dish has recorded. Nothing below them is needed anymore."""
+    """The linked recipes that a cook of one dish has recorded. Nothing below them is needed anymore.
 
-    paths: frozenset = frozenset()
-    # What a link leads to and where the cook planned one, for a link that somebody replaced since.
-    recipes: frozenset = frozenset()
-    planned: frozenset = frozenset()
+    Each link is its path with the recipe it leads to, since the same link can be changed to another recipe.
+    """
+
+    recorded: frozenset = frozenset()
+    # Every link that the cook started with, recorded or not.
+    started: frozenset = frozenset()
 
     def covers(self, path, recipe_id):
-        return path in self.paths or path not in self.planned and recipe_id in self.recipes
+        """Whether this link was made. One that came since was if any link to its recipe was."""
+        if (path, recipe_id) in self.started:
+            return (path, recipe_id) in self.recorded
+        return any(recipe_id == made for _, made in self.recorded)
 
 
 @dataclass(frozen=True)

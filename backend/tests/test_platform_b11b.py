@@ -1073,6 +1073,24 @@ def test_a_recorded_linked_recipe_can_be_edited(platform, as_meal):
     only_the_egg()
 
 
+def test_a_link_to_another_recipe_is_still_to_be_made(platform):
+    """The sauce was made. Then the same link is changed to pesto, and back to the sauce."""
+    alice = platform.register()
+    quantity_mode(alice, RICE)
+    output = [{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}}]
+    sauce, pesto = cook(alice, "Sauce", butter("100"), outputs=output), cook(alice, "Pesto", rice("50"), outputs=output)
+    pasta = cook(alice, "Pasta", eggs(), components=[use(sauce, "100")])
+    session = cooking(alice, pasta)
+    link(alice, planned(alice, pasta), session=session["id"])
+    record(alice, session, scopes(alice, session)[1])
+    kept = pasta["document"]["components"][0]["id"]
+    pasta = edit(alice, pasta, "pesto", components=[{**use(pesto, "100"), "id": kept}])
+    assert week(alice) == [("Pasta", "missing", ["Egg", "Jasmine rice"], [])]
+    assert soon(alice) == [("Egg", "short", FRIDAY), ("Jasmine rice", "short", FRIDAY)]
+    edit(alice, pasta, "sauce", components=[{**use(sauce, "100"), "id": kept}])
+    assert week(alice) == [("Pasta", "missing", ["Egg"], [])]
+
+
 def test_a_recorded_linked_recipe_still_takes_its_stock(platform):
     """40 g of sauce was there, so the cook made only the other 60 g."""
     alice = platform.register()

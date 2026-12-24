@@ -128,7 +128,7 @@ def resolve(connection, actor, payload, keeping=None):
     return work_out(component_batches.Household(connection, actor), _open(connection, actor, payload), keeping)
 
 
-@dataclass(frozen=True)
+@dataclass
 class Recorded:
     """What a cook has recorded already of the dishes it makes."""
 
@@ -139,11 +139,12 @@ class Recorded:
     waiting: dict = field(default_factory=dict)
 
 
-def work_out(household, dishes, keeping=None, done=Recorded()):
+def work_out(household, dishes, keeping=None, done=None):
     """The plan for these dishes. It queries nothing for a household whose `read_all` has run.
 
-    What is `done` asks for nothing.
+    What is `done`, as `Recorded`, asks for nothing.
     """
+    done = done or Recorded()
     expansions, shelf = component_batches.expand_together(household, [
         component_batches.Root(dish.asked.recipe_id, dish.document, Fraction(dish.scale), dish.asked.linked_choices(),
                                dish.asked.id, done.made.get(dish.asked.id, component_batches.Made())) for dish in dishes])
