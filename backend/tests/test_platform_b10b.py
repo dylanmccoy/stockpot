@@ -4,20 +4,21 @@ import sqlite3
 
 import pytest
 
-from tests.platform_fixtures import cook_session, dish_of, platform, stock
+from tests.platform_fixtures import (cook_session, discard_success, dish_of, installation, platform, race_writes, restore_backup,
+                                     stock)
 from tests.test_platform_b07 import kitchen, noon
 from tests.test_platform_b10a import (DAY, FLOUR, Dinner, finish, finished, history, on_list, ranged, rest, said, saved_meal, spoken, summary)
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, presence, quantity_mode, recount, track
-from tests.test_platform_e05a import everything, rows
+from tests.test_platform_e05a import archive, everything, purge, removal, rows
 from tests.test_platform_e05b import BUTTER, OIL, butter, choice, cook, line
 from tests.test_platform_e07a import abandon, as_checks, check, member, opened, step
 from tests.test_platform_e07b import start as start_timer, write
-from tests.test_platform_e09a import RECORDS, URL, balance, change, refused, toast
+from tests.test_platform_e09a import RECORDS, URL, balance, change, events, refused, toast
 from tests.test_platform_e09b import Kitchen, review, split
 from tests.test_platform_exact_amounts import flour, measurement, session_of
-from tests.test_platform_h06 import change as change_plan, drop, from_meal, link, listed as planned, plan, shown as shown_plan
-from tests.test_platform_h07 import add, change as change_item, listed as shopping, remove, tick, untick
+from tests.test_platform_h06 import change as change_plan, changed, drop, from_meal, link, listed as planned, plan, shown as shown_plan
+from tests.test_platform_h07 import add, change as change_item, failing, listed as shopping, remove, tick, untick
 from tests.test_platform_h09 import buy
 from tests.test_platform_p13b2 import Kitchen as Splitting
 
@@ -833,3 +834,249 @@ def test_a_saved_meal_can_be_gone(platform):
     session = from_meal(client, monday, "monday cook")
     undone(client, finished(client, session, review(client, session, operation="monday review"), "monday"), "monday undo")
     assert delete_meal(client, monday, "too soon").status_code == 409
+
+
+# Two at once
+
+
+def in_order(platform, order, **calls):
+    """Both writes, in this order or at once. Returns their replies by name."""
+    if order == "race":
+        return dict(zip(calls, race_writes(platform.app.state.engine, *calls.values())))
+    return {name: calls[name]() for name in (order, *(calls.keys() - {order}))}
+
+
+def test_two_people_undo_at_once(platform):
+    evening = Dinner(platform.register())
+    client, mia = evening.client, member(platform)
+    record = evening.press().json()["cook_record"]
+    replies = race_writes(platform.app.state.engine, lambda: undo(client, record, "mine"), lambda: undo(mia, record, "theirs"))
+    won, lost = sorted(replies, key=lambda each: each.status_code)
+    assert won.status_code == 200, won.text
+    assert refused(lost, 409, "already_closed")["cook_session_id"] == won.json()["id"]
+    assert len(client.get(URL).json()["cook_sessions"]) == 1 and evening.kitchen.stock() == ("1000", "0")
+
+
+def test_two_devices_undo_once(platform):
+    evening = Dinner(platform.register())
+    phone = platform.login()
+    record = evening.press().json()["cook_record"]
+    left, right = race_writes(platform.app.state.engine, lambda: undo(evening.client, record), lambda: undo(phone, record))
+    assert (left.status_code, right.status_code) == (200, 200) and left.json() == right.json()
+    assert len(rows(platform, "SELECT 1 FROM cook_sessions")) == 2 and evening.kitchen.stock() == ("1000", "0")
+
+
+ORDERS = pytest.mark.parametrize("order", ["undo", "other", "race"])
+
+
+@ORDERS
+@pytest.mark.parametrize("level", [False, True])
+def test_undo_and_a_purchase(platform, order, level):
+    client = platform.register()
+    mia = member(platform)
+    presence(client, BUTTER, "low") if level else count(client, BUTTER, "100")
+    item, = add(mia, {"name": "Butter", "food_id": BUTTER, "amount": "250", "unit": "g"})
+    ticked = tick(mia, item).json()
+    record = butter_gone(client, ran_out=[BUTTER])
+    replies = in_order(platform, order, undo=lambda: undo(client, record), other=lambda: mia.post("/api/shopping-list/receive", json={
+        "operation_id": "buy", "items": [{"id": item["id"], "version": ticked["version"]}]}))
+    assert replies["other"].is_success and replies["other"].json()["left_items"] == []
+    if not level:
+        assert replies["undo"].is_success and balance(client) == [("350", False)]
+        return
+    assert order == "race" or replies["undo"].is_success == (order == "undo")
+    if not replies["undo"].is_success:
+        assert refused(replies["undo"], 409, "undo_refused")["problem"] == "changed"
+    assert balance(client) == [("available", False)]
+
+
+@ORDERS
+def test_undo_and_a_count(platform, order):
+    client = platform.register()
+    mia = member(platform)
+    count(client, BUTTER, "100")
+    record = butter_gone(client)
+    replies = in_order(platform, order, undo=lambda: undo(client, record), other=lambda: mia.post("/api/stock/change", json={
+        "operation_id": "count", "food_id": BUTTER, "action": "recalibrate", "version": 2, "amount": "55", "unit": "g", "reason": "Counted"}))
+    assert order == "race" or replies[order].is_success
+    if replies["undo"].is_success:
+        refused(replies["other"], 409, "stock_changed")
+        assert balance(client) == [("100", False)]
+    else:
+        assert refused(replies["undo"], 409, "undo_refused")["problem"] == "counted"
+        assert replies["other"].is_success and balance(client) == [("55", False)]
+
+
+@ORDERS
+def test_undo_and_a_merge(platform, splitting, order):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    splitting.stock(a, "100")
+    splitting.stock(b, "150")
+    record = pressed(splitting, (a, "20"))
+    body = splitting.reviewed(a, b)
+    replies = in_order(platform, order, undo=lambda: undo(splitting.client, record), other=lambda: splitting.confirm(body))
+    assert order == "race" or replies[order].is_success
+    if replies["undo"].is_success:
+        refused(replies["other"], 409, "preview_changed")
+        assert (splitting.on_hand(a), splitting.on_hand(b)) == ("100", "150")
+    else:
+        assert refused(replies["undo"], 409, "undo_refused")["problem"] == "merged"
+        assert replies["other"].is_success and splitting.on_hand(b) == "230"
+
+
+@ORDERS
+def test_undo_and_a_change_of_the_leftovers(platform, order):
+    client = platform.register()
+    mia = member(platform)
+    session = cook_session(client, [dish_of(cook(client, "Curry"), id="dish")])
+    record = finished(client, session, review(client, session), leftovers=[rest()])
+    saved = leftovers_of(client, record)
+    replies = in_order(platform, order, undo=lambda: undo(client, record), other=lambda: change_plan(mia, saved, portions=1))
+    assert replies["undo"].is_success and (order == "race" or replies["other"].is_success == (order == "other"))
+    kept = replies["undo"].json()["kept"]
+    if replies["other"].is_success:
+        assert [each["id"] for each in kept] == [saved["id"]] and leftovers_of(client, record)["portions"] == 1
+    else:
+        assert replies["other"].status_code == 404 and kept == [] and planned(client, DAY, DAY) == []
+
+
+@ORDERS
+def test_undo_and_another_done(platform, order):
+    client = platform.register()
+    mia = member(platform)
+    count(client, BUTTER, "100")
+    record = butter_gone(client)
+    other = cook_session(mia, [dish_of(cook(mia, "Rice", butter("10")), id="dish")], "other")
+    shown = review(mia, other, operation="other review")
+    replies = in_order(platform, order, undo=lambda: undo(client, record), other=lambda: finish(mia, other, shown, "other"))
+    assert replies["undo"].is_success and (order == "race" or replies["other"].is_success == (order == "other"))
+    if replies["other"].is_success:
+        assert balance(client) == [("90", False)]
+    else:
+        refused(replies["other"], 409, "stock_changed")
+        assert balance(client) == [("100", False)]
+
+
+# Shared criteria
+
+
+def test_only_the_household_takes_a_cook_back(platform):
+    evening = Dinner(platform.register())
+    record = evening.press().json()["cook_record"]
+    bob, guest = platform.register("bob"), platform.client()
+    before = everything(platform)
+    for client, status, code in ((guest, 401, "sign_in_required"), (bob, 404, "not_found")):
+        refused(undo(client, record), status, code)
+        refused(client.post(f"{RECORDS}/{record['id']}/undo/preview", json={}), status, code)
+    refused(undo(evening.client, {"id": "unknown"}), 404, "not_found")
+    refused(evening.client.post(f"{RECORDS}/unknown/undo/preview", json={}), 404, "not_found")
+    assert everything(platform) == before
+
+
+@pytest.mark.parametrize("body", [{}, {"operation_id": ""}, {"operation_id": "internal:undo"}, {"operation_id": "undo", "version": 1}])
+def test_a_malformed_undo_changes_nothing(platform, body):
+    client = platform.register()
+    record = butter_gone(client)
+    before = everything(platform)
+    assert client.post(f"{RECORDS}/{record['id']}/undo", json=body).status_code == 422
+    assert client.post(f"{RECORDS}/{record['id']}/undo/preview", json={"version": 1}).status_code == 422
+    assert everything(platform) == before
+
+
+@pytest.mark.parametrize("then", ["recorded", "abandoned"])
+def test_a_repeated_undo_returns_the_first_answer(platform, then):
+    evening = Dinner(platform.register())
+    client = evening.client
+    record = evening.press().json()["cook_record"]
+    discard_success(lambda: undo(client, record))
+    first = undone(client, record)
+    if then == "recorded":
+        refused(undo(client, again(client, first)), 409, "key_reused")
+    else:
+        assert abandon(client, first["id"], 1).status_code == 200
+    before = everything(platform)
+    assert undone(client, record) == first and everything(platform) == before
+
+
+def crowded(platform):
+    """A dinner whose undo writes one of everything: estimates and counts given back, two plans, two leftovers and two list items."""
+    client = platform.register()
+    quantity_mode(client, OIL)
+    count(client, OIL, "100")
+    recount(client, OIL)
+    evening = Dinner(client, line("5 g olive oil", choice("olive oil", OIL, "5")))
+    assert check(client, evening.session["id"], 1, ("pizza", "step", step(evening.pizza))).status_code == 200
+    link(client, plan(client, "salad", recipe_id=evening.salad["id"]), "salad", session=evening.session["id"])
+    evening.body["ran_out"].append(OIL)
+    return evening, evening.press(version=2).json()["cook_record"]
+
+
+def test_a_failed_undo_leaves_nothing(platform):
+    evening, record = crowded(platform)
+    client = evening.client
+    before = everything(platform)
+    assert failing(platform, lambda: undo(client, record)) > 25
+    assert undo(client, record).is_success
+    assert {"stock_balances", "stock_changes", "shopping_items", "planned_meals", "meal_cook_undos", "cook_sessions", "cook_session_pins",
+            "cook_session_checks", "observations", "operations"} <= changed(before, everything(platform))
+    assert evening.kitchen.stock() == ("1000", "0") and grams(client, BUTTER) == ("100", False, False)
+    assert grams(client, OIL) == ("100", False, True)
+
+
+def test_an_undo_is_observed_once(platform):
+    evening, record = crowded(platform)
+    client = evening.client
+    taught = client.get("/api/learning").json()
+    known = len(events(platform, ""))
+    discard_success(lambda: undo(client, record))
+    undone(client, record)
+    found = events(platform, "")[known:]
+    actions = sorted(event["action"] for _, event in found)
+    assert actions == ["cook.undo", *["planned_meal.cook"] * 2, *["planned_meal.deleted"] * 2, *["shopping.item_removed"] * 3]
+    assert all(event["choice"] == "deliberate" for _, event in found) and "More lime" not in json.dumps(found)
+    assert client.get("/api/learning").json() == taught
+
+
+def test_an_undone_cook_survives_restart_and_restore(tmp_path):
+    path, restored = tmp_path / "platform.sqlite", tmp_path / "restored.sqlite"
+    with installation(path) as instance:
+        evening = Dinner(instance.register())
+        record = evening.press().json()["cook_record"]
+        copy = undone(evening.client, record)
+        before, kept = everything(instance), evening.client.get(f"{RECORDS}/{record['id']}").json()
+    restore_backup(path, restored)
+    for place in (path, restored):
+        with installation(place) as instance:
+            assert {name for name, found in everything(instance).items() if before[name] != found} <= {"sessions"}
+            client = instance.login()
+            assert client.get(f"{RECORDS}/{record['id']}").json() == kept
+            now = opened(client, copy["id"])
+            assert now["answers"] == copy["answers"] and now["snapshot"]["undone_record_id"] == record["id"]
+            assert strip(again(client, copy)) == strip(record)
+
+
+def test_the_recipe_of_an_undone_cook_is_not_removed(platform):
+    client = platform.register()
+    made = cook(client, "Curry")
+    session = cook_session(client, [dish_of(made, id="dish")])
+    copy = undone(client, finished(client, session, review(client, session)))
+    assert abandon(client, copy["id"], 1).status_code == 200
+    archive(client, made)
+    look = removal(client, made)
+    assert look["blocked_reason"]
+    before = everything(platform)
+    assert purge(client, made, look["preview_digest"], "purge").status_code == 409
+    assert everything(platform) == before
+
+
+def test_returned_stock_makes_a_recipe_ready_again(platform):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    made = cook(client, "Toast", butter("60"))
+    ready = client.get(f"/api/recipe-summaries/{made['id']}").json()
+    assert ready["status"] == "ready"
+    session = cook_session(client, [dish_of(made, id="dish")])
+    record = finished(client, session, review(client, session), ran_out=[BUTTER])
+    assert client.get(f"/api/recipe-summaries/{made['id']}").json()["status"] == "missing"
+    undone(client, record)
+    assert client.get(f"/api/recipe-summaries/{made['id']}").json() == ready

@@ -75,10 +75,10 @@ def history(client, **query):
 class Dinner:
     """Pizza of 1 kg of fresh dough and a salad with an estimate, both cooked at once. The pizza was planned."""
 
-    def __init__(self, client):
+    def __init__(self, client, *lines):
         self.client = client
         count(client, BUTTER, "100")
-        self.salad = cook(client, "Salad", ranged())
+        self.salad = cook(client, "Salad", ranged(), *lines)
         self.kitchen = Kitchen(client, dish_of(self.salad, id="salad"))
         self.pizza, self.session = self.kitchen.pizza, self.kitchen.session
         planned_pizza = plan(client, recipe_id=self.pizza["id"])
