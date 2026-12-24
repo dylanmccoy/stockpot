@@ -112,6 +112,13 @@ def preview(connection, actor, payload, keeping=None):
     return {**state, "plan": plan, "preview_digest": _digest(connection, actor, plan) if plan else None}
 
 
+def as_it_is(connection, actor, payload):
+    """The plan of dishes that nobody reviewed, with its digest. Stock and open questions never refuse it."""
+    redirects = food_redirects.saved(connection, actor["household_id"])
+    plan = food_redirects.live_picks(redirects, resolve(connection, actor, payload))
+    return plan, _digest(connection, actor, plan)
+
+
 def resolve(connection, actor, payload, keeping=None):
     """Every included dish of a ready plan, resolved together."""
     dishes = _open(connection, actor, payload)

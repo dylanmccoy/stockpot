@@ -63,6 +63,8 @@ steps:
 
 `servings` is how many people one batch serves, a whole number from 1 to 1,000. `total_minutes` is the time from start to finish, a whole number from 1 to 10,080, which is one week. Both are optional. A missing or null value means nobody gave it, never zero, and an export leaves it out.
 
+An ingredient's `interpretation` may say `automatic: true`. The app then read the line and found its foods by itself when the recipe was saved ([B03A](tickets/B03A.md)), and nobody chose them. It covers every choice of the line. Only `true` is ever stored or exported. A document may send it, but it stays only while the reading is what the app saved or finds itself. Leave it out after changing a reading, and the reading is yours.
+
 The document has no fields yet for attribution, author, URL, single times such as preparing or resting, equipment, notes, tags, cuisine or language. Unknown fields are refused. An imported line with no trustworthy parse remains usable with its original text. Optional engineering data references these same IDs. Full portable export includes approved structure. It leaves out private history and observations.
 
 ### Outputs and linked recipes

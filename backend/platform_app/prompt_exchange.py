@@ -16,11 +16,12 @@ from fastapi import HTTPException
 from pydantic import Field
 import yaml
 
-from platform_app import operations
+from platform_app import automatic_foods, operations
 from platform_app.amount_evidence import MARKER
 from platform_app.conversion import ENGINEERING_VERSION, response_digest, response_errors
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, found, mentioned
+from platform_app.ingredient_models import Interpretation
 from platform_app.interchange import (
     InterchangeError,
     export_document,
@@ -320,7 +321,9 @@ def walk(value, visit, path="", field=None):
 
 def _redacted_export(document: dict[str, Any]):
     """The portable document, the same with each free-text field redacted, and what was removed."""
-    exported = json.loads(export_document(document, "json"))
+    # An automatic reading is not part of the prompt. `_read_response` gives it back.
+    shown = {**document, "ingredients": [automatic_foods.as_unread(line) for line in document.get("ingredients", [])]}
+    exported = json.loads(export_document(shown, "json"))
     removed: list[dict[str, Any]] = []
 
     def visit(path, field, value):
@@ -598,6 +601,11 @@ def _read_response(payload, document, engineering: bool):
         } for path in left])
     if restored:
         parsed = parse_interchange("json", json.dumps(answer, ensure_ascii=False, separators=(",", ":")))
+    automatic = {(line["id"], line["text"]): line["interpretation"] for line in document.get("ingredients", [])
+                 if (line.get("interpretation") or {}).get("automatic")}
+    for line in parsed.ingredients:
+        if line.interpretation is None and (line.id, line.text) in automatic:
+            line.interpretation = Interpretation.model_validate(automatic[line.id, line.text])
     complete = bool(parsed.engineering and parsed.engineering.complete)
     if engineering and complete:
         # As in a saved draft: an impossible allocation opens with blockers rather than failing here.

@@ -71,6 +71,8 @@ export type Interpretation = {
   source_text?: string | null;
   requirements: Requirement[];
   unresolved: string[];
+  /** The server chose its foods from the wording, and nobody has confirmed them. */
+  automatic?: boolean | null;
 };
 
 const unspecified = (): Amount => ({
@@ -1249,8 +1251,10 @@ export function IngredientReview({
           <button
             type="button"
             onClick={() => {
+              // From here on it is the cook's, also when they changed nothing.
+              const { automatic: _mark, ...reviewed } = withoutBlanks(draft);
               onApply({
-                ...withoutBlanks(draft),
+                ...reviewed,
                 source_text: line.text,
                 needs_review: false,
               });

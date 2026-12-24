@@ -292,8 +292,9 @@ test.describe("household measurements", () => {
           unit: "g",
         },
       ]);
+      const { unmatched_foods: _onlyInReplies, ...kept } = recipe;
       expect(await get("/recipes/" + recipe.id)).toEqual({
-        ...recipe,
+        ...kept,
         scale: "1",
         step_details: [],
       });

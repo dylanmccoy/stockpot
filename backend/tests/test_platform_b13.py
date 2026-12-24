@@ -17,7 +17,7 @@ from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_benchmark import compare
 from platform_app.ingredient_parser import VERSION, interpret
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform
+from tests.platform_fixtures import platform, unread_lines
 
 BACKEND = Path(__file__).parents[1]
 CORPORA = [json.loads((BACKEND / "tests/fixtures" / name).read_text(encoding="utf-8"))
@@ -369,7 +369,7 @@ def test_the_route_reads_and_writes_nothing(platform, alice):
 
 
 @pytest.mark.parametrize("line", ["1 cup flour (120 g)", "juice of 1 lemon", "1/2 cup butter, melted and cooled", "2 cups flour"])
-def test_every_reader_agrees(alice, line):
+def test_every_reader_agrees(alice, unread_lines, line):
     shown = read(alice, line)
     view = propose(alice, save(alice, line))
     assert view["frozen"]["reading"] == shown
@@ -392,7 +392,7 @@ def test_saving_a_reading_as_shown_is_no_correction(alice):
         assert corrected(line, read(alice, line)) == []
 
 
-def test_a_repeated_comparison_returns_the_first_reply(alice, monkeypatch):
+def test_a_repeated_comparison_returns_the_first_reply(alice, monkeypatch, unread_lines):
     recipe = save(alice, "a splash of milk")
     first = propose(alice, recipe)
     monkeypatch.setattr(ingredient_backup, "load", lambda: None)
@@ -400,7 +400,7 @@ def test_a_repeated_comparison_returns_the_first_reply(alice, monkeypatch):
     assert propose(alice, recipe) == first
 
 
-def test_saved_readings_stay(alice):
+def test_saved_readings_stay(alice, unread_lines):
     line = "1/2 cup butter, melted and cooled"
     recipe = save(alice, line, reading=interpret(line).model_dump(), food=BUTTER)
     url = f"/api/recipes/{recipe['id']}"

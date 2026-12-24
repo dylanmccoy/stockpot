@@ -194,10 +194,7 @@ test("checks and timers on two devices never block each other", async ({
       device.getByRole("region", { name: "Changed on another device" }),
     ).toHaveCount(0);
 
-  // Both act on the same timer. The second is told, and changes nothing.
-  await button(other, "Cancel Boil").click();
-  await expect(other.getByText(/changed in the meantime/)).toBeVisible();
-  await expect(timers(other)).toContainText(/Paused with/);
+  // Both act on the same timer. Its own state decides, and a paused one can be cancelled.
   await button(other, "Cancel Boil").click();
   await expect(timers(other)).toContainText("No timers.");
   await button(page, "Resume Boil").click();

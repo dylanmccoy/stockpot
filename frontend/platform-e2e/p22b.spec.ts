@@ -102,7 +102,7 @@ test("review and approve parts", async ({ signedInPage: page }) => {
 });
 
 test("retry one part", async ({ signedInPage: page }) => {
-  const line = "2 cups flour";
+  const line = "2 cups flour, sifted twice";
   await openRecipe(page, line);
   const panel = await review(page, line);
   await expect(

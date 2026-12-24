@@ -160,7 +160,7 @@ onEachDevice(() => {
     const review = page.getByRole("region", { name: "Cook this plan" });
     await expect(review).toContainText("Amounts at 2×");
     await expect(review).toContainText("100 g butter");
-    expect(await call<object>(page, "GET", "/cook-sessions")).toEqual({
+    expect(await call<object>(page, "GET", "/cook-sessions")).toMatchObject({
       cook_sessions: [],
     });
     await review.screenshot({

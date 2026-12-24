@@ -201,18 +201,18 @@ def test_refused_transitions_change_nothing(kitchen, noon, time, state, legal):
 
 
 def test_pause_and_cancel_race_one_version(kitchen):
+    """Both name version 2. The timer's own state decides, so a pause still lets the cancel through."""
     a, b = kitchen.register(), kitchen.login()
     identity, timer, _ = timing(a)
-    replies = race_writes(kitchen.app.state.engine, lambda: on(a, identity, timer, "pause", 2),
-                          lambda: on(b, identity, timer, "cancel", 2))
-    assert sorted(reply.status_code for reply in replies) == [200, 409]
-    won = next(reply for reply in replies if reply.status_code == 200).json()
-    detail = refusal(next(reply for reply in replies if reply.status_code == 409), "cook_session_changed")
-    assert detail == {"code": "cook_session_changed", "message": detail["message"], **{
-        name: won[name] for name in ("version", "checks", "checks_version", "paused_at", "timers", "cook_records",
-                                        "schedule_version", "guidance", "task_progress")}}
-    assert (won["version"], [t["state"] for t in won["timers"]]) in ((3, ["paused"]), (3, []))
-    assert opened(a, identity)["version"] == 3
+    paused, cancelled = race_writes(kitchen.app.state.engine, lambda: on(a, identity, timer, "pause", 2),
+                                    lambda: on(b, identity, timer, "cancel", 2))
+    assert cancelled.status_code == 200 and cancelled.json()["timers"] == []
+    if paused.status_code == 200:
+        assert (paused.json()["version"], cancelled.json()["version"]) == (3, 4)
+    else:
+        detail = refusal(paused, "wrong_state")
+        assert (detail["timer_id"], detail["status"], cancelled.json()["version"]) == (timer, "cancelled", 3)
+    assert opened(a, identity)["version"] == cancelled.json()["version"]
 
 
 def test_a_key_belongs_to_one_timer(kitchen):

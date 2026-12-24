@@ -774,9 +774,10 @@ def test_approval_pins_once(platform):
     assert (stale.status_code, stale.json()["detail"]["version"]) == (409, 3)
     assert rows(platform) == before
     done = approve(alice, source, 3)
-    assert set(done.json()) == {"id", "state", "version", "recipe_id", "revision_id"}
+    assert set(done.json()) == {"id", "state", "version", "recipe_id", "revision_id", "unmatched_foods"}
     saved = rows(platform, "operations")
-    assert approve(alice, source, 3).json() == approve(phone, source, 3, "another").json() == done.json()
+    assert approve(alice, source, 3).json() == done.json()
+    assert approve(phone, source, 3, "another").json() == {**done.json(), "unmatched_foods": 0}  # It saved nothing.
     assert rows(platform, "operations") == saved and len(alice.get("/api/recipes").json()["recipes"]) == 1
     late = edit(alice, source, "Changed", 3, "late")
     assert late.status_code == 409 and transcript(alice, source)["text"] == PANCAKES

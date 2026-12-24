@@ -123,12 +123,14 @@ test("a cooking plan and a grocery list saved without a reply reopen as saved", 
 
   await loseNextSave(/\/cooking-plan$/);
   await page.getByRole("button", { name: "Open cooking plan" }).click();
-  await page.getByLabel("Cooking scale").fill("2");
+  await page.getByLabel("Cooking scale", { exact: true }).fill("2");
   await page.getByRole("button", { name: "Save cooking plan" }).click();
   await expect(page.getByRole("alert").first()).toBeVisible();
   await reopenPlan();
   await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Cooking scale")).toHaveValue("2");
+  await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue(
+    "2",
+  );
   await expect(page.getByRole("region", { name: "Plan conflict" })).toHaveCount(
     0,
   );
@@ -159,14 +161,16 @@ test("a cooking plan and a grocery list saved without a reply reopen as saved", 
   await page.route(/\/cooking-plan$/, (route) => route.abort("failed"), {
     times: 1,
   });
-  await page.getByLabel("Cooking scale").fill("3");
+  await page.getByLabel("Cooking scale", { exact: true }).fill("3");
   await page.getByRole("button", { name: "Save cooking plan" }).click();
   await expect(page.getByRole("alert").first()).toBeVisible();
   await page.getByRole("button", { name: "Preview plan" }).click();
   await expect(page.getByText(/^Preview updated/)).toBeVisible();
   await page.getByRole("button", { name: "Save cooking plan" }).click();
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-  await expect(page.getByLabel("Cooking scale")).toHaveValue("3");
+  await expect(page.getByLabel("Cooking scale", { exact: true })).toHaveValue(
+    "3",
+  );
 });
 
 /** Lets the server make the next write to `path`, and loses its reply. Returns the keys sent. */

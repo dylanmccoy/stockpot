@@ -237,6 +237,15 @@ class Interpretation(IngredientModel):
     source_text: str | None = Field(default=None, max_length=4000)
     requirements: list[Requirement] = Field(default_factory=list, max_length=30)
     unresolved: list[str] = Field(default_factory=list, max_length=30)
+    # Its foods come from the wording and nobody chose them. `automatic_foods` alone decides whether the mark holds.
+    automatic: bool | None = Field(default=None, strict=True)
+
+    @model_serializer(mode="wrap")
+    def serialize_interpretation(self, handler):
+        data = handler(self)
+        if not self.automatic:
+            data.pop("automatic", None)
+        return data
 
 
 def identify_interpretation(value, previous=None, *, external=False, text=None):
