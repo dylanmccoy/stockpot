@@ -203,7 +203,7 @@ export function AllParts() {
         </Part>
         <Part name="More">
           <More title="Stock history">
-            <p>Added 100 g</p>
+            <p>100 g more, on Monday</p>
           </More>
         </Part>
         <Part name="Tabs">
