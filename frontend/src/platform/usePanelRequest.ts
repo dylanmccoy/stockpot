@@ -54,6 +54,7 @@ export const STALE_CODES = [
   "recipe_changed",
   "recognition_changed",
   "response_changed",
+  "shopping_item_changed",
   "stock_changed",
   "training_consent_changed",
   "transcript_changed",
@@ -62,6 +63,7 @@ export const STALE_CODES = [
 
 /** Every other cause. `refusals.py` on the server lists them. */
 export const OTHER_CODES = [
+  "already_bought",
   "already_closed",
   "already_exists",
   "busy",
