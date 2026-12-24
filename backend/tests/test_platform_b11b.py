@@ -419,9 +419,17 @@ def test_an_uncounted_balance_says_nothing(platform):
     recount(alice, BUTTER)
     change(alice, BUTTER, "recalibrate", "0", "g")
     assert soon(alice) == []
-    planned(alice, cook(alice, "Pie", butter("100")))
-    if entries := read(alice)["buy_soon"]:
-        assert [(each["amount"], each["unit"], each["level"]) for each in entries[0]["left"]] == [("0", "g", 0), (None, "unit", None)]
+
+
+def test_a_balance_that_needs_a_count_comes_last(platform, buy):
+    alice = platform.register()
+    buy(alice, LEMON, "2026-12-01", "2026-12-02", "2026-12-03")
+    change(alice, LEMON, "add", "200", "g")
+    recount(alice, LEMON)
+    change(alice, LEMON, "recalibrate", "0")
+    [entry] = read(alice)["buy_soon"]
+    assert (entry["status"], [(each["amount"], each["unit"], each["level"]) for each in entry["left"]]) == (
+        "due", [("0", "unit", 0), (None, "g", None)])
 
 
 def test_due_starts_on_the_day_of_the_median_gap(platform, buy):
@@ -974,3 +982,16 @@ def test_a_recorded_dish_does_not_stop_the_rest(platform):
 def test_a_typed_amount_past_the_limits_is_left_out(platform, text):
     [item] = add(platform.register(), text)
     assert item["name"] == text and as_added(item)[0] and as_added(item)[1:] == (None,) * 4
+
+
+def test_linked_recipes_count_at_every_depth(platform):
+    alice = platform.register()
+    count(alice, BUTTER, "100")
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}}])
+    pasta = cook(alice, "Pasta", components=[use(sauce, "100")], outputs=[{"label": "Pasta", "yield": {"amount": "1", "unit": "unit"}}])
+    feast = cook(alice, "Feast", components=[use(pasta, "1", "unit")])
+    planned(alice, feast, THURSDAY)
+    planned(alice, feast, FRIDAY)
+    assert soon(alice) == [("Butter", "used_up", FRIDAY)]
+    planned(alice, feast, SATURDAY)
+    assert soon(alice) == [("Butter", "short", SATURDAY)]
