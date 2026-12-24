@@ -94,6 +94,15 @@ def normalize_graph(graph, ingredient_map, step_map, document=None):
     return data
 
 
+def fits_unfinished(graph, ingredient_map, step_map, document):
+    """Whether a graph that `normalize_graph` refused could be saved once it is marked unfinished."""
+    try:
+        normalize_graph(graph.model_copy(update={"complete": False}), ingredient_map, step_map, document)
+    except ValueError:
+        return False
+    return True
+
+
 def check_total(total, line, convention):
     """Refuse a declared total that the line's reading, or its wording when nobody read it, does not say."""
     convention = convention or "us_customary"

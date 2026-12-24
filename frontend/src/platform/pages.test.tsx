@@ -757,6 +757,43 @@ test("taking the other time drops the typed one", async () => {
   expect(screen.queryByText(/Someone changed|Saved/)).toBeNull();
 });
 
+test("a lost reply, then another time", async () => {
+  const { calls } = visit("/settings", {
+    ["GET " + HOUSEHOLD]: inTurn(dinner(3, "18:30"), dinner(5, "20:00")),
+    ["PUT " + HOUSEHOLD]: inTurn(lost, dinner(4, "19:15"), dinner(5, "20:00")),
+  });
+  await typeDinner("19:15");
+  await saveDinner();
+  await screen.findByText(/does not know whether/);
+  await typeDinner("20:00");
+  await saveDinner();
+  expect(await screen.findByText("Saved.")).toBeVisible();
+  expect(await dinnerField()).toHaveValue("20:00");
+  expect(sent(calls, "PUT " + HOUSEHOLD).map(({ body }) => body)).toMatchObject(
+    [
+      { version: 3, dinner_at: "19:15" },
+      { version: 3, dinner_at: "19:15" },
+      { version: 4, dinner_at: "20:00" },
+    ],
+  );
+});
+
+test("a time typed while another one saves", async () => {
+  const slow = held();
+  visit("/settings", {
+    ["GET " + HOUSEHOLD]: dinner(3, "18:30"),
+    ["PUT " + HOUSEHOLD]: slow.route,
+  });
+  await typeDinner("19:15");
+  await saveDinner();
+  await typeDinner("20:00");
+  await slow.answer(dinner(4, "19:15"));
+  expect(
+    await screen.findByText("7:15 PM was saved, but not what you typed since."),
+  ).toBeVisible();
+  expect(await dinnerField()).toHaveValue("20:00");
+});
+
 test("a lost reply, then someone else saved", async () => {
   visit("/settings", {
     ["GET " + HOUSEHOLD]: inTurn(dinner(3, "18:30"), dinner(5, "20:00")),

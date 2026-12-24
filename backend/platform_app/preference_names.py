@@ -5,7 +5,7 @@ from functools import cached_property
 from platform_app import food_redirects
 from platform_app.ingredient_models import requirements
 from platform_app.persistence import execute
-from platform_app.preference_subjects import PERSONAL_UNITS
+from platform_app.preference_subjects import PERSONAL_UNITS, unit_of
 
 BASES = {"purchase": "as bought", "consumption": "as eaten", "usable": "ready to use"}
 ACTIVITIES = {"cooking": "when cooking", "shopping": "when shopping", "inventory": "in stock"}
@@ -62,10 +62,7 @@ class Names:
         if subject == PERSONAL_UNITS:
             return "All foods"
         kind, _, rest = subject.partition(":")
-        shapes = {"food.identity": "identity", "cook.optional": "optional", "purchase.size": "purchase",
-                  "measurement.accounting": "accounting", "measurement.estimate": "estimate",
-                  "display.personal_units": "display"}
-        if shapes.get(self.capability) != kind:
+        if kind not in ("identity", "optional", "purchase", "accounting", "estimate", "display"):
             return self._foods.get(subject) or self._categories.get(subject)
         parts = json.loads(rest)
         if kind == "optional":
@@ -101,7 +98,7 @@ class Names:
         if self.capability == "stock.tracking":
             return TRACKING.get(value)
         if self.capability == "purchase.size":
-            return f"{value} {json.loads(subject.partition(':')[2])[1]}"
+            return f"{value} {unit_of(self.capability, subject)['unit']}"
         return "an estimate" if self.capability == "measurement.estimate" else value
 
 

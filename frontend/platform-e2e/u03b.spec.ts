@@ -269,6 +269,15 @@ test("a chef mode edit that no longer fits the diagram can be saved", async ({
   // Nothing was lost by the refusal, also after a reload.
   await page.reload();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("250 g butter");
+  // Something else is wrong as well. That refusal does not cost the diagram.
+  await button(page, "Save recipe").click();
+  await expect(anyway).toBeVisible();
+  await page.getByLabel("Title").fill("");
+  await anyway.click();
+  await expect(page.getByRole("alert").first()).toBeVisible();
+  await expect(anyway).toHaveCount(0);
+  await expect.poll(() => storedText(page)).toMatch(/complete\\*":true/);
+  await page.getByLabel("Title").fill("Soup");
   await button(page, "Save recipe").click();
   await anyway.click();
   await expect(page.getByText("Revision 2")).toBeVisible();
@@ -521,6 +530,27 @@ for (const [name, path, waits, control, tool] of LATE)
         await expect(used).toBeFocused();
       }
     });
+
+test("a late mode moves no control · what the app learned", async ({
+  signedInPage: page,
+}) => {
+  const choice = { capability: "food.choice", subject: "food:onion" };
+  const value = "food:yellow-onion";
+  await call(page, "POST", "/learning/override", { ...choice, value });
+  const release = await holdMode(page);
+  await page.goto("/preferences");
+  await expect(page.getByText("Loading what the app learned…")).toBeVisible();
+  const used = button(page, "Delete Onion");
+  await expect(used).toBeVisible();
+  await used.focus();
+  const before = (await used.boundingBox())!.y;
+  await release();
+  // It has a line of its own above the button.
+  await expect(page.getByText(/^food:onion = food:yellow-onion/)).toBeVisible();
+  const after = (await used.boundingBox())!.y;
+  expect(Math.abs(after - before)).toBeLessThanOrEqual(1);
+  await expect(used).toBeFocused();
+});
 
 test("signing out clears drafts and a typed dinner time", async ({ page }) => {
   await register(page, { chef: true });

@@ -367,9 +367,10 @@ export function LocalCheckPanel({
                 >
                   {current ? again : first}
                 </button>
-                {reason && <p>{dev ? reason : DONE[task]}</p>}
+                {dev && reason && <p>{reason}</p>}
               </>
             )}
+            {!dev && !underway && reason && <p>{DONE[task]}</p>}
             {dev &&
               !underway &&
               !pending &&

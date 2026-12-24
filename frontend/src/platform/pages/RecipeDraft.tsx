@@ -12,8 +12,7 @@ import { Loading } from "../parts/States";
 import { PromoteGroup } from "../PromoteGroup";
 import { RecipeEditor } from "../RecipeEditor";
 import type { EditRequest } from "../RecipePage";
-import { RequestError } from "../api";
-import { usePanelRequest, whyRefused } from "../usePanelRequest";
+import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   dropConfirmed,
   keptSave,
@@ -112,7 +111,7 @@ export function RecipeDraft({
   } = usePanelRequest();
   const { update } = useVisit();
   const { dev, waiting } = useModeOnPage();
-  /** Chef mode has no tools for a finished diagram that no longer fits what was typed. */
+  /** The save was refused only because the finished diagram no longer fits what was typed. */
   const [unfit, setUnfit] = useState(false);
   const draft = useRecoverableDraft<Recipe | null, Draft>({
     ...recipeDraft,
@@ -137,6 +136,8 @@ export function RecipeDraft({
   const document = draft.value?.document ?? null;
   const changed = useRef(draft.changed);
   changed.current = draft.changed;
+  const newest = useRef(draft.value);
+  newest.current = draft.value;
 
   const run = (action: () => Promise<void>) =>
     runOnce(async () => {
@@ -188,7 +189,7 @@ export function RecipeDraft({
         const latest = await read<Recipe>("/recipes/" + edited.id);
         if (latest) draft.review(latest);
       }
-      setUnfit(failed instanceof RequestError && failed.status === 422);
+      setUnfit(whyRefused(failed)?.code === "diagram_does_not_fit");
       throw failed;
     }
     if (!outcome?.saved) return null;
@@ -203,6 +204,25 @@ export function RecipeDraft({
   async function saveAndClose() {
     const saved = await save();
     if (saved) onDone(saved);
+  }
+  /** Marks the diagram as finished or not, and leaves the rest of the draft as it is now. */
+  function finishDiagram(complete: boolean) {
+    const { document, reason } = newest.current!;
+    const engineering = document.engineering && {
+      ...document.engineering,
+      complete,
+    };
+    draft.change({ document: { ...document, engineering }, reason });
+  }
+  async function saveUnfinished() {
+    finishDiagram(false);
+    try {
+      await saveAndClose();
+    } catch (e) {
+      // Refused for another reason. The next save must not cost the diagram.
+      if (isFinal(e)) finishDiagram(true);
+      throw e;
+    }
   }
   async function saveAndStay() {
     let saved: Recipe | null = null;
@@ -247,20 +267,15 @@ export function RecipeDraft({
       {error && unfit && !dev && graph?.complete && (
         <div>
           <p>
-            The diagram of this recipe may not fit your changes. You can correct
-            it in dev mode, which you turn on in Settings. Your changes stay
-            here meanwhile. Or save now and leave the diagram unfinished. The
-            recipe then shows as text.
+            The diagram of this recipe does not fit your changes. You can
+            correct it in dev mode, which is in Settings. Your changes stay here
+            meanwhile. Or save now and leave the diagram unfinished. The recipe
+            then shows as text.
           </p>
           <button
             type="button"
             disabled={busy}
-            onClick={() => {
-              const engineering = { ...graph, complete: false };
-              const { document } = draft.value!;
-              draft.change({ document: { ...document, engineering }, reason });
-              void run(saveAndClose);
-            }}
+            onClick={() => void run(saveUnfinished)}
           >
             Save with an unfinished diagram
           </button>

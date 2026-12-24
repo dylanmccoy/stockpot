@@ -213,7 +213,7 @@ test("a draft graph in chef mode says where it can be repaired", async () => {
   mockServer();
   show({ recipe: recipe(false), onRepair: vi.fn() }, "chef");
   expect(screen.getByText(/^The diagram of this recipe/)).toHaveTextContent(
-    "It can be repaired in dev mode, which you turn on in Settings.",
+    "It can be repaired in dev mode, which is in Settings.",
   );
   expect(screen.queryByRole("link", { name: /Repair/ })).toBeNull();
   expect(screen.getByText(/Prose/)).toBeInTheDocument();

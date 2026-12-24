@@ -319,7 +319,7 @@ const KINDS: Record<string, [string, object, string]> = {
       value_name: "only whether there is some",
       origin: "explicit_category",
     },
-    "Produceonly whether there is someYou chose this. Change it where you set it, or reset it.",
+    "Produceonly whether there is someYou chose this. It stays until you change it where you set it.",
   ],
   "measurement.accounting": [
     "Units in stock",
@@ -351,6 +351,7 @@ const learnedOf = (capability: string, preferences: object[]) => ({
   active_version: 1,
   versions: [{ version: 1 }],
   preferences: preferences.map((preference) => ({
+    capability,
     value: null,
     value_name: null,
     candidate: null,
@@ -455,4 +456,59 @@ test("changing a learned choice starts from what was learned", async () => {
   fail = false;
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await screen.findByRole("listitem")).toBeVisible();
+});
+
+test("a reset says that what was set elsewhere stays", async () => {
+  request.mockImplementation((path, method) =>
+    method ? {} : learnedOf(path.split("=")[1], [KINDS["stock.tracking"][1]]),
+  );
+  const user = userEvent.setup();
+  renderPanel(<PreferencesPanel />, vi.fn(), "chef");
+  for (const act of ["Reset", "Delete"]) {
+    await user.click(
+      await screen.findByRole("button", { name: act + " Produce" }),
+    );
+    expect(await screen.findByRole("dialog")).toHaveTextContent(
+      /What you chose stays\./,
+    );
+    await user.click(screen.getByRole("button", { name: act }));
+    expect(
+      await screen.findByText(
+        "What the app learned about Produce is forgotten. What you chose stays.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/was reset|was deleted/)).toBeNull();
+  }
+});
+
+test("two choices of one name are told apart, and one from its category says so", async () => {
+  const pack = { subject_name: "Onion", origin: "manual" };
+  const units = [
+    { ...pack, subject: "a", value: "5", value_name: "5 kg" },
+    { ...pack, subject: "b", value: "250", value_name: "250 g" },
+    {
+      subject: "c",
+      subject_name: "Leek",
+      value: "1",
+      value_name: "1 kg",
+      origin: "manual_category",
+    },
+  ];
+  request.mockImplementation((path) => learnedOf(path.split("=")[1], units));
+  const user = userEvent.setup();
+  renderPanel(<PreferencesPanel />, vi.fn(), "chef");
+  await user.selectOptions(
+    screen.getByLabelText("Kind of choice"),
+    "Pack sizes",
+  );
+  expect(
+    await screen.findByRole("button", { name: "Delete Onion, 5 kg" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Delete Onion, 250 g" }),
+  ).toBeVisible();
+  expect(screen.getByText("As for its category.")).toBeVisible();
+  // Nothing of its own can be forgotten.
+  await user.click(screen.getByRole("button", { name: "Change Leek" }));
+  expect(screen.queryByRole("button", { name: "Forget my choice" })).toBeNull();
 });

@@ -29,6 +29,7 @@ const ABOUT: Record<string, string> = {
 };
 
 type Preference = {
+  capability: string;
   subject: string;
   /** What a cook calls it, or null once it is gone. */
   subject_name: string | null;
@@ -65,11 +66,14 @@ type Replay = {
 };
 type Option = [value: string, words: string];
 
-const offers = ({ origin, candidate }: Preference) =>
-  origin === "curated" && !!candidate;
+/** A learned food is used only when it is on hand. Until then the server keeps it apart. */
+const offers = ({ capability, origin, candidate }: Preference) =>
+  capability === "food.choice" && origin === "curated" && !!candidate;
 const nameOf = ({ subject_name }: Preference) =>
   subject_name ?? "Something that is no longer there";
 const setElsewhere = ({ origin }: Preference) => origin.startsWith("explicit_");
+/** Nothing is set for this one itself. */
+const inherited = ({ origin }: Preference) => /^manual_|^learned_/.test(origin);
 
 /** What is chosen now, in words. */
 function choiceOf(preference: Preference) {
@@ -81,6 +85,10 @@ function choiceOf(preference: Preference) {
 /** Where a choice comes from. */
 function sourceOf(preference: Preference) {
   const { origin, value } = preference;
+  if (inherited(preference))
+    return origin.endsWith("_personal")
+      ? "As for all foods"
+      : "As for its category";
   if (origin.startsWith("manual") || setElsewhere(preference))
     return "You chose this";
   if (origin.startsWith("learned") || offers(preference))
@@ -163,19 +171,23 @@ export function PreferencesPanel() {
       setSaid("");
       if (!(await write("/learning/" + path, "POST", { capability, ...body })))
         return;
-      setEditing(null);
-      setSaid(done);
-      // The control that was pressed can be gone from the new list.
-      heading.current?.focus();
-      try {
-        const result = await loadPreferences(capability);
-        if (result) setData(result);
-      } catch (e) {
-        // The old list would contradict what was just saved.
-        setData(null);
-        throw e;
-      }
+      await show(done);
     });
+  /** Says what was done and reads the list again. */
+  async function show(done: string) {
+    setEditing(null);
+    setSaid(done);
+    // The control that was pressed can be gone from the new list.
+    heading.current?.focus();
+    try {
+      const result = await loadPreferences(capability);
+      if (result) setData(result);
+    } catch (e) {
+      // The old list would contradict what was just saved.
+      setData(null);
+      throw e;
+    }
+  }
 
   const kind = capabilities.find(([id]) => id === capability)![1];
   return (
@@ -238,6 +250,14 @@ export function PreferencesPanel() {
                   >
                     <Choice
                       preference={preference}
+                      name={
+                        // Packs in kg and in g are two choices about one food.
+                        data.preferences.filter(
+                          (other) => nameOf(other) === nameOf(preference),
+                        ).length > 1
+                          ? `${nameOf(preference)}, ${choiceOf(preference)}`
+                          : nameOf(preference)
+                      }
                       capability={capability}
                       busy={busy}
                       editing={editing === preference.subject}
@@ -260,7 +280,9 @@ export function PreferencesPanel() {
           key={capability + " " + data.active_version}
           capability={capability}
           data={data}
-          onActivated={() => setLoadAttempt((attempt) => attempt + 1)}
+          onActivated={(version) =>
+            void run(() => show(`Rule version ${version} is active.`))
+          }
         />
       )}
     </div>
@@ -269,6 +291,7 @@ export function PreferencesPanel() {
 
 function Choice({
   preference,
+  name,
   capability,
   busy,
   editing,
@@ -276,6 +299,8 @@ function Choice({
   onChange,
 }: {
   preference: Preference;
+  /** What tells it apart from the others. */
+  name: string;
   capability: Capability;
   busy: boolean;
   editing: boolean;
@@ -284,19 +309,18 @@ function Choice({
 }) {
   const { dev } = useMode();
   const { subject, reason, counts, confidence } = preference;
-  const name = nameOf(preference);
+  const forgotten = `What the app learned about ${name} is forgotten. What you chose stays.`;
   const source = sourceOf(preference);
+  const kept = setElsewhere(preference);
   return (
     <>
-      <h3 className="font-bold">{name}</h3>
+      <h3 className="font-bold">{nameOf(preference)}</h3>
       <p>
         {choiceOf(preference)}
         {source && (
           <span className="block text-sm text-quiet">
             {source}
-            {setElsewhere(preference) &&
-              ". Change it where you set it, or reset it"}
-            .
+            {kept && ". It stays until you change it where you set it"}.
           </span>
         )}
       </p>
@@ -309,7 +333,7 @@ function Choice({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {changeable(capability) && !setElsewhere(preference) && (
+        {changeable(capability) && !kept && (
           <Button
             aria-expanded={editing}
             aria-label={"Change " + name}
@@ -321,28 +345,45 @@ function Choice({
         )}
         <Forget
           title={`Reset ${name}?`}
-          description="The app forgets the choice and learns it again from what you do next."
+          description={
+            kept
+              ? "The app forgets what it learned about this and learns it again from what you do next. What you chose stays."
+              : "The app forgets the choice and learns it again from what you do next."
+          }
           button="Reset"
           name={name}
           busy={busy}
           onConfirm={() =>
-            void onChange("reset", { subject }, `${name} was reset.`)
+            void onChange(
+              "reset",
+              { subject },
+              kept ? forgotten : `${name} was reset.`,
+            )
           }
         />
         <Forget
           title={`Delete ${name}?`}
-          description="The app forgets the choice and deletes everything it noted about it. You cannot get that back."
+          description={
+            kept
+              ? "The app deletes everything it noted about this. You cannot get that back. What you chose stays."
+              : "The app forgets the choice and deletes everything it noted about it. You cannot get that back."
+          }
           button="Delete"
           name={name}
           busy={busy}
           onConfirm={() =>
-            void onChange("delete", { subject }, `${name} was deleted.`)
+            void onChange(
+              "delete",
+              { subject },
+              kept ? forgotten : `${name} was deleted.`,
+            )
           }
         />
       </div>
       {editing && (
         <Change
           preference={preference}
+          name={name}
           capability={capability}
           busy={busy}
           onSave={(value) =>
@@ -436,11 +477,13 @@ function useFoods(food: string | null) {
 
 function Change({
   preference,
+  name,
   capability,
   busy,
   onSave,
 }: {
   preference: Preference;
+  name: string;
   capability: Capability;
   busy: boolean;
   onSave: (value: string | null) => void;
@@ -472,7 +515,7 @@ function Change({
   return (
     <form
       noValidate
-      aria-label={"Change " + nameOf(preference)}
+      aria-label={"Change " + name}
       className="grid w-full justify-items-start gap-3"
       onSubmit={(e) => {
         e.preventDefault();
@@ -524,7 +567,7 @@ function Change({
         <Button type="submit" look="main" busy={busy && "Saving…"}>
           Save choice
         </Button>
-        {origin.startsWith("manual") && (
+        {origin === "manual" && (
           <Button disabled={busy} onClick={() => onSave(null)}>
             Forget my choice
           </Button>
@@ -542,12 +585,17 @@ function Rules({
 }: {
   capability: Capability;
   data: Preferences;
-  onActivated: () => void;
+  onActivated: (version: number) => void;
 }) {
   const { read, write, run, busy, error } = usePanelRequest();
   const [version, setVersion] = useState(data.active_version);
   const [replay, setReplay] = useState<Replay | null>(null);
   const [download, setDownload] = useState("");
+  const [doing, setDoing] = useState<"replay" | "activate" | "export">();
+  const start = (what: typeof doing, action: () => Promise<void>) => {
+    setDoing(what);
+    void run(action);
+  };
   // Either was made from what was learned until then.
   useEffect(() => {
     setReplay(null);
@@ -576,9 +624,10 @@ function Rules({
         ))}
       </Select>
       <Button
+        busy={busy && doing === "replay" && "Replaying…"}
         disabled={busy || !data.enabled}
         onClick={() =>
-          void run(async () => {
+          start("replay", async () => {
             setReplay(await post<Replay>("replay", { capability, version }));
           })
         }
@@ -600,11 +649,12 @@ function Rules({
             {replay.score.baseline_scored} scored.
           </p>
           <Button
+            busy={busy && doing === "activate" && "Activating…"}
             disabled={busy}
             onClick={() =>
-              void run(async () => {
+              start("activate", async () => {
                 if (await post("activate", { run_id: replay.id }))
-                  onActivated();
+                  onActivated(replay.version);
               })
             }
           >
@@ -613,9 +663,10 @@ function Rules({
         </div>
       )}
       <Button
+        busy={busy && doing === "export" && "Exporting…"}
         disabled={busy}
         onClick={() =>
-          void run(async () => {
+          start("export", async () => {
             const result = await read<unknown>(
               "/learning/export?capability=" + encodeURIComponent(capability),
             );

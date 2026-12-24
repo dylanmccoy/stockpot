@@ -250,6 +250,27 @@ test("a reached limit in chef mode", async () => {
   ).toBeDisabled();
 });
 
+test("a limit that the last check reached in chef mode", async () => {
+  panel(
+    view(
+      { state: "complete" },
+      {
+        guards: guards({
+          calls: { used: 100, limit: 100 },
+          exhausted: ["calls"],
+        }),
+      },
+    ),
+    {},
+    undefined,
+    "chef",
+  );
+  expect(
+    await screen.findByText(/^The local AI can do no more for this import/),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^Regenerate/ })).toBeNull();
+});
+
 test("cancelling the extension sends nothing", async () => {
   const { calls } = panel(atLimit());
   await userEvent.click(

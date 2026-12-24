@@ -230,7 +230,7 @@ export function RecipeFormat({
             ? "Draft graph: traditional prose is shown. "
             : "The diagram of this recipe is not finished, so the recipe shows as text. "}
           {!dev ? (
-            "It can be repaired in dev mode, which you turn on in Settings."
+            "It can be repaired in dev mode, which is in Settings."
           ) : onRepair ? (
             <a
               className="repair-link"

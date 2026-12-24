@@ -68,9 +68,14 @@ export function DinnerTime() {
       }
       if (latest) draft.keep();
       try {
-        const reply = await draft.save();
+        let reply = await draft.save();
+        if (reply?.edited) {
+          draft.keep();
+          // That was the earlier time, sent again. This press meant the one typed since.
+          if (unconfirmed) reply = await draft.save();
+          if (reply?.edited) draft.keep();
+        }
         if (!reply) return;
-        if (reply.edited) draft.keep();
         setSaved(reply.saved.dinner_at);
         // An answer to a repeated save can be older than what the household has now.
         if (unconfirmed) await again();
@@ -160,10 +165,12 @@ export function DinnerTime() {
           )}
           <p role="status" className="empty:hidden">
             {saved &&
-              !(busy || changed || latest || unconfirmed) &&
-              (saved === value
-                ? "Saved."
-                : `${shown(saved)} was saved. Then someone changed it to ${shown(value)}.`)}
+              !(busy || latest || unconfirmed) &&
+              (changed
+                ? `${shown(saved)} was saved, but not what you typed since.`
+                : saved === value
+                  ? "Saved."
+                  : `${shown(saved)} was saved. Then someone changed it to ${shown(value)}.`)}
           </p>
         </form>
       )}

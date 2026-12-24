@@ -307,8 +307,8 @@ def list_preferences(connection, actor, capability):
         explanation["candidate"] = entry["value"] if entry else None
         if entry and entry["value"] and capability == "food.choice" and explanation["origin"] == "curated":
             explanation["reason"] = "Previous comparable personal choices; availability is checked when choosing"
-        # A choice that only waits to be offered is what the screen shows.
-        waits = explanation["origin"] == "curated" and explanation["candidate"]
+        # A learned food is offered when it is on hand, so it is what the screen shows.
+        waits = capability == "food.choice" and explanation["origin"] == "curated" and explanation["candidate"]
         explanation["subject_name"] = names.subject(subject)
         explanation["value_name"] = names.value(subject, waits or explanation["value"])
         entries.append(explanation)
