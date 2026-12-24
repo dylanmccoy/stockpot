@@ -390,6 +390,8 @@ def _told(installation, pair, name):
 
 
 def _is_hopeless(installation, pair):
+    if app.obstacle(installation, pair):
+        return True
     told = _told(installation, pair, "supervisor.json")
     counts = [_told(installation, pair, "keeper.json").get("failures", 0),
               *(told.get(name, {}).get("failures", 0) for name in ("app", "worker"))]

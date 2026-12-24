@@ -998,6 +998,7 @@ def test_the_address_command_touches_one_port(household):
 
 def test_the_runbook_lists_every_command_and_code():
     """A51. Each has a test above, which names the command and the constant of its code."""
+    assert os.access(BACKEND.parent / "deploy/platform.sh", os.X_OK)
     guide = (BACKEND.parent / "docs/platform/operations.md").read_text()
     commands, codes = (guide.split(f"\n## {title}\n")[1].split("\n## ")[0] for title in ("Commands", "Exit codes"))
     assert set(re.findall(r"^\| `([a-z-]+)", commands, re.M)) == set(COMMANDS)
