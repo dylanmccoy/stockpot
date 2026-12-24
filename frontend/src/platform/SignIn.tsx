@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { registrationIsOpen } from "./api";
 
 export type SignInInput = {
   username: string;
@@ -18,6 +19,11 @@ export function SignIn({
   const [password, setPassword] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [registrationCode, setRegistrationCode] = useState("");
+  const [registrationOpen, setRegistrationOpen] = useState(false);
+  useEffect(() => {
+    void registrationIsOpen().then(setRegistrationOpen);
+  }, []);
+  const canRegister = registrationOpen || joinCode.trim() !== "";
   const register = () =>
     onSignIn({
       username,
@@ -59,13 +65,14 @@ export function SignIn({
           if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement))
             return;
           e.preventDefault();
-          if (!busy) register();
+          if (!busy && canRegister) register();
         }}
       >
         <legend>New here</legend>
         <p>
-          Someone in the household can make a join code under Account. Without
-          one, the registration code starts a household of your own.
+          Someone in the household can make a join code under Account.
+          {registrationOpen &&
+            " Without one, the registration code starts a household of your own."}
         </p>
         <label>
           Join code
@@ -77,17 +84,23 @@ export function SignIn({
             onChange={(e) => setJoinCode(e.target.value)}
           />
         </label>
-        <label>
-          Registration code
-          <input
-            type="password"
-            autoComplete="off"
-            value={registrationCode}
-            onChange={(e) => setRegistrationCode(e.target.value)}
-          />
-        </label>
-        <button type="button" disabled={busy} onClick={register}>
-          Register
+        {registrationOpen && (
+          <label>
+            Registration code
+            <input
+              type="password"
+              autoComplete="off"
+              value={registrationCode}
+              onChange={(e) => setRegistrationCode(e.target.value)}
+            />
+          </label>
+        )}
+        <button
+          type="button"
+          disabled={busy || !canRegister}
+          onClick={register}
+        >
+          {registrationOpen ? "Register" : "Join"}
         </button>
       </fieldset>
     </form>
