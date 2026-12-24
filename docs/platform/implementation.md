@@ -249,66 +249,109 @@ See the [module tests](../../backend/tests/test_platform_operations.py), the
 
 ### Schema changes
 
-[F03-D1](followups.md#decisions) applies while platform data is disposable.
-There is one current schema and no upgrade path. Startup, backup and restore
-share one check against the registered definitions.
+The household keeps its database across releases, so every change to a table or starter food needs a migration
+([F03-D1](followups.md#decisions)). A **version** is the complete set of table definitions and starter foods. A file
+records which one it has. A build creates and opens only the last one and knows how to reach it from each earlier one.
 
 | Piece | Where |
 | --- | --- |
 | Definitions | `SCHEMA = Feature(ddl=…, seeds=…)` in the feature's `*_schema.py` |
 | Registration | One entry in `FEATURES` in [database.py](../../backend/platform_app/database.py) |
-| Creation and check | [schema.py](../../backend/platform_app/schema.py). Features never edit it |
+| Versions | One file each in [schema_versions](../../backend/platform_app/schema_versions). Version 1 is the baseline |
+| Steps | `STEPS` in [migrations.py](../../backend/platform_app/migrations.py), one for each version after the first |
+| Moving a file | [upgrade.py](../../backend/platform_app/upgrade.py), run by the [`migrate` command](install.md#move-to-a-newer-version) |
 
-**Add a table**
+**Do this for every change**
 
-1. Check [the data model](data-model.md) for the owner and shared IDs.
-2. Add the `CREATE` statements to the owner's schema module. Copy a small one such as
-   [view_schema.py](../../backend/platform_app/view_schema.py) for a new feature.
+1. Check [the data model](data-model.md) for the owner and shared IDs. Add a new table that shares IDs with others.
+2. Edit the definitions as in the cases below. Write them as a new file should have them, never as `ALTER TABLE`. For a new
+   column, search `platform_app` for `INSERT INTO <table>` and give each one the new value, unless it lists its columns and the new one has a `DEFAULT`.
+3. From `backend/`, run `uv run python -m scripts.freeze_schema`. It writes the next version file, such as `schema_versions/0002.json`.
+4. Add one step to `migrations.py` under the number of that file. It covers every change of that version:
 
    ```python
-   from platform_app.schema import Feature
+   def _add_meal_note(move):
+       move.rebuild("meals", {"note": "''"})
 
-   SCHEMA = Feature(ddl=(
-       """CREATE TABLE meals (
-           id TEXT PRIMARY KEY NOT NULL,
-           household_id TEXT NOT NULL REFERENCES households(id),
-           name TEXT NOT NULL
-       )""",
-       "CREATE INDEX meals_household ON meals(household_id)",
-   ))
+   STEPS: dict[int, Callable[[Move], None]] = {2: _add_meal_note}
    ```
 
-3. For a new module, import it in `database.py` and add it once to `FEATURES`.
-   Place it after any table its triggers or seeds need. An existing module is already registered.
-4. Put rows that every installation needs in `seeds`, as `(insert SQL, values)`.
-   A seeded table needs an `id` column.
+5. Run `uv run pytest tests/test_platform_h02.py::test_every_schema_change_has_a_migration`. It fails until steps 3 and 4 are done and lead to exactly the definitions of step 2.
+6. List what is new for the shared tests, and prove the step on records, both as below.
+7. Run the whole backend suite. Step 5 alone does not find a write or list that you missed.
 
-**Change a column** · Edit its `CREATE TABLE` in place. Never write `ALTER TABLE`.
+| Change | Definitions | In the step |
+| --- | --- | --- |
+| New table, index or trigger, or a changed index or trigger | Add or edit its statement | Nothing. They are made for you |
+| New column | Edit its `CREATE TABLE` in place | `move.rebuild("meals", {"note": "''"})`. The value is SQL and can use the old columns. A nullable one needs `"NULL"`. One with a `DEFAULT` needs no value |
+| Changed type, check, key or default, or only other spacing in the SQL | The same | `move.rebuild("meals")`, with a value for each column whose content changes |
+| Removed column | The same | `move.rebuild("meals", removed=("note",))` |
+| Removed table | Remove its statements | `move.run("DROP TABLE meals")` |
+| New or changed starter food, name or relationship | Edit [catalog_seed.py](../../backend/platform_app/catalog_seed.py). Keep the ID of a row that exists. A row that comes back gets its former ID. Raise `SEED_VERSION` | Nothing. Rows are added and corrected by ID |
+| Removed starter food | Remove its row | Nothing. It stays in files that have it, because recipes and stock name it |
 
-**What follows from either edit**
+If nothing is left to do, the step is `lambda move: None`. `move.run(sql, values)` runs any other statement. A step runs on a copy, in one transaction, without indexes, triggers
+or foreign keys. The result must match the new definitions, or the file stays as it was. In one step, rebuild a table before you update its rows.
 
-- The schema identity changes by itself. No number, table list or backup map to update.
-- Older files and backups are rejected unchanged. This includes formatting-only
-  SQL edits. Use an unused path per worktree and rebuild records through the
-  current public operations.
-- Never delete, repair, overwrite or convert an existing database. Keep
-  household and v1 paths separate.
-- Document, event, job and manifest versions stay as they are.
+**New table**
 
-**Prove it** · Run [S18–S20](acceptance.md#shared-criteria) on the combined definitions.
-Create, restart populated and restore to a different path. Compare actual records
-and references. [test_platform_f03.py](../../backend/tests/test_platform_f03.py)
-already checks the mechanism for every registered feature.
-[test_platform_persistence_contract.py](../../backend/tests/test_platform_persistence_contract.py)
-restarts, restores and purges one file filled by every retryable write. It fails
-on a table that stays empty and on a recipe reference that purge does not handle.
+- Add the `CREATE` statements to the owner's schema module. Copy a small one such as
+  [view_schema.py](../../backend/platform_app/view_schema.py) for a new feature.
 
-**Before retaining real data** · All three are required.
+  ```python
+  from platform_app.schema import Feature
 
-1. Freeze the adopted schema and its identity as the baseline.
-2. For each later incompatible change, write a versioned forward migration and
-   test it on a populated copy.
-3. Write and rehearse a recovery plan that pairs each backup with the build that made it.
+  SCHEMA = Feature(ddl=(
+      """CREATE TABLE meals (
+          id TEXT PRIMARY KEY NOT NULL,
+          household_id TEXT NOT NULL REFERENCES households(id),
+          name TEXT NOT NULL
+      )""",
+      "CREATE INDEX meals_household ON meals(household_id)",
+  ))
+  ```
+
+- Import a new module in `database.py` and add it once to `FEATURES`, after any table its triggers or seeds need.
+- Put rows that every installation needs in `seeds`, as `(insert SQL, values)`. A seeded table needs an `id` column.
+
+**List what is new**
+
+- Each new column that can hold text goes in [food_references.py](../../backend/tests/food_references.py), which says how.
+- A new table needs a write that fills it, with a sample in the [write contract](../../backend/tests/test_platform_write_contract.py). If its write comes with a
+  later ticket, name it with that reason in `UNFILLED` of [test_platform_persistence_contract.py](../../backend/tests/test_platform_persistence_contract.py),
+  and give it a row in the `filled` fixture of [test_platform_h02.py](../../backend/tests/test_platform_h02.py).
+
+**Prove it**
+
+- Move records from the version before in a test of your ticket, such as `tests/test_platform_<ticket>.py`:
+
+  ```python
+  from tests.test_platform_h02 import make_old
+
+  def test_meals_get_an_empty_note(tmp_path):
+      source, target = migrations.versions()[:2]  # Versions 1 and 2. Pin yours, because more will follow.
+      path = make_old(tmp_path / "platform.sqlite", source.number)
+      with closing(sqlite3.connect(path, isolation_level=None)) as db:  # `advance` starts its own transactions.
+          db.execute("INSERT INTO households VALUES ('h')")
+          db.execute("INSERT INTO meals VALUES ('m', 'h', 'Sunday', '2', 3)")
+          migrations.advance(db, source, target)
+          assert db.execute("SELECT * FROM meals").fetchall() == [("m", "h", "Sunday", "2", 3, "")]
+  ```
+
+- [S18–S20](acceptance.md#shared-criteria) are creation, restart and restore. `uv run pytest tests/test_platform_f03.py tests/test_platform_persistence_contract.py`
+  checks them for every registered table, in a file filled by every retryable write. It also fails on a recipe reference that purge does not handle.
+- [test_platform_h02.py](../../backend/tests/test_platform_h02.py) moves such a file on to [invented later versions](../../backend/tests/later_build.py). Beyond the row for a table without a write, it needs no edit.
+- `restore` and backup checks also run on every earlier version. If you rename or remove a table or column that
+  [backup.py](../../backend/platform_app/backup.py) names, such as `sessions` or `join_codes`, make it work for both.
+
+**Rules**
+
+- **Merged** · Never change or delete a merged version file or step. Household files may depend on it. Make the next version instead.
+- **Not merged yet** · Edited the definitions again? Delete your own new version file and run `freeze_schema` again.
+- **Another ticket merged a version first** · Git reports a conflict on the version file. Keep main's file and step. Delete yours, run `freeze_schema` for the next number and move your step to it.
+- **Your own development file** · Run `migrate` on it, or use an unused path. A file made from an unmerged version cannot be migrated.
+- **Existing databases** · Never delete, repair or convert one by hand. Keep household and v1 paths separate.
+- **Other versions** · Document, event, job and manifest versions stay as they are.
 
 ### Browser changes
 
