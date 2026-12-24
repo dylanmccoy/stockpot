@@ -395,7 +395,7 @@ def _take(connection, actor, found, edits, operation_id, reason, reviewed=None):
 
 
 def _taken(connection, actor, line, edit, operation_id, reason, reviewed=None):
-    """The effect of one line. Without `reviewed`, the line as it was shown, no estimate is approved."""
+    """The effect of one line. Without `reviewed`, the line as it was shown, no estimate that needs approval is taken."""
     view = line.view
     if not line.row:
         return {**view, "available": None, "on_hand": [], "unused": [], "needs_approval": False, "actual": "0", "changes": [],
