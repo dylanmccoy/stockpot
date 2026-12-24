@@ -160,8 +160,11 @@ export function AllParts() {
               </Card>
             ))}
             <Card opens tone="peach" className="p-3">
-              <CardLink href="?page=recipe">Opens a recipe</CardLink>
-              <Button onClick={() => say("Added")}>Add</Button>
+              <Row>
+                {" "}
+                <CardLink href="?page=recipe">Opens a recipe</CardLink>
+                <Button onClick={() => say("Added")}>Add</Button>
+              </Row>{" "}
             </Card>
           </div>
         </Part>
