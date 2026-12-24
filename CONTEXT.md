@@ -217,6 +217,16 @@ A value worked out from comparable past choices. It applies only while learning 
 setting. Some learned values are only suggested and wait for a person to confirm them.
 _Avoid_: Prediction, automatic setting
 
+**Chef mode**:
+How the screens look for someone who only wants to cook: the app's inner workings are left out.
+Everyone starts in it.
+_Avoid_: Basic mode, simple mode
+
+**Dev mode**:
+How the screens look for someone who also wants to see the app's inner workings, such as
+evaluation and model details. It is a personal display choice and gives no extra rights.
+_Avoid_: Admin mode, developer permission
+
 ### Evaluation
 
 **Evaluation bundle**:

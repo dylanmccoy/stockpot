@@ -1,4 +1,5 @@
-"""Personal recipe view defaults, per-recipe overrides, kitchen settings and diagram layouts."""
+"""Personal recipe view defaults, per-recipe overrides, kitchen settings, diagram layouts and chef or dev mode.
+Also the settings that a household shares."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -18,7 +19,7 @@ SCHEMA = Feature(ddl=(
         version INTEGER NOT NULL CHECK(version >= 1),
         density TEXT NOT NULL CHECK(density IN ('comfortable','compact')),
         text_size INTEGER NOT NULL CHECK(text_size IN (100,125,150,200)),
-        theme TEXT NOT NULL CHECK(theme IN ('light','dark')),
+        theme TEXT NOT NULL CHECK(theme IN ('device','light','dark')),
         monochrome INTEGER NOT NULL CHECK(monochrome IN (0,1))
     )""",
     """CREATE TABLE recipe_diagram_layouts (
@@ -29,5 +30,16 @@ SCHEMA = Feature(ddl=(
         rows TEXT NOT NULL CHECK(json_valid(rows)),
         widths TEXT NOT NULL CHECK(json_valid(widths)),
         PRIMARY KEY(user_id, recipe_id)
+    )""",
+    """CREATE TABLE interface_preferences (
+        user_id TEXT PRIMARY KEY NOT NULL REFERENCES users(id),
+        version INTEGER NOT NULL CHECK(version >= 1),
+        mode TEXT NOT NULL CHECK(mode IN ('chef','dev'))
+    )""",
+    # The usual dinner time on the clock at home, such as 18:30. It has no time zone.
+    """CREATE TABLE household_settings (
+        household_id TEXT PRIMARY KEY NOT NULL REFERENCES households(id),
+        version INTEGER NOT NULL CHECK(version >= 1),
+        dinner_at TEXT NOT NULL CHECK(dinner_at GLOB '[0-2][0-9]:[0-5][0-9]' AND dinner_at < '24:00')
     )""",
 ))

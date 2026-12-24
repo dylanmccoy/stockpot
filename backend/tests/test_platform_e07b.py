@@ -76,7 +76,7 @@ def refusal(response, code):
 
 
 def row(identity, label="Boil", action=None, seconds=600, state="running", deadline=None, remaining=None):
-    return {"id": identity, "label": label, "action": action, "duration_seconds": seconds, "state": state,
+    return {"id": identity, "label": label, "step": None, "action": action, "duration_seconds": seconds, "state": state,
             "deadline_at": deadline and iso(deadline), "remaining_seconds": remaining}
 
 
