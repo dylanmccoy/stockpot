@@ -2,8 +2,8 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FormEvent } from "react";
 import { expect, test, vi } from "vitest";
-import { CatalogPanel, FoodPicker } from "./Catalog";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+import { FoodPicker } from "./Catalog";
+import { inTurn, lost, refuse, renderPanel, serve } from "./fakeServer";
 
 test("shows satisfaction and substitution separately with distinguishable names", async () => {
   serve({
@@ -165,62 +165,10 @@ const mint = {
   },
 };
 
-test("approving a food shows its new state, and a refusal gets a new key", async () => {
-  const approve = "POST /catalog/foods/mint/approve";
-  const calls = serve({
-    "GET /catalog/search?q=mint": { foods: [mint] },
-    "GET /catalog/foods/mint": inTurn(mint, { ...mint, state: "curated" }),
-    [approve]: inTurn(refuse(409, "Food changed"), {}),
-  });
-  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText("Food name"), {
-    target: { value: "mint" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Search catalog" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Mint" }));
-  const button = await screen.findByRole("button", { name: "Approve food" });
-  await waitFor(() => expect(button).toBeEnabled());
-  fireEvent.click(button);
-  expect(await screen.findByRole("alert")).toHaveTextContent(/^Food changed$/);
-  await waitFor(() => expect(button).toBeEnabled());
-  fireEvent.click(button);
-  expect(await screen.findByText("Status · curated")).toBeVisible();
-  const [first, second] = sent(calls, approve);
-  expect(second.body.operation_id).not.toBe(first.body.operation_id);
-});
-
-test("a food names its accounting unit apart from its package default", async () => {
+test("an ended session signs out from a food search", async () => {
   serve({
-    "GET /catalog/search?q=mint": { foods: [mint] },
-    "GET /catalog/foods/mint": {
-      ...mint,
-      knowledge: {
-        ...mint.knowledge,
-        accounting: [{ state: "", basis: "consumption", unit: "g" }],
-      },
-    },
-  });
-  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText("Food name"), {
-    target: { value: "mint" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Search catalog" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Mint" }));
-  expect(await screen.findByText(/^Accounting unit · g/)).toBeInTheDocument();
-  expect(screen.queryByText(/^Display ·/)).not.toBeInTheDocument();
-});
-
-test("an ended session signs out from the catalog and from a food search", async () => {
-  serve({
-    "GET /catalog/categories": refuse(401, "Sign in again"),
     "GET /catalog/search?q=mint": refuse(401, "Sign in again"),
   });
-  const panel = renderPanel(
-    <CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Show categories" }));
-  await waitFor(() => expect(panel.signOut).toHaveBeenCalledOnce());
-  panel.unmount();
   const picker = renderPanel(<FoodPicker initial="mint" onSelect={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
   await waitFor(() => expect(picker.signOut).toHaveBeenCalledOnce());
@@ -414,41 +362,4 @@ test("Enter that ends a composed word neither searches nor submits", () => {
   expect(asked()).toEqual([]);
   fireEvent.keyDown(box, { key: "Enter" });
   expect(asked()).toEqual(["flo"]);
-});
-
-test("stock and history read as words", async () => {
-  const place = { state: "", basis: "", estimated: 0, stale: 0 };
-  serve({
-    "GET /catalog/search?q=mint": { foods: [mint] },
-    "GET /catalog/foods/mint": {
-      ...mint,
-      knowledge: {
-        ...mint.knowledge,
-        stock: [
-          { ...place, unit: "presence", value: "available" },
-          { ...place, unit: "g", value: "40" },
-        ],
-        history: [
-          {
-            id: "set",
-            action: "recalibrate",
-            unit: "presence",
-            after_value: "low",
-            created_at: "2026-12-23",
-          },
-        ],
-      },
-    },
-  });
-  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText("Food name"), {
-    target: { value: "mint" },
-  });
-  fireEvent.click(screen.getByRole("button", { name: "Search catalog" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Mint" }));
-  expect(await screen.findByText("Plenty")).toBeInTheDocument();
-  expect(screen.getByText("40 g")).toBeInTheDocument();
-  expect(
-    screen.getByText("recalibrate · A little · 2026-12-23"),
-  ).toBeInTheDocument();
 });

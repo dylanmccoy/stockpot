@@ -1,9 +1,11 @@
+import type { Body, Reply } from "./api";
 import type { Amount } from "./IngredientReview";
 
-export type Convention = "us_customary" | "metric" | "uk";
-export type Basis = "purchase" | "consumption" | "usable";
-export type Provenance =
-  "measured" | "reviewed_reference" | "derived" | "accepted_estimate";
+export type Evidence = Reply<"SavedEvidence">;
+export type EvidenceInput = Body<"ObservationInput">;
+export type Convention = Evidence["convention"];
+export type Basis = Evidence["basis"];
+export type Provenance = Evidence["provenance"];
 export type Candidate = {
   id: string;
   food: string;
@@ -21,25 +23,3 @@ export type Candidate = {
     title: string;
   }>;
 };
-export type Evidence = {
-  id: string;
-  version: string;
-  food: string;
-  food_id?: string | null;
-  state: string;
-  form: string;
-  convention: Convention;
-  context: string;
-  source: string;
-  unit_kind?: "item" | "package" | null;
-  from_amount: Amount;
-  to_amount: Amount;
-  certainty: "exact" | "estimated";
-  provenance: Provenance;
-  basis: Basis;
-  package_size?: Amount | null;
-  supersedes?: string | null;
-  /** The split of a merge left it with neither food, so it converts nothing. */
-  unassigned?: boolean;
-};
-export type EvidenceInput = Omit<Evidence, "id" | "version" | "unassigned">;

@@ -2,14 +2,18 @@ import { useState, type ReactNode } from "react";
 import { Band } from "../parts/Band";
 import { Bar, Level } from "../parts/Bar";
 import { Button, buttonLook } from "../parts/Button";
-import { Card, CardLink, type Tone } from "../parts/Card";
+import { Card, CardButton, CardLink, type Tone } from "../parts/Card";
 import { Checkbox } from "../parts/Checkbox";
 import { Chip, Chips } from "../parts/Chip";
 import { Close, Dialog, Sheet } from "../parts/Dialog";
 import { AmountInput, Input, Select } from "../parts/Field";
 import { Menu, MenuItem } from "../parts/Menu";
+import { More } from "../parts/More";
+import { Radio } from "../parts/Radio";
+import { Problem, Section } from "../parts/Section";
 import { Empty, Failed, Loading } from "../parts/States";
 import { TabList, TabPanel, Tabs } from "../parts/Tabs";
+import { Tag } from "../parts/Tag";
 import { say } from "../parts/Toast";
 
 const TONES: Tone[] = [
@@ -134,6 +138,18 @@ export function AllParts() {
           <Checkbox>Flour</Checkbox>
           <Checkbox disabled>Sold out</Checkbox>
         </Part>
+        <Part name="Radio">
+          <fieldset>
+            <legend>Which size stays?</legend>
+            <Radio name="size" defaultChecked>
+              500 g
+            </Radio>
+            <Radio name="size">1 kg</Radio>
+            <Radio name="size" disabled>
+              Sold out
+            </Radio>
+          </fieldset>
+        </Part>
         <Part name="Chip">
           <Chips label="Show">
             <Chip chosen={on} onClick={() => setOn(true)}>
@@ -166,7 +182,29 @@ export function AllParts() {
                 <Button onClick={() => say("Added")}>Add</Button>
               </Row>{" "}
             </Card>
+            <Card opens className="p-3">
+              <CardButton onClick={() => say("Opened")}>
+                Opens in place
+              </CardButton>
+            </Card>
           </div>
+        </Part>
+        <Part name="Section">
+          <Section title="Dinner time">
+            <p>When your household usually eats.</p>
+            <Problem>The time could not be saved.</Problem>
+          </Section>
+        </Part>
+        <Part name="Tag">
+          <Row>
+            <Tag strong>Draft</Tag>
+            <Tag>Starter food</Tag>
+          </Row>
+        </Part>
+        <Part name="More">
+          <More title="Stock history">
+            <p>100 g more, on Monday</p>
+          </More>
         </Part>
         <Part name="Tabs">
           <Tabs defaultValue="recipe">

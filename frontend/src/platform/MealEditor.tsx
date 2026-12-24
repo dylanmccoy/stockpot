@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { RequestError, type RecipeSummary } from "./api";
+import { RequestError, type Body, type RecipeSummary } from "./api";
 import {
   newDishId,
   type MealDish,
@@ -14,6 +14,7 @@ import {
   type MealSelection,
   type MealSummary,
   type PlannedDish,
+  type PreviewBody,
   type Requirement,
   type Review,
   type ReviewedDish,
@@ -283,13 +284,14 @@ export function MealEditor({
     setWorking(true);
     setTotalsError("");
     try {
-      const body = {
+      const body: PreviewBody = {
         multiplier,
         dishes,
-        ...(sent.base && {
-          meal_id: sent.base.id,
-          version: sent.base.version,
-        }),
+        ...(sent.base &&
+          ({
+            meal_id: sent.base.id,
+            version: sent.base.version,
+          } satisfies Partial<PreviewBody>)),
       };
       const result = await read<MealPreview>("/meals/preview", body);
       if (!result || turn !== asked.current) return;
@@ -359,7 +361,7 @@ export function MealEditor({
           factor: "1",
           selections: {},
           component_choices: [],
-        },
+        } satisfies Body<"Dish">,
       ],
     });
   }

@@ -87,7 +87,6 @@ const KNOWN = [
   "CookingPart plan-note",
   "EngineeringTable engineering-table-section",
   "Equipment cook-flag",
-  "FoodMergeUndo food-merge",
   "LocalConversionPanel local-request",
   "MealReference meal-flag",
   "MealTotals meal-flag",
@@ -115,7 +114,12 @@ it("keeps shared classes in platform.css", () => {
 // Colors come from parts/theme.css, which has a light and a dark value for each.
 const everything = {
   ...import.meta.glob(
-    ["./**/*.{css,ts,tsx}", "!./**/*.{test,fixture}.*", "!./parts/theme.css"],
+    [
+      "./**/*.{css,ts,tsx}",
+      "!./**/*.{test,fixture}.*",
+      "!./parts/theme.css",
+      "!./apiSchema.d.ts",
+    ],
     { query: "?raw", import: "default", eager: true },
   ),
   ...import.meta.glob(["../../platform.html", "../../parts.html"], {
@@ -212,8 +216,6 @@ const OLD_COLORS = [
   "CookTimers.css 3",
   "DiagramLayout.css 1",
   "EngineeringTable.css 21",
-  "FoodMerge.css 3",
-  "FoodSplit.css 4",
   "ImageReview.css 2",
   "KitchenControls.css 7",
   "MealCompletion.css 2",
@@ -230,7 +232,7 @@ const OLD_COLORS = [
   "TaskActions.css 1",
   "Timeline.css 1",
   "TrainingExport.css 1",
-  "platform.css 21",
+  "platform.css 16",
 ];
 
 it("the list of old files is exact and sorted", () => {
@@ -239,8 +241,13 @@ it("the list of old files is exact and sorted", () => {
   expect(counted(everything)).toEqual(OLD_COLORS);
 });
 
-const parts = Object.entries(everything).filter(([path]) =>
-  /^\.\/(parts(-page)?|dish|pages)\/.*\.tsx?$/.test(path),
+const parts = Object.entries(everything).filter(
+  ([path]) =>
+    /^\.\/(parts(-page)?|dish|pages|foods)\/.*\.tsx?$/.test(path) ||
+    // Panels made of the parts, outside those folders.
+    /^\.\/(Catalog|ChoicePicker|Food(Merge|MergeUndo|Split)|foodMergeEffects)\.tsx$/.test(
+      path,
+    ),
 );
 
 /** What is wrong with the classes and styles in a file of parts or a page. */
