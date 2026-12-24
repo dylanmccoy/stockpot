@@ -12,6 +12,7 @@ CODE = re.compile(r"&(?!(?:lt|gt|#0*(?:60|62)|#x0*3[ce]);)(?:[a-z][a-z0-9]{1,30}
 SECOND = "\u0080-\u00bf€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
 WRONG_LETTER = re.compile(f"[ÂÃ][{SECOND}]|â[{SECOND}]{{2}}")
 DOUBLED = re.compile(r"\(\(([^()]*)\)\)")
+GAP = re.compile(r"[^\S\n]{9,}")
 UNSEEN = re.compile("[\u00ad\u200b\u2060\ufeff]")
 
 
@@ -34,7 +35,7 @@ def seen(text):
 
 
 def repaired(text):
-    text = seen(text)
+    text = GAP.sub(" ", seen(text))
     # "&amp;amp;deg;" was written three times.
     for _ in range(2):
         text = CODE.sub(_code, text)

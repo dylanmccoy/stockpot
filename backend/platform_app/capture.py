@@ -213,6 +213,9 @@ def extract(raw: bytes, media_type: str, *, check=True):
             continue
         if span["kind"] == "heading":
             field = None
+        if span.get("button") or span.get("caption"):
+            unused.append(span["locator"])
+            continue
         if field:
             cleaned = re.sub(r"^(?:[-*•]\s+|\d+[.)]\s+)", "", line)
             if len(cleaned) > 4000:

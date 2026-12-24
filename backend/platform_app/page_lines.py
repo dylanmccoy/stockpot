@@ -433,7 +433,7 @@ def _joined_at_commas(data, page):
             longest += 1
         for end in range(longest, n + 1, -1):
             text = ",".join(each["text"] for each in data[n:end])
-            if (key(text), tuple(numbers(text))) in shown:
+            if key(text) and (key(text), tuple(numbers(text))) in shown:
                 size = end - n
                 break
         text = ", ".join(each["text"] for each in data[n:n + size])

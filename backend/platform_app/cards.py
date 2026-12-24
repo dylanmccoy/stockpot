@@ -611,7 +611,9 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
     def add(doc, entry=None, locators=(), conflicts=(), unclear=False):
         if len(doc["steps"]) > STEP_LIMIT or (entry and any(entry[1] is other for other in cut)):
             shortened.append(doc)
-        doc["ingredients"], doc["steps"] = doc["ingredients"][:500], doc["steps"][:STEP_LIMIT]
+        for field, most in (("ingredients", 500), ("steps", STEP_LIMIT)):
+            doc[field] = [{**line, "text": part} for line in doc[field] for part in (
+                [line["text"]] if len(line["text"]) <= LINE_LIMIT else textwrap.wrap(line["text"], LINE_LIMIT, break_on_hyphens=False))][:most]
         candidates.append({"title": doc["title"], "document": doc, "locators": list(locators), "conflicts": list(conflicts),
                            "structured_source": entry and entry[1], **({"two_recipes": True} if unclear else {}),
                            **({"steps_run_together": True} if page_lines.run_together(doc["steps"]) else {})})
