@@ -5,7 +5,7 @@ from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import import_saving, operations, refresh, stages
+from platform_app import import_links, import_saving, operations, refresh, stages
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
@@ -29,7 +29,9 @@ class URLImport(StrictModel):
     save_when_clear: bool = False
 
 
-def install(app, authenticate, engine, path, inference):
+def install(app, authenticate, engine, path, inference, clock):
+    import_links.install(app, authenticate, engine, inference, clock, lambda url: fetch_public(url))
+
     @app.post("/api/recipes/{recipe_id}/refresh")
     def refresh_recipe(recipe_id: str, payload: refresh.Request, actor=Depends(authenticate)):
         return refresh.refresh(engine, actor, recipe_id, payload, fetch=fetch_public, inference=inference)
