@@ -18,7 +18,8 @@ from platform_app.step_text import GLYPHS, ONES, PARTS, TENS, before, timed, tim
 from platform_app.units import unit_info
 
 # "All the ingredients", "everything" and "the rest" may be any of them. "The remaining ingredients" are those no earlier step names.
-_ANY = re.compile(r"\b(?P<rest>(?:remaining|other|rest\s+of(?:\s+(?:the|your))?)\s+(?:[\w-]+\s+){0,2}?)?(?:ingredients?|everything|toppings|garnishes|fixings|liquids)\b"
+_ANY = re.compile(r"\b(?P<rest>(?:remaining|other|rest\s+of(?:\s+(?:the|your))?)\s+(?:[\w-]+\s+){0,2}?)?"
+                  r"(?:ingredients?|everything|toppings|garnishes|fixings|liquids)\b"
                   r"|\bthe\s+(?:rest|remainder)\b(?!\s+of\b)", re.I)
 # Words that take a part of what they stand beside, or more of it.
 _PARTS = frozenset("half halves third thirds quarter quarters fourth fourths fifth fifths sixth sixths eighth eighths "
@@ -49,9 +50,12 @@ _REPEATS_EARLIER = re.compile(r"\b(?:repeat\w*|likewise|similarly|ditto|(?:do|in
 _KEPT = re.compile(
     r"\b(?:(?P<verb>reserv|sav|keep|hold|withhold|retain|leav|set|sett|put|putt)(?:e|ing)?)\b(?:\s+(?:back|aside|out|over|just|only|about|roughly|maybe))*\s+"
     rf"(?P<much>(?:an?|some|half|few|several|enough|part|most|{'|'.join(ONES)}|{'|'.join(TENS)})\b|[\d{GLYPHS}])(?P<rest>[^.;!?\n]{{0,80}})", re.I)
-_SOMETHING_ELSE = re.compile(rf"\bof\s+(?:the\s+|your\s+)?(?:\w+\s+)?(?:{'|'.join(sorted(MADE - set('leaves sprigs slices halves pieces cubes strips flakes'.split())))})\b"
+_MIXTURES = "|".join(sorted(MADE - set("leaves sprigs slices halves pieces cubes strips flakes".split())))
+_SOMETHING_ELSE = re.compile(rf"\bof\s+(?:the\s+|your\s+)?(?:\w+\s+)?(?:{_MIXTURES})\b"
                              r"|\b(?:eye|lid|border|gap|space|inch|cm)\b", re.I)
-_HYPHENED = re.compile(rf"(?:[\d{GLYPHS}]|\b(?:{'|'.join((*ONES, *PARTS))}))-(?:{'|'.join(map(re.escape, sorted(MEASURE_WORDS, key=len, reverse=True)))})\b", re.I)
+# "A half-cup of sugar" is an amount that `written` leaves out, because "a 2-cup dish" is a size.
+_HYPHENED = re.compile(rf"(?:[\d{GLYPHS}]|\b(?:{'|'.join((*ONES, *PARTS))}))-"
+                       rf"(?:{'|'.join(map(re.escape, sorted(MEASURE_WORDS, key=len, reverse=True)))})\b", re.I)
 _SEVERAL = re.compile(rf"\b(?:both|{SEVERAL})\b", re.I)
 _SIDES = re.compile(r"\b(?:on\s+)?(?:per|each|every|both|a)\s+sides?\b", re.I)
 _STOP = re.compile(r"[.!?](?=\s+[^a-z\s]|\s*$)|[;\n]")
@@ -281,7 +285,6 @@ class _Reader:
             named = {owner for mention in self.mentions if self.said[mention.first].start < match.end() for owner in mention.owners}
             self.unsure |= named or self.everyone
             self.leftover = self.leftover or not named
-        # "Add a half-cup of sugar"
         for match in _HYPHENED.finditer(self.prose):
             target, _ = self._after(bisect_left(self.starts, match.end()), NEUTRAL | {"of", "the", "your"})
             if target:
@@ -535,7 +538,7 @@ def read(document, scale="1"):
 
     Amounts are already scaled, in the recipe's own units. `ingredients` holds what the step names for
     certain or the diagram draws there, and `amount` is None when nobody can tell how much. A written
-    amount that is `as_written` belongs to no known ingredient and never scales.
+    amount that is `as_written` never scales: it belongs to no known ingredient, or it may be for one piece.
     """
     return _Recipe(document, factor(scale)).details()
 

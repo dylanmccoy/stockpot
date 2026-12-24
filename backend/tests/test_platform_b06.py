@@ -260,6 +260,8 @@ def test_a_later_step_about_something_else_leaves_the_whole_amount(later):
 def test_an_everyday_name_may_be_the_ingredient(line, first, later):
     assert own([line, "1 cup flour"], [first, later]) == [{"i0": None}, {}]
     assert own([line, "1 cup flour"], [first, "Add the flour"])[0]["i0"]
+    # A step that names one food clearly does not mean its namesake.
+    assert own(["1 onion", "4 scallions"], ["Fry the onion", "Garnish with scallions"]) == [{"i0": "1"}, {"i1": "4"}]
     # "The remaining cheese" is about the cheese alone.
     assert own(["1 cup flour", "2 cups mozzarella", "1 cup ricotta"], ["Sift the flour", "Add the mozzarella", "Top with the remaining cheese"]) == [
         {"i0": "1 cup"}, {"i1": None}, {}]

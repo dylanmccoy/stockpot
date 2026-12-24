@@ -137,7 +137,8 @@ _CALLED = [(frozenset(calls.split(", ")), _listed(foods)) for calls, foods in (
 )]
 # Two names for one food.
 _SAME = [(frozenset(calls.split(", ")), _listed(foods)) for calls, foods in (
-    ("scallion, green onion, spring onion", "scallions onions"), ("cilantro, coriander", "cilantro coriander"), ("stock, broth, bouillon", "stock broth bouillon"),
+    ("scallion, green onion, spring onion", "scallions onions"), ("cilantro, coriander", "cilantro coriander"),
+    ("stock, broth, bouillon", "stock broth bouillon"),
     ("eggplant, aubergine", "eggplant aubergine"), ("zucchini, courgette", "zucchini courgettes"), ("arugula, rocket", "arugula rocket"),
     ("shrimp, prawn", "shrimp prawns"), ("chickpea, garbanzo", "chickpeas garbanzo"), ("beet, beetroot", "beets beetroot"),
     ("cornstarch, cornflour", "cornstarch cornflour starch"), ("capsicum, pepper", "capsicum"), ("parmesan, parm, parmigiano", "parmesan parm parmigiano"),
@@ -223,7 +224,7 @@ class Book:
 
     def __init__(self, ingredients):
         self.ingredients = ingredients
-        self.called = defaultdict(set)
+        self.called, self.same = defaultdict(set), defaultdict(set)
         for item in ingredients:
             for calls, foods in _CALLED:
                 if item.naming & foods or not item.naming & _STAPLES:
@@ -232,7 +233,7 @@ class Book:
             for calls, foods in _SAME:
                 if item.naming & foods:
                     for call in calls:
-                        self.called[call].add(item.identity)
+                        self.same[call].add(item.identity)
         self.heads, self.naming, self.unread = defaultdict(list), defaultdict(set), []
         for item in ingredients:
             for name in item.names:
@@ -252,10 +253,11 @@ class Book:
         covered = {index for span in kept for index in range(span.first, span.last + 1)}
         possible = {identity for span in kept if not span.certain for identity in span.owners}
         # "The cheese" may be the parmesan too, and "the cheddar cheese" is not.
+        sure = {index for span in kept if span.certain for index in range(span.first, span.last + 1)}
         long = {index for span in kept if span.first < span.last for index in range(span.first, span.last + 1)}
         for index, word in enumerate(said):
             if index not in long:
-                possible |= self.meant(text, said, index)
+                possible |= self.meant(text, said, index, named=index in sure)
         possible -= {identity for span in kept if span.certain for identity in span.owners}
         for index, word in enumerate(said):
             if index not in covered:
@@ -264,10 +266,11 @@ class Book:
                     possible |= {identity for form in said[index + 1].forms for identity in self.naming.get(word.text + form, ())}
         return kept, possible
 
-    def meant(self, text, said, index):
-        """The ingredients that an everyday word such as "cheese" or "green onions" may stand for."""
+    def meant(self, text, said, index, named=False):
+        """The ingredients that an everyday word such as "cheese" or "green onions" may stand for, beside one it names."""
         last = said[index - 1].text + " " if index and _joined(text, said, index - 1) else ""
-        return {identity for form in said[index].forms for call in (form, last + form) for identity in self.called.get(call, ())}
+        return {identity for form in said[index].forms for call in (form, last + form)
+                for calls in ((self.called,) if named else (self.called, self.same)) for identity in calls.get(call, ())}
 
     def _at(self, text, said, index):
         """The mention whose last word is at `index`."""
