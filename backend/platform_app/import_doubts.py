@@ -7,15 +7,16 @@ from collections import Counter
 from difflib import SequenceMatcher
 import hashlib
 import re
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 from platform_app import card_lines, step_details
 from platform_app.cards import LABELS
 from platform_app.ingredient_parser import interpret
-from platform_app.persistence import encode
+from platform_app.persistence import encode, uid
 
 FIELDS = ("ingredients", "steps")
 MOST_LINES = 500
+Answer = Literal["page", "data", "keep", "remove", "add", "leave_out", "split"]
 WORDED, HELD, LACKED = ("page", "data"), ("keep", "remove"), ("add", "leave_out")
 # Lines that no step has to name.
 _ON_THE_SIDE = re.compile(r"\bfor\s+(?:garnish\w*|serving)\b|\bto\s+(?:serve|taste)\b", re.I)
@@ -227,3 +228,57 @@ def _named_after_a_line(draft, evidence):
 def _repeats(lines):
     """How many lines say what another line of their section says."""
     return sum(count - 1 for count in Counter((line.get("group"), card_lines.key(line["text"])) for line in lines).values())
+
+
+def with_open_doubts(document, draft, open_doubts, added):
+    """The recipe to save when some doubts about `draft` were left open and `document` is what a person made of it.
+
+    An ingredient in doubt is marked, and a step in doubt gets the words of the page. A line that the draft lacks goes
+    in, unless only the data has that step. A line that the person changed or removed is no longer in doubt. `added` are
+    the doubts about missing lines that were answered with their addition.
+    """
+    result = {**document, **{field: [dict(line) for line in document[field]] for field in FIELDS}}
+    texts = {line["id"]: line["text"] for field in FIELDS for line in draft[field]}
+    # The missing lines that the person typed in already, by their words.
+    typed = Counter()
+    for doubt in [*open_doubts, *added]:
+        if not doubt.lines:
+            words = _missing_words(doubt)
+            typed[doubt.field, words] = _count(document, doubt.field, words) - _count(draft, doubt.field, words)
+    for doubt in added:
+        typed[doubt.field, _missing_words(doubt)] -= 1
+    behind = {}
+    for doubt in open_doubts:
+        words = "" if doubt.lines else _missing_words(doubt)
+        if words and typed[doubt.field, words] > 0:
+            typed[doubt.field, words] -= 1
+        elif words and (doubt.field == "ingredients" or doubt.page):
+            _put_back(result[doubt.field], doubt, draft, behind)
+    for doubt in open_doubts:
+        lines = result[doubt.field]
+        own = [line for line in lines if line["id"] in doubt.lines]
+        if not own or {line["id"]: line["text"] for line in own} != {identity: texts[identity] for identity in doubt.lines}:
+            continue
+        if doubt.field == "ingredients":
+            for line in own:
+                line["unresolved"] = True
+        elif doubt.page and [line["text"] for line in own] != list(doubt.page):
+            at = lines.index(own[0])
+            lines[at:at + 1] = [{**own[0], "id": uid() if n else own[0]["id"], "text": text} for n, text in enumerate(doubt.page)]
+            result[doubt.field] = [line for line in lines if line["id"] not in doubt.lines[1:]]
+    return result
+
+
+def _missing_words(doubt):
+    return " ".join(doubt.page or doubt.data)
+
+
+def _put_back(lines, doubt, draft, behind):
+    """Add a missing line after the line it follows, behind those already added there."""
+    here = {line["id"]: n for n, line in enumerate(lines)}
+    after = _still_there(doubt, draft, here)
+    at = here[behind.get((doubt.field, after), after)] + 1 if (doubt.field, after) in behind or after else 0
+    line = {"id": uid(), "text": _missing_words(doubt), "group": lines[here[after]]["group"] if after else None,
+            **({"unresolved": True} if doubt.field == "ingredients" else {"optional": False})}
+    behind[doubt.field, after] = line["id"]
+    lines.insert(at, line)

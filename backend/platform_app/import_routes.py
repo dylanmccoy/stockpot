@@ -5,11 +5,11 @@ from fastapi import Depends, Header, HTTPException, Request, Response
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import operations, refresh, stages
+from platform_app import import_saving, operations, refresh, stages
 from platform_app.capture import MAX_BYTES
 from platform_app.database import read_transaction
 from platform_app.imports import (
-    Approval, Candidate, Correction, Rejection, capture, delete_import, existing_url_matches, for_review,
+    Approval, Candidate, Correction, Rejection, capture, capture_identity, delete_import, existing_url_matches, for_review,
     imported_before, list_imports,
     read_import, record_url_failure, review, select_candidate, saved_url_reply, source_bytes,
 )
@@ -26,6 +26,7 @@ class URLImport(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     url: str = Field(min_length=1, max_length=2048)
     decision: Literal["recheck", "copy"] | None = None
+    save_when_clear: bool = False
 
 
 def install(app, authenticate, engine, path, inference):
@@ -45,7 +46,8 @@ def install(app, authenticate, engine, path, inference):
     @app.post("/api/imports", status_code=201)
     async def start_import(request: Request, x_operation_key: str = Header(),
                            x_source_origin: str | None = Header(default=None),
-                           x_source_method: str = Header(default="paste"), actor=Depends(authenticate)):
+                           x_source_method: str = Header(default="paste"),
+                           x_save_when_clear: bool = Header(default=False), actor=Depends(authenticate)):
         if x_source_method not in ("paste", "upload"):
             raise HTTPException(422, "Invalid acquisition method")
         media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -55,7 +57,8 @@ def install(app, authenticate, engine, path, inference):
                 raise HTTPException(413, "Source exceeds 20 MB")
             data.extend(chunk)
         return await run_in_threadpool(capture, engine, actor, x_operation_key, bytes(data),
-                                       media_type, x_source_method, x_source_origin, inference=inference)
+                                       media_type, x_source_method, x_source_origin, inference=inference,
+                                       save_when_clear=x_save_when_clear)
 
     @app.post("/api/imports/url", status_code=201)
     def import_url(payload: URLImport, actor=Depends(authenticate)):
@@ -63,7 +66,7 @@ def install(app, authenticate, engine, path, inference):
         url = None
         try:
             url, _, _ = destination(payload.url)
-            identity = ["url", url, payload.decision]
+            identity = capture_identity(["url", url, payload.decision], payload.save_when_clear)
             prior = saved_url_reply(engine, actor, payload.operation_id, identity)
             if prior:
                 return prior
@@ -73,7 +76,8 @@ def install(app, authenticate, engine, path, inference):
                     raise imported_before(matches)
             raw, media, final_url = fetch_public(url)
             return capture(engine, actor, payload.operation_id, raw, media, "url", final_url,
-                           identity=identity, decision=payload.decision, inference=inference)
+                           identity=identity, decision=payload.decision, inference=inference,
+                           save_when_clear=payload.save_when_clear)
         except FetchError as exc:
             record_url_failure(engine, actor, payload.operation_id, url, str(exc))
             raise HTTPException(422, {"message": str(exc), "fallback": "paste"}) from exc
@@ -112,11 +116,17 @@ def install(app, authenticate, engine, path, inference):
 
     @app.post("/api/imports/{import_id}/approve")
     def approve_import(import_id: str, payload: Approval, actor=Depends(authenticate)):
-        return review(engine, actor, import_id, payload, "approve")
+        if payload.doubts is None:
+            return review(engine, actor, import_id, payload, "approve")
+        return import_saving.approve(engine, actor, import_id, payload)
 
     @app.post("/api/imports/{import_id}/reject")
     def reject_import(import_id: str, payload: Rejection, actor=Depends(authenticate)):
         return review(engine, actor, import_id, payload, "reject")
+
+    @app.post("/api/imports/{import_id}/undo")
+    def undo_import(import_id: str, payload: import_saving.Undo, actor=Depends(authenticate)):
+        return import_saving.undo(engine, actor, import_id, payload)
 
     @app.delete("/api/imports/{import_id}")
     def remove_import(import_id: str, payload: Deletion, actor=Depends(authenticate)):

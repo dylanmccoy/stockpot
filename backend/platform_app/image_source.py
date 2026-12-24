@@ -13,14 +13,15 @@ from fastapi import Depends, Header, HTTPException, Request
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import automatic_foods, operations, recognition_jobs
+from platform_app import automatic_foods, import_doubts, operations, recognition_jobs
 from platform_app.capture import check_secrets, extract
 from platform_app.database import one, read_transaction
 from platform_app.image_copy import ImageRefused, sanitize
 from platform_app.image_http import image_response, image_type, receive_image
-from platform_app.imports import keep_bytes, origin_url, release_bytes, stored_bytes
+from platform_app.import_saving import already_saved, recipe_to_save, same_recipe
+from platform_app.imports import Answered, keep_bytes, origin_url, release_bytes, stored_bytes
 from platform_app.observations import Observation, record
-from platform_app.recipes import Document, Save, StrictModel, execute, uid, write_recipe
+from platform_app.recipes import Document, Save, StrictModel, execute, normalize, uid, with_empty_fields, write_recipe
 from platform_app.stale import stale_edit
 
 
@@ -36,6 +37,10 @@ class Edit(StrictModel):
 class Versioned(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
+
+
+class Approval(Answered, Versioned):
+    """Without `doubts` the text is saved as it reads."""
 
 
 def refused(status, message):
@@ -150,10 +155,24 @@ def reading(text):
             "unassigned": [lines[locator] for locator in evidence["unassigned"]], "warnings": evidence["warnings"]}
 
 
-def transcript(connection, actor, source_id):
-    row = owned(connection, actor, source_id)
-    return {"id": row["transcript_id"], "source_id": source_id, "version": row["version"], "text": row["text"],
-            "reading": reading(row["text"])}
+def _named(document):
+    """The document with an ID for each line, so that a doubt can name it. The same text gives the same IDs."""
+    return {**document, **{field: [{"id": f"temp:{field}-{number}", **line} for number, line in enumerate(document[field])]
+                           for field in import_doubts.FIELDS}}
+
+
+def _doubts(draft):
+    """Only the doubts about single lines. A transcript has no page data to compare with."""
+    return import_doubts.doubts(draft, draft, None, None)
+
+
+def transcript(row):
+    read = reading(row["text"])
+    draft = _named(read["document"])
+    # A saved transcript is no longer in doubt.
+    found = _doubts(draft) if row["state"] == "review" else []
+    return {"id": row["transcript_id"], "source_id": row["id"], "version": row["version"], "text": row["text"],
+            "reading": {**read, "document": draft}, "doubts": import_doubts.shown(found, draft, draft)}
 
 
 def _changed(row, message):
@@ -196,14 +215,34 @@ def edit(engine, actor, source_id, payload):
                           operations.sent(payload, source_id=source_id), action, about=[])
 
 
+def _with_answers(row, payload):
+    """The recipe that a person made of the transcript. It is only compared once the transcript was saved."""
+    draft = with_empty_fields(_named(reading(row["text"])["document"]))
+    document = payload.document.model_dump() if payload.document else draft
+    return recipe_to_save(document, draft, _doubts(draft), payload.doubts,
+                          lambda found: import_doubts.shown(found, draft, draft), known=row["state"] == "review")
+
+
 def approve(engine, actor, source_id, payload):
-    """Save the transcript as one recipe and pin image, text version and revision to each other."""
+    """Save the transcript as one recipe and pin image, text version and revision to each other.
+
+    With `doubts` it saves what the person made of the text. The transcript stays as it was.
+    """
+    data = operations.sent(payload, source_id=source_id)
+    recipe = None
+    if payload.doubts is not None:
+        with read_transaction(engine) as connection:
+            if operations.prior(connection, actor, payload.operation_id, "image.approve", data) is None:
+                row = current(connection, actor, source_id, payload.version)
+                recipe = row if row["text"].strip() else None
+        # A version keeps its text, so this holds until the write looks at the version again.
+        recipe = recipe and _with_answers(recipe, payload)
+
     def documents(connection):
         row = current(connection, actor, source_id, payload.version)
         text = row["text"] if row["state"] == "review" else ""
-        return (reading(text)["document"] if text.strip() else {"ingredients": []}), None
+        return recipe or (reading(text)["document"] if text.strip() else {"ingredients": []}), None
 
-    data = operations.sent(payload, source_id=source_id)
     read = automatic_foods.read_first(engine, actor, payload.operation_id, "image.approve", data, documents)
 
     def action(connection):
@@ -214,7 +253,7 @@ def approve(engine, actor, source_id, payload):
                 raise HTTPException(422, "Type the recipe before approving it.")
             parsed = reading(row["text"])
             saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id,
-                document=Document.model_validate(parsed["document"])), read=read)
+                document=Document.model_validate(recipe or parsed["document"])), read=read)
             recipe_id, revision_id, unmatched = saved["id"], saved["revision_id"], saved["unmatched_foods"]
             execute(connection, """UPDATE image_sources SET state = 'approved', recipe_id = :recipe,
                 approved_revision = :revision, approved_version = :version, reading_rules = :rules WHERE id = :id""",
@@ -223,6 +262,8 @@ def approve(engine, actor, source_id, payload):
             observe(connection, actor, payload.operation_id, "approved", source_id, recipe_id, revision_id)
         elif recipe_id is None:
             raise _changed(row, "The recipe from this image was permanently removed.")
+        elif recipe and not same_recipe(connection, recipe_id, normalize(Document.model_validate(recipe), None)):
+            raise already_saved(recipe_id)
         return {"id": source_id, "state": "approved", "version": row["version"], "recipe_id": recipe_id,
                 "revision_id": revision_id, "unmatched_foods": unmatched}
     return operations.run(engine, actor, payload.operation_id, "image.approve", data, action,
@@ -286,14 +327,15 @@ def install(app, authenticate, engine, provider, worker_status):
     @app.get("/api/image-sources/{source_id}/transcript")
     def read_transcript(source_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return transcript(connection, actor, source_id)
+            row = owned(connection, actor, source_id)
+        return transcript(row)
 
     @app.patch("/api/image-sources/{source_id}/transcript")
     def edit_transcript(source_id: str, payload: Edit, actor=Depends(authenticate)):
         return edit(engine, actor, source_id, payload)
 
     @app.post("/api/image-sources/{source_id}/approve")
-    def approve_image(source_id: str, payload: Versioned, actor=Depends(authenticate)):
+    def approve_image(source_id: str, payload: Approval, actor=Depends(authenticate)):
         return approve(engine, actor, source_id, payload)
 
     @app.delete("/api/image-sources/{source_id}")
