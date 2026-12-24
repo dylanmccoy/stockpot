@@ -6,6 +6,7 @@ The visible card gives the headings, the wording of a line with other numbers, a
 
 from collections import Counter
 from difflib import SequenceMatcher
+from functools import lru_cache
 from math import isqrt
 import re
 import unicodedata
@@ -21,6 +22,7 @@ UNITS = {long + end: short for long, short in (
 UNIT = re.compile(rf"(?<![^\W\d_])(?:{'|'.join([*UNITS, *UNITS.values(), 'cups?', 'pints?', 'quarts?'])})(?![^\W\d_])")
 LIKE_WORDS = 0.6
 CELLS = 20_000  # Pairs of unequal lines to compare for one list, so that a hostile page cannot take minutes.
+LONGEST = 4000  # Characters in one line.
 PARTS = 40  # Lines that one line may be split into.
 # Buttons between or beside the lines: "1x2x3x", "Step 1", "US Customary Metric".
 FURNITURE = re.compile(
@@ -49,6 +51,7 @@ class Difference(NamedTuple):
     data: list
 
 
+@lru_cache(maxsize=2048)
 def _ascii(text):
     """The text in one spelling of its case, fractions and units."""
     text = GLYPH.sub(lambda found: " " + unicodedata.normalize("NFKC", found[0]) + " ", text)
@@ -64,6 +67,16 @@ def numbers(text):
     return [" ".join(found.split()) for found in NUMBER.findall(_ascii(text))]
 
 
+def plain(text):
+    """The text in one spelling, for a comparison that needs its numbers in place."""
+    return _ascii(text)
+
+
+def tokens(text):
+    """Its words, units included."""
+    return re.findall(r"[^\W\d_]+", _ascii(text))
+
+
 def _words(text):
     """Its words, without numbers and units."""
     return Counter(re.findall(r"[^\W\d_]+", UNIT.sub(" ", _ascii(text))))
@@ -77,6 +90,11 @@ def _alike(left, right):
     """How much of their wording two lines share, from 0 to 1. Numbers do not count."""
     total = left.total() + right.total()
     return 2 * (left & right).total() / total if total else 0
+
+
+def makes_up(whole, parts):
+    """How many of the first keys make up exactly this one, or 0."""
+    return _run(whole, parts, 0)
 
 
 def _run(whole, parts, start):

@@ -1,0 +1,41 @@
+"""Repair text that a site wrote wrongly into its page: codes, letters in the wrong encoding and doubled brackets.
+
+Each repair needs a mark that right text does not have. Never use it on text that a person typed or pasted as plain text.
+"""
+
+import html
+import re
+
+# A code that is still there after the markup was read was written twice. "&lt;" stays, so no markup can come back.
+CODE = re.compile(r"&(?!(?:lt|gt|#0*(?:60|62)|#x0*3[ce]);)(?:[a-z][a-z0-9]{1,30}|#[0-9]{1,7}|#x[0-9a-f]{1,6});", re.I)
+# UTF-8 that was read as Windows-1252: "Â¼" for "¼", "Ã©" for "é" and "â€™" for "’".
+SECOND = "\u0080-\u00bf€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
+WRONG_LETTER = re.compile(f"[ÂÃ][{SECOND}]|â[{SECOND}]{{2}}")
+DOUBLED = re.compile(r"\(\(([^()]*)\)\)")
+UNSEEN = re.compile("[\u00ad\u200b\u2060\ufeff]")
+
+
+def _letter(found):
+    try:
+        return "".join(chr(ord(char)) if ord(char) < 256 else char.encode("cp1252").decode("latin-1")
+                       for char in found[0]).encode("latin-1").decode("utf-8")
+    except UnicodeError:
+        return found[0]
+
+
+def _code(found):
+    text = html.unescape(found[0]).replace("\xa0", " ")
+    return found[0] if "<" in text or ">" in text else text
+
+
+def seen(text):
+    """The text without characters that nobody can see."""
+    return UNSEEN.sub("", text)
+
+
+def repaired(text):
+    text = seen(text)
+    # "&amp;amp;deg;" was written three times.
+    for _ in range(2):
+        text = CODE.sub(_code, text)
+    return DOUBLED.sub(r"(\1)", WRONG_LETTER.sub(_letter, text))

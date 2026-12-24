@@ -239,7 +239,7 @@ def reasons(draft, evidence, media_type, *, earlier):
                                          ("recheck_of", "recheck")) if evidence.get(name)), None)
     lines = [line["text"] for field in FIELDS for line in draft[field]]
     found = {
-        "several_recipes": len(candidates) > 1 or (media_type == "text/plain" and _starts_again(evidence)),
+        "several_recipes": len(candidates) > 1 or bool(chosen.get("two_recipes")) or (media_type == "text/plain" and _starts_again(evidence)),
         "title_missing": draft["title"].strip().casefold() == "untitled import" or (
             media_type == "text/plain" and _named_after_a_line(draft, evidence)),
         "ingredients_missing": not draft["ingredients"],
@@ -253,6 +253,7 @@ def reasons(draft, evidence, media_type, *, earlier):
         "line_without_words": not all(_WORD.search(text) for text in lines) or any(
             _only_an_amount(line["text"]) for line in draft["ingredients"]),
         "heading_as_line": any(_is_heading(text) for text in lines),
+        "steps_run_together": bool(chosen.get("steps_run_together")) and len(draft["steps"]) == 1,
         "repeated_lines": any(_repeats(draft[field]) > 1 for field in FIELDS),
     }
     return [code for code, holds in found.items() if holds]
@@ -281,6 +282,8 @@ def _lists_more(chosen, evidence):
     group, visible = None, {field: [] for field in FIELDS}
     for entry in chosen.get("locators") or []:
         span = spans.get(entry["locator"], {"kind": None, "text": ""})
+        if entry.get("role") == "around":
+            continue  # The reader knows that it is a button, a kitchen tool or the like.
         if entry.get("role") == "line":
             visible[entry["field"]].append((span["text"], group, span["kind"]))
         else:

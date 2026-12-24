@@ -1,0 +1,367 @@
+"""B14: what real pages do wrong, on made-up pages. Each example is one of the ticket's criteria."""
+from html import escape
+import json
+from pathlib import Path
+import re
+import time
+from urllib.parse import urlsplit
+
+import pytest
+
+from platform_app import capture, card_lines, cards, import_doubts, page_lines, text_repair
+from platform_app.imports import extract_document
+from tests.platform_fixtures import platform
+from tests.test_platform_b03b import OPEN, opened, paste, read as stored, words
+
+FLOUR, SALT = "200 g flour", "1 tsp salt"
+FOODS = [FLOUR, SALT]
+MIX, BAKE = STEPS = ["Mix the flour and salt.", "Bake the bun for 20 minutes."]
+STORED = json.loads((Path(__file__).parent / "fixtures" / "stored_imports_b14.json").read_text())
+
+
+def data(foods=FOODS, steps=STEPS, name="Bun"):
+    """A page's recipe data. A step is its text or a whole object, and one string is the whole method."""
+    method = steps if isinstance(steps, str) else [
+        {"@type": "HowToStep", "text": each} if isinstance(each, str) else each for each in steps]
+    block = {"@context": "https://schema.org", "@type": "Recipe", "name": name, "recipeIngredient": foods, "recipeInstructions": method}
+    return f'<script type="application/ld+json">{json.dumps(block)}</script>'
+
+
+def items(lines, tag="ul"):
+    """A list. A line that starts with a tag is markup already."""
+    return f"<{tag}>" + "".join(f"<li>{each if each.startswith('<') else escape(each)}</li>" for each in lines) + f"</{tag}>"
+
+
+def page(told, foods=FOODS, steps=STEPS, *, heads=("Ingredients", "Directions"), title="Bun", after=""):
+    return (f"<html>{told}<h1>{title}</h1><h2>{heads[0]}</h2>{foods if isinstance(foods, str) else items(foods)}"
+            f"<h2>{heads[1]}</h2>{steps if isinstance(steps, str) else items(steps, 'ol')}{after}</html>")
+
+
+class Import:
+    """One page as the importer reads it."""
+
+    def __init__(self, html, origin=None, media="text/html"):
+        self.document, self.evidence = extract_document(html.encode(), media, origin)
+        self.card = self.evidence["candidates"][self.evidence["selected"]]
+        found = import_doubts.doubts(self.document, self.document, self.card, None)
+        self.doubts = [(each.rule, each.page and " ".join(each.page), each.data and " ".join(each.data)) for each in found]
+        self.differ = [each for each in self.doubts if each[0] == "texts_differ"]
+        self.reasons = import_doubts.reasons(self.document, self.evidence, media, earlier=False)
+        self.foods, self.steps = words(self.document, "ingredients"), words(self.document, "steps")
+
+    @property
+    def clear(self):
+        return not self.doubts and not self.reasons
+
+    def sections(self, field="ingredients"):
+        names = {group["id"]: group["title"] for group in
+                 self.document["ingredient_groups"] + self.document["instruction_groups"]}
+        return [(names.get(line["group"]), line["text"]) for line in self.document[field]]
+
+
+# --- One line stays one line --------------------------------------------------
+
+def test_an_amount_stays_with_its_food():
+    split = [FLOUR, " 2", "5 tsp salt"]
+    whole = Import(page(data(split), [FLOUR, "2,5 tsp salt"]))
+    assert whole.foods == [FLOUR, "2,5 tsp salt"]
+    assert whole.clear
+    assert not Import(f"<html>{data(split)}<h1>Bun</h1></html>").clear
+
+    apart = "<div>200 g</div><div>flour</div>"
+    behind = "<div>flour</div><div>200 g</div>"
+    for told, first in ((data(), apart), (data(), behind), ("", apart)):
+        read = Import(page(told, [first, SALT]))
+        assert read.foods == FOODS
+        assert read.doubts == []
+    assert Import(page(data(), [behind, SALT])).clear
+    # The unit can stand on its own too.
+    assert Import(page(data(), ["<div>200</div><div>g</div><div>flour</div>", SALT])).foods == FOODS
+
+    alone = Import(page("", ["200 g", "flour", SALT]))
+    assert alone.foods == ["200 g", "flour", SALT]
+    assert "line_without_words" in alone.reasons
+
+
+# --- Nothing is lost ----------------------------------------------------------
+
+DUTCH = ("Ingrediënten", "Bereiding")
+
+
+def test_a_page_that_lists_more_than_its_data():
+    amount = Import(page(data([FLOUR, "salt"]), heads=DUTCH))
+    assert SALT in amount.foods or not amount.clear
+    step = Import(page(data(steps=[MIX]), heads=DUTCH))
+    assert step.steps == STEPS or not step.clear
+    food = Import(page(data([FLOUR]), heads=DUTCH))
+    assert food.foods == FOODS or not food.clear
+    same = Import(page(data(), heads=DUTCH))
+    assert (same.foods, same.steps, same.clear) == (FOODS, STEPS, True)
+
+
+def test_two_recipes_in_one_list_are_two_choices():
+    foods, more = FOODS, ["400 g flour", "2 tsp salt"]
+    steps, others = STEPS, ["Mix both again.", "Bake the large bun for 40 minutes."]
+    told = data(foods + more, steps + others)
+    numbered = items([f"{n}. {each}" for run in (steps, others) for n, each in enumerate(run, 1)])
+    for method in (items(steps, "ol") + items(others, "ol"), numbered):
+        two = Import(page(told, items(foods) + items(more), method))
+        assert "several_recipes" in two.reasons
+        assert [(words(each["document"], "ingredients"), words(each["document"], "steps"))
+                for each in two.evidence["candidates"]] == [(foods, steps), (more, others)]
+        assert (two.foods, two.steps) == (foods, steps)
+    one = Import(page(told, items(foods) + items(more), steps + others))
+    assert len(one.evidence["candidates"]) == 1
+    assert (one.foods, one.steps) == (foods + more, steps + others)
+
+
+def test_a_line_shown_once_is_there_once():
+    three = [*FOODS, "1 egg"]
+    once = Import(page(data(three * 2, ["Mix it all.", BAKE]), three, ["Mix it all.", BAKE]))
+    assert once.foods == three
+    assert once.clear
+    twice = Import(page(data([*FOODS, SALT]), items(FOODS) + "<h3>Top</h3>" + items([SALT])))
+    assert twice.sections() == [(None, FLOUR), (None, SALT), ("Top", SALT)]
+    # One line that the data has twice can be a real one, so it stays and waits.
+    single = Import(page(data([SALT, FLOUR, SALT]), [SALT, FLOUR]))
+    assert single.foods == [SALT, FLOUR, SALT]
+    assert not single.clear
+
+
+# --- Nothing is added ---------------------------------------------------------
+
+def test_what_is_around_a_recipe_is_no_line_of_it():
+    cups = ["2 cups flour", SALT]
+    again = Import(page(data(cups), ["2 cups 2 flour", SALT]))
+    assert again.foods == cups and again.clear
+    assert Import(page(data(cups), ["2 cups 3 flour", SALT])).differ == [("texts_differ", "2 cups 3 flour", "2 cups flour")]
+    sticks = ["2 2-inch sticks cinnamon", SALT]
+    assert Import(page(data(sticks), sticks)).foods == sticks
+    assert Import(page("", ["2 cups 2 flour", SALT])).foods == ["2 cups 2 flour", SALT]
+
+    for told in (data(), ""):
+        button = Import(page(told, ["<span>200 g flour</span> <button>Add to list</button>", SALT]))
+        assert button.foods == FOODS and button.doubts == []
+        assert Import(page(told, ['<span>200 g</span> <a href="/f">flour</a>', SALT])).foods == FOODS
+        assert Import(page(told, ["<span>200 g</span> <button>flour</button>", SALT])).foods == FOODS
+    heading = Import(f"<html><h1>Bun</h1><button>Ingredients</button>{items(FOODS)}<h2>Directions</h2>{items(STEPS)}</html>")
+    assert (heading.foods, heading.steps) == (FOODS, STEPS)
+
+    tools = f"<h2>Equipment</h2>{items(['Baking tray'])}"
+    assert Import(page(data([*FOODS, "Baking tray"]), after=tools)).foods == FOODS
+    assert Import(page(data([*FOODS, "Baking tray"]), [*FOODS, "Baking tray"], after=tools)).foods == [*FOODS, "Baking tray"]
+
+
+def test_what_stands_beside_one_text_of_steps():
+    method = " ".join(STEPS)
+
+    def shown(after):
+        return Import(f"<html>{data(steps=method)}<h1>Bun</h1><h2>Ingredients</h2>{items(FOODS)}<h2>Directions</h2>"
+                      f"<p>Keep the screen on</p><p>{method}</p>{after}</html>")
+    more = shown("<h3>More bun recipes</h3><p>Cheese bun</p><p>Soft bun</p><p>Seed bun</p>")
+    assert more.steps == [method] and more.differ == []
+    comment = shown("<h3>Leave a comment</h3><p>This site counts its visitors.</p>")
+    assert comment.steps == [method] and comment.differ == []
+    icing = shown("<h3>Make the icing</h3><p>Beat the sugar with the milk.</p>")
+    assert "Beat the sugar with the milk." in icing.steps or not icing.clear
+
+
+# --- Steps --------------------------------------------------------------------
+
+@pytest.mark.parametrize("method", [
+    f"1.{MIX} 2.{BAKE}", f"1. {MIX}\n2. {BAKE}", f"<p>{MIX}</p><p>{BAKE}</p>", f"<ol><li>{MIX}</li><li>{BAKE}</li></ol>"])
+def test_steps_stand_apart_and_keep_their_words(method):
+    for told in (data(steps=method), data(steps=[method])):
+        assert Import(f"<html>{told}<h1>Bun</h1></html>").steps == STEPS
+
+
+@pytest.mark.parametrize("method", [
+    "Mix 1. Then add 2 eggs.", "Add 1.5 cups milk and 2.5 tsp salt.", f"<p>{MIX} {BAKE}</p>"])
+def test_one_step_stays_one_step(method):
+    assert len(Import(f"<html>{data(steps=method)}<h1>Bun</h1></html>").steps) == 1
+
+
+def test_a_method_whose_sentences_run_together():
+    told = data(steps=f"Werkwijze: {MIX}{BAKE}")
+    shown = Import(page(told, steps=f"<p>{MIX}</p><p>{BAKE}</p>", heads=("Ingrediënten", "Werkwijze")))
+    assert shown.steps == STEPS
+    assert shown.clear
+    alone = Import(f"<html>{told}<h1>Bun</h1></html>")
+    assert len(alone.steps) == 1
+    assert alone.reasons == ["steps_run_together"]
+
+
+def test_a_time_or_an_amount_never_replaces_a_step():
+    rice = "Boil the rice for 5 min, then let it rest."
+    timed = Import(page(data(["200 g rice"], [rice]), ["200 g rice"], [rice, "20 min"]))
+    assert timed.steps == [rice] and timed.differ == []
+    stir = "Stir in 2 eggs, sugar and milk."
+    foods = ["2 eggs", "50 g sugar", "1 cup milk"]
+    food = Import(page(data(foods, [stir]), foods, [stir, "50 g sugar"]))
+    assert food.steps == [stir] and food.differ == []
+
+
+def test_a_page_without_data_or_title():
+    unseen = Import(f"<html><h1>Bun</h1><p>Ingredients</p>{items(FOODS)}<p>Method\u200b</p>{items(STEPS)}</html>")
+    assert (unseen.foods, unseen.steps) == (FOODS, STEPS)
+    untitled = Import(f"<html><h2>Ingredients</h2>{items([FLOUR])}<h3>Top</h3>{items([SALT])}<h2>Directions</h2>{items(STEPS)}</html>")
+    assert len(untitled.evidence["candidates"]) == 1
+    assert untitled.sections() == [(None, FLOUR), ("Top", SALT)]
+    assert untitled.steps == STEPS
+
+
+# --- Sections -----------------------------------------------------------------
+
+def test_section_names_stay_on_their_lines():
+    above = Import(page(data(), items([FLOUR]) + "<h3>Boven</h3>" + items([SALT]), heads=DUTCH))
+    assert above.sections() == [(None, FLOUR), ("Boven", SALT)]
+    assert above.clear
+
+    named = Import(f"<html>{data(steps=[{'@type': 'HowToStep', 'name': 'Make the dough', 'text': MIX}, BAKE])}<h1>Bun</h1></html>")
+    assert named.sections("steps") == [("Make the dough", MIX), (None, BAKE)]
+    for name in ("Step 1", "Mix the flour"):
+        plain = Import(f"<html>{data(steps=[{'@type': 'HowToStep', 'name': name, 'text': MIX}])}<h1>Bun</h1></html>")
+        assert plain.sections("steps") == [(None, MIX)]
+    inside = {"@type": "HowToSection", "name": "Dough", "itemListElement": [
+        {"@type": "HowToStep", "name": "Make the dough", "text": MIX}]}
+    assert Import(f"<html>{data(steps=[inside])}<h1>Bun</h1></html>").sections("steps") == [("Dough", MIX)]
+
+    told = data(["For the dough:", FLOUR, "Fresh herbs", "For the top:", SALT])
+    for html in (f"<html>{told}<h1>Bun</h1></html>", page(told, ["For the dough:", FLOUR, "Fresh herbs", "For the top:", SALT])):
+        assert Import(html).sections() == [
+            ("For the dough:", FLOUR), ("For the dough:", "Fresh herbs"), ("For the top:", SALT)]
+
+
+# --- Codes and brackets -------------------------------------------------------
+
+def test_codes_and_doubled_brackets():
+    for wrong, right in (("half &amp;amp; half", "half & half"), ("200&amp;deg;C", "200°C"), ("1Â¼ cups", "1¼ cups"),
+                         ("Purée", "Purée"), ("São", "São"), ("B&B sauce", "B&B sauce")):
+        read = Import(f"<html>{data([f'{wrong} milk'], [f'Stir {wrong} well.'], name=f'Bun {wrong}')}</html>")
+        assert (read.document["title"], read.foods, read.steps) == (f"Bun {right}", [f"{right} milk"], [f"Stir {right} well."])
+    markup = Import(f"<html>{data(['&amp;lt;b&amp;gt; flour'])}</html>")
+    assert "<b>" not in markup.foods[0]
+    for wrong, right in (("2 cups flour ((white))", "2 cups flour (white)"), ("1 tsp salt (fine (sea))", "1 tsp salt (fine (sea))"),
+                         ("2 cups flour ((white) or (brown))", "2 cups flour ((white) or (brown))")):
+        assert Import(f"<html>{data([wrong])}</html>").foods == [right]
+
+
+def test_a_hostile_page_is_read_in_time():
+    start = time.monotonic()
+    Import(f'<html>{data(["(" * 4000] * 500, ["&" * 4000] * 500)}<h1>Bun</h1></html>')
+    assert time.monotonic() - start < 10
+
+
+# --- Credentials --------------------------------------------------------------
+
+def uploaded(extra):
+    return page(data(), after=extra)
+
+
+ALLOWED = ['<script>show({mailApiKey:"plainText"})</script>',
+           '<style>.show-password::after{content:"Show"}</style>', '<style>.show-password:before{color:red}</style>']
+REFUSED = [
+    '<script>show({mailApiKey:"plainText9x"})</script>', '<script>show({apiKey:"abcdefgh"})</script>',
+    '<script>show({password:"plainText"})</script>', "<style>password::after9x</style>", "<p>password::after9x</p>",
+    '<meta name="csrf-token" content="x">', '<input type="hidden" name="_token" value="x">',
+    "<script>'https://0123456789abcdef0123456789abcdef@logs.example/1'</script>",
+    '<script>show({mailApiKey:"plainText",webApiKey:"0123456789abcdef"})</script>',
+    # What the two exceptions must not let through beside them.
+    '<script>show({mailApiKey:"plainText"+"0123456789"})</script>', "<p>.show-password::after{hunter2hunter2</p>",
+    "<style>.show-password::after{}</style><script>password:hunter2hunter2</script>",
+    "<style>.show-password::after{} .x{password:hunter2hunter2}</style>"]
+
+
+@pytest.mark.parametrize("extra", ALLOWED)
+def test_what_cannot_be_a_credential_is_read(platform, extra):
+    assert words(opened(platform.register(), uploaded(extra))["document"], "ingredients") == FOODS
+
+
+def test_a_credential_is_still_refused(platform):
+    alice = platform.register()
+    for n, extra in enumerate(REFUSED):
+        response = paste(alice, uploaded(extra), f"refused-{n}")
+        assert response.status_code == 422, extra
+        assert "credential" in response.text
+    with platform.app.state.engine.connect() as database:
+        for table in ("source_blobs", "import_sources", "import_drafts"):
+            assert database.exec_driver_sql(f"SELECT count(*) FROM {table}").scalar() == 0
+
+
+# --- What does not change -----------------------------------------------------
+
+READER = (capture, card_lines, cards, page_lines, text_repair, import_doubts)
+
+
+def test_no_rule_names_a_site():
+    host = re.compile(r"\b(?:[a-z0-9-]+\.)+(?:com|net|org|de|nl|fr|it|es|se|no|dk|co|uk|au|ca|be|ch|at|eu|io|tv|app|recipes?)\b")
+    for module in READER:
+        source = Path(module.__file__).read_text()
+        assert not host.findall(source.replace("schema.org", "")), module.__name__
+        assert "netloc" not in source and "hostname" not in source, module.__name__
+        # Only the library gets the address, and the source names it.
+        used = re.findall(r"^.*\borigin\b.*$", source, re.M)
+        assert all(any(part in line for part in ("def library_recipe", "def extract_cards", "library_recipe(html, origin)", '"origin": origin',
+                                                 "scrape_html(")) for line in used), used
+    html = page(data([FLOUR, " 2", "5 tsp salt"]), [FLOUR, "2,5 tsp salt"], heads=DUTCH)
+    one, two = (Import(html, f"https://{host}/bun") for host in ("one.invalid", "two.invalid"))
+    assert urlsplit(one.card["structured_source"].get("origin") or "").hostname is None
+    assert (one.foods, one.steps, one.doubts, one.reasons) == (two.foods, two.steps, two.doubts, two.reasons)
+
+
+PLAIN = "Bun\nIngredients\n200&deg;C water\n2 cups flour ((white))\n2 cups 2 rice\nMethod\nMix it at 200&deg;C.\nBake it."
+
+
+def test_pasted_text_evidence_and_the_original_stay(platform):
+    plain = Import(PLAIN, media="text/plain")
+    lines = PLAIN.split("\n")
+    assert (plain.document["title"], plain.foods, plain.steps) == ("Bun", lines[2:5], lines[6:])
+    assert plain.evidence["spans"] == [{"locator": n, "kind": "text", "text": text} for n, text in enumerate(lines)]
+    assert plain.doubts == [("no_step_uses", None, None)] and plain.reasons == []
+
+    faults = page(data([FLOUR, " 2", "5 tsp salt", "1 cup oil ((mild))", "Baking tray"], f"1.{MIX} 2.{BAKE}"),
+                  ["<div>200 g</div><div>flour</div>", "<span>2,5 tsp salt</span> <button>Add</button>", "1 cup oil (mild)"],
+                  [*STEPS, "20 min"], after=f"<h2>Equipment</h2>{items(['Baking tray'])}")
+    read = Import(faults)
+    assert (read.foods, read.steps) == ([FLOUR, "2,5 tsp salt", "1 cup oil (mild)"], STEPS)
+    assert set(read.evidence) >= {"version", "spans", "ingredients", "steps", "unassigned", "warnings", "candidates", "selected",
+                                  "structured_sources", "snapshot"}
+    spans = read.evidence["spans"]
+    assert [span["locator"] for span in spans] == list(range(len(spans)))
+    of_flour = [entry["locator"] for entry in read.card["locators"] if entry.get("role") == "line" and spans[entry["locator"]]["text"] in ("200 g", "flour")]
+    assert [spans[n]["text"] for n in of_flour] == ["200 g", "flour"]
+
+    alice = platform.register()
+    draft = opened(alice, faults)
+    assert alice.get(f"/api/imports/{draft['id']}/source").content == faults.encode()
+
+
+@pytest.mark.parametrize("name", STORED)
+def test_an_import_from_before_keeps_its_doubts(platform, monkeypatch, name):
+    old = STORED[name]
+    alice = platform.register()
+    with monkeypatch.context() as before:
+        before.setattr("platform_app.imports.extract_document", lambda *_, **__: (old["document"], old["evidence"]))
+        before.setattr("platform_app.cards.VERSION", "recipe-cards/4")
+        draft = opened(alice, old["page"])
+    after = stored(alice, draft)
+    assert after["document"] == old["document"]
+    assert after["doubts"] == old["doubts"]
+    assert after["review_reasons"] == old["review_reasons"]
+
+    new = opened(alice, old["page"].replace("Bun", "New bun"), "new")
+
+    def version(imported):
+        response = alice.post(f"/api/imports/{imported['id']}/regenerate/preview", json={
+            "draft_id": imported["draft_id"], "task": "extraction"})
+        return response.json()["previous_version"]["extractor"], response.json()["current_version"]["extractor"]
+    assert version(draft) == ("recipe-cards/4", "recipe-cards/5")
+    assert version(new) == ("recipe-cards/5", "recipe-cards/5")
+
+
+def test_a_clear_page_with_repaired_faults_saves_itself(platform):
+    alice = platform.register()
+    html = page(data([FLOUR, " 2", "5 tsp salt"], f"1.{MIX} 2.{BAKE}"), [FLOUR, "2,5 tsp salt"])
+    draft = opened(alice, html, save=True)
+    assert {name: draft[name] for name in OPEN} == OPEN
+    assert draft["recipe_id"]
