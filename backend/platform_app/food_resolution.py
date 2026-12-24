@@ -220,6 +220,10 @@ class Foods:
 
     def on_line(self, asked):
         """The foods a line asks for. Use this for a recipe line, and `exact` only for a name by itself."""
+        found = self._named_by(asked)
+        return set() if found and any(self.exact(other) - found for other in asked.unless) else found
+
+    def _named_by(self, asked):
         for name, own, kept in asked.names:
             if own and any(same_but_for_number(starter, name) for starter in self.starters):
                 continue
@@ -227,7 +231,7 @@ class Foods:
             if kept:
                 found = {food for food in found if self.foods[food]["category_id"] in SOLD_IN_JARS}
             if found:
-                return set() if any(self.exact(other) - found for other in asked.unless) else found
+                return found
         if asked.names:
             return set()
         # Every meaning that the wording leaves open is the same food, as in "ground cumin or coriander".

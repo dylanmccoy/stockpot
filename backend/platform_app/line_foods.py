@@ -47,18 +47,22 @@ FORM = re.compile(rf"(?:(?:freshly|finely|coarsely)\s+)?({'|'.join(MADE_INTO)}|d
 SAME_FOOD = frozenset(
     "beaten broken brushed butterflied chilled chopped cleaned cooked cooled cored crumbled crushed cubed cut deboned deveined "
     "diced divided drained grated halved hulled husked julienned juiced mashed melted minced packed patted peeled picked pitted "
-    "pounded pressed quartered rinsed scrubbed seeded separated shaved shelled shredded shucked sifted sliced smashed snipped "
+    "pounded pressed quartered rinsed scrubbed seeded separated scalded shaved shelled shredded shucked sifted sliced smashed snipped "
     "soaked softened split squeezed stemmed strained thawed tied toasted torn trimmed warmed washed whisked zested unpeeled undrained "
     "finely freshly coarsely roughly thinly thickly lightly gently well very firmly loosely diagonally crosswise lengthwise "
     "small medium large big thick thin ripe firm raw organic whole fresh frozen dry cold cool chilled warm lukewarm boiling "
     "room temperature optional more extra removed reserved discarded only any shape size color kind and in half halves "
-    "bone-in skin-on boneless skinless flat-leaf skin skins bone bones stem stems leaf leaves seeds tail tails tops ends "
+    "if needed necessary frozen possible desired bone-in skin-on boneless skinless flat-leaf skin skins bone bones stem stems leaf leaves seeds tail tails tops ends "
     "zest juice juices liquid with their its on off left inch inches pieces chunks slices strips cubes".split())
 # What follows one of these says what to do with the food, as in "cut into coins" or "plus more for dusting".
-AND_SO_ON = {"for", "into", "until", "to", "at", "about", "if", "as", "plus", "then"}
+AND_SO_ON = {"for", "into", "until", "to", "at", "about", "as", "plus", "then"}
+# These need one of the others beside them. "Seeds removed" leaves cumin as it is, but "cumin, seeds" is another food.
+PARTS = {"seed", "seeds", "split", "juice", "juices", "zest"}
+WHAT_BECOMES_OF_THEM = {"removed", "discarded", "reserved", "squeezed", "strained", "with", "in", "half", "lengthwise"}
 SIZE = re.compile(r"(?!0)\d[\d./]*(?:%|-inch)?")
 SPOONS = {"tsp", "tbsp", "pinch", "pinches"}
 BUNCHES = {"bunch", "handful", "sprig", "stalk"}
+ITS_PEPPER = re.compile(r"(?:(?:and|freshly|ground|cracked|black)\s+)*pepper(?:\s+to\s+taste)?")  # "Salt, pepper to taste"
 CUT_UP = {"dice", "diced", "chop", "chopped", "slice", "sliced", "seeded", "cored"}
 MINCED = CUT_UP | {"mince", "minced"}
 # Names that never begin the name of another food, as "apple" begins "apple juice".
@@ -109,19 +113,19 @@ def _related(reading, requirement, position):
     return requirements[requirement]["choices"], position
 
 
+def _shares_amount(one, other):
+    """Whether two choices have one amount between them. A choice with an amount of its own shares nothing."""
+    return one["amount"] == other["amount"] or "unspecified" in (one["amount"]["kind"], other["amount"]["kind"])
+
+
 def _shared_words(choices, place):
     """What else this name could be when it shares a word with another choice, or () when it stands by itself.
 
-    "Cherry or grape tomatoes" shares the last word, and "dried basil or oregano" the first. A choice with an
-    amount of its own shares nothing.
+    "Cherry or grape tomatoes" shares the last word, and "dried basil or oregano" the first.
     """
-    amount, name = choices[place]["amount"], key(choices[place]["food"])
-
-    def shares(other):
-        return other["amount"] == amount or "unspecified" in (other["amount"]["kind"], amount["kind"])
-
-    before = [key(other["food"]) for other in choices[:place] if shares(other)]
-    after = [key(other["food"]).split() for other in choices[place + 1:] if shares(other)]
+    choice, name = choices[place], key(choices[place]["food"])
+    before = [key(other["food"]) for other in choices[:place] if _shares_amount(other, choice)]
+    after = [key(other["food"]).split() for other in choices[place + 1:] if _shares_amount(other, choice)]
     forms = [] if ANOTHER_FOOD.search(name) else [found[0] for other in before if (found := ANOTHER_FOOD.match(other))]
     # Nobody offers the same food twice, as "garlic or garlic powder" would. "Half and half" shares no last word.
     longer = [each for words in after if "and" not in words for start in range(1, len(words)) if words[start] != name.split()[-1]
@@ -134,15 +138,16 @@ def _shared_words(choices, place):
 def _shared_first(choices, place):
     """What "cream" could be in "coconut milk or cream": the first words of the choices before it with this name."""
     name = key(choices[place]["food"])
-    if choices[place]["amount"] != choices[0]["amount"] and choices[place]["amount"]["kind"] == "measured":
-        return ()
-    return tuple(f"{' '.join(words[:end])} {name}" for other in choices[:place] if len(words := key(other["food"]).split()) > 1
-                 for end in range(1, len(words)))
+    before = [key(other["food"]).split() for other in choices[:place] if _shares_amount(other, choices[place])]
+    return tuple(f"{' '.join(words[:end])} {name}" for words in before for end in range(1, len(words)))
 
 
-def _same_food(note):
-    """Whether words after a comma leave the food as it is."""
-    for word in note.split():
+def _same_food(note, counted):
+    """Whether words after a comma leave the food as it is. Of a counted one, as in "1 lemon, juice only", a part does."""
+    words = note.split()
+    if not counted and not PARTS.isdisjoint(words) and WHAT_BECOMES_OF_THEM.isdisjoint(words):
+        return False
+    for word in words:
         if word in AND_SO_ON:
             return True
         if word not in SAME_FOOD and not SIZE.fullmatch(word):
@@ -161,7 +166,7 @@ def _names(name, kind, unit, preparation, words, unread):
         return (Name(name, own=True), *([Name(found)] if found else [])), (
             ("red bell pepper", "red pepper flakes", "cayenne pepper") if name.startswith("red ")
             else ("black pepper", "bell pepper"))
-    if name == "coriander" and (unit in BUNCHES or not MINCED.isdisjoint(words)):
+    if name == "coriander" and (unit in BUNCHES or not (MINCED | {"leaf", "leaves", "stems"}).isdisjoint(words)):
         return (Name("cilantro"),), ()  # Nobody chops the ground spice.
     if name == "cloves" and not MINCED.isdisjoint(words):
         return (), ("ground cloves", "garlic")
@@ -179,14 +184,17 @@ def asks_for(reading, requirement, position):
     kind, unit = amount["kind"], key((amount["sum"][0] if amount.get("sum") else amount).get("unit") or "")
     name = wanted = key(choice["food"])
     notes = [key(note) for note in reading.get("unresolved") or []]
+    notes = [note for note in notes if not (name.endswith("salt") and ITS_PEPPER.fullmatch(note))]
     # Words that nothing read may be about any choice of the line.
     alone = len(reading["requirements"]) == len(reading["requirements"][0]["choices"]) == 1
-    ask = Asked(wanted, name, choice.get("form_constraint"), ())
+    ask = Asked(wanted, name, choice.get("form_constraint"), (), unless=_shared_first(choices, place))
 
     forms = [form[1] for note in notes if alone and (form := FORM.fullmatch(note))]
-    said = [note for note in notes if not (alone and FORM.fullmatch(note)) and not CONTAINER_AFTER.fullmatch(note)]
+    said = [note for note in notes if not (alone and FORM.fullmatch(note))
+            and not (kind == "unspecified" and CONTAINER_AFTER.fullmatch(note))]
     # What may name another food, as "white" in "pepper, white". Two such words, or two foods they may be about, prove none.
-    kinds = [note for note in said if not _same_food(ANOTHER_FOOD.sub("", note))]
+    counted = kind == "measured" and unit in ("", "unit")
+    kinds = [note for note in said if not _same_food(ANOTHER_FOOD.sub("", note), counted)]
     if len(kinds) > 1 or kinds and not alone:
         return ask
     changed = [word for note in said if note not in kinds for word in ANOTHER_FOOD.findall(note)]
@@ -213,12 +221,15 @@ def asks_for(reading, requirement, position):
     if not set(forms).isdisjoint(CANNED):
         unit = "can"
     made = " ".join(form for form in forms if form not in CANNED and form != "fresh")
-    # "Tomatoes, crushed" is Crushed tomatoes, though most crushed foods stay what they are.
-    asked = [f"{note} {name}" for note in (kinds or said) if alone] + ([] if kinds else [name])
+    # "1 cup tomatoes, crushed" is Crushed tomatoes and "1 tsp mustard, seeds" Mustard seeds. "4 tomatoes, crushed" are fresh.
+    whole = [each for note in (kinds or ([] if counted else said)) if alone for each in (f"{note} {name}", f"{name} {note}")]
+    asked = whole + ([] if kinds else [name])
     bases = [f"{made} {each}".strip() for each in asked]
     if "fresh" in forms:  # A name without a form already means the fresh food.
         bases = [each for base in bases for each in (f"fresh {base}", base)]
-    words = re.findall(r"\w+", key(" ".join([*preparation, *(notes if alone else [])])))
+    # "Chopped parsley or coriander": what is done to the first may be done to both.
+    done = [action for other in choices[:place] if _shares_amount(other, choice) for action in other.get("preparation") or []]
+    words = re.findall(r"\w+", key(" ".join([*preparation, *done, *(notes if alone else [])])))
     # The household's name for what the line says in full, as "diced tomatoes" in "2 cups diced tomatoes".
     state = choice.get("state") or ""
     names = [Name(each, own=True) for each in _prepared(name, preparation[:1]) if "before measuring" in state]
@@ -227,5 +238,4 @@ def asks_for(reading, requirement, position):
         found, doubt = _names(base, kind, unit, preparation, words, unread)
         names, may_mean = [*names, *found], may_mean or doubt
     canned = not CANS.isdisjoint(re.findall(r"\w+", unit))
-    return ask._replace(name=bases[-1], names=tuple(names), may_mean=may_mean, canned=canned,
-                        unless=_shared_first(choices, place))
+    return ask._replace(name=bases[-1], names=tuple(names), may_mean=may_mean, canned=canned)

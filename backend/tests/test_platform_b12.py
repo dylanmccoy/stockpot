@@ -122,7 +122,10 @@ LINES_TO_FOODS = {
     "2 cups flour, gluten-free": None, "1 cup flour, gluten free blend": None, "1 cup flour, sifted gluten-free": None,
     "1 cup milk, full fat coconut": None, "1 cup milk, dairy-free": None, "1 cup peas, black-eyed": None,
     "1 tsp salt, seasoned": None, "1 cup corn, creamed": None, "2 apples, green": None,
-    "1/2 tsp pepper, ground red": None, "1 can beans, kidney, drained and rinsed": "kidney-beans",
+    "1 cup peas, split": None, "1 tsp mustard, seeds": "mustard-seeds", "1 tsp cumin, seeds": "cumin-seeds",
+    "1 cup milk, if possible oat": None, "1 tsp cumin, seeds removed": "cumin", "4 large tomatoes, crushed": "tomato",
+    "1 cup tomatoes, crushed": "crushed-tomatoes", "1 tbsp lemon, juice": "lemon-juice", "1 lemon, zest and juice": "lemon",
+    "Salt, pepper to taste": "salt", "1/2 tsp pepper, ground red": None, "1 can beans, kidney, drained and rinsed": "kidney-beans",
     # words after a comma that leave the food as it is
     "1 onion, finely chopped": "onion", "2 eggs, room temperature": "egg", "1 cup flour, plus more for dusting": "flour",
     "1 cup butter, cold, cut into cubes": "butter", "1 cup butter, unsalted, softened": "unsalted-butter",
@@ -238,7 +241,8 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
     ("1 cup milk or heavy cream", None, "heavy-cream"),  # A miss: nothing proves that milk stands by itself.
     # whole names
     ("2 tbsp olive oil or butter", "olive-oil", "butter"), ("1 onion or 2 shallots", "onion", "shallot"),
-    # The unit of the first choice counts for both.
+    # The unit and the preparation of the first choice count for both.
+    ("1/4 cup chopped parsley or coriander", "parsley", "cilantro"), ("1 cup chopped onion or cloves", "onion", None),
     ("1 jar salsa or tomatoes", "salsa", None), ("1 jar peaches or pears", None, None), ("1 bunch parsley or coriander", "parsley", "cilantro"),
     ("1 cup flour or cornmeal, gluten-free", None, None), ("1 cup flour or cornmeal, sifted", "flour", "cornmeal"),
     ("1 cup garlic powder or salt", "garlic-powder", "salt"), ("1 tbsp white wine or vinegar", "white-wine", None),
@@ -250,6 +254,17 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
 ])
 def test_choices_that_share_words_find_only_what_is_proven(kitchen, line, first, second):
     assert on_line(foods_of(kitchen), line) == [{"food:" + food} if food else set() for food in (first, second)]
+
+
+def test_a_name_written_in_parts_finds_no_other_food(kitchen):
+    """"Milk, oat" and "oat or strange milk" may mean Oat milk, so they never find Milk or Oats. Every name is tried."""
+    foods, wrong = foods_of(kitchen), []
+    for name, food in {name: food for food, names in foods.names.items() for name in names}.items():
+        words = name.split()
+        for first, last in ((" ".join(words[:k]), " ".join(words[k:])) for k in range(1, len(words))):
+            for line in (f"{last}, {first}", f"{first}, {last}", f"{first} or strange {last}", f"{first} strange or {last}"):
+                wrong += [line for found in on_line(foods, f"1 cup {line}") if found - {food}]
+    assert wrong == []
 
 
 @pytest.mark.parametrize("unit", ["cans.", "Tin", "large can", "14.5 oz can"])
