@@ -1,5 +1,7 @@
 """Explicit source refresh: fetch on request, per-field three-way merge, controlled HTTP fixtures."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -462,3 +464,190 @@ def test_proposal_queues_only_its_own_verification(tmp_path, monkeypatch):
     finally:
         app.state.engine.dispose()
         queue.close()
+
+
+def card(title, *lines, step="Mix"):
+    items = "".join(f"<li>{line}</li>" for line in lines)
+    return f"<h1>{title}</h1><h2>Ingredients</h2><ul>{items}</ul><h2>Steps</h2><ol><li>{step}</li></ol>"
+
+
+CAKE = card("Cake", "200 g sugar", "2 eggs", "100 g butter", step="Bake for 30 minutes")
+LONGER = CAKE.replace("30 minutes", "40 minutes")
+SOUP = card("Soup", "1 l water", "2 leeks", step="Simmer")
+VEGAN = card("Vegan cake", "200 g sugar", "2 bananas", "100 g butter", step="Bake for 30 minutes")
+# The same cake with every line reworded.
+METRIC = card("Cake", "1 cup sugar", "Two eggs", "Half a cup of butter", step="Bake until golden")
+
+
+def saved_card(client, auth, remote, index, *cards):
+    """Import a page of several cards and approve the one at `index`."""
+    remote.body = "".join(cards).encode()
+    draft = client.post("/api/imports/url", headers=auth, json={"operation_id": "first", "url": URL}).json()
+    if index:
+        draft = client.post(f"/api/imports/{draft['id']}/candidate", headers=auth, json={
+            "operation_id": "card", "draft_id": draft["draft_id"], "index": index}).json()
+    done = client.post(f"/api/imports/{draft['id']}/approve", headers=auth, json={
+        "operation_id": "approve", "draft_id": draft["draft_id"]})
+    assert done.status_code == 200, done.text
+    return client.get(f"/api/recipes/{done.json()['recipe_id']}", headers=auth).json()
+
+
+def checked(client, auth, remote, recipe, *cards, key="refresh"):
+    """The outcome of a refresh and the title it would compare the recipe with."""
+    remote.body = "".join(cards).encode()
+    found = refresh(client, auth, recipe, key=key)
+    assert found.status_code == 200, found.text
+    titles = [f["incoming"] for f in found.json().get("preview", {}).get("fields", []) if f["field"] == "title"]
+    return found.json(), titles[0][0] if titles else None
+
+
+def test_refresh_follows_the_card_and_not_its_position(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, CAKE)
+    assert checked(client, alice, remote, recipe, SOUP, CAKE)[0] == {"outcome": "no_source_change"}
+    found, title = checked(client, alice, remote, recipe, SOUP, LONGER, key="changed")
+    assert title == "Cake"
+    assert merge(client, alice, found).status_code == 200
+    document = client.get("/api/recipes/" + recipe["id"], headers=alice).json()["document"]
+    assert document["title"] == "Cake"
+    assert [line["text"] for line in document["steps"]] == ["Bake for 40 minutes"]
+    # The proposal's own position is the start of the next refresh.
+    assert checked(client, alice, remote, recipe, LONGER, SOUP, key="back")[0] == {"outcome": "no_source_change"}
+
+
+@pytest.mark.parametrize("index, before, after, title", [
+    (0, [CAKE], [METRIC], "Cake"),
+    (0, [CAKE], [SOUP], "Soup"),  # One card on both sides needs no match, so the cook sees what changed.
+    (0, [CAKE], [SOUP, METRIC], "Cake"),
+    (0, [CAKE], [LONGER, SOUP], "Cake"),
+    (0, [CAKE, SOUP], [METRIC, SOUP], "Cake"),
+    (1, [SOUP, CAKE], [LONGER, SOUP], "Cake"),
+    (1, [SOUP, CAKE], [LONGER], "Cake"),
+    (1, [SOUP, CAKE], [SOUP, LONGER.replace("Cake", "Classic cake")], "Classic cake"),
+    # The other cake is worded more like the saved one, but it was there before too.
+    (0, [CAKE, VEGAN], [VEGAN, METRIC], "Cake"),
+])
+def test_refresh_compares_the_recipes_own_card(world, index, before, after, title):
+    client, _, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, index, *before)
+    found, compared = checked(client, people["alice"], remote, recipe, *after)
+    assert (found["outcome"], compared) == ("proposed", title)
+
+
+@pytest.mark.parametrize("before, after", [
+    ([CAKE], [SOUP, card("Bread", "Flour")]),
+    ([CAKE, SOUP], [SOUP]),
+    ([CAKE, VEGAN], [VEGAN]),
+    # The old wording and the old title are on different cards.
+    ([CAKE], [METRIC, CAKE.replace("Cake", "Classic cake")]),
+    # Without a heading the card has no title of its own to match.
+    ([CAKE.replace("<h1>Cake</h1>", "")], [SOUP.replace("<h1>Soup</h1>", ""), SOUP]),
+])
+def test_refresh_refuses_when_no_card_is_clearly_the_recipe(world, before, after):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, *before)
+    imports = client.get("/api/imports", headers=alice).json()
+    remote.body = "".join(after).encode()
+    refused = refresh(client, alice, recipe)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "blocked")
+    assert "import it again" in refused.json()["detail"]["message"]
+    assert client.get("/api/imports", headers=alice).json() == imports
+    assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json() == {"proposal": None}
+    assert client.get("/api/recipes/" + recipe["id"], headers=alice).json() == recipe
+
+
+def metadata(title, *lines, step):
+    recipe = {"@type": "Recipe", "name": title, "recipeIngredient": lines, "recipeInstructions": step}
+    return f'<script type="application/ld+json">{json.dumps(recipe)}</script>'
+
+
+def twice(sugar, eggs, step):
+    """One recipe that is read as two cards. A title in the page header is ignored, so the visible card has none."""
+    lines = (sugar, eggs, "100 g butter", "150 g flour")
+    return "<header><h1>Cake</h1></header>" + card("", *lines, step=step).replace("<h1></h1>", "") + metadata(
+        "Cake", *lines, step=["Beat the eggs", step])
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_refresh_of_one_recipe_read_as_two_cards(world, index):
+    client, _, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, index, twice("200 g sugar", "2 eggs", "Bake for 30 minutes"))
+    found, title = checked(client, people["alice"], remote, recipe,
+                           twice("180 g sugar", "3 eggs", "Bake for 40 minutes"))
+    assert (found["outcome"], title) == ("proposed", ["Untitled import", "Cake"][index])
+
+
+def test_refresh_of_two_copies_in_another_order(world):
+    client, _, remote, people = world
+
+    def copies(sugar):
+        return metadata("Cake", sugar, "2 eggs", step="Bake") + metadata("Cake", "2 eggs", sugar, step="Bake")
+    recipe = saved_card(client, people["alice"], remote, 1, copies("200 g sugar"))
+    found, _ = checked(client, people["alice"], remote, recipe, copies("180 g sugar"))
+    lines = next(f["incoming"] for f in found["preview"]["fields"] if f["field"] == "ingredients")
+    assert lines == ["2 eggs", "180 g sugar"]
+
+
+def test_untitled_cards_that_swapped_and_changed_are_refused(world):
+    """The place cannot decide when the card there is clearly another one."""
+    client, _, remote, people = world
+    cake, soup = (text.replace(f"<h1>{name}</h1>", "<h1>Untitled import</h1>")
+                  for text, name in ((CAKE, "Cake"), (SOUP, "Soup")))
+    recipe = saved_card(client, people["alice"], remote, 0, cake, soup)
+    remote.body = (soup + METRIC.replace("<h1>Cake</h1>", "<h1>Untitled import</h1>")).encode()
+    assert refresh(client, people["alice"], recipe).status_code == 409
+
+
+def test_a_replaced_recipe_that_keeps_every_title_is_proposed(world):
+    """Nothing on the page tells this from a rewrite, so the cook sees every line and decides."""
+    client, _, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, 0, twice("200 g sugar", "2 eggs", "Bake for 30 minutes"))
+    soup = card("", "1 l water", "2 leeks", step="Simmer").replace("<h1></h1>", "")
+    found, _ = checked(client, people["alice"], remote, recipe,
+                       soup + metadata("Cake", "1 l water", "2 leeks", step="Simmer"))
+    assert found["outcome"] == "proposed"
+    assert next(f["incoming"] for f in found["preview"]["fields"] if f["field"] == "steps") == ["Simmer"]
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_a_page_with_no_recipe_left_is_a_failed_fetch(world, index):
+    client, app, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, index, CAKE, SOUP)
+    remote.body = b"<h1>Just a moment</h1><p>Verify you are human.</p>"
+    for _ in range(2):
+        failed = refresh(client, people["alice"], recipe)
+        assert (failed.status_code, failed.json()["detail"]) == (422, {
+            "code": "invalid_request", "message": "No recipe content was found. Paste the recipe instead.",
+            "fallback": "paste"})
+    assert observations(app, "import.url_failed") == 1
+
+
+def test_a_refused_refresh_leaves_its_key_unused(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, CAKE, SOUP)
+    remote.body = SOUP.encode()
+    assert refresh(client, alice, recipe).status_code == 409
+    assert checked(client, alice, remote, recipe, SOUP, LONGER)[1] == "Cake"
+
+
+def test_refresh_retry_returns_its_proposal_though_the_page_moved_on(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    recipe = saved_card(client, alice, remote, 0, CAKE)
+    first, _ = checked(client, alice, remote, recipe, SOUP, LONGER)
+    again, _ = checked(client, alice, remote, recipe, SOUP, VEGAN.replace("Bake", "Chill"))
+    assert again == first
+
+
+@pytest.mark.parametrize("after, outcome", [([LONGER], "proposed"), ([SOUP, LONGER], "proposed"),
+                                            ([SOUP, CAKE], "no_source_change")])
+def test_refresh_of_an_older_import_without_cards(world, after, outcome):
+    client, app, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, 0, CAKE)
+    with app.state.engine.begin() as connection:
+        connection.execute(text("UPDATE import_runs SET evidence = json_remove(evidence, '$.candidates', '$.selected')"))
+    found, title = checked(client, people["alice"], remote, recipe, *after)
+    assert (found["outcome"], title) == (outcome, "Cake" if outcome == "proposed" else None)

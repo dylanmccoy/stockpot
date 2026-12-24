@@ -106,6 +106,9 @@ STALE = {
     "DELETE /api/recipes/{recipe_id}/picture": {"version": "picture_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
     "DELETE /api/meals/{meal_id}": {"version": "meal_changed"},
+    "PATCH /api/planned-meals/{planned_meal_id}": {"version": "planned_meal_changed"},
+    "PUT /api/planned-meals/{planned_meal_id}/cook": {"version": "planned_meal_changed"},
+    "DELETE /api/planned-meals/{planned_meal_id}": {"version": "planned_meal_changed"},
     "POST /api/meals/groceries": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "POST /api/cook-sessions": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "PATCH /api/cook-sessions/{cook_session_id}": {"version": "cook_session_changed"},
@@ -218,6 +221,10 @@ class Kitchen:
         document = {"title": title, "steps": [{"text": "Simmer"}], "ingredients": [
             {"text": "800 g flour", "interpretation": {"requirements": [{"choices": [choice]}]}}]}
         return self.send("POST", "/api/recipes", {"document": document})
+
+    def planned(self):
+        return self.send("POST", "/api/planned-meals", {
+            "planned_on": "2026-12-24", "slot": "dinner", "kind": "cook", "recipe_id": self.recipe()["id"]})
 
     def edited(self):
         first = self.recipe()
@@ -547,6 +554,36 @@ def _(k):
     shown = k.send("POST", "/api/meals/preview", plan, keyed=False)
     return {}, {**plan, "name": "Dinner", "preview_digest": shown["preview_digest"]}, {
         "multiplier": "2", "dishes": saved["dishes"][:1], "name": None}
+
+
+@sample("POST /api/planned-meals")
+def _(k):
+    """Leftovers of a planned recipe, so that every kind of link but a cook is filled."""
+    recipe = k.recipe()
+    dinner = {"planned_on": "2026-12-24", "slot": "dinner", "recipe_id": recipe["id"]}
+    source = k.send("POST", "/api/planned-meals", {**dinner, "kind": "cook"})
+    return {}, {**dinner, "kind": "leftovers", "portions": 2, "leftover_of_id": source["id"]}, {
+        "planned_on": "2026-12-25"}
+
+
+@sample("PATCH /api/planned-meals/{planned_meal_id}")
+def _(k):
+    plan = k.planned()
+    return {"planned_meal_id": plan["id"]}, {"version": 1, "planned_on": "2026-12-25"}, {"planned_on": "2026-12-26"}
+
+
+@sample("DELETE /api/planned-meals/{planned_meal_id}")
+def _(k):
+    return {"planned_meal_id": k.planned()["id"]}, {"version": 1}, {}
+
+
+@sample("PUT /api/planned-meals/{planned_meal_id}/cook")
+def _(k):
+    plan = k.planned()
+    recipe = k.client.get(f"/api/recipes/{plan['recipe_id']}").json()
+    session = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")], "setup-cook")
+    return {"planned_meal_id": plan["id"]}, {
+        "version": 1, "cook_record_id": None, "cook_session_id": session["id"]}, {}
 
 
 @sample("POST /api/cook-sessions")
