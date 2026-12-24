@@ -362,7 +362,7 @@ test("the contrast helper fails in light and in dark", async ({ page }) => {
     }
 });
 
-test("the contrast helper fails where axe cannot tell", async ({ page }) => {
+test("the contrast helper fails on words that axe leaves open", async ({ page }) => {
   await open(page);
   for (const [style, words] of [
     ["color: #fff; background: #fff", "Words"],
