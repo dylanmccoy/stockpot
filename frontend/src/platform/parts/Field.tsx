@@ -1,0 +1,89 @@
+import { useId, type ComponentProps, type ReactNode } from "react";
+import { AmountBox } from "../AmountBox";
+
+type Words = {
+  /** Always given. `hideLabel` keeps it for screen readers only. */
+  label: string;
+  hideLabel?: boolean;
+  hint?: ReactNode;
+  /** What is wrong and how to put it right. */
+  error?: ReactNode;
+  /** Only for its place: margin, width or grid. */
+  className?: string;
+};
+type Control = {
+  id: string;
+  className: string;
+  "aria-describedby"?: string;
+  "aria-invalid"?: true;
+};
+
+function Field({
+  label,
+  hideLabel,
+  hint,
+  error,
+  className = "",
+  children,
+}: Words & { children: (control: Control) => ReactNode }) {
+  const id = useId();
+  const about = [hint && id + "hint", error && id + "error"].filter(Boolean);
+  return (
+    <div data-ui className={"grid gap-1 " + className}>
+      <label
+        htmlFor={id}
+        className={hideLabel ? "sr-only" : "justify-self-start font-semibold"}
+      >
+        {label}
+      </label>
+      {children({
+        id,
+        className:
+          "min-h-12 w-full rounded-lg border bg-card px-4 py-2 text-ink disabled:cursor-not-allowed disabled:border-dashed disabled:text-quiet " +
+          (error ? "border-2 border-bad" : "border-edge"),
+        "aria-describedby": about.join(" ") || undefined,
+        "aria-invalid": error ? true : undefined,
+      })}
+      {hint && (
+        <small id={id + "hint"} className="text-sm text-quiet">
+          {hint}
+        </small>
+      )}
+      {error && (
+        <small id={id + "error"} className="text-sm font-semibold text-bad">
+          {error}
+        </small>
+      )}
+    </div>
+  );
+}
+
+function apart<P extends Words>(all: P) {
+  const { label, hideLabel, hint, error, className, ...props } = all;
+  return [{ label, hideLabel, hint, error, className }, props] as const;
+}
+
+export function Input(all: Words & Omit<ComponentProps<"input">, "id">) {
+  const [words, props] = apart(all);
+  return <Field {...words}>{(field) => <input {...props} {...field} />}</Field>;
+}
+
+/** An exact amount. See AmountBox for `value`, `unit` and `onEdit`. */
+export function AmountInput(
+  all: Words & Omit<ComponentProps<typeof AmountBox>, "id">,
+) {
+  const [words, props] = apart(all);
+  return (
+    <Field {...words}>
+      {(field) => <AmountBox inputMode="decimal" {...props} {...field} />}
+    </Field>
+  );
+}
+
+/** The device's own list. Its children are `<option>`s. */
+export function Select(all: Words & Omit<ComponentProps<"select">, "id">) {
+  const [words, props] = apart(all);
+  return (
+    <Field {...words}>{(field) => <select {...props} {...field} />}</Field>
+  );
+}

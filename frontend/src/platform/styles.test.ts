@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { compile } from "tailwindcss";
 import { expect, it } from "vitest";
+import theme from "./parts/theme.css?raw";
 
 const read = (files: Record<string, unknown>) =>
   Object.entries(files as Record<string, string>).map(
@@ -106,4 +110,189 @@ it("keeps shared classes in platform.css", () => {
   // Vitest can hand over a stylesheet as an empty file.
   expect(sheets.filter(([, text]) => !styled(text).length)).toEqual([]);
   expect(borrowed(sheets, components).sort()).toEqual(KNOWN);
+});
+
+// Colors come from parts/theme.css, which has a light and a dark value for each.
+const everything = {
+  ...import.meta.glob(
+    ["./**/*.{css,ts,tsx}", "!./**/*.{test,fixture}.*", "!./parts/theme.css"],
+    { query: "?raw", import: "default", eager: true },
+  ),
+  ...import.meta.glob(["../../platform.html", "../../parts.html"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  }),
+} as Record<string, string>;
+
+const NAMED = new RegExp(
+  "(?<![\\w-])(?:" +
+    "aliceblue|antiquewhite|aqua|aquamarine|azure|beige|bisque|black|blanchedalmond|blue|blueviolet|brown|burlywood|cadetblue|chartreuse|chocolate|coral|cornflowerblue|cornsilk|crimson|cyan|darkblue|darkcyan|darkgoldenrod|darkgr[ae]y|darkgreen|darkkhaki|darkmagenta|darkolivegreen|darkorange|darkorchid|darkred|darksalmon|darkseagreen|darkslateblue|darkslategr[ae]y|darkturquoise|darkviolet|deeppink|deepskyblue|dimgr[ae]y|dodgerblue|firebrick|floralwhite|forestgreen|fuchsia|gainsboro|ghostwhite|gold|goldenrod|gr[ae]y|green|greenyellow|honeydew|hotpink|indianred|indigo|ivory|khaki|lavender|lavenderblush|lawngreen|lemonchiffon|lightblue|lightcoral|lightcyan|lightgoldenrodyellow|lightgr[ae]y|lightgreen|lightpink|lightsalmon|lightseagreen|lightskyblue|lightslategr[ae]y|lightsteelblue|lightyellow|lime|limegreen|linen|magenta|maroon|mediumaquamarine|mediumblue|mediumorchid|mediumpurple|mediumseagreen|mediumslateblue|mediumspringgreen|mediumturquoise|mediumvioletred|midnightblue|mintcream|mistyrose|moccasin|navajowhite|navy|oldlace|olive|olivedrab|orange|orangered|orchid|palegoldenrod|palegreen|paleturquoise|palevioletred|papayawhip|peachpuff|peru|pink|plum|powderblue|purple|rebeccapurple|red|rosybrown|royalblue|saddlebrown|salmon|sandybrown|seagreen|seashell|sienna|silver|skyblue|slateblue|slategr[ae]y|snow|springgreen|steelblue|tan|teal|thistle|tomato|turquoise|violet|wheat|white|whitesmoke|yellow|yellowgreen|" +
+    "canvas|canvastext|linktext|visitedtext|activetext|buttonface|buttontext|buttonborder|field|fieldtext|highlight|highlighttext|selecteditem|selecteditemtext|mark|marktext|graytext|accentcolor|accentcolortext" +
+    ")(?![\\w(-])",
+  "gi",
+);
+const WRITTEN =
+  /#(?:[\da-f]{8}|[\da-f]{6}|[\da-f]{3,4})(?![\w-])|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/gi;
+
+/** Every color a file writes itself, instead of taking it from the theme. */
+function colors(path: string, text: string) {
+  const code = text
+    .replace(/\/\*[^]*?\*\/|<!--[^]*?-->/g, "")
+    .replace(path.endsWith(".css") ? "" : /(?<!:)\/\/.*/g, "");
+  // A color's name is also a word, so it counts only where a color can stand.
+  const places = path.endsWith(".css")
+    ? (code.replace(/"[^"]*"/g, "").match(/(?<=[\w-]\s*:)[^;{}]+(?=[;}])/g) ??
+      [])
+    : [
+        ...(code.match(/\b(?:fill|stroke|stopColor|color)="[^"]*"/g) ?? []),
+        ...(code.match(/\bstyle=(?:"[^"]*"|\{\{[^]*?\}\})/g) ?? []),
+        ...(code.match(/(?<=[\w]-)\[[^\]\s"]*\]/g) ?? []),
+      ].map((place) => place.replace(/[a-z-]+\s*[:=]/gi, ""));
+  return [
+    ...(code.match(WRITTEN) ?? []),
+    ...places.flatMap((place) => place.match(NAMED) ?? []),
+  ];
+}
+
+const counted = (files: Record<string, string>) =>
+  Object.entries(files)
+    .map(([path, text]) => [path, colors(path, text).length] as const)
+    .filter(([, count]) => count)
+    .map(([path, count]) => `${path.replace(/^(\.{1,2}\/)+/, "")} ${count}`)
+    .sort();
+
+it("refuses a color outside the theme", () => {
+  expect(
+    counted({
+      "./A.css":
+        "/* #fff */ .red { color: RED; background: url('#a') var(--white) #ABCD } .b { border: 1px solid rgb(0 0 0 / 5%) }",
+      "./B.tsx":
+        '// #fff\n<p style={{ color: "white", red: 1 }} className="red bg-[#123456] text-[navy]">red</p>',
+      "./C.tsx":
+        '<path fill="tan" stroke="currentColor" /> /* "#abc" */ + "https://a/#add-recipe"',
+      "./parts/D.css": ".tint-pink { color: var(--color-tint-pink); top: 0 }",
+      "../../x.html": '<meta content="#a8430b" />',
+    }),
+  ).toEqual(["A.css 3", "B.tsx 3", "C.tsx 1", "x.html 1"]);
+});
+
+// The old screens' colors, one line per file in the order of the alphabet. A file's own ticket
+// removes its line. If you change an old sheet, correct its number. Add no line.
+const OLD_COLORS = [
+  "ChallengePanel.css 1",
+  "ConversionTransfer.css 1",
+  "CookSession.css 2",
+  "CookTimers.css 3",
+  "DiagramLayout.css 1",
+  "EngineeringTable.css 21",
+  "FoodMerge.css 3",
+  "FoodSplit.css 4",
+  "ImageReview.css 2",
+  "KitchenControls.css 7",
+  "MealCompletion.css 2",
+  "MealEditor.css 2",
+  "MealGroceries.css 2",
+  "MealPrintSheet.css 1",
+  "MealRecord.css 1",
+  "MealReference.css 2",
+  "MealTotals.css 2",
+  "QualificationReport.css 5",
+  "RecipePrintSheet.css 6",
+  "SpanReviewPanel.css 1",
+  "StoredPicture.css 4",
+  "TaskActions.css 1",
+  "Timeline.css 1",
+  "TrainingExport.css 1",
+  "platform.css 21",
+];
+
+it("the list of old files is exact and sorted", () => {
+  const files = OLD_COLORS.map((line) => line.split(" ")[0]);
+  expect(files).toEqual([...new Set(files)].sort());
+  expect(counted(everything)).toEqual(OLD_COLORS);
+});
+
+const parts = Object.entries(everything).filter(([path]) =>
+  /^\.\/parts(-page)?\/.*\.tsx$/.test(path),
+);
+
+/** What is wrong with the classes and styles in a file of parts. */
+function strays(tsx: string, known: (name: string) => boolean) {
+  const named = [...tsx.matchAll(/className="([^"]*)"/g)].map((m) => m[1]);
+  // Classes also stand in other strings. One such class makes the whole string a list of them.
+  const lists = [...tsx.matchAll(/"([^"\n]*)"/g)]
+    .map((match) => match[1])
+    .filter((text) => !/[A-Z]/.test(text) && text.split(" ").some(known));
+  const names = new Set(
+    [...named, ...lists].flatMap((list) => list.split(" ")),
+  );
+  names.delete("");
+  return [
+    ...[...names].filter(
+      (name) =>
+        !(known(name) || name === "peer") ||
+        // Its own font, size, radius, shadow or time.
+        /(?:^|:)-?(?:text|font|leading|tracking|rounded[\w-]*|shadow|duration|ease|animate)-(?:\[|\(|\d)/.test(
+          name,
+        ) ||
+        // Something that moves although the device asks for less motion.
+        (/(?:^|:)-?(?:transition|animate|translate|scale|rotate|duration)\b/.test(
+          name,
+        ) &&
+          !name.includes("motion-safe:")),
+    ),
+    ...(tsx.match(
+      /\b(?:font(?:Size|Family|Weight)|borderRadius|boxShadow|lineHeight|transition|animation)(?=:)/g,
+    ) ?? []),
+  ];
+}
+
+it("parts take colors, fonts, sizes and radii from the theme", async () => {
+  const require = createRequire(import.meta.url);
+  const tailwind = await compile(theme, {
+    loadStylesheet: (id, base) => {
+      const path = require.resolve(id);
+      return Promise.resolve({
+        path,
+        base,
+        content: readFileSync(path, "utf8"),
+      });
+    },
+  });
+  // Tailwind gives a class that the theme does not know no style, and says nothing.
+  const seen = new Map<string, boolean>();
+  const known = (name: string) => {
+    if (!seen.has(name)) {
+      const before = tailwind.build([]);
+      seen.set(name, tailwind.build([name]) !== before);
+    }
+    return seen.get(name)!;
+  };
+  expect(
+    strays(
+      'a className="flex text-2xl bg-red-500 text-[1rem]" b "p-1 rounded-[3px] transition motion-safe:transition duration-150" "No class" style={{ fontSize: 3 }}',
+      known,
+    ),
+  ).toEqual([
+    "text-2xl",
+    "bg-red-500",
+    "text-[1rem]",
+    "rounded-[3px]",
+    "transition",
+    "duration-150",
+    "fontSize",
+  ]);
+  expect(parts.length).toBeGreaterThan(10);
+  expect(
+    parts.flatMap(([path, tsx]) =>
+      strays(tsx, known).map((stray) => `${path} ${stray}`),
+    ),
+  ).toEqual([]);
+});
+
+it("parts have no sheet of their own", () => {
+  expect(
+    Object.keys(everything).filter((path) => /^\.\/.+\/.*\.css$/.test(path)),
+  ).toEqual([]);
 });

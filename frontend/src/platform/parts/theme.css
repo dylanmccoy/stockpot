@@ -1,0 +1,229 @@
+/* Every color, font, size, radius, shadow and motion time of the platform. Nothing else may name
+   one (styles.test.ts). How to use it: AGENTS.md in this folder.
+
+   A later layer wins, whatever the selector. vite.platform.config.ts puts the sheets of the old
+   screens in `old`. Import this file before any other sheet. */
+@layer theme, old, parts, utilities;
+
+/* Not Tailwind's reset, which would strip old screens and print, and not its own theme. */
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "../";
+@source not "../**/*.test.tsx";
+
+@layer theme {
+  /* light-dark(light, dark). Light until a page asks to follow the device, see the end. */
+  @theme static {
+    --color-page: light-dark(#ffffff, #1b120c);
+    --color-card: light-dark(#ffffff, #291c13);
+    --color-soft: light-dark(#fdf1e7, #291c13);
+    --color-raised: light-dark(#ffffff, #38271b);
+    --color-band: light-dark(#ffd3ae, #4a2a15);
+    --color-notice: light-dark(#ffe6d1, #43281a);
+    --color-notice-good: light-dark(#e6f0d6, #34461c);
+    --color-hover: light-dark(#33190a14, #ffeedd1f);
+    --color-backdrop: light-dark(#33190a80, #0d0502b3);
+    --color-shade: light-dark(#33190a33, #0d0502b3);
+
+    --color-ink: light-dark(#33190a, #ffeedd);
+    --color-quiet: light-dark(#73574a, #d9b99f);
+    --color-accent: light-dark(#a8430b, #ffb27a);
+    --color-on-accent: light-dark(#ffffff, #33190a);
+    /* Small accent text on the band, where the accent has only 4.37:1. Also a pressed button. */
+    --color-accent-strong: light-dark(#8b3507, #ffc79f);
+    --color-good: light-dark(#2f5414, #b9d98f);
+    --color-bad: light-dark(#9b1c1c, #ff9f8a);
+    --color-focus: light-dark(#1f4fc4, #9cc4ff);
+
+    /* A line that only divides, and the edge of something to press or fill in. */
+    --color-line: light-dark(#ecd8c8, #5f4533);
+    --color-edge: light-dark(#33190a55, #a88062);
+
+    /* The bar and the message at the bottom: dark in both. */
+    --color-bar: light-dark(#33190a, #43281a);
+    --color-bar-edge: light-dark(#33190a, #a88062);
+    --color-bar-button: light-dark(#ffffff1f, #ffeedd1f);
+    --color-on-bar: light-dark(#ffffff, #ffeedd);
+    --color-bar-accent: light-dark(#ffd3ae, #ffb27a);
+
+    /* Recipe cards. */
+    --color-tint-peach: light-dark(#ffd3ae, #5a3218);
+    --color-tint-yellow: light-dark(#fbe9a2, #4d3f12);
+    --color-tint-rose: light-dark(#f9c9bd, #5a2a22);
+    --color-tint-blue: light-dark(#d3daf6, #2c3560);
+    --color-tint-green: light-dark(#cfe2ae, #34461c);
+    --color-tint-sand: light-dark(#eadbc6, #47392a);
+    --color-tint-pink: light-dark(#f6c3d6, #562a3e);
+    --color-tint-amber: light-dark(#ffe0b0, #54390f);
+
+    --font-sans: "Bricolage Grotesque", system-ui, sans-serif;
+    --font-old: system-ui, sans-serif;
+    --font-weight-normal: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --font-weight-heavy: 800;
+
+    --text-xs: 0.875rem;
+    --text-sm: 0.9375rem;
+    --text-base: 1rem;
+    --text-lg: 1.125rem;
+    --text-xl: 1.375rem;
+    --text-title: clamp(2.25rem, 1.9rem + 1.6vw, 2.875rem);
+    --text-hero: clamp(2.375rem, 1.6rem + 3.3vw, 3.375rem);
+    --leading-title: 1.05;
+    --leading-snug: 1.25;
+    --leading-normal: 1.5;
+    --tracking-title: -0.025em;
+
+    --spacing: 0.25rem;
+    --container-dialog: 28rem;
+    --container-text: 38rem;
+    --container-page: 72rem;
+    /* A phone below it, a desktop from it on. */
+    --breakpoint-md: 44rem;
+    --breakpoint-lg: 64rem;
+
+    --radius-sm: 0.375rem;
+    --radius-md: 0.5625rem;
+    --radius-lg: 0.75rem;
+    --radius-xl: 1.125rem;
+    --radius-round: 99rem;
+
+    --shadow-lift: 0 10px 20px var(--color-shade);
+    --shadow-raised: 0 8px 24px var(--color-shade);
+
+    --default-transition-duration: 150ms;
+    --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+    --transition-duration-slow: 260ms;
+    --animate-wait: wait 1s ease-in-out infinite alternate;
+
+    @keyframes wait {
+      to {
+        opacity: 0.45;
+      }
+    }
+  }
+
+  @font-face {
+    font-family: "Bricolage Grotesque";
+    src: url("./font/BricolageGrotesque.woff2") format("woff2");
+    font-weight: 400 800;
+    font-display: swap;
+  }
+
+  /* A finished screen marks the page with useDeviceTheme. Paper is always light, and kitchen view
+     has its own choice. */
+  @media screen {
+    html[data-theme="device"]:not([data-kitchen-theme]) {
+      color-scheme: light dark;
+    }
+  }
+}
+
+/* `dark:` follows the same rule. Colors need no `dark:`, because each already has both values. */
+@custom-variant dark {
+  html[data-kitchen-theme="dark"] & {
+    @slot;
+  }
+  @media screen and (prefers-color-scheme: dark) {
+    html[data-theme="device"]:not([data-kitchen-theme]) & {
+      @slot;
+    }
+  }
+}
+
+/* The parts' own reset. It clears what the browser and the old sheets give plain elements, only
+   inside [data-ui] and never inside [data-old]. :where() keeps it weak. */
+@layer parts {
+  html[data-theme="device"]:not([data-kitchen-theme]) body {
+    color: var(--color-ink);
+    background: var(--color-page);
+  }
+
+  :where([data-ui], [data-ui] *):where(:not([data-old], [data-old] *)) {
+    &,
+    &::before,
+    &::after {
+      box-sizing: border-box;
+      border: 0 solid;
+    }
+
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+
+    &:where(h1, h2, h3, h4, b, strong, small, button, input, select, textarea) {
+      font: inherit;
+      letter-spacing: inherit;
+    }
+
+    &:where(ul, ol) {
+      list-style: none;
+    }
+
+    &:where(a, button, input, select, textarea, [role="alert"]) {
+      color: inherit;
+    }
+
+    &:where(a) {
+      text-decoration: inherit;
+    }
+
+    &:where(button, input, select, textarea) {
+      min-height: 0;
+      border-radius: 0;
+      background: transparent;
+    }
+
+    &:where(input, textarea, select) {
+      width: auto;
+    }
+
+    &:where(button, summary) {
+      cursor: pointer;
+    }
+
+    &:where(label) {
+      display: inline;
+      min-height: 0;
+      gap: normal;
+      cursor: inherit;
+    }
+
+    &:where(main) {
+      max-width: none;
+    }
+
+    &:where(img, svg) {
+      display: block;
+      max-width: 100%;
+    }
+
+    &:where(:focus-visible) {
+      outline: 3px solid var(--color-focus);
+      outline-offset: 2px;
+    }
+
+    &::placeholder {
+      color: var(--color-quiet);
+      opacity: 1;
+    }
+  }
+
+  /* The outermost part sets the text. One inside it keeps the color around it. */
+  :where(
+    [data-ui]:not([data-ui] *),
+    [data-old] [data-ui]:not([data-old] [data-ui] *)
+  ) {
+    font: var(--text-base) / var(--leading-normal) var(--font-sans);
+    color: var(--color-ink);
+    overflow-wrap: break-word;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  /* An old panel inside a new screen looks as it did. */
+  :where([data-old]) {
+    font: 1rem / 1.5 var(--font-old);
+    color: var(--color-ink);
+  }
+}
