@@ -297,6 +297,8 @@ test.describe("household measurements", () => {
         ...kept,
         scale: "1",
         step_details: [],
+        last_rating: null,
+        last_note: null,
       });
       expect(await get("/stock")).toEqual(balances);
       expect(await get("/stock/history/food:butter")).toEqual(history);
