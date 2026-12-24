@@ -128,14 +128,16 @@ def resolve(connection, actor, payload, keeping=None):
     return work_out(component_batches.Household(connection, actor), _open(connection, actor, payload), keeping)
 
 
-def work_out(household, dishes, keeping=None, done=frozenset()):
+def work_out(household, dishes, keeping=None, done=None):
     """The plan for these dishes. It queries nothing for a household whose `read_all` has run.
 
-    `done` has the IDs of dishes and batches that a cook has already recorded. Their lines ask for nothing.
+    `done` has the dishes and batches that a cook has already recorded, as `cook_sessions.recorded_parts` gives
+    them. Their lines ask for nothing.
     """
+    done = done or {}
     expansions, shelf = component_batches.expand_together(household, [
         component_batches.Root(dish.asked.recipe_id, dish.document, Fraction(dish.scale), dish.asked.linked_choices(),
-                               dish.asked.id) for dish in dishes])
+                               dish.asked.id) for dish in dishes], made=done)
     groups, purchases = [], []
     for dish, expansion in zip(dishes, expansions):
         dish.expansion = expansion

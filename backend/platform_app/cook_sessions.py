@@ -310,8 +310,8 @@ def dishes_recorded(connection, actor, identity):
 def progress_of(connection, actor, identities):
     """What a planned meal asks of these cook sessions, by ID, in one query.
 
-    Each has its state, its saved meal, its `scopes`, the IDs of the `recorded` ones and, in `dishes`, for the recipe
-    of each dish whether every dish of it is recorded. A batch of a linked recipe is no dish.
+    Each has its state, its saved meal, its `scopes` and, in `dishes`, for the recipe of each dish whether every dish
+    of it is recorded. A batch of a linked recipe is no dish.
     """
     found = {}
     for row in execute(connection, """SELECT s.id, s.state, json_extract(s.snapshot, '$.meal.id') AS meal_id,
@@ -323,7 +323,25 @@ def progress_of(connection, actor, identities):
         for scope in scopes:
             if not scope["batch_id"]:
                 dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in made
-        found[row["id"]] = {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes, "scopes": scopes, "recorded": made}
+        found[row["id"]] = {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes, "scopes": scopes}
+    return found
+
+
+def recorded_parts(connection, actor, identities):
+    """The dishes and batches that these cook sessions have recorded, by session and scope ID, in one query.
+
+    Each has how much stock the linked uses that share it were planned to take, by path, in the unit of the use.
+    """
+    found = {}
+    for row in execute(connection, """SELECT s.id, p.scope_id, (
+                SELECT json_group_array(json_array(json_extract(use.value, '$.path'), json_extract(use.value, '$.supply.stored')))
+                FROM json_each(s.snapshot, '$.dishes') dish, json_each(dish.value, '$.uses') use
+                WHERE json_extract(use.value, '$.batch_id') = p.scope_id) AS uses
+            FROM cook_sessions s JOIN meal_cook_scopes p ON p.cook_session_id = s.id
+            WHERE s.household_id = :household AND s.id IN (SELECT value FROM json_each(:ids))""",
+            household=actor["household_id"], ids=encode(sorted(identities))).mappings():
+        found.setdefault(row["id"], {})[row["scope_id"]] = {
+            tuple(json.loads(path) if isinstance(path, str) else path): Fraction(stored) for path, stored in json.loads(row["uses"])}
     return found
 
 

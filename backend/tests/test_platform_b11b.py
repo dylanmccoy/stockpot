@@ -915,10 +915,11 @@ def test_plans_of_a_day_take_stock_in_their_order(platform):
     assert titles[0] == "Second" and entry_of(alice, EGG)["reason"] == "Not enough for First on Friday"
 
 
-def test_a_need_is_said_in_the_unit_of_stock(platform):
+@pytest.mark.parametrize("roughly", [False, True])
+def test_a_need_is_said_in_the_unit_of_stock(platform, roughly):
     alice = platform.register()
     flour = {"id": prepared_food(alice, "Fixture flour"), "name": "Fixture flour"}
-    measurement(alice, flour, certainty="estimated", to_amount={"value": "120", "unit": "g", "approximate": True})
+    measurement(alice, flour, to_amount={"value": "120", "unit": "g", "approximate": roughly})
     count(alice, flour["id"], "300")
     made = cook(alice, "Bread", line("2 cups fixture flour", choice("Fixture flour", flour["id"], "2", "cup")), convention="metric")
     dinner = meal(alice, [dish_of(made, selections=picked(made, 0, 0, measurement_context="level"))], multiplier="1")
@@ -926,5 +927,50 @@ def test_a_need_is_said_in_the_unit_of_stock(platform):
     planned(alice, dinner)
     entry = entry_of(alice, flour["id"])
     assert (entry["status"], entry["left"][0]["unit"], entry["needed"]) == (
-        "short", "g", [{"amount": "480", "unit": "g", "estimated": True}])
+        "short", "g", [{"amount": "480", "unit": "g", "estimated": roughly}])
 
+
+def test_what_a_cook_kept_is_for_others(platform):
+    alice = platform.register()
+    pizza = Pizza(alice)  # 1 kg of dough from 700 g flour: 400 g for the pizza and 600 g extra.
+    link(alice, planned(alice, pizza.pizza, THURSDAY), session=pizza.session["id"])
+    pizza.record(pizza.keep())
+    assert pizza.stock() == ("300", "600")
+    planned(alice, cook(alice, "Calzone", components=[use(pizza.dough, "700")]))
+    assert soon(alice) == [], "The calzone takes the 600 g, and 70 g of 300 g flour for the rest"
+
+
+@pytest.mark.parametrize("levels", [False, True])
+def test_an_undone_merge_starts_no_new_sixty_days(kitchen, pair, at, levels):
+    alice, (garden, market) = kitchen.client, pair
+    at("2026-09-01")
+    if levels:
+        for food in pair:
+            track(alice, food, "presence")
+        change(alice, market, "recalibrate", presence="out")
+    else:
+        change(alice, market, "add", "5", "g")
+        change(alice, market, "remove", "5", "g")
+    at("2026-12-01")
+    change(alice, garden, "recalibrate", **({"presence": "available"} if levels else {"amount": "5", "unit": "g"}))
+    assert soon(alice) == []
+    at(WEDNESDAY)
+    kitchen.part(kitchen.merge(garden, market))
+    assert soon(alice) == []
+
+
+def test_a_recorded_dish_does_not_stop_the_rest(platform):
+    alice = platform.register()
+    soup, bread = cook(alice, "Soup", butter("100")), cook(alice, "Bread", eggs())
+    dinner = meal(alice, [(soup, "1"), (bread, "1")], name="Dinner", multiplier="1")
+    session = from_meal(alice, dinner)
+    link(alice, planned(alice, dinner), session=session["id"])
+    record(alice, session, dinner["dishes"][0]["id"])
+    archive(alice, soup)
+    assert week(alice) == [("Dinner", "missing", ["Egg"], [])] and soon(alice) == [("Egg", "short", FRIDAY)]
+
+
+@pytest.mark.parametrize("text", ["99999999999999999999 14-oz cans diced tomatoes", "2000000 14-oz cans diced tomatoes", "99999999999999999999 lemons"])
+def test_a_typed_amount_past_the_limits_is_left_out(platform, text):
+    [item] = add(platform.register(), text)
+    assert item["name"] == text and as_added(item)[0] and as_added(item)[1:] == (None,) * 4

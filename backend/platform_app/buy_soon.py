@@ -53,7 +53,8 @@ def read(connection, actor, today, time_zone):
     calendar = _Calendar(date.fromisoformat(today), ZoneInfo(time_zone))
     plans = planned_meals.between(connection, actor, today, (calendar.today + timedelta(WEEK_DAYS - 1)).isoformat())
     saved = meals.every(connection, actor, {plan["meal_id"] for plan in plans} - {None})
-    cooking = cook_sessions.progress_of(connection, actor, {plan["cook_session_id"] for plan in plans if plan["status"] == "cooking"})
+    sessions = {plan["cook_session_id"] for plan in plans if plan["status"] == "cooking"}
+    cooking, recorded = cook_sessions.progress_of(connection, actor, sessions), cook_sessions.recorded_parts(connection, actor, sessions)
     household = component_batches.Household(connection, actor)
     household.read_all(chosen=_revisions(saved.values()))
     inclusion, remarks = recipe_summaries.to_judge_with(household)
@@ -65,8 +66,9 @@ def read(connection, actor, today, time_zone):
         if plan["kind"] != "cook" or plan["status"] == "cooked":
             week.append({**shown, **_nothing(NOTHING_NEEDED)})
             continue
+        done = recorded.get(plan["cook_session_id"], {})
         try:
-            dishes, done = _to_cook(household, inclusion, plan, saved.get(plan["meal_id"]), cooking.get(plan["cook_session_id"]))
+            dishes = _to_cook(household, inclusion, plan, saved.get(plan["meal_id"]), cooking.get(plan["cook_session_id"]), done)
             alone = meal_plan.work_out(household, dishes, done=done)
             needed.add(plan, dishes, done)
         except HTTPException as exc:
@@ -109,15 +111,14 @@ def _revisions(saved):
             yield from (choice["revision_id"] for choice in dish["component_choices"])
 
 
-def _to_cook(household, inclusion, plan, meal, cooking):
-    """The dishes of a plan as Cook would start them, and the IDs of the dishes and batches that are recorded already."""
-    done = cooking["recorded"] if cooking else frozenset()
+def _to_cook(household, inclusion, plan, meal, cooking, done):
+    """The dishes of a plan as Cook would start them, without those that `done` says are recorded already."""
     if meal:
         multiplier = str(factor(plan["scale"]) * factor(meal["multiplier"]))
-        asked = [cook_start.as_it_is(household, meals.Dish.model_validate(dish)) for dish in meal["dishes"] if dish["included"]]
         # A recorded dish must not take stock from the others. It stays while something it links is still to be made.
         open_dishes = {scope["dish_id"] for scope in cooking["scopes"] if scope["scope_id"] not in done} if cooking else ()
-        asked = [dish for dish in asked if dish.id not in done or dish.id in open_dishes]
+        asked = [cook_start.as_it_is(household, meals.Dish.model_validate(dish)) for dish in meal["dishes"]
+                 if dish["included"] and (dish["id"] not in done or dish["id"] in open_dishes)]
     else:
         multiplier, recipe = plan["scale"], household.recipe(plan["recipe_id"])
         if recipe["archived"]:
@@ -131,7 +132,7 @@ def _to_cook(household, inclusion, plan, meal, cooking):
         document, scale = household.document(dish.recipe_id, dish.revision_id), str(meals.effective(multiplier, dish))
         dishes.append(meal_plan.OpenDish(dish, document, scale, *cook_plan.plan_lines_for(
             inclusion, document, scale, dish.selections, recipe_id=dish.recipe_id)))
-    return dishes, done
+    return dishes
 
 
 def _nothing(status):
@@ -256,6 +257,21 @@ def purchases(connection, actor, redirects, changes):
     return bought, home_made - bought.keys()
 
 
+def _without_undone_merges(changes):
+    """These changes without each merge that was undone, or split so that both foods got back what they had."""
+    moved, undone = {}, set()
+    for entry in (entry for change in changes for entry in change if entry["merge_id"] and entry["unit"] != "mode"):
+        if entry["action"] == "transfer_back":
+            undone.add(entry["merge_id"])
+        if entry["unit"] != "presence":
+            sums = moved.setdefault(entry["merge_id"], {})
+            place = entry["food_id"], entry["unit"], entry["state"], entry["basis"]
+            sums[place] = sums.get(place, F()) + F(entry["after_value"]) - F(entry["before_value"])
+    undone |= {merge for merge, sums in moved.items() if not any(sums.values())}
+    undone -= {merge for merge, sums in moved.items() if any(sums.values())}
+    return [change for change in changes if change[0]["merge_id"] not in undone]
+
+
 class _Foods:
     """What there is of each food, how many days ago it was bought, once for a day, and since when there is none."""
 
@@ -285,7 +301,7 @@ class _Foods:
         A food that changed since, or that never had a change that still counts, says nothing.
         """
         state, since, last = {}, {}, {}
-        for change in changes:
+        for change in _without_undone_merges(changes):
             touched = set()
             for entry in change:
                 food_id = food_redirects.resolve(self.redirects, entry["food_id"])

@@ -254,14 +254,20 @@ def _finder(c, household):
 def _how_much(choice):
     """The amount to buy that a line names. One that the app would have to pick or work out is left to the cook."""
     amount, package = choice["amount"], choice.get("package")
-    found = dict.fromkeys(HOW_MUCH)
+    nothing = dict.fromkeys(HOW_MUCH)
     if choice.get("per_item") or any(each and (each.get("approximate") or not each.get("value")) for each in (amount, package)):
-        return found
+        return nothing
     if not package:
-        return {**found, "amount": amount["value"], "unit": amount["unit"] or "unit"}
-    if not amount["value"].isdecimal() or not package.get("unit"):
-        return found
-    return {**found, "package_size": package["value"], "unit": package["unit"], "packages": int(amount["value"])}
+        found = {**nothing, "amount": amount["value"], "unit": amount["unit"] or "unit"}
+    elif amount["value"].isdecimal() and package.get("unit"):
+        found = {**nothing, "package_size": package["value"], "unit": package["unit"], "packages": int(amount["value"])}
+    else:
+        return nothing
+    try:  # What nobody could send is not stored either.
+        Buy.model_validate(found)
+        return _settled(found)
+    except (ValueError, HTTPException):
+        return nothing
 
 
 def _write(engine, actor, identity, payload, action, change):

@@ -368,14 +368,18 @@ def batch_inputs(batch, planned):
     return result
 
 
+def _batch_id(root, members):
+    return _digest(["batch-1", *([root.dish_id] if root.dish_id else []), root.recipe_id, members[0].key,
+                    sorted(list(use.path) for use in members)])
+
+
 def _batch(root, members, shelf):
     """One batch of one child, for every live use that shares it, in the recipe's own order.
 
     Returns None when stock and purchases leave nothing to make.
     """
     first = members[0]
-    batch_id = _digest(["batch-1", *([root.dish_id] if root.dish_id else []), root.recipe_id, first.key,
-                        sorted(list(use.path) for use in members)])
+    batch_id = _batch_id(root, members)
     measure = first.output["yield"]
     amount = Fraction(measure["amount"])
     needed = extra = total = scale = problem = planned = None
@@ -466,11 +470,14 @@ def expand(connection, actor, recipe_id, document, scale, choices):
             shelf.reserved() if shelf else {}, only.purchases)
 
 
-def expand_together(household, roots):
+def expand_together(household, roots, made=None):
     """Every root's linked uses and batches, all supplied from one shelf.
 
     Returns one expansion per root and the shelf, or None for the shelf when nothing is linked.
     The path limit covers the roots together, so over it none of them is expanded.
+
+    `made` has the batches that a cook made already, by ID, each with how much stock its uses were planned to
+    take, by path. What was kept of such a batch is for others, so its uses take no more than that.
     """
     ordered = [sorted(root.choices, key=lambda choice: choice["path"]) for root in roots]
     results = [Expansion({"component_choices": choices, "uses": [], "batches": [],
@@ -499,6 +506,10 @@ def expand_together(household, roots):
         if not use.blocked:
             alone = list(use.path) if use.choice.get("separate") else None
             groups.setdefault(encode([use.root, use.key, alone]), []).append(use)
+    for uses in groups.values() if made else ():
+        planned = made.get(_batch_id(roots[uses[0].root], uses))
+        for use in uses if planned is not None else ():
+            use.supply.stock_amount = planned.get(use.path, Fraction())
     for use in sorted(everything, key=_rank):
         shelf.hold(use.supply)
     for root, uses in zip(roots, linked):
