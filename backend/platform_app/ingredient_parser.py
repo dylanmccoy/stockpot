@@ -1,15 +1,13 @@
-"""Conservative ingredient interpretation with an independently benchmarkable adapter."""
+"""The rules for ingredient lines. They read only what the wording proves."""
 
 from fractions import Fraction
 import re
 import unicodedata
 
-from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.units import unit_info
 
-VERSION = "ingredient-rules-7"
-SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
+VERSION = "ingredient-rules-8"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
@@ -112,6 +110,11 @@ FORMS = frozenset("dried dry powder powdered cube cubes bouillon spray paste con
                   "flake flakes instant base canned packet packets stevia sweetener".split())
 GROUND_MEAT = re.compile(r"\bground\s+(?=beef|pork|turkey|chicken|lamb|veal|bison|meat)", re.I)
 HEDGE = re.compile(r"^(?:about|approximately)\s+", re.I)
+# Wording that states an amount the parser did not read, as in "two eggs" or "a handful of parsley".
+NUMBER_WORDS = "|".join([*WORDS, "half", "quarter"])
+MEASURES = "|".join(sorted(UNITS))
+SAYS_AMOUNT = re.compile(
+    rf"\d|(?<!\w)(?:{NUMBER_WORDS}|couple|few|several|{MEASURES})(?!\w)|^an?(?!\w)|(?<!\w)(?:of|an?)$")
 
 
 def names_food(text):
@@ -438,15 +441,7 @@ def _interpret(text: str) -> Interpretation:
             cleaned_parts.append(",".join(known))
         choices = [_choice(part) for part in cleaned_parts]
         if any(choice is None for choice in choices):
-            # The specialist is useful for simple lines, but never infer complex
-            # structures or convert opaque units from its scalar output.
-            if len(alternatives) == 1 and len(parts) == 1 and not re.search(r"[()×+,;–—]|\b(?:each|divided|optional|plus)\b", working, re.I):
-                candidate = specialist_parse(working)
-                if candidate["quantity"] is not None and candidate["unit"] and candidate["item"] != working:
-                    choice = Choice(food=candidate["item"], amount=Amount(value=str(candidate["quantity"]), unit=candidate["unit"]))
-                    choices = [choice]
-            if any(choice is None for choice in choices):
-                return Interpretation(unresolved=[text])
+            return Interpretation(unresolved=[text])
         readable = [choice for choice in choices if choice]
         _share_amount(readable)
         requirements.append(Requirement(choices=readable, optional=optional, divided=divided))

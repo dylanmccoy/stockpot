@@ -1,6 +1,6 @@
 {
   "schema_version": 1, "dataset_version": "f01-v1",
-  "baseline": "platform_cards", "baseline_version": "recipe-cards/3",
+  "baseline": "platform_cards", "baseline_version": "recipe-cards/4",
   "cases": [
     {
       "id": "expansion", "split": "regression", "source_family": "synthetic-sauce",

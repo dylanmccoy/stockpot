@@ -144,7 +144,7 @@ def test_review_returns_terms(bench):
     assert view["ranking"]["requested"] == {"model_policy": "default", "priority": 0}
     assert view["ranking"]["result"] is None and view["unavailable"] == {}
     assert view["versions"] == {"workflow": "measurement-spans/1", "prompt": "1", "schema": "1", "validator": "1",
-                                "parser": "ingredient-rules-7"}
+                                "parser": "ingredient-rules-8"}
     listed = bench.alice.get(f"/api/recipes/{recipe['id']}/food-proposals",
                              params={"task": SPANS, "ingredient_id": view["ingredient_id"]}).json()
     assert [x["id"] for x in listed["proposals"]] == [view["id"]]
@@ -563,7 +563,7 @@ def test_candidate_provenance(bench):
         1, view["id"], view["ingredient_id"], job["id"])
     for frozen in (job["frozen_input"], proposal["frozen"]):
         assert hashlib.sha256(frozen.encode()).hexdigest() == challenge["input_digest"]
-    assert (challenge["reason"], challenge["parser_version"]) == ("unfamiliar", "ingredient-rules-7")
+    assert (challenge["reason"], challenge["parser_version"]) == ("unfamiliar", "ingredient-rules-8")
     assert challenge["source_family"] == "recipe:" + view["recipe_id"]
 
     # A variant counts with its original.

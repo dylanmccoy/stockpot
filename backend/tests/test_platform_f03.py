@@ -16,6 +16,7 @@ from platform_app import backup, database, owned_jobs
 from platform_app.backup import (
     BackupError, RestoreError, backup_status, create_platform_backup, stage_restore, validate_backup_archive,
 )
+from platform_app.catalog_seed import ALIASES, FOODS, RELATIONS
 from platform_app.main import create_app
 from platform_app.schema import Feature
 from tests import (
@@ -69,8 +70,8 @@ def test_fresh_file_matches_registered_definitions(tmp_path):
     assert len(found) == 1 + sum(sql.lstrip().startswith("CREATE") for f in database.FEATURES for sql in f.ddl)
     assert rows(path, "SELECT count(*) FROM households") == [(0,)]
     counts = {name: len(content) for name, content in dump(path).items() if content}
-    assert counts == {"platform_version": 1, "food_categories": 5, "foods": 20, "food_aliases": 4,
-                      "food_relations": 5}
+    assert counts == {"platform_version": 1, "food_categories": 8, "foods": len(FOODS) + 1, "food_aliases": len(ALIASES) + 6,
+                      "food_relations": len(RELATIONS)}
     assert rows(path, "SELECT name, category_id, household_id FROM foods WHERE id = 'food:tap-water'") == [
         ("Tap water", None, None)]
 
@@ -418,7 +419,7 @@ def test_failed_initialization_leaves_no_file(tmp_path, monkeypatch, broken):
             database.open_database(path)
     assert listing(tmp_path) == {}
     database.open_database(path).dispose()
-    assert rows(path, "SELECT count(*) FROM foods") == [(20,)]
+    assert rows(path, "SELECT count(*) FROM foods") == [(len(FOODS) + 1,)]
 
 
 def test_simultaneous_first_start_seeds_once(tmp_path):

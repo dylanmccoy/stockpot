@@ -960,7 +960,7 @@ def test_p03_extracted_grouped_recipe_round_trip_single_representation(client, a
     from tests.test_platform_p03 import page as p03_page
 
     alice = register(client, "alice")
-    raw_html = p03_page()
+    raw_html = p03_page().replace(b'"Salt", "Salt"]', b'"Salt", "Salt", "Tomato"]')
     captured = client.post(
         "/api/imports",
         content=raw_html,

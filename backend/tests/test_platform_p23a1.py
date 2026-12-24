@@ -524,10 +524,10 @@ def test_comparison_preserves_first_report(platform):
 
 
 def controlled_manifest(directory):
-    """Two verified cases. `platform_cards` reads the visible lists, `library_recipe_scrapers` JSON-LD."""
+    """Two verified cases. One JSON-LD line for a whole list is a summary, so `platform_cards` keeps the visible eggs."""
     cases = []
     for case_id, split, visible, linked, step in (
-        ("eggs", "challenge", ["1 egg", "1 egg"], ["1 egg"], "Whisk eggs."),
+        ("eggs", "challenge", ["1 egg", "1 egg", "1 egg"], ["1 egg"], "Whisk eggs."),
         ("soup", "representative", ["1 cup lentils", "4 cups water"], ["1 cup lentils", "4 cups water"],
          "Simmer 20 minutes."),
     ):
@@ -564,11 +564,11 @@ def test_dropped_occurrence_changes_one_case(platform, monkeypatch, tmp_path):
     assert comparison["result"]["changed_cases"] == ["eggs"]
     cases = {case["id"]: case for case in comparison["cases"]}
     assert (cases["eggs"]["changed"], cases["soup"]["changed"]) == (True, False)
-    full, half = {"hits": 2, "total": 2, "value": 1.0}, {"hits": 1, "total": 2, "value": 0.5}
+    full, third = {"hits": 3, "total": 3, "value": 1.0}, {"hits": 1, "total": 3, "value": 0.3333}
     assert cases["eggs"]["prior"]["ingredient_recall"] == full
-    assert cases["eggs"]["current"]["ingredient_recall"] == half
+    assert cases["eggs"]["current"]["ingredient_recall"] == third
     challenge = comparison["splits"]["challenge"]
-    assert (challenge["prior"]["ingredient_recall"], challenge["current"]["ingredient_recall"]) == (full, half)
+    assert (challenge["prior"]["ingredient_recall"], challenge["current"]["ingredient_recall"]) == (full, third)
     assert challenge["prior"]["ingredient_precision"] == full
     assert challenge["current"]["ingredient_precision"] == {"hits": 1, "total": 1, "value": 1.0}
     for split in ("regression", "held_out"):

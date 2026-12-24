@@ -492,11 +492,11 @@ def test_a_food_the_cook_leaves_alone_keeps_the_recipes_scaling(platform):
     client = platform.register()
     red = recipe(client, "sauce", nutty({"quantity": "4", "scale_mode": "fixed"}, {"quantity": "6"}))
     assert leaves(preview(client, red, scale="2"), NUTS) == (["8", "8"], ["4", "12"])
-    walnuts = left_out(red, "walnuts")
-    assert leaves(preview(client, red, scale="2", selections=walnuts), NUTS) == (["8", "8"], [None, None])
-    for selection in walnuts.values():
+    brazil = left_out(red, "brazil nuts")
+    assert leaves(preview(client, red, scale="2", selections=brazil), NUTS) == (["8", "8"], [None, None])
+    for selection in brazil.values():
         selection.update(included=True, scale_mode="custom", custom_factor="3")
-    assert leaves(preview(client, red, scale="2", selections=walnuts), NUTS) == (["15", "8"], [None, None])
+    assert leaves(preview(client, red, scale="2", selections=brazil), NUTS) == (["15", "8"], [None, None])
 
 
 @pytest.mark.parametrize("complete, mode, changes, needed", [
@@ -529,7 +529,7 @@ def test_a_draft_step_is_unknown_when_its_foods_scale_apart(platform):
     assert leaves(preview(client, red, scale="2"), text) == (["1", "1"], ["1"])
 
 
-NUTS = "5 g walnuts and 5 g pecans"
+NUTS = "5 g brazil nuts and 5 g macadamias"
 
 
 def nutty(*shares, text=NUTS, optional="line"):
@@ -562,10 +562,10 @@ def test_leaving_out_both_foods_omits_the_line_like_one_food(platform, shares, o
     """E08A1a-G1. Nothing else in the plan moves."""
     client = platform.register()
     two = recipe(client, "two", nutty(*shares, optional=optional))
-    one = recipe(client, "one", nutty(*shares, text="10 g walnuts", optional=optional))
+    one = recipe(client, "one", nutty(*shares, text="10 g brazil nuts", optional=optional))
     for scale in ("2", "1/4"):
-        both = preview(client, two, scale=scale, selections=left_out(two, "walnuts", "pecans"))
-        single = preview(client, one, scale=scale, selections=left_out(one, "walnuts"))
+        both = preview(client, two, scale=scale, selections=left_out(two, "brazil nuts", "macadamias"))
+        single = preview(client, one, scale=scale, selections=left_out(one, "brazil nuts"))
         assert nut_steps(both) == nut_steps(single) == [(True, None)] * max(len(shares), 1)
 
         def others(plan):
@@ -581,7 +581,7 @@ def test_leaving_out_both_foods_omits_the_line_like_one_food(platform, shares, o
 def test_foods_left_out_at_different_factors_are_omitted_not_unknown(platform):
     client = platform.register()
     red = recipe(client, "sauce", nutty({"quantity": "10"}))
-    chosen = left_out(red, "walnuts", "pecans", scale_mode="custom", custom_factor="3")
+    chosen = left_out(red, "brazil nuts", "macadamias", scale_mode="custom", custom_factor="3")
     assert nut_steps(preview(client, red, scale="2", selections=chosen)) == [(True, None)]
 
 
@@ -592,15 +592,15 @@ def test_leaving_out_one_of_two_foods_makes_the_step_unknown(platform, shares):
     client = platform.register()
     red = recipe(client, "sauce", stocked(client, nutty(*shares), "g"))
     unknown = [(False, None)] * max(len(shares), 1)
-    plan = preview(client, red, scale="2", selections=left_out(red, "walnuts"))
+    plan = preview(client, red, scale="2", selections=left_out(red, "brazil nuts"))
     assert nut_steps(plan) == unknown
     needed = "5" if any("scale_mode" in share for share in shares) else "10"
     assert [(r["amount"]["value"], r["included"]) for r in plan["requirements"][1:]] == [(needed, False), (needed, True)]
     assert shopping(plan)[1] == [str(int(needed) - 1)]
 
     meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "800", identity="temp:left")]})
-    chosen = choice((meal["document"]["components"][0]["id"],), red, selections=left_out(red, "walnuts"))
-    dishes = [{**fixtures.dish_of(red, factor="2", selections=left_out(red, "walnuts")), "id": "temp:0"},
+    chosen = choice((meal["document"]["components"][0]["id"],), red, selections=left_out(red, "brazil nuts"))
+    dishes = [{**fixtures.dish_of(red, factor="2", selections=left_out(red, "brazil nuts")), "id": "temp:0"},
               {**fixtures.dish_of(meal, component_choices=[chosen]), "id": "temp:1"}]
     shown = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": dishes}).json()["plan"]["dishes"]
     assert nut_steps(shown[0]) == nut_steps(shown[1]["batches"][0]) == unknown
@@ -764,7 +764,7 @@ def test_a_required_food_beside_an_optional_one_cannot_be_left_out(platform):
     red = recipe(client, "sauce", document)
     refused = client.post(plan_url(red) + "/preview", json={
         "base_revision": red["revision_id"], "version": 0, "scale": "1", "checked": [], "component_choices": [],
-        "selections": left_out(red, "walnuts", "pecans")})
+        "selections": left_out(red, "brazil nuts", "macadamias")})
     assert (refused.status_code, refused.json()["detail"]["message"]) == (422, "Only optional requirements can be omitted")
 
 
@@ -774,7 +774,7 @@ def test_a_meal_batch_omits_a_line_with_both_foods_left_out(platform, shares):
     red = recipe(client, "sauce", nutty(*shares))
     meal = recipe(client, "dinner", {"title": "Dinner", "components": [use(red, "200", identity="temp:left")]})
     left = (meal["document"]["components"][0]["id"],)
-    chosen = choice(left, red, selections=left_out(red, "walnuts", "pecans"))
+    chosen = choice(left, red, selections=left_out(red, "brazil nuts", "macadamias"))
     dish = {**fixtures.dish_of(meal, component_choices=[chosen]), "id": "temp:0"}
     shown = client.post("/api/meals/preview", json={"multiplier": "1", "dishes": [dish]}).json()
     (batch,) = shown["plan"]["dishes"][0]["batches"]

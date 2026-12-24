@@ -334,7 +334,7 @@ def load_manifest(
 
 
 def _run_platform_cards(raw: bytes, media_type: str, origin: str | None) -> dict[str, Any]:
-    doc, _evidence = extract_cards(raw, media_type, origin)
+    doc, _evidence = extract_cards(raw, media_type, origin, check=False)
     return {
         "title": doc.get("title", ""),
         "ingredients": [

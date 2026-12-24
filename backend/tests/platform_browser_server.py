@@ -57,8 +57,8 @@ def newer_extractor():
     """The second extraction of a page reads its "20 g sugar" as "30 g sugar", as a later code version might."""
     current, seen = imports.extract_cards, set()
 
-    def extract(raw, media_type, origin=None):
-        document, evidence = current(raw, media_type, origin)
+    def extract(raw, media_type, origin=None, **options):
+        document, evidence = current(raw, media_type, origin, **options)
         if raw in seen:
             for candidate in evidence["candidates"]:
                 for line in candidate["document"]["ingredients"]:
