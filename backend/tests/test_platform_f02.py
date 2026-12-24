@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError
 
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import clock, platform, queue
+from tests.platform_fixtures import as_saved, clock, platform, queue
 
 
 def test_authenticated_devices_and_households(platform):
@@ -15,7 +15,7 @@ def test_authenticated_devices_and_households(platform):
     recipe = fixtures.recipe(alice)
     url = "/api/recipes/" + recipe["id"]
     assert platform.client().get(url).status_code == 401
-    assert other.get(url).json() == recipe
+    assert as_saved(other.get(url).json()) == recipe
     assert bob.get(url).status_code == 404
 
 
@@ -69,14 +69,14 @@ def test_discarded_save_response_replays(platform):
     edit = {"operation_id": "edit", "base_revision": first["revision_id"],
             "document": fixtures.whole({"title": "Updated soup"})}
     fixtures.discard_success(lambda: alice.put(url, json=edit))
-    saved = alice.get(url).json()
+    saved = as_saved(alice.get(url).json())
     assert saved["number"] == 2 and saved["document"]["title"] == "Updated soup"
     assert saved["revision_id"] != first["revision_id"]
     replay = alice.put(url, json=edit)
     assert replay.status_code == 200 and replay.json() == saved
     assert alice.put(url, json={**edit, "operation_id": "stale"}).status_code == 409
     assert alice.put(url, json={**edit, "document": fixtures.whole({"title": "Changed"})}).status_code == 409
-    assert alice.get(url).json() == saved
+    assert as_saved(alice.get(url).json()) == saved
     assert save_counts(platform) == dict(recipes=1, revisions=2, operations=2, observations=2)
     with platform.app.state.engine.connect() as db:
         assert db.exec_driver_sql(
@@ -92,7 +92,7 @@ def test_identical_concurrent_saves_commit_once(platform):
         lambda: other.post("/api/recipes", json=body))
     assert left.status_code == right.status_code == 201
     assert left.json() == right.json()
-    assert alice.get("/api/recipes/" + left.json()["id"]).json() == left.json()
+    assert as_saved(alice.get("/api/recipes/" + left.json()["id"]).json()) == left.json()
     assert save_counts(platform) == dict(recipes=1, revisions=1, operations=1, observations=1)
 
 
@@ -136,7 +136,7 @@ def test_populated_fixture_restart_and_restore(tmp_path):
         assert sorted(r["id"] for r in client.get("/api/recipes").json()["recipes"]) == sorted(
             [child["id"], parent["id"]])
         for recipe in (child, parent):
-            assert client.get("/api/recipes/" + recipe["id"]).json() == recipe
+            assert as_saved(client.get("/api/recipes/" + recipe["id"]).json()) == recipe
         assert client.get("/api/measurements/evidence").json()["evidence"] == [evidence]
         reopened = client.get(food_url)
         assert reopened.status_code == 200

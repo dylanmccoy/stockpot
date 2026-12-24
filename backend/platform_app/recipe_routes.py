@@ -1,13 +1,14 @@
 """Recipe, revision history, link review and ingredient reading routes."""
 import json
+from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Query
 from pydantic import Field
 
-from platform_app import components, recipe_pictures
+from platform_app import components, recipe_pictures, step_details
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
-from platform_app.ingredient_parser import interpret
+from platform_app.ingredient_backup import read_line
 from platform_app.recipes import Replace, Save, StrictModel, execute, read_recipe, save_recipe
 
 
@@ -18,7 +19,7 @@ class IngredientPreview(StrictModel):
 def install(app, authenticate, engine):
     @app.post("/api/ingredients/interpret")
     def ingredient_preview(payload: IngredientPreview, actor=Depends(authenticate)):
-        return interpret(payload.text).model_copy(update={"source_text": payload.text}).model_dump()
+        return read_line(payload.text).model_copy(update={"source_text": payload.text}).model_dump()
 
     @app.get("/api/recipes")
     def list_recipes(include_archived: bool = False, actor=Depends(authenticate)):
@@ -38,9 +39,10 @@ def install(app, authenticate, engine):
                             for row in rows if include_archived or not row["archived"]]}
 
     @app.get("/api/recipes/{recipe_id}")
-    def get_recipe(recipe_id: str, actor=Depends(authenticate)):
+    def get_recipe(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return read_recipe(connection, actor, recipe_id)
+            recipe = read_recipe(connection, actor, recipe_id)
+        return {**recipe, "scale": scale, "step_details": step_details.read(recipe["document"], scale)}
 
     @app.post("/api/recipes", status_code=201)
     def create_recipe(payload: Save, actor=Depends(authenticate)):

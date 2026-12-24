@@ -69,7 +69,7 @@ def test_reopen_link(platform):
     bob = platform.register("bob")
     child, parent = fixtures.linked_recipes(alice)
     url = "/api/recipes/" + parent["id"]
-    assert second.get(url).json() == parent
+    assert fixtures.as_saved(second.get(url).json()) == parent
     assert bob.get(url).status_code == 404
 ```
 
@@ -98,6 +98,8 @@ ESLint refuses it, and `waitForTimeout`. If a wait is itself under test, disable
 After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend/platform-e2e/loaded.ts)
 before the first tap or click. The buttons come when the first replies are in, and a slower reply
 can still change what the page says.
+
+A new or finished screen checks its looks with [./looks](../../frontend/platform-e2e/looks.ts): `expectReadable(page)` runs axe in light and in dark, `expectTouchable(page)` measures the controls and `expectNoSideways(page)` the width. Open a dialog or a menu first to check that too.
 
 To run one journey at the release sizes, loop over `SCREENS` from
 [./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).
@@ -128,6 +130,9 @@ say that it cannot read a line. It may never show another amount or drop one sil
   bug shows a wrong amount. Write what it means before you run it.
 - `result` is `read` or `unclear`. When the code learns a line, the test fails until you
   change `unclear` to `read`. Never change `needs` to match the output.
+- `measures` lists other measures of the same amount, and `also` other names of the food. Only the [benchmark](../../backend/platform_app/ingredient_benchmark.py) reads them.
+- [ingredient_lines_held_out.json](../../backend/tests/fixtures/ingredient_lines_held_out.json) holds lines that no reader was tuned on. Never tune a rule or a check on one. If you must, move it to the first file and add a fresh one.
+- For the rules alone and with the [backup](tickets/B13.md), run `uv run python -m platform_app.ingredient_benchmark tests/fixtures/ingredient_lines.json`, and the same for the other file.
 - `gap` names a logged defect and the stages that show it. Remove it with the fix.
 
 ### Worked check for a lost response

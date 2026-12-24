@@ -12,6 +12,7 @@ from platform_app import catalog, food_resolution, learning_evidence
 from platform_app.catalog_seed import CATEGORIES, FOODS, RELATIONS
 from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import read_transaction
+from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_parser import interpret
 from platform_app.learning_scoring import Rule
 from tests import platform_fixtures as fixtures
@@ -32,7 +33,9 @@ PAGES = [("2 cups flour", ["flour"]), ("1 tsp salt", ["salt"]), ("1 tsp salt", [
          ("2 cloves garlic", ["garlic"]), ("1 pinch salt", ["salt"])]
 # The starter food each name in those cases means, where its ID is not simply the name. None has no starter food.
 MEANT = {
-    "black pepper": "pepper", "bouillon cubes": "bouillon-cube", "chicken stock": "chicken-broth",
+    "black pepper": "pepper", "canned chickpeas": "chickpeas", "crushed red pepper": "red-pepper-flakes",
+    "jalapeños": "jalapeno", "toasted sesame oil": "sesame-oil",
+    "bouillon cubes": "bouillon-cube", "chicken stock": "chicken-broth",
     "chicken thighs": "chicken-thigh", "chili flakes": "red-pepper-flakes",
     "chopped tomatoes": "canned-diced-tomatoes", "cinnamon": "cinnamon-sticks", "corn tortillas": "corn-tortilla",
     "diced tomatoes": "canned-diced-tomatoes", "extra virgin olive oil": "olive-oil",
@@ -49,6 +52,8 @@ MISSED = {
     "100 g / 3.5 oz dark chocolate", "Butter for greasing a pan", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
     "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
     "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
+    "1 lemon, juiced (about 3 tbsp)", "2 cups spinach (see note)", "1 cup beef stock, cubes", "1 cup ground almonds, sifted",
+    "1 cup tomatoes, canned", "4 chicken legs, trimmed",
 }
 # What F01 to P12 shipped: name, form, category and starting tracking.
 FIRST = {
@@ -171,7 +176,7 @@ def exact(kitchen, *names):
 
 def on_line(foods, line):
     """The IDs of the foods that each choice of a line finds, in order."""
-    reading = interpret(line).model_dump()
+    reading = read_line(line).model_dump()
     return [foods.on_line(food_resolution.asks_for(reading, r, c)) for r, need in enumerate(reading["requirements"])
             for c in range(len(need["choices"]))]
 

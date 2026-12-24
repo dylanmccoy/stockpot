@@ -1,0 +1,47 @@
+# Theme and parts
+
+Every new screen is made of these parts. To see them all, run `npx vite --config vite.platform.config.ts` in `frontend/` and open `/parts.html`. `?page=recipes`, `?page=recipe` and `?page=photo` show whole screens. The household's app does not have that page.
+
+## A new or finished screen
+
+1. Call `useDeviceTheme()` from [useDeviceTheme.ts](useDeviceTheme.ts) in the screen. Only then does it follow a dark device. Do it once nothing on the screen uses an old sheet, apart from panels in `data-old` (step 4).
+2. Render `<Toaster />` once, near the root. `say(words, undo)` works from anywhere.
+3. Put `data-ui` on the outermost element. Inside it, plain elements lose the browser's look and the old sheets'. Each part brings its own.
+4. Put `data-old` around an old panel inside such a screen. It keeps its look, and stays light on a dark page.
+5. Remove the screen's old `.css` file, its line in `OLD_COLORS` and its lines in `KNOWN`, both in [styles.test.ts](../styles.test.ts).
+6. Test it with [looks.ts](../../../platform-e2e/looks.ts): `expectReadable`, `expectTouchable` and `expectNoSideways`.
+
+## Theme
+
+[theme.css](theme.css) holds every color, font, size, radius, shadow and motion time. Tailwind's own theme and its reset are off.
+
+- **Classes** · A name from the theme becomes a class: `--color-quiet` gives `text-quiet` and `bg-quiet`. A class that the theme does not know gives no style. A test refuses it in this folder and in [parts-page](../parts-page).
+- **Light and dark** · Each color holds both, as `light-dark(light, dark)`. You need no `dark:`.
+- **Accent on the band** · Small text uses `text-accent-strong`. `text-accent` has only 4.37:1 there.
+- **Quieter words** · `text-quiet` is too faint on the eight recipe colors of `Card`. Use the plain ink there.
+- **Boundaries** · In dark the page, a card and the band are close. Use `border-line` or a shadow where the boundary matters.
+- **Motion** · Write `motion-safe:` before anything that moves. The test refuses it without.
+- **Phone and desktop** · `md:` starts at 44rem.
+
+**Layers** · `theme`, `old`, `parts`, `utilities`. A later one wins, whatever the selector. The [build](../../../vite.platform.config.ts) puts every sheet directly in `src/platform/` in `old`. An old `!important` still wins.
+
+## Parts
+
+`className` on a part is for its place only: margin, width or grid. For another look add a variant to the part. `Card` has no padding, so its `className` also sets padding and the layout inside.
+
+| Need | Part |
+| --- | --- |
+| A press | [Button](Button.tsx) · `look` is `main`, `plain`, `bare`, `danger`, `bar` or `inline`. `busy="Saving…"` while it works. A link takes `buttonLook()` |
+| A text, an exact amount, a list | [Input, AmountInput, Select](Field.tsx) · Each needs a `label`. `error` says what is wrong |
+| On or off | [Checkbox](Checkbox.tsx), or [Chip](Chip.tsx) in a row of `Chips` to filter |
+| A box, a notice, a recipe card | [Card](Card.tsx) · `tone`. With `opens` and a `CardLink` all of it can be pressed |
+| Views of one thing | [Tabs, TabList, TabPanel](Tabs.tsx) |
+| A question that must be answered | [Dialog](Dialog.tsx) · It replaces `window.confirm` |
+| More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop |
+| Things to do that need no button | [Menu, MenuItem](Menu.tsx) |
+| Say what was done, with Undo | [say, Toaster](Toast.tsx) · 10 seconds or longer |
+| The top of a page | [Band](Band.tsx) |
+| The dark bar below, how much there is | [Bar, Level](Bar.tsx) · Always say a level in words too |
+| Nothing, not yet, not worked | [Empty, Loading, Failed](States.tsx) |
+
+They follow [shadcn/ui](https://ui.shadcn.com) on [Base UI](https://base-ui.com), which handles focus and keys. The code is ours to change. There is no `tailwind-merge`, because it does not know our names. When two classes set the same thing, the order in the sheet decides, not the order you write them in.
