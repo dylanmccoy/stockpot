@@ -31,6 +31,8 @@ OTHER_SECTION = re.compile(
     r"\b(?:nutrition\w*|calories?|equipment|tools?|utensils?|details|notes?|tips?|tags?|share this|follow|comments?|reviews?|"
     r"ratings?|related|more recipes|you (?:may|might)|videos?|shop|meal plan\w*|plan your|get started|newsletter|subscribe|"
     r"substitut\w+|storage|faqs?|about|instructions?|directions?|method|how to|preparation|recipes?|step \d+/\d+)\b", re.I)
+# Of those, the headings that start steps, as in "How to make the icing".
+MORE_STEPS = re.compile(r"\b(?:instructions?|directions?|method|how to|preparation|step \d+/\d+)\b", re.I)
 
 
 class Settled(NamedTuple):
@@ -65,6 +67,10 @@ def numbers(text):
 def _words(text):
     """Its words, without numbers and units."""
     return Counter(re.findall(r"[^\W\d_]+", UNIT.sub(" ", _ascii(text))))
+
+
+def wording(text):
+    return list(_words(text))
 
 
 def _alike(left, right):
@@ -216,9 +222,19 @@ def _extra(visible, lists, used, steps):
             yield n
 
 
+def beside(lines, visible, *, steps):
+    """The places of the visible lines that match none of the recipe's lines."""
+    if steps:
+        lines, visible = ([re.sub(r"^\d+[.)]?\s+", "", text) for text in texts] for texts in (lines, visible))
+    used = {n for _, theirs in pairs(lines, visible) for n in theirs}
+    return [n for n in range(len(visible)) if n not in used]
+
+
 def may_belong(text, group, *, steps):
     """Whether a line from a list on the page may be one of the recipe, and not a button, a link or a comment."""
-    if FURNITURE.fullmatch(_ascii(text).strip()) or group and OTHER_SECTION.search(group):
+    if FURNITURE.fullmatch(_ascii(text).strip()):
+        return False
+    if group and OTHER_SECTION.search(group) and not (steps and MORE_STEPS.search(group)):
         return False
     return len(re.findall(r"[^\W\d_]{2,}", text)) >= (5 if steps else 1)
 

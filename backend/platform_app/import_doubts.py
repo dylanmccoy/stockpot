@@ -10,7 +10,7 @@ import re
 from typing import Literal, NamedTuple
 
 from platform_app import card_lines, step_details
-from platform_app.cards import LABELS
+from platform_app.cards import LABELS, STEP_LABEL
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode, uid
 
@@ -24,7 +24,16 @@ _WATER = re.compile(r"(?:(?:cold|cool|chilled|iced?|warm|hot|lukewarm|tepid|boil
                     r"room|temperature)[\s-]+)*water(?:\s+to\s+cover)?", re.I)
 # "All-purpose flour" is not the word "all".
 _EVERYTHING = re.compile(r"(?<![\w-])all(?![\w-]|\s+purpose\b)|\bremaining\s+ingredients\b", re.I)
-_WORD = re.compile(r"[^\W\d_]{2}")
+_WORD = re.compile(r"[^\W\d_]{2,}")
+# What an amount can say beside its unit.
+_MEASURE = re.compile(r"\b(?:cans?|tins?|jars?|bags?|boxe?s?|packs?|packets?|packages?|sticks?|slices?|pieces?|bunche?s?|"
+                      r"heads?|handfuls?|pinche?s?|dash|dashes|sprigs?|small|medium|large|heaped|about|and|or|to)\b|\s+", re.I)
+# Lines that only name what follows them.
+_HEADING = re.compile(
+    r"(?:(?:recipe|cook['’]?s|chef['’]?s|baker['’]?s)\s+)?(?:notes?|tips?|nutrition(?:al)?(?:\s+(?:facts|information|info|values?))?|"
+    r"equipment|tools|storage|substitutions?|variations?|faqs?|comments?|reviews?|ingredients?|directions?|instructions?|method|"
+    r"preparation)|(?:for\s+)?(?:dough|topping|filling|sauce|icing|frosting|glaze|marinade|dressing|garnish|crust|batter)s?|"
+    r"for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
 
 
 class Doubt(NamedTuple):
@@ -241,7 +250,9 @@ def reasons(draft, evidence, media_type, *, earlier):
         "lines_left_out": bool(evidence.get("unassigned")) if media_type == "text/plain" else _lists_more(chosen, evidence),
         "no_page_data": media_type == "text/html" and not chosen.get("structured_source"),
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
-        "line_without_words": not all(_WORD.search(text) for text in lines),
+        "line_without_words": not all(_WORD.search(text) for text in lines) or any(
+            _only_an_amount(line["text"]) for line in draft["ingredients"]),
+        "heading_as_line": any(_is_heading(text) for text in lines),
         "repeated_lines": any(_repeats(draft[field]) > 1 for field in FIELDS),
     }
     return [code for code, holds in found.items() if holds]
@@ -266,19 +277,35 @@ def _lists_more(chosen, evidence):
     """
     if not chosen.get("structured_source"):
         return False  # It waits for that.
-    texts = [line["text"] for field in FIELDS for line in chosen["document"][field]]
-    texts += [text for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]]
-    known = " ".join(card_lines.key(text) for text in texts)
     spans = {span["locator"]: span for span in evidence.get("spans") or []}
-    group = None
+    group, visible = None, {field: [] for field in FIELDS}
     for entry in chosen.get("locators") or []:
         span = spans.get(entry["locator"], {"kind": None, "text": ""})
-        if entry.get("role") != "line":
+        if entry.get("role") == "line":
+            visible[entry["field"]].append((span["text"], group, span["kind"]))
+        else:
             group = span["text"] if entry.get("role") == "group" else None
-        elif span["kind"] == "item" and card_lines.may_belong(span["text"], group, steps=entry["field"] == "steps") and (
-                card_lines.key(re.sub(r"^\W*\d{1,2}[.)]?\s+", "", span["text"])) not in known):
-            return True
+    # A page can list its recipe twice.
+    known = {(field, card_lines.key(line["text"])) for field in FIELDS for line in chosen["document"][field]}
+    known |= {(conflict["field"], card_lines.key(text)) for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]}
+    for field, found in visible.items():
+        steps = field == "steps"
+        places = card_lines.beside([line["text"] for line in chosen["document"][field]], [text for text, _, _ in found], steps=steps)
+        for text, heading, kind in (found[n] for n in places):
+            words = re.sub(r"^\d+[.)]\s+", "", text) if steps else text
+            if kind == "item" and (field, card_lines.key(words)) not in known and card_lines.may_belong(text, heading, steps=steps):
+                return True
     return False
+
+
+def _only_an_amount(text):
+    """Whether an ingredient names no food, as in "2 cups" when its flour is on the next line."""
+    return bool(card_lines.numbers(text)) and not _MEASURE.sub("", " ".join(card_lines.wording(text)))
+
+
+def _is_heading(text):
+    return bool(_WORD.search(text)) and (
+        text.rstrip().endswith(":") or bool(STEP_LABEL.fullmatch(text) or _HEADING.fullmatch(text.strip(" *#-–—."))))
 
 
 def _repeats(lines):

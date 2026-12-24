@@ -384,6 +384,8 @@ ICED = card(["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Bake fo
 @pytest.mark.parametrize("behind,waits", [
     (b"<h3>To finish</h3><ol><li>Cool on a rack, then brush with melted butter.</li></ol>", True),
     (b"<ul><li>Cool on a rack, then brush with butter</li></ul>", True),
+    (b"<h3>How to make the icing</h3><ol><li>Whisk the sugar with lemon juice until smooth.</li></ol>", True),
+    (b"<h3>Icing instructions</h3><ol><li>Whisk the sugar with lemon juice until smooth.</li></ol>", True),
     (b"<h3>Notes</h3><ul><li>Cool it on a rack before you slice it.</li></ul>", False),
     (b"<ul><li>Share on Facebook</li></ul>", False),
     (b"<ol><li>1. Mix the flour and salt.</li></ol>", False),
@@ -395,9 +397,33 @@ def test_a_list_that_the_page_has_beside_the_recipe(platform, behind, waits):
     assert draft["state"] == ("review" if waits else "approved")
 
 
-def test_an_ingredient_in_a_second_list(platform):
-    body = CLEAR.replace(b"</ul>", b"</ul><ul><li>Sesame seeds</li></ul>", 1)
+@pytest.mark.parametrize("ingredients,steps,more", [
+    (["2 cups flour", "1 tsp salt"], ["Mix the flour and salt."], "Sesame seeds"),
+    # A step that names it does not put it among the ingredients, and nor does a longer word or line.
+    (["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Sprinkle with sesame seeds and bake."], "Sesame seeds"),
+    (["1 cup peanut butter", "2 cups flour"], ["Mix the peanut butter and flour."], "Butter"),
+    (["1 cup unsalted butter", "2 cups flour"], ["Mix the butter and flour."], "Salt"),
+])
+def test_an_ingredient_in_a_second_list(platform, ingredients, steps, more):
+    body = card(ingredients, steps).replace(b"</ul>", f"</ul><ul><li>{more}</li></ul>".encode(), 1)
     assert opened(platform.register(), body, save=True)["review_reasons"] == ["lines_left_out"]
+
+
+@pytest.mark.parametrize("ingredients,steps,expected", [
+    (["2 cups", "flour", "1 tsp", "salt"], ["Mix the flour and salt."], ["line_without_words"]),
+    (["2 large", "eggs", "1 can", "beans"], ["Mix the eggs and beans."], ["line_without_words"]),
+    (["1  onion (chopped)", "0,5 TL Salz", "2 eggs"], ["Mix the onion, eggs and Salz."], []),
+    (["2 cups flour", "1 tsp salt"], ["Step 1", "Mix the flour and salt.", "Step 2", "Bake it."], ["heading_as_line"]),
+    (["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Notes", "Freezes well for a month."], ["heading_as_line"]),
+    (["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Nutrition Facts", "Calories 300"], ["heading_as_line"]),
+    (["2 cups flour", "Topping", "1 cup sugar"], ["Mix the flour.", "Add the topping of sugar."], ["heading_as_line"]),
+    (["For the dough:", "2 cups flour"], ["Mix the flour for the dough."], ["heading_as_line"]),
+    (["2 cups flour", "1 egg", "Salt"], ["Mix the flour, egg and salt.", "For the best crust, bake it at once."], []),
+])
+def test_pasted_lines_that_are_no_ingredient_or_step(platform, ingredients, steps, expected):
+    text = "\n".join(["Bread", "Ingredients", *ingredients, "Directions", *steps])
+    draft = opened(platform.register(), text, media="text/plain", save=True)
+    assert (draft["review_reasons"], draft["doubts"]) == (expected, [])
 
 
 def test_equal_lines_of_two_sections_are_no_repeat():
