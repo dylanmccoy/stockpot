@@ -8,6 +8,7 @@ import pytest
 from tests.platform_fixtures import (Clock, cook_session, dish_of, fail_after_write, installation, meal, previewed,
                                      race_writes, recipe, stock)
 from tests.test_platform_e04b import sauce, use
+from tests.test_platform_e04c import quantity_mode
 from tests.test_platform_e05a import archive, edit, everything, purge, put as save_meal, removal, rows
 from tests.test_platform_e05b import BUTTER, OIL, butter, choice, either, line, linked, picked, requirement
 from tests.test_platform_e07a import abandon, as_checks, check, mash, member, opened, pasta, step, usually
@@ -786,6 +787,38 @@ def test_a_current_step_follows_what_the_cook_chose(kitchen):
         (names[0], "100"), (names[2], None), (names[3], None)]
     assert [(each["as_written"], each["ingredient_id"]) for each in found["written_amounts"]] == [
         (False, names[0]), (True, None), (True, None), (True, None)]
+
+
+def test_a_batch_says_only_amounts_that_are_sure(kitchen):
+    client = kitchen.register()
+    red = recipe(client, "red", {**sauce(), "steps": [{"id": "temp:stir", "text": "Stir 200 g tomatoes and 1 bay leaf."}]})
+    lines = [each["id"] for each in red["document"]["ingredients"]]
+
+    def shown_for(name, amount, unit):
+        made = recipe(client, name, {"title": name, "steps": [{"text": "Boil."}], "components": [use(red, amount, unit)]})
+        return part(client, pressed(client, name, recipe_id=made["id"])["id"], 1)
+    known, unknown = shown_for("known", "200", "g"), shown_for("unknown", "1", "cup")
+    # The leaf waits for the cook to say how it scales.
+    assert known["scale"] == "1/2" and [
+        (each["ingredient_id"], each["amount"] and each["amount"]["value"]) for each in known["current_step"]["ingredients"]
+    ] == [(lines[0], "100"), (lines[1], None)]
+    assert [each["as_written"] for each in known["current_step"]["written_amounts"]] == [False, True]
+    assert unknown["scale"] is None
+    assert [each["amount"] for each in unknown["current_step"]["ingredients"]] == [None, None]
+    assert all(each["as_written"] and each["amount"] is None for each in unknown["current_step"]["written_amounts"])
+
+
+def test_a_food_that_stock_picked_is_not_the_recipes_amount(kitchen):
+    client = kitchen.register()
+    made = recipe(client, "make", {"title": "Toast", "ingredients": [either("20", "15")], "steps": [
+        {"text": "Fry it in 20 g butter."}]})
+    quantity_mode(client, OIL)
+    stock(client, OIL, "500", version=1)
+    dish = opened(client, pressed(client, recipe_id=made["id"])["id"])
+    assert dish["snapshot"]["dishes"][0]["requirements"][0]["choice"]["food_id"] == OIL
+    found = dish["parts"][0]["current_step"]
+    assert [each["amount"] for each in found["ingredients"]] in ([], [None])
+    assert [(each["as_written"], each["amount"]) for each in found["written_amounts"]] == [(True, None)]
 
 
 # Minutes left
