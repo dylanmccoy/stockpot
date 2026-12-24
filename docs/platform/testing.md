@@ -139,7 +139,7 @@ say that it cannot read a line. It may never show another amount or drop one sil
 [reference_weights.json](../../backend/tests/fixtures/reference_weights.json) says what a cup, a spoon or a piece of a common food weighs. The figures come from USDA. [Its test](../../backend/tests/test_platform_t06.py) uses them to check conversions with real numbers.
 
 - The weights are typical, not exact. A cup of flour is 120 g in many recipes, and here 125 g. Save one as `estimated`, never as `exact`.
-- Only tests read the table. The app never uses it, and a weight in the recipe always wins.
+- Only tests read the table. The app never uses it, and a weight in the recipe always wins. A test that converts with the table's own `context` gets a `conflict` when the two differ.
 - Each weight is of the part that people eat, so a banana counts without its peel.
 
 To add a food, run these from `backend/`:
@@ -151,7 +151,7 @@ To add a food, run these from `backend/`:
    - `state` is empty for raw or as bought, or `cooked`.
    - `preparation` is what happens before measuring, as a verb such as `chop`.
    - `unit` is `unit` for a piece. Take the medium size, or the only one. An egg is large, as in recipes.
-5. `uv run python -m scripts.reference_weights check` compares every row with the file.
+5. `uv run python -m scripts.reference_weights check` compares every row with the file. Then run `uv run pytest tests/test_platform_t06.py`. For a new preparation, add its USDA word to the test.
 
 **One weight per kind** · A food has at most one weight for each state, preparation and kind of measure. Cup, spoon and fluid ounce are one kind, a piece is another, and so is each named unit such as clove. USDA rounds a cup and a spoon differently, and two weights that disagree give a `conflict`. Take the largest measure, because rounding changes it least.
 

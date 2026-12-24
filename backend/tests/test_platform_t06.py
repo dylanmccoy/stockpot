@@ -6,6 +6,7 @@ import hashlib
 import io
 from http.client import IncompleteRead
 import json
+import os
 from pathlib import Path
 import re
 import socket
@@ -217,7 +218,7 @@ def test_only_the_tests_read_the_table():
 
 
 def test_the_suite_never_downloads():
-    """Only this file runs the commands, and `offline` gives it a made-up file and no network."""
+    """Only this file runs the commands. `usda` gives it a made-up file and `offline` takes the network away."""
     using = {path.name for path in (BACKEND / "tests").rglob("*.py")
              if "reference_weights" in path.read_text(encoding="utf-8")}
     assert using == {Path(__file__).name}
@@ -356,6 +357,7 @@ def test_a_folder_inside_the_repository_is_refused(usda, capsys, monkeypatch, tm
     refused(link / "usda-download")
 
     # From a worktree, its main checkout and the other worktrees are the same repository.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     main, worktree, other = tmp_path / "main", tmp_path / "worktree", tmp_path / "other"
     git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-C"]
     subprocess.run(["git", "init", "-q", str(main)], check=True)
@@ -438,6 +440,7 @@ def test_the_commands_open_no_database(usda, capsys, monkeypatch):
     def refuse(*args, **kwargs):
         raise AssertionError("A command opened a database")
     monkeypatch.setattr(sqlite3, "connect", refuse)
+    monkeypatch.setattr(sqlite3.dbapi2, "connect", refuse)  # The name that SQLAlchemy uses.
     assert run(capsys, "fetch")[0] == 0
     assert run(capsys, "suggest")[0] == 0
     run(capsys, "check")
