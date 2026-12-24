@@ -76,10 +76,10 @@ The table below adds eight later ones. The owner map covers the rest.
 | `learning_overrides` | — | `learning_schema.py` | Explicit subject choices |
 
 Only five tables start populated. Initialization leaves one `platform_version` row, the schema identity.
-[Catalog seed](../../backend/platform_app/catalog_seed.py) version `2026-12-1` owns the
-five categories, 19 foods, four aliases and five directed relations. The twentieth
+[Catalog seed](../../backend/platform_app/catalog_seed.py) version `2026-12-2` owns the
+eight categories, 378 foods, their aliases and 48 directed relations. One more
 food is `food:tap-water`, added separately by [stock_schema.py](../../backend/platform_app/stock_schema.py)
-as curated Tap water with no category. Retain both seed sources, their exact IDs
+as curated Tap water with six aliases and no category. Dylan decides what is in the list ([B12](tickets/B12.md)). Retain both seed sources, their exact IDs
 and normalized values, all with null household.
 All other tables start empty. No registration or household defaults are seed data.
 
