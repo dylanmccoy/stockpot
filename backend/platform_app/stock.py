@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from functools import partial
 import re
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -26,7 +26,11 @@ from platform_app.stale import stale_edit
 from platform_app.units import ALIASES, METRIC, UK, US, unit_info
 
 Mode = Literal["quantity", "presence", "always", "untracked"]
-Presence = Literal["available", "low", "out", "unknown"]
+Presence = Literal["out", "low", "half", "available", "full", "unknown"]
+# What a cook calls each level. The screens use the same words.
+LEVELS: dict[str, str] = {"out": "Out", "low": "A little", "half": "Half", "available": "Plenty", "full": "Full", "unknown": "Unknown"}
+# The levels that a recipe treats alike, least first.
+ON_HAND = ("half", "available", "full")
 
 
 class Mutation(BaseModel):
@@ -41,10 +45,11 @@ class Change(Mutation):
     unit: str = Field(default="g", min_length=1, max_length=80)
     state: str = Field(default="", max_length=100)
     basis: str = Field(default="", max_length=100)
-    amount: str | None = Field(default=None, max_length=60)
+    amount: str | None = Field(default=None, max_length=200)
     presence: Presence | None = None
     estimated: bool = False
-    reason: str = Field(min_length=1, max_length=500)
+    # Left out or blank, the history says what the change did.
+    reason: str | None = Field(default=None, max_length=500)
     reverse_id: str | None = Field(default=None, max_length=128)
 
 
@@ -74,17 +79,25 @@ def setting(c, h, food, tracking=None):
     return found["value"], found["origin"].removeprefix("explicit_"), tracking.saved_version(food)
 
 
+def together(words):
+    """One word for what several foods were said to have: the fullest if all are on hand, or None if they disagree."""
+    if len(set(words)) == 1:
+        return words[0]
+    return max(words, key=ON_HAND.index) if set(words) <= set(ON_HAND) else None
+
+
 def combined(rows):
     """The rows of one unit, state and basis as one balance, under the food of the first.
 
-    One row that needs a count, or words that differ, make the whole balance need one. Its version is
+    One row that needs a count, or words that disagree, make the whole balance need one. Its version is
     the sum of theirs, so a change to any row makes an earlier version old.
     """
     if len(rows) == 1:
         return dict(rows[0])
     presence = rows[0]["unit"] == "presence"
-    differ = presence and len({row["value"] for row in rows}) > 1
-    value = "unknown" if differ else rows[0]["value"] if presence else str(sum(Fraction(row["value"]) for row in rows))
+    word = together([row["value"] for row in rows]) if presence else None
+    differ = presence and word is None
+    value = word or "unknown" if presence else str(sum(Fraction(row["value"]) for row in rows))
     return {**rows[0], "value": value, "estimated": int(any(row["estimated"] for row in rows)),
             "version": sum(row["version"] for row in rows), "stale": int(differ or any(row["stale"] for row in rows))}
 
@@ -143,7 +156,8 @@ def opaque_unit(raw):
     return None
 
 
-def canonical(amount, unit) -> tuple[Fraction, str]:
+def canonical(amount, unit, *shown) -> tuple[Fraction, str]:
+    """A typed amount in the unit stock counts it in. The exact ones `shown`, in that unit, can be sent back."""
     normalized = " ".join(unit.lower().strip().rstrip(".").split())
     explicit = any(normalized.startswith(prefix) for prefix in ("us ", "metric ", "uk ", "imperial "))
     token = ALIASES.get(normalized, normalized)
@@ -157,7 +171,8 @@ def canonical(amount, unit) -> tuple[Fraction, str]:
         if not isinstance(amount, str) or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", amount):
             raise ValueError()
         value = Fraction(amount)
-        if value < 0 or value > 10**12 or value.denominator > 10**12:
+        known = value * (info[2] if info else 1) in shown
+        if value < 0 or not known and (value > 10**12 or value.denominator > 10**12):
             raise ValueError()
     except (ValueError, TypeError, ZeroDivisionError):
         raise HTTPException(422, UNBOUNDED)
@@ -172,8 +187,10 @@ def change(c, actor, p):
     return write(c, actor, p)[0]
 
 
-def write(c, actor, p):
+def write(c, actor, p, exact=None):
     """`change`, with every ledger entry it wrote.
+
+    `exact` is an amount that the app worked out, in the balance's own unit. It replaces the typed one of `p`.
 
     An addition goes to the survivor's row. A removal empties that one first, then those of the retired
     foods, nearest first. A count puts everything on the survivor's row. Each entry says what the whole
@@ -185,6 +202,8 @@ def write(c, actor, p):
     foods = food_redirects.alike(redirects, p.food_id)
     if mode not in ("quantity", "presence"):
         raise HTTPException(409, "This food does not track a balance")
+    if mode == "quantity" and p.presence is not None:
+        raise HTTPException(422, "Quantity cannot include a presence state")
     if p.action != "reverse" and p.reverse_id:
         raise HTTPException(422, "Only reversals reference a previous change")
     targets = []
@@ -199,11 +218,14 @@ def write(c, actor, p):
             raise HTTPException(409, "This change cannot be reversed in the current mode")
     else:
         state, basis = p.state, p.basis
-        unit = canonical(p.amount, p.unit)[1] if mode == "quantity" else "presence"
+        unit = canonical("1", p.unit)[1] if mode == "quantity" else "presence"
     if unit == "presence" and (state or basis):
         raise HTTPException(422, "Presence has no quantity state or package basis")
     rows = _rows(c, h, redirects, foods).get((foods[0], unit, state, basis), [])
     held = combined(rows) if rows else None
+    if p.action != "reverse" and mode == "quantity" and exact is None:
+        # The screen sends the whole balance back to remove all of it.
+        exact, _ = canonical(p.amount, p.unit, *([Fraction(held["value"])] if held and p.action == "remove" else []))
     version = held["version"] if held else 0
     if version != p.version:
         raise stale_edit("stock_changed", "Stock changed. Reload the current balance.", version=version)
@@ -217,20 +239,20 @@ def write(c, actor, p):
     elif mode == "presence":
         if p.amount is not None or (p.action == "recalibrate" and not p.presence) or (p.action != "recalibrate" and p.presence):
             raise HTTPException(422, "Presence uses a checked state or an add/remove action")
-        ledger.say(p.presence if p.action == "recalibrate" else "available" if p.action == "add" else "out")
+        full = held is not None and held["value"] == "full"
+        ledger.say(p.presence if p.action == "recalibrate" else "out" if p.action == "remove" else
+                   "full" if full else "available")
     else:
-        if p.presence is not None:
-            raise HTTPException(422, "Quantity cannot include a presence state")
-        quantity, _ = canonical(p.amount, p.unit)
+        assert exact is not None
         if p.action == "recalibrate":
-            ledger.count(quantity)
+            ledger.count(exact)
         elif p.action == "add":
-            ledger.add(quantity)
-        elif quantity > ledger.total and not (held and held["stale"]):  # An uncounted balance is refused below.
+            ledger.add(exact)
+        elif exact > ledger.total and not (held and held["stale"]):  # An uncounted balance is refused below.
             # The version matched, so reloading cannot help.
             raise HTTPException(422, "Removal exceeds available stock")
         else:
-            ledger.remove(quantity)
+            ledger.remove(exact)
     if held and held["stale"] and p.action != "recalibrate":
         raise HTTPException(409, "Count this stock before using it again")
     entries = ledger.save()
@@ -238,8 +260,17 @@ def write(c, actor, p):
     result = dict(id=entries[0]["id"], value=now["value"], unit=unit, state=state, basis=basis,
                   estimated=bool(now["estimated"]), version=now["version"])
     if mode == "presence" and p.action == "recalibrate":
-        result["alternatives"] = ["available", "low", "out", "unknown"]
+        result["alternatives"] = list(get_args(Presence))
     return result, entries
+
+
+def _reason(p):
+    """What the cook typed, or else what the change did."""
+    if p.reason and p.reason.strip():
+        return p.reason
+    if p.action == "recalibrate":
+        return "Set to " + LEVELS[p.presence] if p.presence else "Counted"
+    return {"add": "Added", "remove": "Removed", "reverse": "Undone"}[p.action]
 
 
 def _entries(c, household, foods, identity):
@@ -286,8 +317,8 @@ def _undo_amounts(ledger, targets):
 def _undo_presence(ledger, targets):
     """Say again what was said before, unless the rows this change left alone say something else."""
     # A row that the change itself created said nothing before.
-    said = {target["before_value"] for target in targets if target["version"] > 1} or {targets[0]["before_value"]}
-    word = said.pop() if len(said) == 1 else "unknown"
+    said = [target["before_value"] for target in targets if target["version"] > 1] or [targets[0]["before_value"]]
+    word = together(said) or "unknown"
     changed = {target["food_id"]: target for target in targets}
     if any(row["value"] != word for row in ledger.rows if row["food_id"] not in changed):
         raise HTTPException(409, PROTECTED)
@@ -362,7 +393,7 @@ class _Ledger:
         for step in self.steps:
             told = step.pop("told")
             identity = _enter(self.c, self.actor, self.place, step, mode=self.mode, action=self.p.action, time=now,
-                              reason=self.p.reason, first=entries[0]["id"] if entries else None)
+                              reason=_reason(self.p), first=entries[0]["id"] if entries else None)
             entries.append({"id": identity, **told})
         return entries
 
@@ -410,7 +441,7 @@ def transfer(c, actor, foods, counts, *, merge, time, reasons):
             if not presence:
                 value = str(Fraction(held["value"]) + Fraction(row["value"]))
             else:
-                value = row["value"] if own is None or own["value"] == row["value"] else "unknown"
+                value = row["value"] if own is None else together([own["value"], row["value"]]) or "unknown"
             out = enter(dict(f=row["food_id"], before=row["value"], be=row["estimated"], after="unknown" if presence else "0",
                              e=0, v=row["version"] + 1, rev=None), reason=reasons[0], first=None)
             if presence:
@@ -483,18 +514,92 @@ def later_changes(c, household, foods, sequence, undone):
     Each is the entries of one change. One that was itself undone is left out with its undo, and so is
     what the `undone` merges moved there and back. A change of tracking mode moves nothing.
     """
+    return _standing(row for row in execute(c, """SELECT * FROM stock_changes WHERE household_id=:h AND sequence>:sequence
+            AND action<>'mode' AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence""",
+            h=household, sequence=sequence, foods=encode(foods)).mappings()
+        if row["merge_id"] is None or row["merge_id"] not in undone)
+
+
+def _standing(entries):
+    """These entries as changes, in order, without each one that was undone and its undo."""
     found = {}
-    for row in execute(c, """SELECT * FROM stock_changes WHERE household_id=:h AND sequence>:sequence AND action<>'mode'
-            AND food_id IN (SELECT value FROM json_each(:foods)) ORDER BY sequence""",
-            h=household, sequence=sequence, foods=encode(foods)).mappings():
-        if row["merge_id"] is None or row["merge_id"] not in undone:
-            found.setdefault(row["first_id"] or row["id"], []).append(dict(row))
+    for row in entries:
+        found.setdefault(row["first_id"] or row["id"], []).append(dict(row))
     change_of = {entry["id"]: first for first, entries in found.items() for entry in entries}
     for first, entries in list(found.items()):
         reversed_ = {change_of[entry["reverses_id"]] for entry in entries if entry["reverses_id"] in change_of}
         for each in {first, *reversed_} if reversed_ else ():
             del found[each]
     return list(found.values())
+
+
+def fullness(c, household, held, redirects):
+    """How full each of these counted balances is, from 0 to 1, by food, unit, state and basis.
+
+    It is what is left of the most there was since the last count, or since there was nothing. The history
+    is replayed for that, because the totals it saved still hold what was undone later. A balance that
+    needs a count has none.
+    """
+    history = {}
+    for row in execute(c, """SELECT * FROM stock_changes WHERE household_id=:h AND unit NOT IN ('mode','presence')
+            ORDER BY sequence""", h=household).mappings():
+        history.setdefault((row["unit"], row["state"], row["basis"]), []).append(row)
+    most = {}
+    for place, entries in history.items():
+        for food, highest in _highest(entries).items():
+            whole = food_redirects.resolve(redirects, food), *place
+            most[whole] = most.get(whole, Fraction()) + highest
+    found = {}
+    for row in held:
+        place, value = (row["food_id"], row["unit"], row["state"], row["basis"]), Fraction(row["value"])
+        found[place] = None if row["stale"] else value / max(value, most.get(place, value)) if value else Fraction()
+    return found
+
+
+def _highest(entries):
+    """The most that each food's own row of one unit, state and basis held, as `fullness` counts it."""
+    moved = {}
+    for entry in entries:
+        if entry["merge_id"]:
+            sums = moved.setdefault(entry["merge_id"], {})
+            sums[entry["food_id"]] = sums.get(entry["food_id"], Fraction()) + _difference(entry)
+    # An undone merge, or a split that gives back what was brought, leaves both foods as if they never met.
+    gone = {merge for merge, sums in moved.items() if not any(sums.values())}
+    now, highest = {}, {}
+    for change in _standing(_brought([entry for entry in entries if entry["merge_id"] not in gone])):
+        for entry in change:
+            food = entry["food_id"]
+            now[food] = now.get(food, Fraction()) + _difference(entry)
+            if entry["action"] == "transfer" and entry is not change[0]:
+                # The first entry is the food that the amount came from.
+                highest[food] = highest.get(food, Fraction()) + highest.pop(change[0]["food_id"], Fraction())
+            # A share of nothing can still have entries, for its estimate alone.
+            counted = entry["action"] == "recalibrate" or entry["action"] in ("split", "transfer_back") and _difference(entry)
+            highest[food] = now[food] if counted else max(now[food], highest.get(food, Fraction()))
+        for entry in change:
+            if now[entry["food_id"]] <= 0:
+                highest[entry["food_id"]] = Fraction()
+    return highest
+
+
+def _brought(entries):
+    """These entries, with a move for each change of a food that had run out, undone only after its merge.
+
+    Its survivor got the amount back, and the merge had none to move.
+    """
+    owner = {entry["id"]: entry["food_id"] for entry in entries}
+    for entry in entries:
+        yield entry
+        came_from = owner.get(entry["reverses_id"], entry["food_id"])
+        if came_from != entry["food_id"]:
+            back = str(_difference(entry))
+            move = {**entry, "action": "transfer", "reverses_id": None, "first_id": entry["id"] + " moved"}
+            yield {**move, "id": move["first_id"], "food_id": came_from, "before_value": back, "after_value": "0"}
+            yield {**move, "id": move["first_id"] + " in", "before_value": "0", "after_value": back}
+
+
+def _difference(entry):
+    return Fraction(entry["after_value"]) - Fraction(entry["before_value"])
 
 
 def modes_since(c, household, food, sequence, until=None):

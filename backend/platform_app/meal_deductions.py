@@ -132,6 +132,8 @@ def prepared_lines(dish):
                 "requirement_id": line_id, "food_id": food["id"], "food": food["name"], "unit": supply["unit"],
                 "requested": share["covers"], "included": True, "default_skip": False, "estimated": False,
                 "choice_id": None, "options": [],
+                # What a balance leaves of a simple amount can be a long fraction.
+                "remainder": draw_down.recordable(supply["needed"]),
                 "deduction_resources": draw_down.stored_sources([{
                     "key": key, "factor": Fraction(share["covers"]) / Fraction(share["amount"]),
                     "conversion": None, "estimated": False}])})
@@ -329,7 +331,7 @@ def _why_not(connection, actor, line, before, row):
         return "This food no longer fits the ingredient, so nothing is taken"
     mode, _, _ = stock.setting(connection, actor["household_id"], row["food_id"])
     return {"always": "Always on hand, so nothing is taken", "untracked": "Not tracked in stock",
-            "presence": "Stock says only whether this is on hand"}.get(
+            "presence": "Stock has no amount for this"}.get(
                 mode, "Its amount cannot be compared with stock")
 
 

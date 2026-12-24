@@ -1,6 +1,7 @@
 import { AmountBox } from "./AmountBox";
 import type { ComponentChoice } from "./PlanBatches";
 import { readable, typedAmount } from "./readableAmount";
+import { recorded } from "./stockLevels";
 import "./PreparedStock.css";
 
 export type Sourcing = "make" | "buy" | "make_all";
@@ -142,8 +143,7 @@ export function UseSupply({
       </p>
       {unused.map((row, i) => (
         <p key={i}>
-          Not counted: {readable(row.value, row.unit)} {row.unit} {row.state}{" "}
-          {row.basis}
+          Not counted: {recorded(row.value, row.unit)} {row.state} {row.basis}
           {!!row.stale && " · Count required"}
         </p>
       ))}

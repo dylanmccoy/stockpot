@@ -22,6 +22,7 @@ FOOD_ID = {
     "learning_overrides": "subject value",
     "learning_resets": "subject",
     "grocery_lists": "data",
+    "shopping_items": "food_id",
     "cook_plans": "data",
     "meal_dishes": "selections component_choices",
     "import_drafts": "document",
@@ -57,8 +58,8 @@ NO_FOOD_ID = {
         "saved_at from_at mode ready_by_at time_zone plating_minutes equipment_answers outcome solution baseline"),
     "cook_session_reports": (
         "at kind task_id undone delay_minutes added_active_minutes added_passive_minutes held_from_at held_minutes"),
-    "cook_session_timers": "id label scope_id action_id started_at state deadline_at",
-    "cook_sessions": "id started_at state paused_at guidance",
+    "cook_session_timers": "id label scope_id action_id step_id started_at state deadline_at",
+    "cook_sessions": "id started_at touched_at state paused_at guidance",
     "evaluation_attempts": "id state result error_code error_detail finished_at",
     "evaluation_cases": "case_id frozen digest request_digest blocked",
     "evaluation_namespace_cases": "case_id entry",
@@ -77,6 +78,7 @@ NO_FOOD_ID = {
     "grocery_lists": "id created_at",
     "grocery_meals": "id preview_digest meal_id name multiplier created_at",
     "households": "id",
+    "household_settings": "dinner_at",
     "image_reading_decisions": "decisions accepted_at",
     "image_sources": "id media_type origin attribution category captured_at state reading_rules",
     "image_transcripts": "id text created_at updated_at",
@@ -89,6 +91,7 @@ NO_FOOD_ID = {
         "requested state problem detail external_id provider_status execution result raw_output prompt_sha256 remote_cancel "
         "lease_token created_at updated_at budget_import_id lineage_id stage_digest scope decisions"),
     "imports": "id state",
+    "interface_preferences": "mode",
     "kitchen_view_preferences": "density theme",
     "join_codes": "id code_hash state",
     "learning_disabled": "id owner_id capability",
@@ -101,6 +104,7 @@ NO_FOOD_ID = {
     "meal_cook_records": "id created_at",
     "meal_cook_reviews": "id",
     "meal_cook_scopes": "scope_id",
+    "meal_cook_undos": "undone_at",
     "meal_dishes": "id factor",
     "meals": "id name multiplier",
     "measurement_evidence": "id",
@@ -112,6 +116,7 @@ NO_FOOD_ID = {
         "id owner_kind owner_id input_digest task state problem detail claim_token remote_id requested "
         "provider_status execution prompt_sha256"),
     "personal_display_preferences": "mode",
+    "planned_meals": "id created_at planned_on slot kind scale",
     "platform_version": "version",
     "prompt_exchanges": "id state prompt_version prompt_sha256 draft_format created_at updated_at",
     "purchase_defaults": "unit state basis size",
@@ -122,6 +127,9 @@ NO_FOOD_ID = {
     "recipes": "id",
     "revisions": "id created_at reason",
     "sessions": "token_hash",
+    "shopping_items": (
+        "id added_at added_from name amount unit state basis package_size requirement_ids ticked_at received_purchase_id "
+        "received_at received_amount received_unit"),
     "source_blobs": "digest compressed",
     "stock_balances": "unit state basis value",
     "stock_changes": "id unit state basis mode action before_value after_value created_at reason",
@@ -139,7 +147,7 @@ INDIRECT = {
         "cook_records.result", "cook_sessions.snapshot", "food_proposals.frozen", "food_proposals.decision",
         "owned_jobs.frozen_input", "observations.envelope", "operations.response"},
     "stock_changes": {
-        "stock_changes.id", "stock_changes.reverses_id", "stock_changes.first_id", "meal_cook_scopes.credit_change_id", "grocery_lists.data",
+        "stock_changes.id", "stock_changes.reverses_id", "stock_changes.first_id", "meal_cook_scopes.credit_change_id", "grocery_lists.data", "shopping_items.stock_change_id",
         "cook_records.result", "meal_cook_records.result", "observations.envelope", "operations.response"},
     "measurement_evidence": {
         "measurement_evidence.id", "measurement_evidence.payload", "food_merges.effects", "food_split_routes.record_id", "learning_invalidations.observation_id",
@@ -152,7 +160,7 @@ LOOKUP = {
     # Read as the food that stands for it now.
     "live": (
         "food category alias relationship setting balance default accounting_unit evidence manual_preference "
-        "learned_preference learning_reset grocery_list cooking_plan meal").split(),
+        "learned_preference learning_reset grocery_list shopping_item cooking_plan meal").split(),
     # Kept as written. Work that acts on it follows the redirect.
     "pinned": (
         "recipe_revision import_draft engineering_conversion prompt_exchange food_proposal cook_review cook_session "

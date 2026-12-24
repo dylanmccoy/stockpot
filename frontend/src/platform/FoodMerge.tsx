@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { FoodPicker, type Food } from "./Catalog";
 import { capabilities } from "./PreferencesPanel";
 import { measured } from "./readableAmount";
+import { recorded } from "./stockLevels";
 import {
   errorText,
   isFinal,
@@ -123,6 +124,7 @@ const KINDS: Record<string, [string, string]> = {
   learning_reset: ["Learning started again", "learning reset"],
   grocery_list: ["Grocery lists", "grocery list"],
   grocery_meal: ["Meals in grocery lists", "meal in a grocery list"],
+  shopping_item: ["Shopping list", "shopping list item"],
   cooking_plan: ["Cooking plans", "cooking plan"],
   meal: ["Meals", "meal"],
   recipe_revision: ["Recipe revisions", "recipe revision"],
@@ -161,7 +163,7 @@ const aboutCategory = (row: Row) =>
 const placeOf = (kind: string, ref: string) => kind + " " + ref;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 export const sum = (value: string, unit: string) =>
-  unit === "presence" ? value : measured(value, unit);
+  unit === "presence" ? recorded(value, unit) : measured(value, unit);
 
 /** What a row says, apart from which food it is about. */
 function valueOf(row: Row): string {

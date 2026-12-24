@@ -27,6 +27,7 @@ from platform_app import (
     meal_completion_routes,
     meals_routes,
     measurement_routes,
+    planned_meals,
     preference_routes,
     promotion,
     prompt_exchange_routes,
@@ -37,6 +38,7 @@ from platform_app import (
     recognition_routes,
     refusals,
     regeneration,
+    shopping,
     stock_routes,
     training_export,
 )
@@ -61,6 +63,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     food_resolution.install(app, authenticate, engine, inference, lambda: worker_status(path))
     cook_routes.install(app, authenticate, engine)
     meals_routes.install(app, authenticate, engine)
+    planned_meals.install(app, authenticate, engine)
     cook_sessions_routes.install(app, authenticate, engine, clock)
     meal_completion_routes.install(app, authenticate, engine, clock)
     conversion_routes.install(app, authenticate, engine, inference, lambda: worker_status(path))
@@ -73,6 +76,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     recognition_routes.install(app, authenticate, engine, inference)
     stock_routes.install(app, authenticate, engine)
     groceries.install(app, authenticate, engine)
+    shopping.install(app, authenticate, engine)
     learning.install(app, authenticate, engine)
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
     evaluation_bundle.install(app, authenticate, engine)

@@ -35,7 +35,7 @@ The [roadmap](tickets/README.md) says which tickets are ready. A ticket marked �
 
 ## Release design
 
-The counts include nine rules that every screen ticket repeats.
+The counts include the screen rules at the end of each screen ticket.
 
 | Ticket | Lead | Checks | Focus for the Ready check and tests |
 | --- | --- | ---: | --- |
@@ -45,37 +45,43 @@ The counts include nine rules that every screen ticket repeats.
 | [B06](tickets/B06.md) · Read amounts and times inside steps | Guided | 6 | Give no amount when it is not certain. Check positions in the browser with accents, fractions and emoji. |
 | [B08](tickets/B08.md) · Stock levels in one tap, and undo without a reason | Guided | 7 | Find every place that reads a level, and prove that half and full count as available. |
 | [U01](tickets/U01.md) · React 19 | Guided | 2 | Show that no screen changed, in v1 too. |
-| [B03](tickets/B03.md) · Save an import in one press, with its foods matched | Expert | 8 | Never record an automatic food as the cook’s choice. Save a clean import once under a race. |
-| [U02](tickets/U02.md) · One theme and one set of parts | Expert | 16 | Change one theme value and see it everywhere, while old screens, print and v1 look the same. |
-| [B04](tickets/B04.md) · Import a link in the background | Expert | 9 | Keep the worker’s claim and sweep away from local fetches. Kill the process at each step and count the imports. |
-| [B05](tickets/B05.md) · Suggest a diagram after each new recipe | Expert | 7 | Never let an automatic request go ahead of a person’s, or start again after a person decided. |
-| [B07](tickets/B07.md) · Start a timer from a step, and follow a cook from any page | Expert | 8 | Start the cook and its timer together or not at all. Race two people, and never guess the minutes left. |
-| [B09](tickets/B09.md) · What every recipe lacks, in one read | Expert | 6 | Agree with the stock check for every recipe, with a number of queries that does not grow. Measure first. |
-| [B10](tickets/B10.md) · Finish dinner in one request | Expert | 10 | Undo after each later change of stock, plan, list and merge: everything returns or nothing does. |
-| [U03](tickets/U03.md) · Menu, page addresses and Settings | Expert | 15 | Open every address signed in, signed out and after reload, in production serving too. Keep drafts private. |
-| [U04A](tickets/U04A.md) · Dish drawings | Guided | 14 | Go through every word by a test, and show Dylan the page. |
-| [B11A](tickets/B11A.md) · Dinner ideas | Guided | 5 | Same data and date, same ideas. Never claim what an unsure line cannot support. |
-| [B11B](tickets/B11B.md) · What to buy soon, and usual items | Guided | 6 | Share stock once between the plans, and count only real purchases. |
-| [U04B](tickets/U04B.md) · The recipe list | Expert | 14 | Keep one line about food at any length, and measure 300 recipes on the slowed-down phone. |
-| [U05](tickets/U05.md) · The recipe page | Expert | 15 | Keep controls still when replies arrive late, and list where every old control went. |
+| [B03A](tickets/B03A.md) · Match foods when a recipe is saved | Expert | 6 | Never record an automatic food as the cook’s choice, and never touch a reading without the mark. |
+| [B13](tickets/B13.md) · Read more ingredient lines with a checked backup | Guided | 11 | Show no wrong amount or food on lines neither parser was tuned on. Keep the rules as the only judge of a model’s answer. |
+| [U02](tickets/U02.md) · One theme and one set of parts | Expert | 13 | Change one theme value and see it everywhere, while old screens, print and v1 look the same. |
+| [B03B](tickets/B03B.md) · Save an import in one press | Expert | 9 | Save a clean import once under a race. Undo removes everything or refuses. |
+| [B07](tickets/B07.md) · Start a timer from a step, and follow a cook from any page | Expert | 11 | Start the cook and its timer together or not at all. Race two people, and never guess the minutes left. |
+| [B09](tickets/B09.md) · What every recipe lacks, in one read | Expert | 8 | Agree with the stock check for every recipe, with a number of queries that does not grow. Measure first. |
+| [U03A](tickets/U03A.md) · Menu and page addresses | Expert | 15 | Open every address signed in, signed out and after reload, in production serving too. |
+| [U04A](tickets/U04A.md) · Dish drawings | Guided | 8 | Go through every word by a test, and show Dylan the page. |
+| [B04](tickets/B04.md) · Import a link in the background | Expert | 11 | Keep the worker’s claim and sweep away from local fetches. Kill the process at each step and count the imports. |
+| [B10A](tickets/B10A.md) · Finish dinner in one request | Expert | 11 | Fail after each write in turn and show that nothing was saved. Two people press Done. |
+| [B11B](tickets/B11B.md) · What to buy soon, and usual items | Guided | 10 | Share stock once between the plans, and count only real purchases. |
+| [U03B](tickets/U03B.md) · Settings and dev mode | Guided | 13 | Keep every spec that uses a technical tool working, and drafts private. |
 | [U16](tickets/U16.md) · Foods | Guided | 13 | Keep the picker’s props, and merge, undo and split as today. |
-| [U17A](tickets/U17A.md) · Dev mode: runs and comparing models | Guided | 12 | Hide the tools in chef mode, also by address. |
+| [B05](tickets/B05.md) · Suggest a diagram after each new recipe | Expert | 9 | Never let an automatic request go ahead of a person’s, or start again after a person decided. |
+| [B10B](tickets/B10B.md) · Take Done back | Expert | 7 | Undo after each later change of stock, plan, list and merge: everything returns or nothing does. |
+| [B11A](tickets/B11A.md) · Dinner ideas | Guided | 6 | Same data and date, same ideas. Never claim what an unsure line cannot support. |
+| [U04B](tickets/U04B.md) · The recipe list | Expert | 16 | Keep one line about food at any length, and measure 300 recipes on the slowed-down phone. |
+| [U05A](tickets/U05A.md) · The recipe page | Expert | 16 | Keep controls still when replies arrive late, and list where every old control went. |
+| [U14](tickets/U14.md) · Shopping | Expert | 17 | Two people on one list: show ticks at once, and roll back a failed one with a message. |
+| [U15](tickets/U15.md) · Stock | Guided | 14 | Never let a bar be the only sign of a level. Search 200 foods on a phone. |
+| [U17A](tickets/U17A.md) · Dev mode: runs and comparing models | Guided | 11 | Hide the tools in chef mode, also by address. |
+| [U05B](tickets/U05B.md) · Change picture | Guided | 14 | Crop by touch, mouse and keyboard, and send only the crop. |
 | [U06A](tickets/U06A.md) · Tapping an ingredient | Guided | 12 | Count the taps to choose a food, and update the missing line without a reload. |
 | [U06B](tickets/U06B.md) · Kitchen view, print and history | Guided | 12 | Keep saved kitchen settings and the fit of print, in light colours from a dark device. |
 | [U07](tickets/U07.md) · Editing a recipe | Expert | 13 | Keep every field of today’s review, unsaved edits and the choice after a conflict. |
-| [U08](tickets/U08.md) · Checking an import | Expert | 13 | Count presses against today on six recipes, and never hide a doubt that is left open. |
+| [U08A](tickets/U08A.md) · Checking an import from a link or text | Expert | 15 | Count presses against today on six pages, and never hide a doubt that is left open. |
 | [U09A](tickets/U09A.md) · Reading the diagram | Guided | 12 | Show Dylan the layout for three or more branches before building it. |
-| [U10](tickets/U10.md) · Cooking | Expert | 15 | Show the same timers on two devices and after a reload. Invent nothing without a diagram. |
-| [U14](tickets/U14.md) · Shopping | Expert | 15 | Two people on one list: show ticks at once, and roll back a failed one with a message. |
-| [U15](tickets/U15.md) · Stock | Guided | 14 | Never let a bar be the only sign of a level. Search 200 foods on a phone. |
-| [U17B](tickets/U17B.md) · Dev mode: cases, training and challenges | Guided | 12 | Hide the tools in chef mode, also by address. |
+| [U10](tickets/U10.md) · Cooking | Expert | 17 | Show the same timers on two devices and after a reload. Invent nothing without a diagram. |
+| [U17B](tickets/U17B.md) · Dev mode: cases, training and challenges | Guided | 11 | Hide the tools in chef mode, also by address. |
+| [U08B](tickets/U08B.md) · Checking an import from a picture | Guided | 14 | Keep reading, correcting and typing a picture’s text possible without a model. |
 | [U09B](tickets/U09B.md) · Checking a suggested diagram | Guided | 14 | Keep corrections across a newer revision, and refuse a step that waits for itself in plain words. |
-| [U11A](tickets/U11A.md) · Change what is used | Guided | 12 | Keep saved plans working, and never make this a step before cooking. |
 | [U11B](tickets/U11B.md) · Finish together | Guided | 13 | Keep every guided action, and read the schedule on a phone. |
-| [U12](tickets/U12.md) · After dinner | Expert | 15 | Say how many amounts are estimates before Done. Keep the answers through leaving, conflict and Undo. |
-| [U13](tickets/U13.md) · Meals | Expert | 15 | Stop turning for good at the first touch or focus, without a jump in the page. |
-| [U17C](tickets/U17C.md) · Dev mode: the recipe tools | Guided | 13 | Keep everything the full engineering editor can do. |
-| [U18](tickets/U18.md) · Motion and the final check | Expert | 14 | Automate the whole journey without dev mode, and tick each coverage line in the running app. |
+| [U12](tickets/U12.md) · After dinner | Expert | 16 | Say how many amounts are estimates before Done. Keep the answers through leaving, conflict and Undo. |
+| [U13](tickets/U13.md) · Meals | Expert | 17 | Stop turning for good at the first touch or focus, without a jump in the page. |
+| [U11A](tickets/U11A.md) · Change what is used | Guided | 13 | Keep saved plans working, and never make this a step before cooking. |
+| [U17C](tickets/U17C.md) · Dev mode: the recipe tools | Guided | 12 | Keep everything the full engineering editor can do. |
+| [U18](tickets/U18.md) · Motion and the final check | Expert | 12 | Automate the whole journey without dev mode, and tick each coverage line in the running app. |
 
 ## Release checks
 

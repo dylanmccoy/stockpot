@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { type Document } from "./api";
 import { MealHistory } from "./MealRecord";
 import { exact, measured, readable } from "./readableAmount";
+import { statusWord } from "./stockLevels";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
 /** What a linked recipe supplies: its titles from this recipe down, and what this recipe calls it. */
@@ -268,7 +269,7 @@ export function CookReviewPanel({
             <fieldset key={r.requirement_id}>
               <legend>
                 {foodOf(r)}
-                {r.status && " · " + r.status}
+                {r.status && " · " + statusWord(r.status)}
                 {r.default_skip ? " · Skipped by default" : ""}
               </legend>
               {r.requested && r.unit && (

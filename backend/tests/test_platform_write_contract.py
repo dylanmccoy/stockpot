@@ -106,6 +106,9 @@ STALE = {
     "DELETE /api/recipes/{recipe_id}/picture": {"version": "picture_changed"},
     "PUT /api/meals/{meal_id}": {"version": "meal_changed"},
     "DELETE /api/meals/{meal_id}": {"version": "meal_changed"},
+    "PATCH /api/planned-meals/{planned_meal_id}": {"version": "planned_meal_changed"},
+    "PUT /api/planned-meals/{planned_meal_id}/cook": {"version": "planned_meal_changed"},
+    "DELETE /api/planned-meals/{planned_meal_id}": {"version": "planned_meal_changed"},
     "POST /api/meals/groceries": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "POST /api/cook-sessions": {"version": "meal_changed", "preview_digest": "preview_changed"},
     "PATCH /api/cook-sessions/{cook_session_id}": {"version": "cook_session_changed"},
@@ -133,6 +136,10 @@ STALE = {
     "DELETE /api/groceries/{identity}": {"version": "grocery_list_changed"},
     "POST /api/groceries/{identity}/receive": {"version": "grocery_list_changed"},
     "POST /api/groceries/purchase-defaults": {"version": "package_size_changed"},
+    "PATCH /api/shopping-list/items/{item_id}": {"version": "shopping_item_changed"},
+    "POST /api/shopping-list/items/{item_id}/tick": {"version": "shopping_item_changed"},
+    "POST /api/shopping-list/items/{item_id}/untick": {"version": "shopping_item_changed"},
+    "DELETE /api/shopping-list/items/{item_id}": {"version": "shopping_item_changed"},
     "POST /api/recipes/{recipe_id}/engineering-conversions": {"base_revision": "recipe_changed"},
     "PATCH /api/engineering-conversions/{engineering_conversion_id}": {"version": "engineering_conversion_changed"},
     "POST /api/engineering-conversions/{engineering_conversion_id}/approve": {"version": "engineering_conversion_changed"},
@@ -159,6 +166,8 @@ STALE = {
     "POST /api/food-proposals/{proposal_id}/approve-terms": {"base_revision": "recipe_changed"},
     "PATCH /api/preferences/recipe-view": {"version": "view_preferences_changed"},
     "PUT /api/preferences/kitchen-view": {"version": "kitchen_settings_changed"},
+    "PUT /api/preferences/interface": {"version": "interface_preferences_changed"},
+    "PUT /api/preferences/household": {"version": "household_settings_changed"},
     "PUT /api/preferences/diagram-layout": {"version": "layout_changed", "base_revision": "recipe_changed"},
 }
 # Fields with one of those names that the stale edit test does not send, and why.
@@ -219,6 +228,10 @@ class Kitchen:
             {"text": "800 g flour", "interpretation": {"requirements": [{"choices": [choice]}]}}]}
         return self.send("POST", "/api/recipes", {"document": document})
 
+    def planned(self):
+        return self.send("POST", "/api/planned-meals", {
+            "planned_on": "2026-12-24", "slot": "dinner", "kind": "cook", "recipe_id": self.recipe()["id"]})
+
     def edited(self):
         first = self.recipe()
         document = {**first["document"], "title": "Stew"}
@@ -248,6 +261,9 @@ class Kitchen:
         line = {"id": draft["lines"][0]["id"], "package_size": "500", "packages": 2, "selected": True,
             "unit": None, "purchase_amount": None}
         return self.send("PUT", f"/api/groceries/{draft['id']}", {"version": draft["version"], "lines": [line]})
+
+    def shopping(self):
+        return self.send("POST", "/api/shopping-list/items", {"items": [{"name": "Flour", "food_id": "food:flour"}]})["items"][0]
 
     def review(self):
         recipe, body = self.reviewable()
@@ -549,6 +565,36 @@ def _(k):
         "multiplier": "2", "dishes": saved["dishes"][:1], "name": None}
 
 
+@sample("POST /api/planned-meals")
+def _(k):
+    """Leftovers of a planned recipe, so that every kind of link but a cook is filled."""
+    recipe = k.recipe()
+    dinner = {"planned_on": "2026-12-24", "slot": "dinner", "recipe_id": recipe["id"]}
+    source = k.send("POST", "/api/planned-meals", {**dinner, "kind": "cook"})
+    return {}, {**dinner, "kind": "leftovers", "portions": 2, "leftover_of_id": source["id"]}, {
+        "planned_on": "2026-12-25"}
+
+
+@sample("PATCH /api/planned-meals/{planned_meal_id}")
+def _(k):
+    plan = k.planned()
+    return {"planned_meal_id": plan["id"]}, {"version": 1, "planned_on": "2026-12-25"}, {"planned_on": "2026-12-26"}
+
+
+@sample("DELETE /api/planned-meals/{planned_meal_id}")
+def _(k):
+    return {"planned_meal_id": k.planned()["id"]}, {"version": 1}, {}
+
+
+@sample("PUT /api/planned-meals/{planned_meal_id}/cook")
+def _(k):
+    plan = k.planned()
+    recipe = k.client.get(f"/api/recipes/{plan['recipe_id']}").json()
+    session = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")], "setup-cook")
+    return {"planned_meal_id": plan["id"]}, {
+        "version": 1, "cook_record_id": None, "cook_session_id": session["id"]}, {}
+
+
 @sample("POST /api/cook-sessions")
 def _(k):
     saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
@@ -628,7 +674,8 @@ def _(k):
     action = {"scope_id": "dish", "action_id": "boil"}
     return ({"cook_session_id": started["id"]},
             {"version": 1, "label": "Boil", "duration_seconds": 600, "action": action},
-            {"action": {**action, "action_id": "rest"}})
+            {"action": {**action, "action_id": "rest"},
+             "step": {"scope_id": "dish", "step_id": recipe["document"]["steps"][0]["id"]}})
 
 
 def scheduled(k):
@@ -755,6 +802,35 @@ def _(k):
 @sample("POST /api/groceries/purchase-defaults")
 def _(k):
     return {}, {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0}, {"size": "600"}
+
+
+# The shopping list
+
+
+@sample("POST /api/shopping-list/items")
+def _(k):
+    return {}, {"items": [{"name": "Flour", "food_id": "food:flour", "amount": "2", "unit": "kg"}]}, {"items": [{"name": "Milk"}]}
+
+
+@sample("PATCH /api/shopping-list/items/{item_id}")
+def _(k):
+    item = k.shopping()
+    return ({"item_id": item["id"]}, {"version": item["version"], "name": "Rye flour", "amount": "3"},
+            {"food_id": "food:butter", "amount": "4", "package_size": "500"})
+
+
+@sample("POST /api/shopping-list/items/{item_id}/tick")
+@sample("DELETE /api/shopping-list/items/{item_id}")
+def _(k):
+    item = k.shopping()
+    return {"item_id": item["id"]}, {"version": item["version"]}, {}
+
+
+@sample("POST /api/shopping-list/items/{item_id}/untick")
+def _(k):
+    item = k.shopping()
+    ticked = k.send("POST", f"/api/shopping-list/items/{item['id']}/tick", {"version": item["version"]})
+    return {"item_id": item["id"]}, {"version": ticked["version"]}, {}
 
 
 # Conversions and prompts
@@ -1051,7 +1127,17 @@ def _(k):
 @sample("PUT /api/preferences/kitchen-view")
 def _(k):
     return ({}, {"version": 0, "density": "compact", "text_size": 150, "theme": "dark", "monochrome": True},
-            {"density": "comfortable", "theme": "light", "text_size": 200})
+            {"density": "comfortable", "theme": "device", "text_size": 200})
+
+
+@sample("PUT /api/preferences/interface")
+def _(k):
+    return {}, {"version": 0, "mode": "dev"}, {}
+
+
+@sample("PUT /api/preferences/household")
+def _(k):
+    return {}, {"version": 0, "dinner_at": "19:15"}, {"dinner_at": "20:00"}
 
 
 @sample("PUT /api/preferences/diagram-layout")

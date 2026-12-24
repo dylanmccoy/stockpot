@@ -39,8 +39,10 @@ export const STALE_CODES = [
   "engineering_conversion_changed",
   "evidence_changed",
   "grocery_list_changed",
+  "household_settings_changed",
   "import_changed",
   "import_task_changed",
+  "interface_preferences_changed",
   "kitchen_settings_changed",
   "layout_changed",
   "learning_evidence_changed",
@@ -48,11 +50,13 @@ export const STALE_CODES = [
   "meal_changed",
   "package_size_changed",
   "picture_changed",
+  "planned_meal_changed",
   "preview_changed",
   "proposal_changed",
   "recipe_changed",
   "recognition_changed",
   "response_changed",
+  "shopping_item_changed",
   "stock_changed",
   "training_consent_changed",
   "transcript_changed",
@@ -61,6 +65,7 @@ export const STALE_CODES = [
 
 /** Every other cause. `refusals.py` on the server lists them. */
 export const OTHER_CODES = [
+  "already_bought",
   "already_closed",
   "already_exists",
   "busy",

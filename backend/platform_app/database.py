@@ -17,7 +17,9 @@ from platform_app import (
     recipes_schema,
     recognition_schema, schema, span_resolution_schema, stage_schema, stock_schema, view_schema,
     evaluation_namespaces_schema,
+    planned_meals_schema,
     training_export_schema,
+    shopping_schema,
 )
 from platform_app.persistence import uid
 
@@ -30,7 +32,9 @@ FEATURES = tuple(module.SCHEMA for module in (
     cook_plan_schema, meals_schema, cook_sessions_schema, meal_completion_schema, cook_records_schema, learning_schema, evaluation_runs_schema,
     qualification_schema,
     evaluation_namespaces_schema,
+    planned_meals_schema,
     training_export_schema,
+    shopping_schema,
 ))
 
 

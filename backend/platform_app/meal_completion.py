@@ -29,7 +29,7 @@ class Edit(StrictModel):
 
     scope_id: meals.Identity
     line_id: meals.Identity
-    amount: str | None = Field(default=None, max_length=60)
+    amount: str | None = Field(default=None, max_length=200)
     accept_estimate: bool = Field(default=False, strict=True)
     skip: bool = Field(default=False, strict=True)
     note: str = Field(default="", max_length=1000)
@@ -151,7 +151,7 @@ def _checked(edits, reviewed):
     for key, edit in found.items():
         line = reviewed[key]
         if edit.amount is not None:
-            draw_down.quantity(edit.amount)
+            draw_down.quantity(edit.amount, *([Fraction(line["requested"])] if line["requested"] else []))
         if line["available"] is None and (edit.amount is not None or edit.skip or edit.accept_estimate):
             raise HTTPException(422, "Nothing can be taken from stock for this line")
     return found
@@ -184,7 +184,8 @@ def complete(engine, actor, identity, payload, clock):
         # After every deduction, or a line of this record could take what was only now put away.
         kept = meal_outputs.keep(connection, actor, outputs, batches, operation_id=payload.operation_id,
                                  reason="Kept from cook " + record_id)
-        made = {"id": record_id, "cook_session_id": identity, "created_at": cook_sessions.moment(clock).isoformat(),
+        now = cook_sessions.moment(clock)
+        made = {"id": record_id, "cook_session_id": identity, "created_at": now.isoformat(),
                 "recorded_by": actor["username"], "deducted": payload.deduct,
                 **_meal(connection, identity, snapshot, chosen, effects, kept)}
         execute(connection, "INSERT INTO meal_cook_records VALUES (:id, :session, :actor, :now, :result)",
@@ -196,10 +197,10 @@ def complete(engine, actor, identity, payload, clock):
                     credit=credit and credit["stock_change_id"])
         _observe(connection, actor, payload, made, found, _decided(edits, reviewed))
         if len(_recorded_scopes(connection, identity)) == len(snapshot["scopes"]):
-            cook_sessions.close(connection, identity, "completed")
+            cook_sessions.close(connection, identity, "completed", now)
         else:
             drop_reviews(connection, identity, chosen, "A part of this cook review was recorded. Review what is left.")
-            cook_sessions.advance(connection, identity)
+            cook_sessions.advance(connection, identity, now)
         return identity, {"cook_record": made}
     return cook_sessions.write(engine, actor, payload, "cook_session.complete", change, cook_session_id=identity)
 
@@ -213,7 +214,7 @@ def drop_reviews(connection, identity, scopes, reason):
 
 
 def _untaken(line, edit):
-    amount = line["requested"] if not edit or edit.amount is None else str(draw_down.quantity(edit.amount))
+    amount = line["requested"] if not edit or edit.amount is None else str(Fraction(edit.amount))
     return {**line, "requested": amount, "actual": "0", "changes": [], "unused": [],
             "reason": line["reason"] if line["available"] is None else NOT_DEDUCTED}
 

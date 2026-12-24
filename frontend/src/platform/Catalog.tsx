@@ -2,6 +2,7 @@ import { Fragment, useRef, useState } from "react";
 import { FoodMerge } from "./FoodMerge";
 import { PastMerges, type Ending } from "./FoodMergeUndo";
 import { readable } from "./readableAmount";
+import { recorded } from "./stockLevels";
 import { stockAction } from "./StockPanel";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
@@ -77,7 +78,7 @@ type Detail = Food & {
 
 const stockLine = (s: Knowledge["stock"][number]) =>
   [
-    `${s.estimated ? "Approximately " : ""}${readable(s.value, s.unit)} ${s.unit}`,
+    `${s.estimated ? "Approximately " : ""}${recorded(s.value, s.unit)}`,
     s.state,
     s.basis,
     s.stale && "Count required",
@@ -133,8 +134,8 @@ function FoodKnowledge({
         ))}
         {knowledge.history.map((h) => (
           <li key={h.id}>
-            {stockAction(h.action)} · {readable(h.after_value, h.unit)} {h.unit}{" "}
-            · {h.created_at}
+            {stockAction(h.action)} · {recorded(h.after_value, h.unit)} ·{" "}
+            {h.created_at}
           </li>
         ))}
       </ul>

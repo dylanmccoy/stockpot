@@ -30,6 +30,7 @@ import {
   readableText,
 } from "./readableAmount";
 import { StartFromPlan } from "./StartCooking";
+import { recorded, statusWord } from "./stockLevels";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 
@@ -519,7 +520,7 @@ export function CookPlanPanel({
                         {s.explicit
                           ? "Explicit selection"
                           : "Provisional choice"}{" "}
-                        · Stock {stock?.status ?? "unknown"}
+                        · Stock {statusWord(stock?.status ?? "unknown")}
                       </p>
                       {stock?.food_preference && (
                         <p>
@@ -630,7 +631,7 @@ export function CookPlanPanel({
                                       o.food_id,
                                     ])}
                                   >
-                                    {o.food} · {o.status}
+                                    {o.food} · {statusWord(o.status)}
                                   </option>
                                 ))}
                             </select>
@@ -843,7 +844,7 @@ export function CookPlanPanel({
                       .filter((r) => r.included)
                       .map((r) => (
                         <li key={r.requirement_id}>
-                          {r.food} · {r.status}
+                          {r.food} · {statusWord(r.status)}
                           {r.optional && " · Optional"}
                           {r.approximate && " · Estimated"}
                           {r.quantity_unverified &&
@@ -878,8 +879,8 @@ export function CookPlanPanel({
                             <ul>
                               {r.stock_detail.map((b, i) => (
                                 <li key={i}>
-                                  Recorded {readable(b.value, b.unit)} {b.unit}{" "}
-                                  {b.state} {b.basis}
+                                  Recorded {recorded(b.value, b.unit)} {b.state}{" "}
+                                  {b.basis}
                                   {b.stale
                                     ? " · Count required"
                                     : b.estimated
