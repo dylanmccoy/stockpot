@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `f8d4c63`, **101 of 149 tickets merged**. None is in progress, 41 tickets are planned and seven are deferred. **[H03](H03.md), [B03B](B03B.md), [B09](B09.md), [U03A](U03A.md), [T05](T05.md) and [T01](T01.md) are ready.**
+At `origin/main` `f8d4c63`, **101 of 150 tickets merged**. None is in progress, 42 tickets are planned and seven are deferred. **[H03](H03.md), [B03B](B03B.md), [B09](B09.md), [U03A](U03A.md), [T05](T05.md) and [T01](T01.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -162,7 +162,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P13B1 — Undo a separable merge](P13B1.md) | P13A2b | Merged · #340 · `279bd8a` |
 | [P13B2 — Reconcile a manual food split](P13B2.md) | P13B1 | Merged · #345 · `80adee9` |
 | [R01A — Rehearse supervised worker recovery](R01A.md) | P20, P21B, F04, F05 | Merged · #215 · `18b2d61` |
-| [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b, H03, H08, H09, U18, B13 | Planned |
+| [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b, H03, H08, H09, U18, B13, B14 | Planned |
 | [R01B2 — Verify recovery and household isolation](R01B2.md) | R01B1 | Planned |
 | [R01C1 — Verify import, shopping and evaluation](R01C1.md) | R01B2 | Planned |
 | [R01C2 — Verify cooking and device coverage](R01C2.md) | R01C1 | Planned |
@@ -186,7 +186,7 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 
 ## Release design
 
-Dylan approved these on 2026-12-23. They rebuild every screen, and add the work behind the screens and dev mode. Read the [release design](../release-design.md) first: it holds the waves, the coverage and what is left out. B tickets have no screen of their own. U tickets are the screens. Only B01 changes tables, and only B01 and B12 change the schema identity, so both land before [H02](H02.md). [R01B1](R01B1.md) waits for U18 and B13.
+Dylan approved these on 2026-12-23. They rebuild every screen, and add the work behind the screens and dev mode. Read the [release design](../release-design.md) first: it holds the waves, the coverage and what is left out. B tickets have no screen of their own. U tickets are the screens. Only B01 changes tables, and only B01 and B12 change the schema identity, so both land before [H02](H02.md). [R01B1](R01B1.md) waits for U18, B13 and B14. Dylan added [B14](B14.md) on 2026-12-24.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
@@ -204,6 +204,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [B09 — What every recipe lacks, in one read](B09.md) | B02, B03A, B08, H05, H08 | Planned |
 | [U03A — Menu and page addresses](U03A.md) | U02 | Planned |
 | [U04A — Dish drawings](U04A.md) | U02, H05 | Merged · #396 · `0e1f9c4` |
+| [B14 — Fix what the real pages show](B14.md) | B03B | Planned |
 | [B04 — Import a link in the background](B04.md) | B03B | Planned |
 | [B10A — Finish dinner in one request](B10A.md) | H06, H07, B01, B07, B08, B09 | Planned |
 | [B11B — What to buy soon, and usual items](B11B.md) | B08, B09, H06, H07, H09 | Planned |
