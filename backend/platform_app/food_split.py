@@ -458,7 +458,9 @@ class _Split(food_merge_undo.Work):
                 meals.assign(self.connection, use.place, foods)
             case "recipe_revision":
                 document = json.loads(use.content[1])
-                for _, requirement in every_requirement(document):
+                for line, requirement in every_requirement(document):
+                    if any(choice["id"] in foods for choice in requirement["choices"]):
+                        line["interpretation"].pop("automatic", None)  # A person decided on its food.
                     requirement["choices"] = [self._assigned(choice, foods[choice["id"]]) if choice["id"] in foods else choice
                                               for choice in requirement["choices"]]
                 recipes.reassign_foods(self.connection, self.actor, use.place, document, operation_id,

@@ -370,16 +370,17 @@ export function adoptIdentities(
   const lines = (field: "ingredients" | "steps") =>
     rename(draft[field]).map((line, at) => {
       const before = sent[field].findIndex((l) => l.id === draft[field][at].id);
-      const review = line.interpretation;
-      // The server also names the parts of a reading. Take them while it is unchanged.
-      const named =
-        review && sameValue(review, sent[field][before]?.interpretation)
-          ? saved[field][before]?.interpretation
-          : null;
+      const review = line.interpretation ?? null;
+      const stored = saved[field][before]?.interpretation ?? null;
+      // The server names the parts of a reading, and adds or drops an automatic one. Follow it while this is unchanged.
+      const follows =
+        before >= 0 &&
+        (review || stored) &&
+        sameValue(review, sent[field][before].interpretation ?? null);
       return {
         ...line,
         group: name(line.group),
-        ...(named ? { interpretation: named } : {}),
+        ...(follows ? { interpretation: stored } : {}),
       };
     });
   return {

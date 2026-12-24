@@ -13,7 +13,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import import_decisions, operations
+from platform_app import automatic_foods, import_decisions, operations
 from platform_app.cards import fingerprint
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.imports import (capture, extract_document, fresh_copy, normalized_candidate, now, operation,
@@ -54,6 +54,12 @@ class Merge(StrictModel):
     choices: dict[str, Literal["incoming", "household"]] = Field(default_factory=dict, max_length=len(FIELDS))
 
 
+def _as_read(line):
+    """A line without a reading that nobody made, so that matching foods never looks like an edit."""
+    automatic = (line.get("interpretation") or {}).get("automatic")
+    return {name: value for name, value in line.items() if not (automatic and name == "interpretation")}
+
+
 def _without_ids(value):
     if isinstance(value, dict):
         return {key: _without_ids(item) for key, item in value.items() if key != "id"}
@@ -69,7 +75,7 @@ def canonical(document, field):
         titles = {group["id"]: group["title"] for group in document.get(groups_key, [])}
         return {
             "groups": [group["title"] for group in document.get(groups_key, [])],
-            "lines": [{**_without_ids(line), "group": titles.get(line.get("group"))}
+            "lines": [{**_without_ids(_as_read(line)), "group": titles.get(line.get("group"))}
                       for line in document.get(lines_key, [])],
         }
     return _without_ids(document.get(FIELDS[field][0]))
@@ -306,6 +312,17 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
 
 def merge(engine, actor, import_id, payload):
     """Apply the chosen fields as one revision. Identical payloads replay; stale heads conflict."""
+    def documents(connection):
+        proposal = read_import(connection, actor, import_id)
+        recipe_id = proposal["evidence"].get("refresh_of")
+        if not recipe_id or proposal["state"] != "review":
+            raise refuse(409, "already_closed", "This refresh proposal is closed")
+        # Every line of the page, also when the cook keeps the household's.
+        return proposal["document"], read_recipe(connection, actor, recipe_id)["document"]
+
+    data = operations.sent(payload, import_id=import_id)
+    read = automatic_foods.read_first(engine, actor, payload.operation_id, "import.merge", data, documents)
+
     def action(connection):
         proposal = read_import(connection, actor, import_id)
         recipe_id = proposal["evidence"].get("refresh_of")
@@ -336,7 +353,7 @@ def merge(engine, actor, import_id, payload):
         document = Document.model_validate(apply_fields(recipe["document"], fresh_copy(proposal["document"]), taken))
         saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id, document=document,
                                                      base_revision=payload.base_revision,
-                                                     reason="Applied source refresh"), recipe_id)
+                                                     reason="Applied source refresh"), recipe_id, read=read)
         execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
                 recipe=recipe_id, id=import_id)
         changed = saved["revision_id"] != recipe["revision_id"]
@@ -345,9 +362,8 @@ def merge(engine, actor, import_id, payload):
             actor_id=actor["id"], household_id=actor["household_id"], time=now(),
             action="recipe.refresh_merged", source=recipe_id, revision=saved["revision_id"],
             result=outcome, choice="deliberate"))
-        return {**read_import(connection, actor, import_id), "outcome": outcome}
-    reply = operation(engine, actor, payload.operation_id, "import.merge",
-                      operations.sent(payload, import_id=import_id), action)
+        return {**read_import(connection, actor, import_id), "outcome": outcome, "unmatched_foods": saved["unmatched_foods"]}
+    reply = operation(engine, actor, payload.operation_id, "import.merge", data, action)
     # Replays return the original outcome with the saved head as it stands now.
     if reply.get("recipe_id") is None:  # permanently removed since the original response
         return reply

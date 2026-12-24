@@ -227,3 +227,24 @@ test("a line removed elsewhere is offered as new, with a new reading", () => {
     JSON.parse(JSON.stringify(reading())),
   );
 });
+
+test("a draft takes a reading the server added, and loses one it dropped", () => {
+  const { sent, saved } = lostSave();
+  const automatic = { ...reading("r2", "c2"), automatic: true };
+  const [salt, oil] = saved.ingredients;
+  const adopted = adoptIdentities(
+    { ...sent, ingredients: [sent.ingredients[0], sent.ingredients[1]] },
+    sent,
+    {
+      ...saved,
+      ingredients: [
+        { ...salt, interpretation: automatic },
+        { ...oil, interpretation: null },
+      ],
+    },
+  );
+  expect(adopted.ingredients.map((line) => line.interpretation)).toEqual([
+    automatic,
+    null,
+  ]);
+});

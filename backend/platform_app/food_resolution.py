@@ -6,6 +6,7 @@ frozen candidates through the `food-rank` owner job, or mark the line's terms th
 """
 from copy import deepcopy
 from datetime import datetime, timezone
+from functools import cached_property
 import hashlib
 import json
 import re
@@ -17,7 +18,7 @@ from pydantic import Field, field_validator
 
 from platform_app import (card_lines, catalog, challenge_decisions, food_redirects, operations, owned_jobs, owner_work, source_families,
                           span_resolution)
-from platform_app.catalog_values import counted, key, same_but_for_number
+from platform_app.catalog_values import counted, key, plurals, same_but_for_number
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.ingredient_backup import read_line
@@ -132,13 +133,21 @@ def _named(name, wording):
     return name in wording and re.search(_whole(name), wording) is not None
 
 
+def _by_name(pairs):
+    found = {}
+    for name, food in pairs:
+        found.setdefault(name, set()).add(food)
+    return found
+
+
 class Foods:
     """The household's visible foods, their names and their direct relations.
 
     A food merged into another is not listed. Its names belong to that one, and `live` finds it.
+    Without `drafts`, foods that nobody approved yet are not listed either.
     """
 
-    def __init__(self, connection, household):
+    def __init__(self, connection, household, *, drafts=True):
         visible = "WHERE household_id IS NULL OR household_id = :h"
         self.redirects = food_redirects.saved(connection, household)
         everything = {row["id"]: dict(row) for row in execute(
@@ -152,6 +161,9 @@ class Foods:
             self.names[self.live(row["id"])].add(row["normalized"])
             if row["household_id"] is None:
                 self.starters.add(row["normalized"])
+        if not drafts:
+            for identity in [identity for identity, food in self.foods.items() if food["state"] == "draft"]:
+                del self.foods[identity], self.names[identity]
         self.relations = catalog.live_relations(connection, household, self.redirects)
         self._understood = {}
 
@@ -210,9 +222,25 @@ class Foods:
 
     def exact(self, wanted):
         """The foods the wording names in full. "onions" names Onion, unless a food is called "onions"."""
-        return ({food for food, names in self.names.items() if wanted in names}
-                or {food for food, names in self.names.items()
-                    if any(same_but_for_number(name, wanted) for name in names)})
+        return set(self._named.get(wanted) or set().union(
+            self._in_plural.get(wanted, ()), *(self._named.get(name, ()) for name in plurals(wanted))))
+
+    @cached_property
+    def _named(self):
+        """The foods by name, because a long recipe looks up thousands."""
+        return _by_name((name, food) for food, names in self.names.items() for name in names)
+
+    @cached_property
+    def _in_plural(self):
+        return _by_name((many, food) for food, names in self.names.items() for name in names for many in plurals(name))
+
+    @cached_property
+    def _starters_in_plural(self):
+        return {many for name in self.starters for many in plurals(name)}
+
+    def _starts_with(self, name):
+        """Whether every installation starts with this name, in the singular or the plural."""
+        return name in self.starters or name in self._starters_in_plural or not self.starters.isdisjoint(plurals(name))
 
     def on_line(self, asked):
         """The foods a line asks for. Use this for a recipe line, and `exact` only for a name by itself."""
@@ -221,7 +249,7 @@ class Foods:
 
     def _named_by(self, asked):
         for name, own, kept in asked.names:
-            if own and any(same_but_for_number(starter, name) for starter in self.starters):
+            if own and self._starts_with(name):
                 continue
             found = self.exact(name)
             if kept:
@@ -390,26 +418,48 @@ def _written(amount):
     return " ".join(filter(None, (count, amount.get("source_unit") or amount.get("unit"))))
 
 
-def _unread_amount(foods, frozen, position):
+def _unread_amount(foods, reading, position):
     """An amount the parser left in the food name, as in "1 head" of "head garlic" or "two", or None.
 
     Replacing that name with a catalog food would drop the words. A bare count would then count the
     food itself, and an amount in words would disappear.
     """
     requirement, choice = position
-    amount = frozen["reading"]["requirements"][requirement]["choices"][choice]["amount"]
-    words = foods.unread(frozen["wanted"])
-    if foods.joined(frozen["wanted"]):  # The amount may cover both foods, so the whole line needs a look.
+    asked = reading["requirements"][requirement]["choices"][choice]
+    amount, wanted = asked["amount"], asked["food"]
+    words = foods.unread(wanted)
+    if foods.joined(wanted):  # The amount may cover both foods, so the whole line needs a look.
         count = _written(amount) if amount["kind"] == "measured" else None
-        return " ".join(filter(None, (count, frozen["wanted"])))
+        return " ".join(filter(None, (count, wanted)))
     if amount["kind"] != "measured":
-        first = next((word for word in key(frozen["wanted"]).split() if word not in DESCRIPTIONS), None)
+        first = next((word for word in key(wanted).split() if word not in DESCRIPTIONS), None)
         # "Sprig thyme" states an amount. "Cinnamon sticks" names what the food is.
         return words if SAYS_AMOUNT.search(words) or words and first in HOLDERS else None
     has_unit = amount.get("unit") or amount.get("sum")
     if not words or has_unit and not SECOND_AMOUNT.match(words) and not FOR_EACH.search(words):
         return None
     return f"{_written(amount)} {words}"
+
+
+def put_food(foods, choice, food_id):
+    """Give a choice this food, and its name where the wording is none of its names."""
+    food = foods.foods[food_id]
+    choice["food_id"] = food_id
+    # A catalog form may be longer than a line can hold. The food ID still carries it.
+    if not choice.get("form_constraint") and food["form"] and len(food["form"]) <= FORM_LIMIT:
+        choice["form_constraint"] = food["form"]
+    if key(choice["food"]) not in foods.names[food_id]:
+        choice["food"] = food["name"]
+
+
+def leave_unread_amount(foods, reading, position, result):
+    """Move an amount that `reading` left in a food's name to the unresolved wording of `result`."""
+    unread = _unread_amount(foods, reading, position)
+    if unread:
+        choice = result["requirements"][position[0]]["choices"][position[1]]
+        if choice["amount"]["kind"] == "measured":
+            choice["amount"] = {"kind": "unspecified"}
+        result["unresolved"] = [unread, *(result.get("unresolved") or [])][:30]
 
 
 # --- Reading a proposal ------------------------------------------------------
@@ -528,7 +578,7 @@ def _view(connection, actor, row, provider):
             "input_digest": row["digest"], "versions": frozen["versions"],
             "frozen": {name: frozen[name] for name in (span_resolution.SHOWN if spans else SHOWN)},
             "unavailable": {} if spans else foods.unavailable(frozen, _asked_by(row, frozen)),
-            "unread_amount": None if spans else _unread_amount(foods, frozen, (row["requirement"], row["choice"])),
+            "unread_amount": None if spans else _unread_amount(foods, frozen["reading"], (row["requirement"], row["choice"])),
             **_ranking(connection, row, frozen, provider, open_at_head),
             "decision": json.loads(row["decision"]) if row["decision"] else None,
             "applied_revision": row["applied_revision"]}
@@ -780,21 +830,11 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
     if not line.get("interpretation"):
         line["interpretation"] = deepcopy(frozen["reading"])
     choice = line["interpretation"]["requirements"][row["requirement"]]["choices"][row["choice"]]
-    food = foods.foods[food_id]
-    choice["food_id"] = food_id
-    # A catalog form may be longer than a line can hold. The food ID still carries it.
-    if not choice.get("form_constraint") and food["form"] and len(food["form"]) <= FORM_LIMIT:
-        choice["form_constraint"] = food["form"]
-    if key(frozen["wanted"]) not in foods.names[food_id]:
-        choice["food"] = food["name"]
+    put_food(foods, choice, food_id)
     if kind == "satisfies":
         choice["satisfaction"] = {"relation_id": relation["id"],
                                   "requested_food": foods.foods[relation["target_id"]]["name"]}
-    unread = _unread_amount(foods, frozen, (row["requirement"], row["choice"]))
-    if unread:
-        if choice["amount"]["kind"] == "measured":
-            choice["amount"] = {"kind": "unspecified"}
-        line["interpretation"]["unresolved"] = [unread, *(line["interpretation"].get("unresolved") or [])][:30]
+    leave_unread_amount(foods, frozen["reading"], (row["requirement"], row["choice"]), line["interpretation"])
     unavailable = foods.unavailable(frozen, _asked_by(row, frozen))
     choice["selection_evidence"] = {
         "suggestion": ranked[0] if ranked and ranked[0] in foods.foods else None,
