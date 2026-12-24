@@ -10,7 +10,7 @@ import hashlib
 import json
 import re
 import time
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NamedTuple
 
 from fastapi import Depends, HTTPException
 from pydantic import Field, field_validator
@@ -20,7 +20,7 @@ from platform_app import (catalog, challenge_decisions, food_redirects, operatio
 from platform_app.catalog_values import counted, key, same_but_for_number
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
-from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, UNITS,
+from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, PREPS, UNITS,
                                             VERSION as PARSER_VERSION, WORDS, interpret, names_food)
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
@@ -28,6 +28,7 @@ from platform_app.recipes import (Document, StrictModel, encode, execute, normal
     promote_group_labels, read_recipe, uid)
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
+from platform_app.units import unit_info
 
 OWNER = "food_proposal"
 TASK = "food-rank"
@@ -124,6 +125,74 @@ def _named(name, wording):
     return name in wording and re.search(_whole(name), wording) is not None
 
 
+class Asked(NamedTuple):
+    """What one choice of a line asks for, read with the words around its name."""
+    wanted: str  # The whole wording of the food.
+    name: str  # The wording without a container or a measure that the reader left in it.
+    form: str | None
+    names: tuple[str, ...]  # The names to look up. The first one that a food has counts.
+    may_mean: tuple[str, ...] = ()  # Names it could stand for when none of them does.
+    canned: bool = False
+
+
+CANS = {"can", "cans", "tin", "tins"}
+IN_A_TIN = re.compile(r"tins?\s+(?:of\s+)?(.+)")
+# A little ground pepper, which the reader leaves beside the name, as in "a few grinds of black pepper".
+SHAKEN = re.compile(rf"(?:(?:an?|few|some|several|good|generous)\s+)*(?:{'|'.join(sorted(INFORMAL))}|pinch|grind|twist|turn)(?:es|s)?"
+                    r"\s+(?:of\s+)?((?:\S+\s+){0,3}pepper)")
+SPOONS = {"tsp", "tbsp", "pinch", "pinches"}
+CUT_UP = {"dice", "diced", "chop", "chopped", "slice", "sliced", "seeded", "cored"}
+
+
+def _pepper(name, kind, unit, preparation, notes):
+    """The names for "pepper" and "red pepper": a vegetable when counted or cut up, a spice by the spoon."""
+    red = name.startswith("red ")
+    vegetable = "red bell pepper" if red else "bell pepper"
+    measure, size, _ = unit_info(unit, "us_customary") or (key(unit or ""), None, None)
+    by_spoon = measure in SPOONS
+    cut = not CUT_UP.isdisjoint(re.findall(r"\w+", key(" ".join([*preparation, *notes]))))
+    if kind == "measured" and measure in ("", "unit"):
+        return (vegetable,)
+    if cut and not by_spoon and (kind == "unspecified" or size in ("mass", "volume")):
+        return (vegetable,)
+    if red or cut or preparation:
+        return ()
+    if name == "peppers":
+        return (vegetable,) if kind == "unspecified" else ()
+    return ("black pepper",) if by_spoon or kind != "measured" else ()
+
+
+def asks_for(reading, requirement, position):
+    """What this choice of a line's reading asks for.
+
+    A name by itself is not always enough. "1 pepper" is a vegetable and "1 tsp pepper" a spice, a can of
+    tomatoes is not fresh ones, and "2 sticks cinnamon" is not the ground one.
+    """
+    choice = reading["requirements"][requirement]["choices"][position]
+    amount, preparation = choice["amount"], choice.get("preparation") or []
+    kind, unit = amount["kind"], key((amount["sum"][0] if amount.get("sum") else amount).get("unit") or "")
+    name = wanted = key(choice["food"])
+    if kind == "measured" and not unit and (tin := IN_A_TIN.fullmatch(name)):
+        name, unit = tin[1], "tin"
+    elif not unit and (shaken := SHAKEN.fullmatch(name)):
+        name, kind, unit = shaken[1], "measured", "pinch"
+    ask = Asked(wanted, name, choice.get("form_constraint"), (name,))
+    if unit in CANS:
+        done, food = {action: word for word, action in PREPS.items()}, name.removeprefix("canned ")
+        cut = [f"canned {done.get(key(word), key(word))} {food}" for word in preparation]
+        return ask._replace(names=(*cut, "canned " + food), canned=True)
+    if name == "cinnamon" and unit in ("stick", "sticks"):
+        return ask._replace(names=("cinnamon sticks",))
+    if name.removesuffix("s") in ("pepper", "red pepper"):
+        # Words that nothing read may be about another choice of the line.
+        alone = len(reading["requirements"]) == len(reading["requirements"][0]["choices"]) == 1
+        notes = reading.get("unresolved") or [] if alone else []
+        return ask._replace(names=_pepper(name, kind, unit, preparation, notes), may_mean=(
+            ("red bell pepper", "red pepper flakes", "cayenne pepper") if name.startswith("red ")
+            else ("black pepper", "bell pepper")))
+    return ask
+
+
 class Foods:
     """The household's visible foods, their names and their direct relations.
 
@@ -137,12 +206,13 @@ class Foods:
             connection, f"SELECT * FROM foods {visible}", h=household).mappings()}
         self.foods = {identity: food for identity, food in everything.items() if identity not in self.redirects}
         self.names = {identity: set() for identity in self.foods}
-        for identity, food in everything.items():
-            self.names[self.live(identity)].add(food["normalized"])
-        for row in execute(connection, f"SELECT food_id, normalized FROM food_aliases {visible}",
-                           h=household).mappings():
-            if row["food_id"] in everything:
-                self.names[self.live(row["food_id"])].add(row["normalized"])
+        self.starters = set()  # The names that every installation starts with.
+        aliases = execute(connection, f"SELECT food_id AS id, household_id, normalized FROM food_aliases {visible}",
+                          h=household).mappings()
+        for row in [*everything.values(), *(alias for alias in aliases if alias["id"] in everything)]:
+            self.names[self.live(row["id"])].add(row["normalized"])
+            if row["household_id"] is None:
+                self.starters.add(row["normalized"])
         self.relations = catalog.live_relations(connection, household, self.redirects)
         self._understood = {}
 
@@ -155,10 +225,17 @@ class Foods:
         return next((r for r in self.relations
                      if r["kind"] == kind and r["source_id"] == source and r["target_id"] in targets), None)
 
-    def meant(self, wanted, exact):
+    def meant(self, asked, exact):
         """The foods the wording names: by its exact name, or else by the names found inside it."""
         if exact:
             return exact
+        if asked.may_mean:
+            return set().union(*map(self.exact, asked.may_mean))
+        wanted = asked.wanted
+        canned = asked.canned and {identity for identity, names in self.names.items()
+                                   if any(name.startswith("canned ") and _named(asked.name, name) for name in names)}
+        if canned:
+            return canned
         named = {identity for identity, names in self.names.items() if any(_named(name, wanted) for name in names)}
         return {identity for identity in named
                 if not any(self.relation("satisfies", other, {identity}) for other in named - {identity})}
@@ -198,26 +275,39 @@ class Foods:
                 or {food for food, names in self.names.items()
                     if any(same_but_for_number(name, wanted) for name in names)})
 
-    def understood(self, wanted):
-        """What `exact` and `meant` find, worked out once for a wording that many foods are held against."""
-        if wanted not in self._understood:
-            exact = self.exact(wanted)
-            self._understood[wanted] = exact, self.meant(wanted, exact)
-        return self._understood[wanted]
+    def on_line(self, asked):
+        """The foods a line asks for. Use this for a recipe line, and `exact` only for a name by itself.
 
-    def classify(self, wanted, required_form, identity):
+        A name the household gave counts before the rules of `asks_for`. Beside a can it counts after them, and
+        never when a starter food has it too, because that one is not canned.
+        """
+        own = set()
+        if asked.name not in asked.names and not any(same_but_for_number(name, asked.name) for name in self.starters):
+            own = self.exact(asked.name)
+        if own and not asked.canned:
+            return own
+        return next(filter(None, map(self.exact, asked.names)), own)
+
+    def understood(self, asked):
+        """What `on_line` and `meant` find, worked out once for a wording that many foods are held against."""
+        if asked not in self._understood:
+            exact = self.on_line(asked)
+            self._understood[asked] = exact, self.meant(asked, exact)
+        return self._understood[asked]
+
+    def classify(self, asked, identity):
         """How one visible food answers the wording, and the relation that says so.
 
         Eligible: `exact`, `satisfies` (a more specific food) and `similar` (no relationship claimed).
         Refused: `substitutes`, `form`, `broader` and `different`.
         """
-        exact, meant = self.understood(key(wanted))
+        exact, meant = self.understood(asked)
         satisfied = self.relation("satisfies", identity, exact)
         substitute = self.relation("substitute", identity, exact)
         if substitute and identity not in exact and not satisfied:
             return "substitutes", substitute
         form = self.foods[identity]["form"]
-        if required_form and form and key(required_form) != form:
+        if asked.form and form and key(asked.form) != form:
             return "form", None
         if identity in exact:
             return "exact", None
@@ -229,14 +319,14 @@ class Foods:
             return "similar", None
         return "different", None
 
-    def refusal(self, kind, identity, required_form):
+    def refusal(self, kind, asked, identity):
         name, form = self.foods[identity]["name"], self.foods[identity]["form"]
-        return {"form": f"{name} is {form}. This line needs {required_form}.",
+        return {"form": f"{name} is {form}. This line needs {asked.form}.",
                 "broader": f"{name} is broader than the food this line names.",
                 "different": f"{name} is a different food from the one this line names.",
                 "substitutes": f"{name} is a substitute, not a match."}[kind]
 
-    def unavailable(self, frozen):
+    def unavailable(self, frozen, asked):
         """Offered foods that can no longer be approved, with why."""
         result = {}
         for candidate in frozen["candidates"]:
@@ -244,23 +334,28 @@ class Foods:
             if identity not in self.foods:
                 result[offered] = GONE
                 continue
-            kind, _ = self.classify(frozen["wanted"], frozen["required_form"], identity)
+            kind, _ = self.classify(asked, identity)
             if kind not in ELIGIBLE:
-                result[offered] = self.refusal(kind, identity, frozen["required_form"])
+                result[offered] = self.refusal(kind, asked, identity)
         return result
 
 
-def _shortlist(connection, household, wanted, required_form):
+def _shortlist(connection, household, asked):
     foods = Foods(connection, household)
     candidates, excluded, substitutes = [], [], []
-    words, unknown = set(key(wanted).split()), not any(foods.understood(key(wanted)))
-    for found in catalog.search(connection, household, wanted):
+    words, unknown = set(asked.wanted.split()), not any(foods.understood(asked))
+    # A line can ask for a food by another name than it is written, as "1 can tomatoes" does.
+    near = {}
+    for name in dict.fromkeys([*asked.names, *asked.may_mean, asked.wanted]):
+        for found in catalog.search(connection, household, name):
+            near.setdefault(found["id"], found)
+    for found in near.values():
         identity = found["id"]
         # When the wording names no known food, only a shared word or a near-spelling makes one worth offering.
         # Otherwise "dragon fruit" would offer Salmon.
         if unknown and found["score"] < MISSPELLED and not any(words & set(name.split()) for name in foods.names[identity]):
             continue
-        kind, relation = foods.classify(wanted, required_form, identity)
+        kind, relation = foods.classify(asked, identity)
         food = {"food_id": identity, "name": found["name"], "form": found["form"]}
         if kind in ELIGIBLE:
             candidates.append({**food, "state": found["state"], "match": kind,
@@ -269,7 +364,7 @@ def _shortlist(connection, household, wanted, required_form):
             substitutes.append({**food, "relation_id": relation["id"], **{
                 name: relation[name] for name in ("quantity_factor", "requested_unit", "substitute_unit")}})
         else:
-            excluded.append({**food, "reason": kind, "message": foods.refusal(kind, identity, required_form)})
+            excluded.append({**food, "reason": kind, "message": foods.refusal(kind, asked, identity)})
     return {"candidates": candidates, "excluded": excluded, "substitutes": substitutes}
 
 
@@ -378,6 +473,11 @@ def _latest_job(connection, row):
         AND owner_id = :id ORDER BY attempt DESC LIMIT 1""", h=row["household_id"], kind=OWNER, id=row["id"])
 
 
+def _asked_by(row, frozen):
+    """What the choice of a food comparison asks for, from the reading it froze."""
+    return asks_for(frozen["reading"], row["requirement"], row["choice"])
+
+
 def _spans(row):
     return row["task"] == span_resolution.TASK
 
@@ -473,7 +573,7 @@ def _view(connection, actor, row, provider):
             "task": row["task"], "state": row["state"], "current_revision": recipe["revision_id"], "stale": stale,
             "input_digest": row["digest"], "versions": frozen["versions"],
             "frozen": {name: frozen[name] for name in (span_resolution.SHOWN if spans else SHOWN)},
-            "unavailable": {} if spans else foods.unavailable(frozen),
+            "unavailable": {} if spans else foods.unavailable(frozen, _asked_by(row, frozen)),
             "unread_amount": None if spans else _unread_amount(foods, frozen, (row["requirement"], row["choice"])),
             **_ranking(connection, row, frozen, provider, open_at_head),
             "decision": json.loads(row["decision"]) if row["decision"] else None,
@@ -511,12 +611,12 @@ def _line(recipe, ingredient_id):
 def _open_choices(connection, household, line, provider):
     """What a comparison of this line could be about, and why each could not be ranked."""
     try:
-        _, _, choices = _choices(line)
+        reading, _, choices = _choices(line)
     except HTTPException as unreadable:
         return {"choices": [], "problem": unreadable.detail}
     listed = [
         {"requirement": r, "choice": c, "food": choice["food"], "ranking_blocked": _no_ranking(
-            provider, _shortlist(connection, household, choice["food"], choice.get("form_constraint")))}
+            provider, _shortlist(connection, household, asks_for(reading, r, c)))}
         for (r, c), choice in choices.items() if not _decided(choice)]
     # A choice with stated evidence but no food cannot be compared, and needs an edit first.
     stuck = not listed and any(not choice.get("food_id") for choice in choices.values())
@@ -674,7 +774,7 @@ def create(engine, actor, recipe_id, payload, provider):
             "alternatives": [{"food": other["food"], "food_id": other.get("food_id")}
                              for index, other in enumerate(reading["requirements"][requirement]["choices"])
                              if index != position],
-            **_shortlist(connection, actor["household_id"], choice["food"], required_form),
+            **_shortlist(connection, actor["household_id"], asks_for(reading, requirement, position)),
             "conflict": _conflict(connection, actor["household_id"], recipe_id, line["text"]),
         }
         row = _insert(connection, actor, recipe, line, proposal_id, frozen, TASK, (requirement, position))
@@ -740,7 +840,7 @@ def _with_food(recipe, row, frozen, foods, food_id, kind, relation, ranked):
         if choice["amount"]["kind"] == "measured":
             choice["amount"] = {"kind": "unspecified"}
         line["interpretation"]["unresolved"] = [unread, *(line["interpretation"].get("unresolved") or [])][:30]
-    unavailable = foods.unavailable(frozen)
+    unavailable = foods.unavailable(frozen, _asked_by(row, frozen))
     choice["selection_evidence"] = {
         "suggestion": ranked[0] if ranked and ranked[0] in foods.foods else None,
         "alternatives": list(dict.fromkeys(
@@ -760,10 +860,11 @@ def approve(engine, actor, proposal_id, payload, provider):
         was_offered = any(foods.live(c["food_id"]) == food_id for c in frozen["candidates"])
         if food_id not in foods.foods:
             raise HTTPException(409, GONE) if was_offered else HTTPException(404, "Catalog item not found")
-        kind, relation = foods.classify(frozen["wanted"], frozen["required_form"], food_id)
+        wanted = _asked_by(row, frozen)
+        kind, relation = foods.classify(wanted, food_id)
         if kind not in ELIGIBLE:
             raise HTTPException(409 if was_offered else 422,
-                                foods.refusal(kind, food_id, frozen["required_form"]))
+                                foods.refusal(kind, wanted, food_id))
         if frozen["conflict"] and not payload.reviewed_conflict:
             raise HTTPException(422, "Review the conflicting source evidence before approval")
 

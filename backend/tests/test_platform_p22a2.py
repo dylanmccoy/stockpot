@@ -215,7 +215,8 @@ def test_empty_shortlist(bench):
 
 @pytest.mark.parametrize("line,classes,excluded", [
     (LINES["red"], {RED_ONION: "exact"}, {ONION: "broader", GREEN_ONION: "different", YELLOW_ONION: "different"}),
-    (LINES["cream"], {"food:cream": "exact", "food:heavy-cream": "satisfies", "food:double-cream": "satisfies"}, {}),
+    (LINES["cream"], {"food:cream": "exact", "food:heavy-cream": "satisfies",
+                      "food:double-cream": "satisfies", "food:whipping-cream": "satisfies"}, {}),
     (LINES["shallot"], {
         "food:shallot": "similar", ONION: "similar", RED_ONION: "similar", WHITE_ONION: "similar", YELLOW_ONION: "similar"}, {GREEN_ONION: "different"}),
     (("2 cloves garlic", reading("garlic", form_constraint="fresh")), {"food:garlic": "exact"},

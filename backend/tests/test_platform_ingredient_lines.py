@@ -14,8 +14,9 @@ import pytest
 from tests import platform_fixtures as fixtures
 
 CASES = json.loads((Path(__file__).parent / "fixtures/ingredient_lines.json").read_text(encoding="utf-8"))["cases"]
-# The cases say "thyme" for "fresh thyme". The dried herb is another food.
-NAMED = {"thyme": "Fresh thyme"}
+# The starter food that a case means by a name, where the two differ. These lines count cans and sticks.
+NAMED = {"diced tomatoes": "Canned diced tomatoes", "chopped tomatoes": "Canned diced tomatoes",
+         "pumpkin": "Canned pumpkin", "cinnamon": "Cinnamon sticks"}
 # Written out so that the test does not trust the code it checks. US customary, in g, ml or a count.
 SIZES = {"tsp": ("ml", "4.92892159375"), "tbsp": ("ml", "14.78676478125"), "cup": ("ml", "236.5882365"),
          "quart": ("ml", "946.352946"), "ml": ("ml", "1"), "g": ("g", "1"), "kg": ("g", "1000"),

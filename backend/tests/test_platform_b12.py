@@ -33,11 +33,13 @@ PAGES = [("2 cups flour", ["flour"]), ("1 tsp salt", ["salt"]), ("1 tsp salt", [
 # The starter food each name in those cases means, where its ID is not simply the name. None has no starter food.
 MEANT = {
     "black pepper": "pepper", "bouillon cubes": "bouillon-cube", "chicken stock": "chicken-broth",
-    "chicken thighs": "chicken-thigh", "chili flakes": "red-pepper-flakes", "chopped tomatoes": "tomato",
-    "corn tortillas": "corn-tortilla", "diced tomatoes": "tomato", "extra virgin olive oil": "olive-oil",
-    "five spice powder": "five-spice-powder", "mushrooms": "mushroom", "potatoes": "potato", "salmon fillet": "salmon",
-    "thyme": "fresh-thyme", "two percent milk": "milk", "water": "tap-water", "chicken": None, "ginger": None,
-    "pound cake": None, "pretzel": None, "seven grain crackers": None, "squash": None,
+    "chicken thighs": "chicken-thigh", "chili flakes": "red-pepper-flakes",
+    "chopped tomatoes": "canned-diced-tomatoes", "cinnamon": "cinnamon-sticks", "corn tortillas": "corn-tortilla",
+    "diced tomatoes": "canned-diced-tomatoes", "extra virgin olive oil": "olive-oil",
+    "five spice powder": "five-spice-powder", "ginger": "fresh-ginger", "mushrooms": "mushroom", "potatoes": "potato",
+    "pumpkin": "canned-pumpkin", "salmon fillet": "salmon", "thyme": "fresh-thyme", "two percent milk": "milk",
+    "water": "tap-water", "chicken": None, "pound cake": None, "pretzel": None, "seven grain crackers": None,
+    "squash": None,
 }
 # Lines that find no food, though a cook would name one. The first eleven keep words the reader could not take off.
 MISSED = {
@@ -45,7 +47,7 @@ MISSED = {
     "2 lb bone-in and skin-on chicken thighs", "1 lb mushrooms cleaned and thickly sliced",
     "1 lb shrimp peeled and tails removed", "1 cup peeled and diced carrots", "Flour for dusting",
     "100 g / 3.5 oz dark chocolate", "Butter for greasing a pan", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
-    "[unreadable] cup milk", "Seven grain crackers", "Cinnamon sticks", "2 cups squash cubes",
+    "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes",
 }
 # What F01 to P12 shipped: name, form, category and starting tracking.
 FIRST = {
@@ -65,12 +67,55 @@ FIRST = {
 }
 # Names that mean two things, or another food in Britain or America. Not one may find a food by itself.
 UNSURE = [
-    "red pepper", "chips", "biscuits", "jelly", "cider", "cornflour", "corn flour", "tomato puree", "plum tomatoes",
-    "yams", "turnip", "chorizo", "tuna", "squash", "noodles", "beans", "cloves", "oil", "cheese", "stock", "mince", "beef",
-    "pork", "lamb", "chicken", "fennel", "light soy sauce", "whipping cream", "sultanas", "chocolate", "soda", "coconut",
-    "ginger", "basil", "dill", "oregano", "rosemary", "sage", "thyme", "chili powder", "tomato sauce", "cinnamon stick",
+    "red pepper", "chips", "cornflour", "chorizo", "tuna", "squash", "noodles", "beans", "oil", "cheese", "stock", "mince",
+    "beef", "pork", "lamb", "chicken", "steak", "sausage", "sirloin", "fennel", "light soy sauce", "chocolate", "soda",
+    "coconut", "chilli powder", "pimento", "whole plum tomatoes", "canned tomatoes", "canned peas", "canned green beans",
     "egg yolks", "rice wine", "vanilla yogurt", "split peas", "wild rice", "butter lettuce", "peanut butter chips",
 ]
+# Dylan's answers of 2026-12-23: what each line finds, read with the words around the name.
+LINES_TO_FOODS = {
+    # "pepper" by the spoon, to taste or without an amount
+    "1 tsp pepper": "pepper", "1 tbsp pepper": "pepper", "1 pinch pepper": "pepper", "a dash of pepper": "pepper",
+    "5 grinds pepper": "pepper", "a few grinds of black pepper": "pepper", "pepper to taste": "pepper",
+    "Pepper, to taste": "pepper", "pepper": "pepper", "1 tsp pepper, freshly ground": "pepper",
+    # counted
+    "1 pepper, diced": "bell-pepper", "2 large peppers": "bell-pepper", "1 pepper": "bell-pepper",
+    "1 pepper, seeded and chopped": "bell-pepper", "peppers": "bell-pepper",
+    # by cup or weight
+    "1 cup chopped pepper": "bell-pepper", "8 oz peppers, sliced": "bell-pepper", "200 g diced pepper": "bell-pepper",
+    "1 cup peppers, seeded": "bell-pepper", "1 cup pepper, cored and sliced": "bell-pepper",
+    "1 cup pepper": None, "1 lb peppers": None, "1 cup chopped pepper or 1 pepper": "bell-pepper",
+    # signs that disagree, and containers that change the food
+    "1 tbsp diced pepper": None, "1 jar sliced peppers": None, "1 can peppers": None, "peppers to taste": None,
+    "red pepper": None, "1 cup red pepper": None, "1 tsp red pepper": None, "a pinch of red pepper": None,
+    "1 tbsp chopped red pepper": None,
+    "1 red pepper": "red-bell-pepper", "2 red peppers, sliced": "red-bell-pepper",
+    "1 cup diced red pepper": "red-bell-pepper",
+    # with its own name
+    "1 jalapeño, minced": "jalapeno", "2 poblano peppers": "poblano-pepper", "1 tsp cayenne pepper": "cayenne-pepper",
+    "1 tsp white pepper": "white-pepper", "1 green pepper, chopped": "green-bell-pepper",
+    # cans and tins
+    "1 can black beans": "black-beans", "2 (15-ounce) cans black beans": "black-beans", "1 tin chickpeas": "chickpeas",
+    "1 can kidney beans": "kidney-beans", "1 can lentils": "lentils", "1 can corn": "corn", "2 cups canned corn": "corn",
+    "1 can diced tomatoes": "canned-diced-tomatoes", "1 tin of chopped tomatoes": "canned-diced-tomatoes",
+    "1 can petite diced tomatoes": "canned-diced-tomatoes", "1 can tomatoes, diced": "canned-diced-tomatoes",
+    "1 can crushed tomatoes": "crushed-tomatoes", "1 can whole peeled tomatoes": "whole-peeled-tomatoes",
+    "1 can plum tomatoes": "whole-peeled-tomatoes", "1 can tomato sauce": "tomato-sauce",
+    "1 can salmon": "canned-salmon", "1 tin tuna": "canned-tuna", "1 can pumpkin": "canned-pumpkin",
+    "1 can sliced pineapple": "canned-pineapple", "1 can coconut milk": "coconut-milk",
+    "1 can chicken stock": "chicken-broth", "1 can peas": None, "1 can green beans": None, "1 can tomatoes": None,
+    "1 can peaches": None, "1 can mushrooms": None, "1 can Roma tomatoes": None,
+    "1 cup diced tomatoes": "tomato", "2 plum tomatoes": "roma-tomato",
+    # sticks and cloves
+    "1 stick cinnamon": "cinnamon-sticks", "2 sticks of cinnamon": "cinnamon-sticks", "2 cinnamon sticks": "cinnamon-sticks",
+    "1 stick butter": "butter", "1 tsp cinnamon": "cinnamon", "1/2 tsp cloves": "ground-cloves",
+    "3 cloves garlic": "garlic", "4 whole cloves": "whole-cloves", "3 cloves": (),
+    # what Dylan and an American kitchen mean
+    "1 cup basil": "fresh-basil", "1 tsp dried basil": "dried-basil", "1 tbsp dill": "fresh-dill",
+    "1 tbsp ginger": "fresh-ginger", "1 tsp ground ginger": "ground-ginger", "1 tbsp chili powder": "chili-powder",
+    "2 yams": "yam", "2 sweet potatoes": "sweet-potato", "2 cups 10x sugar": "powdered-sugar",
+    "1/2 cup corn flour": "corn-flour", "1 cup cornflour": None, "1 cup cider": "apple-cider",
+}
 
 
 @pytest.fixture
@@ -87,6 +132,19 @@ def exact(kitchen, *names):
     """The IDs of the foods that each name finds."""
     foods = foods_of(kitchen)
     return [foods.exact(key(name)) for name in names]
+
+
+def on_line(foods, line):
+    """The IDs of the foods that each choice of a line finds, in order."""
+    reading = interpret(line).model_dump()
+    return [foods.on_line(food_resolution.asks_for(reading, r, c)) for r, need in enumerate(reading["requirements"])
+            for c in range(len(need["choices"]))]
+
+
+def plain(name):
+    """What a line asks for that says only this name."""
+    reading = {"requirements": [{"choices": [{"food": name, "amount": {"kind": "unspecified"}}]}]}
+    return food_resolution.asks_for(reading, 0, 0)
 
 
 def found(kitchen, query):
@@ -117,13 +175,64 @@ def test_no_name_belongs_to_two_foods(kitchen):
 def test_everyday_lines_match_the_food_they_name(kitchen):
     foods, matched, missed = foods_of(kitchen), [], []
     for line, result, needs in [*LINES, *((line, "read", needs) for line, needs in PAGES)]:
-        named = [foods.exact(key(choice.food)) for need in interpret(line).requirements for choice in need.choices]
+        named = on_line(foods, line)
         wanted = [{meant(need)} for need in needs]
         assert all(each in wanted for each in named if each), f"{line} finds {named}"
         if result == "read":
             (matched if named == wanted else missed).append(line)
     assert set(missed) == MISSED
     assert len(matched) / (len(matched) + len(missed)) >= 0.85
+
+
+def test_the_words_around_a_name_decide_its_food(kitchen):
+    foods = foods_of(kitchen)
+    finds = {line: on_line(foods, line) for line in LINES_TO_FOODS}
+    assert finds == {line: [] if food == () else [{"food:" + food} if food else set()] * (1 + (" or " in line))
+                     for line, food in LINES_TO_FOODS.items()}
+
+
+def test_what_a_household_named_or_chose_wins(kitchen):
+    flakes = kitchen.food("Red pepper", HERBS)
+    peaches, soup = kitchen.food("Canned peaches"), kitchen.food("Tomato soup")
+    fresh = kitchen.food("Tomatoes")  # Beside the starter Tomato.
+    foods = foods_of(kitchen)
+    assert [on_line(foods, line) for line in ("1 red pepper", "1 tsp red pepper", "1 can peaches", "1 can tomato soup")] == [
+        [{flakes}], [{flakes}], [{peaches}], [{soup}]]
+    assert (on_line(foods, "2 tomatoes"), on_line(foods, "1 can tomatoes")) == ([{fresh}], [set()])
+
+    kampot = kitchen.food("Kampot pepper", HERBS)
+    kitchen.merge("food:pepper", kampot)
+    foods = foods_of(kitchen)
+    assert [on_line(foods, line) for line in ("1 tsp pepper", "1 pepper")] == [[{kampot}], [{"food:bell-pepper"}]]
+
+
+def test_a_comparison_reads_the_words_around_the_name(kitchen):
+    def compare(text):
+        recipe = kitchen.send("/recipes", {"document": {"title": text, "ingredients": [{"text": text}]}})
+        view = kitchen.send(f"/recipes/{recipe['id']}/food-proposals", {
+            "base_revision": recipe["revision_id"], "ingredient_id": recipe["document"]["ingredients"][0]["id"], "rank": False})
+        return recipe, view, {food["food_id"]: food["match"] for food in view["frozen"]["candidates"]}
+
+    recipe, view, offered = compare("1 can diced tomatoes")
+    assert offered == {"food:canned-diced-tomatoes": "exact"}
+    assert "food:tomato" in {food["food_id"] for food in view["frozen"]["excluded"]}
+    fresh = kitchen.client.post(f"/api/food-proposals/{view['id']}/approve", json={
+        "operation_id": "fresh", "base_revision": recipe["revision_id"], "food_id": "food:tomato"})
+    assert (fresh.status_code, fresh.json()["detail"]["message"]) == (
+        422, "Tomato is a different food from the one this line names.")
+    kitchen.send(f"/food-proposals/{view['id']}/approve", {
+        "base_revision": recipe["revision_id"], "food_id": "food:canned-diced-tomatoes"})
+    line = kitchen.get(f"/recipes/{recipe['id']}")["document"]["ingredients"][0]
+    choice = line["interpretation"]["requirements"][0]["choices"][0]
+    assert (line["text"], choice["food"], choice["food_id"], choice["amount"]["unit"]) == (
+        "1 can diced tomatoes", "Canned diced tomatoes", "food:canned-diced-tomatoes", "can")
+
+    assert compare("1 pepper, diced")[2]["food:bell-pepper"] == "exact"
+    assert "food:pepper" not in compare("2 peppers")[2]
+    # Nothing is exact here, so a person picks from what it may mean.
+    assert {"food:pepper", "food:bell-pepper"} <= compare("1 cup pepper")[2].keys()
+    assert {"food:red-bell-pepper", "food:red-pepper-flakes", "food:cayenne-pepper"} <= compare("1 tsp red pepper")[2].keys()
+    assert {"food:crushed-tomatoes", "food:canned-diced-tomatoes"} <= compare("1 can tomatoes")[2].keys()
 
 
 @pytest.mark.parametrize("name", UNSURE)
@@ -267,7 +376,7 @@ def test_another_household_changes_no_order(platform, kitchen):
     assert found(bob, "chicken")[:2] == [theirs, "food:chicken-wing"]
     assert kitchen.get("/catalog/search", q="chicken") == before
     with read_transaction(kitchen.engine) as connection:
-        shown = food_resolution._shortlist(connection, kitchen.actor["household_id"], "chicken", None)
+        shown = food_resolution._shortlist(connection, kitchen.actor["household_id"], plain("chicken"))
     assert theirs not in {food["food_id"] for group in shown.values() for food in group}
 
 
@@ -287,18 +396,18 @@ def test_search_and_shortlists_stay_quick(kitchen):
 
     household = kitchen.actor["household_id"]
     with read_transaction(kitchen.engine) as connection:
-        assert median(lambda query: food_resolution._shortlist(connection, household, query, None)) < 0.1
+        assert median(lambda query: food_resolution._shortlist(connection, household, plain(query))) < 0.1
         assert median(lambda query: catalog.search(connection, household, query)) < 0.1
 
 
 def test_a_wording_without_a_known_food_offers_only_near_names(kitchen):
     with read_transaction(kitchen.engine) as connection:
         def offered(wanted):
-            shown = food_resolution._shortlist(connection, kitchen.actor["household_id"], wanted, None)
+            shown = food_resolution._shortlist(connection, kitchen.actor["household_id"], plain(wanted))
             return [food["name"] for food in shown["candidates"]]
         assert offered("dragon fruit") == offered("pound cake") == []
         assert offered("brocoli") == ["Broccoli"]
-        assert {"Fresh basil", "Dried basil"} <= set(offered("basil"))
+        assert offered("basil") == ["Fresh basil"]
 
 
 def test_a_comparison_names_its_shortlist_version(kitchen):

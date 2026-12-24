@@ -801,7 +801,7 @@ def test_a_substitute_chosen_after_a_redirect_still_teaches(kitchen, pair):
 
 @pytest.mark.parametrize("retired,survivor", [("", "fresh"), ("dried", "")])
 def test_a_relationship_can_be_used_under_either_form(kitchen, retired, survivor):
-    mix, old, new = kitchen.food("Herb mix"), kitchen.food("Basil leaves", form=retired), kitchen.food("Basil", form=survivor)
+    mix, old, new = kitchen.food("Herb mix"), kitchen.food("Sweet basil leaves", form=retired), kitchen.food("Sweet basil", form=survivor)
     relation = kitchen.relate(mix, old)
 
     def choice(food, form):
@@ -810,23 +810,23 @@ def test_a_relationship_can_be_used_under_either_form(kitchen, retired, survivor
 
     def form(made):
         return made["document"]["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]["satisfaction"]["requested_form"]
-    before = kitchen.recipe("Soup", choice("Basil leaves", retired))
+    before = kitchen.recipe("Soup", choice("Sweet basil leaves", retired))
     kitchen.merge(old, new)
-    found = only([food for food in kitchen.get("/catalog/search", q="basil")["foods"] if food["id"] == mix])
+    found = only([food for food in kitchen.get("/catalog/search", q="sweet basil")["foods"] if food["id"] == mix])
     offered = only(found["relationships"])
-    assert (offered["target_name"], offered["target_form"]) == ("Basil", survivor)
-    assert form(kitchen.recipe("Stew", choice("Basil", survivor))) == (survivor or None)
+    assert (offered["target_name"], offered["target_form"]) == ("Sweet basil", survivor)
+    assert form(kitchen.recipe("Stew", choice("Sweet basil", survivor))) == (survivor or None)
     again = kitchen.put(f"/recipes/{before['id']}", {
         "base_revision": before["revision_id"], "document": {**before["document"], "title": "Better soup"}})
     assert form(again) == (retired or None)
-    refused = {"title": "Pie", "ingredients": [{"text": "1 g basil", "interpretation": {
-        "requirements": [{"choices": [choice("Basil", "frozen")]}]}}]}
+    refused = {"title": "Pie", "ingredients": [{"text": "1 g sweet basil", "interpretation": {
+        "requirements": [{"choices": [choice("Sweet basil", "frozen")]}]}}]}
     assert kitchen.client.post("/api/recipes", json={"operation_id": "frozen", "document": refused}).status_code == 422
 
 
 @pytest.mark.parametrize("retired,survivor", [("fresh", ""), ("", "fresh")])
 def test_a_name_taught_under_either_form_can_be_forgotten(kitchen, retired, survivor):
-    old, new = kitchen.food("Basil leaves", form=retired), kitchen.food("Basil", form=survivor)
+    old, new = kitchen.food("Sweet basil leaves", form=retired), kitchen.food("Sweet basil", form=survivor)
     kitchen.send(f"/catalog/foods/{old}/aliases", {"name": "Green leafy"})
     kitchen.recipe("Soup", {"food": "Green leafy", "food_id": old})
     kitchen.merge(old, new)
@@ -841,7 +841,7 @@ def test_a_name_taught_under_either_form_can_be_forgotten(kitchen, retired, surv
 
 
 def test_a_name_taught_between_two_merges_can_be_forgotten(kitchen):
-    a, b, c = (kitchen.food(name, form=form) for name, form in (("Basil leaves", "fresh"), ("Basil dust", "dried"), ("Basil", "")))
+    a, b, c = (kitchen.food(name, form=form) for name, form in (("Sweet basil leaves", "fresh"), ("Sweet basil dust", "dried"), ("Sweet basil", "")))
     kitchen.send(f"/catalog/foods/{a}/aliases", {"name": "Green leafy"})
     kitchen.merge(a, b)
     kitchen.recipe("Soup", {"food": "Green leafy", "food_id": b})

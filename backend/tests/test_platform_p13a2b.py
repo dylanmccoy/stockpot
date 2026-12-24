@@ -403,7 +403,7 @@ def test_the_survivor_is_tracked_as_proposed(kitchen, choice, by_hand, mode):
 @pytest.mark.parametrize("change", ["setting", "category"])
 def test_a_mode_change_asks_for_a_count_only_where_the_preview_does(kitchen, change):
     """C goes from words to grams. A was counted in grams all along, and C's own old grams were not read."""
-    a, c, d = kitchen.food("Garden thyme", PANTRY), kitchen.food("Thyme sprigs", HERBS), kitchen.food("Dill", HERBS)
+    a, c, d = kitchen.food("Garden thyme", PANTRY), kitchen.food("Thyme sprigs", HERBS), kitchen.food("Dill pollen", HERBS)
     if change == "setting":
         kitchen.track(a, "quantity")
     kitchen.stock(a, "100")
@@ -707,7 +707,7 @@ def test_an_open_conflict_is_refused(kitchen, stocked):
     assert not shown["confirmable"]
     body = {"operation_id": "open", "source_id": a, "survivor_id": c, "preview_digest": shown["preview_digest"]}
     assert "Decide every conflict" in kitchen.refused(body, 422, "invalid_request")
-    fresh, dried = (kitchen.food("Dill", form=form) for form in ("fresh", "dried"))
+    fresh, dried = (kitchen.food("Dill pollen", form=form) for form in ("fresh", "dried"))
     shown = kitchen.preview(fresh, dried)
     body = {"operation_id": "forms", "source_id": fresh, "survivor_id": dried, "preview_digest": shown["preview_digest"]}
     kitchen.refused(body, 422, "invalid_request")
@@ -903,9 +903,9 @@ def test_an_open_review_that_holds_prepared_stock_follows_a_merge(kitchen):
     """The plan takes 60 g of 100 g sauce and keeps 30 g more for it. Another line wants 300 g of the other sauce."""
     client = kitchen.client
     old = prepared.stocked(client, "100")
-    kept = prepared.prepared_food(client, "Tomato sauce")
+    kept = prepared.prepared_food(client, "Kitchen sauce")
     prepared.count(client, kept, "200")
-    red, dinner, (path,) = prepared.direct(client, old, ("60",), ingredients=[cook_prepared.reading("300 g tomato sauce", kept)])
+    red, dinner, (path,) = prepared.direct(client, old, ("60",), ingredients=[cook_prepared.reading("300 g kitchen sauce", kept)])
     cook_prepared.saved(client, dinner, 0, [prepared.chosen(path, red, stock_amount="90")])
     reviewed = cook_prepared.review(client, dinner)
     kitchen.merge(old, kept)
