@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { DishDrawing } from "../dish/DishDrawing";
 import { Band } from "../parts/Band";
 import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";
@@ -6,6 +7,7 @@ import { Menu, MenuItem } from "../parts/Menu";
 import { TabList, TabPanel, Tabs } from "../parts/Tabs";
 import { say } from "../parts/Toast";
 import { SampleFrame } from "./SampleFrame";
+import { CURRY } from "./dishes";
 
 const INGREDIENTS: Array<[amount: string, food: string, missing?: true]> = [
   ["2 cans", "chickpeas, drained"],
@@ -43,13 +45,7 @@ const STEPS = [
 ];
 
 /** With a drawing, the usual case, or with a photo that fills its place. */
-export function SampleRecipe({
-  picture,
-  drawn = false,
-}: {
-  picture: string;
-  drawn?: boolean;
-}) {
+export function SampleRecipe({ photo }: { photo?: string }) {
   const [servings, setServings] = useState(4);
   const [added, setAdded] = useState(false);
   return (
@@ -58,15 +54,14 @@ export function SampleRecipe({
         <Band
           title="Weeknight chickpea curry"
           picture={
-            <img
-              src={picture}
-              alt=""
-              className={
-                drawn
-                  ? "ml-auto w-72 max-w-none md:w-full"
-                  : "h-full w-full object-cover"
-              }
-            />
+            photo ? (
+              <img src={photo} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <DishDrawing
+                words={CURRY}
+                className="ml-auto w-72 max-w-none md:w-full"
+              />
+            )
           }
         >
           <div className="flex flex-wrap items-center gap-3">
