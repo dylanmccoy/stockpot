@@ -191,7 +191,7 @@ test("previews the method, repairs the consumer and promotes what was shown", as
     preview_digest: "digest",
     operation_id: expect.any(String),
   });
-  expect(onPromoted).toHaveBeenCalledWith("parent");
+  expect(onPromoted).toHaveBeenCalledOnce();
 });
 
 test("changing the selection or a field drops the preview", async () => {

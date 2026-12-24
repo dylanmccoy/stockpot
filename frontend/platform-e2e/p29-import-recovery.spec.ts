@@ -35,14 +35,14 @@ test("an import correction committed before a lost response resumes safely", asy
   );
   await page.getByRole("button", { name: "Save review corrections" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  await page.reload();
-  await openLibrary(page);
-  await page.getByRole("button", { name: "Import recipe" }).click();
-  await page.getByRole("button", { name: "Load saved imports" }).click();
   page.on("request", (r) => {
     if (r.url().includes("/api/imports/") && r.method() === "PUT")
       operations.push(r.postDataJSON().operation_id);
   });
+  await page.reload();
+  await openLibrary(page);
+  await page.getByRole("button", { name: "Import recipe" }).click();
+  await page.getByRole("button", { name: "Load saved imports" }).click();
   await page.getByRole("button", { name: /Import .*review/ }).click();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("Sea salt");
   await expect(page.getByText("Newer review available")).toHaveCount(0);

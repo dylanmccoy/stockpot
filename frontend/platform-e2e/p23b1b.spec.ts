@@ -58,8 +58,6 @@ test("previews, imports and replays two cases by keyboard", async ({
 
   // A reload shows what was imported, and it can be read and replayed.
   await page.reload();
-  await page.keyboard.press("Tab");
-  await press("Evaluation runs");
   await press("Import cases");
   await press(new RegExp("^Open " + NAME.source));
   const input = page.getByRole("region", {

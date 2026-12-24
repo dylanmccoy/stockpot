@@ -37,7 +37,6 @@ const resume = (page: Page) =>
   page.getByRole("link", { name: "Resume cooking" });
 const missing = (page: Page) => heading(page, "Page not found");
 const at = (page: Page) => page.url().replace(new URL(page.url()).origin, "");
-const click = (control: Locator) => control.click();
 
 const cookPlan = (recipe: Seeded, scale = "2") => ({
   base_revision: recipe.revision_id,
@@ -107,6 +106,13 @@ async function stranger(browser: Browser) {
   await register(page);
   return page;
 }
+async function enter(page: Page, name: string, asNew = false) {
+  await page.getByLabel("Username").fill(name);
+  await page.getByLabel("Password").fill("password123");
+  if (asNew) await page.getByLabel("Registration code").fill("p01-fixture");
+  await button(page, asNew ? "Register" : "Sign in").click();
+  await expect(menu(page)).toBeVisible();
+}
 const shot = async (page: Page, name: string) => {
   mkdirSync("shots/u03a", { recursive: true });
   await page.screenshot({ path: `shots/u03a/${name}.png` });
@@ -140,7 +146,7 @@ test("every address survives back, forward, reload and a new tab", async ({
     [recipe, (on) => button(on, "Edit recipe")],
     [recipe + "/edit", (on) => heading(on, "Edit recipe")],
     [recipe + "/history", (on) => on.getByLabel("Variant title")],
-    [recipe + "/convert", (on) => on.getByText("Copy prompt").first()],
+    [recipe + "/convert", (on) => heading(on, "Convert Soup")],
     [
       recipe + "/edit-text?format=json",
       (on) => on.getByLabel("Recipe JSON document"),
@@ -152,7 +158,7 @@ test("every address survives back, forward, reload and a new tab", async ({
     ["/meals/new", (on) => on.getByLabel("Add a dish")],
     ["/meals/" + meal.id, (on) => on.getByLabel("Meal name")],
     ["/shopping", (on) => on.getByRole("link", { name: "Sunday" })],
-    ["/shopping/" + forSoup.id, (on) => heading(on, "Purchase suggestions")],
+    ["/shopping/" + forSoup.id, (on) => list(on)],
     ["/stock", (on) => heading(on, "Food stock")],
     ["/cooking", (on) => button(on, /^Resume Soup/)],
     ["/cooking/" + session.id, (on) => heading(on, "Cooking Soup")],
@@ -242,17 +248,12 @@ test("a link opens after signing in", async ({ page, browser }) => {
   await expect(page.getByLabel("Username")).toBeVisible();
   await expect(menu(page)).toHaveCount(0);
   const name = "link_" + randomUUID();
-  await page.getByLabel("Username").fill(name);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await button(page, "Register").click();
+  await enter(page, name, true);
   await expect(missing(page)).toBeVisible();
   const { soup } = await household(page);
   const other = await (await browser.newContext()).newPage();
   await other.goto("/recipes/" + soup.id);
-  await other.getByLabel("Username").fill(name);
-  await other.getByLabel("Password").fill("password123");
-  await button(other, "Sign in").click();
+  await enter(other, name);
   await expect(heading(other, "Soup").first()).toBeVisible();
   expect(at(other)).toBe("/recipes/" + soup.id);
 });
@@ -369,8 +370,8 @@ test("Shopping names each list and opens it", async ({
   await expect(cards).toHaveCount(2);
   await cards.filter({ hasText: "Sunday" }).click();
   await expect(list(page)).toContainText("Grocery list for Sunday");
-  await button(page, "Delete grocery list").click();
-  await button(page, "Confirm delete grocery list").click();
+  await button(page, "Remove grocery list").click();
+  await button(page, "Confirm remove list").click();
   await expect(cards).toHaveText(["Soup"]);
   expect(at(page)).toBe("/shopping");
 });
@@ -450,6 +451,7 @@ test("a list someone else changed", async ({ signedInPage: page }) => {
   await page.goBack();
   await expect(amount).toHaveValue("222");
   await button(page, "Keep my edits against latest list").click();
+  await button(page, "Acknowledge conflict summary").click();
   await button(page, "Save grocery list").click();
   await expect(list(page).getByText("Grocery list saved.")).toBeVisible();
   await page.reload();
@@ -546,45 +548,35 @@ test("stock is claimed only once confirmed", async ({ signedInPage: page }) => {
   await expect(list(page).getByText(/Received so far/)).toBeVisible();
 });
 
-test("signing out clears drafts on every page", async ({
-  signedInPage: page,
-}) => {
+test("signing out clears drafts on every page", async ({ page }) => {
+  test.slow();
+  const owner = "owner_" + randomUUID();
+  await page.goto("/");
+  await enter(page, owner, true);
   const { soup, meal, forSoup } = await household(page);
-  let person = "";
-  for (const [address, field] of [
-    ["/recipes/new", "Title"],
-    [`/recipes/${soup.id}/edit`, "Title"],
-    ["/meals/new", "Meal name"],
-    ["/meals/" + meal.id, "Meal name"],
-    ["/shopping/" + forSoup.id, "Purchase amount"],
+  for (const [address, label, typed] of [
+    ["/recipes/new", "Title", "Private words"],
+    [`/recipes/${soup.id}/edit`, "Title", "Private words"],
+    ["/meals/new", "Meal name", "Private words"],
+    ["/meals/" + meal.id, "Meal name", "Private words"],
+    ["/shopping/" + forSoup.id, /^Purchase amount/, "987654"],
   ] as const) {
-    if (person) {
-      // The second round is someone else's, who has none of these records.
-      break;
-    }
     await page.goto(address);
-    const control = page.getByLabel(new RegExp("^" + field));
-    await control.fill(
-      field === "Purchase amount" ? "987654" : "Private words",
-    );
-    await expect.poll(() => storedText(page)).toMatch(/Private words|987654/);
+    const field = page.getByLabel(label);
+    await field.fill(typed);
+    await expect.poll(() => storedText(page), address).toContain(typed);
+    await button(page, "Sign out").click();
+    await expect(page.getByLabel("Username")).toBeVisible();
+    expect(await storedText(page), address).toBe("{}{}");
+    // The next person at that address has a new record of their own, or none.
+    await enter(page, "next_" + randomUUID(), true);
+    if (address.endsWith("/new")) await expect(field).toHaveValue("");
+    else await expect(missing(page)).toBeVisible();
+    await expect(page.getByText(typed)).toHaveCount(0);
+    expect(await storedText(page)).not.toContain(typed);
+    await button(page, "Sign out").click();
+    await enter(page, owner);
   }
-  await button(page, "Sign out").click();
-  await expect(page.getByLabel("Username")).toBeVisible();
-  expect(await storedText(page)).toBe("{}{}");
-  person = "next_" + randomUUID();
-  await page.getByLabel("Username").fill(person);
-  await page.getByLabel("Password").fill("password123");
-  await page.getByLabel("Registration code").fill("p01-fixture");
-  await button(page, "Register").click();
-  await expect(missing(page)).toBeVisible();
-  for (const address of ["/recipes/new", "/meals/new"]) {
-    await page.goto(address);
-    await expect(
-      page.getByLabel(address === "/meals/new" ? "Meal name" : "Title"),
-    ).toHaveValue("");
-  }
-  expect(await storedText(page)).not.toContain("Private words");
 });
 
 /** The pages made of the new parts, with their address and what shows that they are in. */
@@ -716,7 +708,18 @@ test("by keyboard", async ({ signedInPage: page }) => {
   await press(page, button(page, "Soup"));
   await expect(button(page, "Edit recipe")).toBeVisible();
   await press(page, place(page, "Shopping"));
-  await press(page, page.getByRole("link", { name: "Sunday" }));
+  // The whole card shows the focus of its link.
+  const card = page.getByRole("link", { name: "Sunday" });
+  await expect(card).toBeVisible();
+  await expect(async () => {
+    await page.keyboard.press("Tab");
+    await expect(card).toBeFocused({ timeout: 50 });
+  }).toPass({ timeout: 5_000 });
+  await expect(page.locator("li > [data-ui]:has(a:focus)")).not.toHaveCSS(
+    "outline-style",
+    "none",
+  );
+  await page.keyboard.press("Enter");
   await expect(list(page)).toBeVisible();
   for (const name of PLACES) {
     await press(page, place(page, name));
@@ -776,7 +779,7 @@ test("a lost connection says so and is tried again", async ({
     page.getByText("Your shopping lists could not load."),
   ).toBeVisible();
   await context.setOffline(false);
-  await click(button(page, "Retry connection"));
+  await button(page, "Retry connection").click();
   await expect(page.getByRole("link", { name: "Sunday" })).toBeVisible();
   await expect(page.getByText(/^Connection interrupted/)).toHaveCount(0);
   await shot(page, "shopping-1280");

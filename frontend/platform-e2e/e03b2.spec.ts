@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { recipeLoaded } from "./loaded";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary } from "./fixtures";
 
 const accepted = [
   "Lemon cake",
@@ -37,6 +37,7 @@ async function upload(page: Page, name: string) {
 /** Opens the only saved image again after a reload. */
 async function reopen(page: Page, state = "open draft") {
   await page.reload();
+  await openLibrary(page);
   await button(page, "Recipe from an image").click();
   await page.getByRole("button", { name: new RegExp(state) }).click();
 }

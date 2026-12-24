@@ -72,7 +72,6 @@ test("photo to recipe", async ({ signedInPage: page }, testInfo) => {
   await button(page, "Cancel preview").click();
   await expect(picture(page, "Preview of the chosen image")).toHaveCount(0);
   await page.reload();
-  await button(page, "Recipe from an image").click();
   await expect(page.getByText("No saved images.")).toBeVisible();
   expect(writes()).toEqual([]);
 
@@ -229,8 +228,6 @@ test("two devices", async ({ signedInPage: page, browser }, testInfo) => {
     token,
   );
   await other.goto(page.url());
-  await button(other, "Recipe from an image").click();
-  await other.getByRole("button", { name: /open draft/ }).click();
   await expect(
     other.getByText("Saved version 2", { exact: true }),
   ).toBeVisible();

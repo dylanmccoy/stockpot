@@ -175,7 +175,6 @@ test("split a merge by keyboard and reopen both foods", async ({
 
   // Each name finds its own food again after a reload, and the list says how the merge ended.
   await page.reload();
-  await pressEnter(button(page, "Food catalog"));
   await page.getByLabel("Food name").focus();
   await page.keyboard.type("scallions");
   await page.keyboard.press("Tab");

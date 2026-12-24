@@ -172,9 +172,10 @@ export function renderPanel(panel: ReactElement, signOut = vi.fn()) {
   };
 }
 
-/** Goes to Recipes through the menu, from any page of `App`. */
+/** Goes to Recipes, the start page, and through the menu from any other page of `App`. */
 export async function openRecipes(user: UserEvent) {
-  await user.click(await screen.findByRole("link", { name: "Recipes" }));
+  if (!["/", "/recipes"].includes(window.location.pathname))
+    await user.click(await screen.findByRole("link", { name: "Recipes" }));
   await screen.findByRole("button", { name: "New recipe" });
 }
 

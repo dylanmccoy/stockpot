@@ -83,9 +83,7 @@ test("lines saved by a request whose reply was lost are not saved twice", async 
   await page.getByLabel("Ingredient 2").fill("Pepper");
   await page.getByRole("button", { name: "Move up" }).nth(1).click();
   await page.reload();
-  await openLibrary(page);
-  await page.getByRole("button", { name: "Broth" }).click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  // The address opens the editor again, which settles the lost save.
   await page
     .getByRole("button", { name: "Keep my draft against this revision" })
     .click();

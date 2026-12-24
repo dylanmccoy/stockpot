@@ -337,7 +337,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await expect(other.getByText("Burn the butter.")).toHaveCount(0);
 
   // The dinner is recorded, then the recipe goes back to what was cooked.
-  await openCooks(page, tap);
+  await button(page, "Resume cooking").tap();
   await button(page, "Review and record this meal").tap();
   await button(page, "Record this meal").tap();
   const record = page.getByRole("region", { name: "Cook record", exact: true });
@@ -513,7 +513,7 @@ const recovery = async (page: Page, other: Page, stranger: Page) => {
   ).toContainText("200 g tomatoes");
 
   // The same file as a new recipe has no link, so its plan makes no sauce.
-  await page.reload();
+  await openLibrary(page, tap);
   await page.getByText("⋯ Advanced import").tap();
   await button(page, "Import YAML / JSON").tap();
   await page

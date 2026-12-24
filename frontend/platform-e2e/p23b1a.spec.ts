@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 // The two-case file that P23B1b imports, and the file this journey must save.
@@ -47,6 +47,7 @@ async function saveSource(page: Page, title: string) {
 }
 
 async function openPanel(page: Page) {
+  await openLibrary(page);
   await button(page, "Evaluation runs").click();
   await button(page, "Export cases").click();
   await expect(box(page, /^rep_grouped_bread/)).toBeVisible();

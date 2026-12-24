@@ -108,7 +108,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
+  await expect(place(page, "Recipes")).toBeVisible();
   expect(
     await page.evaluate(() =>
       Object.keys(sessionStorage).filter((k) =>
