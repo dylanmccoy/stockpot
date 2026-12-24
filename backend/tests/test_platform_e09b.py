@@ -535,15 +535,15 @@ def test_a_partial_and_a_final_request_race(platform, pizza, everything_first):
         return complete(other, pizza.session, whole, pizza.keep(), operation="whole")
     left, right = race_writes(platform.app.state.engine, *((final, partial) if everything_first else (partial, final)))
     left, right = (right, left) if everything_first else (left, right)
-    assert sorted((left.status_code, right.status_code)) == [200, 409]
+    assert sorted((left.status_code, right.status_code)) in ([200, 404], [200, 409])
     assert pizza.stock() == ("300", "600")
     now = pizza.now()
     assert [each for made in now["cook_records"] for each in made["scope_ids"]].count(pizza.batch) == 1
     if right.is_success:
         assert refused(left, 409, "already_closed")["state"] == now["state"] == "completed"
         return
-    lost = refused(right, 409, "cook_session_changed")
-    assert (lost["version"], lost["checks_version"], lost["cook_records"]) == (2, 1, now["cook_records"])
+    # The batch is recorded, so the review that still had it is gone.
+    refused(right, 404, "not_found")
     refused(complete(other, pizza.session, whole, pizza.keep(), operation="whole-2", version=2), 404, "not_found")
     rest = review(other, pizza.session, operation="rest", version=2)
     assert scopes(rest) == ["pizza"]

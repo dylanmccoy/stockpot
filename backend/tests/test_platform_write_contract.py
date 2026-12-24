@@ -124,7 +124,6 @@ STALE = {
     "POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/delay": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/undo": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/cook-reviews": {"version": "cook_session_changed"},
-    "POST /api/cook-sessions/{cook_session_id}/complete": {"version": "cook_session_changed"},
     "PUT /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
     "DELETE /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed"},
     "POST /api/recipes/{recipe_id}/cooking-plan/groceries": {"version": "cooking_plan_changed"},
@@ -184,6 +183,7 @@ NOT_STALE = {
     ("POST /api/engineering-conversions/{engineering_conversion_id}/transfer", "target_revision"): "404 unless it was a revision, "
                                                                           "covered by E03A2",
     ("POST /api/stock/recalibrate-package", "default_version"): "optional, covered by P29",
+    ("POST /api/cook-sessions/{cook_session_id}/complete", "version"): "its cook review decides, covered by B10A",
     **{(f"POST /api/cook-sessions/{{cook_session_id}}/timers{path}", "version"): "the timer's own state decides, covered by B07"
        for path in ("", *(f"/{{timer_id}}/{action}" for action in ("pause", "resume", "cancel", "acknowledge")))},
 }
@@ -691,19 +691,25 @@ def _(k):
 
 @sample("POST /api/cook-sessions/{cook_session_id}/complete")
 def _(k):
-    """Records only the linked batch and keeps what was left. The reply names both recipes of the meal."""
-    saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
+    """Records the meal with an answer of each kind and keeps what was left. The reply names every recipe of the meal."""
+    toast = fixtures.recipe(k.client, "setup-toast", {"title": "Toast", "ingredients": [{"text": "10 g butter"}]})
+    saved = fixtures.meal(k.client, [linked_dish(k), fixtures.dish_of(toast)], "setup-meal")
     started = fixtures.cook_session(k.client, saved["dishes"], meal_id=saved["id"], version=1, multiplier=saved["multiplier"])
     shown = k.client.get(f"/api/cook-sessions/{started['id']}").json()
     batch, = [scope["scope_id"] for scope in shown["snapshot"]["scopes"] if scope["batch_id"]]
-    review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 1, "scope_ids": [batch]})
+    review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 1})
+    dish = saved["dishes"][0]["id"]
+    rated, rest = {"scope_id": dish, "rating": 5, "note": "More lime"}, {
+        "scope_id": dish, "portions": 3, "planned_on": "2026-12-25", "slot": "lunch"}
     output = {"scope_id": batch, "actual_amount": "150", "used_amount": "100", "retained_amount": "50", "discarded_amount": "0",
               "credit": {"new_food": {"name": "Leftover sauce", "mode": "quantity"}}}
     return ({"cook_session_id": started["id"]},
-            {"version": 1, "review_id": review["id"], "deduct": True, "edits": [], "outputs": [output]},
+            {"version": 1, "review_id": review["id"], "deduct": True, "edits": [], "outputs": [output],
+             "dishes": [rated], "ran_out": [review["foods"][0]["id"]], "leftovers": [rest]},
             {"deduct": False, "review_id": "other",
              "edits": [{"scope_id": "dish", "line_id": "line", "amount": "1"}],
-             "outputs": [{**output, "credit": None}]})
+             "outputs": [{**output, "credit": None}], "dishes": [{**rated, "rating": 3}], "ran_out": [],
+             "leftovers": [{**rest, "planned_on": "2026-12-26"}]})
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/timers")

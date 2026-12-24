@@ -44,6 +44,8 @@ class Line:
     position: int = 0
     # The use IDs down to the linked use, for a prepared portion.
     path: tuple = ()
+    # The food that is used up, also when stock has no amount of it. None when it is left out, made here or nobody knows.
+    food_id: str | None = None
 
     @property
     def key(self):
@@ -127,7 +129,7 @@ def prepared_lines(dish):
             # A review was made with this ID, so it says the food that was reviewed.
             line_id = _identity("share", use["path"], key._replace(food_id=supply.get("reviewed_food_id", food["id"])))
             view = _view(line_id, "prepared", use["label"], food["name"], unit=supply["unit"], requested=share["covers"])
-            yield Line(scope, view, path=tuple(use["path"]), explicit=supply["stock_amount"] is not None,
+            yield Line(scope, view, path=tuple(use["path"]), food_id=food["id"], explicit=supply["stock_amount"] is not None,
                        suggestion=food["id"], row={
                 "requirement_id": line_id, "food_id": food["id"], "food": food["name"], "unit": supply["unit"],
                 "requested": share["covers"], "included": True, "default_skip": False, "estimated": False,
@@ -149,7 +151,8 @@ def prepared_lines(dish):
                  "The extra planned for it could not be worked out, so nothing is taken")):
             if amount != "0":
                 yield Line(scope, _view(_identity(name, use["path"]), "prepared", use["label"], food["name"],
-                                        unit=supply["unit"], requested=amount), path=tuple(use["path"]), reason=reason)
+                                        unit=supply["unit"], requested=amount), path=tuple(use["path"]), reason=reason,
+                           food_id=None if name in ("unmade", "extra") else food["id"])
 
 
 def prepared_picks(dish, scopes=None):
@@ -308,6 +311,7 @@ def _raw(connection, actor, snapshot, prepared, chosen_scopes):
                   requested=requested, optional=line["optional"], estimated=bool(estimated)),
             row=row if taken else None, explicit=bool(line["explicit"]), suggestion=_default_food(line, before),
             alternatives=stock_check.available(row, "food_id") if stock_check.availability_known(row) else None,
+            food_id=(row["food_id"] or before["food_id"]) if line["included"] and not line["selection"]["substitute"] else None,
             reason="" if taken else _why_not(connection, actor, line, before, row)))
     return found
 
@@ -348,10 +352,17 @@ def _unread(snapshot):
 
 
 def propose(connection, actor, found):
-    """What recording the meal now would take, by line. Stock stays as it is."""
+    """What recording the meal now would take, by line. Stock stays as it is.
+
+    `actual` leaves out the estimates that need approval, and `taken` has them. Recording approves every one that
+    this lists, so `taken` is what it takes when the cook changes no line.
+    """
     with _undone(connection):
         shown = _take(connection, actor, found, {}, "review", "Cook review")
-    for line in shown.values():
+    with _undone(connection):
+        approved = deduct(connection, actor, found, shown, {}, operation_id="review", reason="Cook review")
+    for key, line in shown.items():
+        line["taken"] = approved[key]["actual"]
         for change in line["changes"]:
             del change["id"]  # Nothing was changed, so it names nothing.
     return shown
@@ -360,8 +371,8 @@ def propose(connection, actor, found):
 def deduct(connection, actor, found, reviewed, edits, *, operation_id, reason):
     """Take every line from stock as the cook edited it, and return the effect of each by line.
 
-    `reviewed` is what `propose` showed, and stock has not changed since. So a line that needed no
-    approval then can only meet an estimate that this cook accepted on a line before it.
+    `reviewed` is what `propose` showed, and stock has not changed since. Its estimates are approved, unless an edit
+    declines one. So a line that needed no approval then can only meet an estimate of a line before it.
     """
     return _take(connection, actor, found, edits, operation_id, reason, reviewed)
 
@@ -379,11 +390,11 @@ def _undone(connection):
 def _take(connection, actor, found, edits, operation_id, reason, reviewed=None):
     """Each line in turn against what the lines before it left, listed as the meal is shown."""
     taken = {line.key: _taken(connection, actor, line, edits.get(line.key), operation_id, reason,
-                              reviewed and reviewed[line.key]["needs_approval"]) for line in found}
+                              reviewed and reviewed[line.key]["needs_approval"], bool(reviewed)) for line in found}
     return {line.key: taken[line.key] for line in sorted(found, key=lambda line: line.position)}
 
 
-def _taken(connection, actor, line, edit, operation_id, reason, needs_approval=None):
+def _taken(connection, actor, line, edit, operation_id, reason, needs_approval=None, approving=False):
     view = line.view
     if not line.row:
         return {**view, "available": None, "on_hand": [], "unused": [], "needs_approval": False, "actual": "0", "changes": [],
@@ -394,7 +405,7 @@ def _taken(connection, actor, line, edit, operation_id, reason, needs_approval=N
         needs_approval = estimated and not trusted_estimates(connection, actor["household_id"])["enabled"]
     effect = _effect(connection, actor, line.row, draw_down.Edit(
         requirement_id=line.row["requirement_id"], amount=edit.amount if edit else None, skip=bool(edit and edit.skip),
-        accept_estimate=not needs_approval or bool(edit and edit.accept_estimate)), operation_id, reason)
+        accept_estimate=not needs_approval or approving and (not edit or edit.accept_estimate)), operation_id, reason)
     available = sum((Fraction(balance["value"]) * factor for balance, factor in held), Fraction())
     unused = _unused(connection, actor, line.row) if available < Fraction(effect["requested"]) else []
     if unused and effect["reason"] == draw_down.LIMITED:

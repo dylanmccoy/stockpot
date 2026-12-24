@@ -111,7 +111,7 @@ def test_a_single_dish_is_reviewed_and_completed(platform):
     assert only.pop("line_id")
     assert only == {
         "kind": "raw", "original": "100 g butter", "food": "Butter", "unit": "g", "requested": "100",
-        "available": "250", "actual": "100", "optional": False, "estimated": False, "needs_approval": False,
+        "available": "250", "actual": "100", "taken": "100", "optional": False, "estimated": False, "needs_approval": False,
         "on_hand": [{"unit": "g", "state": "", "basis": "", "value": "250", "estimated": False}], "reason": "Deducted",
         "unused": [],
         "changes": [{"food_id": BUTTER, "unit": "g", "state": "", "basis": "", "before": "250", "after": "150",
@@ -197,7 +197,7 @@ def test_other_stock_and_trust_refuse_only_what_they_move(platform):
     trust(False, "doubt")
     # The same stock again, and food nobody cooks with.
     oil(client, "5")
-    assert told(recorded(client, session, shown, operation="now")) == [("Butter", "100", "0")]
+    assert told(recorded(client, session, shown, operation="now")) == [("Butter", "100", "100")]
 
 
 def test_edits_decide_what_is_taken(platform):
@@ -222,14 +222,14 @@ def test_edits_decide_what_is_taken(platform):
     assert balance(client) == [("100", False)]
 
 
-def test_an_unapproved_estimate_is_skipped(platform):
+def test_a_declined_estimate_is_skipped(platform):
     client = platform.register()
     session, made = toast(client, estimated=True)
     shown = review(client, session)
     only, = lines(shown)
     assert (only["available"], only["actual"], only["needs_approval"], only["reason"]) == (
         "100", "0", True, "Estimate not approved")
-    recorded(client, session, shown)
+    recorded(client, session, shown, edits=[change(shown, accept_estimate=False)])
     assert balance(client) == [("100", True)]
     again = cook_session(client, [dish_of(made, id="dish")], "cook-second")
     shown = review(client, again, "second")
@@ -462,7 +462,9 @@ def test_history_groups_dishes_under_one_meal(platform):
     assert [entry["id"] for entry in listed()] == [record["id"], alone["id"]]
     assert listed()[0] == {"id": record["id"], "cook_session_id": session["id"], "created_at": record["created_at"],
                            "recorded_by": "alice", "meal_name": "Sunday", "deducted": True,
-                           "dish_titles": ["Pasta", "Bread"], "batch_titles": [], "partial": False}
+                           "dish_titles": ["Pasta", "Bread"], "batch_titles": [], "partial": False, "dishes": [
+                               {"scope_id": scope["scope_id"], "recipe_id": made["id"], "title": scope["title"], "rating": None, "note": None}
+                               for scope, made in zip(record["scopes"], (pasta, bread))]}
     assert [entry["id"] for entry in listed("?recipe_id=" + red["id"])] == [record["id"]]
     assert len(listed("?recipe_id=" + bread["id"])) == 2
     found = client.get(f"{RECORDS}/{record['id']}").json()
