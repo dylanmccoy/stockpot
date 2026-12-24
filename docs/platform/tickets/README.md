@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `4f8c74e`, **91 of 149 tickets merged**. None is in progress, 51 tickets are planned and seven are deferred. **[H02](H02.md), [B06](B06.md), [B13](B13.md), [B03A](B03A.md), [U02](U02.md), [T04](T04.md), [T05](T05.md), [T06](T06.md), [T01](T01.md) and [T02](T02.md) are ready.**
+At `origin/main` `84f0560`, **92 of 149 tickets merged**. None is in progress, 50 tickets are planned and seven are deferred. **[H02](H02.md), [B06](B06.md), [B03A](B03A.md), [U02](U02.md), [T04](T04.md), [T05](T05.md), [T06](T06.md), [T01](T01.md) and [T02](T02.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -196,7 +196,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [B06 — Read amounts and times inside steps](B06.md) | None | Planned |
 | [B08 — Stock levels in one tap, and undo without a reason](B08.md) | None | Merged · #380 · `8c20a31` |
 | [U01 — React 19](U01.md) | None | Merged · #376 · `1a663ff` |
-| [B13 — Read more ingredient lines with a checked backup](B13.md) | None | Planned |
+| [B13 — Read more ingredient lines with a checked backup](B13.md) | None | Merged · #387 · `84f0560` |
 | [B03A — Match foods when a recipe is saved](B03A.md) | B02, B12 | Planned |
 | [U02 — One theme and one set of parts](U02.md) | U01 | Planned |
 | [B03B — Save an import in one press](B03B.md) | B03A, B06 | Planned |
