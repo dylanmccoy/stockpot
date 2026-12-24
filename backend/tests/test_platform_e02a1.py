@@ -9,7 +9,7 @@ import pytest
 from platform_app import view_preferences
 
 from platform_app.main import create_app
-from tests.platform_fixtures import as_saved, purge_preview
+from tests.platform_fixtures import as_saved, purge_preview, recipe_of
 
 
 def register(client, name):
@@ -42,7 +42,7 @@ def pancakes():
 def create_recipe(client, headers, operation="create"):
     response = client.post("/api/recipes", headers=headers, json={"operation_id": operation, "document": pancakes()})
     assert response.status_code == 201, response.text
-    return response.json()
+    return recipe_of(response.json())
 
 
 def test_recipe_view_signed_out_is_rejected(tmp_path):

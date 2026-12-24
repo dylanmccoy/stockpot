@@ -95,7 +95,8 @@ class Kitchen:
         return self.client.get("/api/recipes/" + recipe["id"]).json()
 
     def approved(self, case, fixed=False):
-        """Save the line and choose each food it names. Wording nobody can read refuses that step."""
+        """Save the line and choose each food it names, unless saving matched it. Wording nobody can read
+        refuses that step."""
         document = {"title": "Supper", "ingredients": [{"id": "temp:line", "text": case["line"]}]}
         if fixed:
             document |= {"steps": [{"id": "temp:step", "text": "Stir."}], "engineering": {
@@ -108,12 +109,14 @@ class Kitchen:
                 food = self.food(option["food"])
                 recipe = self.read(recipe)
                 proposal = self.post(
-                    f"/api/recipes/{recipe['id']}/food-proposals", (201, 422), base_revision=recipe["revision_id"],
+                    f"/api/recipes/{recipe['id']}/food-proposals", (201, 409, 422), base_revision=recipe["revision_id"],
                     ingredient_id=recipe["document"]["ingredients"][0]["id"], rank=False,
                     choice={"requirement": position, "choice": choice})
                 if "id" in proposal:
                     self.post(f"/api/food-proposals/{proposal['id']}/approve", base_revision=recipe["revision_id"],
                               food_id=food)
+                elif proposal["detail"]["code"] == "blocked":
+                    assert proposal["detail"]["message"] == "This choice already has a food."
         return self.read(recipe)
 
     def plan(self, recipe, scale):
