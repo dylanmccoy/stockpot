@@ -116,6 +116,8 @@ def _blocked(connection, row, job):
     """Why the latest job of this review version does not allow another request, or None."""
     if not job or job["input_version"] != row["version"]:
         return None
+    if owned_jobs.waits_by_itself(job):  # It becomes the person's request.
+        return None
     if job["state"] in owned_jobs.RUNNING:
         return STOPPING if job["cancel_requested"] else ALREADY
     if job["state"] == "needs_attention":
@@ -143,11 +145,11 @@ def request(engine, actor, conversion_id, payload, provider):
         if too_long(source):
             raise HTTPException(422, TOO_LONG)
         job = conversion_jobs.latest(connection, row["household_id"], row["id"])
-        # What the app asked for by itself and has not sent yet becomes this request.
-        waiting = job and job["input_version"] == row["version"] and owned_jobs.waits_by_itself(job)
-        refusal = None if waiting else _blocked(connection, row, job)
+        refusal = _blocked(connection, row, job)
         if refusal:
             raise HTTPException(409, {"message": refusal})
+        # What the app asked for by itself and has not sent yet becomes this request.
+        waiting = job and job["input_version"] == row["version"] and owned_jobs.waits_by_itself(job)
         conversion.take_over(connection, row)
         if not waiting:
             enqueue(connection, actor, row, source, job)
@@ -193,6 +195,7 @@ def cancel(engine, actor, conversion_id, payload):
             raise HTTPException(404, "Request not found")
         if job["state"] not in owned_jobs.STOPPABLE or job["cancel_requested"]:
             raise HTTPException(409, {"message": NOTHING})
+        conversion.take_over(connection, row)
         owned_jobs.cancel(connection, household_id=row["household_id"], job_id=job["id"], now=time.time())
         conversion._observe(connection, actor, payload.operation_id, "generate_cancelled", row["id"],
                             row["base_revision"])

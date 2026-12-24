@@ -687,6 +687,25 @@ def test_asking_for_a_waiting_suggestion(bench):
     assert bench.drafts(first)[0]["provenance"]["automatic"] is True
 
 
+def test_stopping_the_request_of_a_suggestion_takes_it_over(bench):
+    recipe = bench.imported()
+    draft = bench.draft(recipe)
+    bench.cancel(draft, bench.job_of(recipe)["id"])
+    [listed] = bench.listed(recipe)
+    assert listed["id"] == draft["id"] and "automatic" not in listed["provenance"]
+    bench.change_recipe(recipe)
+    bench.tick()
+    assert len(bench.drafts()) == 1 and bench.queue.requests == []
+
+
+def test_a_waiting_suggestion_can_be_asked_for(bench):
+    draft = bench.draft(bench.imported())
+    assert (draft["local"]["can_generate"], draft["local"]["reason"]) == (True, None)
+    bench.submit()
+    draft = bench.view(draft)
+    assert (draft["local"]["can_generate"], draft["local"]["reason"]) == (False, "A request is already running.")
+
+
 def test_an_own_draft_closes_the_suggestion(bench):
     for answered in (False, True):
         recipe = bench.imported(f"Sauce {answered}")
