@@ -518,8 +518,7 @@ def test_a_written_amount_follows_the_diagram():
     for one in ("Fill the shells with 10 g butter", "Shape 10 g butter into a ball", "Place 10 g butter on a plate", "Melt 10 g butter in each pan", "Make one omelet at a time. Melt 10 g butter", "For one serving, melt 10 g butter"):
         assert reading(one, "Bake", "2", even) == [None]
     assert reading("Melt 10 g butter", "Repeat with the others", "2", even) == [None]
-    for first in ("For each cocktail, fill a shaker with ice", "Make one omelet at a time"):
-        assert reading(first, "Melt 10 g butter", "2", even) == [None]
+    assert reading("Melt 10 g butter", "Beat in the eggs, one at a time", "2", even) == ["20 g"]
 
 
 def test_a_written_amount_that_differs_wins():

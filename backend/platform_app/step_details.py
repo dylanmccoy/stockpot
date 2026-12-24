@@ -545,8 +545,6 @@ class _Recipe:
         self.repeated = {step.identity for step in self.steps[:repeating[-1]]} if repeating else set()
         partial = {place.identity for step in self.steps for place in step.amounts if place.identity} - self.accounted
         # Nothing in the recipe is more than plain cooking, and one amount at most leaves some of its line.
-        # "For each cocktail" may stand in a step of its own.
-        self.in_rounds = any(step.one_of_several for step in self.steps)
         self.plain = all(step.plain for step in self.steps) and len(partial) < 2
 
     def _draw(self, graph):
@@ -597,7 +595,7 @@ class _Recipe:
             share = drawn.factor_of_share(step.identity, terms, self.convention)
             if share is not None:
                 return share
-            return None if self.in_rounds or place.piece or repeated else drawn.common_factor()
+            return None if step.one_of_several or place.piece or repeated else drawn.common_factor()
         if identity in self.accounted or self.plain or self._most(identity, terms):
             return self.multiplier
         # What stands in one list with most of another line goes in with it, once.
