@@ -12,6 +12,7 @@ import {
   type UndoPreview,
 } from "./foodMergeEffects";
 import { capabilities } from "./PreferencesPanel";
+import { LEVELS } from "./stockLevels";
 import {
   errorText,
   isFinal,
@@ -72,7 +73,6 @@ type Answer = Record<string, string> | string | null;
 type Answers = Record<string, Answer>;
 type Parted = { source_id: string; survivor_id: string };
 
-const WORDS = ["available", "low", "out", "unknown"];
 const VALUES = ["default", "accounting_unit", "setting"];
 const NUMBER = /^(\d+(\.\d+)?|\d+\/0*[1-9]\d*)$/;
 /** What the server can keep. */
@@ -92,7 +92,7 @@ const isShares = (
   typeof answer === "object" && answer !== null;
 const fits = (share: string, unit: string) =>
   unit === "presence"
-    ? WORDS.includes(share)
+    ? share in LEVELS
     : NUMBER.test(share.trim()) && within(share.trim());
 
 const titleOf = (question: SplitQuestion) =>
@@ -485,7 +485,7 @@ function Shares({
   return (
     <>
       <span>
-        {words ? now : sum(now, unit)} now
+        {sum(now, unit)} now
         {question.estimated && " (estimated)"}
         {question.needs_count && " (needs a count)"}. When they were merged,{" "}
         {foods
@@ -520,8 +520,10 @@ function Shares({
                   }}
                 >
                   <option value="">Choose</option>
-                  {WORDS.map((word) => (
-                    <option key={word}>{word}</option>
+                  {Object.entries(LEVELS).map(([value, word]) => (
+                    <option key={value} value={value}>
+                      {word}
+                    </option>
                   ))}
                 </select>
               ) : (
