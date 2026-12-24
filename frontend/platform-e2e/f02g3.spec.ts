@@ -245,7 +245,9 @@ async function openDinner(
   await holdBack(page, hold, fail);
   await recipe.click();
   if (hold)
-    await expect.poll(() => page.evaluate(() => window.probe.held)).toBe(1);
+    await expect
+      .poll(() => page.evaluate(() => window.probe.held), { timeout: 15_000 })
+      .toBe(1);
   await expect(
     page.getByRole("heading", { name: title, exact: true }),
   ).toBeVisible();
@@ -298,10 +300,13 @@ const frames = (page: Page) =>
 /** Until every reply that nothing holds is on the page, so that only the held one can move it. */
 const settled = (page: Page) =>
   expect
-    .poll(async () => {
-      await frames(page);
-      return page.evaluate(() => window.probe.asking);
-    })
+    .poll(
+      async () => {
+        await frames(page);
+        return page.evaluate(() => window.probe.asking);
+      },
+      { timeout: 15_000 },
+    )
     .toBe(0);
 /** Every control that was ever in more than one place. */
 const moved = (page: Page) =>
@@ -357,6 +362,7 @@ for (const width of WIDTHS)
     test("past the time limit a late reply neither misplaces a tap nor moves the button used", async ({
       page,
     }) => {
+      test.slow(); // It opens the page eight times, which takes over 20 s on a busy machine.
       await start(page, width);
       const plan = page.getByRole("button", {
         name: /^(Open|Close) cooking plan$/,
