@@ -260,7 +260,7 @@ Post one PR comment per review round, and one for the attack pass if it ran.
 
 ### Python type baseline
 
-`uv run basedpyright` checks `app`, `platform_app` and `scripts`. Errors that predate the check are listed in `backend/.basedpyright/baseline.json`. Only others fail.
+`uv run basedpyright` checks `app`, `platform_app`, `platform_deploy` and `scripts`. Errors that predate the check are listed in `backend/.basedpyright/baseline.json`. Only others fail.
 
 | You see | Do |
 | --- | --- |
