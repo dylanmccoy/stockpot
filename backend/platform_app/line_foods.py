@@ -52,7 +52,7 @@ SAME_FOOD = frozenset(
     "finely freshly coarsely roughly thinly thickly lightly gently well very firmly loosely diagonally crosswise lengthwise "
     "small medium large big thick thin ripe firm raw organic whole fresh frozen dry cold cool chilled warm lukewarm boiling "
     "room temperature optional more extra removed reserved discarded only any shape size color kind and in half halves "
-    "if needed necessary frozen possible desired bone-in skin-on boneless skinless flat-leaf skin skins bone bones stem stems leaf leaves seeds tail tails tops ends "
+    "if needed necessary frozen possible desired bone-in skin-on boneless skinless flat-leaf skin skins bone bones stem stems leaf leaves seeds ribs membranes tail tails tops ends "
     "zest juice juices liquid with their its on off left inch inches pieces chunks slices strips cubes".split())
 # What follows one of these says what to do with the food, as in "cut into coins" or "plus more for dusting".
 AND_SO_ON = {"for", "into", "until", "to", "at", "about", "as", "plus", "then"}
@@ -64,7 +64,7 @@ SPOONS = {"tsp", "tbsp", "pinch", "pinches"}
 BUNCHES = {"bunch", "handful", "sprig", "stalk"}
 ITS_PEPPER = re.compile(r"(?:(?:and|freshly|ground|cracked|black)\s+)*pepper(?:\s+to\s+taste)?")  # "Salt, pepper to taste"
 CUT_UP = {"dice", "diced", "chop", "chopped", "slice", "sliced", "seeded", "cored"}
-MINCED = CUT_UP | {"mince", "minced"}
+MINCED = CUT_UP | {"mince", "minced", "torn"}
 # Names that never begin the name of another food, as "apple" begins "apple juice".
 COMPLETE = re.compile(r"salt|water|buttermilk|.+ (?:broth|stock|oil|sauce|vinegar|flour|sugar|milk|cream|yogurt|powder)")
 
@@ -168,6 +168,8 @@ def _names(name, kind, unit, preparation, words, unread):
             else ("black pepper", "bell pepper"))
     if name == "coriander" and (unit in BUNCHES or not (MINCED | {"leaf", "leaves", "stems"}).isdisjoint(words)):
         return (Name("cilantro"),), ()  # Nobody chops the ground spice.
+    if name == "coriander" and unit not in SPOONS and (unit_info(unit, "us_customary") or ("", ""))[1] == "volume":
+        return (), ("coriander", "cilantro")  # Nor does anybody measure it by the cup.
     if name == "cloves" and not MINCED.isdisjoint(words):
         return (), ("ground cloves", "garlic")
     if unit == "jar":
@@ -227,8 +229,9 @@ def asks_for(reading, requirement, position):
     bases = [f"{made} {each}".strip() for each in asked]
     if "fresh" in forms:  # A name without a form already means the fresh food.
         bases = [each for base in bases for each in (f"fresh {base}", base)]
-    # "Chopped parsley or coriander": what is done to the first may be done to both.
-    done = [action for other in choices[:place] if _shares_amount(other, choice) for action in other.get("preparation") or []]
+    # "Chopped parsley or coriander": what is said of the first may be said of both. "Finely chopped" stays in its name.
+    done = [said for other in choices[:place] if _shares_amount(other, choice)
+            for said in (other["food"], *(other.get("preparation") or []))]
     words = re.findall(r"\w+", key(" ".join([*preparation, *done, *(notes if alone else [])])))
     # The household's name for what the line says in full, as "diced tomatoes" in "2 cups diced tomatoes".
     state = choice.get("state") or ""

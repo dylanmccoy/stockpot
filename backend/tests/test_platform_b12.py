@@ -125,11 +125,11 @@ LINES_TO_FOODS = {
     "1 cup peas, split": None, "1 tsp mustard, seeds": "mustard-seeds", "1 tsp cumin, seeds": "cumin-seeds",
     "1 cup milk, if possible oat": None, "1 tsp cumin, seeds removed": "cumin", "4 large tomatoes, crushed": "tomato",
     "1 cup tomatoes, crushed": "crushed-tomatoes", "1 tbsp lemon, juice": "lemon-juice", "1 lemon, zest and juice": "lemon",
-    "Salt, pepper to taste": "salt", "1/2 tsp pepper, ground red": None, "1 can beans, kidney, drained and rinsed": "kidney-beans",
+    "Salt, pepper to taste": "salt", "1/2 tsp pepper, ground red": None, "1/2 cup coriander": None, "1 can beans, kidney, drained and rinsed": "kidney-beans",
     # words after a comma that leave the food as it is
     "1 onion, finely chopped": "onion", "2 eggs, room temperature": "egg", "1 cup flour, plus more for dusting": "flour",
     "1 cup butter, cold, cut into cubes": "butter", "1 cup butter, unsalted, softened": "unsalted-butter",
-    "1 lb shrimp, tails on": "shrimp", "1 lb ground beef, 80/20": "ground-beef", "1 lb salmon, skin on": "salmon", "1/4 cup parsley, leaves only": "parsley",
+    "1 lb shrimp, tails on": "shrimp", "1 lb ground beef, 80/20": "ground-beef", "1 lb salmon, skin on": "salmon", "1/4 cup parsley, leaves only": "parsley", "1 pepper, seeds and ribs removed": "bell-pepper",
     "2 lb chicken thighs, bone-in, skin-on": "chicken-thigh", "1 cup butter, softened": "butter",
     # a form after a comma
     "1 tsp oregano, dried": "dried-oregano", "1/2 tsp ginger, ground": "ground-ginger", "1 tsp cloves, whole": "whole-cloves",
@@ -242,7 +242,9 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
     # whole names
     ("2 tbsp olive oil or butter", "olive-oil", "butter"), ("1 onion or 2 shallots", "onion", "shallot"),
     # The unit and the preparation of the first choice count for both.
-    ("1/4 cup chopped parsley or coriander", "parsley", "cilantro"), ("1 cup chopped onion or cloves", "onion", None),
+    ("1/4 cup chopped parsley or coriander", "parsley", "cilantro"), ("1/4 cup parsley or coriander", "parsley", None),
+    ("1 tbsp finely chopped cilantro or coriander", None, "cilantro"), ("1 cup finely chopped onion or cloves", None, None),
+    ("1 tsp cumin or coriander", "cumin", "coriander"), ("1 cup chopped onion or cloves", "onion", None),
     ("1 jar salsa or tomatoes", "salsa", None), ("1 jar peaches or pears", None, None), ("1 bunch parsley or coriander", "parsley", "cilantro"),
     ("1 cup flour or cornmeal, gluten-free", None, None), ("1 cup flour or cornmeal, sifted", "flour", "cornmeal"),
     ("1 cup garlic powder or salt", "garlic-powder", "salt"), ("1 tbsp white wine or vinegar", "white-wine", None),
