@@ -450,6 +450,42 @@ test("a lost reply repeats the same save, and a refusal says why", async () => {
   expect(button("Find foods")).toBeVisible();
 });
 
+test("another food after a lost reply never says that nothing was saved", async () => {
+  const sumac = { ...zaatar, id: "s", name: "Sumac" };
+  const theirs = has("1 tbsp zaatar", "z");
+  const { user, sheet } = await choosing({
+    "GET /catalog/search?q=zaatar": found(zaatar, sumac),
+    "GET /recipes/soup": inTurn(
+      soup,
+      recipe(
+        "soup",
+        "Soup",
+        line("soup0", "1 tbsp zaatar", { interpretation: theirs }),
+      ),
+    ),
+    [SAVE]: inTurn(
+      lost,
+      refuse(409, { code: "recipe_changed", message: "Recipe changed" }),
+    ),
+  });
+  await chosen(user);
+  expect(await within(sheet).findByRole("alert")).toHaveTextContent(
+    "No answer came, so Zaatar may be saved already.",
+  );
+  await user.click(button("Choose another food"));
+  await user.click(await screen.findByRole("button", { name: "Select Sumac" }));
+  await waitFor(() =>
+    expect(within(sheet).getByRole("alert")).toHaveTextContent(
+      "Your choice of Zaatar may have been saved",
+    ),
+  );
+  await user.click(button("Save Sumac"));
+  expect(
+    await within(sheet).findByText(/^This ingredient was changed/),
+  ).toHaveTextContent("Your choice of Zaatar may have been saved");
+  expect(sheet).not.toHaveTextContent(/nothing was saved/i);
+});
+
 test("a late reply for one line does not show on another", async () => {
   let answer!: (reply: unknown) => void;
   const { user, sheet } = await choosing({
@@ -519,6 +555,57 @@ test("a food takes another name and says what it is used for", async () => {
   expect(sent(calls, "POST /catalog/foods/mint/aliases")[0].body.name).toBe(
     "Pudina",
   );
+});
+
+test("what was typed for a food never moves to another", async () => {
+  const merged = { id: "old", name: "Old mint" };
+  const { user } = visit("/foods/old", {
+    "GET /catalog/foods/old": inTurn(
+      { ...mint, merged_from: merged },
+      { ...mint, ...merged },
+    ),
+    "GET /catalog/foods/mint": mint,
+    "GET /foods/merges?food_id=mint": {
+      merges: [
+        {
+          id: "m",
+          created_at: "2026-12-23T10:00:00Z",
+          actor: "alice",
+          undone_at: null,
+          split: false,
+          source: merged,
+          survivor: { id: "mint", name: "Mint" },
+        },
+      ],
+      merges_truncated: false,
+    },
+    "POST /foods/merges/m/undo/preview": {
+      id: "m",
+      source: merged,
+      survivor: { id: "mint", name: "Mint" },
+      separable: true,
+      balances: [],
+      bindings: [],
+      blockers: [],
+      blocker_count: 0,
+      preview_digest: "d",
+    },
+    "POST /foods/merges/m/undo": { source_id: "old", survivor_id: "mint" },
+  });
+  await user.type(await screen.findByLabelText("Another name"), "Pudina");
+  await user.click(screen.getByText("Add a relationship"));
+  await user.type(screen.getByLabelText("Reason"), "Same plant");
+  await user.click(button("Past merges"));
+  await user.click(
+    await screen.findByRole("button", { name: /^Preview the undo/ }),
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Undo this merge" }),
+  );
+  expect(await title("Old mint")).toBeVisible();
+  expect(screen.getByLabelText("Another name")).toHaveValue("");
+  await user.click(screen.getByText("Add a relationship"));
+  expect(screen.getByLabelText("Reason")).toHaveValue("");
 });
 
 test("stock, units and history read as words", async () => {

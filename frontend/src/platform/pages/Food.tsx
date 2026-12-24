@@ -106,7 +106,7 @@ function OneFood({ id }: { id: string }) {
               <StockList food={data} />
               <FoodKnowledge knowledge={data.knowledge} />
             </Section>
-            <FoodNames food={data} onSaved={again} />
+            <FoodNames key={"names " + data.id} food={data} onSaved={again} />
             <Section title="Recipes with this food">
               {data.recipes.length ? (
                 <ul className="grid w-full gap-2">
@@ -123,7 +123,12 @@ function OneFood({ id }: { id: string }) {
                 <p>No recipe uses it.</p>
               )}
             </Section>
-            <Relationships food={data} dev={dev} onSaved={again} />
+            <Relationships
+              key={"relations " + data.id}
+              food={data}
+              dev={dev}
+              onSaved={again}
+            />
             <Section title="The same food twice?">
               <FoodMerge
                 key={"merge " + data.id + ended?.count}

@@ -295,7 +295,12 @@ test("gives a food a rest that is too long to type", async () => {
     screen.findByRole("button", {
       name: `Give Scallions the ${amount} g left`,
     });
-  await user.type(box("Green onions"), "100{Enter}");
+  await user.type(box("Green onions"), "100");
+  // The whole balance is no rest beside a share that was not checked yet.
+  expect(screen.queryByRole("button", { name: /^Give/ })).toBeNull();
+  await user.click(
+    screen.getByRole("button", { name: "Work out what is left" }),
+  );
   await user.click(await offer("201"));
   expect(box("Scallions")).toHaveValue("201");
   expect(box("Scallions")).toBeValid();

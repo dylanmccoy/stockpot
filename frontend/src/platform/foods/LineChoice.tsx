@@ -9,7 +9,7 @@ import { Button, buttonLook } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { Problem } from "../parts/Section";
 import { Failed, Loading } from "../parts/States";
-import { usePanelRequest, whyRefused } from "../usePanelRequest";
+import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import type { Place } from "./openLines";
 
 type Opened = {
@@ -99,6 +99,8 @@ export function LineChoice({
   const [picked, setPicked] = useState<Picked | null>(null);
   /** Someone saved the recipe after it was read here. */
   const outdated = useRef(false);
+  /** The food of a save that got no answer. The server may have it although nothing said so. */
+  const [unsure, setUnsure] = useState("");
   const { title, id } = place.recipe;
   const gone = data === GONE;
   const changed = useRef(onChanged);
@@ -130,8 +132,18 @@ export function LineChoice({
         );
         if (saved) onSaved(chosen.food.name);
       } catch (e) {
+        if (!isFinal(e)) {
+          setUnsure(chosen.food.name);
+          throw new Error(
+            `No answer came, so ${chosen.food.name} may be saved already. Save it again to be sure.`,
+          );
+        }
         if (whyRefused(e)?.code !== "recipe_changed") throw e;
         outdated.current = true;
+        if (unsure)
+          throw new Error(
+            `${title} has changed. Your choice of ${unsure} may have been saved, although no answer came. Save again to add ${chosen.food.name} if the food is still open.`,
+          );
         throw new Error(
           `Someone else changed ${title} in the meantime, so nothing was saved. Save again to add ${chosen.food.name} to the recipe as it is now.`,
         );
@@ -165,8 +177,10 @@ export function LineChoice({
       )}
       {gone && (
         <p role="status">
-          This ingredient was changed in the meantime or has its food already.
-          Nothing was saved.
+          This ingredient was changed in the meantime or has its food already.{" "}
+          {unsure
+            ? `Your choice of ${unsure} may have been saved, although no answer came. Open the recipe to see its food.`
+            : "Nothing was saved."}
         </p>
       )}
       {choice && picked && (

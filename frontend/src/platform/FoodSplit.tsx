@@ -307,6 +307,13 @@ export function FoodSplit({
     });
   }
 
+  /** Whether what is left of a balance takes these shares into account. */
+  const isCurrent = (question: BalanceQuestion) => {
+    const [now] = sendable([question], answers, rests.current);
+    const then = checked.current.find(({ id }) => id === question.id);
+    return JSON.stringify(now) === JSON.stringify(then);
+  };
+
   const ready = !!shown?.confirmable && isChecked();
 
   // A repeat of the same request is the same split, so it can follow a lost reply.
@@ -402,6 +409,7 @@ export function FoodSplit({
                     nameOf={nameOf}
                     given={answers[question.id]}
                     rest={rests.current[question.id]}
+                    current={isCurrent(question)}
                     onType={(food, value) => share(question, food, value)}
                     onRest={(food, value) => share(question, food, value, true)}
                     onCheck={check}
@@ -506,6 +514,7 @@ function Shares({
   nameOf,
   given,
   rest,
+  current,
   onType,
   onRest,
   onCheck,
@@ -515,6 +524,8 @@ function Shares({
   given: Answer | undefined;
   /** The rest that was given to a food. It may be longer than anyone could type. */
   rest?: string;
+  /** Whether `question.left` takes these shares into account. */
+  current: boolean;
   onType: (food: string, share: string) => void;
   onRest: (food: string, share: string) => void;
   onCheck: () => void;
@@ -602,23 +613,29 @@ function Shares({
       </div>
       {left !== null && (
         <span>
-          {over
-            ? `${sum(left.slice(1), unit)} too much`
-            : left === "0"
-              ? "Nothing left to assign"
-              : `${sum(left, unit)} left to assign`}
+          {!current
+            ? "What is left is not worked out yet"
+            : over
+              ? `${sum(left.slice(1), unit)} too much`
+              : left === "0"
+                ? "Nothing left to assign"
+                : `${sum(left, unit)} left to assign`}
         </span>
       )}
-      {left !== null && !over && empty.length === 1 && (
+      {left !== null && (!over || !current) && empty.length === 1 && (
         <Button
           className="justify-self-start"
           onClick={() => {
+            // Leaving the box asks for it already, unless that failed.
+            if (!current) return onCheck();
             onRest(empty[0], left);
             boxes.current[empty[0]]?.querySelector("input")?.focus();
             onCheck();
           }}
         >
-          Give {nameOf(empty[0])} the {sum(left, unit)} left
+          {current
+            ? `Give ${nameOf(empty[0])} the ${sum(left, unit)} left`
+            : "Work out what is left"}
         </Button>
       )}
     </>
