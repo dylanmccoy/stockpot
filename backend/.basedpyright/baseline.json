@@ -538,24 +538,6 @@
                 }
             }
         ],
-        "./platform_app/cards.py": [
-            {
-                "code": "reportPossiblyUnboundVariable",
-                "range": {
-                    "startColumn": 67,
-                    "endColumn": 72,
-                    "lineCount": 1
-                }
-            },
-            {
-                "code": "reportPossiblyUnboundVariable",
-                "range": {
-                    "startColumn": 89,
-                    "endColumn": 94,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./platform_app/component_batches.py": [
             {
                 "code": "reportPossiblyUnboundVariable",

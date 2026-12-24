@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Recipe } from "./api";
+import { numberChangeText, type NumberChange, type Recipe } from "./api";
 import { typedAmount } from "./readableAmount";
 import { yieldText } from "./ComponentLinks";
 import { errorText, usePanelRequest } from "./usePanelRequest";
@@ -13,11 +13,7 @@ type Revision = {
   document: Recipe["document"];
   summary: Change[];
 };
-type Change = {
-  kind: string;
-  field?: string;
-  before?: unknown;
-  after?: unknown;
+type Change = NumberChange & {
   from?: number;
   to?: number;
 };
@@ -186,20 +182,24 @@ export function HistoryPanel({
   function displayChanges(items: Change[]) {
     return items.length ? (
       <ul>
-        {items.map((change, i) => (
-          <li key={i}>
-            {change.kind} {change.field ?? ""}{" "}
-            {change.from !== undefined && "from " + (change.from + 1)}{" "}
-            {change.to !== undefined && "to " + (change.to + 1)}{" "}
-            {change.before !== undefined && describe(change.before)}{" "}
-            {change.after !== undefined && " to " + describe(change.after)}
-            {(change.field === "outputs" || change.field === "components") &&
-              change.before !== undefined &&
-              change.after !== undefined &&
-              describe(change.before) === describe(change.after) &&
-              " (link details changed)"}
-          </li>
-        ))}
+        {items.map((change, i) =>
+          numberChangeText(change) ? (
+            <li key={i}>{numberChangeText(change)}</li>
+          ) : (
+            <li key={i}>
+              {change.kind} {change.field ?? ""}{" "}
+              {change.from !== undefined && "from " + (change.from + 1)}{" "}
+              {change.to !== undefined && "to " + (change.to + 1)}{" "}
+              {change.before !== undefined && describe(change.before)}{" "}
+              {change.after !== undefined && " to " + describe(change.after)}
+              {(change.field === "outputs" || change.field === "components") &&
+                change.before !== undefined &&
+                change.after !== undefined &&
+                describe(change.before) === describe(change.after) &&
+                " (link details changed)"}
+            </li>
+          ),
+        )}
       </ul>
     ) : (
       <p>No changes.</p>

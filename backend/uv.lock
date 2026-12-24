@@ -1227,6 +1227,7 @@ name = "recipe-backend"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "extruct" },
     { name = "fastapi" },
     { name = "pillow" },
     { name = "pwdlib", extra = ["argon2"] },
@@ -1250,6 +1251,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "extruct", specifier = ">=0.18.0" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "pillow", specifier = ">=13.0.0" },
     { name = "pwdlib", extras = ["argon2"], specifier = ">=0.3.1" },

@@ -18,7 +18,7 @@ from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Observation, record
 from platform_app.refusals import refuse
 from platform_app.stages import queue_new_import, stop_import
-from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, execute, normalize,
+from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, with_empty_fields, execute, normalize,
     promote_group_labels, uid, write_recipe)
 from platform_app.stale import stale_edit
 
@@ -264,7 +264,7 @@ def review(engine, actor, import_id, payload, kind):
             raise stale_edit("import_changed", "Import changed", current_draft_id=current["draft_id"])
         if kind == "edit":
             document = normalize(payload.document, current["document"])
-            if document != current["document"]:
+            if document != with_empty_fields(current["document"]):
                 revision, timestamp = uid(), now()
                 execute(connection, "INSERT INTO import_drafts VALUES (:id, :import, :parent, :doc, :actor, :time, 'correction')",
                         id=revision, **{"import": import_id}, parent=payload.draft_id, doc=encode(document),

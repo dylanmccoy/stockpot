@@ -11,7 +11,7 @@ from pydantic import Field
 
 from platform_app import (
     challenge_decisions, components, conversion_jobs, cook_sessions, food_resolution, grocery_meals, meal_completion, meals,
-    operations, planned_meals, recipe_pictures, shopping,
+    operations, planned_meals, recipe_facts, recipe_pictures, shopping,
 )
 from platform_app.database import one
 from platform_app.observations import Observation, record
@@ -59,6 +59,10 @@ def quantity_parts(value):
     return (match.group(1), match.group(2).strip()) if match else None
 
 
+def _kind(before, after):
+    return "added" if before is None else "removed" if after is None else "replaced"
+
+
 def compare(before, after):
     def aligned(document, other):
         result = canonical_document(document)
@@ -84,14 +88,14 @@ def compare(before, after):
                         "before": before.get("engineering"), "after": after.get("engineering")})
     if before["title"] != after["title"]:
         changes.append({"kind": "title", "before": before["title"], "after": after["title"]})
+    changes += recipe_facts.changes(before, after)
     for field in components.FIELDS:
         old = {entry["id"]: entry for entry in before.get(field, [])}
         new = {entry["id"]: entry for entry in after.get(field, [])}
         for identity in {**old, **new}:
             prior, entry = old.get(identity), new.get(identity)
             if prior != entry:
-                kind = "added" if prior is None else "removed" if entry is None else "replaced"
-                changes.append({"kind": kind, "field": field, "id": identity,
+                changes.append({"kind": _kind(prior, entry), "field": field, "id": identity,
                                 **({"before": prior} if prior else {}), **({"after": entry} if entry else {})})
 
     def moved_ids(old, new):

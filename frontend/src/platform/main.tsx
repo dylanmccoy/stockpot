@@ -18,6 +18,7 @@ import {
   RequestError,
   revokeSignIn,
   SessionChangedError,
+  withFacts,
   type Document,
   type Recipe,
   type RecipeSummary,
@@ -74,6 +75,8 @@ type Screen =
 const empty = (): Document => ({
   version: 1,
   title: "",
+  servings: null,
+  total_minutes: null,
   convention: null,
   ingredient_groups: [],
   ingredients: [],
@@ -89,7 +92,10 @@ type RecipeDraft = { document: Document; reason: string };
 const recipeDraft: DraftKind<Recipe | null, RecipeDraft> = {
   scope: (recipe) => "recipe:" + (recipe?.id ?? "new"),
   revision: (recipe) => recipe?.revision_id ?? "new",
-  value: (recipe) => ({ document: recipe?.document ?? empty(), reason: "" }),
+  value: (recipe) => ({
+    document: recipe ? withFacts(recipe.document) : empty(),
+    reason: "",
+  }),
   prepare: (draft) => ({ ...draft, document: prepareDraft(draft.document) }),
   adopt: (draft, sent, saved) => ({
     ...draft,
