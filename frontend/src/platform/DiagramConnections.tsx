@@ -82,7 +82,7 @@ export function DiagramConnections({
   const [applied, setApplied] = useState(false);
   const [dropped, setDropped] = useState(false);
   const [dragged, setDragged] = useState("");
-  const dragTimer = useRef<number>();
+  const dragTimer = useRef<number>(undefined);
   useEffect(() => () => window.clearTimeout(dragTimer.current), []);
   const graph = doc.engineering;
   // Any other graph edit makes an open preview stale. A title edit does not.

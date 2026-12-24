@@ -70,7 +70,7 @@ function Gallery({
   overlayHost,
 }: {
   scope: "light" | "dark";
-  overlayHost: RefObject<HTMLDivElement>;
+  overlayHost: RefObject<HTMLDivElement | null>;
 }) {
   const toast = useToast();
   const [multiplier, setMultiplier] = useState(1);

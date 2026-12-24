@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type MutableRefObject,
-  type RefObject,
-} from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { Facts, Lines, type Attachment, type Entry } from "./BundlePanel";
 import {
   counted,
@@ -83,7 +77,7 @@ function CheckedFile({
 }: {
   name: string;
   checked: Checked;
-  heading: RefObject<HTMLHeadingElement>;
+  heading: RefObject<HTMLHeadingElement | null>;
 }) {
   return (
     <section aria-label="Cases in the file">
@@ -137,7 +131,7 @@ function OpenedNamespace({
   onClose,
 }: {
   opened: Opened;
-  heading: RefObject<HTMLHeadingElement>;
+  heading: RefObject<HTMLHeadingElement | null>;
   onClose: () => void;
 }) {
   const name = namespaceName(opened);
@@ -282,7 +276,7 @@ function ImportForm({
   onClose,
 }: {
   imported: Imported;
-  unsettled: MutableRefObject<Unsettled[]>;
+  unsettled: RefObject<Unsettled[]>;
   onClose: () => void;
 }) {
   const { upload, error, setError } = usePanelRequest();
