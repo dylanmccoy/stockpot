@@ -138,8 +138,6 @@ test("follows the device while open", async ({ page }) => {
 
 for (const [device, viewport] of Object.entries(SCREENS))
   test(`contrast, focus and target sizes · ${device}`, async ({ page }) => {
-    // Many checks of whole pages, which take about 30 seconds on a busy CI machine.
-    test.setTimeout(90_000);
     await page.setViewportSize(viewport);
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const search of PAGES) {
