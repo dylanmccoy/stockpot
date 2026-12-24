@@ -163,73 +163,107 @@ async function hold(page: Page, method: string, path: RegExp) {
   return { sent, release };
 }
 
-test("every address survives back, forward, reload and a new tab", async ({
-  signedInPage: page,
-  context,
-}) => {
-  test.slow();
+const GROUPS = [
+  "recipes",
+  "one recipe",
+  "imports and images",
+  "meals and shopping",
+  "stock and cooking",
+  "the rest",
+] as const;
+type Address = [address: string, shown: (on: Page) => Locator];
+/** Every address with a page, and what shows that the page is in. */
+async function addresses(page: Page) {
   const { soup, meal, forSoup, cook } = await household(page);
   const session = await cook();
   const { source, card } = await sources(page);
   const recipe = "/recipes/" + soup.id;
-  const pages: Array<[address: string, shown: (on: Page) => Locator]> = [
-    ["/recipes", (on) => button(on, "Soup")],
-    ["/recipes/new", (on) => heading(on, "New recipe")],
-    ["/recipes/import-text", (on) => on.getByLabel("Recipe YAML document")],
-    [recipe, (on) => button(on, "Edit recipe")],
-    [recipe + "/edit", (on) => heading(on, "Edit recipe")],
-    [recipe + "/history", (on) => on.getByLabel("Variant title")],
-    [recipe + "/convert", (on) => heading(on, "Convert Soup")],
-    [
-      recipe + "/edit-text?format=json",
-      (on) => on.getByLabel("Recipe JSON document"),
+  const groups: Record<(typeof GROUPS)[number], Address[]> = {
+    recipes: [
+      ["/recipes", (on) => button(on, "Soup")],
+      ["/recipes/new", (on) => heading(on, "New recipe")],
+      ["/recipes/import-text", (on) => on.getByLabel("Recipe YAML document")],
     ],
-    [recipe + "/export?format=yaml", (on) => on.getByText("title: Soup")],
-    ["/imports", (on) => on.getByLabel("Public recipe URL")],
-    ["/imports/" + source.id, (on) => on.getByLabel("Ingredient 1")],
-    ["/images", (on) => heading(on, "Saved images")],
-    ["/images/" + card.id, (on) => on.getByLabel("Transcription")],
-    ["/meals", (on) => button(on, "New meal")],
-    ["/meals/new", (on) => on.getByLabel("Add a dish")],
-    ["/meals/" + meal.id, (on) => on.getByLabel("Meal name")],
-    ["/shopping", (on) => on.getByRole("link", { name: "Sunday" })],
-    ["/shopping/" + forSoup.id, (on) => list(on)],
-    ["/stock", (on) => heading(on, "Food stock")],
-    ["/cooking", (on) => button(on, /^Resume Soup/)],
-    ["/cooking/" + session.id, (on) => heading(on, "Cooking Soup")],
-    ["/foods", (on) => heading(on, "Food catalog")],
-    ["/account", (on) => heading(on, "Account")],
-    ["/preferences", (on) => heading(on, "Learning preferences")],
-    ["/evaluations", (on) => heading(on, "Evaluation runs")],
-  ];
-  const opens = async (
-    on: Page,
-    [address, shown]: (typeof pages)[number],
-    how: string,
-  ) => {
-    await expect(shown(on).first(), `${how} ${address}`).toBeVisible();
-    expect(at(on), how).toBe(address);
+    "one recipe": [
+      [recipe, (on) => button(on, "Edit recipe")],
+      [recipe + "/edit", (on) => heading(on, "Edit recipe")],
+      [recipe + "/history", (on) => on.getByLabel("Variant title")],
+      [recipe + "/convert", (on) => heading(on, "Convert Soup")],
+      [
+        recipe + "/edit-text?format=json",
+        (on) => on.getByLabel("Recipe JSON document"),
+      ],
+      [recipe + "/export?format=yaml", (on) => on.getByText("title: Soup")],
+    ],
+    "imports and images": [
+      ["/imports", (on) => on.getByLabel("Public recipe URL")],
+      ["/imports/" + source.id, (on) => on.getByLabel("Ingredient 1")],
+      ["/images", (on) => heading(on, "Saved images")],
+      ["/images/" + card.id, (on) => on.getByLabel("Transcription")],
+    ],
+    "meals and shopping": [
+      ["/meals", (on) => button(on, "New meal")],
+      ["/meals/new", (on) => on.getByLabel("Add a dish")],
+      ["/meals/" + meal.id, (on) => on.getByLabel("Meal name")],
+      ["/shopping", (on) => on.getByRole("link", { name: "Sunday" })],
+      ["/shopping/" + forSoup.id, (on) => list(on)],
+    ],
+    "stock and cooking": [
+      ["/stock", (on) => heading(on, "Food stock")],
+      ["/cooking", (on) => button(on, /^Resume Soup/)],
+      ["/cooking/" + session.id, (on) => heading(on, "Cooking Soup")],
+    ],
+    "the rest": [
+      ["/foods", (on) => heading(on, "Food catalog")],
+      ["/account", (on) => heading(on, "Account")],
+      ["/preferences", (on) => heading(on, "Learning preferences")],
+      ["/evaluations", (on) => heading(on, "Evaluation runs")],
+    ],
   };
-  for (const entry of pages) {
-    await page.goto(entry[0]);
-    await opens(page, entry, "opened");
-    await page.reload();
-    await opens(page, entry, "reloaded");
-  }
-  for (const entry of pages.slice(0, -1).reverse()) {
-    await page.goBack();
-    await opens(page, entry, "back to");
-  }
-  for (const entry of pages.slice(1)) {
-    await page.goForward();
-    await opens(page, entry, "forward to");
-  }
+  const linked = [recipe, "/meals/" + meal.id, "/shopping/" + forSoup.id];
+  return { groups, linked };
+}
+
+async function opens(on: Page, [address, shown]: Address, how: string) {
+  await expect(shown(on).first(), `${how} ${address}`).toBeVisible();
+  expect(at(on), how).toBe(address);
+}
+
+for (const group of GROUPS)
+  test(`every address survives back, forward and reload · ${group}`, async ({
+    signedInPage: page,
+  }) => {
+    const pages = (await addresses(page)).groups[group];
+    for (const entry of pages) {
+      await page.goto(entry[0]);
+      await opens(page, entry, "opened");
+      await page.reload();
+      await opens(page, entry, "reloaded");
+    }
+    for (const entry of pages.slice(0, -1).reverse()) {
+      await page.goBack();
+      await opens(page, entry, "back to");
+    }
+    for (const entry of pages.slice(1)) {
+      await page.goForward();
+      await opens(page, entry, "forward to");
+    }
+  });
+
+test("the address of a recipe, a meal and a list opens in a new tab", async ({
+  signedInPage: page,
+  context,
+}) => {
+  const { groups, linked } = await addresses(page);
+  const pages = Object.values(groups).flat();
   const tab = await context.newPage();
-  for (const entry of pages.filter(([address]) =>
-    [recipe, "/meals/" + meal.id, "/shopping/" + forSoup.id].includes(address),
-  )) {
-    await tab.goto(entry[0]);
-    await opens(tab, entry, "in a new tab");
+  for (const address of linked) {
+    await tab.goto(address);
+    await opens(
+      tab,
+      pages.find(([own]) => own === address)!,
+      "in a new tab",
+    );
   }
 });
 
@@ -597,19 +631,34 @@ test("stock is claimed only once confirmed", async ({ signedInPage: page }) => {
   await expect(list(page).getByText(/Received so far/)).toBeVisible();
 });
 
-test("signing out clears drafts on every page", async ({ page }) => {
-  test.slow();
-  const owner = "owner_" + randomUUID();
-  await page.goto("/");
-  await enter(page, owner, true);
-  const { soup, meal, forSoup } = await household(page);
-  for (const [address, label, typed] of [
-    ["/recipes/new", "Title", "Private words"],
-    [`/recipes/${soup.id}/edit`, "Title", "Private words"],
-    ["/meals/new", "Meal name", "Private words"],
-    ["/meals/" + meal.id, "Meal name", "Private words"],
-    ["/shopping/" + forSoup.id, /^Purchase amount/, "987654"],
-  ] as const) {
+const DRAFTS = [
+  "new recipe",
+  "recipe",
+  "new meal",
+  "meal",
+  "shopping list",
+] as const;
+for (const draft of DRAFTS)
+  test(`signing out clears drafts on every page · ${draft}`, async ({
+    page,
+  }) => {
+    const owner = "owner_" + randomUUID();
+    await page.goto("/");
+    await enter(page, owner, true);
+    const { soup, meal, forSoup } = await household(page);
+    const [address, label, typed] = (
+      {
+        "new recipe": ["/recipes/new", "Title", "Private words"],
+        recipe: [`/recipes/${soup.id}/edit`, "Title", "Private words"],
+        "new meal": ["/meals/new", "Meal name", "Private words"],
+        meal: ["/meals/" + meal.id, "Meal name", "Private words"],
+        "shopping list": [
+          "/shopping/" + forSoup.id,
+          /^Purchase amount/,
+          "987654",
+        ],
+      } as const
+    )[draft];
     await page.goto(address);
     const field = page.getByLabel(label);
     await field.fill(typed);
@@ -625,10 +674,16 @@ test("signing out clears drafts on every page", async ({ page }) => {
     expect(await storedText(page)).not.toContain(typed);
     await button(page, "Sign out").click();
     await enter(page, owner);
-  }
-});
+  });
 
-/** The pages made of the new parts, with their address and what shows that they are in. */
+const NEW_PAGES = [
+  "an error",
+  "Shopping",
+  "a list",
+  "no such page",
+  "no such recipe",
+] as const;
+/** `NEW_PAGES`, made of the new parts, with their address and what shows that they are in. */
 async function newPages(page: Page) {
   const { soup, forSoup, cook } = await household(page);
   await cook();
@@ -724,14 +779,14 @@ test("the new pages follow the device", async ({ signedInPage: page }) => {
   await expect.poll(() => background(page)).toBe("rgb(249, 250, 246)");
 });
 
-for (const [device, viewport] of Object.entries(SCREENS))
-  test(`contrast, focus, names and target sizes · ${device}`, async ({
-    signedInPage: page,
-  }) => {
-    test.slow();
-    await page.setViewportSize(viewport);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    for (const [address, shown] of await newPages(page)) {
+for (const [device, viewport] of Object.entries(SCREENS)) {
+  for (const [index, name] of NEW_PAGES.entries())
+    test(`contrast, focus, names and target sizes · ${device} · ${name}`, async ({
+      signedInPage: page,
+    }) => {
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const [address, shown] = (await newPages(page))[index];
       await page.goto(address);
       await expect(shown).toBeVisible();
       await expect(resume(page)).toBeVisible();
@@ -742,8 +797,14 @@ for (const [device, viewport] of Object.entries(SCREENS))
         .locator("a, button, input, select")
         .all())
         await expect(control).toHaveAccessibleName(/\S/);
-    }
-    // The menu on an old screen.
+    });
+
+  test(`target sizes of the menu on an old screen · ${device}`, async ({
+    signedInPage: page,
+  }) => {
+    await page.setViewportSize(viewport);
+    const { cook } = await household(page);
+    await cook();
     await page.goto("/stock");
     await expect(resume(page)).toBeVisible();
     for (const control of [
@@ -757,6 +818,7 @@ for (const [device, viewport] of Object.entries(SCREENS))
       expect(width).toBeGreaterThanOrEqual(24);
     }
   });
+}
 
 test("by keyboard", async ({ signedInPage: page }) => {
   await household(page);

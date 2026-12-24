@@ -226,10 +226,8 @@ test("a conversion saved without a reply keeps later edits and reopens as saved"
   await label.fill("Melt slowly");
   await save.click();
   await expect(page.getByRole("alert").first()).toBeVisible();
+  // The address opens the review again, which sends the same save first.
   await page.reload();
-  await openLibrary(page);
-  await page.getByRole("button", { name: "Butter sauce" }).click();
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
   await expect(page.getByText("Draft · saved version 4")).toBeVisible();
   await expect(label).toHaveValue("Melt slowly");
   await expect(elsewhere).toHaveCount(0);
