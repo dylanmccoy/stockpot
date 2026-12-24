@@ -118,10 +118,15 @@ LINES_TO_FOODS = {
     "1 pepper, red": "red-bell-pepper", "1 cup sugar, brown": "brown-sugar", "2 potatoes, sweet": "sweet-potato",
     "2 cups flour, almond": "almond-flour", "1 cup milk, coconut": "coconut-milk", "1 cup cream, sour": "sour-cream",
     "1 can beans, black": "black-beans", "1 tsp pepper, white, ground": "white-pepper",
-    "2 cups flour, rice": None, "1 cup rice, wild": None,
+    "2 cups flour, rice": None, "1 cup rice, wild": None, "1 tsp pepper, red": None, "2 peppers, hot": None,
+    "2 cups flour, gluten-free": None, "1 cup flour, gluten free blend": None, "1 cup flour, sifted gluten-free": None,
+    "1 cup milk, full fat coconut": None, "1 cup milk, dairy-free": None, "1 cup peas, black-eyed": None,
+    "1 tsp salt, seasoned": None, "1 cup corn, creamed": None, "2 apples, green": None,
+    "1/2 tsp pepper, ground red": None, "1 can beans, kidney, drained and rinsed": "kidney-beans",
     # words after a comma that leave the food as it is
     "1 onion, finely chopped": "onion", "2 eggs, room temperature": "egg", "1 cup flour, plus more for dusting": "flour",
-    "2 apples, green": "apple", "1 lb salmon, skin on": "salmon", "1/4 cup parsley, leaves only": "parsley",
+    "1 cup butter, cold, cut into cubes": "butter", "1 cup butter, unsalted, softened": "unsalted-butter",
+    "1 lb shrimp, tails on": "shrimp", "1 lb ground beef, 80/20": "ground-beef", "1 lb salmon, skin on": "salmon", "1/4 cup parsley, leaves only": "parsley",
     "2 lb chicken thighs, bone-in, skin-on": "chicken-thigh", "1 cup butter, softened": "butter",
     # a form after a comma
     "1 tsp oregano, dried": "dried-oregano", "1/2 tsp ginger, ground": "ground-ginger", "1 tsp cloves, whole": "whole-cloves",
@@ -233,6 +238,10 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
     ("1 cup milk or heavy cream", None, "heavy-cream"),  # A miss: nothing proves that milk stands by itself.
     # whole names
     ("2 tbsp olive oil or butter", "olive-oil", "butter"), ("1 onion or 2 shallots", "onion", "shallot"),
+    # The unit of the first choice counts for both.
+    ("1 jar salsa or tomatoes", "salsa", None), ("1 jar peaches or pears", None, None), ("1 bunch parsley or coriander", "parsley", "cilantro"),
+    ("1 cup flour or cornmeal, gluten-free", None, None), ("1 cup flour or cornmeal, sifted", "flour", "cornmeal"),
+    ("1 cup garlic powder or salt", "garlic-powder", "salt"), ("1 tbsp white wine or vinegar", "white-wine", None),
     ("1 cup walnuts or pecan halves", "walnuts", "pecans"), ("1 tsp each salt and black pepper", "salt", "pepper"),
     ("1 cup water or chicken broth", "tap-water", "chicken-broth"),
     # pepper takes its count from the first choice
@@ -298,6 +307,8 @@ def test_a_comparison_reads_the_words_around_the_name(kitchen):
     # Nothing is exact here, so a person picks from what it may mean.
     assert {"food:pepper", "food:bell-pepper"} <= compare("1 cup pepper")[2].keys()
     assert {"food:red-bell-pepper", "food:red-pepper-flakes", "food:cayenne-pepper"} <= compare("1 tsp red pepper")[2].keys()
+    assert "food:canned-tuna" in compare("2 cans tuna in water")[2]
+    assert "exact" not in compare("1 cup flour, gluten-free")[2].values()
     marzano = kitchen.food("San Marzano tomatoes")
     assert compare("1 can tomatoes")[2].keys() == {
         marzano, "food:crushed-tomatoes", "food:canned-diced-tomatoes", "food:whole-peeled-tomatoes"}

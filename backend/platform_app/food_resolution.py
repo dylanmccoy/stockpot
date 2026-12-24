@@ -227,7 +227,7 @@ class Foods:
             if kept:
                 found = {food for food in found if self.foods[food]["category_id"] in SOLD_IN_JARS}
             if found:
-                return found
+                return set() if any(self.exact(other) - found for other in asked.unless) else found
         if asked.names:
             return set()
         # Every meaning that the wording leaves open is the same food, as in "ground cumin or coriander".
@@ -290,7 +290,9 @@ def _shortlist(connection, household, asked):
     foods = Foods(connection, household)
     candidates, excluded, substitutes = [], [], []
     exact, meant = foods.understood(asked)
-    words, near = set(asked.wanted.split()), {found["id"]: found for found in catalog.search(connection, household, asked.wanted)}
+    words = set(asked.wanted.split())
+    near = {found["id"]: found for wording in {asked.wanted, *([f"canned {asked.name}"] if asked.canned else [])}
+            for found in catalog.search(connection, household, wording)}
     # A line can ask for a food by another name than it is written, as "1 can tomatoes" does.
     for identity in sorted(exact | meant | {r["source_id"] for r in foods.relations if r["target_id"] in exact}):
         near.setdefault(identity, {**foods.foods[identity], "score": 1.0})
