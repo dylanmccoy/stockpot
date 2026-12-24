@@ -186,6 +186,37 @@ test("a review is edited, recorded once and shown as its record", async () => {
   expect(screen.queryByRole("button", { name: /Abandon|Record/ })).toBeNull();
 });
 
+test("declines an estimate that is not accepted", async () => {
+  const guess = (line_id: string) =>
+    line({ line_id, estimated: true, needs_approval: true, actual: "0" });
+  const { calls, user } = await reviewed({
+    [REVIEW]: review(
+      "r",
+      [guess("butter"), line({ line_id: "exact" })],
+      [guess("butter")],
+    ),
+    [COMPLETE]: done,
+  });
+  await user.click(
+    screen.getByRole("checkbox", { name: /^Accept the estimate .*Dish 2/ }),
+  );
+  await user.click(button("Record this meal"));
+  await screen.findByText(/^The meal is recorded/);
+  expect(sent(calls, COMPLETE)[0].body.edits).toEqual(
+    [
+      ["one", false],
+      ["two", true],
+    ].map(([scope_id, accept_estimate]) => ({
+      scope_id,
+      line_id: "butter",
+      amount: null,
+      skip: false,
+      accept_estimate,
+      note: "",
+    })),
+  );
+});
+
 test("a rounded amount left alone is not an edit", async () => {
   const exact = "473176473/1000000";
   const { calls, user } = await reviewed({
