@@ -127,7 +127,7 @@ class _Checked:
                 "unsure": [*self.unsure.values()]}
 
 
-def _place(path, ingredient_id=None):
+def _place(path, ingredient_id=None) -> dict:
     return {"path": [*path], "ingredient_id": ingredient_id}
 
 
@@ -172,9 +172,9 @@ def _judge(plan, remarks):
             found.doubt(path[-1], need.name, [_place(path)])
         elif need.optional and need.accepts:
             continue
-        elif need.sort in (HAD, LOW, MISSING):
-            source = sources[batch_at.get(path)]
-            line = next(each for each in source["requirements"] if each["id"] == need.checked_as[2])
+        elif need.checked_as and need.sort in (HAD, LOW, MISSING):
+            _, batch_id, requirement_id = need.checked_as
+            line = next(each for each in sources[batch_id]["requirements"] if each["id"] == requirement_id)
             asked = line["source_choice"].get("food_id") or need.food_id
             if need.sort == MISSING:
                 found.lack(need.food_id, asked, [_place(cover["path"], need.ingredient_id) for cover in need.covers])

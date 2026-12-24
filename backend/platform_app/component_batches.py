@@ -170,7 +170,9 @@ class Household:
         return self._documents[(recipe_id, revision_id)]
 
     def head(self, recipe_id):
-        return self._recipe(recipe_id)["head_id"]
+        recipe = self._recipe(recipe_id)
+        assert recipe, "A linked revision was found, so its recipe exists"
+        return recipe["head_id"]
 
     def state(self, recipe_id, revision_id, output_id):
         """E04A1's flags and snapshots for one reviewed pin."""
