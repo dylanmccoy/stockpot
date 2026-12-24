@@ -446,9 +446,10 @@ def test_a_hostile_page_is_read_in_time():
 
 # --- Credentials --------------------------------------------------------------
 
-def test_a_value_in_a_style_is_no_selector():
+@pytest.mark.parametrize("body", ['{content:"hunter2hunter2"}', "{hunter2hunter2", "{color:red;hunter2hunter2}", "{content:hunter2hunter2}"])
+def test_a_value_in_a_style_is_no_selector(body):
     with pytest.raises(ValueError, match="credential"):
-        capture.check_secrets('<style>.show-password::after{content:"hunter2hunter2"}</style>', "text/html")
+        capture.check_secrets(f"<style>.show-password::after{body}</style>", "text/html")
 
 
 def uploaded(extra):

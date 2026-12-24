@@ -19,6 +19,7 @@ from platform_app.text_repair import repaired
 
 NEAR = 8  # Spans between two lines of one list, such as a heading, a picture's text and an advertisement.
 WORK = 300_000  # Comparisons for one page, so that a hostile page cannot take minutes.
+# A text that is only an amount, such as "2 1/2 cups", "ca. 200 g" or "1 can (400 g)".
 AMOUNT = re.compile(r"(?:(?:ca|about|approx|circa)\W+)?\d[\d\s/.,x–-]*(?:[^\W\d_]+(?:\([^()]*\))?[\s.,]*){0,2}(?:\([^()]*\))?\W*")
 # "Step 1", "Schritt 01" and "Étape 2:", or only a number.
 STEP_WORD = r"(?:step|schritt|stap|[ée]tape|steg|paso|passo|passaggio|trinn|trin|krok|vaihe|lépés)"
@@ -31,6 +32,7 @@ LEADING_NUMBER = re.compile(r"\W*(?:[^\W\d_]{2,12}\s)?(\d{1,2})\s*[.):]")
 # A word before the method, as in "Method: stir well".
 NAME = re.compile(r"[^:.!?]{2,80}:\s*")
 LEAD = re.compile(r"[^\W\d_][^:.!?\d]{1,30}:\s*")
+# A word that makes numbers a time, as in "Cook Time 20 mins".
 MINUTES = re.compile(r"\b(?:h|hrs?|hours?|m|mins?|minutes?|minuten|minuter|minuti|minutos|secs?|seconds?|std|stunden?|sek|(?:cook|prep|rest)\w*\s+time|(?:cook|prep):|"
                      r"total|time)(?:\b|(?<=:))", re.I)
 # The headings of kitchen tools. No food has one of these names.
@@ -102,6 +104,7 @@ def _one_part_moved(one, other):
 
 # One line from several parts
 
+# What stands before a line of a list: "- ", "▢" or "1. ".
 MARK = re.compile(r"^(?:[-*•]\s+|[▢☐□]\s*|\d+[.)]\s+|\d{1,2}[.)](?=[^\W\d_]))")
 
 
@@ -443,10 +446,14 @@ def _more_sections(spans, label, start, first, last):
 
 # What is not the recipe
 
+def heads_tools(heading):
+    """Whether a heading is surely one of kitchen tools."""
+    return bool(TOOLS.fullmatch(heading.strip(" :.!*")))
+
+
 def names_tools(heading):
     """Whether a heading is one of kitchen tools, or of things that are mostly tools."""
-    name = heading.strip(" :.!*")
-    return bool(TOOLS.fullmatch(name) or EXTRAS.fullmatch(name))
+    return heads_tools(heading) or bool(EXTRAS.fullmatch(heading.strip(" :.!*")))
 
 
 def tools(spans, texts):
@@ -458,7 +465,7 @@ def tools(spans, texts):
     below, unsure, elsewhere, inside, under = set(), set(), set(), False, None
     for span in spans:
         text = repaired(span["text"])
-        if TOOLS.fullmatch(text.strip(" :.!*")):
+        if heads_tools(text):
             inside, under = True, "heading"
             continue
         if span["kind"] == "heading" or key(text) in ENDS_TOOLS:
@@ -502,7 +509,7 @@ def without_tools(page):
     """The page's lines without the first list under a heading of tools. Below it there can be food again."""
     result, first = [], {}
     for each in page:
-        if not each.group or not TOOLS.fullmatch(each.group.strip(" :")):
+        if not each.group or not heads_tools(each.group):
             result.append(each)
         elif first.setdefault(each.group, each.list) != each.list or each.list is None:
             result.append(each._replace(group=None))
@@ -615,6 +622,7 @@ def _in_the_same_words(data, page):
     return [{**each, "text": better.get(each["text"], each["text"])} for each in data], result
 
 
+# An amount that stands in its line twice, as in "2 cups 2 cups flour".
 SECOND_AMOUNT = re.compile(r"(?P<amount>\d[\d/.,]*(?:\s+\d+/\d+)?)(?P<unit>(?:\s*[^\W\d_]+\.?)?)\s+(?P=amount)(?=\s)(?P<rest>.*)", re.S)
 
 
@@ -827,7 +835,7 @@ def beside(spans, lines, *, steps):
     listed = 2 * sum(spans[n]["kind"] == "item" for n in own) > len(own)
     for span in spans[min(own):last + 1 + NEAR]:
         place, text = span["locator"], span["text"][:card_lines.LONGEST]
-        if place > last and (span["kind"] == "heading" or TOOLS.fullmatch(text.strip(" :.!*")) or card_lines.OTHER_SECTION.search(text)):
+        if place > last and (span["kind"] == "heading" or heads_tools(text) or card_lines.OTHER_SECTION.search(text)):
             break
         if span["kind"] != "text" or place in own or span.get("button") or span.get("caption"):
             continue

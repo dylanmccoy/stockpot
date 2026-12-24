@@ -457,7 +457,7 @@ def _across_tools(cards):
     result = []
     for card in cards:
         before = result[-1] if result else None
-        if before and page_lines.TOOLS.fullmatch(card["title"].strip(" :")) and (
+        if before and page_lines.heads_tools(card["title"]) and (
                 not before["parts"]["steps"] and not card["parts"]["ingredients"]):
             before["parts"]["steps"] = card["parts"]["steps"]
             before["locators"] += [entry for entry in card["locators"] if entry["field"] != "title"]

@@ -36,12 +36,12 @@ ASSIGNMENT = re.compile(
 # The class of a button that shows a password: `.show-password::after{`. Only in a style, where it is no value.
 STYLE = re.compile(r"(<style\b[^<>]*>)([^<]*)(?=</style\s*>)", re.I)
 SHOW_PASSWORD = re.compile(r"(\.[a-z][a-z-]*-password)::?(?:after|before)(?=\s*(?:,|$))")
-# What such a rule shows can be a password itself.
-SHOWN_WORD = re.compile(r"""["'][^"']*[\w-]{8}|content:\s*[\w-]{8}""")
+# What such a rule shows can be a password itself, and so can a word that is no property.
+SHOWN_WORD = re.compile(r"""["'][^"']*[\w-]{8}|content:\s*[\w-]{8}|(?:^|;)\s*(?![\w-]+\s*:)[^\s;]{8}""")
 
 
 def _without_selectors(style):
-    """A style without the names of such buttons, except in a rule that shows a word of 8 characters."""
+    """A style without the names of such buttons, except in a rule that can hold a password."""
     rules = []
     for rule in style.split("}"):
         names, brace, body = rule.rpartition("{")
