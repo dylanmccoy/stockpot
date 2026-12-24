@@ -1,0 +1,81 @@
+import { Dialog as BaseDialog } from "@base-ui/react/dialog";
+import { cva } from "class-variance-authority";
+import type { ReactElement, ReactNode } from "react";
+import { Button } from "./Button";
+
+const popup = cva(
+  "fixed z-50 flex flex-col gap-4 overflow-y-auto border-edge bg-raised p-5 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0",
+  {
+    variants: {
+      side: {
+        middle:
+          "inset-x-4 inset-y-0 m-auto h-fit max-h-dvh max-w-dialog rounded-xl border",
+        // From the bottom on a phone, from the right on a desktop.
+        edge: "inset-x-0 bottom-0 max-h-10/12 rounded-t-xl border-t md:inset-y-0 md:right-0 md:left-auto md:max-h-none md:w-dialog md:rounded-none md:border-t-0 md:border-l motion-safe:duration-slow motion-safe:max-md:data-ending-style:translate-y-10 motion-safe:max-md:data-starting-style:translate-y-10 motion-safe:md:data-ending-style:translate-x-10 motion-safe:md:data-starting-style:translate-x-10",
+      },
+    },
+  },
+);
+
+type Props = {
+  title: string;
+  /** What will happen, read out together with the title. */
+  description?: ReactNode;
+  children?: ReactNode;
+  /** The buttons at the end. Wrap the one that only closes in `Close`. */
+  actions?: ReactNode;
+  /** The button that opens it. Leave it out when `open` is set from elsewhere. */
+  trigger?: ReactElement;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+};
+
+function Popup({
+  side,
+  title,
+  description,
+  children,
+  actions,
+  trigger,
+  open,
+  onOpenChange,
+}: Props & { side: "middle" | "edge" }) {
+  return (
+    <BaseDialog.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
+      {trigger && <BaseDialog.Trigger render={trigger} />}
+      <BaseDialog.Portal>
+        <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-backdrop motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0" />
+        <BaseDialog.Popup data-ui className={popup({ side })}>
+          <div className="flex items-start justify-between gap-4">
+            <BaseDialog.Title className="py-2 text-xl leading-snug font-bold">
+              {title}
+            </BaseDialog.Title>
+            <Close>
+              <Button look="bare" icon aria-label="Close">
+                ×
+              </Button>
+            </Close>
+          </div>
+          {description && (
+            <BaseDialog.Description>{description}</BaseDialog.Description>
+          )}
+          {children}
+          {actions && (
+            <div className="flex flex-wrap justify-end gap-2">{actions}</div>
+          )}
+        </BaseDialog.Popup>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
+  );
+}
+
+/** A question that has to be answered first. Escape and a press outside mean no. */
+export const Dialog = (props: Props) => <Popup {...props} side="middle" />;
+
+/** More about one thing, beside the page. */
+export const Sheet = (props: Props) => <Popup {...props} side="edge" />;
+
+/** Makes the button inside it close the dialog or sheet. */
+export const Close = ({ children }: { children: ReactElement }) => (
+  <BaseDialog.Close render={children} />
+);
