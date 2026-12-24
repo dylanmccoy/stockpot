@@ -1,7 +1,7 @@
-"""Start, read, check, schedule, pause and abandon a cook session, report its tasks and run its timers."""
+"""Start, read, check, move, schedule, pause and abandon a cook session, report its tasks and run its timers."""
 from fastapi import Depends
 
-from platform_app import cook_sessions
+from platform_app import cook_sessions, cook_start
 from platform_app.database import read_transaction
 
 
@@ -9,11 +9,11 @@ def install(app, authenticate, engine, clock):
     @app.get("/api/cook-sessions")
     def list_cook_sessions(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return {"cook_sessions": cook_sessions.list_active(connection, actor)}
+            return cook_sessions.list_active(connection, actor, clock)
 
     @app.post("/api/cook-sessions", status_code=201)
-    def start_cook_session(payload: cook_sessions.Start, actor=Depends(authenticate)):
-        return cook_sessions.start(engine, actor, payload, clock)
+    def start_cook_session(payload: cook_start.Start, actor=Depends(authenticate)):
+        return cook_start.start(engine, actor, payload, clock)
 
     @app.get("/api/cook-sessions/{cook_session_id}")
     def get_cook_session(cook_session_id: str, actor=Depends(authenticate)):
@@ -35,6 +35,14 @@ def install(app, authenticate, engine, clock):
     @app.post("/api/cook-sessions/{cook_session_id}/resume")
     def resume_cook_session(cook_session_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
         return cook_sessions.resume(engine, actor, cook_session_id, payload, clock)
+
+    @app.post("/api/cook-sessions/{cook_session_id}/move")
+    def move_to_step(cook_session_id: str, payload: cook_sessions.Move, actor=Depends(authenticate)):
+        return cook_sessions.move(engine, actor, cook_session_id, payload, clock)
+
+    @app.post("/api/cook-sessions/{cook_session_id}/still-cooking")
+    def keep_cooking(cook_session_id: str, payload: cook_sessions.StillCooking, actor=Depends(authenticate)):
+        return cook_sessions.still_cooking(engine, actor, cook_session_id, payload, clock)
 
     @app.put("/api/cook-sessions/{cook_session_id}/schedule")
     def schedule_cook_session(cook_session_id: str, payload: cook_sessions.Schedule, actor=Depends(authenticate)):
