@@ -192,7 +192,7 @@ const CHOICE = {
   "POST /ingredients/interpret": reading("1 tbsp zaatar", "zaatar"),
   "GET /catalog/search?q=zaatar": found(zaatar),
 };
-/** Opens the choice for zaatar in the first line of Soup and searches there. */
+/** Opens the choice for zaatar in the first line of Soup, which searches for it at once. */
 async function choosing(routes: Record<string, unknown> = {}) {
   const shown = visit("/foods", { ...CHOICE, ...routes });
   await shown.user.click(await screen.findByRole("button", { name: "zaatar" }));
@@ -202,7 +202,6 @@ async function choosing(routes: Record<string, unknown> = {}) {
   return { ...shown, sheet };
 }
 async function chosen(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "Find foods" }));
   await user.click(
     await screen.findByRole("button", { name: "Select Zaatar" }),
   );
@@ -308,6 +307,7 @@ test("a food chosen for a line saves as the recipe editor saves it", async () =>
   );
   await user.click(button("Review interpretation"));
   await user.click(await screen.findByText("Resolve with catalog"));
+  await user.click(button("Find foods"));
   await chosen(user);
   await user.click(button("Apply interpretation"));
   expect(document.ingredients[0].interpretation).toEqual(
@@ -341,7 +341,6 @@ test("a substitution asks first and saves both amounts", async () => {
     "GET /catalog/search?q=zaatar": found(sumac),
     [SAVE]: soup,
   });
-  await user.click(await screen.findByRole("button", { name: "Find foods" }));
   await user.click(
     await screen.findByRole("button", { name: "Substitute Sumac for Zaatar" }),
   );
@@ -554,7 +553,7 @@ test("stock, units and history read as words", async () => {
   ).toBeInTheDocument();
   expect(
     screen.getByText(
-      `recalibrate · A little · ${new Date(at).toLocaleString()}`,
+      `Counted · now A little · ${new Date(at).toLocaleString()}`,
     ),
   ).toBeInTheDocument();
 });

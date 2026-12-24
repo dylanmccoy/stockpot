@@ -124,10 +124,8 @@ function NewRelationship({
         value={kind}
         onChange={(e) => setKind(e.target.value as typeof kind)}
       >
-        <option value="satisfies">{food.name} counts as the other food</option>
-        <option value="substitute">
-          {food.name} can replace the other food
-        </option>
+        <option value="satisfies">It counts as the other food</option>
+        <option value="substitute">It can replace the other food</option>
       </Select>
       {kind === "substitute" && (
         <>

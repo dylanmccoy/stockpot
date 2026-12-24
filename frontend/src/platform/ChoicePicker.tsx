@@ -9,11 +9,14 @@ import { Card } from "./parts/Card";
 export function ChoicePicker({
   initial,
   amount,
+  atOnce,
   onSelect,
 }: {
   initial: string;
   /** How much the recipe asks for. A substitute is worked out from it. */
   amount: Amount;
+  /** Search for `initial` when it opens. */
+  atOnce?: boolean;
   onSelect: (picked: Picked) => void;
 }) {
   const [pending, setPending] = useState<Food | null>(null);
@@ -25,6 +28,7 @@ export function ChoicePicker({
     <div data-ui className="grid gap-3">
       <FoodPicker
         initial={initial}
+        atOnce={atOnce}
         onSelect={(food) => {
           setError("");
           if (food.relationship?.kind === "substitute") setPending(food);

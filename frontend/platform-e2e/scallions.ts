@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { tabToken } from "./fixtures";
+import { pressEnter } from "./keyboard";
 
 /** Sends one request as the signed-in cook. */
 export async function send(page: Page, path: string, data: object) {
@@ -94,6 +95,29 @@ export async function merge(page: Page, [source_id, survivor_id]: string[]) {
   })) as unknown as { preview_digest: string };
   await send(page, "/foods/merges", { ...ask, decisions, preview_digest });
 }
+
+/** Finds a food by name and opens its page, with keys or by touch. */
+export async function openFood(page: Page, name: string, touch = false) {
+  const press = (control: Locator) =>
+    touch ? control.tap() : pressEnter(control);
+  if (!new URL(page.url()).pathname.startsWith("/foods")) {
+    const foods = button(page, "Food catalog");
+    await press(foods);
+  } else if (await page.getByRole("link", { name: "All foods" }).isVisible())
+    await press(page.getByRole("link", { name: "All foods" }));
+  const box = page.getByLabel("Food name");
+  await box.fill(name);
+  if (touch) await button(page, "Find food").tap();
+  else await pressEnter(box);
+  await press(page.getByRole("link", { name, exact: true }));
+  await expect(title(page, name)).toBeVisible();
+}
+/** What opens and closes a part of the page that is hidden at first. */
+export const more = (on: Page | Locator, name: string) =>
+  on.locator("summary").filter({ hasText: name });
+/** The name of the food whose page is open. */
+export const title = (page: Page, name: string) =>
+  page.getByRole("heading", { name, exact: true, level: 1 });
 
 export const past = (page: Page) =>
   page.getByRole("region", { name: "Past merges" });

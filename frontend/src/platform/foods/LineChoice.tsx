@@ -195,6 +195,7 @@ export function LineChoice({
       )}
       {choice && !picked && (
         <ChoicePicker
+          atOnce
           initial={place.food}
           amount={requestedOf(choice).amount}
           onSelect={(chosen) => {

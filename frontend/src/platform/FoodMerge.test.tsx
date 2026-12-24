@@ -451,7 +451,7 @@ test("names a changed row that was cut", async () => {
   );
   again();
   expect(await changed()).toHaveTextContent(
-    "Stock change add · 2026-12-01 changed.",
+    "Stock change Added · 2026-12-01 changed.",
   );
 });
 

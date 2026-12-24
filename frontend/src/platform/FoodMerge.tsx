@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { FoodPicker, type Food } from "./Catalog";
+import { useEffect, useRef, useState } from "react";
+import { changeWord, FoodPicker, type Food } from "./Catalog";
 import { RecordRow } from "./foods/Records";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
@@ -165,6 +165,9 @@ const foodName = (food: { name: string; form: string }) =>
   food.name + (food.form ? " (" + food.form + ")" : "");
 const aboutCategory = (row: Row) =>
   row.kind === "category" || row.record?.scope === "category";
+/** A stock change is named after its action and day. The action is a word for the program. */
+const nameOf = (kind: string, name: string) =>
+  kind === "stock_change" ? name.replace(/^\w+/, changeWord) : name;
 const placeOf = (kind: string, ref: string) => kind + " " + ref;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
 export const sum = (value: string, unit: string) =>
@@ -219,7 +222,9 @@ function changesSince(before: Shown, after: MergePreview, undecided: string) {
   const add = (place: string, what: string) => {
     const { kind, name } = (now.get(place) ?? old.get(place))!;
     // A row of another member has no name. Removed recipes have none either.
-    const said = name ? oneOf(kind) + " " + name : "A " + oneOf(kind);
+    const said = name
+      ? oneOf(kind) + " " + nameOf(kind, name)
+      : "A " + oneOf(kind);
     changes.push({
       place,
       text: said[0].toUpperCase() + said.slice(1) + " " + what,
@@ -425,7 +430,10 @@ function MergeRow({
       title={
         row.private
           ? "Another member’s " + oneOf(row.kind)
-          : [row.name ?? "Removed recipe", valueOf(row)]
+          : [
+              row.name ? nameOf(row.kind, row.name) : "Removed recipe",
+              valueOf(row),
+            ]
               .filter((part, n, parts) => part && parts.indexOf(part) === n)
               .join(" · ")
       }
@@ -621,6 +629,14 @@ export function FoodMerge({
   const [unanswered, setUnanswered] = useState(false);
   // Only the latest preview may be shown. An earlier one can be for another food.
   const sequence = useRef(0);
+  const status = useRef<HTMLParagraphElement>(null);
+  const arriving = useRef(false);
+  useEffect(() => {
+    if (!arriving.current || (!shown && !error)) return;
+    arriving.current = false;
+    // On a phone the first preview starts far below the food that was pressed.
+    status.current?.scrollIntoView?.();
+  }, [shown, error]);
 
   async function preview(
     target: Food,
@@ -693,6 +709,7 @@ export function FoodMerge({
     setUnanswered(false);
     setShown(null);
     setDecisions({});
+    arriving.current = true;
     void preview(target, {}, null);
   }
 
@@ -804,7 +821,7 @@ export function FoodMerge({
               Preview again
             </Button>
           )}
-          <p role="status">
+          <p role="status" ref={status}>
             {busy ? "Working out the merge…" : error ? "" : shown?.note}
           </p>
           {error && (

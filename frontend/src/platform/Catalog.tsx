@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Input, Select } from "./parts/Field";
@@ -96,15 +96,27 @@ const joined = (...words: Array<string | null | undefined>) =>
 const measure = ({ value, unit }: Measure) =>
   [value, unit].filter(Boolean).join(" ");
 
+/** What a stock change was. The rest is named after what the cook did. */
+const CHANGES: Record<string, string> = {
+  add: "Added",
+  remove: "Taken",
+  recalibrate: "Counted",
+  reverse: "Undid a change",
+  mode: "Tracked in another way",
+  split: "Divided by a split",
+};
+export const changeWord = (action: string) =>
+  CHANGES[action] ?? stockAction(action);
+
 /** What was measured and saved for a food, and how its stock came about. */
 export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
   if (!knowledge) return null;
   const { evidence, accounting, purchase_defaults, history } = knowledge;
   return (
-    <More title="Measurements, package sizes and history">
+    <More title="Measurements, package sizes and history" className="w-full">
       <h4 className="font-bold">Measurements</h4>
       {!evidence.length && <p>None yet.</p>}
-      <ul className="grid gap-1">
+      <ul className="grid gap-1 empty:hidden">
         {evidence.map((e) => (
           <li key={e.id}>
             {joined(
@@ -119,7 +131,7 @@ export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
       </ul>
       <h4 className="font-bold">Units and package sizes</h4>
       {!accounting.length && !purchase_defaults.length && <p>None saved.</p>}
-      <ul className="grid gap-1">
+      <ul className="grid gap-1 empty:hidden">
         {accounting.map((a, i) => (
           <li key={"a" + i}>
             {joined("Accounting unit", a.unit, a.state, a.basis)}
@@ -138,12 +150,12 @@ export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
       </ul>
       <h4 className="font-bold">Stock history</h4>
       {!history.length && <p>No changes yet.</p>}
-      <ul className="grid gap-1">
+      <ul className="grid gap-1 empty:hidden">
         {history.map((h) => (
           <li key={h.id}>
             {joined(
-              stockAction(h.action),
-              recorded(h.after_value, h.unit),
+              changeWord(h.action),
+              "now " + recorded(h.after_value, h.unit),
               new Date(h.created_at).toLocaleString(),
             )}
           </li>
@@ -203,10 +215,13 @@ export const foodTitle = ({ name, form }: { name: string; form?: string }) =>
 export function FoodPicker({
   initial,
   subject,
+  atOnce = false,
   onSelect,
 }: {
   initial: string;
   subject?: string;
+  /** Search for `initial` when it opens. */
+  atOnce?: boolean;
   onSelect: (food: Food) => void;
 }) {
   const named = (control: string) =>
@@ -254,6 +269,11 @@ export function FoodPicker({
       } while (asked !== text.current && wanted.current === text.current);
     });
   }
+  const opening = useRef(atOnce && initial.trim() ? search : null);
+  useEffect(() => {
+    void opening.current?.();
+    opening.current = null;
+  }, []);
   return (
     <section
       data-ui
@@ -402,17 +422,12 @@ function Found({
         <b className="font-bold">{foodTitle(food)}</b>
         {food.state && <FoodState state={food.state} />}
       </p>
-      {!food.relationships?.length && (
-        <Button look="main" onClick={() => onSelect(food)}>
-          Select {label}
-        </Button>
-      )}
       {of("satisfies").map((r) => (
         <div key={r.id} className="grid justify-items-start gap-2">
           <p>
             Satisfies {targetLabel(r)}. {r.note}
           </p>
-          <Button look="main" onClick={() => onSelect(food, r)}>
+          <Button onClick={() => onSelect(food, r)}>
             Select {label} for {targetLabel(r)}
           </Button>
         </div>
@@ -428,15 +443,20 @@ function Found({
           </Button>
         </div>
       ))}
-      <Button
-        look="bare"
-        aria-label={"Details for " + label}
-        disabled={busy}
-        focusableWhenDisabled={busy}
-        onClick={onDetails}
-      >
-        Details for {food.name}
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        {!food.relationships?.length && (
+          <Button onClick={() => onSelect(food)}>Select {label}</Button>
+        )}
+        <Button
+          look="bare"
+          aria-label={"Details for " + label}
+          disabled={busy}
+          focusableWhenDisabled={busy}
+          onClick={onDetails}
+        >
+          Details
+        </Button>
+      </div>
     </Card>
   );
 }
