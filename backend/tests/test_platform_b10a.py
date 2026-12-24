@@ -228,14 +228,13 @@ def test_a_recipe_shows_its_last_rating_and_note(platform):
     assert spoken(client, made) == (None, None)
     record_single(client, review_single(client, made), rating=3, feedback="Less salt")
     assert spoken(client, made) == (3, "Less salt")
-    cooked(client, made, key="rated", dishes=[said(rating=5)])
+    rated = cooked(client, made, key="rated", dishes=[said(rating=5)])
     assert spoken(client, made) == (5, "Less salt")
     cooked(client, made, key="silent")
     assert spoken(client, made) == (5, "Less salt")
     assert {"last_rating", "last_note"}.isdisjoint(edit(client, made, title="Broth"))
     assert spoken(client, made) == (5, "Less salt") and spoken(member(platform), made) == (5, "Less salt")
-    with sqlite3.connect(platform.path) as db:
-        db.execute("INSERT INTO meal_cook_undos SELECT id, actor_id, created_at FROM meal_cook_records ORDER BY rowid LIMIT 1")
+    assert client.post(f"{RECORDS}/{rated['id']}/undo", json={"operation_id": "undo"}).status_code == 200
     assert spoken(client, made) == (3, "Less salt")
 
 
@@ -566,9 +565,11 @@ def test_leftovers_that_cannot_be_planned_say_why(platform):
 
     sunday = saved_meal(client, rice)
     session = from_meal(client, sunday)
+    first = finished(client, session, review(client, session, operation="deleted first"), "deleted first")
+    # Deleting is refused while a cook goes on, so only the copy of a cook that was taken back can miss its meal.
+    assert client.request("DELETE", f"/api/meals/{sunday['id']}", json={"operation_id": "delete", "version": sunday["version"]}).is_success
+    session = client.post(f"{RECORDS}/{first['id']}/undo", json={"operation_id": "undo"}).json()
     shown = review(client, session, operation="deleted")
-    with sqlite3.connect(platform.path) as db:
-        db.execute("DELETE FROM meals WHERE id = ?", (sunday["id"],))
     only, = finished(client, session, shown, "deleted", leftovers=[rest(None, planned_on="2026-12-27")])["leftovers"]
     assert (only["planned_meal_id"], only["problem"]) == (None, "meal_deleted") and only["reason"]
     assert planned(client, "2026-12-27", "2026-12-27") == []

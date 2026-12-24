@@ -832,12 +832,10 @@ def test_an_undone_record_does_not_count(platform):
     made = cook(alice, "Toast", butter("10"))
     for number in (1, 2):
         session = fixtures.cook_session(alice, [dish_of(made, id="dish")], f"cook-{number}")
-        recorded(alice, session, review_meal(alice, session, f"review-{number}"), operation=f"complete-{number}")
+        made_last = recorded(alice, session, review_meal(alice, session, f"review-{number}"), operation=f"complete-{number}")
     first, last = when(platform, "meal_cook_records")
     assert cooked(of(alice, made)) == (2, 0, None, last)
-    with sqlite3.connect(platform.path) as db:
-        db.execute("""INSERT INTO meal_cook_undos SELECT r.id, r.actor_id, r.created_at FROM meal_cook_records r
-            ORDER BY r.created_at DESC LIMIT 1""")
+    assert alice.post(f"{RECORDS}/{made_last['id']}/undo", json={"operation_id": "undo"}).status_code == 200
     assert cooked(of(alice, made)) == (1, 0, None, first)
 
 

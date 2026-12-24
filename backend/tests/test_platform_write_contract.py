@@ -55,6 +55,7 @@ UNKEYED = {
     "POST /api/stock/settings/preview": "read only",
     "POST /api/foods/merges/preview": "read only",
     "POST /api/foods/merges/{merge_id}/undo/preview": "read only",
+    "POST /api/cook-records/meals/{record_id}/undo/preview": "read only",
     "POST /api/foods/merges/{merge_id}/split/preview": "read only",
     "POST /api/recipes/{recipe_id}/purge/preview": "read only",
     "POST /api/evaluation-bundles/preview": "read only",
@@ -752,6 +753,19 @@ def _(k):
              "edits": [{"scope_id": "dish", "line_id": "line", "amount": "1"}],
              "outputs": [{**output, "credit": None}], "dishes": [{**rated, "rating": 3}], "ran_out": [],
              "leftovers": [{**rest, "planned_on": "2026-12-26"}]})
+
+
+@sample("POST /api/cook-records/meals/{record_id}/undo")
+def _(k):
+    """Takes back a cook whose copy starts with a check. No field but the key can change."""
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
+    shown = k.client.get(f"/api/cook-sessions/{started['id']}").json()
+    ingredient = shown["snapshot"]["scopes"][0]["document"]["ingredients"][0]["id"]
+    k.send("PATCH", f"/api/cook-sessions/{started['id']}", {"version": 1, "checks": [
+        {"scope_id": "dish", "kind": "ingredient", "line_id": ingredient, "checked": True}]})
+    review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 2})
+    done = k.send("POST", f"/api/cook-sessions/{started['id']}/complete", {"version": 2, "review_id": review["id"], "deduct": True, "edits": []})
+    return {"record_id": done["cook_record"]["id"]}, {}, {}
 
 
 @sample("POST /api/cook-sessions/{cook_session_id}/timers")

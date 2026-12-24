@@ -32,11 +32,11 @@ KEPT: dict[tuple[str, str], str] = {
     ("shopping_item", "changed"): "Someone changed it since, so it stays on the list"}
 
 
-class Undo(StrictModel):
+class CookUndo(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
 
 
-class Preview(StrictModel):
+class CookUndoPreview(StrictModel):
     """Nothing to send. The record is in the URL."""
 
 

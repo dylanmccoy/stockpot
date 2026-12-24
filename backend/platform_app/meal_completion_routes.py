@@ -34,10 +34,10 @@ def install(app, authenticate, engine, clock):
             return cook_undo.read_record(connection, actor, record_id)
 
     @app.post("/api/cook-records/meals/{record_id}/undo/preview")
-    def preview_undo_meal_cook(record_id: str, payload: cook_undo.Preview, actor=Depends(authenticate)):
+    def preview_undo_meal_cook(record_id: str, payload: cook_undo.CookUndoPreview, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return cook_undo.preview(connection, actor, record_id)
 
     @app.post("/api/cook-records/meals/{record_id}/undo")
-    def undo_meal_cook(record_id: str, payload: cook_undo.Undo, actor=Depends(authenticate)):
+    def undo_meal_cook(record_id: str, payload: cook_undo.CookUndo, actor=Depends(authenticate)):
         return cook_undo.undo(engine, actor, record_id, payload, clock)

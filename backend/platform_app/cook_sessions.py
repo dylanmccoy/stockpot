@@ -3,7 +3,8 @@
 The snapshot is copied from the preview worked out inside the Start transaction and never changes.
 A scope is one dish or one of its batches. Checks name the scope they belong to, so the same line
 in two dishes is checked apart. Nothing here changes stock, a cooking plan or a cook record. `meal_completion`
-reviews and records it, in one go or part by part, and closes it with `close` once no part is left.
+reviews and records it, in one go or part by part, and closes it with `close` once no part is left. `cook_undo` takes a
+record back. The closed session stays, and `reopen` starts a copy of it.
 
 `cook_start` starts one, or goes on with one, and `cook_steps` says where the cook is.
 
