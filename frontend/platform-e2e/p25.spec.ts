@@ -39,7 +39,8 @@ const resetLearning = async ({ page, request }: PlaywrightTestArgs) => {
   // The choices made before the reset are still stored. A replay leaves them out.
   await pressEnter(page.getByRole("button", { name: "Replay rule" }));
   await expect(replayed).toContainText("0 correct of 0 scored, 0 abstained");
-  await page.getByRole("checkbox", { name: "Learn from what we do" }).uncheck();
+  // It changes once the server confirms, so `uncheck` would look too early.
+  await page.getByRole("checkbox", { name: "Learn from what we do" }).click();
   await expect(
     page.getByRole("checkbox", { name: "Learn from what we do" }),
   ).not.toBeChecked();

@@ -19,6 +19,7 @@ import {
   useRecoverableDraft,
   type DraftKind,
 } from "../useRecoverableDraft";
+import { useModeOnPage } from "./mode";
 import { useVisit } from "./visit";
 
 const empty = (): Document => ({
@@ -109,6 +110,7 @@ export function RecipeDraft({
     setError,
   } = usePanelRequest();
   const { update } = useVisit();
+  const { waiting } = useModeOnPage();
   const draft = useRecoverableDraft<Recipe | null, Draft>({
     ...recipeDraft,
     send: ({ id, revision, value }, saved) =>
@@ -164,10 +166,10 @@ export function RecipeDraft({
 
   const [focus, setFocus] = useState(request?.focus ?? null);
   useEffect(() => {
-    if (!document || focus === null) return;
+    if (!document || waiting || focus === null) return;
     window.document.getElementById("ingredient-edit-" + focus)?.focus();
     setFocus(null);
-  }, [document, focus]);
+  }, [document, waiting, focus]);
 
   /** Resolves to what was saved, unless later changes are still waiting or the page was left. */
   async function save() {
@@ -219,11 +221,17 @@ export function RecipeDraft({
     onSaved(latest, false);
   }
 
-  if (!draft.value || checking)
+  if (!draft.value || checking || waiting)
     return (
       <>
         {error && <p role="alert">{error}</p>}
-        <Loading words="Checking your last save…" />
+        <Loading
+          words={
+            draft.value && !checking
+              ? "Loading the editor…"
+              : "Checking your last save…"
+          }
+        />
       </>
     );
   const { reason } = draft.value;

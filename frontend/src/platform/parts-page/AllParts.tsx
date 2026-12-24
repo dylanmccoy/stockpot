@@ -8,6 +8,7 @@ import { Chip, Chips } from "../parts/Chip";
 import { Close, Dialog, Sheet } from "../parts/Dialog";
 import { AmountInput, Input, Select } from "../parts/Field";
 import { Menu, MenuItem } from "../parts/Menu";
+import { Problem, Section } from "../parts/Section";
 import { Empty, Failed, Loading } from "../parts/States";
 import { TabList, TabPanel, Tabs } from "../parts/Tabs";
 import { say } from "../parts/Toast";
@@ -167,6 +168,12 @@ export function AllParts() {
               </Row>{" "}
             </Card>
           </div>
+        </Part>
+        <Part name="Section">
+          <Section title="Dinner time">
+            <p>When your household usually eats.</p>
+            <Problem>The time could not be saved.</Problem>
+          </Section>
         </Part>
         <Part name="Tabs">
           <Tabs defaultValue="recipe">

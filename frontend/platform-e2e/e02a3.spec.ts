@@ -697,7 +697,8 @@ test("an expired session leaves kitchen view and releases the lock", async ({
   expect((await wake(page)).held).toBe(0);
   expect(
     await page.evaluate(() => ({ ...document.documentElement.dataset })),
-  ).toEqual({});
+    // The sign-in page follows the device. Nothing of the kitchen is left.
+  ).toEqual({ theme: "device" });
 });
 
 const grouped = {

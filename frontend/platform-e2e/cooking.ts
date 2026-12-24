@@ -7,7 +7,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { tabToken, openCooks } from "./fixtures";
+import { devMode, tabToken, openCooks } from "./fixtures";
 
 // What the cook session journeys share.
 
@@ -142,6 +142,7 @@ export async function twoDevices(
     await device.getByRole("button", { name: "New recipe" }).waitFor();
   };
   await enter(page, true);
+  await devMode(page);
   const other = await (await browser.newContext(second)).newPage();
   await enter(other, false);
   return other;

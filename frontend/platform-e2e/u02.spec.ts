@@ -290,6 +290,7 @@ test("shows every part, each control with a name", async ({ page }) => {
     "Checkbox",
     "Chip",
     "Card",
+    "Section",
     "Tabs",
     "Dialog, sheet and menu",
     "Toast",

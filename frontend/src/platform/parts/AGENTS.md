@@ -35,6 +35,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 | A text, an exact amount, a list | [Input, AmountInput, Select](Field.tsx) · Each needs a `label`. `error` says what is wrong |
 | On or off | [Checkbox](Checkbox.tsx), or [Chip](Chip.tsx) in a row of `Chips` to filter |
 | A box, a notice, a recipe card | [Card](Card.tsx) · `tone`. With `opens` and a `CardLink` all of it can be pressed |
+| One thing on a page under its own heading, and why it did not work | [Section, Problem](Section.tsx) |
 | Views of one thing | [Tabs, TabList, TabPanel](Tabs.tsx) |
 | A question that must be answered | [Dialog](Dialog.tsx) · It replaces `window.confirm` |
 | More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop |
