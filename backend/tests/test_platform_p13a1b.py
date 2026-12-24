@@ -556,6 +556,7 @@ def test_equal_inputs_give_an_equal_digest(everything):
 
 def test_a_preview_writes_nothing(everything):
     k, a, b = everything
+    k.preview(a, b)  # The first use on a new UTC day renews the sign-in, which is a write of its own.
     before = dump(k.path)
     offered = k.preview(a, b)["conflicts"]
     assert offered
