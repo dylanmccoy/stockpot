@@ -813,7 +813,7 @@ def test_a_food_that_stock_picked_is_not_the_recipes_amount(kitchen):
     made = recipe(client, "make", {"title": "Toast", "ingredients": [either("20", "15")], "steps": [
         {"text": "Fry it in 20 g butter."}]})
     quantity_mode(client, OIL)
-    stock(client, OIL, "500", version=1)
+    stock(client, OIL, "500")
     dish = opened(client, pressed(client, recipe_id=made["id"])["id"])
     assert dish["snapshot"]["dishes"][0]["requirements"][0]["choice"]["food_id"] == OIL
     found = dish["parts"][0]["current_step"]
