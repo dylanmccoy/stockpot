@@ -263,6 +263,38 @@ def test_two_foods_stay_two(line, first, second):
     assert amounts(line) == ([first, second], [])
 
 
+@pytest.mark.parametrize("line,first,second", [
+    ("2 beef patties ⅜ lb and 2 buns", ("2", None, "beef patties ⅜ lb"), ("2", None, "buns")),
+    ("4 thin ⅜ lb steaks and 2 onions", ("4", None, "thin ⅜ lb steaks"), ("2", None, "onions")),
+    ("12 wrapped ⅜ oz caramels and 2 eggs", ("12", None, "wrapped ⅜ oz caramels"), ("2", None, "eggs")),
+    ("1 lb cookies ⅜ oz and 2 eggs", ("1", "lb", "cookies ⅜ oz"), ("2", None, "eggs")),
+    ("1 cup ⅜ oz cookies or crackers", ("1", "cup", "⅜ oz cookies"), ("1", "cup", "crackers")),
+])
+def test_a_number_inside_a_food_name_does_not_join_two_foods(line, first, second):
+    assert amounts(line) == ([first, second], [])
+
+
+@pytest.mark.parametrize("line,value,unit,food", [
+    ("4 sticks ⅜ oz string cheese", "4", "stick", "⅜ oz string cheese"), ("2 bunches ⅜ lb kale", "2", "bunch", "⅜ lb kale"),
+    ("2 heads ⅜ lb lettuce", "2", "head", "⅜ lb lettuce"), ("2 cups ⅜ oz cookies", "2", "cup", "⅜ oz cookies"),
+    ("6 slices .5 oz cheddar", "6", "slice", ".5 oz cheddar"), ("1 dozen 2‑3 oz cookies", "1", "dozen", "2‑3 oz cookies"),
+    ("2 1⅜ lb lobsters", "2", None, "1⅜ lb lobsters"), ("1 1⅜-lb lobster", "1", None, "1⅜-lb lobster"),
+    ("1 cup peeled and ⅜ lb diced", "1", "cup", "peeled and ⅜ lb diced"), ("1 cup peeled and 1 and 1/2 lb diced", "1", "cup", "peeled and 1 and 1/2 lb diced"),
+])
+def test_a_number_inside_a_food_name_stays_as_typed(line, value, unit, food):
+    assert amounts(line) == ([(value, unit, food)], [])
+
+
+@pytest.mark.parametrize("line,first,second", [
+    ("1 lb beef or 1 and ⅜ cups milk", ("1", "lb", "beef"), ("11/8", "cup", "milk")),
+    ("2 eggs and about 1 and 1/2 cups milk", ("2", None, "eggs"), ("3/2", "cup", "milk")),
+    ("2 eggs & ⅜ cup milk", ("2", None, "eggs"), ("3/8", "cup", "milk")),
+    ("⅜ tsp each cumin and paprika", ("3/8", "tsp", "cumin"), ("3/8", "tsp", "paprika")),
+])
+def test_every_amount_that_starts_a_food_is_read(line, first, second):
+    assert amounts(line) == ([first, second], [])
+
+
 @pytest.mark.parametrize("line,value,unit,food,unresolved", [
     ("1 lb potatoes, peeled and 1/2-inch diced", "1", "lb", "potatoes", ["peeled and 1/2-inch diced"]),
     ("1 lb chicken, trimmed and 6-ounce portions", "1", "lb", "chicken", ["trimmed and 6-ounce portions"]),
