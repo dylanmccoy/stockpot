@@ -267,7 +267,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
         # An unchanged source saves no reply, so refuse a key used elsewhere before the download.
         saved = operations.prior(connection, actor, payload.operation_id, "import.capture", identity)
 
-    def proposed(connection):
+    def proposed(connection, _):
         _record_check(connection, actor, payload.operation_id, recipe_id, "proposed")
         _supersede(connection, actor, recipe_id)
     try:

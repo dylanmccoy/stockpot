@@ -1633,6 +1633,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/imports/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Links */
+        get: operations["list_links_api_imports_links_get"];
+        put?: never;
+        /** Paste Link */
+        post: operations["paste_link_api_imports_links_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/links/{link_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Answer Link */
+        post: operations["answer_link_api_imports_links__link_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/links/{link_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Link */
+        post: operations["cancel_link_api_imports_links__link_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/links/{link_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dismiss Link */
+        post: operations["dismiss_link_api_imports_links__link_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/imports/links/{link_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Link */
+        post: operations["retry_link_api_imports_links__link_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports/url": {
         parameters: {
             query?: never;
@@ -3626,16 +3712,6 @@ export interface components {
             /** Value */
             value?: string | null;
         };
-        /**
-         * Answer
-         * @description What a person said about one doubt, or null where they left it open.
-         */
-        Answer: {
-            /** Answer */
-            answer: ("page" | "data" | "keep" | "remove" | "add" | "leave_out" | "split") | null;
-            /** Id */
-            id: string;
-        };
         /** Approve */
         Approve: {
             /** Base Revision */
@@ -4722,6 +4798,13 @@ export interface components {
             new_password: string;
             /** Operation Id */
             operation_id: string;
+        };
+        /** Paste */
+        Paste: {
+            /** Operation Id */
+            operation_id: string;
+            /** Url */
+            url: string;
         };
         /** PersonalUnits */
         PersonalUnits: {
@@ -5953,7 +6036,7 @@ export interface components {
         platform_app__image_source__Approval: {
             document?: components["schemas"]["WholeDocument"] | null;
             /** Doubts */
-            doubts?: components["schemas"]["Answer"][] | null;
+            doubts?: components["schemas"]["platform_app__imports__Answer"][] | null;
             /** Operation Id */
             operation_id: string;
             /** Version */
@@ -5968,10 +6051,42 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * Action
+         * @description `job_id` is the job that the person saw.
+         */
+        platform_app__import_links__Action: {
+            /** Job Id */
+            job_id: string;
+            /** Operation Id */
+            operation_id: string;
+        };
+        /** Answer */
+        platform_app__import_links__Answer: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "recheck" | "copy";
+            /** Job Id */
+            job_id: string;
+            /** Operation Id */
+            operation_id: string;
+        };
         /** Undo */
         platform_app__import_saving__Undo: {
             /** Operation Id */
             operation_id: string;
+        };
+        /**
+         * Answer
+         * @description What a person said about one doubt, or null where they left it open.
+         */
+        platform_app__imports__Answer: {
+            /** Answer */
+            answer: ("page" | "data" | "keep" | "remove" | "add" | "leave_out" | "split") | null;
+            /** Id */
+            id: string;
         };
         /**
          * Approval
@@ -5980,7 +6095,7 @@ export interface components {
         platform_app__imports__Approval: {
             document?: components["schemas"]["WholeDocument"] | null;
             /** Doubts */
-            doubts?: components["schemas"]["Answer"][] | null;
+            doubts?: components["schemas"]["platform_app__imports__Answer"][] | null;
             /** Draft Id */
             draft_id: string;
             /** Operation Id */
@@ -10243,6 +10358,220 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_links_api_imports_links_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    paste_link_api_imports_links_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Paste"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_link_api_imports_links__link_id__answer_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["platform_app__import_links__Answer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_link_api_imports_links__link_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["platform_app__import_links__Action"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_link_api_imports_links__link_id__dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["platform_app__import_links__Action"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_link_api_imports_links__link_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                link_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["platform_app__import_links__Action"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -374,6 +374,7 @@ account or revision. Scope private drafts and clear them on sign-out.
 `npm run api:types` in `frontend/` writes [apiSchema.d.ts](../../frontend/src/platform/apiSchema.d.ts) from the server's routes and models. It takes about 5 s and needs no server.
 
 - **When** · After each change to a route or model, its docstring included, and after each merge of main. Commit the file. Never edit it or resolve a conflict in it by hand. `preflight` and CI fail while it is out of date.
+- **A branch without the file yet** · Merge main, run `npm ci` in `frontend/`, then `npm run api:types`, and commit the file. Do it before you add a route or change one. Until then the command is not there.
 - **A body** · `Body<"ObservationInput">` from [api.ts](../../frontend/src/platform/api.ts), by the name of the model. Put the type on the object where it is built, or TypeScript does not notice a renamed optional field. Keep a type written by hand where the client's value differs on purpose, such as a draft.
 - **A reply** · `Reply<"SavedEvidence">`. A ticket that rebuilds a screen describes the replies which that screen reads. Leave the others.
 - **Describe a reply** · Add `responses={200: {"model": SavedEvidence}}` to the route. Never add `response_model` or a return type to the handler. They change the reply, also a saved one.
@@ -381,6 +382,13 @@ account or revision. Scope private drafts and clear them on sign-out.
   - Do not share a model with a body, because both then get another name. Nor reuse a class name of another module.
   - Validate real replies against it with `strict=True, extra="forbid"`, as in [T01](../../backend/tests/test_platform_t01.py).
 - **Two PRs that change routes** · Before the second merges, run [`merges`](testing.md#ticket-workflow-commands).
+
+### Work the app does itself
+
+For slow work without a model, copy [import_links](../../backend/platform_app/import_links.py). It claims with `claim_local`
+of [owned_jobs](../../backend/platform_app/owned_jobs.py) and runs in the [threads](../../backend/platform_app/background_threads.py)
+of the web process. Name a new kind in `_FOR_THE_QUEUE`, so that the worker leaves it alone. Put each write inside `threads.saving()`,
+because the file can be copied as soon as the app has ended.
 
 ### Queued inference
 
