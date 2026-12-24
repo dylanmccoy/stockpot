@@ -20,7 +20,7 @@ SEEDED = {name.casefold(): "food:" + slug for slug, name, _, _ in FOODS} | {
 # Written out so that the test does not trust the code it checks. US customary, in g, ml or a count.
 SIZES = {"tsp": ("ml", "4.92892159375"), "tbsp": ("ml", "14.78676478125"), "cup": ("ml", "236.5882365"),
          "quart": ("ml", "946.352946"), "ml": ("ml", "1"), "g": ("g", "1"), "kg": ("g", "1000"),
-         "oz": ("g", "28.349523125"), "lb": ("g", "453.59237"), "dozen": ("unit", "12"), "": ("unit", "1")}
+         "oz": ("g", "28.349523125"), "lb": ("g", "453.59237"), "fl oz": ("ml", "29.5735295625"), "dozen": ("unit", "12"), "": ("unit", "1")}
 
 
 COUNTED = {"clove", "can", "bunch", "jar", "package"}  # Named units that stock can count. It lists the rest without an amount.

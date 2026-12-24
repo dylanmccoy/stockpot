@@ -9,8 +9,14 @@ MAX_SPANS = 5000
 VERSION = "simple-blocks/2"
 BLOCKS = {"h1", "h2", "h3", "h4", "h5", "h6", "p", "li", "div", "section", "br",
           "tr", "blockquote", "ul", "ol"}
+CELLS = {"td", "th", "dt", "dd"}
 IGNORED = {"script", "style", "nav", "footer", "header", "aside", "form", "iframe",
            "svg", "template", "noscript"}
+# A raised numerator, its slash and its denominator straight after a digit. Bounded, so a hostile page stays cheap.
+INLINE = r"(?:</?(?:sup|sub|span|a|b|i|em|strong|small|font)\b[^<>]*>\s*){0,4}"
+RAISED_FRACTION = re.compile(
+    rf"(?<=\d){INLINE}<sup\b[^<>]*>\s*{INLINE}(?P<top>[1-9]\d?)\s*{INLINE}"
+    rf"(?:[/\u2044\u2215]|&(?:frasl|sol|#47|#8260|#x2f|#x2044);)\s*{INLINE}(?P<bottom>\d{{1,2}})(?!\d)", re.I)
 
 
 SECRET_NAME = re.compile(r"(?:password|passwd|secret|csrf|xsrf|token|api[-_]?key|authorization|session[-_]?id)", re.I)
@@ -56,6 +62,12 @@ def check_secrets(value, media_type):
         raise ValueError("Source contains a credential assignment. Remove it before capture.")
 
 
+def part_fractions(html):
+    """Write a raised fraction after a whole number as "1 1/2". Its tags follow it, so the markup stays balanced."""
+    return RAISED_FRACTION.sub(
+        lambda found: f" {found['top']}/{found['bottom']}" + "".join(re.findall(r"<[^<>]*>", found[0])), html)
+
+
 class Blocks(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
@@ -93,6 +105,8 @@ class Blocks(HTMLParser):
                 self.item_depth += 1
             self.kind = "heading" if re.fullmatch(r"h[1-6]", tag) else "item" if tag == "li" else "text"
             self.level = int(tag[1]) if re.fullmatch(r"h[1-6]", tag) else None
+        elif tag in CELLS:
+            self.parts.append(" ")
 
     def handle_endtag(self, tag):
         if self.ignored:
@@ -121,7 +135,7 @@ def extract(raw: bytes, media_type: str):
     check_secrets(value, media_type)
     if media_type == "text/html":
         parser = Blocks()
-        parser.feed(value)
+        parser.feed(part_fractions(value))
         parser.close()
         parser.flush()
         spans = parser.spans
