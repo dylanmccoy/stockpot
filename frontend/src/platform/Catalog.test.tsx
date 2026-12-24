@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { FormEvent } from "react";
 import { expect, test, vi } from "vitest";
@@ -291,4 +291,126 @@ test("Enter in the picker searches once and never submits the form around it", a
   expect(screen.getByLabelText("Form")).toHaveValue("sifted");
   expect(calls.map((call) => call.method)).toEqual(["GET", "GET", "GET"]);
   expect(submit).not.toHaveBeenCalled();
+});
+
+const found = (name: string) => ({
+  foods: [{ id: name, name, form: "", state: "curated" }],
+  foods_truncated: true,
+});
+/** A picker whose replies wait. Each search is answered by its text, oldest first. */
+function heldPicker(initial = "") {
+  const waiting: Record<string, Array<(reply: unknown) => void>> = {};
+  const hold = (text: string) => () =>
+    new Promise((resolve) => (waiting[text] ??= []).push(resolve));
+  const calls = serve({
+    "GET /catalog/search?q=flo": hold("flo"),
+    "GET /catalog/search?q=flour": hold("flour"),
+    "POST /catalog/foods": hold("draft"),
+  });
+  renderPanel(<FoodPicker initial={initial} onSelect={vi.fn()} />);
+  return {
+    user: userEvent.setup(),
+    box: screen.getByLabelText("Search foods"),
+    asked: () => calls.map((call) => call.path.split("q=")[1] ?? call.path),
+    answer: (text: string, reply: unknown) =>
+      act(async () => {
+        waiting[text].shift()!(reply);
+        await new Promise((resolve) => setTimeout(resolve));
+      }),
+  };
+}
+const select = (name: string) =>
+  screen.queryByRole("button", { name: "Select " + name });
+
+test.each([
+  ["its foods", found("Floss")],
+  ["no foods", { foods: [] }],
+  ["a failure", refuse(500, "Search broke")],
+])(
+  "a search answered late with %s gives way to the next one",
+  async (_, old) => {
+    const { user, box, asked, answer } = heldPicker();
+    await user.type(box, "flo{Enter}");
+    await user.type(box, "ur{Enter}{Enter}");
+    await answer("flo", old);
+    expect(select("Floss")).toBeNull();
+    expect(screen.queryByText(/Showing the closest|No match/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(asked()).toEqual(["flo", "flour"]);
+    await answer("flour", found("Flour"));
+    expect(select("Flour")).toBeVisible();
+    expect(screen.getByText(/Showing the closest 1 foods/)).toBeVisible();
+    expect(asked()).toEqual(["flo", "flour"]);
+  },
+);
+
+test.each([
+  ["its foods", found("Floss")],
+  ["no foods", { foods: [] }],
+  ["a failure", refuse(500, "Search broke")],
+])("%s found for text that was changed since is not shown", async (_, old) => {
+  const { user, box, asked, answer } = heldPicker("flo");
+  await user.click(screen.getByRole("button", { name: "Find foods" }));
+  await user.type(box, "ur");
+  await answer("flo", old);
+  expect(select("Floss")).toBeNull();
+  expect(screen.queryByText(/Showing the closest|No match/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(asked()).toEqual(["flo"]);
+  await user.click(screen.getByRole("button", { name: "Find foods" }));
+  await answer("flour", found("Flour"));
+  expect(select("Flour")).toBeVisible();
+});
+
+test("a search shows for its own text, asked twice or typed back", async () => {
+  const { user, box, asked, answer } = heldPicker();
+  await user.type(box, "flo{Enter}{Enter}");
+  await user.type(box, "ur{Backspace}{Backspace}");
+  await answer("flo", found("Floss"));
+  expect(select("Floss")).toBeVisible();
+  expect(asked()).toEqual(["flo"]);
+});
+
+test("a failed search can be repeated, and its error leaves with its text", async () => {
+  const { user, box, asked, answer } = heldPicker();
+  await user.type(box, "flo{Enter}");
+  await answer("flo", refuse(500, "Search broke"));
+  expect(screen.getByRole("alert")).toHaveTextContent("Search broke");
+  await user.type(box, "{Enter}");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await answer("flo", refuse(500, "Search broke"));
+  expect(screen.getByRole("alert")).toHaveTextContent("Search broke");
+  await user.type(box, "ur");
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(asked()).toEqual(["flo", "flo"]);
+});
+
+test("a new draft is offered unless another search was typed meanwhile", async () => {
+  const { user, box, answer } = heldPicker("flo");
+  const draft = { id: "d", name: "Rye", form: "", state: "draft" };
+  const save = async () => {
+    await user.click(screen.getByRole("button", { name: "Create draft food" }));
+    await user.click(screen.getByRole("button", { name: "Save draft food" }));
+  };
+  await save();
+  await answer("draft", refuse(500, "Draft not saved"));
+  await user.type(box, "u");
+  // The draft is still open, so what went wrong with it stays.
+  expect(screen.getByRole("alert")).toHaveTextContent("Draft not saved");
+  await user.click(screen.getByRole("button", { name: "Save draft food" }));
+  await answer("draft", draft);
+  expect(select("Rye")).toBeVisible();
+  await save();
+  await user.type(box, "r");
+  await answer("draft", draft);
+  expect(select("Rye")).toBeNull();
+});
+
+test("Enter that ends a composed word neither searches nor submits", () => {
+  const { box, asked } = heldPicker("flo");
+  const enter = { key: "Enter", isComposing: true };
+  expect(fireEvent.keyDown(box, enter)).toBe(false);
+  expect(asked()).toEqual([]);
+  fireEvent.keyDown(box, { key: "Enter" });
+  expect(asked()).toEqual(["flo"]);
 });
