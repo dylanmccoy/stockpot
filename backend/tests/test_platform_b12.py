@@ -34,6 +34,7 @@ PAGES = [("2 cups flour", ["flour"]), ("1 tsp salt", ["salt"]), ("1 tsp salt", [
 # The starter food each name in those cases means, where its ID is not simply the name. None has no starter food.
 MEANT = {
     "black pepper": "pepper", "canned chickpeas": "chickpeas", "crushed red pepper": "red-pepper-flakes",
+    "crushed red pepper flakes": "red-pepper-flakes",
     "jalapeños": "jalapeno", "toasted sesame oil": "sesame-oil",
     "bouillon cubes": "bouillon-cube", "chicken stock": "chicken-broth",
     "chicken thighs": "chicken-thigh", "chili flakes": "red-pepper-flakes",
@@ -48,7 +49,7 @@ MEANT = {
 MISSED = {
     "2 cups flour and more for dusting", "1 lb potatoes peeled and cut into chunks",
     "2 lb bone-in and skin-on chicken thighs", "1 lb mushrooms cleaned and thickly sliced",
-    "1 lb shrimp peeled and tails removed", "Flour for dusting",
+    "1 lb shrimp peeled and tails removed", "1 cup roasted and chopped peanuts", "Flour for dusting",
     "100 g / 3.5 oz dark chocolate", "Butter for greasing a pan", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
     "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
     "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
