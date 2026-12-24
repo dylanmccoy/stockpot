@@ -89,8 +89,8 @@ def _open(line, before, decided):
         return False
     if _ours(reading, before):
         return reading["source_text"] != line["text"]
-    # A sent mark is only believed when this save would give the same. Without a reading, someone removed it.
-    return bool(reading) or before is None or before["text"] != line["text"]
+    # With the same words, someone removed or changed the reading.
+    return before is None or before["text"] != line["text"]
 
 
 def _ours(reading, before):
