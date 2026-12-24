@@ -39,12 +39,12 @@ const Places = ({ className }: { className: string }) => (
 );
 
 /**
- * What the household cooks. It looks again on each page change. "Retry connection" does too, so
- * there is always a request that says whether the server can be reached.
+ * What the household cooks. It looks again on each page change, when the cook on screen ends and
+ * on "Retry connection", so that button always asks the server something.
  */
 function useCooks() {
   const { key } = useLocation();
-  const { retries } = useVisit();
+  const { looks } = useVisit();
   return useLoad(
     async (read) => {
       const reply = await read<{ cook_sessions: CookSessionSummary[] }>(
@@ -52,7 +52,7 @@ function useCooks() {
       );
       return reply?.cook_sessions ?? null;
     },
-    { key: key + " " + retries },
+    { key: key + " " + looks },
   ).data;
 }
 
@@ -75,7 +75,7 @@ function ResumeCooking({ cooks }: { cooks: CookSessionSummary[] | null }) {
 }
 
 function CutOff() {
-  const { retry } = useVisit();
+  const { lookAgain } = useVisit();
   return (
     <Card
       tone="notice"
@@ -86,7 +86,7 @@ function CutOff() {
         Connection interrupted. Loaded content remains available. Unsaved
         changes are unsynced.
       </p>
-      <Button onClick={retry}>Retry connection</Button>
+      <Button onClick={lookAgain}>Retry connection</Button>
     </Card>
   );
 }

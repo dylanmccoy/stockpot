@@ -59,7 +59,7 @@ export function Shopping() {
           </Failed>
         )}
         {data?.length === 0 && (
-          <Empty title="No shopping lists yet">
+          <Empty title="You have no shopping lists yet">
             <p>
               Make one from the totals of a meal, or from the cooking plan of a
               recipe.

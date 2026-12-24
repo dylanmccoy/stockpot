@@ -178,6 +178,7 @@ async function open(routes: Record<string, unknown>) {
     onOpenRecipe: vi.fn(),
     onList: vi.fn(),
     onMissing: vi.fn(),
+    onEnded: vi.fn(),
     onClose: vi.fn(),
   };
   const view = renderPanel(<CookSession id="k" {...props} />);
@@ -1349,6 +1350,7 @@ function Tab() {
       onOpenRecipe={vi.fn()}
       onList={() => setId(null)}
       onMissing={vi.fn()}
+      onEnded={vi.fn()}
       onClose={vi.fn()}
     />
   ) : (

@@ -31,6 +31,7 @@ export function CookSession({
   onOpenRecipe,
   onList,
   onMissing,
+  onEnded,
   onClose,
 }: {
   id: string;
@@ -42,6 +43,8 @@ export function CookSession({
   onList: () => void;
   /** There is no such cook session. */
   onMissing: () => void;
+  /** It was recorded or abandoned, here or on another device. */
+  onEnded: () => void;
   onClose: () => void;
 }) {
   const cook = useCookSession(id, onMissing);
@@ -78,6 +81,10 @@ export function CookSession({
   }, [shown?.guidance, setModeError]);
 
   const active = shown?.state === "active";
+  const ended = !!shown && !active;
+  useEffect(() => {
+    if (ended) onEnded();
+  }, [ended]); // eslint-disable-line react-hooks/exhaustive-deps
   const guided = shown?.guidance === "guided";
   const wake = useWakeLock();
   const { supported, status, request, withdraw } = wake;

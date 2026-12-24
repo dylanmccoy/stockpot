@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Outlet, useOutletContext, useParams } from "react-router-dom";
 import type { Recipe as Saved } from "../api";
 import type { EditRequest } from "../RecipePage";
+import { LateSaveContext } from "../usePanelRequest";
 import { OldState } from "./Old";
 import { useLoad } from "./useLoad";
 import { useVisit } from "./visit";
@@ -25,10 +26,10 @@ export const useRecipe = () => useOutletContext<Shared>();
 /** Reads a recipe once for all of its pages: reading, editing, history, converting and text. */
 export function Recipe() {
   const { id = "" } = useParams();
-  return <One key={id} id={id} />;
+  return <OpenRecipe key={id} id={id} />;
 }
 
-function One({ id }: { id: string }) {
+function OpenRecipe({ id }: { id: string }) {
   const { saved } = useVisit();
   const [given] = useState(() => {
     const recipe = saved.current;
@@ -57,5 +58,10 @@ function One({ id }: { id: string }) {
     request,
     setRequest,
   };
-  return <Outlet context={shared} />;
+  return (
+    // Someone may leave the editor for another page of this recipe while it saves.
+    <LateSaveContext.Provider value={() => void loaded.again()}>
+      <Outlet context={shared} />
+    </LateSaveContext.Provider>
+  );
 }

@@ -102,7 +102,9 @@ test("Recipes shows each of its states", async () => {
   await press("Try again");
   expect(await screen.findByText(OFFLINE)).toBeVisible();
   await press("Retry connection");
-  expect(await screen.findByText("No recipes yet.")).toBeVisible();
+  expect(
+    await screen.findByText("No recipes to show. Archived recipes are hidden."),
+  ).toBeVisible();
   expect(screen.queryByText(OFFLINE)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
   // Pressing Recipes again looks again, and a failure keeps what is on screen.
@@ -153,7 +155,9 @@ test("Shopping shows each of its states and names each list", async () => {
   await press("Try again");
   expect(await screen.findByText(OFFLINE)).toBeVisible();
   await press("Retry connection");
-  expect(await screen.findByText("No shopping lists yet")).toBeVisible();
+  expect(
+    await screen.findByText("You have no shopping lists yet"),
+  ).toBeVisible();
   await goTo("Shopping");
   await screen.findByRole("link", { name: "Sunday" });
   const names = within(screen.getByRole("main"))
@@ -270,6 +274,37 @@ test("what is typed while it saves goes into the next save without a question", 
       document: { title: "Soup verde" },
     }),
   );
+});
+
+test("a recipe saved after going back to it shows the saved one", async () => {
+  const save = held();
+  const { user } = visit("/recipes/soup", {
+    "GET /recipes/soup": inTurn(soup, recipe("soup", "Soup verde", 2)),
+    "PUT /recipes/soup": save.route,
+  });
+  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  await user.type(await screen.findByLabelText("Title"), " verde");
+  await press("Save recipe");
+  await move(() => window.history.back());
+  await screen.findByRole("heading", { name: "Soup" });
+  await save.answer(recipe("soup", "Soup verde", 2));
+  expect(
+    await screen.findByRole("heading", { name: "Soup verde" }),
+  ).toBeVisible();
+  expect(screen.getByText("Revision 2")).toBeVisible();
+});
+
+test("a recipe and a shopping list that cannot load say so", async () => {
+  for (const [path, route, title] of [
+    ["/recipes/soup", "GET /recipes/soup", /could not load/],
+    ["/shopping/l", "GET /groceries/l", "This shopping list could not load."],
+  ] as const) {
+    const { unmount } = visit(path, { [route]: refuse(500, "Out of order") });
+    expect(await screen.findByText(title)).toBeVisible();
+    expect(screen.getByText("Out of order")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+    unmount();
+  }
 });
 
 test("a new recipe that was saved after leaving is not in the next new recipe", async () => {

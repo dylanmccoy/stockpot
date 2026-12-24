@@ -17,10 +17,10 @@ import { useLoad } from "./useLoad";
 
 export function ShoppingList() {
   const { id = "" } = useParams();
-  return <One key={id} id={id} />;
+  return <OpenList key={id} id={id} />;
 }
 
-function One({ id }: { id: string }) {
+function OpenList({ id }: { id: string }) {
   useDeviceTheme();
   usePageTitle("Shopping list");
   const go = useGo();

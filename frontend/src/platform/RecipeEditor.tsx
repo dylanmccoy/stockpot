@@ -382,7 +382,7 @@ export function RecipeEditor({
       {!stored && (
         <p role="alert">
           This tab cannot keep a copy. Your latest changes will be lost if you
-          reload or close this page.
+          leave, reload or close this page.
         </p>
       )}
       <button disabled={busy || !!latest}>

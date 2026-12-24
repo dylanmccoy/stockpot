@@ -43,7 +43,13 @@ export function Recipes() {
             <p>{error}</p>
           </Failed>
         )}
-        {state === "ready" && !data.length && <p>No recipes yet.</p>}
+        {state === "ready" && !data.length && (
+          <p>
+            {archived
+              ? "No recipes yet."
+              : "No recipes to show. Archived recipes are hidden."}
+          </p>
+        )}
       </RecipeLibrary>
     </Old>
   );

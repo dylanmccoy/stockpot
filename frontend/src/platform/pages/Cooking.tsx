@@ -11,7 +11,7 @@ import { useVisit } from "./visit";
 export function Cooking() {
   const go = useGo();
   const { id } = useParams();
-  const { keepAwake, update } = useVisit();
+  const { keepAwake, update, lookAgain } = useVisit();
   const [missing, setMissing] = useState<string | null>(null);
   const { from } = useInside();
   // Back to the recipe it was started from.
@@ -27,6 +27,7 @@ export function Cooking() {
           onKeepAwake={(keep) => update({ keepAwake: keep })}
           onOpenRecipe={(recipe) => go("/recipes/" + recipe)}
           onMissing={() => setMissing(id)}
+          onEnded={lookAgain}
           onList={() => go("/cooking")}
           onClose={close}
         />

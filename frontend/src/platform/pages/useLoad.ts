@@ -32,7 +32,7 @@ export function useLoad<T>(
   } = {},
 ) {
   const { read } = usePanelRequest();
-  const { retries, update } = useVisit();
+  const { looks, update } = useVisit();
   const [shown, setShown] = useState<Loaded<T>>(
     initial === null
       ? { state: "loading", data: null, error: "" }
@@ -81,6 +81,6 @@ export function useLoad<T>(
     if (settled.current && asked.current === key) return;
     asked.current = key;
     void again();
-  }, [again, retries, key]);
+  }, [again, looks, key]);
   return { ...shown, again, set };
 }

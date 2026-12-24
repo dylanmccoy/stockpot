@@ -22,13 +22,14 @@ type Shown = {
   plan: { key: string; plan: CookPlanView } | null;
   /** The last request got no answer. */
   cutOff: boolean;
-  /** Goes up when someone presses "Retry connection", so what failed is read again. */
-  retries: number;
+  /** Goes up with each `lookAgain`. */
+  looks: number;
 };
 
 type Visit = Shown & {
   update: (change: Partial<Shown>) => void;
-  retry: () => void;
+  /** Reads again what failed, and what the household cooks. */
+  lookAgain: () => void;
   /** A recipe that was just saved, for the page about to open it. */
   saved: RefObject<Recipe | null>;
 };
@@ -49,7 +50,7 @@ export function VisitProvider({ children }: { children: ReactNode }) {
     kitchenFor: null,
     plan: null,
     cutOff: false,
-    retries: 0,
+    looks: 0,
   });
   const saved = useRef<Recipe | null>(null);
   const update = useCallback(
@@ -57,13 +58,13 @@ export function VisitProvider({ children }: { children: ReactNode }) {
       setShown((before) => ({ ...before, ...change })),
     [],
   );
-  const retry = useCallback(
-    () => setShown((before) => ({ ...before, retries: before.retries + 1 })),
+  const lookAgain = useCallback(
+    () => setShown((before) => ({ ...before, looks: before.looks + 1 })),
     [],
   );
   const visit = useMemo(
-    () => ({ ...shown, update, retry, saved }),
-    [shown, update, retry],
+    () => ({ ...shown, update, lookAgain, saved }),
+    [shown, update, lookAgain],
   );
   return (
     <VisitContext.Provider value={visit}>{children}</VisitContext.Provider>

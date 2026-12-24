@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import {
   expect,
   type Browser,
   type Locator,
   type Page,
 } from "@playwright/test";
+import { apiUrl } from "./api-url";
 import {
   button,
   butter,
@@ -17,6 +18,7 @@ import {
   type Seeded,
 } from "./dinners";
 import {
+  openCooks,
   openLibrary,
   place,
   register,
@@ -100,6 +102,36 @@ async function household(page: Page) {
     });
   return { soup, meal, forSoup, forSunday, cook };
 }
+/** A page and a picture that wait for their review. Each needs its bytes sent as they are. */
+async function sources(page: Page) {
+  const token = await page.evaluate(() =>
+    sessionStorage.getItem("platform-token"),
+  );
+  const send = async (path: string, type: string, data: string | Buffer) => {
+    const reply = await page.request.post(apiUrl + "/api" + path, {
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": type,
+        "X-Operation-Key": randomUUID(),
+      },
+      data,
+    });
+    expect(reply.ok(), await reply.text()).toBe(true);
+    return (await reply.json()) as { id: string };
+  };
+  return {
+    source: await send(
+      "/imports",
+      "text/html",
+      "<h1>Stew</h1><h2>Ingredients</h2><ul><li>Salt</li></ul><h2>Directions</h2><ol><li>Simmer</li></ol>",
+    ),
+    card: await send(
+      "/image-sources",
+      "image/jpeg",
+      readFileSync("platform-e2e/images/rotated-photo.jpg"),
+    ),
+  };
+}
 /** Another person, in a household of their own. */
 async function stranger(browser: Browser) {
   const page = await (await browser.newContext()).newPage();
@@ -138,6 +170,7 @@ test("every address survives back, forward, reload and a new tab", async ({
   test.slow();
   const { soup, meal, forSoup, cook } = await household(page);
   const session = await cook();
+  const { source, card } = await sources(page);
   const recipe = "/recipes/" + soup.id;
   const pages: Array<[address: string, shown: (on: Page) => Locator]> = [
     ["/recipes", (on) => button(on, "Soup")],
@@ -153,7 +186,9 @@ test("every address survives back, forward, reload and a new tab", async ({
     ],
     [recipe + "/export?format=yaml", (on) => on.getByText("title: Soup")],
     ["/imports", (on) => on.getByLabel("Public recipe URL")],
+    ["/imports/" + source.id, (on) => on.getByLabel("Ingredient 1")],
     ["/images", (on) => heading(on, "Saved images")],
+    ["/images/" + card.id, (on) => on.getByLabel("Transcription")],
     ["/meals", (on) => button(on, "New meal")],
     ["/meals/new", (on) => on.getByLabel("Add a dish")],
     ["/meals/" + meal.id, (on) => on.getByLabel("Meal name")],
@@ -190,7 +225,9 @@ test("every address survives back, forward, reload and a new tab", async ({
     await opens(page, entry, "forward to");
   }
   const tab = await context.newPage();
-  for (const entry of [pages[3], pages[13], pages[15]]) {
+  for (const entry of pages.filter(([address]) =>
+    [recipe, "/meals/" + meal.id, "/shopping/" + forSoup.id].includes(address),
+  )) {
     await tab.goto(entry[0]);
     await opens(tab, entry, "in a new tab");
   }
@@ -337,6 +374,15 @@ test("Resume cooking comes and goes with a cook", async ({
   await call(page, "POST", `/cook-sessions/${id}/abandon`, { version });
   await place(page, "Stock").click();
   await expect(resume(page)).toHaveCount(0);
+  // The page on which a cook ends says so at once.
+  await cook();
+  await openCooks(page);
+  await button(page, /^Resume Soup/).click();
+  await expect(resume(page)).toBeVisible();
+  await button(page, "Abandon cook session").click();
+  await button(page, "Confirm abandon").click();
+  await expect(page.getByText("Abandoned.", { exact: true })).toBeVisible();
+  await expect(resume(page)).toHaveCount(0);
 });
 
 test("recipes load by themselves", async ({ signedInPage: page }) => {
@@ -350,7 +396,7 @@ test("Shopping names each list and opens it", async ({
   signedInPage: page,
 }) => {
   await place(page, "Shopping").click();
-  await expect(page.getByText("No shopping lists yet")).toBeVisible();
+  await expect(page.getByText("You have no shopping lists yet")).toBeVisible();
   const { soup, forSoup, forSunday } = await household(page);
   // An archived recipe keeps its lists.
   await call(page, "POST", `/recipes/${soup.id}/archive`, {
@@ -380,6 +426,7 @@ test("leaving keeps the draft of each page that has one", async ({
   signedInPage: page,
 }) => {
   const { soup, meal, forSoup } = await household(page);
+  const { source, card } = await sources(page);
   const away = async () => {
     await place(page, "Stock").click();
     await expect(heading(page, "Food stock")).toBeVisible();
@@ -390,6 +437,8 @@ test("leaving keeps the draft of each page that has one", async ({
     [`/recipes/${soup.id}/edit`, "Title", "Private soup"],
     ["/meals/" + meal.id, "Meal name", "Private Sunday"],
     ["/shopping/" + forSoup.id, /^Purchase amount/, "95"],
+    ["/imports/" + source.id, "Ingredient 1", "Private salt"],
+    ["/images/" + card.id, "Transcription", "Private card"],
   ] as const) {
     await page.goto(address);
     await page.getByLabel(field).fill(typed);
@@ -583,7 +632,12 @@ test("signing out clears drafts on every page", async ({ page }) => {
 async function newPages(page: Page) {
   const { soup, forSoup, cook } = await household(page);
   await cook();
+  // An answer that the page cannot show.
+  await page.route(/\/api\/recipes$/, (route) =>
+    route.fulfill({ json: { recipes: [null] } }),
+  );
   return [
+    ["/recipes", heading(page, "Something went wrong")],
     ["/shopping", page.getByRole("link", { name: "Sunday" })],
     ["/shopping/" + forSoup.id, list(page)],
     ["/nope", missing(page)],
@@ -736,7 +790,7 @@ test.describe("on a phone", () => {
     await cook();
     await openLibrary(page, tap);
     await button(page, "Soup").tap();
-    await expect(button(page, "Edit recipe")).toBeVisible();
+    await recipeLoaded(page);
     await place(page, "Shopping").tap();
     await page.getByRole("link", { name: "Sunday" }).tap();
     await expect(list(page)).toBeVisible();

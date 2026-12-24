@@ -26,6 +26,8 @@ import { tabToken } from "./signIn";
 
 /** Ends the session in this tab. `App` provides it. */
 export const SignOutContext = createContext<() => void>(() => undefined);
+/** Told of a save that was confirmed after its panel closed. What is on screen may be older. */
+export const LateSaveContext = createContext<() => void>(() => undefined);
 
 export const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "Request failed";
@@ -181,6 +183,8 @@ export function usePanelRequest() {
   const signOut = useContext(SignOutContext);
   const latestSignOut = useRef(signOut);
   latestSignOut.current = signOut;
+  const late = useRef(() => {});
+  late.current = useContext(LateSaveContext);
   /** Who opened this panel. It never sends anything as someone else. */
   const owner = useRef(tabToken()).current;
   const begin = useContext(OpeningContext);
@@ -261,13 +265,14 @@ export function usePanelRequest() {
   );
 
   const write = useCallback(
-    <T>(
+    async <T>(
       path: string,
       method: string,
       body: object,
       onSaved?: (result: T) => void,
-    ) =>
-      guarded(async () => {
+    ) => {
+      let saved = false;
+      const reply = await guarded(async () => {
         const signature = JSON.stringify([path, method, body]);
         const key = keys.current.get(signature) ?? crypto.randomUUID();
         keys.current.set(signature, key);
@@ -278,13 +283,17 @@ export function usePanelRequest() {
           });
           keys.current.delete(signature);
           onSaved?.(result);
+          saved = true;
           return result;
         } catch (e) {
           if (isFinal(e)) keys.current.delete(signature);
           throw e;
         }
-      }),
-    [guarded],
+      });
+      if (saved && !mounted.current && owner === tabToken()) late.current();
+      return reply;
+    },
+    [guarded, owner],
   );
 
   const run = useCallback(
