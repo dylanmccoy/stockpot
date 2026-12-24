@@ -161,6 +161,10 @@ def deploy_env_fixture(tmp_path: Path):
     data_dir = tmp_path / "data"
     env = {
         **os.environ,
+        # Exported values win over the developer's backend/.env, which the app reads.
+        "RECIPE_ALLOW_REGISTRATION": "0",
+        "RECIPE_REGISTRATION_CODE": "",
+        "RECIPE_SESSION_TTL_DAYS": "30",
         "RECIPE_DEPLOY_CHECKOUT": str(REPO_ROOT),
         "RECIPE_DEPLOY_DATA_DIR": str(data_dir),
         "RECIPE_DEPLOY_FRONTEND_DIST": str(_stub_dist(tmp_path)),

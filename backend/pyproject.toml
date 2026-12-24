@@ -52,7 +52,7 @@ ignore = ["F402"] # A loop variable may reuse an imported name.
 
 [tool.basedpyright]
 # Errors that predate the check are in .basedpyright/baseline.json. Only new ones fail.
-include = ["app", "platform_app", "scripts"]
+include = ["app", "platform_app", "platform_deploy", "scripts"]
 typeCheckingMode = "standard"
 pythonVersion = "3.12" # The oldest supported version, and the one CI runs.
 venvPath = "."
