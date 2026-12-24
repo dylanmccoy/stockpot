@@ -183,9 +183,15 @@ jobs:
   platform-browser-repeat:
     # Runs each browser test file that a pull request adds or changes five times, copies at
     # the same time, so a flaky journey fails here and not later on someone else's branch.
+    # The files are divided over four jobs by size, since one job cannot repeat all of them in
+    # time. Playwright's own shards would not keep the copies of a test together.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       # The merge commit and its parents. The first parent is the base branch.
       - uses: actions/checkout@v4
@@ -193,7 +199,8 @@ jobs:
           fetch-depth: 2
       - id: changed
         run: |
-          specs=$(git diff --name-only --diff-filter=d --relative=frontend HEAD^1 -- 'frontend/platform-e2e/*.spec.ts' | xargs)
+          specs=$(git diff --name-only --diff-filter=d --relative=frontend HEAD^1 -- 'frontend/platform-e2e/*.spec.ts' |
+            (cd frontend && xargs -r ls -S) | awk 'NR % 4 == ${{ matrix.part }} % 4' | xargs)
           echo "Changed: ${specs:-none}"
           echo "specs=$specs" >> "$GITHUB_OUTPUT"
       - if: steps.changed.outputs.specs
@@ -211,7 +218,7 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: platform-browser-repeat-traces
+          name: platform-browser-repeat-traces-${{ matrix.part }}
           path: frontend/test-results/
           retention-days: 7
           if-no-files-found: ignore
