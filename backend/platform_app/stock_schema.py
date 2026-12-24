@@ -1,4 +1,5 @@
 """Stock balances, their ledger and tap water."""
+from platform_app.catalog_seed import alias_seed
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -30,4 +31,6 @@ SCHEMA = Feature(ddl=(
 ), seeds=(
     ("""INSERT INTO foods(id,household_id,name,normalized,form,category_id,state)
         VALUES (?,NULL,?,?,'',NULL,'curated')""", ("food:tap-water", "Tap water", "tap water")),
+    *(alias_seed(name, "tap-water") for name in (
+        "water", "cold water", "warm water", "lukewarm water", "hot water", "boiling water")),
 ))

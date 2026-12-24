@@ -92,7 +92,7 @@
     {"line": "6 slices bacon", "needs": [{"food": "bacon", "amount": "6 slice"}], "result": "read"},
     {"line": "2 scallions, thinly sliced", "needs": [{"food": "green onion", "amount": "2"}], "result": "read"},
     {"line": "½ tsp freshly ground black pepper", "needs": [{"food": "black pepper", "amount": "1/2 tsp"}], "result": "read"},
-    {"line": "2 russet potatoes, cubed", "needs": [{"food": "potato", "amount": "2"}], "result": "unclear"},
+    {"line": "2 russet potatoes, cubed", "needs": [{"food": "potato", "amount": "2"}], "result": "read"},
     {"line": "1 lb 2 oz pork shoulder", "needs": [{"food": "pork shoulder", "amount": "1 lb + 2 oz"}], "result": "unclear"},
     {"line": "a splash of milk", "needs": [{"food": "milk", "amount": "1 splash"}], "result": "unclear"},
     {"line": "1 quart vegetable broth", "needs": [{"food": "vegetable broth", "amount": "1 quart"}], "result": "read"},
@@ -193,6 +193,14 @@
     {"line": "2% milk", "needs": [{"food": "milk", "amount": "unstated"}], "result": "unclear"},
     {"line": "1 lb potatoes, peeled and 1/2-inch diced", "needs": [{"food": "potatoes", "amount": "1 lb"}], "result": "read"},
     {"line": "1 cup mix of whole and 2% milk", "needs": [{"food": "milk", "amount": "1 cup"}], "result": "unclear"},
-    {"line": "1 cup 8 oz cream cheese", "needs": [{"food": "cream cheese", "amount": "1 cup"}], "result": "unclear"}
+    {"line": "1 cup 8 oz cream cheese", "needs": [{"food": "cream cheese", "amount": "1 cup"}], "result": "unclear"},
+    {"line": "1 pepper, diced", "needs": [{"food": "bell pepper", "amount": "1"}], "result": "read"},
+    {"line": "1 tsp pepper, white", "needs": [{"food": "white pepper", "amount": "1 tsp"}], "result": "read"},
+    {"line": "1 stick cinnamon", "needs": [{"food": "cinnamon sticks", "amount": "1 stick"}], "result": "read"},
+    {"line": "1 tsp oregano, dried", "needs": [{"food": "dried oregano", "amount": "1 tsp"}], "result": "read"},
+    {"line": "1 jar tomatoes", "needs": [{"food": "jarred tomatoes", "amount": "1 jar"}], "result": "read"},
+    {"line": "1 can tuna or salmon", "needs": [{"food": "canned tuna", "amount": "1 can", "or": [{"food": "canned salmon", "amount": "unstated"}]}], "result": "read"},
+    {"line": "1 cup apple or orange juice", "needs": [{"food": "apple juice", "amount": "1 cup", "or": [{"food": "orange juice", "amount": "1 cup"}]}], "result": "read"},
+    {"line": "1 tsp dried basil or oregano", "needs": [{"food": "dried basil", "amount": "1 tsp", "or": [{"food": "dried oregano", "amount": "unstated"}]}], "result": "read"}
   ]
 }

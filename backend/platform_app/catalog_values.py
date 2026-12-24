@@ -21,10 +21,15 @@ def same_but_for_number(one, other):
     return one == other or other in _plurals(one) or one in _plurals(other)
 
 
+# Categories nobody measures out of the cupboard, so they start tracked by level. The other curated ones go by amount.
+BY_LEVEL = {"category:herbs", "category:oils", "category:sauces", "category:baking"}
+BY_AMOUNT = {"category:produce", "category:dairy", "category:protein", "category:pantry"}
+
+
 def default_tracking(food, category):
     """The curated way to track a food before anyone chooses one."""
     if food == "food:tap-water":
         return "always"
-    return ("presence" if category == "category:herbs" or food in ("food:olive-oil", "food:salt")
-            else "quantity" if category in ("category:produce", "category:dairy", "category:protein", "category:pantry")
-            else "untracked")
+    if food == "food:salt" or category in BY_LEVEL:
+        return "presence"
+    return "quantity" if category in BY_AMOUNT else "untracked"
