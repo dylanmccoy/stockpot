@@ -3,6 +3,9 @@ dist-platform
 coverage
 package-lock.json
 
+# npm run api:types writes it
+src/platform/apiSchema.d.ts
+
 # Playwright run artifacts (gitignored)
 test-results
 playwright-report
