@@ -625,6 +625,12 @@ def local_owners(conn, *, household_id, owner_kind):
                                               {"h": household_id, "k": owner_kind}).mappings()]
 
 
+def started(conn, *, household_id, owner_kind, owner_id):
+    """When the first job of one owner was queued."""
+    return _one(conn, """SELECT MIN(created_at) AS at FROM owned_jobs WHERE household_id = :h AND owner_kind = :k
+        AND owner_id = :o""", h=household_id, k=owner_kind, o=owner_id)["at"]
+
+
 def forget_finished(conn, *, household_id, owner_kind, before):
     """Delete the jobs of each owner whose work was done by then."""
     conn.execute(text("""DELETE FROM owned_jobs WHERE household_id = :h AND owner_kind = :k AND owner_id IN (
