@@ -123,6 +123,41 @@ def test_candidate_navigation_reuses_current_review(tmp_path):
         app.state.engine.dispose()
 
 
+def test_a_rejected_card_can_be_chosen_again(tmp_path):
+    app = create_app(tmp_path / "rejected.sqlite", "fixture-code")
+    try:
+        with TestClient(app) as client:
+            auth = register(client)
+            bread = capture(client, auth, body=page()).json()
+
+            def choose(draft, index, key):
+                return client.post(f"/api/imports/{draft['id']}/candidate", headers=auth,
+                    json={"operation_id": key, "draft_id": draft["draft_id"], "index": index}).json()
+
+            def close(draft, action, **fields):
+                return client.post(f"/api/imports/{draft['id']}/{action}", headers=auth,
+                    json={"operation_id": action + draft["id"], "draft_id": draft["draft_id"], **fields})
+
+            first = choose(bread, 1, "one")
+            assert close(first, "reject").status_code == 200
+            again = choose(bread, 1, "two")
+            assert (again["state"], again["document"]["title"]) == ("review", "Soup")
+            assert again["id"] != first["id"]
+            # The rejected import is older, but the open one is reused, as from a second tab.
+            assert choose(bread, 1, "three")["id"] == again["id"]
+            # A retry names the import its first reply named.
+            retried = choose(bread, 1, "one")
+            assert (retried["id"], retried["state"]) == (first["id"], "rejected")
+            assert close(again, "approve").status_code == 200
+            assert choose(bread, 1, "four")["id"] == again["id"]
+            # The import that captured the page can be rejected too.
+            assert close(bread, "reject").status_code == 200
+            fresh = choose(again, 0, "bread")
+            assert (fresh["state"], fresh["document"]["title"], fresh["id"] == bread["id"]) == ("review", "Bread", False)
+            assert close(fresh, "approve", reviewed_conflicts=True).status_code == 200
+    finally:
+        app.state.engine.dispose()
+
 
 def test_nested_list_markup_and_numbered_steps():
     raw = b"<h1>Pie</h1><h2>Ingredients</h2><ul><li><p>Flour</p></li></ul><h2>Steps</h2><ol><li><p>Mix</p></li><li><p>2. Bake</p></li></ol>"
