@@ -481,6 +481,6 @@ def interpret(text: str) -> Interpretation:
     """Attach provenance and safely abstain on bounded-model errors."""
     try:
         result = _interpret(text)
-    except (ValueError, ZeroDivisionError, OverflowError):
+    except (ValueError, KeyError, ZeroDivisionError, OverflowError):
         result = Interpretation(unresolved=[text[:4000]])
     return result.model_copy(update={"source_text": text[:4000], "parser_version": VERSION})
