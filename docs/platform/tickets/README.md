@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `ed41347`, **96 of 149 tickets merged**. None is in progress, 46 tickets are planned and seven are deferred. **[H03](H03.md), [B03A](B03A.md), [B07](B07.md), [U03A](U03A.md), [U04A](U04A.md), [T04](T04.md), [T05](T05.md), [T01](T01.md) and [T02](T02.md) are ready.**
+At `origin/main` `0e1f9c4`, **97 of 149 tickets merged**. None is in progress, 45 tickets are planned and seven are deferred. **[H03](H03.md), [B03A](B03A.md), [B07](B07.md), [U03A](U03A.md), [T04](T04.md), [T05](T05.md), [T01](T01.md) and [T02](T02.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -203,7 +203,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [B07 — Start a timer from a step, and follow a cook from any page](B07.md) | B01, B06, H06 | Planned |
 | [B09 — What every recipe lacks, in one read](B09.md) | B02, B03A, B08, H05, H08 | Planned |
 | [U03A — Menu and page addresses](U03A.md) | U02 | Planned |
-| [U04A — Dish drawings](U04A.md) | U02, H05 | Planned |
+| [U04A — Dish drawings](U04A.md) | U02, H05 | Merged · #396 · `0e1f9c4` |
 | [B04 — Import a link in the background](B04.md) | B03B | Planned |
 | [B10A — Finish dinner in one request](B10A.md) | H06, H07, B01, B07, B08, B09 | Planned |
 | [B11B — What to buy soon, and usual items](B11B.md) | B08, B09, H06, H07, H09 | Planned |
