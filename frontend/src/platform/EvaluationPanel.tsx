@@ -430,9 +430,9 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
   const latest = useRef(0);
   // The last thing the user chose to see. A re-read is not a choice.
   const choice = useRef(0);
-  const requested = useRef<{ runId: string; compareTo?: string }>();
+  const requested = useRef<{ runId: string; compareTo?: string }>(undefined);
   // What is on screen. A failed open goes back to it, so it keeps being polled.
-  const shown = useRef<{ runId: string; compareTo?: string }>();
+  const shown = useRef<{ runId: string; compareTo?: string }>(undefined);
   const latestList = useRef(0);
 
   const fail = useCallback(

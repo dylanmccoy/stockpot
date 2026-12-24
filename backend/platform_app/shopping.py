@@ -11,6 +11,10 @@ the linked uses that lead there, and is empty for the recipe's own lines:
     {"path": [], "ingredient_id": "i"}    an ingredient line that nobody could read
     {"path": ["use"]}                     what a linked recipe makes
 
+`shopping_recipes` adds more to them. `revision_id` is the revision at the end of a path, which the cook
+may have chosen, and `output_id` is what it makes. An item without a food keeps the `words` it was named
+by, or the `substitute` that the cook typed, and names the ingredient line beside its need if it is the whole line.
+
 A bought item is a record of the past. It cannot change until its purchase is undone, and no food merge asks
 about it. `shopping_purchases` buys items and undoes that.
 """
@@ -141,13 +145,21 @@ def add(c, actor, wanted, operation_id, *, added_from):
     redirects = food_redirects.saved(c, household)
     for each in wanted:
         stored = _settled({**each, "food_id": _food_in_use(c, household, redirects, each["food_id"])})
-        identity = uid()
-        execute(c, """INSERT INTO shopping_items(id,household_id,version,added_by,added_at,added_from,name,food_id,amount,unit,
-                package_size,packages) VALUES (:id,:h,1,:actor,:now,:added_from,:name,:food_id,:amount,:unit,:package_size,:packages)""",
-            id=identity, h=household, actor=actor["id"], now=now, added_from=added_from, **stored)
-        _observe(c, actor, operation_id, "added", identity, {**stored, "added_from": added_from})
-        added.append(identity)
+        added.append(_insert(c, actor, stored, operation_id, added_from, now))
     return items(c, actor, added)
+
+
+def _insert(c, actor, stored, operation_id, added_from, now):
+    """One new item with these columns, and an empty value in the others."""
+    identity = uid()
+    kept = {**dict.fromkeys((*WANTED, "recipe_id", "revision_id", "requirement_ids")), "state": "", "basis": "",
+            "uncertain": 0, "optional": 0, **stored}
+    execute(c, """INSERT INTO shopping_items(id,household_id,version,added_by,added_at,added_from,name,food_id,amount,unit,state,basis,
+            package_size,packages,uncertain,optional,recipe_id,revision_id,requirement_ids) VALUES (:id,:h,1,:actor,:now,:added_from,:name,
+            :food_id,:amount,:unit,:state,:basis,:package_size,:packages,:uncertain,:optional,:recipe_id,:revision_id,:requirement_ids)""",
+        id=identity, h=actor["household_id"], actor=actor["id"], now=now, added_from=added_from, **kept)
+    _observe(c, actor, operation_id, "added", identity, {**kept, "added_from": added_from})
+    return identity
 
 
 def _observe(c, actor, operation_id, what, identity, item, changed=None, *, choice: Literal["passive", "deliberate"] = "deliberate"):
@@ -207,10 +219,13 @@ def update(engine, actor, identity, payload):
         if changed:
             # What was said of the state and package belongs to the food that was there.
             kept = {name: "" if "food_id" in changed else row[name] for name in ("state", "basis")}
+            by_hand = changed != ["name"]
             execute(c, """UPDATE shopping_items SET name=:name,food_id=:food_id,amount=:amount,unit=:unit,package_size=:package_size,
-                    packages=:packages,state=:state,basis=:basis,amount_edited=:amount_edited,food_edited=:food_edited,version=version+1 WHERE id=:id""",
-                id=identity, **stored, **kept, amount_edited=int(row["amount_edited"] or changed != ["name"]),
-                food_edited=int(row["food_edited"] or "food_id" in changed))
+                    packages=:packages,state=:state,basis=:basis,amount_edited=:amount_edited,food_edited=:food_edited,uncertain=:uncertain,
+                    version=version+1 WHERE id=:id""",
+                id=identity, **stored, **kept, amount_edited=int(row["amount_edited"] or by_hand),
+                # Whoever says what to buy has settled what the app was unsure of.
+                uncertain=int(row["uncertain"] and not by_hand), food_edited=int(row["food_edited"] or "food_id" in changed))
             _observe(c, actor, payload.operation_id, "changed", identity, {**row, **stored}, changed)
         return items(c, actor, [identity])[0]
 
@@ -230,11 +245,49 @@ def tick(engine, actor, identity, payload, ticked):
 
 def remove(engine, actor, identity, payload):
     def change(c, row):
-        execute(c, "DELETE FROM shopping_items WHERE id=:id", id=identity)
-        _observe(c, actor, payload.operation_id, "removed", identity, row)
+        take_off(c, actor, row, payload.operation_id)
         return {"id": identity, "deleted": True}
 
     return _write(engine, actor, identity, payload, "remove", change)
+
+
+# Items that a recipe added. `shopping_recipes` decides what they hold
+
+# What adding a recipe again can change on an item, and what undoing that puts back.
+WORKED_OUT = ("name", "food_id", "amount", "unit", "state", "basis", "uncertain", "optional", "ticked_by", "ticked_at", "revision_id",
+              "requirement_ids")
+
+
+def still_to_buy(c, household, recipe_ids):
+    """The stored items of these recipes that nobody bought, oldest first."""
+    return [dict(row) for row in execute(c, """SELECT * FROM shopping_items WHERE household_id=:h AND received_at IS NULL
+        AND recipe_id IN (SELECT value FROM json_each(:ids)) ORDER BY added_at,rowid""", h=household, ids=encode(recipe_ids)).mappings()]
+
+
+def add_worked_out(c, actor, items, operation_id):
+    """Put a recipe's items on the list as they are, in this order. Returns their IDs."""
+    now = datetime.now(timezone.utc).isoformat()
+    return [_insert(c, actor, item, operation_id, "recipe", now) for item in items]
+
+
+def rework(c, actor, row, changes, operation_id):
+    """Change some of `WORKED_OUT` on one stored item."""
+    after = {**{name: row[name] for name in WORKED_OUT}, **changes}
+    execute(c, """UPDATE shopping_items SET name=:name,food_id=:food_id,amount=:amount,unit=:unit,state=:state,basis=:basis,uncertain=:uncertain,
+        optional=:optional,ticked_by=:ticked_by,ticked_at=:ticked_at,revision_id=:revision_id,requirement_ids=:requirement_ids,
+        version=version+1 WHERE id=:id""", id=row["id"], **after)
+    _observe(c, actor, operation_id, "changed", row["id"], {**row, **after}, [name for name in WORKED_OUT if after[name] != row[name]])
+
+
+def take_off(c, actor, row, operation_id):
+    execute(c, "DELETE FROM shopping_items WHERE id=:id", id=row["id"])
+    _observe(c, actor, operation_id, "removed", row["id"], row)
+
+
+def as_stored(c, household, identities):
+    """These items as stored, by ID, without those that are gone."""
+    return {row["id"]: dict(row) for row in execute(c, """SELECT * FROM shopping_items WHERE household_id=:h
+        AND id IN (SELECT value FROM json_each(:ids))""", h=household, ids=encode(identities)).mappings()}
 
 
 # Buying items. `shopping_purchases` decides what goes in stock
@@ -280,6 +333,16 @@ def unbuy(c, actor, rows, operation_id):
         _observe(c, actor, operation_id, "unbought", row["id"], row)
 
 
+def returned_since(c, actor, operation_id):
+    """How often each item was put back on the list after one write of this person. Only the events say so."""
+    return dict(execute(c, """SELECT json_extract(o.envelope,'$.source'),COUNT(*)
+        FROM observations o JOIN learning_observation_order q ON q.observation_id=o.id
+        WHERE o.household_id=:h AND json_extract(o.envelope,'$.action')='shopping.item_unbought' AND q.sequence>(
+            SELECT MAX(p.sequence) FROM observations own JOIN learning_observation_order p ON p.observation_id=own.id
+            WHERE own.actor_id=:actor AND own.operation_id=:operation)
+        GROUP BY 1""", h=actor["household_id"], actor=actor["id"], operation=operation_id).all())
+
+
 # The recipes and foods that items name
 
 
@@ -306,11 +369,13 @@ def naming(c, household, wanted):
 def _picks(row):
     """What an item's recipe asked for. Nobody asked for a typed item, and an unread line names no food.
 
-    A food chosen by hand need not fit the recipe, so it is not measured against it.
+    A food chosen by hand need not fit the recipe, so it is not measured against it. A path that ends in a
+    revision of its own starts there, as the cook may have chosen another one than the recipe links to.
     """
     if row["food_edited"]:
         return []
-    return [Pick(row["food_id"], row["revision_id"], each.get("requirement_id"), path=tuple(each["path"]))
+    return [Pick(row["food_id"], each.get("revision_id") or row["revision_id"], each.get("requirement_id"), output=each.get("output_id"),
+                 path=() if each.get("revision_id") else tuple(each["path"]))
             for each in json.loads(row["requirement_ids"] or "[]") if "ingredient_id" not in each]
 
 

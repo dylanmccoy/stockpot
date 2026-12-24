@@ -28,7 +28,7 @@ Related documents:
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Build / dev | Vite 5 + React 18 + TypeScript strict | keep the skeleton's `vite.config.ts`, `tsconfig*`, `npm run build` = `tsc -b && vite build` |
+| Build / dev | Vite 5 + React 19 + TypeScript strict | keep the skeleton's `vite.config.ts`, `tsconfig*`, `npm run build` = `tsc -b && vite build` |
 | Routing | `react-router-dom` v6+, **classic component routing** | no data-router loaders/actions — TanStack Query owns data |
 | Data / cache | **TanStack Query** (`@tanstack/react-query`) | query keys per resource; `invalidateQueries` after mutations; built-in loading/error/stale |
 | Styling | **CSS Modules** + a `src/styles/tokens.css` custom-property layer | scoped by default; light/dark = a `:root` / `[data-theme]` token swap; no CSS framework |
