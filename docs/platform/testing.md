@@ -274,9 +274,9 @@ the web proxy and edits through `apiUrl`, checking that both reach the same API.
 The default Vite build and `npm run test:e2e` target v1. The platform
 build produces `dist-platform/platform.html`. Platform Playwright builds
 and serves its own unminified development bundle, which polls every 50 ms.
-A test marked `alone` checks a time limit. If it fails beside others, run `uv run pytest -m alone`, as CI does.
-
 A successful browser run alone cannot verify the production build.
+
+A test marked `alone` checks a time limit. If it fails beside others, run `uv run pytest -m alone`, as CI does.
 
 Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
 In the assigned ticket, fill in one `## Verification` section with the tested
