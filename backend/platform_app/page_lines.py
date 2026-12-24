@@ -361,10 +361,12 @@ def _hits(spans, texts, *, steps, taken):
 
 def _one_copy(spans, texts, places, region):
     """The part of a region that says every line once, if the rest only repeats it, as for another number of servings."""
-    if len({key(text) for text in texts}) < len(texts):
+    keys = [key(text) for text in texts]
+    if len(set(keys)) < len(texts):
         return region  # Which of two equal lines a place shows is not certain.
     every = {n for place in region for n in places[place]}
-    exact = {place: {n for n in places[place] if key(texts[n]) == key(spans[place]["text"])} for place in region}
+    shown = {place: key(spans[place]["text"]) for place in region}
+    exact = {place: {n for n in places[place] if keys[n] == shown[place]} for place in region}
     for said in (exact, {place: places[place] for place in region}):
         if set().union(*said.values()) != every:
             continue

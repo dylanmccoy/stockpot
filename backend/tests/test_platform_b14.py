@@ -439,6 +439,10 @@ def test_a_hostile_page_is_read_in_time():
     started = time.monotonic()
     Import(page("", [f"1{'x' * 3900}_1"]))
     assert time.monotonic() - started < 3
+    long = [f"{'a b ' * 900}{n}" for n in range(100)]
+    started = time.monotonic()
+    extract_document(page(data(long, long), long, long).encode(), "text/html", None)
+    assert time.monotonic() - started < 10
     start = time.monotonic()
     extract_document(f'<html>{data(["(" * 4000] * 500, ["&" * 4000] * 500)}<h1>Bun</h1></html>'.encode(), "text/html", None)
     assert time.monotonic() - start < 10
