@@ -468,7 +468,7 @@ def test_each_is_as_written_even_for_the_whole_line(line, text):
     assert len(written([line], text)) == 1 and isinstance(written([line], text)[0], str)
 
 
-@pytest.mark.parametrize("line", ["1 tbsp butter, plus more for the skillet", "1 tbsp butter, plus extra", "1 tbsp butter and additional for the pan",
+@pytest.mark.parametrize("line", ["1 tbsp butter, and extra", "1 tbsp butter, plus more for the skillet", "1 tbsp butter, plus extra", "1 tbsp butter and additional for the pan",
                                   *(f"1 tbsp butter, {more}" for more in (
                                       "plus some for the pan", "plus a little for the skillet", "plus a knob for frying", "as needed", "plus butter for frying",
                                       "at least", "to start", "for the first batch", "plus 1 tsp for the pan", "with a little for the pan"))])
@@ -478,7 +478,7 @@ def test_a_line_with_more_of_it_has_no_total(line):
 
 
 @pytest.mark.parametrize("line,text", [
-    ("2 tbsp butter, softened", "Beat 2 tbsp butter like mousse"), ("2 tbsp oil, divided", "Whisk 2 tbsp oil like mousse"),
+    ("2 tbsp butter, softened", "Beat 2 tbsp butter with zest"), ("2 tbsp oil, divided", "Whisk 2 tbsp oil with zest"),
     ("1 lb potatoes, peeled and cut into 1-inch chunks", "Boil 1 lb potatoes until a knife slides in"),
     ("1 cup walnuts, toasted and chopped", "Fold 1 cup walnuts into the batter with zest"),
 ])

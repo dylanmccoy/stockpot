@@ -68,10 +68,10 @@ _OPEN_LINE = re.compile(
     r"\b(?:divided|half(?!\s*-?\s*(?:and|&)\b)|third|quarter|rest|some|part|more|additional|reserved?|separated|remaining|"
     r"plus\s+(?:some|a\b|extra)|to\s+taste|(?:as|if|or|when)\s+(?:needed|desired|required|necessary)|"
     rf"optional\w*\s+for|{_EXTRA})\b", re.I)
-# What may follow the food of a line that says how much there is in all: "softened", "peeled and cut into 1-inch chunks",
-# "divided". Anything else, such as "plus some for the pan", may mean more of it.
+# What may stand after the first comma, bracket or joining word of a line that says how much there is in all: "softened",
+# "peeled and cut into 1-inch chunks", "divided". Anything else, such as "plus some for the pan", may mean more of it.
 _TAIL = re.compile(r"[,(;+]|\b(?:plus|and|with|for|as|to|or)\b(?!\s*\d)", re.I)
-_HANDLED = DESCRIBING | ADVERBS | MEASURE_WORDS | {"divided", "separated", "and", "into", "at", "in"}
+_HANDLED = (DESCRIBING - {"extra", "leftover", "optional", "other"}) | ADVERBS | MEASURE_WORDS | {"divided", "separated", "and", "into", "at", "in"}
 
 
 # Said in a later step, these repeat the steps before it. Only a veto: what proves an amount is in `_Recipe._scaling`.
