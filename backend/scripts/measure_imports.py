@@ -14,7 +14,9 @@ import argparse
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from functools import partial
 import hashlib
+import importlib.metadata
 import inspect
 import json
 import multiprocessing
@@ -219,8 +221,8 @@ def reason(error: Exception) -> str:
     return type(error).__name__
 
 
-def texts(document: dict) -> list[str]:
-    return [normalize_text(line["text"]) for line in document["ingredients"]]
+def texts(document: dict, field: str = "ingredients") -> list[str]:
+    return [normalize_text(line["text"]) for line in document[field]]
 
 
 def letters(document: dict) -> list[str]:
@@ -246,17 +248,11 @@ def score(answer: dict, read, raw: bytes, origin: str) -> dict:
         "letters": letters(document) == letters(answer),
         "another": another,
         "any": same or another,
-        "steps": [normalize_text(line["text"]) for line in document["steps"]]
-        == [normalize_text(line["text"]) for line in answer["steps"]],
+        "steps": texts(document, "steps") == texts(answer, "steps"),
         "groups": bool(with_groups) and grouped(with_groups) == grouped({"ingredients": answer["groups"]})
         if named else None,
         "wrong_number": evaluation.score_case(answer, document)["wrong_numbers"]["count"] > 0,
     }
-
-
-def start_page() -> None:
-    troubles.clear()
-    signal.setitimer(signal.ITIMER_REAL, PAGE_SECONDS)
 
 
 def load(pages: pathlib.Path, name: str) -> tuple[bytes, dict, str]:
@@ -265,25 +261,37 @@ def load(pages: pathlib.Path, name: str) -> tuple[bytes, dict, str]:
     return (pages / f"{name}.testhtml").read_bytes(), expected(answer), answer["canonical_url"]
 
 
-def measure(pages: pathlib.Path, name: str) -> tuple[str, dict, list[str]]:
-    start_page()
+def on_one_page(task, pages: pathlib.Path, name: str) -> tuple[str, dict, list[str]]:
+    """Do the task, and say why the page has to stop the run, if it does."""
+    troubles.clear()
+    result = {}
+    signal.setitimer(signal.ITIMER_REAL, PAGE_SECONDS)
+    try:
+        result = task(pages, name)
+    except Exception as error:
+        troubles.append(f"it raised {type(error).__name__}")
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)  # Or it goes off while this worker waits for another page.
+    return name, result, list(troubles)
+
+
+def measure(pages: pathlib.Path, name: str) -> dict:
     raw, answer, origin = load(pages, name)
     result = {"importer": score(answer, importer, raw, origin), "library": score(answer, library, raw, origin)}
     for row, (_, _, ours_only) in ROWS.items():
         if ours_only:
             del result["library"][row]
-    return name, result, list(troubles)
+    return result
 
 
-def page_text(pages: pathlib.Path, name: str) -> tuple[str, dict, list[str]]:
-    start_page()
+def page_text(pages: pathlib.Path, name: str) -> dict:
     raw, answer, origin = load(pages, name)
     shown = {"Expected": {**answer, "ingredients": answer["groups"] or answer["ingredients"]}}
     try:
         shown["Imported"] = importer(raw, origin)[0]
     except Exception as error:
         shown["Imported"] = {"refused": reason(error)}
-    return name, shown, list(troubles)
+    return shown
 
 
 def in_workers(task, pages: pathlib.Path, names: list[str], *, processes: int, ignore: bool) -> dict:
@@ -291,7 +299,7 @@ def in_workers(task, pages: pathlib.Path, names: list[str], *, processes: int, i
     with ProcessPoolExecutor(processes, multiprocessing.get_context("fork"), start_worker, (ignore,)) as pool:
         try:
             done = {}
-            for name, result, why in pool.map(task, [pages] * len(names), names):
+            for name, result, why in pool.map(partial(on_one_page, task, pages), names):
                 if why:
                     raise Refused(f"The page {name} stopped the run ({', '.join(sorted(set(why)))}), "
                                   "so nothing was scored.")
@@ -342,7 +350,7 @@ def totals(results: dict) -> dict:
 def conditions(report: dict) -> str:
     changed = " with uncommitted changes" if report["code"]["changed"] else ""
     check = ("off, as for a page fetched by its address since #388" if report["ignore_credential_check"]
-             else "on, as for a pasted or saved page")
+             else "on, as for a pasted or saved page, and for every page before #388")
     return (f"Importer {report['code']['commit'][:12]}{changed} · pages {report['pages_commit'][:12]} · "
             f"recipe-scrapers {report['library_version']} · credential check {check}")
 
@@ -371,7 +379,7 @@ def run(*, ignore: bool, processes: int) -> pathlib.Path:
     names, unanswered = page_names(root / "pages")
     results = in_workers(measure, root / "pages", names, processes=processes, ignore=ignore)
     report = {"format": FORMAT, "bias": f"{BIAS} {LIBRARY_NOTE}", "code": code, "pages_commit": COMMIT,
-              "library_version": evaluation._package_version("recipe-scrapers"), "ignore_credential_check": ignore,
+              "library_version": importlib.metadata.version("recipe-scrapers"), "ignore_credential_check": ignore,
               "counts": totals(results), "without_expected_answer": unanswered, "pages": results}
     # Whatever sets two runs apart is in the name, so the one before is still there to compare with.
     name = [code["commit"][:12], *([f"changed-{code['digest'][:8]}"] if code["changed"] else []),
@@ -394,13 +402,15 @@ def run(*, ignore: bool, processes: int) -> pathlib.Path:
 def show(name: str, *, ignore: bool) -> None:
     """The expected and imported lines of one page, read now and saved nowhere."""
     pages = checked_folder() / "pages"
+    code = our_code()
     if name not in page_names(pages)[0]:
         raise Refused(f"There is no page {name!r} with an expected answer, so take a name from a saved report.")
 
     def printable(text):
         return "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
     for title, document in in_workers(page_text, pages, [name], processes=1, ignore=ignore)[name].items():
-        print(f"\n{title} · {name}")
+        by = f" now by {code['commit'][:12]}" if title == "Imported" else ""
+        print(f"\n{title}{by} · {name}")
         if "refused" in document:
             print(f"  Refused · {document['refused']}")
             continue

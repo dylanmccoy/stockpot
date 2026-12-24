@@ -8,6 +8,7 @@ import pathlib
 import socket
 import sqlite3
 import subprocess
+import time
 
 import pytest
 
@@ -157,6 +158,7 @@ def test_the_default_folder_names_the_commit(monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("command", ["fetch", "run"])
 def test_a_folder_inside_the_repository_is_refused(command, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(tool, "SOURCE", (tmp_path / "nowhere").as_uri())  # Nothing to download if the check breaks.
     (tmp_path / "link").symlink_to(BACKEND)
     (tmp_path / "half").mkdir()
     (tmp_path / "half/reports").symlink_to(BACKEND)
@@ -307,16 +309,25 @@ def test_a_page_that_reaches_out_stops_the_run(pages, monkeypatch, capsys, reach
 
 
 def test_a_page_that_hangs_is_named(pages, monkeypatch, capsys):
-    monkeypatch.setattr(tool, "PAGE_SECONDS", 0.5)
+    monkeypatch.setattr(tool, "PAGE_SECONDS", 0.4)
 
     def hangs(html, *_, **__):
-        if "Butter" in html:
+        if "Secret" in html:
+            time.sleep(0.2)  # Now the other worker has been without a page for longer than this one hangs.
             while True:
                 pass
         raise ValueError
     monkeypatch.setattr(cards, "scrape_html", hangs)
+    assert tool.main(["run", "--processes", "2", "--ignore-credential-check"]) == 1
+    assert f"{SECRET} stopped the run (it took more than" in capsys.readouterr().err
+
+
+def test_a_fault_in_the_scoring_names_the_page(pages, monkeypatch, capsys):
+    def breaks(*_):
+        raise TimeoutError("200 g rice")
+    monkeypatch.setattr(tool.evaluation, "score_case", breaks)
     assert tool.main(["run", "--processes", "1"]) == 1
-    assert f"{DIFFERENT} stopped the run (it took more than" in capsys.readouterr().err
+    assert capsys.readouterr().err == f"The page {SAME} stopped the run (it raised TimeoutError), so nothing was scored.\n"
 
 
 def test_page_text_needs_show(pages, monkeypatch, capfd):
@@ -424,14 +435,14 @@ def test_a_report_names_what_it_measured(pages, first, monkeypatch):
     report, _ = first
     head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=BACKEND, capture_output=True, text=True).stdout.strip()
     assert report["code"]["commit"] == head and report["pages_commit"] == tool.COMMIT
-    assert report["library_version"] == tool.evaluation._package_version("recipe-scrapers")
+    assert report["library_version"] == tool.importlib.metadata.version("recipe-scrapers")
     # The names of the files are the point here, so the pages are scored once.
     monkeypatch.setattr(tool, "in_workers", lambda *_, **__: report["pages"])
     clean, edited = ({"commit": "a" * 40, "changed": changed, "digest": "d" * 64} for changed in (False, True))
     monkeypatch.setattr(tool, "our_code", lambda: clean)
     run()
     run("--ignore-credential-check")
-    monkeypatch.setattr(tool.evaluation, "_package_version", lambda _: "99")
+    monkeypatch.setattr(tool.importlib.metadata, "version", lambda _: "99")
     run()
     monkeypatch.setattr(tool, "our_code", lambda: edited)
     assert run()["code"]["changed"] is True
