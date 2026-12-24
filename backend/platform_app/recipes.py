@@ -430,7 +430,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                                 source=recipe_id, revision=revision, suggestion=evidence.get("suggestion"),
                                 alternatives=evidence.get("alternatives"), result=choice["food_id"],
                                 context=context, choice="deliberate"))
-    return result if read is None else {**result, "unmatched_foods": unmatched}
+    return result if read is None else {**result, "unmatched_food_count": unmatched}
 
 
 def _add_revision(connection, actor, recipe_id, current, document, operation_id, action, reason, decided: Choice = "deliberate"):

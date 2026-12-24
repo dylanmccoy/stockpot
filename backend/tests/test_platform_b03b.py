@@ -482,7 +482,7 @@ def test_a_clear_import_saves_itself(platform, remote):
     linked = link(alice, save_when_clear=True, decision="copy")
     assert linked.status_code == 201, linked.text
     for reply in (pasted, linked.json()):
-        assert (reply["state"], reply["unmatched_foods"], reply["doubts"], reply["review_reasons"]) == ("approved", 0, [], [])
+        assert (reply["state"], reply["unmatched_food_count"], reply["doubts"], reply["review_reasons"]) == ("approved", 0, [], [])
         recipe = recipe_of(alice, reply)
         assert (recipe["number"], recipe["source_import_id"]) == (1, reply["id"])
         assert words(recipe["document"], "ingredients") == ["2 cups flour", "1 tsp salt"]
@@ -599,7 +599,7 @@ def test_one_request_saves_edits_and_answers(platform):
     document["ingredients"].pop(0)
     reply = done(save(alice, draft, answers={"no_step_uses": "remove", "two_foods": "split"}, document=document))
     # No starter food is just “beef”.
-    assert (reply["state"], reply["unmatched_foods"], reply["doubts"], reply["review_reasons"]) == ("approved", 1, [], [])
+    assert (reply["state"], reply["unmatched_food_count"], reply["doubts"], reply["review_reasons"]) == ("approved", 1, [], [])
     recipe = recipe_of(alice, reply)
     assert words(recipe["document"], "ingredients") == ["1 lb beef", "3 tbsp butter", "1 tsp salt", "Pepper", "2 eggs"]
     assert marks(recipe) == []
@@ -663,7 +663,7 @@ def test_a_late_check_changes_nothing(checking):
     checking.answer(draft, (["2 cups flour", "1 tsp salt"], ["Mix the flour and salt in all the bowls."]))
     assert alice.get(f"/api/imports/{draft['id']}/check").json()["check"]["state"] == "complete"
     assert recipe_of(alice, draft) == before
-    assert read(alice, draft) == {name: value for name, value in draft.items() if name != "unmatched_foods"}
+    assert read(alice, draft) == {name: value for name, value in draft.items() if name != "unmatched_food_count"}
 
 
 TEMPERATURE = (["1 lb beef"], ["Brown the beef.", "Bake at 350 degrees."]), (["1 lb beef"], ["Brown the beef.", "Bake at 375 degrees."])
@@ -841,7 +841,7 @@ def test_a_second_key_never_drops_edits(platform):
     document = {**draft["document"], "title": "Better bread", "ingredients": [*draft["document"]["ingredients"], {"text": "2 eggs"}]}
     reply = done(save(alice, draft, document=document))
     again = done(save(alice, draft, document=document, key="again"))
-    assert (again["recipe_id"], again["unmatched_foods"]) == (reply["recipe_id"], 0)
+    assert (again["recipe_id"], again["unmatched_food_count"]) == (reply["recipe_id"], 0)
     # The import was read again, or the recipe has another revision by now.
     assert done(save(alice, {**read(alice, draft), "doubts": draft["doubts"]}, key="reread"))["recipe_id"] == reply["recipe_id"]
     recipe = recipe_of(alice, reply)

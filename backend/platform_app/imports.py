@@ -102,7 +102,7 @@ def operation(engine, actor, key, action, data, change, *, doubts=True):
 
     def kept(connection):
         result = change(connection)
-        return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome", "unmatched_foods") if k in result}
+        return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome", "unmatched_food_count") if k in result}
     # The reply drops a removed recipe by itself, so nothing needs erasing.
     reply = operations.run(engine, actor, key, action, data, kept, about=[],
                            rebuild=lambda connection, saved: _reply(connection, actor, saved))
@@ -346,7 +346,7 @@ def save_as_recipe(connection, actor, key, current, document, read, *, decided: 
     record(connection, key, "import.approved", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=now(), action="import.approved",
         source=current["id"], revision=current["draft_id"], result=saved["id"], choice=decided))
-    return {**read_import(connection, actor, current["id"]), "unmatched_foods": saved["unmatched_foods"]}
+    return {**read_import(connection, actor, current["id"]), "unmatched_food_count": saved["unmatched_food_count"]}
 
 
 def correct(connection, actor, key, current, document):
@@ -373,7 +373,7 @@ def review(engine, actor, import_id, payload, kind):
     def action(connection):
         current = read_import(connection, actor, import_id)
         if current["state"] == "approved" and kind == "approve" and current["draft_id"] == payload.draft_id:
-            return {**current, "unmatched_foods": 0}
+            return {**current, "unmatched_food_count": 0}
         if current["draft_id"] != payload.draft_id or current["state"] != "review":
             raise stale_edit("import_changed", "Import changed", current_draft_id=current["draft_id"])
         if kind == "edit":

@@ -132,7 +132,7 @@ def _approve(engine, actor, import_id, payload):
     def action(connection):
         current = read_import(connection, actor, import_id)
         if current["state"] == "approved" and current["recipe_id"] and same_recipe(connection, current["recipe_id"], recipe):
-            return {**current, "unmatched_foods": 0}
+            return {**current, "unmatched_food_count": 0}
         if current["state"] != "review":
             raise _closed(current)
         if current["draft_id"] != payload.draft_id:

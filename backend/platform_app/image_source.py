@@ -254,7 +254,7 @@ def approve(engine, actor, source_id, payload):
             parsed = reading(row["text"])
             saved = write_recipe(connection, actor, Save(operation_id=payload.operation_id,
                 document=Document.model_validate(recipe or parsed["document"])), read=read)
-            recipe_id, revision_id, unmatched = saved["id"], saved["revision_id"], saved["unmatched_foods"]
+            recipe_id, revision_id, unmatched = saved["id"], saved["revision_id"], saved["unmatched_food_count"]
             execute(connection, """UPDATE image_sources SET state = 'approved', recipe_id = :recipe,
                 approved_revision = :revision, approved_version = :version, reading_rules = :rules WHERE id = :id""",
                 recipe=recipe_id, revision=revision_id, version=row["version"], rules=parsed["rules"], id=source_id)
@@ -265,7 +265,7 @@ def approve(engine, actor, source_id, payload):
         elif recipe and not same_recipe(connection, recipe_id, normalize(Document.model_validate(recipe), None)):
             raise already_saved(recipe_id)
         return {"id": source_id, "state": "approved", "version": row["version"], "recipe_id": recipe_id,
-                "revision_id": revision_id, "unmatched_foods": unmatched}
+                "revision_id": revision_id, "unmatched_food_count": unmatched}
     return operations.run(engine, actor, payload.operation_id, "image.approve", data, action,
                           about=lambda reply: [reply["recipe_id"]])
 
