@@ -1429,8 +1429,7 @@ test("a wake denial leaves timers and checks working", async () => {
 
 test("leaving or abandoning anywhere releases the lock", async () => {
   const wake = wakeLock();
-  // An effect asks for the lock or releases it just after the page changes.
-  const held = (count = 1) => waitFor(() => expect(wake.held()).toBe(count));
+  const held = () => waitFor(() => expect(wake.held()).toBe(1));
   const left = await cookInTab();
   await held();
   left.unmount();
@@ -1442,7 +1441,7 @@ test("leaving or abandoning anywhere releases the lock", async () => {
   await here.user.click(button("Abandon cook session"));
   await here.user.click(button("Confirm abandon"));
   await screen.findByText("Abandoned.");
-  await held(0);
+  expect(wake.held()).toBe(0);
   here.unmount();
   await cookInTab({
     [READ]: inTurn(session(), session({ version: 2, state: "abandoned" })),
@@ -1450,7 +1449,7 @@ test("leaving or abandoning anywhere releases the lock", async () => {
   await held();
   show("visible");
   await screen.findByText("Abandoned.");
-  await held(0);
+  expect(wake.held()).toBe(0);
   expect(wake.request).toHaveBeenCalledTimes(3);
 });
 
