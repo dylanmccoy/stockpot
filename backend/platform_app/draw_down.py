@@ -18,6 +18,7 @@ from platform_app.measurements import trusted_estimates
 
 # Why a line got less than it asked for.
 LIMITED = "Current stock limited deduction"
+NOT_APPROVED = "Estimate not approved"
 
 
 class BalanceKey(NamedTuple):
@@ -135,7 +136,7 @@ def _untouched(connection, actor, row, edit, requested, approved, deduct):
     if not row["included"] or row["default_skip"] or (edit and edit.skip):
         return "Omitted or unresolved"
     if row["estimated"] and not approved:
-        return "Estimate not approved"
+        return NOT_APPROVED
     if not requested or not row["unit"]:
         return "No measurable quantity"
     mode, _, _ = stock.setting(connection, actor["household_id"], row["food_id"])

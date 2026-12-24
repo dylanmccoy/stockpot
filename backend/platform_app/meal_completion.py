@@ -212,7 +212,7 @@ def complete(engine, actor, identity, payload, clock):
         made = {"id": record_id, "cook_session_id": identity, "created_at": now.isoformat(),
                 "recorded_by": actor["username"], "deducted": payload.deduct,
                 **_meal(connection, identity, snapshot, chosen, effects, kept), "ran_out": ran_out, "leftovers": leftovers,
-                "answers": payload.model_dump(exclude={"operation_id", "version", "review_id"})}
+                "answers": _sent(payload)}
         said = cook_answers.of_scopes(payload)
         for scope in made["scopes"]:
             scope.update(said.get(scope["scope_id"], NOT_ANSWERED))
@@ -231,6 +231,15 @@ def complete(engine, actor, identity, payload, clock):
             cook_sessions.advance(connection, identity, now)
         return identity, {"cook_record": made}
     return cook_sessions.write(engine, actor, payload, "cook_session.complete", change, cook_session_id=identity)
+
+
+def _sent(payload):
+    """The answers as sent, with an empty list for a kind that was left out.
+
+    An edit that leaves `accept_estimate` out says less than one that has it, so nothing is filled in there.
+    """
+    named = {"operation_id", "version", "review_id"}
+    return {**payload.model_dump(exclude=named), **payload.model_dump(exclude=named, exclude_unset=True)}
 
 
 def _kept_as(connection, household, outputs):

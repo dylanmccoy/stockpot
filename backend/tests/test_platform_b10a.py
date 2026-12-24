@@ -85,7 +85,7 @@ class Dinner:
         self.plan = link(client, planned_pizza, session=self.session["id"]).json()
         self.shown = review(client, self.session)
         self.body = {
-            "edits": [change(self.shown, 0, "salad", note="Melted")], "outputs": [self.kitchen.keep()],
+            "edits": [change(self.shown, 0, "salad", note="Melted")], "deduct": True, "outputs": [self.kitchen.keep()],
             "dishes": [said("pizza", 5, "More lime"), said("salad", 1)],
             "ran_out": [self.kitchen.flour, BUTTER],
             "leftovers": [rest("pizza"), rest("salad", 1, "2026-12-26", "dinner")]}
@@ -148,6 +148,9 @@ def test_a_timer_does_not_cost_the_answers(kitchen, noon):
     record = finished(client, session, shown, dishes=[said(rating=5, note="Crisp")], ran_out=[BUTTER], leftovers=[rest()])
     assert (record["scopes"][0]["rating"], record["scopes"][0]["note"]) == (5, "Crisp")
     assert on_list(client) == [("Butter", BUTTER, "ran_out")] and len(planned(client, DAY, DAY)) == 1
+    # A version that the cook does not have yet is not compared either.
+    ahead = cook_session(client, [dish_of(made, id="dish")], "ahead")
+    assert finish(client, ahead, review(client, ahead, operation="review ahead"), "ahead", version=999).status_code == 200
 
 
 def test_a_review_from_before_needs_a_new_one(platform):
@@ -673,10 +676,8 @@ def test_the_record_keeps_what_an_undo_needs(platform):
     record = evening.press().json()["cook_record"]
     assert client.get(f"{RECORDS}/{record['id']}").json() == record
     answers = record["answers"]
-    assert {name: answers[name] for name in ("deduct", "outputs", "dishes", "ran_out", "leftovers")} == {
-        "deduct": True, **{name: sent[name] for name in ("dishes", "ran_out", "leftovers")},
-        "outputs": answers["outputs"]}
-    assert answers["outputs"][0]["credit"]["food_id"] == evening.kitchen.food and answers["edits"][0]["note"] == "Melted"
+    # An edit without `accept_estimate` is kept without it, or sending it again would say more than the cook did.
+    assert answers == sent and "accept_estimate" not in answers["edits"][0]
     flour, spread = record["ran_out"]
     assert (flour["food"], spread["food"], spread["shopping_item_id"]) == ("Pizza flour", "Butter", None)
     assert [each["id"] for each in shopping(client)["items"] if each["food"]] == [flour["shopping_item_id"]]
