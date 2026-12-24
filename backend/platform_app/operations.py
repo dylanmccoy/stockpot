@@ -38,6 +38,16 @@ def prior(connection, actor, key, action, data):
         return None
     if saved["payload_hash"] != _hash(action, data):
         raise refuse(409, "key_reused", REUSED)
+    return _kept(saved)
+
+
+def replied(connection, actor, key):
+    """The saved reply to this person's earlier write as it was stored, or None. Refuses one that was erased."""
+    saved = one(connection, "SELECT response FROM operations WHERE actor_id = :actor AND operation_id = :key", actor=actor["id"], key=key)
+    return _kept(saved) if saved else None
+
+
+def _kept(saved):
     response = json.loads(saved["response"])
     if "_forgotten" in response:
         raise HTTPException(410, response["_forgotten"])

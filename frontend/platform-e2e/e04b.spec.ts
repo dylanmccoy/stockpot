@@ -109,19 +109,28 @@ const reyield = (page: Page, sauce: Seeded, amount: string) => {
   });
 };
 
-/** Moves focus with Tab alone and checks that the focused control shows it. */
+/**
+ * Moves focus with Tab alone, or Shift+Tab to a control further up, and checks that the
+ * focused control shows it. Going round the whole page instead takes over 80 presses.
+ */
 async function tabTo(page: Page, target: Locator) {
   await expect(target).toBeEnabled();
   for (let i = 0; i < 300; i++) {
-    if (
-      await target.evaluate((node) => node === node.ownerDocument.activeElement)
-    ) {
+    const key = await target.evaluate((node) => {
+      const focused = node.ownerDocument.activeElement;
+      if (node === focused) return null;
+      return focused &&
+        node.compareDocumentPosition(focused) & Node.DOCUMENT_POSITION_FOLLOWING
+        ? "Shift+Tab"
+        : "Tab";
+    });
+    if (!key) {
       expect(
         await target.evaluate((node) => getComputedStyle(node).outlineStyle),
       ).not.toBe("none");
       return;
     }
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(key);
   }
   throw new Error("Tab never reached " + target.toString());
 }
@@ -137,27 +146,24 @@ async function openPlan(page: Page, press: (target: Locator) => Promise<void>) {
   await press(page.getByRole("button", { name: "Dinner", exact: true }));
   await recipeLoaded(page);
   await press(page.getByRole("button", { name: "Open cooking plan" }));
-  await expect(
-    page.getByRole("region", { name: "Linked recipes", exact: true }),
-  ).toBeVisible();
+  await expect(linked(page)).toBeVisible();
 }
 
+const linked = (page: Page) =>
+  page.getByRole("region", { name: "Linked recipes", exact: true });
 const shared = (page: Page) =>
   page.getByRole("group", { name: "Sauce batch for Sauce, Pie › Sauce" });
 const phoneWidth = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth);
 
-test("a changed sauce is approved, saved and reopened by keyboard, and archiving blocks it", async ({
+test("a changed sauce is approved, saved and reopened by keyboard", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await register(page);
   const sauce = await dinner(page);
   const press = (target: Locator) => enter(page, target);
-  const links = page.getByRole("region", {
-    name: "Linked recipes",
-    exact: true,
-  });
+  const links = linked(page);
   await openPlan(page, press);
   await expect(shared(page)).toContainText(
     "200 g · Scale 1/2 of a 400 g batch",
@@ -167,7 +173,7 @@ test("a changed sauce is approved, saved and reopened by keyboard, and archiving
     "1 unit bay leaf · Set by the recipe",
   );
 
-  const newer = await reyield(page, sauce, "200");
+  await reyield(page, sauce, "200");
   await openPlan(page, press);
   await expect(
     links.getByText("Not expanded · Changed since last review"),
@@ -218,6 +224,29 @@ test("a changed sauce is approved, saved and reopened by keyboard, and archiving
   await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();
   await expect(shared(page)).toContainText("200 g tomatoes");
   expect(await phoneWidth(page)).toBeLessThanOrEqual(390);
+});
+
+test("archiving an approved sauce blocks its saved plan by keyboard, until it is unarchived", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await register(page);
+  const sauce = await dinner(page);
+  const newer = await reyield(page, sauce, "200");
+  const press = (target: Locator) => enter(page, target);
+  const links = linked(page);
+  // The test above approves by keyboard.
+  await openPlan(page, (target) => target.click());
+  for (const use of ["Sauce", "Pie › Sauce"])
+    await links
+      .getByRole("button", {
+        name: "Use current revision for " + use,
+        exact: true,
+      })
+      .click();
+  await expect(shared(page)).toContainText("200 g tomatoes");
+  await page.getByRole("button", { name: "Save cooking plan" }).click();
+  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
 
   await call(page, "POST", "/recipes/" + sauce.id + "/archive", {
     base_revision: newer.revision_id,
@@ -239,8 +268,16 @@ test("a changed sauce is approved, saved and reopened by keyboard, and archiving
   });
   await openPlan(page, press);
   await expect(shared(page)).toContainText("200 g tomatoes");
+});
 
-  // The cook's own factor replaces the recipe's, until they return to the recipe's scaling.
+test("the cook's own factor replaces the recipe's by keyboard, until they return to its scaling", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await register(page);
+  await dinner(page);
+  const press = (target: Locator) => enter(page, target);
+  await openPlan(page, press);
   const leaf = shared(page)
     .getByRole("listitem")
     .filter({ hasText: "bay leaf" });
@@ -277,10 +314,7 @@ test.describe("on a touch phone", () => {
     const sauce = await dinner(page);
     await reyield(page, sauce, "200");
     const tap = (target: Locator) => target.tap();
-    const links = page.getByRole("region", {
-      name: "Linked recipes",
-      exact: true,
-    });
+    const links = linked(page);
     await openPlan(page, tap);
 
     await links

@@ -74,8 +74,9 @@ def request_hash(action, fields, **target):
 
 def whole(document):
     """The document with every field it leaves out set to empty, as a replacement needs."""
-    return {"version": 1, "convention": None, "ingredient_groups": [], "ingredients": [], "instruction_groups": [],
-            "steps": [], "engineering": None, "outputs": [], "components": [], **document}
+    return {"version": 1, "servings": None, "total_minutes": None, "convention": None,
+            "ingredient_groups": [], "ingredients": [], "instruction_groups": [], "steps": [],
+            "engineering": None, "outputs": [], "components": [], **document}
 
 
 def recipe(client, operation="create", document=None):

@@ -57,6 +57,8 @@ class _Lines:
     dish: _Dish
     batch: component_batches.Batch | None
     plan: dict
+    # A food to stay with, by requirement.
+    keeping: dict = field(default_factory=dict)
     rows: list = field(default_factory=list)
 
     @property
@@ -72,7 +74,7 @@ class _Lines:
         """What the stock check allocates. A line still waiting for its amount asks for nothing yet."""
         waiting = self.batch.pending if self.batch else ()
         lines = [line for line in self.plan["requirements"] if line["id"] not in waiting]
-        return stock_check.Part(self.document, {**self.plan, "requirements": lines}, self.scope)
+        return stock_check.Part(self.document, {**self.plan, "requirements": lines}, self.scope, keeping=self.keeping)
 
     @property
     def source(self):
@@ -92,8 +94,12 @@ def _naming(dish_id):
         raise HTTPException(exc.status_code, {**detail, "dish_id": dish_id}) from exc
 
 
-def preview(connection, actor, payload):
-    """The review state of every dish and, once the plan is ready, what the dinner needs."""
+def preview(connection, actor, payload, keeping=None):
+    """The review state of every dish and, once the plan is ready, what the dinner needs.
+
+    Stock picks the food of a line that the cook left open. `keeping` names one it stays with instead, by the
+    dish, batch and requirement of its row.
+    """
     redirects = food_redirects.saved(connection, actor["household_id"])
     if payload.meal_id is not None:
         saved = meals.stored(connection, actor, payload.meal_id)
@@ -102,11 +108,11 @@ def preview(connection, actor, payload):
             dishes = food_redirects.picks_as_saved(redirects, [dish.data() for dish in payload.dishes], saved["dishes"])
             payload = payload.model_copy(update={"dishes": [meals.Dish.model_validate(dish) for dish in dishes]})
     state = meals.review(connection, actor, payload)
-    plan = food_redirects.live_picks(redirects, resolve(connection, actor, payload)) if state["ready"] else None
+    plan = food_redirects.live_picks(redirects, resolve(connection, actor, payload, keeping or {})) if state["ready"] else None
     return {**state, "plan": plan, "preview_digest": _digest(connection, actor, plan) if plan else None}
 
 
-def resolve(connection, actor, payload):
+def resolve(connection, actor, payload, keeping=None):
     """Every included dish of a ready plan, resolved together."""
     dishes = _open(connection, actor, payload)
     expansions, shelf = component_batches.expand_together(connection, actor, [
@@ -118,6 +124,10 @@ def resolve(connection, actor, payload):
         groups.append(_Lines(dish, None, dish.initial))
         groups += [_Lines(dish, batch, batch.planned) for batch in expansion.batches if batch.planned]
         purchases += [{"dish_id": dish.asked.id, "batch_id": None, **row} for row in expansion.purchases]
+    for (dish_id, batch_id, requirement_id), food in (keeping or {}).items():
+        for group in groups:
+            if group.scope == {"dish_id": dish_id, "batch_id": batch_id}:
+                group.keeping[requirement_id] = food
     _check_precision(groups)
     choices, checked = stock_check.check_parts(connection, actor, [group.part for group in groups],
                                                shelf.reserved() if shelf else {}, purchases)

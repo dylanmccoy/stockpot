@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `8c20a31`, **86 of 143 tickets merged**. None is in progress, 50 tickets are planned and seven are deferred. **[H08](H08.md), [H09](H09.md), [B12](B12.md), [B02](B02.md), [B06](B06.md), [U01](U01.md) and [B13](B13.md) are ready.**
+At `origin/main` `683e30a`, **90 of 143 tickets merged**. None is in progress, 46 tickets are planned and seven are deferred. **[B12](B12.md), [B06](B06.md), [B13](B13.md) and [U02](U02.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -180,8 +180,8 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 | [H07 — Keep one household shopping list](H07.md) | E05C, P13B2, P06 | Merged · #370 · `1299e4f` |
 | [H02 — Protect real records](H02.md) | H01, P13B2, P23A3, H05, H06, H07, B01, B12 | Planned |
 | [H03 — Prepare the household deployment](H03.md) | H02, R01A | Planned |
-| [H08 — Add missing food from a recipe](H08.md) | H07 | Planned |
-| [H09 — Put bought items in stock](H09.md) | H07 | Planned |
+| [H08 — Add missing food from a recipe](H08.md) | H07 | Merged · #383 · `34664e4` |
+| [H09 — Put bought items in stock](H09.md) | H07 | Merged · #384 · `626d384` |
 | [H04 — Retire v1](H04.md) | R01D | Deferred |
 
 ## Release design
@@ -192,10 +192,10 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | --- | --- | --- |
 | [B01 — Personal settings, and the last columns the screens need](B01.md) | None | Merged · #378 · `cf8c4a8` |
 | [B12 — Know the common foods](B12.md) | None | Planned |
-| [B02 — Servings and total time on a recipe](B02.md) | None | Planned |
+| [B02 — Servings and total time on a recipe](B02.md) | None | Merged · #379 · `683e30a` |
 | [B06 — Read amounts and times inside steps](B06.md) | None | Planned |
 | [B08 — Stock levels in one tap, and undo without a reason](B08.md) | None | Merged · #380 · `8c20a31` |
-| [U01 — React 19](U01.md) | None | Planned |
+| [U01 — React 19](U01.md) | None | Merged · #376 · `1a663ff` |
 | [B13 — Read more ingredient lines with a checked backup](B13.md) | None | Planned |
 | [B03A — Match foods when a recipe is saved](B03A.md) | B02, B12 | Planned |
 | [U02 — One theme and one set of parts](U02.md) | U01 | Planned |
