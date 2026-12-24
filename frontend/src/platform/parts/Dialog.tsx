@@ -28,6 +28,8 @@ type Props = {
   trigger?: ReactElement;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Where the focus goes after closing, if not back to what opened it. Null means back. */
+  returnTo?: () => HTMLElement | null;
 };
 
 function Popup({
@@ -39,13 +41,18 @@ function Popup({
   trigger,
   open,
   onOpenChange,
+  returnTo,
 }: Props & { side: "middle" | "edge" }) {
   return (
     <BaseDialog.Root open={open} onOpenChange={(next) => onOpenChange?.(next)}>
       {trigger && <BaseDialog.Trigger render={trigger} />}
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-backdrop motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0" />
-        <BaseDialog.Popup data-ui className={popup({ side })}>
+        <BaseDialog.Popup
+          data-ui
+          className={popup({ side })}
+          finalFocus={() => returnTo?.() ?? true}
+        >
           <div className="flex items-start justify-between gap-4">
             <BaseDialog.Title className="py-2 text-xl leading-snug font-bold">
               {title}

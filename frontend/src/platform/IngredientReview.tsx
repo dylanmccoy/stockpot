@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { FoodPicker, type Food } from "./Catalog";
+import { ChoicePicker } from "./ChoicePicker";
 import type { Line } from "./api";
+import { clearFoodEvidence, reviewed, withFood } from "./lineFood";
 import { usePanelRequest } from "./usePanelRequest";
 
 export type Amount = {
@@ -24,7 +25,7 @@ type MeasurementEvidence = {
   source_family?: string | null;
   certainty?: "exact" | "estimated";
 };
-type Choice = {
+export type Choice = {
   id?: string | null;
   food: string;
   food_id?: string | null;
@@ -96,53 +97,6 @@ function amountLabel(amount: Amount): string {
     .filter(Boolean)
     .join(" ");
 }
-function multiplyAmount(amount: Amount, factor: string): Amount {
-  if (amount.sum)
-    return {
-      ...amount,
-      sum: amount.sum.map((term) => multiplyAmount(term, factor)),
-    };
-  const fraction = (s: string): [bigint, bigint] => {
-    if (s.length > 40 || !/^\d+(?:\.\d+|\/\d+)?$/.test(s))
-      throw new Error("Invalid amount");
-    const [whole, denominator] = s.split("/");
-    const [a, b = ""] = whole.split(".");
-    const n = BigInt(a + b),
-      d = denominator ? BigInt(denominator) : 10n ** BigInt(b.length);
-    if (n <= 0n || d <= 0n) throw new Error("Invalid amount");
-    return [n, d];
-  };
-  if (amount.value === null) {
-    if (amount.min === null || amount.max === null)
-      throw new Error("Missing range");
-    const [min, minDen] = fraction(amount.min),
-      [max, maxDen] = fraction(amount.max);
-    if (min * maxDen > max * minDen) throw new Error("Reversed range");
-  }
-  function multiply(value: string | null): string | null {
-    if (value === null) return null;
-    const [a, b] = fraction(value),
-      [c, d] = fraction(factor);
-    const gcd = (x: bigint, y: bigint): bigint => (y ? gcd(y, x % y) : x);
-    const n = a * c,
-      den = b * d,
-      divisor = gcd(n, den);
-    const result =
-      den / divisor === 1n
-        ? String(n / divisor)
-        : String(n / divisor) + "/" + String(den / divisor);
-    if (result.length > 40)
-      throw new Error("Amount exceeds supported precision");
-    return result;
-  }
-  return {
-    ...amount,
-    value: multiply(amount.value),
-    min: multiply(amount.min),
-    max: multiply(amount.max),
-  };
-}
-
 function PackageFields({
   amount,
   onChange,
@@ -298,82 +252,6 @@ function EvidenceFields({
         </select>
       </label>
     </fieldset>
-  );
-}
-
-function ChoicePicker({
-  initial,
-  amount,
-  onSelect,
-}: {
-  initial: string;
-  amount: Amount;
-  onSelect: (food: Food, factor?: string, unit?: string) => void;
-}) {
-  const [pending, setPending] = useState<Food | null>(null);
-  const [error, setError] = useState("");
-  return (
-    <>
-      <FoodPicker
-        initial={initial}
-        onSelect={(food) => {
-          setError("");
-          if (food.relationship?.kind === "substitute") setPending(food);
-          else {
-            setPending(null);
-            onSelect(food);
-          }
-        }}
-      />
-      {pending && (
-        <fieldset>
-          <legend>Confirm substitution</legend>
-          <p>
-            Use {pending.name} with quantity factor{" "}
-            {pending.relationship?.quantity_factor}. The original wording
-            remains available.
-          </p>
-          {(!amount.unit ||
-            amount.unit.toLowerCase() !==
-              pending.relationship?.requested_unit) && (
-            <p role="status">
-              The requested unit must match{" "}
-              {pending.relationship?.requested_unit}.
-            </p>
-          )}
-          {error && <p role="alert">{error}</p>}
-          <button
-            type="button"
-            disabled={
-              amount.kind !== "measured" ||
-              !!amount.sum ||
-              amount.unit?.toLowerCase() !==
-                pending.relationship?.requested_unit
-            }
-            onClick={() => {
-              const factor = pending.relationship?.quantity_factor;
-              const unit = pending.relationship?.substitute_unit;
-              if (!factor || !unit) return;
-              try {
-                multiplyAmount(amount, factor);
-              } catch {
-                setError(
-                  "Enter a positive number or fraction, or an ordered range, before applying a substitution.",
-                );
-                return;
-              }
-              onSelect(pending, factor, unit);
-              setPending(null);
-            }}
-          >
-            Apply substitution
-          </button>
-          <button type="button" onClick={() => setPending(null)}>
-            Cancel substitution
-          </button>
-        </fieldset>
-      )}
-    </>
   );
 }
 
@@ -568,39 +446,6 @@ export function AmountFields({
       )}
     </fieldset>
   );
-}
-
-function clearFoodEvidence(choice: Choice): Choice {
-  return {
-    ...choice,
-    package: null,
-    per_item: null,
-    equivalents: [],
-    yield: null,
-    additional: [],
-    state: "",
-    size: null,
-    preparation: [],
-    form_constraint: null,
-    unit_kind: null,
-  };
-}
-
-/** The draft lists hold what is typed, so spaces and blank entries go only when applied. */
-function withoutBlanks(draft: Interpretation): Interpretation {
-  const clean = (list: string[]) =>
-    list.map((entry) => entry.trim()).filter(Boolean);
-  return {
-    ...draft,
-    unresolved: clean(draft.unresolved),
-    requirements: draft.requirements.map((r) => ({
-      ...r,
-      choices: r.choices.map((choice) => ({
-        ...choice,
-        preparation: clean(choice.preparation),
-      })),
-    })),
-  };
 }
 
 export function IngredientReview({
@@ -807,57 +652,10 @@ export function IngredientReview({
                         key={requestedFood}
                         initial={requestedFood}
                         amount={requestedAmount}
-                        onSelect={(food, factor, unit) => {
-                          const target =
-                            food.relationship?.target_name ?? requestedFood;
-                          const sameName =
-                            choice.food.trim().toLocaleLowerCase() ===
-                            food.name.trim().toLocaleLowerCase();
-                          const compatibleForm =
-                            !food.form ||
-                            !choice.form_constraint ||
-                            food.form.toLocaleLowerCase() ===
-                              choice.form_constraint.toLocaleLowerCase();
-                          const changed = choice.food_id
-                            ? choice.food_id !== food.id
-                            : !(sameName && compatibleForm);
-                          if (changed) setFactorNotice(true);
-                          change({
-                            ...(changed ? clearFoodEvidence(choice) : choice),
-                            food: food.name,
-                            food_id: food.id,
-                            form_constraint: changed
-                              ? food.form || null
-                              : choice.form_constraint || food.form || null,
-                            selection_evidence: food.selection_evidence ?? null,
-                            amount: factor
-                              ? {
-                                  ...multiplyAmount(requestedAmount, factor),
-                                  unit: unit ?? requestedAmount.unit,
-                                  source_unit: null,
-                                }
-                              : requestedAmount,
-                            substitution:
-                              factor && food.relationship
-                                ? {
-                                    relation_id: food.relationship.id,
-                                    requested_food: target,
-                                    requested_form:
-                                      food.relationship.target_form || null,
-                                    requested_amount: requestedAmount,
-                                    quantity_factor: factor,
-                                  }
-                                : null,
-                            satisfaction:
-                              food.relationship?.kind === "satisfies"
-                                ? {
-                                    relation_id: food.relationship.id,
-                                    requested_food: target,
-                                    requested_form:
-                                      food.relationship.target_form || null,
-                                  }
-                                : null,
-                          });
+                        onSelect={(picked) => {
+                          const next = withFood(choice, picked);
+                          if (next.changed) setFactorNotice(true);
+                          change(next.choice);
                         }}
                       />
                     </details>
@@ -1251,13 +1049,7 @@ export function IngredientReview({
           <button
             type="button"
             onClick={() => {
-              // From here on it is the cook's, also when they changed nothing.
-              const { automatic: _mark, ...reviewed } = withoutBlanks(draft);
-              onApply({
-                ...reviewed,
-                source_text: line.text,
-                needs_review: false,
-              });
+              onApply(reviewed(draft, line.text));
               setDraft(null);
             }}
           >

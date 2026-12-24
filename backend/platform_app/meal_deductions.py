@@ -13,8 +13,6 @@ from fractions import Fraction
 import hashlib
 import json
 
-from fastapi import HTTPException
-
 from platform_app import catalog, component_batches, draw_down, food_redirects, split_answers, stock, stock_check
 from platform_app.database import one
 from platform_app.food_uses import Pick, use_line
@@ -22,10 +20,6 @@ from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import usable_evidence
 from platform_app.measurements import trusted_estimates
 from platform_app.persistence import encode
-
-
-# Why an amount no stock record can hold is not deducted.
-TOO_PRECISE = "Too precise an amount for a stock record, so nothing is taken"
 
 
 @dataclass(eq=False)
@@ -134,8 +128,6 @@ def prepared_lines(dish):
                 "requirement_id": line_id, "food_id": food["id"], "food": food["name"], "unit": supply["unit"],
                 "requested": share["covers"], "included": True, "default_skip": False, "estimated": False,
                 "choice_id": None, "options": [],
-                # What a balance leaves of a simple amount can be a long fraction.
-                "remainder": draw_down.recordable(supply["needed"]),
                 "deduction_resources": draw_down.stored_sources([{
                     "key": key, "factor": Fraction(share["covers"]) / Fraction(share["amount"]),
                     "conversion": None, "estimated": False}])})
@@ -409,9 +401,9 @@ def _taken(connection, actor, line, edit, operation_id, reason, reviewed=None):
     declined = bool(reviewed and edit) and not edit.accept_estimate and estimated
     # A trusted estimate needs no approval, so declining one leaves the line out.
     skip = bool(edit and edit.skip) or declined and not needs_approval
-    effect = _effect(connection, actor, line.row, draw_down.Edit(
+    effect, = draw_down.take(connection, actor, [line.row], [draw_down.Edit(
         requirement_id=line.row["requirement_id"], amount=edit.amount if edit else None, skip=skip,
-        accept_estimate=not needs_approval or bool(reviewed) and not declined), operation_id, reason)
+        accept_estimate=not needs_approval or bool(reviewed) and not declined)], operation_id=operation_id, reason=reason)
     available = sum((Fraction(balance["value"]) * factor for balance, factor in held), Fraction())
     unused = _unused(connection, actor, line.row) if available < Fraction(effect["requested"]) else []
     if unused and effect["reason"] == draw_down.LIMITED:
@@ -445,21 +437,6 @@ def _unused(connection, actor, row):
 
 def _shown(balance, *names):
     return {name: bool(balance[name]) if name in ("estimated", "stale") else balance[name] for name in names}
-
-
-def _effect(connection, actor, row, edit, operation_id, reason):
-    trial = connection.begin_nested()
-    try:
-        effect, = draw_down.take(connection, actor, [row], [edit], operation_id=operation_id, reason=reason)
-    except HTTPException as exc:
-        trial.rollback()
-        if exc.detail != stock.UNBOUNDED:
-            raise
-        # Edits were checked before. Only a planned amount can be too long for a stock record.
-        return {"requested": row["requested"] if edit.amount is None else edit.amount, "actual": "0", "changes": [],
-                "reason": TOO_PRECISE}
-    trial.commit()
-    return effect
 
 
 def _change(connection, actor, change):

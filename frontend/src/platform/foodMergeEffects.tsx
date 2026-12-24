@@ -1,4 +1,5 @@
 import { oneOf, sum } from "./FoodMerge";
+import { RecordRow } from "./foods/Records";
 import { stockAction } from "./StockPanel";
 
 export type Side = { id: string; name: string };
@@ -288,18 +289,14 @@ export function Effects({
     const title = asked && group === "blocks" ? "Blocks the split" : given;
     if (!lines[group].length) return null;
     return (
-      <section key={group} aria-label={title}>
-        <h5>{title}</h5>
-        <ul className="merge-effects">
+      <section key={group} aria-label={title} className="grid gap-2">
+        <h4 className="font-bold">{title}</h4>
+        <ul className="grid gap-2">
           {lines[group].map((line) => (
-            <li key={line.key} className="merge-row" data-group={group}>
-              <span>{line.title}</span>
-              <span className="merge-tags">
-                <span className="merge-tag">{tag}</span>
-              </span>
+            <RecordRow key={line.key} title={line.title} tags={[tag]}>
               <span>{line.said}</span>
               {line.more && <span>{line.more}</span>}
-            </li>
+            </RecordRow>
           ))}
         </ul>
         {group === "blocks" &&
