@@ -184,7 +184,13 @@ independent of how much is on hand.
 _Avoid_: inventory row
 
 **Recalibration**:
-A physical check that establishes the new working balance or presence state.
+A physical check that establishes the new working balance or stock level.
+
+**Stock level**:
+How much of a food is left. A food tracked by presence has a word: out, a little, half,
+plenty or full. A counted one has its amount as a part of the most there was since the
+last count or since it ran out.
+_Avoid_: status, which is what a recipe's stock check says
 
 **Prepared output**:
 A result of cooking that can be consumed in the same plan or explicitly retained
