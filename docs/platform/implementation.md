@@ -369,6 +369,13 @@ submission a new ID. Preserve edits on conflict, distinguish failed refresh
 from failed save, and prevent late responses from updating a different
 account or revision. Scope private drafts and clear them on sign-out.
 
+### Work the app does itself
+
+For slow work without a model, copy [import_links](../../backend/platform_app/import_links.py). It claims with `claim_local`
+of [owned_jobs](../../backend/platform_app/owned_jobs.py) and runs in the [threads](../../backend/platform_app/background_threads.py)
+of the web process. Name a new kind in `_FOR_THE_QUEUE`, so that the worker leaves it alone. Put each write inside `threads.saving()`,
+because the file can be copied as soon as the app has ended.
+
 ### Queued inference
 
 [Worker.tick](../../backend/platform_app/worker_ticks.py) alternates between import stages

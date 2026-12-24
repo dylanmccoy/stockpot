@@ -22,6 +22,7 @@ from platform_app import (
     groceries,
     health,
     image_source,
+    import_links,
     import_routes,
     ingredient_backup,
     interchange_routes,
@@ -54,7 +55,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     path = path.resolve()
     engine = open_database(path)
     ingredient_backup.load()  # Now, so that no cook waits for it.
-    app = FastAPI(title="Stockpot platform")
+    app = FastAPI(title="Stockpot platform", lifespan=import_links.running)
     app.state.engine = engine
     refusals.install(app)
 
@@ -73,7 +74,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     cook_sessions_routes.install(app, authenticate, engine, clock)
     meal_completion_routes.install(app, authenticate, engine, clock)
     conversion_routes.install(app, authenticate, engine, inference, lambda: worker_status(path))
-    import_routes.install(app, authenticate, engine, path, inference)
+    import_routes.install(app, authenticate, engine, path, inference, clock)
     regeneration.install(app, authenticate, engine, inference)
     interchange_routes.install(app, authenticate, engine)
     prompt_exchange_routes.install(app, authenticate, engine)

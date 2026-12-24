@@ -131,11 +131,14 @@ def open_database(path: Path):
     engine = create_engine(
         URL.create("sqlite", database=str(path)),
         connect_args={"check_same_thread": False, "timeout": 5},
+        hide_parameters=True,  # An error can end in a log, and the values are a household's words.
     )
 
     @event.listens_for(engine, "connect")
     def configure(connection, _):
         connection.execute("PRAGMA foreign_keys=ON")
+        # Overwrites most deleted text in the file, which a backup would copy. It is no proof that all is gone.
+        connection.execute("PRAGMA secure_delete=ON")
 
     engine.connect().close()  # The pool keeps this connection.
     if not os.path.samestat(checked, path.stat()):
