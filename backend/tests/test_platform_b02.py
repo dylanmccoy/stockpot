@@ -232,11 +232,37 @@ def test_a_page_that_repeats_its_data_reads_like_one_that_states_it_once(fields,
     assert all(locators for _, locators, _ in once)
 
 
+PANCAKES = {"name": "Pancakes", "recipeIngredient": ["1 cup flour", "1 egg", "1 cup milk"]}
+COOKIES = {"name": "Chocolate chip cookies", "recipeIngredient": ["2 cups flour", "1 cup sugar", "1 cup chocolate chips"]}
+
+
+@pytest.mark.parametrize("data, visible", [
+    (PANCAKES, card_html("Pancakes", "2 cups flour</li><li>2 eggs</li><li>2 cups milk")),
+    (PANCAKES, card_html("Pancakes", "3 potatoes</li><li>1 onion", "Grate")),
+    (COOKIES, card_html("Chocolate cookies", "2 cups flour</li><li>1 cup sugar</li><li>1/2 cup cocoa</li><li>1 egg", "Roll")),
+    (APPLE, card_html("Easy apple pie", "3 apples</li><li>1 cup flour</li><li>1 egg", "Stir"))])
+@pytest.mark.parametrize("copies", [1, 2])
+def test_a_card_with_other_amounts_takes_no_number(data, visible, copies):
+    """Four servings of the page's recipe say nothing about a double batch or another recipe."""
+    stated = {**data, "recipeYield": "4 servings", "totalTime": "PT30M"}
+    card, = cards(page(*[stated] * copies, visible=visible))
+    assert facts(card) == (None, None)
+
+
+def test_marks_around_an_ingredient_do_not_hide_its_recipe():
+    raw = page({**PANCAKES, "recipeYield": 4}, visible=card_html(
+        "Pancakes", "\u25a2 1 cup flour,</li><li>\u25a2  1 Egg.</li><li>\u25a2 1 cup milk"))
+    assert facts(cards(raw)[0]) == (4, None)
+    ranged = page({**PANCAKES, "recipeIngredient": ["1/2 cup flour"], "recipeYield": 4},
+                  visible=card_html("Pancakes", "1-2 cup flour"))
+    assert facts(cards(ranged)[0]) == (None, None)
+
+
 def test_a_visible_card_without_steps_shows_the_ones_in_repeated_data():
     raw = page({"recipeYield": 4}, {}, visible=overview("Bread", "2 cups flour"))
     card, = extract_cards(raw, "text/html")[1]["candidates"]
     assert (card["document"]["ingredients"], card["document"]["steps"]) == ([{"text": "2 cups flour"}], [])
-    assert facts(card["document"]) == (4, None)
+    assert facts(card["document"]) == (None, None)  # The page gives the number for 1 cup.
     assert card["conflicts"] == [
         {"field": "ingredients", "visible": ["2 cups flour"], "structured": ["1 cup flour"]},
         {"field": "steps", "visible": [], "structured": ["Bake"]}]

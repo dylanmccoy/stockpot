@@ -137,9 +137,14 @@ def match_data(visible, metadata):
     def shared(left, right):
         return len(left & right) / max(1, len(left | right))
 
+    def bare(ingredients):
+        """Without the checkboxes and punctuation around the words. What can be part of an amount stays."""
+        return {" ".join(re.sub(r"[^\w/.–-]+", " ", text).split()).strip(" .–-") for _, text in ingredients}
+
     data = [(name_of(item), *lines(item)) for item in metadata]
     pairs = {}
     alike = set()  # The pairs that share at least half of their lines.
+    same_amounts = set()  # The pairs that share at least half of their ingredients, amounts included.
     for card, document in enumerate(visible):
         ingredients, steps = lines(document)
         for item, (name, its_ingredients, its_steps) in enumerate(data):
@@ -149,6 +154,8 @@ def match_data(visible, metadata):
                 pairs[card, item] = (title == 1, title + overlap, shared(steps, its_steps))
                 if shared(ingredients | steps, its_ingredients | its_steps) >= 0.5:
                     alike.add((card, item))
+                if shared(bare(ingredients), bare(its_ingredients)) >= 0.5:
+                    same_amounts.add((card, item))
     matched = {}
     used = set()
     of_card, of_item = defaultdict(list), defaultdict(list)
@@ -166,8 +173,10 @@ def match_data(visible, metadata):
         rivals = [pairs[other, item] for other in of_item[item] if other != card]
         rivals += [pairs[card, other] for other in of_card[card]
                    if other != item and words[other] != words[item]]
-        # Two recipes with one name need more than the name to tell them apart.
-        return all(rival < own and ((card, item) in alike or rival[0] < own[0]) for rival in rivals)
+        if (card, item) not in same_amounts or any(rival >= own for rival in rivals):
+            return False
+        # With only a similar name, or beside another recipe of the same name, the steps have to fit too.
+        return (card, item) in alike or (own[0] and not any(rival[0] for rival in rivals))
     return matched, {card for card, item in matched.items() if sure(card, item)}
 
 
