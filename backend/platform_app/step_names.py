@@ -191,7 +191,7 @@ def ingredient(line):
     """What a step may call this line. It goes by its saved food and by the food its own words name."""
     text, saved = line["text"], line.get("interpretation") or {}
     current = bool(saved.get("requirements")) and not saved.get("needs_review") and saved.get("source_text") in (None, text)
-    # The rules alone, as in the cooking plan. By `read_line` a step would show an amount that the plan does not have.
+    # The rules alone, as the diagram and its conversion read a line without a saved reading (B13-A21).
     read = interpret(text).model_dump()
     readings = [reading for reading in (saved if current else None, read) if reading and reading.get("requirements")]
     foods = [choice["food"] for reading in readings for requirement in reading["requirements"] for choice in requirement["choices"]]

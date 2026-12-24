@@ -553,7 +553,7 @@ def test_a_diagram_does_not_prove_that_an_amount_is_used_once(steps, drawn):
 
 
 def test_only_a_saved_reading_comes_from_the_backup():
-    """The cooking plan reads a line without one by the rules alone, and a step shows no amount that the plan does not have."""
+    """The diagram and its conversion read a line without one by the rules alone too (B13-A21)."""
     line = "2 cups water (about 480 ml)"
     assert own([line], ["Boil the water"], "2") == [{}]
     assert own([{"text": line, "interpretation": read_line(line).model_dump()}], ["Boil the water"], "2") == [{"i0": "4 cup"}]
