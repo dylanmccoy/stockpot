@@ -852,7 +852,7 @@ def _(k):
 
 @sample("POST /api/shopping-list/items")
 def _(k):
-    return {}, {"items": [{"name": "Flour", "food_id": "food:flour", "amount": "2", "unit": "kg"}]}, {"items": [{"name": "Milk"}]}
+    return {}, {"items": [{"name": "Flour", "food_id": "food:flour", "amount": "2", "unit": "kg", "added_from": "usual"}]}, {"items": [{"name": "Milk"}]}
 
 
 @sample("PATCH /api/shopping-list/items/{item_id}")

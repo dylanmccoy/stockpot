@@ -886,3 +886,30 @@ def test_only_foods_of_the_household_match(platform):
     assert response.status_code == 404 and len(listed(alice)["items"]) == 2
     with platform.client() as stranger:
         assert post(stranger, "2 lemons").status_code == 401
+
+
+def test_amounts_that_cannot_be_calculated_are_named(platform):
+    alice = platform.register()
+    count(alice, EGG, "1", "unit")
+    fried = cook(alice, "Fried egg", eggs())
+    feast = meal(alice, [(fried, "1")], name="Feast", multiplier="1")
+    planned(alice, feast, THURSDAY, scale="2")
+    done(alice.put(f"/api/meals/{feast['id']}", json={
+        "operation_id": "more", "version": feast["version"], "name": "Feast", "multiplier": "1000", "dishes": feast["dishes"]}))
+    planned(alice, fried, FRIDAY)
+    shown = read(alice)["week"]
+    assert [(each["title"], each["status"], each["problem"]) for each in shown] == [
+        ("Feast", "not_worked_out", "cannot_calculate"), ("Fried egg", "ready", None)]
+    assert soon(alice) == [("Egg", "used_up", FRIDAY)]
+
+
+def test_plans_of_a_day_take_stock_in_their_order(platform):
+    alice = platform.register()
+    count(alice, EGG, "3", "unit")
+    one, two = cook(alice, "First", eggs("3 eggs", "3")), cook(alice, "Second", eggs())
+    planned(alice, one, slot="dinner")
+    planned(alice, two, slot="dinner")
+    planned(alice, two, slot="snack")
+    planned(alice, two, slot="breakfast")
+    titles = [each["title"] for each in read(alice)["week"]]
+    assert titles[0] == "Second" and entry_of(alice, EGG)["reason"] == "Not enough for First on Friday"
