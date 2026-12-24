@@ -918,7 +918,7 @@ def test_plans_of_a_day_take_stock_in_their_order(platform):
 def test_a_need_is_said_in_the_unit_of_stock(platform):
     alice = platform.register()
     flour = {"id": prepared_food(alice, "Fixture flour"), "name": "Fixture flour"}
-    measurement(alice, flour, certainty="estimated")
+    measurement(alice, flour, certainty="estimated", to_amount={"value": "120", "unit": "g", "approximate": True})
     count(alice, flour["id"], "300")
     made = cook(alice, "Bread", line("2 cups fixture flour", choice("Fixture flour", flour["id"], "2", "cup")), convention="metric")
     dinner = meal(alice, [dish_of(made, selections=picked(made, 0, 0, measurement_context="level"))], multiplier="1")
