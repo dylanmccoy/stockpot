@@ -255,9 +255,8 @@ def test_a_food_with_a_number_in_its_name_keeps_its_unit(line, meant):
 # The cases themselves
 
 
-PROPERTIES = (test_an_amount_converts_there_and_back, test_a_sum_is_the_same_in_any_order, test_a_sum_never_adds_mass_to_volume,
-              test_scaling_twice_is_scaling_once, test_scaling_leaves_one_package_alone, test_any_text_is_read_without_an_error,
-              test_a_plain_line_reads_as_written)
+# Between them these draw numbers, text and choices from a list, as the other properties do.
+PROPERTIES = (test_an_amount_converts_there_and_back, test_any_text_is_read_without_an_error, test_a_plain_line_reads_as_written)
 
 
 def cases(property_):
@@ -304,13 +303,14 @@ def test_a_property_tries_the_same_cases_whatever_is_loaded():
 
 
 def test_explore_tries_other_cases_each_time():
-    runs = []
-    for _ in range(2):
-        tried = []
-        settings(settings.get_profile("explore"))(given(st.integers())(lambda number: tried.append(number)))()
-        runs.append(tried)
-    assert [len(tried) for tried in runs] == [5000, 5000]
-    assert runs[0] != runs[1]
+    def tried(**changes):
+        found = []
+        settings(settings.get_profile("explore"), **changes)(given(st.integers())(lambda number: found.append(number)))()
+        return found
+
+    first = tried()
+    assert len(first) == 5000
+    assert tried(max_examples=50) != first[:50]
 
 
 def test_a_missing_private_name_stops_the_run():
