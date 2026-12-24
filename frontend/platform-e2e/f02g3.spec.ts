@@ -297,13 +297,16 @@ const frames = (page: Page) =>
         next();
       }),
   );
-/** Until every reply that nothing holds is on the page, so that only the held one can move it. */
+/** Until every reply that nothing holds is drawn, so that only the held one can move the page. */
 const settled = (page: Page) =>
   expect
     .poll(
       async () => {
+        const asking = () => page.evaluate(() => window.probe.asking);
+        const left = await asking();
+        if (left) return left;
         await frames(page);
-        return page.evaluate(() => window.probe.asking);
+        return asking();
       },
       { timeout: 15_000 },
     )
