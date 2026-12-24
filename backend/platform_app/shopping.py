@@ -246,7 +246,8 @@ def _finder(c, household):
         number = (amount["value"], amount["unit"]) if amount["value"] else None
         if len(asked) != 1 or remarks.read(reading.get("unresolved") or [], asked, number) != line_remarks.NOTHING:
             return None
-        return {"food_id": next(iter(asked)), **({} if sent.intersection(HOW_MUCH) else _how_much(choice))}
+        how_much = {} if sent.intersection(HOW_MUCH) else _how_much(choice)
+        return {"food_id": next(iter(asked)), **how_much}
 
     return find
 

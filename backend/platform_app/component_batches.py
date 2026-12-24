@@ -506,10 +506,12 @@ def expand_together(household, roots, made=None):
         if not use.blocked:
             alone = list(use.path) if use.choice.get("separate") else None
             groups.setdefault(encode([use.root, use.key, alone]), []).append(use)
-    for uses in groups.values() if made else ():
-        planned = made.get(_batch_id(roots[uses[0].root], uses))
-        for use in uses if planned is not None else ():
-            use.supply.stock_amount = planned.get(use.path, Fraction())
+    if made:
+        for uses in groups.values():
+            planned = made.get(_batch_id(roots[uses[0].root], uses))
+            if planned is not None:
+                for use in uses:
+                    use.supply.stock_amount = planned.get(use.path, Fraction())
     for use in sorted(everything, key=_rank):
         shelf.hold(use.supply)
     for root, uses in zip(roots, linked):
