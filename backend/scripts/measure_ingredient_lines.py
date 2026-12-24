@@ -126,7 +126,7 @@ def measured(amount: tuple[Fraction, Fraction] | str | None, unit: str):
 def labelled_amount(words: list[tuple[str, str]]):
     written = [word for word, label in words if label == "QTY"]
     unit = unit_name(" ".join(word for word, label in words if label == "UNIT"))
-    # "Pinch of salt" is one pinch.
+    # "Pinch of moon salt" is one pinch.
     return measured(number(written[0]) if written else number("one") if unit else None, unit)
 
 
