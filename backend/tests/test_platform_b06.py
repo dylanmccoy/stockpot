@@ -75,6 +75,7 @@ def seconds(text):
     ("Let rest for 10 minutes before slicing", 600, 600), ("5 minutes per side", 300, 300), ("after 10 minutes reduce to 350°F", 600, 600),
     ("Cook 10 minutes and add 2 cups stock", 600, 600), ("1 minute and a half", 90, 90), ("⅓ hour", 1200, 1200), ("7 minutes; 2 eggs", 420, 420),
     ("Cook for 3/4 of an hour", 2700, 2700), ("Cook 45 min. to 1 hr.", 2700, 3600), ("Bake 20 min. Cool.", 1200, 1200), ("WAIT FİVE MINUTES.", 300, 300),
+    ("Simmer 1/2 hour", 1800, 1800), ("Simmer 1/2 minute", 30, 30), ("Bake 1 1/2 to 2 hours", 5400, 7200), ("Bake at 400° 20 minutes", 1200, 1200),
     ("Simmer 1 hour, stirring every 5 minutes", 3600, 3600), ("168 hours", 604800, 604800), ("1 second", 1, 1),
 ])
 def test_times_are_read_whole(text, low, high):
@@ -90,6 +91,9 @@ def test_times_are_read_whole(text, low, high):
     "Take it out 30 minutes before serving", "2 hours in advance", "increase the time by 5 minutes", "twice an hour", "2 minute steaks",
     "Roast 20 min. per lb.", "30 min./lb", "Take out 30 min. before serving", "10 min. or less", "2 hrs. ahead", "Transfer to a second bowl",
     "Heat another second skillet", "Cook 1 hour + 15 minutes", "Cook 1 hour plus 20 minutes", "Roast 20 minutes per 500 g plus 20 minutes",
+    "Bake 1 & 1/2 hours", "1 & ½ hours", "Simmer 2 &1/2 hours", "a 15- to 20-minute simmer", "Bake 10- to 12-minutes", "15~20 minutes", "15 / 20 minutes",
+    "15 & 20 minutes", "15to 20 minutes", "15 thru 20 minutes", "Bake for 20/25 minutes", "Bake 25/30 mins", "Fry for 3/4 minutes", "1/2 minutes per side",
+    "45/60 min", "Braise 3/4 hours", "13-15 minutes to the pound", "BAKE SıX hundred MINUTES",
     "three-fifths of an hour", "1-minute oats", "2 days", "1 day 12 hours", "0.5 seconds", "169 hours", "Rest [unreadable] minutes, then 5 minutes",
 ])
 def test_times_that_prove_no_wait_are_left_out(text):
@@ -97,6 +101,7 @@ def test_times_that_prove_no_wait_are_left_out(text):
 
 
 def test_a_step_can_hold_several_times():
+    assert seconds("Cook 5 minutes, or 8 minutes for well done") != [(480, 480)]
     assert seconds("Boil 10 minutes, then bake 20 to 25 minutes and rest 5 minutes") == [(600, 600), (1200, 1500), (300, 300)]
 
 
@@ -209,6 +214,11 @@ def test_one_step_gets_the_whole_amount():
     "Add one-fifth of the butter", "Add an eighth of the butter", "Add 2 spoonfuls of butter", "Add a ladleful of the butter", "Add a small amount of butter",
     "Add a swirl of melted butter", "Add 3/4 of a cup of butter", "Add three-fifths of a cup of butter", "Spread with butter jelly",
     "Add double the butter", "Add another cup of butter",
+    "Add the butter, keeping back a spoonful", "Add the butter, saving a handful for the top", "Add the butter, holding back a handful",
+    "Add the butter, keeping a small handful", "Add the butter, setting aside a handful", "Mix in the butter. Keep a few leaves for garnish.",
+    "Add the butter, but keep back some leaves", "Add the butter. Save a handful for sprinkling.", "Add the butter (reserve a handful for the top)",
+    "Add the butter (saving a pinch for garnish)", "Add the butter, setting a spoonful aside", "Add the butter, saving a few sprigs for garnish",
+    "Add the butter, saving 2 spoonfuls for the sauce", "Add a half-cup of butter", "Add 1/2-cup butter", "Add half the butter",
     "Butter the pan. Melt the butter.", "Add a knob of the good butter", "Add just enough butter to coat", "Add the butter and the rest later",
 ])
 def test_a_part_or_a_condition_gives_no_amount(text):
@@ -218,7 +228,8 @@ def test_a_part_or_a_condition_gives_no_amount(text):
 @pytest.mark.parametrize("text", [
     "Cut the butter in half and melt it", "Melt the butter, then cook for half an hour", "Add the butter, 1 tbsp at a time",
     "Melt all the butter until cool enough to handle", "Add the butter for the last 5 minutes", "Add the butter and pour in half the batter",
-    "Melt the butter. Reserve 1 cup of the liquid.", "Melt the softened butter",
+    "Melt the butter. Reserve 1 cup of the liquid.", "Melt the butter and set aside", "Set a skillet over medium heat and melt the butter",
+    "Melt the butter, saving a little of the water", "Melt the softened butter",
 ])
 def test_other_parts_leave_the_whole_amount(text):
     assert own(["100 g butter"], [text]) == [{"i0": "100 g"}]
@@ -238,6 +249,20 @@ def test_a_later_step_that_takes_what_is_left_makes_this_one_a_part(later):
 ])
 def test_a_later_step_about_something_else_leaves_the_whole_amount(later):
     assert own(["2 tbsp olive oil"], ["Toss with the olive oil", later]) == [{"i0": "2 tbsp"}, {}]
+
+
+@pytest.mark.parametrize("line,first,later", [
+    ("2 cups shredded mozzarella", "Layer the noodles and mozzarella", "Sprinkle with the cheese"), ("1/2 cup Parmesan", "Stir in the Parmesan", "Top with the cheeses"),
+    ("4 scallions", "Stir in the scallions", "Garnish with green onions"), ("1/4 cup basil", "Add the basil", "Scatter the herbs over"),
+    ("2 carrots", "Add the carrots", "Drain the vegetables"), ("1 lb penne", "Boil the penne", "Toss the pasta with the sauce"),
+    ("1 cup vegetable stock", "Add the stock", "Pour in the broth"), ("1 cup samphire", "Add the samphire", "Add the vegetables"),
+])
+def test_an_everyday_name_may_be_the_ingredient(line, first, later):
+    assert own([line, "1 cup flour"], [first, later]) == [{"i0": None}, {}]
+    assert own([line, "1 cup flour"], [first, "Add the flour"])[0]["i0"]
+    # "The remaining cheese" is about the cheese alone.
+    assert own(["1 cup flour", "2 cups mozzarella", "1 cup ricotta"], ["Sift the flour", "Add the mozzarella", "Top with the remaining cheese"]) == [
+        {"i0": "1 cup"}, {"i1": None}, {}]
 
 
 def test_one_of_several_gives_no_amount():
@@ -366,6 +391,39 @@ def test_other_amounts_never_scale(text, said):
         assert written(lines, text, scale) == said
     # Nobody knows whether such an amount is the whole of its ingredient.
     assert not any(amount for amount in own(lines, [text])[0].values())
+
+
+@pytest.mark.parametrize("text,said", [
+    ("Whisk 1 & 1/2 cups flour", ["1/2 cups"]), ("Add one and three-quarter cups flour", [("one and three-quarter cups", "i0", "7/2 cup")]),
+    ("Add three quarter cup flour", [("three quarter cup", "i0", "3/2 cup")]), ("Add 2~3 tbsp flour", ["3 tbsp"]), ("Add 2 / 3 cups flour", ["3 cups"]),
+    ("Add 1/ 2 cup flour", ["2 cup"]), ("Add 2/3 cup flour", [("2/3 cup", "i0", "4/3 cup")]), ("Add 2/3 tbsp flour", ["2/3 tbsp"]),
+    ("Add 1 tbsp. flour", [("1 tbsp", "i0", "2 tbsp")]),
+    # Only a part of it, with no measure.
+    ("Add 1/3 flour and mix", []), ("Add half flour", []), ("Add three quarters flour", []), ("Add 1/2 onion", [("1/2", "i1", "1")]),
+])
+def test_a_number_is_read_whole_or_as_written(text, said):
+    assert written(["9 cups flour", "1 onion"], text) == said
+
+
+@pytest.mark.parametrize("text", [
+    "Spoon 1/4 cup beef onto the center of a tortilla. Roll up.", "Fill the taco shells with 1/4 cup beef", "Shape 1/4 cup beef into a ball",
+    "Scoop 1/4 cup beef and shape into a patty", "To serve, place 1/4 cup beef on a plate", "For one serving, use 1/4 cup beef",
+    "For the omelette, whisk 1/4 cup beef", "Heat 1/4 cup beef in a tortilla",
+])
+def test_an_amount_for_one_piece_never_scales(text):
+    lines = ["2 cups beef", "8 tortillas"]
+    assert written(lines, text) == ["1/4 cup"]
+    # Written out in full, the amount is for the whole batch.
+    assert written(["1/4 cup beef", "8 tortillas"], text) == [("1/4 cup", "i0", "1/2 cup")]
+
+
+@pytest.mark.parametrize("later", ["Repeat with the remaining dough", "Make three more the same way", "Do the same with the others", "Repeat to make 8"])
+def test_a_later_step_that_repeats_an_earlier_one(later):
+    def amounts(line):
+        first = step_details.read(document([line, "2 eggs"], ["Melt 1 tbsp butter with 2 eggs", "Fold", later, "Melt 1 tbsp butter"]), "2")[0]
+        return [shown(each["amount"]) for each in first["written_amounts"]]
+    assert amounts("8 tbsp butter") == [None, "4"]
+    assert amounts("2 tbsp butter") == ["2 tbsp", "4"]
 
 
 def test_an_amount_that_ends_a_step_is_read():

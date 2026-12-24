@@ -105,6 +105,52 @@ _SPELLINGS = {"yoghurt": "yogurt", "yoghurts": "yogurts", "chilli": "chili", "ch
               "chilis": "chilies"}
 
 
+def _listed(text):
+    return frozenset(form for word in text.split() for form in _forms(word))
+
+
+# What a step may call a food instead of its name: "the cheese" for the mozzarella. A possible use, never a certain one.
+_CALLED = [(frozenset(calls.split(", ")), _listed(foods)) for calls, foods in (
+    ("cheese", "mozzarella parmesan parm parmigiano reggiano cheddar feta gruyere pecorino romano ricotta provolone asiago gouda brie havarti "
+               "manchego halloumi gorgonzola stilton emmental fontina mascarpone cotija jack colby swiss paneer camembert burrata quark cheese"),
+    ("herb", "basil parsley cilantro coriander thyme rosemary oregano sage mint dill chives tarragon marjoram bay chervil lemongrass herbs"),
+    ("spice, seasoning", "salt pepper peppercorns cumin paprika turmeric cinnamon nutmeg cloves cardamom allspice cayenne chili coriander ginger "
+                         "oregano thyme basil fennel mustard curry masala saffron sumac anise mace seasoning spices"),
+    ("vegetable, veg, veggie, aromatic, produce",
+     "onions shallots scallions leeks garlic ginger carrots celery potatoes tomatoes peppers chili jalapenos zucchini courgettes eggplant "
+     "aubergine squash pumpkin broccoli cauliflower cabbage kale spinach chard lettuce arugula rocket mushrooms peas beans corn "
+     "sweetcorn asparagus cucumber radishes beets beetroot turnips parsnips fennel okra artichokes sprouts capsicum yams greens vegetables"),
+    ("green, salad", "spinach kale chard lettuce arugula rocket cabbage watercress scallions greens salad collards"),
+    ("meat", "beef pork lamb veal chicken turkey duck bacon ham sausages pancetta prosciutto chorizo steak mince venison ribs brisket meat salami"),
+    ("poultry, bird", "chicken turkey duck goose hen"),
+    ("fish, seafood, shellfish", "salmon cod tuna halibut trout haddock tilapia bass snapper anchovies shrimp prawns scallops mussels clams crab "
+                                 "lobster squid sardines mackerel fish monkfish"),
+    ("pasta, noodle, macaroni", "spaghetti penne linguine fettuccine rigatoni macaroni fusilli farfalle orzo lasagna lasagne tagliatelle "
+                                "pappardelle ravioli tortellini ziti orecchiette angel ramen udon soba vermicelli noodles pasta shells"),
+    ("nut", "almonds walnuts pecans hazelnuts cashews pistachios peanuts macadamia pine nuts"),
+    ("fruit, berry", "apples pears bananas berries strawberries blueberries raspberries blackberries cranberries cherries peaches plums apricots "
+                     "mangoes pineapple grapes oranges lemons limes raisins currants dates figs fruit rhubarb"),
+    ("bean, legume, pulse", "beans chickpeas garbanzo lentils peas edamame cannellini pinto kidney"),
+    ("bread, toast", "baguette ciabatta sourdough brioche buns rolls bread toast"),
+    ("chocolate, chip, morsel", "chocolate chips morsels cocoa"),
+    ("sweetener", "sugar honey syrup molasses stevia agave"),
+)]
+# Two names for one food.
+_SAME = [(frozenset(calls.split(", ")), _listed(foods)) for calls, foods in (
+    ("scallion, green onion, spring onion", "scallions onions"), ("cilantro, coriander", "cilantro coriander"), ("stock, broth, bouillon", "stock broth bouillon"),
+    ("eggplant, aubergine", "eggplant aubergine"), ("zucchini, courgette", "zucchini courgettes"), ("arugula, rocket", "arugula rocket"),
+    ("shrimp, prawn", "shrimp prawns"), ("chickpea, garbanzo", "chickpeas garbanzo"), ("beet, beetroot", "beets beetroot"),
+    ("cornstarch, cornflour", "cornstarch cornflour starch"), ("capsicum, pepper", "capsicum"), ("parmesan, parm, parmigiano", "parmesan parm parmigiano"),
+    ("mayonnaise, mayo", "mayonnaise mayo"), ("bicarb, bicarbonate", "soda"), ("mince", "beef pork lamb turkey"), ("confectioner, icing", "sugar"),
+    ("steak, roast, joint", "beef pork lamb steak"), ("chicken", "thighs breasts drumsticks wings"), ("corn", "sweetcorn"), ("jalapeno", "chili"),
+)]
+# Foods that no such word means. Any other food may be one of them.
+_STAPLES = _listed(
+    "flour sugar butter oil salt water milk cream eggs vinegar yeast soda powder vanilla honey syrup rice stock broth wine cornstarch starch sauce "
+    "mustard ketchup mayonnaise paste extract crumbs breadcrumbs oats oatmeal chocolate cocoa yogurt lard shortening margarine molasses gelatin tofu beer "
+    "coffee tea juice buttermilk sherry quinoa couscous coconut tahini miso tortillas").union(*(foods for _, foods in _CALLED))
+
+
 class Name(NamedTuple):
     words: tuple  # The words that make the food what it is, as sets of forms. The last one is the head.
     extras: frozenset  # Words of the name that only describe it.
@@ -177,6 +223,16 @@ class Book:
 
     def __init__(self, ingredients):
         self.ingredients = ingredients
+        self.called = defaultdict(set)
+        for item in ingredients:
+            for calls, foods in _CALLED:
+                if item.naming & foods or not item.naming & _STAPLES:
+                    for call in calls:
+                        self.called[call].add(item.identity)
+            for calls, foods in _SAME:
+                if item.naming & foods:
+                    for call in calls:
+                        self.called[call].add(item.identity)
         self.heads, self.naming, self.unread = defaultdict(list), defaultdict(set), []
         for item in ingredients:
             for name in item.names:
@@ -195,12 +251,23 @@ class Book:
             other.first <= span.first and span.last < other.last for other in spans[n + 1:n + 12])]
         covered = {index for span in kept for index in range(span.first, span.last + 1)}
         possible = {identity for span in kept if not span.certain for identity in span.owners}
+        # "The cheese" may be the parmesan too, and "the cheddar cheese" is not.
+        long = {index for span in kept if span.first < span.last for index in range(span.first, span.last + 1)}
+        for index, word in enumerate(said):
+            if index not in long:
+                possible |= self.meant(text, said, index)
+        possible -= {identity for span in kept if span.certain for identity in span.owners}
         for index, word in enumerate(said):
             if index not in covered:
                 possible |= {identity for form in word.forms for identity in self.naming.get(form, ())}
                 if index + 1 < len(said) and _joined(text, said, index):
                     possible |= {identity for form in said[index + 1].forms for identity in self.naming.get(word.text + form, ())}
         return kept, possible
+
+    def meant(self, text, said, index):
+        """The ingredients that an everyday word such as "cheese" or "green onions" may stand for."""
+        last = said[index - 1].text + " " if index and _joined(text, said, index - 1) else ""
+        return {identity for form in said[index].forms for call in (form, last + form) for identity in self.called.get(call, ())}
 
     def _at(self, text, said, index):
         """The mention whose last word is at `index`."""
@@ -258,11 +325,11 @@ def _opens(text, said, index):
     if first and said[first - 1].text == "of":
         # "A ladleful of stock" and "two-thirds of the sugar" are a part of it.
         source = said[first - 2].text if first > 1 and not gap(text, said, first - 2).strip() else ""
-        return source in _MEASURE_WORDS or source == "all"
-    return not index or said[index - 1].text in BEFORE or said[index - 1].text in _MEASURE_WORDS or bool(said[index - 1].forms & ONES.keys())
+        return source in MEASURE_WORDS or source == "all"
+    return not index or said[index - 1].text in BEFORE or said[index - 1].text in MEASURE_WORDS or bool(said[index - 1].forms & ONES.keys())
 
 
-_MEASURE_WORDS = frozenset(part for unit in (*UNITS, *COUNTED, *COUNTED.values(), *INFORMAL, "fl oz") for part in unit.split())
+MEASURE_WORDS = frozenset(part for unit in (*UNITS, *COUNTED, *COUNTED.values(), *INFORMAL, "fl oz") for part in unit.split())
 
 
 def _closes(text, said, index):
@@ -279,10 +346,11 @@ def _closes(text, said, index):
 def _done_to(text, said, first, last):
     """Whether the name is what the cook does, as in "Butter the pan" or "butter and flour a tin"."""
     before = text[said[first - 1].end if first else 0:said[first].start]
-    opening = (not first and not before.strip(" \t([")) or bool(_SENTENCE.search(before)) or (first and said[first - 1].text in _STARTS)
+    before_it = said[first - 1].text if first else ""
+    opening = (not first and not before.strip(" \t([")) or bool(_SENTENCE.search(before)) or before_it in _STARTS
     if opening:
         return True
-    joined = said[first - 1].text in ("and", "or", "to") or "," in before
+    joined = before_it in ("and", "or", "to") or "," in before
     after = said[last + 1].text if last + 1 < len(said) and not gap(text, said, last).strip() else ""
     number = re.match(rf"\s*[\d{GLYPHS}]", text[said[last].end:said[last].end + 9])
     return bool(joined and (after in _OBJECT or after in _STARTS or after.endswith("ly") or number))

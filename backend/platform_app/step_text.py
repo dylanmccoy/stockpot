@@ -20,7 +20,7 @@ DASHES = "-‐‑‒–—−"
 MOST_SECONDS = 7 * 24 * 60 * 60
 
 _FRACTION = r"\d{1,4}[/⁄∕]\d{1,4}"
-_PART = r"(?:(?:(?:an?|one)[\s-]+)?(?:half|quarter|third)|two[\s-]+thirds|three[\s-]+(?:quarters|fourths))\b"
+_PART = r"(?:(?:(?:an?|one)[\s-]+)?(?:half|quarter|third)|two[\s-]+thirds?|three[\s-]+(?:quarters?|fourths?))\b"
 _WORD = rf"(?:(?:{'|'.join(TENS)})(?:[\s-](?:{'|'.join(list(ONES)[:9])}))?|{'|'.join(sorted(ONES, key=len, reverse=True))})\b"
 _DIGITS = (rf"(?:\d{{1,4}}(?:\s+|[{DASHES}]){_FRACTION}|\d{{1,4}}\s*[{DASHES}]?[{GLYPHS}]|{_FRACTION}|[{GLYPHS}]"
            r"|\d{1,3}(?:,\d{3})+(?:\.\d{1,6})?|\d{1,7}(?:\.\d{1,6})?|\.\d{1,6})")
@@ -41,8 +41,8 @@ def number(text):
     text = text.casefold()
     for glyph in GLYPHS:
         text = text.replace(glyph, " " + unicodedata.normalize("NFKC", glyph) + " ")
-    # A dotted capital "İ" matches "i" and folds to two characters.
-    text = text.replace("\u0307", "")
+    # A dotted "İ" and a dotless "ı" both match "i".
+    text = text.replace("\u0307", "").replace("ı", "i")
     total = Fraction()
     for part in re.split(r"\band\b", text):
         value, share = None, False
@@ -71,10 +71,13 @@ TIME = re.compile(
     r"(?:[\s-]+and[\s-]+(?P<tail>(?:an?|one)[\s-]+(?:half|quarter))\b(?!\s+(?:an?|of|the|\w+s?\s+of)\b))?", re.I)
 _LIST = "|".join((*ONES, *TENS, "half", "couple", "few"))
 _ANY_NUMBER = rf"(?:[\d{GLYPHS}]|\.\d|(?:{_LIST})\b)"
+# The front of a number that goes on, whatever joins the two: "1 & 1/2", "15- to 20", "2 / 3", "one and a".
+_GOES_BEFORE = re.compile(
+    rf"(?:[\d{GLYPHS}]|\b(?:{_LIST}|hundred|thousand|dozen))\s*(?:[^\w\s.,:;!?()°º\"'”’]\s*)*"
+    r"(?:(?:and|to|or|by|plus|thru|through|till?|until|x|times|n)\s*)?(?:(?:about|around)\s+)?$", re.I)
 # What may not come right before a time: the rest of a number, a limit, or a repeat.
 _TIME_BEFORE = re.compile(
-    rf"(?:[\d{GLYPHS}]\s*(?:[{DASHES}x×*+]|\bto|\bor|\band|\bby)?\s*|\b(?:{_LIST}|hundred|thousand|dozen)[\s-]+(?:(?:and|to|or|times)[\s-]+)?|"
-    r"\bof\s+(?=$)|\bplus\s+|\+\s*|\b(?:every|each|per|up to|under|within|below|at most|than|maximum|max|minus|less|last|final|by|once|twice|times|between)"
+    r"(?:\bof\s+(?=$)|\bplus\s+|\+\s*|\b(?:every|each|per|up to|under|within|below|at most|than|maximum|max|minus|less|last|final|by|once|twice|times|between)"
     r"(?:\s+(?:other|the|of|about|around))*\s*|\b(?:the\s+)?(?:last|final)\s+|\bdays?\s+(?:and\s+)?|[~x×]\s*[\d.]*x\s*)$", re.I)
 _LISTED_BEFORE = re.compile(rf"[\d{GLYPHS}],\s*$")
 _JOINED_AFTER = re.compile(
@@ -83,7 +86,7 @@ _TEMPERATURE_AFTER = re.compile(r"\s*(?:,\s*)?(?:to|at|and)?\s*\d+\s*(?:°|º|de
 # What follows must not turn the wait into a rate, a limit or a moment.
 _TIME_AFTER = re.compile(
     r"\s*(?:,\s*|\()?(?:/|(?:(?:for\s+)?(?:per|each|every)|an?)\s+(?!(?:side|batch|layer|piece|time)\b)\w|"
-    r"for\s+(?:an?|1|one)\s+\d|"
+    r"(?:for\s+(?:an?|1|one)\s+\d|to\s+(?:the|a)\s+(?:pound|lb|kilo|kg))|"
     r"(?:or\s+(?:less|fewer|under|sooner)|less|fewer|short|shy|under|max\w*|tops|at\s+(?:the\s+)?most|"
     r"prior|ahead|earlier|early|beforehand|in\s+advance|ago|old|from|left|remain\w*|to\s+(?:go|spare)|apart|"
     r"steaks?|oats?|oatmeal|rice|noodles?|intervals?|increments?)\b)", re.I)
@@ -127,7 +130,10 @@ def _time_piece(text, match):
     bounds = _bounds(match)
     # "Transfer to a second bowl" is no time.
     ordinal = unit == "s" and match["low"].casefold() in ("a", "an", "another")
-    if not bounds or ordinal or ((match["join"] or "").casefold() == "and" and not re.search(r"\bbetween\s+$", before(text, match.start()), re.I)):
+    # "20/25 minutes" and "3/4 minutes" are ranges, and "3/4 hour" is a part of one.
+    slash = (re.fullmatch(_FRACTION, match["low"]) and not match["high"] and not match["tail"]
+             and match["unit"].casefold() not in ("second", "minute", "hour"))
+    if not bounds or ordinal or slash or ((match["join"] or "").casefold() == "and" and not re.search(r"\bbetween\s+$", before(text, match.start()), re.I)):
         return piece
     low, high = bounds
     if match["tail"]:
@@ -171,6 +177,8 @@ def _ranged(text, first, second):
 def _whole(text, piece):
     """Whether nothing beside a time says that it is a part, a limit or a rate."""
     near = before(text, piece.start)
+    if _GOES_BEFORE.search(near) or re.search(rf"{_TIME_UNIT}\.?\s*,?\s*or\s+(?:for\s+)?$", near, re.I):
+        return False
     if _TIME_BEFORE.search(near) and not (piece.low != piece.high and re.search(r"\bbetween\s+$", near, re.I)):
         return False
     if _LISTED_BEFORE.search(near) and re.search(r"\bor\b", text[piece.start:piece.end], re.I):
@@ -223,8 +231,6 @@ _PAN = re.compile(
     r"ramekin|measure|measuring|processor|capacity|jar|tin|cocotte|loaf|tart|springform|bundt)s?\b", re.I)
 _PIECES_BEFORE = re.compile(r"\b(?:into|in|among|between|makes?|serves?|yields?|step|steps|no\.|number|mark)\s+(?:(?:about|the|another)\s+)*$", re.I)
 _NEIGHBOURS = re.compile(rf"\s*(?:,|\(|/|&|\+|x|×|[{DASHES}]|\b(?:and|plus|minus|less|or|to)\b)*\s*\(?\s*(?:(?:about|another|an? extra)\s+)?", re.I)
-_MULTIPLIED = re.compile(rf"[\d{GLYPHS}]\s*(?:[x×*]|[{DASHES}]|\bto|\bor|\band)?\s*$", re.I)
-
 _GOES_ON = re.compile(rf"\s*(?:[{DASHES}x×/]|to\b|or\b)\s*[\d{GLYPHS}]", re.I)
 
 
@@ -247,7 +253,10 @@ def _written(match):
     folded = " ".join(word.casefold().split())
     unit = _MEASURES.get(folded) or _COUNTED.get(folded)
     # "1-1/2 cups" is mostly 1½, and sometimes 1 to 1½.
-    unsure = not unit or match["size"] or match["heap"] or re.match(rf"\d+\s*[{DASHES}]", match["low"])
+    # "2/3 tbsp" may be 2 to 3.
+    span = re.fullmatch(r"(\d+)[/⁄∕](\d+)", match["low"])
+    either = span and 1 < int(span[1]) == int(span[2]) - 1 and (unit == "tbsp" or folded in _COUNTED)
+    unsure = not unit or either or match["size"] or match["heap"] or re.match(rf"\d+\s*[{DASHES}]", match["low"])
     return Written(start, end, ((*bounds, unit, word),) if bounds and not unsure else (), False, article)
 
 
@@ -271,7 +280,7 @@ def written(text):
             continue
         amount = _written(match)
         # "Three-fifths of a cup" is not one cup.
-        if _MULTIPLIED.search(near) or (amount.article and re.search(r"\bof\s+$", near, re.I)) or _GOES_ON.match(text, match.end()):
+        if _GOES_BEFORE.search(near) or (amount.article and re.search(r"\bof\s+$", near, re.I)) or _GOES_ON.match(text, match.end()):
             amount = amount._replace(amounts=())
         found.append(amount)
     return _merged(text, found)
