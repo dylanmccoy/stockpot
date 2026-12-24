@@ -25,7 +25,8 @@ export function DinnerTime() {
   );
   const { write, run, busy, error: problem, setError } = usePanelRequest();
   const [empty, setEmpty] = useState(false);
-  const [saved, setSaved] = useState(false);
+  /** The time that was saved last. The household can have another one since. */
+  const [saved, setSaved] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const draft = useRecoverableDraft<Household, string>({
     scope: () => "household",
@@ -58,26 +59,26 @@ export function DinnerTime() {
 
   const save = () =>
     run(async () => {
-      setSaved(false);
+      setSaved(null);
       if (!value) return setEmpty(true);
       // It was sent before the page was loaded again. Whether it arrived comes first.
       if (unconfirmed && latest) {
         await open(latest);
-        return setSaved(true);
+        return setSaved(value);
       }
       if (latest) draft.keep();
       try {
         const reply = await draft.save();
         if (!reply) return;
         if (reply.edited) draft.keep();
-        setSaved(true);
+        setSaved(reply.saved.dinner_at);
         // An answer to a repeated save can be older than what the household has now.
         if (unconfirmed) await again();
         else set(reply.saved);
       } catch (e) {
         if (!whyRefused(e)?.stale) throw e;
         await again();
-        setSaved(true);
+        setSaved(value);
       }
     });
 
@@ -112,7 +113,7 @@ export function DinnerTime() {
             error={empty && "Enter a time"}
             onChange={(e) => {
               setEmpty(false);
-              setSaved(false);
+              setSaved(null);
               setError("");
               draft.change(e.target.value);
             }}
@@ -130,6 +131,7 @@ export function DinnerTime() {
               <Button
                 disabled={busy}
                 onClick={() => {
+                  setSaved(null);
                   draft.start(latest);
                   // This button is about to go.
                   field.current?.focus();
@@ -157,7 +159,11 @@ export function DinnerTime() {
             <Problem>{problem || error}</Problem>
           )}
           <p role="status" className="empty:hidden">
-            {saved && !busy && !changed && !latest && !unconfirmed && "Saved."}
+            {saved &&
+              !(busy || changed || latest || unconfirmed) &&
+              (saved === value
+                ? "Saved."
+                : `${shown(saved)} was saved. Then someone changed it to ${shown(value)}.`)}
           </p>
         </form>
       )}

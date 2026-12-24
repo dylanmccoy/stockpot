@@ -12,6 +12,7 @@ import { Loading } from "../parts/States";
 import { PromoteGroup } from "../PromoteGroup";
 import { RecipeEditor } from "../RecipeEditor";
 import type { EditRequest } from "../RecipePage";
+import { RequestError } from "../api";
 import { usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   dropConfirmed,
@@ -110,7 +111,9 @@ export function RecipeDraft({
     setError,
   } = usePanelRequest();
   const { update } = useVisit();
-  const { waiting } = useModeOnPage();
+  const { dev, waiting } = useModeOnPage();
+  /** Chef mode has no tools for a finished diagram that no longer fits what was typed. */
+  const [unfit, setUnfit] = useState(false);
   const draft = useRecoverableDraft<Recipe | null, Draft>({
     ...recipeDraft,
     send: ({ id, revision, value }, saved) =>
@@ -174,6 +177,7 @@ export function RecipeDraft({
   /** Resolves to what was saved, unless later changes are still waiting or the page was left. */
   async function save() {
     checkOpenText();
+    setUnfit(false);
     // After a lost reply someone else may have saved as well, so a person compares.
     const compare = draft.unconfirmed;
     let outcome: Awaited<ReturnType<typeof draft.save>>;
@@ -184,6 +188,7 @@ export function RecipeDraft({
         const latest = await read<Recipe>("/recipes/" + edited.id);
         if (latest) draft.review(latest);
       }
+      setUnfit(failed instanceof RequestError && failed.status === 422);
       throw failed;
     }
     if (!outcome?.saved) return null;
@@ -235,9 +240,32 @@ export function RecipeDraft({
       </>
     );
   const { reason } = draft.value;
+  const graph = draft.value.document.engineering;
   return (
     <>
       {error && <p role="alert">{error}</p>}
+      {error && unfit && !dev && graph?.complete && (
+        <div>
+          <p>
+            The diagram of this recipe may not fit your changes. You can correct
+            it in dev mode, which you turn on in Settings. Your changes stay
+            here meanwhile. Or save now and leave the diagram unfinished. The
+            recipe then shows as text.
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              const engineering = { ...graph, complete: false };
+              const { document } = draft.value!;
+              draft.change({ document: { ...document, engineering }, reason });
+              void run(saveAndClose);
+            }}
+          >
+            Save with an unfinished diagram
+          </button>
+        </div>
+      )}
       <RecipeEditor
         recipe={edited}
         document={draft.value.document}

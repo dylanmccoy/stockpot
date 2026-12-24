@@ -754,7 +754,24 @@ test("taking the other time drops the typed one", async () => {
   );
   expect(await dinnerField()).toHaveValue("19:15");
   expect(await dinnerField()).toHaveFocus();
-  expect(screen.queryByText(/Someone changed/)).toBeNull();
+  expect(screen.queryByText(/Someone changed|Saved/)).toBeNull();
+});
+
+test("a lost reply, then someone else saved", async () => {
+  visit("/settings", {
+    ["GET " + HOUSEHOLD]: inTurn(dinner(3, "18:30"), dinner(5, "20:00")),
+    ["PUT " + HOUSEHOLD]: inTurn(lost, dinner(4, "19:15")),
+  });
+  await typeDinner("19:15");
+  await saveDinner();
+  await screen.findByText(/does not know whether/);
+  await saveDinner();
+  expect(
+    await screen.findByText(
+      /^7:15 PM was saved\. Then someone changed it to 8:00 PM\.$/,
+    ),
+  ).toBeVisible();
+  expect(await dinnerField()).toHaveValue("20:00");
 });
 
 test("the mode changes once confirmed", async () => {
@@ -814,6 +831,20 @@ test("a mode changed on another device", async () => {
   await userEvent.click(await devMode());
   expect(await screen.findByText("Saved. Dev mode is on.")).toBeVisible();
   expect(sent(calls, "PUT " + MODE)[1].body).toMatchObject({ version: 3 });
+});
+
+test("a mode without an answer that was changed since", async () => {
+  visit("/settings", {
+    ["GET " + MODE]: inTurn(chef, { version: 3, mode: "chef" }),
+    ["PUT " + MODE]: inTurn(lost, dev),
+  });
+  await userEvent.click(await devMode());
+  await screen.findByText(/^The change is not confirmed/);
+  await userEvent.click(await devMode());
+  expect(
+    await screen.findByText(/changed on another device.*Dev mode is off/),
+  ).toBeVisible();
+  expect(await devMode()).not.toBeChecked();
 });
 
 const DEV_ONLY = /show only in dev mode/;

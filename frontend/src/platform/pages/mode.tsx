@@ -63,11 +63,12 @@ export function ModeProvider({ children }: { children: ReactNode }) {
       try {
         const saved = await write<Saved>(PATH, "PUT", { version, mode });
         if (!saved) return null;
-        set(saved);
         // The answer to a repeated save can be older than what the server has now.
-        if (unanswered.current) void again();
+        const now = unanswered.current ? await read<Saved>(PATH) : saved;
+        if (!now) return null;
         unanswered.current = false;
-        return "saved";
+        set(now);
+        return now.mode === mode ? "saved" : "changed";
       } catch (e) {
         unanswered.current = !isFinal(e);
         if (!whyRefused(e)?.stale) throw e;
@@ -79,7 +80,7 @@ export function ModeProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [read, write, set, again, version],
+    [read, write, set, version],
   );
 
   const mode = data?.mode ?? null;

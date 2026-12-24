@@ -419,3 +419,40 @@ test.each([
     expect(screen.getByRole("heading", { name })).toHaveFocus();
   },
 );
+
+test("changing a learned choice starts from what was learned", async () => {
+  const [, row] = KINDS["food.choice"];
+  const relation = { kind: "satisfies", target_id: "food:onion" };
+  let fail = false;
+  request.mockImplementation((path, method) => {
+    if (method) fail = true;
+    if (path.startsWith("/catalog/foods/"))
+      return {
+        id: "food:onion",
+        name: "Onion",
+        relations: [
+          {
+            ...relation,
+            source_id: "food:yellow-onion",
+            source_name: "Yellow onion",
+          },
+        ],
+      };
+    if (method) return {};
+    if (fail) throw new Error("Not today");
+    return learnedOf(path.split("=")[1], [row]);
+  });
+  const user = userEvent.setup();
+  renderPanel(<PreferencesPanel />, vi.fn(), "chef");
+  await user.click(await screen.findByRole("button", { name: "Change Onion" }));
+  expect(await screen.findByLabelText("Use this")).toHaveDisplayValue(
+    "Yellow onion",
+  );
+  await user.click(screen.getByRole("button", { name: "Save choice" }));
+  // The list as it was would contradict what was saved.
+  expect(await screen.findByText("Saved.")).toBeVisible();
+  expect(screen.queryByRole("listitem")).toBeNull();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("listitem")).toBeVisible();
+});
