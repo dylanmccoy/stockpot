@@ -1,7 +1,9 @@
-"""Personal display choices: recipe view format, kitchen settings and diagram layouts.
+"""Personal display choices: recipe view format, kitchen settings, diagram layouts, and chef or dev mode.
+The household's own settings are here too.
 
 The format has a per-user default with optional per-recipe overrides. A diagram
-layout is a sparse override of one recipe's rows and stage widths.
+layout is a sparse override of one recipe's rows and stage widths. The mode only says what a screen shows
+and gives no permission, so nothing else reads it.
 
 Reads are side-effect free. Each write keeps a saved reply, so an identical
 retry replays the first response and a changed payload under the same key conflicts.
@@ -11,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator
 
 from platform_app import operations
 from platform_app.database import one
@@ -112,7 +114,7 @@ def save_view(engine, actor, payload: RecipeViewWrite):
 KITCHEN_CHOICES = {
     "density": ("comfortable", "compact"),
     "text_size": (100, 125, 150, 200),
-    "theme": ("light", "dark"),
+    "theme": ("device", "light", "dark"),
     "monochrome": (False, True),
 }
 
@@ -123,7 +125,7 @@ class KitchenViewWrite(BaseModel):
     version: int = Field(ge=0)
     density: Literal["comfortable", "compact"]
     text_size: StrictInt
-    theme: Literal["light", "dark"]
+    theme: Literal["device", "light", "dark"]
     monochrome: StrictBool
 
     @field_validator("text_size")
@@ -249,3 +251,74 @@ def save_diagram_layout(engine, actor, payload: DiagramLayoutWrite):
 
     return operations.run(engine, actor, payload.operation_id, "diagram_layout", operations.sent(payload), mutate,
                           about=[payload.recipe_id])
+
+
+MODES = ("chef", "dev")
+DINNER_AT = "18:30"
+
+
+class InterfaceWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(ge=0)
+    mode: Literal["chef", "dev"]
+
+
+def read_interface(connection, actor):
+    row = one(connection, "SELECT version, mode FROM interface_preferences WHERE user_id = :actor", actor=actor["id"])
+    return dict(row) if row else {"version": 0, "mode": MODES[0]}
+
+
+def save_interface(engine, actor, payload: InterfaceWrite):
+    def change(connection):
+        previous = read_interface(connection, actor)
+        if previous["version"] != payload.version:
+            raise stale_edit("interface_preferences_changed", "Your mode changed. Reload before saving.",
+                             version=previous["version"])
+        execute(connection, """INSERT INTO interface_preferences (user_id, version, mode)
+            VALUES (:actor, :version, :mode)
+            ON CONFLICT(user_id) DO UPDATE SET version = excluded.version, mode = excluded.mode""",
+            actor=actor["id"], version=payload.version + 1, mode=payload.mode)
+        if payload.mode != previous["mode"]:
+            record(connection, payload.operation_id, "display.interface:mode", Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                action="display.interface", source="interface.mode", revision=None, suggestion=previous["mode"],
+                alternatives=list(MODES), result=payload.mode, choice="deliberate"))
+        return read_interface(connection, actor)
+
+    return operations.run(engine, actor, payload.operation_id, "interface_preferences", operations.sent(payload),
+                          change, about=[])
+
+
+class HouseholdWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    operation_id: str = Field(min_length=1, max_length=128)
+    version: int = Field(ge=0)
+    dinner_at: Annotated[str, StringConstraints(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+def read_household(connection, actor):
+    row = one(connection, "SELECT version, dinner_at FROM household_settings WHERE household_id = :household",
+              household=actor["household_id"])
+    return dict(row) if row else {"version": 0, "dinner_at": DINNER_AT}
+
+
+def save_household(engine, actor, payload: HouseholdWrite):
+    def change(connection):
+        previous = read_household(connection, actor)
+        if previous["version"] != payload.version:
+            raise stale_edit("household_settings_changed", "The household settings changed. Reload before saving.",
+                             version=previous["version"])
+        execute(connection, """INSERT INTO household_settings (household_id, version, dinner_at)
+            VALUES (:household, :version, :dinner_at)
+            ON CONFLICT(household_id) DO UPDATE SET version = excluded.version, dinner_at = excluded.dinner_at""",
+            household=actor["household_id"], version=payload.version + 1, dinner_at=payload.dinner_at)
+        if payload.dinner_at != previous["dinner_at"]:
+            record(connection, payload.operation_id, "household.settings:dinner_at", Observation(
+                actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+                action="household.settings", source="household.dinner_at", revision=None,
+                suggestion=previous["dinner_at"], alternatives=None, result=payload.dinner_at, choice="deliberate"))
+        return read_household(connection, actor)
+
+    return operations.run(engine, actor, payload.operation_id, "household_settings", operations.sent(payload), change,
+                          about=[])

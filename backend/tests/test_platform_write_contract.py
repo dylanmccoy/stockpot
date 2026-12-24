@@ -136,6 +136,10 @@ STALE = {
     "DELETE /api/groceries/{identity}": {"version": "grocery_list_changed"},
     "POST /api/groceries/{identity}/receive": {"version": "grocery_list_changed"},
     "POST /api/groceries/purchase-defaults": {"version": "package_size_changed"},
+    "PATCH /api/shopping-list/items/{item_id}": {"version": "shopping_item_changed"},
+    "POST /api/shopping-list/items/{item_id}/tick": {"version": "shopping_item_changed"},
+    "POST /api/shopping-list/items/{item_id}/untick": {"version": "shopping_item_changed"},
+    "DELETE /api/shopping-list/items/{item_id}": {"version": "shopping_item_changed"},
     "POST /api/recipes/{recipe_id}/engineering-conversions": {"base_revision": "recipe_changed"},
     "PATCH /api/engineering-conversions/{engineering_conversion_id}": {"version": "engineering_conversion_changed"},
     "POST /api/engineering-conversions/{engineering_conversion_id}/approve": {"version": "engineering_conversion_changed"},
@@ -162,6 +166,8 @@ STALE = {
     "POST /api/food-proposals/{proposal_id}/approve-terms": {"base_revision": "recipe_changed"},
     "PATCH /api/preferences/recipe-view": {"version": "view_preferences_changed"},
     "PUT /api/preferences/kitchen-view": {"version": "kitchen_settings_changed"},
+    "PUT /api/preferences/interface": {"version": "interface_preferences_changed"},
+    "PUT /api/preferences/household": {"version": "household_settings_changed"},
     "PUT /api/preferences/diagram-layout": {"version": "layout_changed", "base_revision": "recipe_changed"},
 }
 # Fields with one of those names that the stale edit test does not send, and why.
@@ -255,6 +261,9 @@ class Kitchen:
         line = {"id": draft["lines"][0]["id"], "package_size": "500", "packages": 2, "selected": True,
             "unit": None, "purchase_amount": None}
         return self.send("PUT", f"/api/groceries/{draft['id']}", {"version": draft["version"], "lines": [line]})
+
+    def shopping(self):
+        return self.send("POST", "/api/shopping-list/items", {"items": [{"name": "Flour", "food_id": "food:flour"}]})["items"][0]
 
     def review(self):
         recipe, body = self.reviewable()
@@ -665,7 +674,8 @@ def _(k):
     action = {"scope_id": "dish", "action_id": "boil"}
     return ({"cook_session_id": started["id"]},
             {"version": 1, "label": "Boil", "duration_seconds": 600, "action": action},
-            {"action": {**action, "action_id": "rest"}})
+            {"action": {**action, "action_id": "rest"},
+             "step": {"scope_id": "dish", "step_id": recipe["document"]["steps"][0]["id"]}})
 
 
 def scheduled(k):
@@ -792,6 +802,35 @@ def _(k):
 @sample("POST /api/groceries/purchase-defaults")
 def _(k):
     return {}, {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0}, {"size": "600"}
+
+
+# The shopping list
+
+
+@sample("POST /api/shopping-list/items")
+def _(k):
+    return {}, {"items": [{"name": "Flour", "food_id": "food:flour", "amount": "2", "unit": "kg"}]}, {"items": [{"name": "Milk"}]}
+
+
+@sample("PATCH /api/shopping-list/items/{item_id}")
+def _(k):
+    item = k.shopping()
+    return ({"item_id": item["id"]}, {"version": item["version"], "name": "Rye flour", "amount": "3"},
+            {"food_id": "food:butter", "amount": "4", "package_size": "500"})
+
+
+@sample("POST /api/shopping-list/items/{item_id}/tick")
+@sample("DELETE /api/shopping-list/items/{item_id}")
+def _(k):
+    item = k.shopping()
+    return {"item_id": item["id"]}, {"version": item["version"]}, {}
+
+
+@sample("POST /api/shopping-list/items/{item_id}/untick")
+def _(k):
+    item = k.shopping()
+    ticked = k.send("POST", f"/api/shopping-list/items/{item['id']}/tick", {"version": item["version"]})
+    return {"item_id": item["id"]}, {"version": ticked["version"]}, {}
 
 
 # Conversions and prompts
@@ -1088,7 +1127,17 @@ def _(k):
 @sample("PUT /api/preferences/kitchen-view")
 def _(k):
     return ({}, {"version": 0, "density": "compact", "text_size": 150, "theme": "dark", "monochrome": True},
-            {"density": "comfortable", "theme": "light", "text_size": 200})
+            {"density": "comfortable", "theme": "device", "text_size": 200})
+
+
+@sample("PUT /api/preferences/interface")
+def _(k):
+    return {}, {"version": 0, "mode": "dev"}, {}
+
+
+@sample("PUT /api/preferences/household")
+def _(k):
+    return {}, {"version": 0, "dinner_at": "19:15"}, {"dinner_at": "20:00"}
 
 
 @sample("PUT /api/preferences/diagram-layout")

@@ -2,6 +2,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Document } from "./api";
 import { traceIngredient, type Selection } from "./diagram";
+import { useMedia } from "./useMedia";
 
 type LayoutChoice = "auto" | "table" | "vertical";
 const LAYOUTS: Record<LayoutChoice, string> = {
@@ -10,22 +11,7 @@ const LAYOUTS: Record<LayoutChoice, string> = {
   vertical: "Vertical",
 };
 
-export function useNarrowLayout() {
-  const [narrow, setNarrow] = useState(
-    () =>
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(max-width: 47.99rem)").matches,
-  );
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const media = window.matchMedia("(max-width: 47.99rem)");
-    const update = () => setNarrow(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
-  return narrow;
-}
+export const useNarrowLayout = () => useMedia("(max-width: 47.99rem)");
 
 /** Pass whether the diagram is on screen, so Escape clears its trace only then. */
 export function useDiagramReading(active: boolean) {

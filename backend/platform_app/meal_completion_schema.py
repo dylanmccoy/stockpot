@@ -1,4 +1,5 @@
-"""Cook reviews of a meal or some of its parts, the records made from them and the parts already recorded."""
+"""Cook reviews of a meal or some of its parts, the records made from them, the parts already recorded and the
+records that were undone."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
@@ -27,7 +28,13 @@ SCHEMA = Feature(ddl=(
         credit_change_id TEXT UNIQUE REFERENCES stock_changes(id),
         PRIMARY KEY(cook_session_id, scope_id)
     )""",
+    # A record never changes, so a row here says that it was undone. It still keeps its recipes.
+    """CREATE TABLE meal_cook_undos (
+        record_id TEXT PRIMARY KEY NOT NULL REFERENCES meal_cook_records(id),
+        undone_by TEXT NOT NULL REFERENCES users(id),
+        undone_at TEXT NOT NULL
+    )""",
     *(f"""CREATE TRIGGER immutable_{table}_{action} BEFORE {action.upper()} ON {table}
         BEGIN SELECT RAISE(ABORT,'Cook records are immutable'); END"""
-      for table in ("meal_cook_records", "meal_cook_scopes") for action in ("update", "delete")),
+      for table in ("meal_cook_records", "meal_cook_scopes", "meal_cook_undos") for action in ("update", "delete")),
 ))

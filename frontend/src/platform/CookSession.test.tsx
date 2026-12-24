@@ -673,6 +673,7 @@ const at = (time: string) => `2026-12-23T${time}:00+00:00`;
 const timer = (over: Partial<Timer> = {}): Timer => ({
   id: "t1",
   label: "Boil",
+  step: null,
   action: null,
   duration_seconds: 600,
   state: "running",
