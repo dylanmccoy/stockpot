@@ -720,9 +720,10 @@ def is_step_number(text, counting: Collection[str] = ()):
 
 
 def counting(texts):
-    """The words that stand alone with 1 and with 2, as in "Fase 1" and "Fase 2". "Repeat 3." is a step."""
-    alone = {(" ".join(card_lines.tokens(text)), int(found[1])) for text in texts if (found := STEP_NUMBER.fullmatch(text))}
-    return {word for word, number in alone if word and number == 1 and (word, 2) in alone}
+    """The words that stand alone with 1 and with 2, each above a step, as in "Fase 1" and "Fase 2". "Repeat 3." is a step."""
+    alone = [(" ".join(card_lines.tokens(text)), int(found[1])) if (found := STEP_NUMBER.fullmatch(text)) else ("", 0) for text in texts]
+    listed = {word for (word, _), (after, _) in zip(alone, alone[1:]) if word == after}
+    return {word for word, number in alone if word and number == 1 and (word, 2) in alone} - listed
 
 
 def without_numbers(lines):

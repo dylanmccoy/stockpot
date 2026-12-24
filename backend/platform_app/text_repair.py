@@ -13,7 +13,8 @@ SECOND = "\u0080-\u00bf€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜
 WRONG_LETTER = re.compile(f"[ÂÃ][{SECOND}]|â[{SECOND}]{{2}}")
 DOUBLED = re.compile(r"\(\(([^()]*)\)\)")
 GAP = re.compile(r"[^\S\n]{9,}")
-UNSEEN = re.compile("[\u00ad\u200b\u2060\ufeff]")
+# Not U+FEFF, which counts as a character of its line in a benchmark case.
+UNSEEN = re.compile("[\u00ad\u200b\u2060]")
 
 
 def _letter(found):

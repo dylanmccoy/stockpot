@@ -35,8 +35,18 @@ ASSIGNMENT = re.compile(
     rf"""(?:password|api[_-]?key|access[_-]?token|csrf[_-]?token)\s*[:=]\s*(?!{LOOKUP}|(?-i:{FIELD_TYPE}))["']?[^\s"'<>;,]{{8,}}""", re.I)
 # The class of a button that shows a password: `.show-password::after{`. Only in a style, where it is no value.
 STYLE = re.compile(r"(<style\b[^<>]*>)([^<]*)(?=</style\s*>)", re.I)
-# Not with a word of 8 characters in the rule, as that could be one.
-SHOW_PASSWORD = re.compile(r"""(\.[a-z][a-z-]*-password)::?(?:after|before)(?=\s*(?:,[^{}]*)?\{(?![^{}]*["'][^"'{}]*[\w-]{8}))""")
+SHOW_PASSWORD = re.compile(r"(\.[a-z][a-z-]*-password)::?(?:after|before)(?=\s*(?:,|$))")
+# What such a rule shows can be a password itself.
+SHOWN_WORD = re.compile(r"""["'][^"']*[\w-]{8}|content:\s*[\w-]{8}""")
+
+
+def _without_selectors(style):
+    """A style without the names of such buttons, except in a rule that shows a word of 8 characters."""
+    rules = []
+    for rule in style.split("}"):
+        names, brace, body = rule.rpartition("{")
+        rules.append(rule if SHOWN_WORD.search(body) else SHOW_PASSWORD.sub(r"\1", names) + brace + body)
+    return "}".join(rules)
 
 
 class SecretCheck(HTMLParser):
@@ -75,7 +85,7 @@ def check_secrets(value, media_type):
         parser = SecretCheck()
         parser.feed(value)
         parser.close()
-        value = STYLE.sub(lambda style: style[1] + SHOW_PASSWORD.sub(r"\1", style[2]), value)
+        value = STYLE.sub(lambda style: style[1] + _without_selectors(style[2]), value)
     if ASSIGNMENT.search(value):
         raise ValueError("Source contains a credential assignment. Remove it before capture.")
 
