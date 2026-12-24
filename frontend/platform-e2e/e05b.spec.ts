@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { onEachDevice, register, test } from "./fixtures";
+import { onEachDevice, register, test, place } from "./fixtures";
 
 type Seeded = {
   id: string;
@@ -209,7 +209,7 @@ const byKeyboard = async ({ signedInPage: page }: { signedInPage: Page }) => {
       asked.push(request.url());
   });
 
-  await press(page, page.getByRole("button", { name: "Meals", exact: true }));
+  await press(page, place(page, "Meals"));
   await press(
     page,
     page.getByRole("button", { name: "Steak dinner (4 dishes)" }),
@@ -262,7 +262,7 @@ test("a dish's sauce is bought instead by keyboard", async ({
   signedInPage: page,
 }) => {
   await sunday(page);
-  await press(page, page.getByRole("button", { name: "Meals", exact: true }));
+  await press(page, place(page, "Meals"));
   await press(page, page.getByRole("button", { name: "Sunday (4 dishes)" }));
   await press(page, page.getByRole("button", { name: "Show totals" }));
   await expect(need(page, "Tomatoes")).toContainText("Short 20 g");
@@ -288,7 +288,7 @@ onEachDevice(() => {
     await register(page);
     await sunday(page);
     const open = async () => {
-      await page.getByRole("button", { name: "Meals", exact: true }).tap();
+      await place(page, "Meals").tap();
       await page.getByRole("button", { name: "Sunday (4 dishes)" }).tap();
       await expect(page.getByText("Ready to use.")).toBeVisible();
       await page.getByRole("button", { name: "Show totals" }).tap();

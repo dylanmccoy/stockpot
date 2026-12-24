@@ -83,7 +83,7 @@ module.exports = {
         // The module itself, the app that owns the session, and meal drafts,
         // whose saves outlive the panel.
         "src/platform/usePanelRequest.ts",
-        "src/platform/main.tsx",
+        "src/platform/App.tsx",
         "src/platform/mealDrafts.ts",
         "**/*.test.{ts,tsx}",
       ],
@@ -91,12 +91,29 @@ module.exports = {
         "no-restricted-imports": [
           "error",
           {
+            paths: ["./api", "../api"].map((name) => ({
+              name,
+              importNames: ["request"],
+              message:
+                "Use usePanelRequest. It owns idempotency keys, the submit lock, late replies and sign-out.",
+            })),
+          },
+        ],
+      },
+    },
+    {
+      // A late reply must never move someone who has left the page.
+      files: ["src/platform/**/*.{ts,tsx}"],
+      excludedFiles: ["src/platform/pages/address.ts"],
+      rules: {
+        "@typescript-eslint/no-restricted-imports": [
+          "error",
+          {
             paths: [
               {
-                name: "./api",
-                importNames: ["request"],
-                message:
-                  "Use usePanelRequest. It owns idempotency keys, the submit lock, late replies and sign-out.",
+                name: "react-router-dom",
+                importNames: ["useNavigate"],
+                message: "Use useGo from pages/address.",
               },
             ],
           },

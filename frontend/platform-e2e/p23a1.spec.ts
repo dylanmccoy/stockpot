@@ -41,7 +41,6 @@ test("runs and compares offline evaluations for one household", async ({
 
   // Reload: the saved runs, their errors and their timings come back.
   await page.reload();
-  await page.getByRole("button", { name: "Evaluation runs" }).click();
   await page.getByRole("button", { name: "Open " + second }).click();
   const bread = opened(page).getByRole("listitem", {
     name: "Case rep_grouped_bread",

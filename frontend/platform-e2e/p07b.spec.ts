@@ -5,7 +5,7 @@ import {
   type Page,
   type PlaywrightTestArgs,
 } from "@playwright/test";
-import { SCREENS, register, test } from "./fixtures";
+import { SCREENS, register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -30,7 +30,7 @@ async function capture(page: Page, html: string) {
 
 async function reopenImport(page: Page) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByRole("button", { name: "Load saved imports" }).click();
   await page
@@ -41,7 +41,7 @@ async function reopenImport(page: Page) {
 
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: title, exact: true }).click();
   await recipeLoaded(page);
 }

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { APIRequestContext, Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { expect } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const shots = process.env.E02A4_SHOTS;
@@ -314,7 +314,7 @@ async function open(
     expect(saved.status()).toBe(200);
   }
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
   await expect(
     page.getByRole("button", { name: "Print", exact: true }),

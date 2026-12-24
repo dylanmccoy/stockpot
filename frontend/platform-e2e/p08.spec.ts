@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 const CORE_YAML = `version: 1
 title: Herb omelet fixture
@@ -81,7 +82,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
 
   // Persistence after reload
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Herb omelet fixture" }).click();
   await expect(page.getByText("Revision 1")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Base" })).toBeVisible();
@@ -212,7 +213,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
 
   // Reload retains source evidence button and group
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Simple Soup" }).click();
   await expect(
     page.getByRole("button", { name: "View import evidence" }),

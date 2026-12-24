@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 test("refresh proposal keeps a household edit and applies only the source step change", async ({
   page,
@@ -22,7 +23,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await expect(page.getByText("Status · approved")).toBeVisible();
   await page.getByRole("button", { name: "Back to library" }).click();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
 
   await page.getByRole("button", { name: "Edit recipe" }).click();
@@ -54,7 +55,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   ).toBeVisible();
 
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
   await expect(page.getByText("Sea salt")).toBeVisible();
   await expect(page.getByText("Simmer gently")).toBeVisible();
@@ -81,7 +82,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await expect(page.getByText("Status · approved")).toBeVisible();
   await page.getByRole("button", { name: "Back to library" }).click();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
 
   await page.getByRole("button", { name: "Edit recipe" }).click();
@@ -102,7 +103,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
 
   // Reload keeps the open proposal and its unresolved choice.
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
   await expect(
     page.getByRole("form", { name: "Source changes" }),
@@ -123,7 +124,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
     page.getByText("Applied source changes as a new revision."),
   ).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
   await expect(page.getByText("Sea salt")).toBeVisible();
   await expect(page.getByText("Kosher salt")).toHaveCount(0);

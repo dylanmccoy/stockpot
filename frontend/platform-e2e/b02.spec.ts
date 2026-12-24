@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { button, call, fits, focusShows, press } from "./cooking";
-import { register, SCREENS, test } from "./fixtures";
+import { register, SCREENS, test, openLibrary } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 const shots = "shots/b02-";
@@ -23,7 +23,7 @@ async function soup(page: Page, numbers: object = {}) {
 }
 async function openSoup(page: Page) {
   await page.reload();
-  await button(page, "Load library").click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Soup", exact: true }).click();
   await recipeLoaded(page);
 }

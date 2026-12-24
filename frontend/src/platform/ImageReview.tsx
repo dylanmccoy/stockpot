@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  originHeader,
-  refusal,
-  requestImage,
-  RequestError,
-  sessionFetch,
-} from "./api";
+import { originHeader, refusal, RequestError, sessionFetch } from "./api";
 import { ImageRefusal, readImageFile, type ImageFile } from "./imageFile";
 import {
   RecognitionPanel,
@@ -13,7 +7,13 @@ import {
   type RecognitionSettings,
 } from "./RecognitionPanel";
 import { Picture, type Region } from "./StoredPicture";
-import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
+import { Loading } from "./parts/States";
+import {
+  errorText,
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+} from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
 import "./ImageReview.css";
 
@@ -150,12 +150,19 @@ export function ImageOrigin({
 }
 
 export function ImageReview({
-  initialId,
+  id,
+  onOpen,
+  onMissing,
   onClose,
   onManual,
   onRecipe,
 }: {
-  initialId?: string | null;
+  /** The image in the address, or null for a new one and the list. */
+  id: string | null;
+  /** Changes the address. `replace` once the open image is gone. */
+  onOpen: (id: string | null, replace?: boolean) => void;
+  /** There is no such image. */
+  onMissing: () => void;
   onClose: () => void;
   onManual: () => void;
   onRecipe: (id: string, convert: boolean) => void;
@@ -172,6 +179,7 @@ export function ImageReview({
   const [status, setStatus] = useState("");
   const {
     read,
+    picture,
     write,
     run: runOnce,
     busy,
@@ -243,27 +251,57 @@ export function ImageReview({
     [read],
   );
 
+  /** `wanted` says whether the image is still to be shown once it is in. */
   const open = useCallback(
-    async (id: string) => {
+    async (id: string, wanted: () => boolean) => {
       const path = "/image-sources/" + id;
-      const [next, transcript, picture] = await Promise.all([
+      const [next, transcript, shown] = await Promise.all([
         look(id),
         read<Transcript>(path + "/transcript"),
-        requestImage(path + "/image"),
+        picture(path + "/image"),
       ]);
-      if (!next || !transcript) return;
-      setImage(picture);
+      if (!next || !transcript || !shown || !wanted()) return;
+      setImage(shown);
       setGone(false);
       setChosen(null);
       // The cook's own earlier save leaves nothing to choose.
       if (await openDraft({ source: next, transcript })) keepDraft();
     },
-    [read, look, openDraft, keepDraft],
+    [read, picture, look, openDraft, keepDraft],
   );
 
+  const at = useRef(id);
+  at.current = id;
+  /** Whether the address is still the one this was started on. */
+  const here = () => at.current === id;
+  const [opening, setOpening] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const locked = busy || opening;
+  const arrived = useRef(0);
+  function arrive() {
+    const turn = ++arrived.current;
+    const wanted = () => turn === arrived.current;
+    setOpening(true);
+    setFailed(false);
+    (id === null ? list() : open(id, wanted))
+      .catch((e) => {
+        if (!wanted()) return;
+        if (id !== null && whyRefused(e)?.code === "not_found")
+          return onMissing();
+        setFailed(true);
+        setError(errorText(e));
+      })
+      .finally(() => {
+        if (wanted()) setOpening(false);
+      });
+  }
+  // The address says what is open. Back and Forward change it too.
   useEffect(() => {
-    void run(initialId ? () => open(initialId) : list);
-  }, [initialId, list, open, run]);
+    if (id !== null && id === onScreen.current.source?.id) return;
+    leave();
+    setError("");
+    arrive();
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function clearFile() {
     reading.current += 1;
@@ -322,7 +360,7 @@ export function ImageReview({
       throw failure;
     }
     try {
-      await open(sent.data.id);
+      await open(sent.data.id, here);
     } catch (e) {
       if (!(e instanceof RequestError && e.status === 404)) throw e;
       uploadKey.current = null; // This upload was stored, then rejected on another device.
@@ -333,6 +371,7 @@ export function ImageReview({
     uploadKey.current = null;
     setAttribution("");
     setOrigin("");
+    if (here()) onOpen(sent.data.id);
   }
 
   /**
@@ -365,7 +404,12 @@ export function ImageReview({
       look(source.id),
       read<Transcript>("/image-sources/" + source.id + "/transcript"),
     ]);
-    if (!latest || !transcript || onScreen.current.source?.id !== latest.id)
+    if (
+      !latest ||
+      !transcript ||
+      !here() ||
+      onScreen.current.source?.id !== latest.id
+    )
       return null;
     return { source: latest, transcript };
   }
@@ -403,7 +447,7 @@ export function ImageReview({
         (done + " The recipe preview could not be loaded.").trim(),
       );
     });
-    if (!latest) return;
+    if (!latest || !here()) return;
     draft.start({ source: of, transcript: latest });
     setStatus(done);
   }
@@ -414,7 +458,7 @@ export function ImageReview({
     >("/image-sources/" + source!.id + "/approve", "POST", {
       version: saved!.version,
     }).catch(settle);
-    if (!done) return;
+    if (!done || !here()) return;
     draft.start({
       source: { ...source!, ...done, approved_version: done.version },
       transcript: saved!,
@@ -441,15 +485,15 @@ export function ImageReview({
       // The version the text on screen came from, so a newer one is never removed unseen.
       version: parseInt(draft.revision!),
     }).catch(settle);
-    if (!done) return;
+    if (!done || !here()) return;
     draft.discard();
     leave();
+    onOpen(null, true);
     setStatus(
       rejecting
         ? "Image rejected. Nothing was saved to the library."
         : "Image removed.",
     );
-    await list();
   }
 
   function leave() {
@@ -485,8 +529,22 @@ export function ImageReview({
           </button>
         </p>
       )}
-      {!source ? (
-        <fieldset disabled={busy} className="session">
+      {!source && id !== null ? (
+        failed ? (
+          <button
+            type="button"
+            onClick={() => {
+              setError("");
+              arrive();
+            }}
+          >
+            Try again
+          </button>
+        ) : (
+          <Loading words="Loading the image…" />
+        )
+      ) : !source ? (
+        <fieldset disabled={locked} className="session">
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -555,10 +613,7 @@ export function ImageReview({
           <ul>
             {items?.map((item) => (
               <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => void run(() => open(item.id))}
-                >
+                <button type="button" onClick={() => onOpen(item.id)}>
                   {item.attribution ?? "No attribution"} ·{" "}
                   {new Date(item.captured_at).toLocaleString()} ·{" "}
                   {item.recipe_removed
@@ -572,14 +627,8 @@ export function ImageReview({
           </ul>
         </fieldset>
       ) : (
-        <fieldset disabled={busy} className="session">
-          <button
-            type="button"
-            onClick={() => {
-              leave();
-              void run(list);
-            }}
-          >
+        <fieldset disabled={locked} className="session">
+          <button type="button" onClick={() => onOpen(null)}>
             All images
           </button>
           <Attribution source={source} />

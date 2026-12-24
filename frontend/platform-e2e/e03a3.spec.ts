@@ -4,7 +4,7 @@ import {
   type Page,
   type TestInfo,
 } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const STEPS = [
@@ -30,7 +30,7 @@ async function saveRecipe(page: Page, title: string, steps: string[]) {
 
 async function reopen(page: Page, title: string) {
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
   await pressEnter(
     page.getByRole("button", { name: "Convert to engineering" }),

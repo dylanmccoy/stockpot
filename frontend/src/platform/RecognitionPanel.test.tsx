@@ -5,6 +5,7 @@ import { ImageReview, type ImageSource } from "./ImageReview";
 import type { Recognition } from "./RecognitionPanel";
 import { clearPrivateDrafts } from "./draftStorage";
 import {
+  Addressed,
   inTurn,
   job,
   lost,
@@ -133,12 +134,18 @@ function show(routes: Record<string, unknown> = {}, id: string | null = "s") {
     ...routes,
   });
   return renderPanel(
-    <ImageReview
-      initialId={id}
-      onClose={vi.fn()}
-      onManual={vi.fn()}
-      onRecipe={vi.fn()}
-    />,
+    <Addressed start={id}>
+      {(open, onOpen) => (
+        <ImageReview
+          id={open}
+          onOpen={onOpen}
+          onMissing={vi.fn()}
+          onClose={vi.fn()}
+          onManual={vi.fn()}
+          onRecipe={vi.fn()}
+        />
+      )}
+    </Addressed>,
   );
 }
 const button = (name: string) => screen.getByRole("button", { name });

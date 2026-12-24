@@ -1,5 +1,5 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register, test } from "./fixtures";
+import { SCREENS, register, test, openLibrary, place } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
@@ -62,7 +62,7 @@ const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
   });
   expect(response.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
@@ -90,7 +90,7 @@ const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
   ).json();
   expect(changes[0].after_value).toBe("500");
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await pressEnter(page.getByRole("button", { name: "Browse grocery lists" }));
@@ -161,7 +161,7 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   });
   expect(response.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Two cups" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
@@ -262,7 +262,7 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   });
   expect(response.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Pound cake" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   const allocations = page.getByLabel("Scaled action allocations");
@@ -276,7 +276,7 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   await expect(page.locator("body")).not.toContainText(/\d{3}\/\d{2}/);
   await allocations.screenshot({ path: info.outputPath("allocations.png") });
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Food stock" }));
+  await pressEnter(place(page, "Stock"));
   const stock = page.getByRole("region", { name: "Food stock" });
   await pressEnter(stock.getByRole("button", { name: /^Wheat flour/ }));
   await pressEnter(stock.getByRole("button", { name: /^Edit 454 g/ }));

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { SCREENS, tabToken, test } from "./fixtures";
+import { SCREENS, tabToken, test, openLibrary, place } from "./fixtures";
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
@@ -585,14 +585,14 @@ test("old screens can be read on a light and a dark device", async ({
     expect(await background(page)).toBe("rgb(249, 250, 246)");
   };
   await page.reload();
-  await button(page, "Load library").click();
+  await openLibrary(page);
   await button(page, "Soup").waitFor();
   await same();
-  await button(page, "Food stock").click();
+  await place(page, "Stock").click();
   await page.getByRole("heading", { name: /stock/i }).first().waitFor();
   await same();
   await page.reload();
-  await button(page, "Load library").click();
+  await openLibrary(page);
   await button(page, "Soup").click();
   await recipeLoaded(page);
   await same();

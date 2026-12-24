@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { register, test } from "./fixtures";
+import { register, test, place } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const save = (page: Page) =>
@@ -18,9 +18,7 @@ const outlined = (page: Page) =>
   });
 
 test("set and undo a level by keyboard", async ({ signedInPage: page }) => {
-  await pressEnter(
-    page.getByRole("button", { name: "Food stock", exact: true }),
-  );
+  await pressEnter(place(page, "Stock"));
   await pressEnter(
     page.getByRole("button", { name: "Browse tracking settings" }),
   );
@@ -63,7 +61,7 @@ test.describe("on a phone", () => {
   }) => {
     await register(page);
     const open = async () => {
-      await page.getByRole("button", { name: "Food stock", exact: true }).tap();
+      await place(page, "Stock").tap();
       await page
         .getByRole("button", { name: "Browse tracking settings" })
         .tap();

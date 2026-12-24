@@ -1,0 +1,72 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import type { Recipe } from "../api";
+import type { CookPlanView } from "../RecipeFormat";
+
+type Shown = {
+  /** Whether Recipes lists the archived ones too. */
+  archived: boolean;
+  /** Until the app reloads, a refused or lost wake lock is not asked for again. */
+  keepAwake: boolean;
+  /** What kitchen view was opened for. It never carries over to anything else. */
+  kitchenFor: string | null;
+  /** The cooking plan last shown. It belongs to one revision of a recipe. */
+  plan: { key: string; plan: CookPlanView } | null;
+  /** The last request got no answer. */
+  cutOff: boolean;
+  /** Goes up with each `lookAgain`. */
+  looks: number;
+};
+
+type Visit = Shown & {
+  update: (change: Partial<Shown>) => void;
+  /** Reads again what failed, and what the household cooks. */
+  lookAgain: () => void;
+  /** A recipe that was just saved, for the page about to open it. */
+  saved: RefObject<Recipe | null>;
+};
+
+const VisitContext = createContext<Visit | null>(null);
+
+/** What outlives a page, until the person changes or the app reloads. */
+export function useVisit() {
+  const visit = useContext(VisitContext);
+  if (!visit) throw new Error("A page needs a VisitProvider");
+  return visit;
+}
+
+export function VisitProvider({ children }: { children: ReactNode }) {
+  const [shown, setShown] = useState<Shown>({
+    archived: false,
+    keepAwake: true,
+    kitchenFor: null,
+    plan: null,
+    cutOff: false,
+    looks: 0,
+  });
+  const saved = useRef<Recipe | null>(null);
+  const update = useCallback(
+    (change: Partial<Shown>) =>
+      setShown((before) => ({ ...before, ...change })),
+    [],
+  );
+  const lookAgain = useCallback(
+    () => setShown((before) => ({ ...before, looks: before.looks + 1 })),
+    [],
+  );
+  const visit = useMemo(
+    () => ({ ...shown, update, lookAgain, saved }),
+    [shown, update, lookAgain],
+  );
+  return (
+    <VisitContext.Provider value={visit}>{children}</VisitContext.Provider>
+  );
+}
