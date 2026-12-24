@@ -34,6 +34,8 @@ const spread = ([x, y, rx, ry = rx]: Area, count: number, start: number) =>
   });
 
 const ROOM = 20;
+/** With syrup, which has a single pool, so few pieces lie on a dish that it still shows. */
+const OVER_SYRUP = 8;
 const MOST_WORDS = 6;
 const FEWEST = 3;
 
@@ -105,7 +107,11 @@ export function arrange(words: DishWords | null | undefined) {
     ),
   ];
   const next = numbers([words?.dish_type, words?.color, ...known].join(" "));
-  const row = deal(lying, look.spots?.length ?? look.room ?? ROOM);
+  const room = look.spots?.length ?? look.room ?? ROOM;
+  const row = deal(
+    lying,
+    known.includes("syrup") ? Math.min(room, OVER_SYRUP) : room,
+  );
   let order: string[];
   let at: readonly Place[];
   if (look.sorted && lying.length > 1) {
