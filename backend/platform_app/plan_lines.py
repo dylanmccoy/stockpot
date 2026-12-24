@@ -59,7 +59,7 @@ def states_shares(graph, inputs):
         item.get("remainder") or allocated(item, Fraction(1)) is not None for item in inputs)
 
 
-def _states_line(total, line, convention):
+def states_line(total, line, convention):
     """Whether a graph's total is still the amount that the line's foods add up to."""
     def measured(value, unit):
         known = unit_info(unit or "unit", convention)
@@ -83,7 +83,7 @@ def recipe_factor(line, inputs, total, multiplier, convention):
     whole = Fraction(total["quantity"]) if total else Fraction()
     shares = [(amount, item) for item in inputs if (amount := allocated(item, whole)) is not None]
     if (not whole or len(shares) != len(inputs) or sum(amount for amount, _ in shares) != whole
-            or not _states_line(total, line, convention)):
+            or not states_line(total, line, convention)):
         return multiplier
     return sum((amount * share_factor(item, multiplier) for amount, item in shares), Fraction()) / whole
 
