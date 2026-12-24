@@ -833,6 +833,19 @@ def _(k):
     return {"item_id": item["id"]}, {"version": ticked["version"]}, {}
 
 
+@sample("POST /api/shopping-list/receive")
+def _(k):
+    item = {"id": k.shopping()["id"], "version": 1, "amount": "500", "unit": "g"}
+    return {}, {"items": [item]}, {"items": [{**item, "amount": "600"}]}
+
+
+@sample("POST /api/shopping-list/received-purchases/{received_purchase_id}/undo")
+def _(k):
+    item = {"id": k.shopping()["id"], "version": 1, "amount": "500", "unit": "g"}
+    bought = k.send("POST", "/api/shopping-list/receive", {"items": [item]})
+    return {"received_purchase_id": bought["received_purchase_id"]}, {}, {}
+
+
 # Conversions and prompts
 
 
