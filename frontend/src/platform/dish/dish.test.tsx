@@ -128,6 +128,29 @@ it("shows each of six ingredients", () => {
     }
 });
 
+it("a bowl keeps each ingredient together", () => {
+  const { pieces } = arrange(
+    say("bowl", "brown", "beef", "peas", "radish", "carrot", "rice"),
+  );
+  const words = [...new Set(pieces.map(({ word }) => word))];
+  expect(words).toHaveLength(5);
+  const middles = words.map((word) => {
+    const own = pieces.filter((piece) => piece.word === word);
+    const mean = (side: "x" | "y") =>
+      own.reduce((sum, piece) => sum + piece[side], 0) / own.length;
+    return { word, x: mean("x"), y: mean("y") };
+  });
+  for (const { word, x, y } of pieces) {
+    const [nearest] = middles
+      .map((middle) => ({
+        word: middle.word,
+        away: Math.hypot(middle.x - x, middle.y - y),
+      }))
+      .sort((a, b) => a.away - b.away);
+    expect(nearest.word).toBe(word);
+  }
+});
+
 it("no ingredient lies hidden under another, or outside the drawing", () => {
   for (const type of WORDS.DishType)
     for (const count of [1, 2, 3, 4, 5, 6]) {
@@ -150,7 +173,7 @@ it("no ingredient lies hidden under another, or outside the drawing", () => {
 
 it("no drawing has more than 150 shapes", () => {
   const largest = [...PIECES.keys()].sort(
-    (a, b) => PIECES.get(b)!.length - PIECES.get(a)!.length,
+    (a, b) => PIECES.get(b)!.shapes.length - PIECES.get(a)!.shapes.length,
   );
   const counts = WORDS.DishType.flatMap((type) =>
     [1, 2, 3, 4, 5, 6].map(

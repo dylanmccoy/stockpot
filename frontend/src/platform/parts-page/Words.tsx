@@ -18,7 +18,7 @@ function Word({ word, words }: { word: string; words?: DishWords }) {
   return (
     <li className="grid">
       <Card
-        tone={words ? dishTone(words) : "plain"}
+        tone={words ? dishTone(words) : "sand"}
         className="grid content-start justify-items-center gap-2 p-3 text-center"
       >
         {words ? (

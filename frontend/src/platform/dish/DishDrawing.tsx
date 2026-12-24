@@ -55,10 +55,10 @@ const NOTHING: Part[] = [];
 
 const SWIRL: Part[] = [
   [
-    "M156 158C140 158 138 138 156 134 182 130 192 162 170 178 138 200 96 176 100 138 106 94 164 78 200 106",
+    "M88 138C104 84 198 78 214 140 226 202 154 236 118 196 92 162 132 118 166 138 184 150 180 172 162 172",
     NONE,
-    "cream",
-    10,
+    "swirl",
+    8,
   ],
 ];
 
@@ -77,7 +77,7 @@ function draw(words: DishWords | null | undefined) {
     copy(look.food),
     ...(swirl ? [put(SWIRL, [0, 0], "cream")] : []),
     ...pieces.map(({ word, x, y, size, turn }) =>
-      put(PIECES.get(word) ?? NOTHING, [x, y, size, turn], word),
+      put(PIECES.get(word)?.shapes ?? NOTHING, [x, y, size, turn], word),
     ),
     copy(look.over ?? NOTHING),
   ];
@@ -127,20 +127,28 @@ function Dish({
   );
 }
 
-/** One ingredient alone, for a place where it is chosen or explained. */
+/** Three pieces of an ingredient, for a place where it is chosen or explained. */
 export const IngredientDrawing = memo(Ingredient);
 function Ingredient({ word, className }: { word: string; className: string }) {
   const svg = useRef<SVGSVGElement>(null);
-  useLayoutEffect(
-    () => svg.current?.replaceChildren(copy(PIECES.get(word) ?? NOTHING)),
-    [word],
-  );
+  useLayoutEffect(() => {
+    const { many, shapes } = PIECES.get(word) ?? { many: 0, shapes: NOTHING };
+    svg.current?.replaceChildren(
+      ...(many > 1 ? THREE : many ? ALONE : []).map((at) => put(shapes, at)),
+    );
+  }, [word]);
   return (
     <svg
       {...SVG}
       ref={svg}
-      viewBox="-28 -28 56 56"
+      viewBox="-48 -45 96 96"
       className={SKIPPED + className}
     />
   );
 }
+const ALONE: Array<Placed["at"]> = [[0, 0]];
+const THREE: Array<Placed["at"]> = [
+  [-19, -15, 1, -20],
+  [20, -11, 1, 25],
+  [-1, 21, 1, 5],
+];
