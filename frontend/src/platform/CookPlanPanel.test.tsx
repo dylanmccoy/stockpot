@@ -1308,3 +1308,77 @@ test("a start with no answer is repeated, even after another review", async () =
   await waitFor(() => expect(onCook).toHaveBeenCalledTimes(1));
   expect(writes[1]).toEqual(writes[0]);
 });
+
+const stockRow = (status: string, value: string) => ({
+  requirement_id: "herb",
+  food: "Oregano",
+  food_id: "food:oregano",
+  included: true,
+  optional: true,
+  status,
+  unit: null,
+  needed: null,
+  allocated: null,
+  shortfall: null,
+  quantity_unverified: status === "available",
+  stock_detail: [
+    {
+      unit: "presence",
+      state: "",
+      basis: "",
+      value,
+      estimated: false,
+      stale: false,
+    },
+  ],
+  options: [
+    {
+      choice_id: "fresh",
+      food_id: "food:oregano",
+      food: "Oregano",
+      status,
+      available: status !== "out",
+    },
+  ],
+});
+async function openStock(status: string, value: string) {
+  request.mockResolvedValueOnce({
+    ...plan,
+    stock_check: {
+      required: "uncertain",
+      optional: "uncertain",
+      rows: [stockRow(status, value)],
+      suggestions: [],
+      search_limited: false,
+    },
+  });
+  renderPanel(<CookPlanPanel recipe={recipe} />);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Open cooking plan" }),
+  );
+}
+
+test.each([
+  ["available", "half", "On hand", "Recorded Half"],
+  ["available", "available", "On hand", "Recorded Plenty"],
+  ["low", "low", "Running low", "Recorded A little"],
+  ["out", "out", "Out", "Recorded Out"],
+])(
+  "a status is not a level, and recorded levels read as words (%s, %s)",
+  async (status, value, said, level) => {
+    await openStock(status, value);
+    const detail = await screen.findByText(/^Recorded /, {
+      selector: "li li",
+    });
+    expect(detail.textContent?.trim()).toBe(level);
+    expect(detail.closest("ul")!.parentElement).toHaveTextContent(
+      "Oregano · " + said + " · Optional",
+    );
+    expect(screen.getByText(/Provisional choice/)).toHaveTextContent(
+      "Stock " + said,
+    );
+    expect(
+      screen.getByRole("option", { name: "Oregano · " + said }),
+    ).toBeInTheDocument();
+  },
+);

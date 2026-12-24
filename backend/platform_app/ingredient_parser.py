@@ -2,12 +2,13 @@
 
 from fractions import Fraction
 import re
+import unicodedata
 
 from app.services.ingredient_parse import parse_ingredient as specialist_parse
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.units import unit_info
 
-VERSION = "ingredient-rules-6"
+VERSION = "ingredient-rules-7"
 SPECIALIST_VERSION = "stockpot-ingredient-parser-1"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
@@ -63,6 +64,36 @@ WORDS = {word: str(n) for n, word in enumerate(
     "one two three four five six seven eight nine ten eleven twelve".split(), 1)}
 SPELLED = re.compile(rf"^(?:(?P<half>half(?:\s+an?)?)|(?P<one>an?)|(?P<low>{'|'.join(WORDS)})"
                      rf"(?:\s+to\s+(?P<high>{'|'.join(WORDS)}))?)\s+(?P<rest>.+)$", re.I | re.S)
+DASH = "[–—‐‑‒−-]"
+_MEASURE = (r"(?:(?:us|uk|metric|imperial)\s+)?(?:fl(?:uid)?\.?\s*)?(?:"
+            + "|".join(word for word, unit in UNITS.items() if (unit_info(unit, "us_customary") or ("", ""))[1] in ("mass", "volume")) + ")")
+_UNIT = "|".join([_MEASURE, *UNITS, *COUNTED, *COUNTED.values()])
+# Numbers with no word between them, as in "1⅜" or "1 to 2".
+_FIGURES = rf"(?:[\d\s./⁄∕¹²³⁰-⁹₀-₉⅐-⅞]|(?:{DASH}|\bto\b)(?!\s*[a-z]))"
+_PACKAGE = "(?:can|jar|package|pack|packet|bag|block|bottle|tin|envelope|carton|container|tub|stick|box|pouch)"
+
+
+def _before(number, unit=_UNIT):
+    """Match part of a number only when a unit follows, maybe after the rest of a range.
+
+    Before anything else, as in "4 ⅜ inch steaks" or "2 ⅜ oz packets", the first number may be a count.
+    """
+    return re.compile(rf"{number}(?={_FIGURES}{{0,20}}(?:{unit})(?!\w|{DASH})(?!\.?\s+{_PACKAGE}(?:e?s)?\b))", re.I)
+
+
+# "11⁄2" is not read, because it is often 1½ with its space lost.
+_FRACTION = r"(?:[⅐-⅞]|(?<![\d./⁄∕])\d[⁄∕]\d+)"
+# A count may stand before a spaced fraction, as in "2 ⅜ slices", unless a weight or volume follows.
+FIGURES = [_before(rf"{_FIGURES}{{1,40}}", _MEASURE), _before(rf"(?!{_FIGURES}{{0,40}}?\d\s+{_FRACTION}){_FIGURES}{{1,40}}")]
+AND_FRACTION = _before(rf"(^|\b(?:about|approximately|and)\s+|&\s*)(\d+)\s+(?:and|&)\s+(\d+/\d+|{_FRACTION})")
+# What is left when only part of a number was read, as in "2% milk", "12-ounce bag chips", "1 / 2 cups" or "1 and a half cups".
+REST = [re.compile(rf"%|{DASH}{_MEASURE}(?!\w)", re.I), _before(rf"(?:[/⁄∕¹²³⁰-⁹]|{DASH}(?=\s*\d)|\.\s+(?=\d))"),
+        _before(rf"(?:and|&|to)\s+(?:(?:an?|half|third|quarter|{'|'.join(WORDS)})\s+)*")]
+SECOND_MEASURE = re.compile(rf"({NUMBER})[\s-]*(fl(?:uid)?\.?\s*)?({'|'.join(UNITS)})(?!\w|-)", re.I)
+# Units that a cook adds together, as in "1 lb 4 oz".
+SYSTEMS = ({"lb", "oz"}, {"kg", "g"}, {"l", "ml"}, {"gallon", "quart", "pint", "cup", "fl oz", "tbsp", "tsp"})
+# "2-15 oz cans" is two cans, or 2 to 15 oz. "2 percent milk" states no amount.
+UNCLEAR = re.compile(rf"{NUMBER}\s*per\s?cent\b|(?![01]\b)\d+\s*[–—-]\s*\d+\s*{_MEASURE}\.?\s+{_PACKAGE}e?s\b", re.I)
 # The size of one container, as in "2 (15-ounce) cans", "2 x 400 g cans" or "1 14-ounce can".
 SIZE_UNIT = r"(g|grams?|kg|ml|oz|ounces?)\.?"
 CONTAINER = r"((?:can|jar|package|bag|block)s?|box(?:es)?)"
@@ -107,6 +138,42 @@ def unreadable(text):
 
 def fraction(s):
     return str(sum((Fraction(x) for x in s.split()), Fraction()))
+
+
+class PartRead(ValueError):
+    """The number read is only part of an amount."""
+
+
+def _in_ascii(figures):
+    figures = re.sub(_FRACTION, lambda said: f" {unicodedata.normalize('NFKC', said[0])} ".replace("⁄", "/").replace("∕", "/"), figures)
+    return re.sub("[‐‑‒−]", "-", re.sub(r"(?<!\d)\.(?=\d)", "0.", figures)).lstrip()
+
+
+def _and_fraction(said):
+    return f"{said[1]}{said[2]} {_in_ascii(said[3])}"
+
+
+def _leading(text):
+    """Write the amount at the start the way `PREFIX` reads it. Later numbers belong to the food and stay as typed."""
+    said = AND_FRACTION.match(text)
+    if said:
+        text = _and_fraction(said) + text[said.end():]
+    for pattern in FIGURES:
+        said = pattern.match(text)
+        plain = _in_ascii(said[0]) if said else ""
+        if said and PREFIX.fullmatch(plain):
+            return plain + text[said.end():]
+    return text
+
+
+def _goes_on(amount, rest):
+    """Whether a smaller measure after an amount may belong to it, as in "1 lb 4 oz beef"."""
+    second = SECOND_MEASURE.match(rest)
+    unit = second and ("fl oz" if second[2] else UNITS[second[3].casefold()])
+    if not second or not any({unit, amount.unit} <= system for system in SYSTEMS):
+        return False
+    one, part = (Fraction((unit_info(name, "us_customary") or ("", "", 0))[2]) for name in (amount.unit, unit))
+    return part < one and Fraction(fraction(second[1])) * part < one
 
 
 def _counted(word, several):
@@ -164,14 +231,17 @@ def _each_measured(text):
     Anything else stays whole, because "and" also joins amounts ("1 cup and 2 tbsp flour"), names
     ("half and half") and descriptions ("peeled and diced").
     """
-    parts = JOINED.split(text)
+    parts = JOINED.split(AND_FRACTION.sub(_and_fraction, text))
     if len(parts) < 2 or re.search(r"\bor\b|[()]", text, re.I):
         return None
     for part in parts:
         # What follows a comma is read by the caller. With a number, it may divide the first food,
         # as in "2 lemons, 1 juiced and 1 cut into wedges".
         named, *rest = part.split(",")
-        choice = _choice(named)
+        try:
+            choice = _choice(named)
+        except PartRead:
+            return None
         if (not choice or choice.amount.kind != "measured" or not choice.food[0].isalpha()
                 or not names_food(choice.food) or re.search(r"\d|\b(?:per|apiece|reserved)\b", choice.food, re.I)
                 or any(ANOTHER.search(segment) for segment in rest)):
@@ -217,7 +287,7 @@ def _choice(text) -> Choice | None:
             return None
         last.amount = Amount(sum=amounts, approximate=approximate)
         return last
-    text = _in_digits(text)
+    text = _in_digits(_leading(text))
     package = None
     after = SIZED_AFTER.match(text)
     if after and not ANOTHER.search(after["food"].split(",")[0]):
@@ -232,6 +302,8 @@ def _choice(text) -> Choice | None:
         except (ValueError, ZeroDivisionError):
             return None
     amount = None
+    if UNCLEAR.match(text):
+        raise ValueError("The first number may not be an amount")
     match = PREFIX.match(text)
     if match:
         low, high = match["low"], match["high"] or match["to"]
@@ -240,6 +312,8 @@ def _choice(text) -> Choice | None:
         except (ValueError, ZeroDivisionError):
             return None
         text = text[match.end():].strip()
+        if any(rest.match(text) for rest in REST[:2]):
+            raise PartRead
     parts = [p.strip() for p in text.split(",")]
     text = parts[0]
     preparation = [PREPS[p.casefold()] for p in parts[1:] if p.casefold() in PREPS]
@@ -263,11 +337,11 @@ def _choice(text) -> Choice | None:
         for count in (3, 2):
             if len(tokens) < count:
                 continue
-            candidate = " ".join(tokens[:count]).casefold().rstrip(".")
+            original_unit = " ".join(token.rstrip(".") for token in tokens[:count])
+            candidate = original_unit.casefold()
             regional = candidate.startswith(("us ", "metric ", "uk ", "imperial "))
             if candidate in ("fl oz", "fluid ounce", "fluid ounces") or (regional and unit_info(candidate, "us_customary")):
                 amount.unit = candidate
-                original_unit = " ".join(tokens[:count]).rstrip(".")
                 if original_unit != candidate:
                     amount.source_unit = original_unit
                 tokens = tokens[count:]
@@ -295,6 +369,8 @@ def _choice(text) -> Choice | None:
         # The unit may follow the food. Without it, "4 garlic cloves" counts four whole garlics.
         # Any other word may be the real unit, as in "1 jar garlic cloves".
         amount.unit, amount.source_unit = "clove", tokens.pop()
+    if amount and amount.kind == "measured" and (REST[2].match(" ".join(tokens)) or _goes_on(amount, " ".join(tokens))):
+        raise PartRead
     before = bool(tokens and tokens[0].casefold() in PREPS)
     after_preparation = list(preparation)
     if before:
@@ -331,7 +407,7 @@ def _interpret(text: str) -> Interpretation:
                 SEASONINGS.fullmatch(seasoned[1]) or not ANOTHER.search(seasoned[1])):
             working = f"{seasoned[1]} {seasoned[2]}"
     seasonings = SEASONINGS.fullmatch(working)
-    each = re.fullmatch(rf"({NUMBER})\s+(\w+)\s+each\s+(.+)", working, re.I)
+    each = re.fullmatch(rf"({NUMBER})\s+(\w+)\s+each\s+(.+)", _leading(working), re.I)
     requirements = []
     if each:
         chunks = [f"{each[1]} {each[2]} {food.strip()}" for food in re.split(r"\s+and\s+", each[3], flags=re.I)]

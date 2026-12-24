@@ -720,7 +720,7 @@ def test_previews_leave_both_values_alone(platform, remote):
 def test_extractor_version_tells_old_and_new_imports_apart(platform, remote, monkeypatch):
     client = platform.register()
     with monkeypatch.context() as before:
-        before.setattr(card_reader, "VERSION", "recipe-cards/1")
+        before.setattr(card_reader, "VERSION", "recipe-cards/2")
         old = imported(client, remote, PLAIN)
     new = saved(client.post("/api/imports", content=STATED, headers={
         "Content-Type": "text/html", "X-Operation-Key": "new"}), 201)
@@ -730,7 +730,7 @@ def test_extractor_version_tells_old_and_new_imports_apart(platform, remote, mon
             "draft_id": draft["draft_id"], "task": "extraction"}))
         return view["previous_version"]["extractor"]
 
-    assert (version(old), version(new)) == ("recipe-cards/1", "recipe-cards/2")
+    assert (version(old), version(new)) == ("recipe-cards/2", "recipe-cards/3")
 
 
 def test_both_values_survive_restart_and_restore(tmp_path, remote):

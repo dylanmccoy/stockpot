@@ -415,3 +415,40 @@ test("Enter that ends a composed word neither searches nor submits", () => {
   fireEvent.keyDown(box, { key: "Enter" });
   expect(asked()).toEqual(["flo"]);
 });
+
+test("stock and history read as words", async () => {
+  const place = { state: "", basis: "", estimated: 0, stale: 0 };
+  serve({
+    "GET /catalog/search?q=mint": { foods: [mint] },
+    "GET /catalog/foods/mint": {
+      ...mint,
+      knowledge: {
+        ...mint.knowledge,
+        stock: [
+          { ...place, unit: "presence", value: "available" },
+          { ...place, unit: "g", value: "40" },
+        ],
+        history: [
+          {
+            id: "set",
+            action: "recalibrate",
+            unit: "presence",
+            after_value: "low",
+            created_at: "2026-12-23",
+          },
+        ],
+      },
+    },
+  });
+  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
+  fireEvent.change(screen.getByLabelText("Food name"), {
+    target: { value: "mint" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Search catalog" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Mint" }));
+  expect(await screen.findByText("Plenty")).toBeInTheDocument();
+  expect(screen.getByText("40 g")).toBeInTheDocument();
+  expect(
+    screen.getByText("recalibrate · A little · 2026-12-23"),
+  ).toBeInTheDocument();
+});

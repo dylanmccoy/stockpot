@@ -396,10 +396,10 @@ def _bucket(place, amounts, mode):
             return None
         if not presence:
             return str(sum(map(Fraction, values)))
-        return values[0] if len(set(values)) == 1 else None
+        return stock.together(values)
 
     active, stale = ([amount["value"] for amount in amounts if amount["stale"] == wanted] for wanted in (False, True))
-    differ = presence and len(set(active)) > 1
+    differ = presence and bool(active) and stock.together(active) is None
     return {**place, "active": combined(active), "stale": combined(stale), "total": combined([*active, *stale]),
             "estimated": any(amount["estimated"] for amount in amounts), "needs_count": bool(stale) or differ,
             "in_use": _reads(mode, place["unit"]), "amounts": amounts}
