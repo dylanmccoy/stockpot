@@ -199,8 +199,13 @@ as food on hand.
 ### Shopping
 
 **Grocery list**:
-Foods to buy, with what has been bought and what is still outstanding.
-_Avoid_: grocery draft
+Foods to buy for one recipe or one meal, with what has been bought and what is still outstanding.
+_Avoid_: grocery draft, shopping list
+
+**Shopping list**:
+The household's one running list of things to buy, whatever they are for. Anyone in the
+household can add an item, change it, tick it or remove it.
+_Avoid_: grocery list (that belongs to one recipe or meal)
 
 **Received purchase**:
 Groceries marked as bought and added to stock.

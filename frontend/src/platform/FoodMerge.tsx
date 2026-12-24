@@ -124,6 +124,7 @@ const KINDS: Record<string, [string, string]> = {
   learning_reset: ["Learning started again", "learning reset"],
   grocery_list: ["Grocery lists", "grocery list"],
   grocery_meal: ["Meals in grocery lists", "meal in a grocery list"],
+  shopping_item: ["Shopping list", "shopping list item"],
   cooking_plan: ["Cooking plans", "cooking plan"],
   meal: ["Meals", "meal"],
   recipe_revision: ["Recipe revisions", "recipe revision"],
