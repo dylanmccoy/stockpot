@@ -19,7 +19,7 @@ from hypothesis import assume, example, given, settings, strategies as st
 import pytest
 
 from platform_app.catalog_seed import FOODS, NAMES
-from platform_app.ingredient_models import Amount
+from platform_app.ingredient_models import Amount, Choice, Requirement
 from platform_app import ingredient_parser
 from platform_app.ingredient_parser import interpret
 from platform_app.measurements import compatible_units, convert_amount
@@ -54,10 +54,15 @@ def ranges(kind):
 
 
 def sums(kind):
-    return st.lists(singles(kind) | ranges(kind), min_size=2, max_size=5).map(lambda terms: {"kind": "measured", "sum": terms})
+    return st.builds(lambda terms, about: {"kind": "measured", "sum": terms, "approximate": about},
+                     st.lists(singles(kind) | ranges(kind), min_size=2, max_size=5), st.booleans())
 
 
 amounts = kinds.flatmap(lambda kind: singles(kind) | ranges(kind) | sums(kind))
+
+
+def terms_of(amount):
+    return amount.get("sum") or [amount]
 
 
 def size(unit, convention):
@@ -68,12 +73,11 @@ def size(unit, convention):
 
 def ends(amount, convention):
     """The least and the most of an amount in grams, millilitres or pieces."""
-    terms = amount.get("sum") or [amount]
-    return [sum(F(term.get("value") or term[end]) * size(term["unit"], convention) for term in terms) for end in ("min", "max")]
+    return [sum(F(term.get("value") or term[end]) * size(term["unit"], convention) for term in terms_of(amount)) for end in ("min", "max")]
 
 
 def is_about(amount):
-    return any(term.get("approximate") for term in amount.get("sum") or [amount])
+    return any(each.get("approximate") for each in (amount, *terms_of(amount)))
 
 
 def shown(text, unit):
@@ -94,20 +98,20 @@ def converts(amount, convention, target):
 
 
 def there_and_back(amount, convention, target):
-    own = (amount.get("sum") or [amount])[0]["unit"]
+    own = terms_of(amount)[0]["unit"]
     if own not in compatible_units(unit_info(own, convention)[1]):
         own = {"us_customary": "us ", "metric": "metric ", "uk": "uk "}[convention] + own
     converts(converts(amount, convention, target), convention, own)
 
 
 def known(amount, convention):
-    return all(size(term["unit"], convention) for term in amount.get("sum") or [amount])
+    return all(size(term["unit"], convention) for term in terms_of(amount))
 
 
 def conversions(amounts):
     """An amount, a convention that has its units and a unit to convert it to."""
     def targets(case):
-        kind = unit_info((case[0].get("sum") or [case[0]])[0]["unit"], case[1])[1]
+        kind = unit_info(terms_of(case[0])[0]["unit"], case[1])[1]
         return st.tuples(*map(st.just, case), st.sampled_from(compatible_units(kind)))
 
     return st.tuples(amounts, conventions).filter(lambda case: known(*case)).flatmap(targets)
@@ -136,8 +140,9 @@ def test_a_sum_is_the_same_in_any_order(case, order, together):
     if 2 <= together < len(mixed):  # Some terms may already be a sum of their own.
         mixed = [Amount(sum=mixed[:together]), *mixed[together:]]
     total = sum_amounts(terms, convention, target)
-    assert sum_amounts(mixed, convention, target) == total and total["estimated"] == is_about(amount)
-    assert ends(total, convention) == ends(amount, convention)
+    whole = sum_amounts([Amount(**amount)], convention, target)
+    assert sum_amounts(mixed, convention, target) == total == {**whole, "estimated": any(term.approximate for term in terms)}
+    assert ends(whole, convention) == ends(amount, convention) and whole["estimated"] == is_about(amount)
 
 
 @given(singles("mass") | ranges("mass"), singles("volume") | ranges("volume"), conventions, st.sampled_from(UNITS), st.booleans())
@@ -160,6 +165,7 @@ def test_scaling_twice_is_scaling_once(amount, first, second):
     assert scale_amount(once, second) == scale_amount(amount, first * second)
     if amount["kind"] == "measured":
         assert ends(once, "us_customary") == [end * first for end in ends(amount, "us_customary")]
+        assert is_about(once) == is_about(amount)
     else:
         assert once == amount
 
@@ -199,7 +205,6 @@ lines = st.text(max_size=300) | st.lists(st.sampled_from(WORDS), max_size=40).ma
 @given(lines)
 @example("1 lb 1/0 oz beef")
 def test_any_text_is_read_without_an_error(text):
-    assume(not re.search("[ıİ]", text))  # T02-G2, see the test below
     assert interpret(text).source_text == text
 
 
@@ -248,12 +253,17 @@ def plain_lines(draw):
 
 
 def reading(text):
-    """The amount, unit and food of a line that was read as one food, or what is left unread."""
+    """The amount, unit and food of a line that was read as those and nothing else, or what else there is."""
     result = interpret(text)
     if result.unresolved or [len(each.choices) for each in result.requirements] != [1]:
         return result.unresolved
-    choice = result.requirements[0].choices[0]
-    return choice.amount.value or (choice.amount.min, choice.amount.max), choice.amount.unit, choice.food
+    requirement, = result.requirements
+    food, amount = requirement.choices[0].food, requirement.choices[0].amount
+    plain = Choice(food=food, amount=Amount(
+        value=amount.value, min=amount.min, max=amount.max, unit=amount.unit, source_unit=amount.source_unit))
+    if requirement != Requirement(choices=[plain]):
+        return requirement
+    return amount.value or (amount.min, amount.max), amount.unit, food
 
 
 @given(plain_lines())
@@ -268,13 +278,12 @@ def test_every_unit_word_reads_as_written():
     more = {"2": "2", "500": "500", "1.5": "3/2", "1 1/2": "3/2", "2 to 3": ("2", "3"), "2-3": ("2", "3")}
     words = [(word, unit, {**one, **more}) for word, unit in WRITTEN]
     words += [(word, word, one) for word in COUNTED] + [(plural, word, more) for word, plural in COUNTED.items()]
-    for word, unit, numbers_ in words:
-        for text, amount in numbers_.items():
+    for word, unit, readings in words:
+        for text, amount in readings.items():
             assert reading(f"{text} {word} flour") == (amount, unit, "flour")
     assert {word for word, _, _ in words} >= {*ingredient_parser.UNITS, *ingredient_parser.COUNTED, *ingredient_parser.COUNTED.values()}
 
 
-@pytest.mark.xfail(strict=True, raises=KeyError, reason="T02-G2. With the fix, take this mark and the `assume` above away")
 def test_a_dotless_i_in_a_second_unit_is_read_without_an_error():
     assert interpret("1 cup 1 pınt milk").unresolved == ["1 cup 1 pınt milk"]
 
@@ -282,8 +291,9 @@ def test_a_dotless_i_in_a_second_unit_is_read_without_an_error():
 @pytest.mark.xfail(strict=True, raises=AssertionError, reason="T02-G1. With the fix, take this mark and the `assume` above away")
 @pytest.mark.parametrize("line, meant", [
     ("1 bag 10x sugar", ("1", "bag", "10x sugar")), ("1 bag half and half", ("1", "bag", "half and half")),
+    ("1 jar peas and carrots", ("1", "jar", "peas and carrots")),
     ("2 jars five-spice powder", ("2", "jar", "five-spice powder"))])
-def test_a_food_with_a_number_in_its_name_keeps_its_unit(line, meant):
+def test_a_counted_unit_is_kept_before_every_food(line, meant):
     assert reading(line) == meant
 
 
