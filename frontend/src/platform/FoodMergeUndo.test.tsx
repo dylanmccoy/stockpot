@@ -1,6 +1,12 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import { CatalogPanel } from "./Catalog";
+import { App } from "./App";
 import { PastMerges } from "./FoodMergeUndo";
 import type { UndoPreview } from "./foodMergeEffects";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
@@ -293,7 +299,7 @@ test("tells two purchases on one day apart", async () => {
   const items = within(await region("Blocks the undo")).getAllByRole(
     "listitem",
   );
-  expect(items.map((item) => item.firstChild!.textContent)).toEqual([
+  expect(items.map((item) => item.querySelector("span")!.textContent)).toEqual([
     `Stock change added 50 g · ${time}`,
     `Stock change added 20 g · ${new Date(second.at).toLocaleString()}`,
     `Stock change undid a change, −20 g · ${time}`,
@@ -408,23 +414,15 @@ test("shows both foods after an undo, also when reading them fails first", async
     },
   });
   serve({
-    "GET /catalog/search?q=onions": {
-      foods: [food(b)],
-      foods_truncated: false,
-    },
     "GET /catalog/foods/b": inTurn(detail(b, "250"), detail(b, "150")),
-    "GET /catalog/foods/a": inTurn(lost, detail(a, "100")),
+    "GET /catalog/foods/a": inTurn(refuse(500), detail(a, "100")),
     [LIST]: listed(merge),
     [PREVIEW]: reply(),
     [UNDO]: { source_id: "a", survivor_id: "b" },
   });
-  renderPanel(<CatalogPanel onClose={vi.fn()} onRecipe={vi.fn()} />);
-  fireEvent.change(screen.getByLabelText("Food name"), {
-    target: { value: "onions" },
-  });
-  press("Search catalog");
-  fireEvent.click(await screen.findByRole("button", { name: "Green onions" }));
-  await region("Food detail");
+  window.history.replaceState(null, "", "/foods/b");
+  render(<App />);
+  await screen.findByRole("heading", { name: "Green onions", level: 1 });
   await choose();
   fireEvent.click(confirm());
   await screen.findByText(
@@ -441,12 +439,12 @@ test("shows both foods after an undo, also when reading them fails first", async
     within(after).getByRole("region", { name: "Green onions" }),
   ).toHaveTextContent("150 g");
   expect(
-    screen.getByRole("heading", { name: "Green onions", level: 3 }),
+    screen.getByRole("heading", { name: "Green onions", level: 1 }),
   ).toHaveFocus();
-  press("Open Scallions");
+  fireEvent.click(screen.getByRole("link", { name: "Open Scallions" }));
   await waitFor(() =>
     expect(
-      screen.getByRole("heading", { name: "Scallions", level: 3 }),
+      screen.getByRole("heading", { name: "Scallions", level: 1 }),
     ).toBeVisible(),
   );
 });

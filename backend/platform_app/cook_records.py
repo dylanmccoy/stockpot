@@ -58,17 +58,14 @@ def _prepared(recipe_id, plan):
     rows, not_taken = [], []
     dish = {"dish_id": recipe_id, "uses": plan["uses"], "batches": plan["batches"]}
     for line in meal_deductions.prepared_lines(dish):
-        reason = line.reason
         if line.row:
             source, = line.row["deduction_resources"]
-            if line.row["remainder"] or draw_down.recordable(line.row["requested"], str(Fraction(line.row["requested"]) / Fraction(source["factor"]))):
-                rows.append({**line.row, **named(line.path), "prepared": True, "explicit": line.explicit,
-                             "deduction_priority": -1,
-                             "estimated_stock": draw_down.BalanceKey(*source["key"]) in estimated})
-                continue
-            reason = meal_deductions.TOO_PRECISE
-        not_taken.append({**named(line.path), "food": line.view["food"], "unit": line.view["unit"],
-                          "requested": line.view["requested"], "reason": reason})
+            rows.append({**line.row, **named(line.path), "prepared": True, "explicit": line.explicit,
+                         "deduction_priority": -1,
+                         "estimated_stock": draw_down.BalanceKey(*source["key"]) in estimated})
+        else:
+            not_taken.append({**named(line.path), "food": line.view["food"], "unit": line.view["unit"],
+                              "requested": line.view["requested"], "reason": line.reason})
     for _, use in meal_deductions.fresh_uses(dish):
         supply, batch = use["supply"], batches[use["batch_id"]]
         not_taken.append({

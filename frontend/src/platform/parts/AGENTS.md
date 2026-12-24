@@ -33,14 +33,18 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 | --- | --- |
 | A press | [Button](Button.tsx) · `look` is `main`, `plain`, `bare`, `danger`, `bar` or `inline`. `busy="Saving…"` while it works. A link takes `buttonLook()` |
 | A text, an exact amount, a list | [Input, AmountInput, Select](Field.tsx) · Each needs a `label`. `error` says what is wrong |
+| One of a few answers | [Radio](Radio.tsx) · Inside a `<fieldset>` with a `<legend>` |
 | On or off | [Checkbox](Checkbox.tsx), or [Chip](Chip.tsx) in a row of `Chips` to filter |
-| A box, a notice, a recipe card | [Card](Card.tsx) · `tone`. With `opens` and a `CardLink` all of it can be pressed |
+| A box, a notice, a recipe card | [Card](Card.tsx) · `tone`. With `opens` and a `CardLink`, or a `CardButton` for what opens in place, all of it can be pressed |
+| One thing on a page under its own heading, and why it did not work | [Section, Problem](Section.tsx) |
+| A word about the thing beside it, such as “Draft” | [Tag](Tag.tsx) · `strong` if it needs a look |
+| Something that few need | [More](More.tsx) · One press shows it in place |
 | Views of one thing | [Tabs, TabList, TabPanel](Tabs.tsx) |
 | A question that must be answered | [Dialog](Dialog.tsx) · It replaces `window.confirm` |
-| More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop |
+| More about one thing | [Sheet](Dialog.tsx) · From below on a phone, from the side on a desktop. `returnTo` if what opened it can be gone |
 | Things to do that need no button | [Menu, MenuItem](Menu.tsx) |
 | Say what was done, with Undo | [say, Toaster](Toast.tsx) · 10 seconds or longer |
-| The top of a page | [Band](Band.tsx) |
+| The top of a page | [Band](Band.tsx) · `titleRef` moves the focus to its title when the pressed button is gone |
 | A dish drawn from its words | [DishDrawing](../dish/DishDrawing.tsx) · Its `className` sets the width. Put it on a `Card` with `tone={dishTone(words)}`, and the title beside it |
 | The dark bar below, how much there is | [Bar, Level](Bar.tsx) · Always say a level in words too |
 | Nothing, not yet, not worked | [Empty, Loading, Failed](States.tsx) |

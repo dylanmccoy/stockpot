@@ -1,12 +1,15 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 
 /** The peach top of a page: its name, what to do there and, if there is one, a picture. */
 export function Band({
   title,
+  titleRef,
   picture,
   children,
 }: {
   title: string;
+  /** To put the focus on the title, once what had it is gone. */
+  titleRef?: Ref<HTMLHeadingElement>;
   /** A drawing or a photo. Without `alt` text only if the title says the same. */
   picture?: ReactNode;
   children?: ReactNode;
@@ -29,6 +32,8 @@ export function Band({
           }
         >
           <h1
+            ref={titleRef}
+            tabIndex={titleRef ? -1 : undefined}
             className={
               "leading-title font-heavy tracking-title text-balance " +
               (picture ? "text-hero" : "text-title")

@@ -11,6 +11,10 @@ Each page of the app has an address and a file here. [Pages.tsx](Pages.tsx) is t
 5. Open another page with a `Link`, `useLinkTo()` for a `CardLink`, or `useGo()` after something was done. `useGo()` does nothing once the cook has left, so a late reply moves no one. ESLint refuses `useNavigate`.
 6. Test its states in [pages.test.tsx](../pages.test.tsx) and its journey with `place(page, "Meals")` or `openLibrary(page)` from [fixtures.ts](../../../platform-e2e/fixtures.ts). Add its address to the list in [u03a.spec.ts](../../../platform-e2e/u03a.spec.ts).
 
+A page with several parts keeps them in a folder beside `pages`, as [Foods.tsx](Foods.tsx) and [Food.tsx](Food.tsx) do with [foods](../foods).
+
+A page about one record is the component for one ID, with `key={id}` around it, as in [Food.tsx](Food.tsx). A late reply for one record then never shows on another.
+
 A page inside another one, such as the editor of a recipe, uses `useInside()`: `enter()` opens it and `leave()` goes back, so Back never opens a page that is done.
 
 A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.
@@ -19,10 +23,11 @@ A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes
 
 An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so does the menu above it.
 
-1. Replace `Old` with `<main data-ui>` and a `Band`.
+1. Replace `Old` with `<main data-ui>` and a `Band`. An `h1` in the old panel goes, because the `Band` has the title.
 2. Put each panel that is not new yet in `<div data-old>`. It stays light on a dark page. [ShoppingList.tsx](ShoppingList.tsx) does this.
 3. Call `useDeviceTheme()` once nothing outside `data-old` uses an old sheet. Then the page and the menu follow the device.
-4. Remove the old sheet, as in [the parts guide](../parts/AGENTS.md#a-new-or-finished-screen).
+4. A component that old screens share, such as the food picker, can be made of parts too. Put `data-ui` on its outermost element. It then looks the same everywhere.
+5. Remove the old sheet, as in [the parts guide](../parts/AGENTS.md#a-new-or-finished-screen).
 
 ## What is shared
 

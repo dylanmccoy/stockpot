@@ -754,7 +754,7 @@ def test_details_of_a_retired_food_are_the_survivors(kitchen, pair):
     both(kitchen, a, c)
     detail = kitchen.get(f"/catalog/foods/{a}")
     assert (detail["id"], detail["name"]) == (c, "Tomatoes")
-    assert detail == kitchen.get(f"/catalog/foods/{c}")
+    assert detail == {**kitchen.get(f"/catalog/foods/{c}"), "merged_from": {"id": a, "name": "Roma tomatoes"}}
     known = detail["knowledge"]
     assert only(known["stock"])["value"] == "250"
     assert sorted(change["after_value"] for change in known["history"] if change["action"] == "recalibrate") == ["100", "150"]

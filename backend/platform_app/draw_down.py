@@ -78,10 +78,15 @@ def quantity(value, *shown):
     return n
 
 
-def recordable(*amounts):
-    """Whether a stock record can hold these exact amounts."""
+def shares_of(balance, shares):
+    """What each food gets of a balance: an amount someone typed, all of it, or the rest beside what they typed."""
+    rest = Fraction(balance) - sum(Fraction(share) for share in shares.values() if _typable(share))
+    return {food: str(quantity(share, rest)) for food, share in shares.items()}
+
+
+def _typable(amount):
     try:
-        return all(quantity(amount) is not None for amount in amounts)
+        return quantity(amount) is not None
     except HTTPException:
         return False
 
@@ -103,8 +108,9 @@ def take(connection, actor, rows, edits, *, operation_id, reason, deduct=True, h
     for row in sorted(rows, key=lambda r: r.get("deduction_priority", 0)):
         edit = by_requirement.get(row["requirement_id"])
         raw = edit.amount if edit and edit.amount is not None else row["requested"]
-        rest = [Fraction(row["requested"])] if row.get("remainder") else []
-        requested = quantity(raw, *rest) if raw is not None else None
+        # What the app worked out can be a long fraction, as 1 lb of a food that is counted in ml.
+        planned = [Fraction(row["requested"])] if row["requested"] is not None else []
+        requested = quantity(raw, *planned) if raw is not None else None
         effect = {"requirement_id": row["requirement_id"], "food_id": row["food_id"],
                   "food": row["food"], "unit": row["unit"], "requested": str(requested) if requested is not None else None,
                   "actual": "0", "changes": [], "reason": "", "note": edit.note if edit else "",
