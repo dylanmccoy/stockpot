@@ -332,6 +332,15 @@ def test_the_report_says_what_the_library_learned_from(cache, capsys):
     assert "Lines kept apart" in printed and "error" not in printed
 
 
+def test_the_report_and_compare_say_what_they_cannot_see(cache, capsys):
+    """A rule that loses every preparation moves no line, so nothing may say that nothing changed."""
+    run(cache)
+    path = str(newest(cache))
+    assert "how a food is prepared, its size" in capsys.readouterr().out
+    assert tool.main(["compare", path, path]) == 0
+    assert "how a food is prepared, its size" in capsys.readouterr().out
+
+
 def test_a_report_names_what_it_measured(cache, monkeypatch, capsys):
     def code(commit, changed=False, digest="d" * 64):
         monkeypatch.setattr(tool, "our_code", lambda: {"commit": commit * 40, "changed": changed, "digest": digest})
@@ -433,7 +442,7 @@ def test_compare_names_lines_in_both_directions(pin, cache, capsys):
         assert printed[printed.index(title) + 1] == names(name)
     assert sum("→" in text for text in printed) == 5
     assert tool.main(["compare", str(path), str(path)]) == 0
-    assert "No line changed." in capsys.readouterr().out
+    assert "No line changed its group" in capsys.readouterr().out
 
     assert tool.main(["compare", str(before), str(after), "--show", "differs"]) == 0
     text = capsys.readouterr().out
@@ -445,8 +454,9 @@ def test_compare_lists_a_changed_difference(cache, capsys):
     other = edited(cache, "other.json", n3=("differs", "number", "food"), n2=("unsure", "nothing-read"))
     assert tool.main(["compare", str(newest(cache)), str(other)]) == 0
     printed = capsys.readouterr().out
-    assert "Differs in extra-words → in number and food · 1\n  3" in printed
-    assert printed.count("→") == 1
+    assert "Still Differs · extra-words → number, food · 1\n  3" in printed
+    assert "Still Unsure · left-over → nothing-read · 1\n  2" in printed
+    assert printed.count("→") == 2
 
     # A difference that was there before is no change to it.
     more = edited(cache, "more.json", n3=("differs", "extra-words", "choice"))
@@ -460,7 +470,8 @@ def test_compare_refuses_other_data_or_scoring(pin, cache, capsys):
     path = newest(cache)
     good = json.loads(path.read_text())
     for change in ({"scoring": 0}, {"data": {"commit": "x", "sha256": "0" * 64}}, {"lines": {"1": good["lines"]["1"]}},
-                   {"lines": {"1": ["one"]}}, {"code": None}):
+                   {"lines": {"1": ["one"]}}, {"code": None}, {"lines": []},
+                   {"lines": {**good["lines"], "1": ["one", False, True, "wrong", []]}}):
         (cache / "other.json").write_text(json.dumps({**good, **change}))
         capsys.readouterr()
         assert tool.main(["compare", str(path), str(cache / "other.json")]) == 1, change
@@ -474,5 +485,5 @@ def test_compare_refuses_other_data_or_scoring(pin, cache, capsys):
 def test_the_default_folder_names_the_commit(monkeypatch, tmp_path):
     monkeypatch.delenv("STOCKPOT_LINES", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
-    assert tool.root() == tmp_path / ".cache/stockpot/ingredient-lines" / tool.COMMIT
+    assert tool.checked_folder() == tmp_path / ".cache/stockpot/ingredient-lines" / tool.COMMIT
     assert os.listdir(tmp_path) == []

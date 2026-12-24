@@ -40,6 +40,8 @@ DATA = Download(
     file="training.sqlite3", variable="STOCKPOT_LINES", default=f"ingredient-lines/{COMMIT}", command=f"{COMMAND} fetch")
 BIAS = ("The ingredient-parser library was trained on these lines, so its own score on them would say nothing. "
         "The labels have mistakes too, so a line that differs is not always one that the rules read wrong.")
+UNSEEN = ("Not compared at all: how a food is prepared, its size, “about”, “optional”, and lines where the labels name "
+          "several foods or amounts. A change to those shows nowhere here.")
 # Raise this with every change to how a line gets its group. `compare` refuses reports that were scored in two ways.
 SCORING = 1
 SHOWN = 20
@@ -64,6 +66,10 @@ UNITS = {word: unit for unit, words in {
 # Words that the labels count to a unit, as in "large clove" or "heaping tbsp".
 DESCRIBING = frozenset("small medium large big sm md lg medium-size medium-sized good generous heaping heaped rounded level "
                        "scant thin thick".split())
+
+
+# The lowest and the highest number, or wording that is no single number, or None without any.
+Number = tuple[Fraction, Fraction] | str | None
 
 
 class Line(NamedTuple):
@@ -102,7 +108,7 @@ def unit_name(text: str) -> str:
     return known[0] if known else " ".join(map(singular, words))
 
 
-def number(token: str) -> tuple[Fraction, Fraction] | str:
+def number(token: str) -> Number:
     """The lowest and highest number of a token such as `1#1$2` or `2-3`. One that is no number, as in "few", stays text."""
     ends = []
     for end in token.casefold().removesuffix("x").split("-"):
@@ -116,21 +122,21 @@ def number(token: str) -> tuple[Fraction, Fraction] | str:
     return ends[0], ends[-1]
 
 
-def measured(amount: tuple[Fraction, Fraction] | str | None, unit: str):
+def measured(amount: Number, unit: str) -> tuple[Number, str]:
     """An amount as its number and unit. A dozen is twelve, whether it is written as a number or as a unit."""
     if unit == "dozen" and isinstance(amount, tuple):
         return (amount[0] * 12, amount[1] * 12), ""
     return amount, unit
 
 
-def labelled_amount(words: list[tuple[str, str]]):
+def labelled_amount(words: list[tuple[str, str]]) -> tuple[Number, str]:
     written = [word for word, label in words if label == "QTY"]
     unit = unit_name(" ".join(word for word, label in words if label == "UNIT"))
     # "Pinch of moon salt" is one pinch.
     return measured(number(written[0]) if written else number("one") if unit else None, unit)
 
 
-def read_amount(amount: Amount):
+def read_amount(amount: Amount) -> tuple[Number, str]:
     if amount.kind != "measured":
         return None, ""
     if amount.sum:
@@ -192,7 +198,7 @@ def score(line: Labelled, reading: Interpretation) -> Line:
 
 # The file
 
-def root() -> Path:
+def checked_folder() -> Path:
     folder = DATA.folder()
     for place in (folder, folder / "reports"):  # Either can be a link into a repository.
         refuse_repository(place, DATA.variable)
@@ -201,7 +207,7 @@ def root() -> Path:
 
 def labelled_lines() -> Iterator[Labelled]:
     """Each different line once, under its lowest ID."""
-    root()
+    checked_folder()
     with closing(sqlite3.connect(":memory:")) as db:
         # The bytes that were checked are the ones that are read, and SQLite never opens the file.
         db.deserialize(DATA.read())
@@ -274,12 +280,12 @@ def run() -> Path:
     # Whatever sets two runs apart is in the name, so the one before is still there to compare with.
     name = "-".join([code["commit"][:12], *([f"changed-{code['digest'][:8]}"] if code["changed"] else []),
                      f"scoring-{SCORING}"])
-    path = root() / "reports" / f"{name}.json"
+    path = checked_folder() / "reports" / f"{name}.json"
     path.parent.mkdir(exist_ok=True)
     part = path.with_suffix(f".{os.getpid()}.part")
     part.write_text(json.dumps(report) + "\n", encoding="utf-8")
     part.replace(path)
-    print(f"{conditions(report)}\n{BIAS}\n\n{table(report['counts'])}\n")
+    print(f"{conditions(report)}\n{BIAS}\n{UNSEEN}\n\n{table(report['counts'])}\n")
     print(f"{len(lines):,} lines in {time.monotonic() - started:.0f} s. Saved as {path}")
     return path
 
@@ -328,8 +334,10 @@ def saved(path: Path) -> dict:
         if report["data"]["sha256"] != DATA.sha256:
             raise Refused(f"{path} is about other lines, so make it again with `{COMMAND} run`.")
         lines = {name: Line(*line) for name, line in report["lines"].items()}
+        if any(line.group not in GROUPS for line in lines.values()):
+            raise ValueError("Another group")
         return {"about": conditions(report), "lines": lines}
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Refused(f"{path} is not a saved report, so make one with `{COMMAND} run`.") from None
 
 
@@ -337,15 +345,15 @@ def compare(first: Path, second: Path, wanted: str | None) -> None:
     before, after = saved(first), saved(second)
     if before["lines"].keys() != after["lines"].keys():
         raise Refused(f"The two reports are about different lines, so make both again with `{COMMAND} run`.")
-    print(f"Before · {before['about']}\nAfter  · {after['about']}\n{BIAS}")
+    print(f"Before · {before['about']}\nAfter  · {after['about']}\n{BIAS}\n{UNSEEN}")
     moved: dict[tuple[bool, str], list[str]] = {}
     reached = set()
     for name, new in after["lines"].items():
         old = before["lines"][name]
         if old.group != new.group:
             title = f"{GROUPS[old.group]} → {GROUPS[new.group]}"
-        elif new.group == "differs" and old.details != new.details:
-            title = f"Differs in {' and '.join(old.details)} → in {' and '.join(new.details)}"
+        elif old.details != new.details:
+            title = f"Still {GROUPS[new.group]} · {', '.join(old.details)} → {', '.join(new.details)}"
         else:
             continue
         moved.setdefault((new.apart, title), []).append(name)
@@ -354,7 +362,7 @@ def compare(first: Path, second: Path, wanted: str | None) -> None:
     for (apart, title), names in sorted(moved.items()):
         print(f"\n{title}{' · kept apart' if apart else ''} · {len(names):,}\n  {' '.join(names)}")
     if not moved:
-        print("\nNo line changed.")
+        print("\nNo line changed its group, why it is unsure or what it differs in.")
     if wanted:
         show(wanted, among=reached)
 
@@ -373,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     options = parser.parse_args(argv)
     try:
         if options.command == "fetch":
-            root()
+            checked_folder()
             DATA.fetch()
         elif options.command == "compare":
             compare(options.before, options.after, options.show)

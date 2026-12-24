@@ -164,6 +164,7 @@ Of the lines that differ, 2,882 only keep more words in the food than the labels
 
 - **A difference is not an error** · The labels mark words, not which amount belongs to which food, and they have mistakes. Read the lines before you change a rule.
 - **One line in five is kept apart** · Never tune a rule on one. If the rules get better on the others only, they learned those lines and not the language. `--show` leaves them out.
+- **It does not see everything** · It compares no preparation, size, “about” or “optional”, and no line with several foods or amounts. [Our own lines](#ingredient-lines) check those.
 - **Never score the [backup](tickets/B13.md) on them** · Its library was trained on these lines.
 - **Keep the lines out of Git, tests, pull requests and messages** · They belong to recipe sites. Without `--show`, only numbers and line IDs print. For an example, write a line of your own.
 
