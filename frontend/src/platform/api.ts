@@ -91,6 +91,27 @@ export const factsText = (doc: Document) =>
     doc.total_minutes ? doc.total_minutes + " min" : "not given"
   }`;
 
+const NUMBERS: Record<string, [name: string, unit: string]> = {
+  servings: ["Servings", ""],
+  total_minutes: ["Total time", " min"],
+};
+export type NumberChange = {
+  kind: string;
+  field?: string;
+  before?: unknown;
+  after?: unknown;
+};
+
+/** A change of servings or total time in words, or undefined for another field. */
+export function numberChangeText({ kind, field, before, after }: NumberChange) {
+  if (!field || !(field in NUMBERS)) return undefined;
+  const [name, unit] = NUMBERS[field];
+  const values = [before, after]
+    .filter((value) => value !== undefined)
+    .map((value) => value + unit);
+  return `${kind} ${name} ${values.join(" to ")}`;
+}
+
 export function groupTitle(
   doc: Document,
   field: "ingredients" | "steps",

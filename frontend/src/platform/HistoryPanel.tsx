@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Recipe } from "./api";
+import { numberChangeText, type NumberChange, type Recipe } from "./api";
 import { typedAmount } from "./readableAmount";
 import { yieldText } from "./ComponentLinks";
 import { errorText, usePanelRequest } from "./usePanelRequest";
@@ -13,11 +13,7 @@ type Revision = {
   document: Recipe["document"];
   summary: Change[];
 };
-type Change = {
-  kind: string;
-  field?: string;
-  before?: unknown;
-  after?: unknown;
+type Change = NumberChange & {
   from?: number;
   to?: number;
 };
@@ -47,11 +43,6 @@ type Removal = Dependencies & {
 };
 
 /** What a reader calls the fields that hold one number, with their unit. */
-const NUMBERS: Record<string, [name: string, unit: string]> = {
-  servings: ["Servings", ""],
-  total_minutes: ["Total time", " min"],
-};
-
 /** The number in an amount, or undefined for wording such as "to taste". */
 function measured(amount: {
   value?: string | null;
@@ -189,20 +180,12 @@ export function HistoryPanel({
     return typeof value === "string" ? value : JSON.stringify(value);
   }
 
-  function displayNumber({ kind, field, before, after }: Change) {
-    const [name, unit] = NUMBERS[field!];
-    const values = [before, after]
-      .filter((value) => value !== undefined)
-      .map((value) => value + unit);
-    return `${kind} ${name} ${values.join(" to ")}`;
-  }
-
   function displayChanges(items: Change[]) {
     return items.length ? (
       <ul>
         {items.map((change, i) =>
-          change.field && change.field in NUMBERS ? (
-            <li key={i}>{displayNumber(change)}</li>
+          numberChangeText(change) ? (
+            <li key={i}>{numberChangeText(change)}</li>
           ) : (
             <li key={i}>
               {change.kind} {change.field ?? ""}{" "}

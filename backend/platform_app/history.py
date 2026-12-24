@@ -88,11 +88,7 @@ def compare(before, after):
                         "before": before.get("engineering"), "after": after.get("engineering")})
     if before["title"] != after["title"]:
         changes.append({"kind": "title", "before": before["title"], "after": after["title"]})
-    for field in recipe_facts.FIELDS:
-        prior, value = before.get(field), after.get(field)
-        if prior != value:
-            changes.append({"kind": _kind(prior, value), "field": field,
-                            **({"before": prior} if prior else {}), **({"after": value} if value else {})})
+    changes += recipe_facts.changes(before, after)
     for field in components.FIELDS:
         old = {entry["id"]: entry for entry in before.get(field, [])}
         new = {entry["id"]: entry for entry in after.get(field, [])}

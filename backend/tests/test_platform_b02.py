@@ -126,7 +126,7 @@ def test_a_card_with_a_similar_name_takes_nothing_from_its_neighbour():
 
 @pytest.mark.parametrize("visible", ["", card_html(), card_html(step="Bake at 350 degrees")])
 @pytest.mark.parametrize("copies", [
-    [{"recipeYield": 4}, {}], [{}, {"recipeYield": 4}], [{"recipeYield": 4}, {"recipeYield": "24 cookies"}]])
+    [{"recipeYield": 4}, {}], [{}, {"recipeYield": 4}], [{"recipeYield": 4}, {"recipeYield": "Serves 4"}]])
 def test_repeated_page_data_gives_one_card(visible, copies):
     document, = cards(page(*copies, visible=visible))
     assert facts(document) == (4, None)
@@ -137,10 +137,44 @@ def test_copies_that_disagree_give_no_value():
     assert facts(document) == (None, 60)
 
 
-def test_a_visible_card_that_equals_the_data_of_another_is_kept():
-    raw = page({"recipeYield": 4}, visible=card_html(step="Bake at 350 degrees") + card_html())
-    assert [(card["steps"][0]["text"], *facts(card)) for card in cards(raw)] == [
-        ("Bake at 350 degrees", 4, None), ("Bake", None, None)]
+@pytest.mark.parametrize("one, other", [
+    ({"recipeYield": 24}, {"recipeYield": ["24", "24 cookies"]}), ({"recipeYield": 24}, {"recipeYield": "Makes 24"}),
+    ({"prepTime": "PT5M", "cookTime": "PT15M"}, {"totalTime": "about 2 hours"}),
+    ({"totalTime": "PT1H"}, {"prepTime": "PT5M", "cookTime": "soon"})])
+def test_a_copy_that_says_something_else_gives_no_value(one, other):
+    for copies in ((one, other), (other, one)):
+        document, = cards(page(*copies))
+        assert facts(document) == (None, None)
+
+
+@pytest.mark.parametrize("own_first", [True, False])
+def test_of_two_cards_with_one_title_the_closest_takes_the_data(own_first):
+    own, other = card_html(), card_html(step="Bake at 350 degrees")
+    raw = page({"recipeYield": 4}, visible=own + other if own_first else other + own)
+    assert {card["steps"][0]["text"]: facts(card) for card in cards(raw)} == {
+        "Bake at 350 degrees": (None, None), "Bake": (4, None)}
+
+
+def test_a_recipe_shown_twice_still_takes_its_values():
+    document, = cards(page({"recipeYield": 4}, visible=card_html(step="Bake hot") * 2))
+    assert facts(document) == (4, None)
+
+
+def test_two_cards_as_close_to_the_data_take_nothing():
+    raw = page({"recipeYield": 4}, visible=card_html(step="Bake hot") + card_html(step="Bake cool"))
+    assert [facts(card) for card in cards(raw)] == [(None, None), (None, None)]
+
+
+def test_repeated_data_stays_a_card_when_the_visible_recipe_lacks_its_steps():
+    raw = page({"recipeYield": 4}, {}, visible="<h1>Bread</h1><h2>Ingredients</h2><ul><li>1 cup flour</li></ul>")
+    assert [(len(card["steps"]), *facts(card)) for card in cards(raw)] == [(0, 4, None), (1, 4, None)]
+
+
+def test_microdata_recipes_with_one_name_are_not_mixed():
+    first = microdata().replace(b'<span itemprop="recipeYield">4-6 servings</span>', b"")
+    second = microdata("8 servings").replace(b"flour", b"soy")
+    assert facts(cards(first + second)[0]) == (None, None)
+    assert facts(cards(microdata() + second.replace(b"Bread", b"Sauce"))[0]) == (4, None)
 
 
 def test_visible_words_are_not_read():
@@ -319,6 +353,19 @@ def test_interchange_refuses_impossible_values(platform, field, value, fmt):
     refused = client.post("/api/interchange/import", json={"operation_id": "import", "format": fmt, "content": content})
     assert refused.status_code == 422
     assert client.get("/api/recipes").json()["recipes"] == []
+
+
+@pytest.mark.parametrize("change, named", [
+    ({"servings": None}, [{"kind": "removed", "field": "servings", "before": 4}]),
+    ({"total_minutes": 60}, [{"kind": "replaced", "field": "total_minutes", "before": 90, "after": 60}]), ({}, [])])
+def test_an_edit_preview_names_what_happens_to_both(platform, change, named):
+    client = platform.register()
+    soup = recipe(client, document=SOUP)
+    content = {**json.loads(exported(client, soup, "json")), **change}
+    view = saved(client.post("/api/interchange/preview", json={
+        "mode": "edit", "recipe_id": soup["id"], "format": "json",
+        "content": json.dumps({key: value for key, value in content.items() if value is not None})}))
+    assert view["summary"]["number_changes"] == named
 
 
 def test_promotion_leaves_both_with_the_parent(platform):

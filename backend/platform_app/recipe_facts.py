@@ -13,6 +13,7 @@ from pydantic import Field
 FIELDS = ("servings", "total_minutes")
 MAX_SERVINGS = 1_000
 MAX_MINUTES = 10_080  # one week
+UNCLEAR = 0  # The data says something, but it proves no value.
 Servings = Annotated[int, Field(strict=True, ge=1, le=MAX_SERVINGS)]
 TotalMinutes = Annotated[int, Field(strict=True, ge=1, le=MAX_MINUTES)]
 
@@ -56,8 +57,10 @@ def _entries(value, plain):
 def servings(value, plain):
     """Sites repeat a yield, as in "24" and "24 cookies". One entry that says something else makes it unclear."""
     read = {_servings(entry) for entry in _entries(value, plain)}
+    if not read:
+        return None
     found = read.pop() if len(read) == 1 else None
-    return found if found is not None and 1 <= found <= MAX_SERVINGS else None
+    return found if found is not None and 1 <= found <= MAX_SERVINGS else UNCLEAR
 
 
 def _seconds(value, plain):
@@ -80,13 +83,17 @@ def total_minutes(recipe, plain):
     total = _seconds(recipe.get("totalTime"), plain)
     if total == 0:
         prepare, cook = (_seconds(recipe.get(name), plain) for name in ("prepTime", "cookTime"))
-        total = prepare + cook if prepare and cook else None
-    minutes = ceil(total / 60) if total else None
-    return minutes if minutes and minutes <= MAX_MINUTES else None
+        if prepare is None or cook is None:
+            return UNCLEAR
+        if not prepare or not cook:
+            return None
+        total = prepare + cook
+    minutes = ceil(total / 60) if total else UNCLEAR
+    return minutes if minutes <= MAX_MINUTES else UNCLEAR
 
 
 def read(recipe, plain):
-    """The values this recipe data proves, by document field. `plain` takes the markup out of a text."""
+    """What this recipe data says, by document field, or UNCLEAR. `plain` takes the markup out of a text."""
     found = {"servings": servings(recipe.get("recipeYield"), plain), "total_minutes": total_minutes(recipe, plain)}
     return {field: value for field, value in found.items() if value is not None}
 
@@ -97,6 +104,15 @@ def stated(document):
 
 
 def agreed(copies):
-    """What copies of one recipe say together. Copies that disagree on a value leave it out."""
+    """What copies of one recipe prove together. Copies that disagree, or one that is unclear, leave a value out."""
     found = {field: {copy[field] for copy in copies if field in copy} for field in FIELDS}
-    return {field: values.pop() for field, values in found.items() if len(values) == 1}
+    return {field: value for field, values in found.items() if len(values) == 1 and (value := values.pop()) != UNCLEAR}
+
+
+def changes(before, after):
+    """Each value that differs between two documents, as the history lists a change."""
+    before, after = stated(before), stated(after)
+    return [{"kind": "added" if field not in before else "removed" if field not in after else "replaced",
+             "field": field, **({"before": before[field]} if field in before else {}),
+             **({"after": after[field]} if field in after else {})}
+            for field in FIELDS if before.get(field) != after.get(field)]

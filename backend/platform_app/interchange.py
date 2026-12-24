@@ -916,6 +916,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         "ingredients": diff_counts("ingredients"),
         "instruction_groups": diff_counts("instruction_groups"),
         "steps": diff_counts("steps"),
+        "number_changes": recipe_facts.changes(previous, normalized),
         "unresolved_count": sum(1 for i in normalized["ingredients"] if i["unresolved"]),
         **_unlinked(normalized),
     }

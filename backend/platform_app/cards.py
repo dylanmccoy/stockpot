@@ -112,6 +112,13 @@ def share_facts(metadata, facts):
             doc.update(recipe_facts.agreed([found for _, found in group]))
 
 
+def same_name_recipes(soup, title):
+    """How many recipes in the page's microdata have this name."""
+    def named(recipe):
+        return any(plain(tag.get("content") or tag.get_text(" ")) == title for tag in recipe.find_all(itemprop="name"))
+    return sum(named(recipe) for recipe in soup.find_all(itemtype=re.compile(r"/Recipe\b", re.I)))
+
+
 def visible_cards(spans):
     cards = []
     current = None
@@ -197,8 +204,11 @@ def extract_cards(raw, media_type, origin=None):
                    "steps": [{"text": re.sub(r"^\d+[.)]\s+", "", plain(x))} for x in scraper.instructions().splitlines()[:500] if plain(x)]}
             if doc["title"] and (doc["ingredients"] or doc["steps"]):
                 # The scraper's own readings guess, so read its raw data, if that is this recipe's.
+                # It fills the gaps of one recipe from another with the same name.
                 data = scraper.schema.data
-                facts.append(recipe_facts.read(data, plain) if plain(data.get("name"))[:300] == doc["title"] else {})
+                name = plain(data.get("name"))
+                own = name[:300] == doc["title"] and same_name_recipes(soup, name) < 2
+                facts.append(recipe_facts.read(data, plain) if own else {})
                 metadata.append(doc)
                 structured_sources.append({"adapter": "recipe-scrapers", "origin": origin,
                                            "fields": {"ingredients": "ingredients", "steps": "instructions"}})
@@ -213,7 +223,21 @@ def extract_cards(raw, media_type, origin=None):
     def similarity(a, b):
         return SequenceMatcher(None, a.casefold().strip(), b.casefold().strip()).ratio()
 
+    def words(document):
+        return {(field, line["text"].casefold()) for field in ("ingredients", "steps") for line in document[field]}
+
+    def closer(card, item):
+        """Compare the card with the page's other visible cards of its name: 1 when it is the closest to the data."""
+        def shared(document):
+            return len(words(document) & words(item)) / max(1, len(words(document) | words(item)))
+        rivals = [shared(other) for other in visible
+                  if other["title"].casefold().strip() == card["title"].casefold().strip()
+                  and any(other[field] != card[field] for field in ("ingredients", "steps"))]
+        best = max(rivals, default=-1)
+        return (shared(card) > best) - (shared(card) < best)
+
     named = {card["title"].casefold().strip() for card in visible}
+    kept_apart = set()
     for card in visible:
         doc = {"version": 1, "title": card["title"], "ingredients": card["ingredients"][:500],
                "steps": card["steps"][:500]}
@@ -230,7 +254,7 @@ def extract_cards(raw, media_type, origin=None):
             overlap = len(left & right) / max(1, len(left | right))
             # Data that names another card on the page belongs to that card.
             similar = title_score >= 0.6 and overlap >= 0.35 and item["title"].casefold().strip() not in named
-            if title_score == 1 or similar:
+            if (title_score == 1 or similar) and closer(card, item) >= 0:
                 scores.append((title_score + overlap, i))
         matches = [max(scores)[1]] if scores else []
         conflicts = []
@@ -238,7 +262,10 @@ def extract_cards(raw, media_type, origin=None):
             index = matches[0]
             used.add(index)
             other = metadata[index]
-            doc.update({field: other[field] for field in recipe_facts.FIELDS if field in other})
+            if closer(card, other) > 0:
+                doc.update({field: other[field] for field in recipe_facts.FIELDS if field in other})
+            if any(other[field] and not doc[field] for field in ("ingredients", "steps")):
+                kept_apart.add(index)
             for field in ("ingredients", "steps"):
                 left = [x["text"] for x in doc[field]]
                 right = [x["text"] for x in other[field]]
@@ -248,7 +275,8 @@ def extract_cards(raw, media_type, origin=None):
                            "conflicts": conflicts,
                            "structured_source": structured_sources[index] if matches and index < len(structured_sources) else None})
     # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
-    fingerprints |= {fingerprint(metadata[i]) for i in used}
+    # A repeat of matched data is the same recipe, but it stays if the visible card lacks its ingredients or steps.
+    fingerprints |= {fingerprint(metadata[i]) for i in used - kept_apart}
     for i, doc in enumerate(metadata):
         if i not in used:
             if fingerprint(doc) not in fingerprints:
