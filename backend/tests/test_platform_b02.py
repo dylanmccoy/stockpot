@@ -486,6 +486,17 @@ def test_refresh_offers_both_to_an_older_import(platform, remote):
     assert len(revisions(client, bread)) == 2
 
 
+def test_refresh_finds_an_older_card_that_only_gained_servings(platform, remote):
+    """The two cakes share their title and every line, so only the exact card tells them apart."""
+    client = platform.register()
+    mix, bake = {"text": "Mix"}, {"text": "Bake"}
+    first, second = ({"name": "Cake", "recipeInstructions": steps} for steps in ([mix, bake], [bake, mix]))
+    cake = approved(client, imported(client, remote, page(first, second)))
+    remote.body = page({**second, "recipeYield": 8}, {**first, "recipeYield": 4})
+    proposal = refreshed(client, cake)
+    assert shown(proposal) == {"servings": BOTH_INCOMING["servings"]}
+
+
 def test_the_cooks_own_servings_are_a_conflict(platform, remote):
     client = platform.register()
     bread = saved(put(client, approved(client, imported(client, remote, PLAIN)), servings=6))

@@ -14,6 +14,7 @@ from fastapi import HTTPException
 from pydantic import Field
 
 from platform_app import import_decisions, operations
+from platform_app.cards import fingerprint
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.imports import (capture, extract_document, fresh_copy, normalized_candidate, now, operation,
                                   origin_url, read_import, record_url_failure)
@@ -232,7 +233,8 @@ def _card(baseline, evidence):
         return 0
     card = before[place]
     for index, other in enumerate(found):
-        if other["document"] == card["document"]:
+        # Without its servings and time, which an older reading leaves out.
+        if fingerprint(other["document"]) == fingerprint(card["document"]):
             return index
 
     def was(index):
