@@ -584,24 +584,22 @@ function inOneSentence(result: MergePreview, decided: boolean) {
       : used.every(({ unit }) => unit === "presence")
         ? `marked “${amounts.join(", ")}”`
         : "with " + amounts.join(" and ") + " in stock";
-  // These two are said already, and a category still serves its other foods.
+  // What is resolved stays as written, such as each revision of a recipe.
+  const changes = ({ treatment }: Row) =>
+    !["keep", "unchanged", "resolve"].includes(treatment);
   const others = categories.filter(
-    ({ kind }) => !["food", "balance", "category"].includes(kind),
+    ({ kind, rows }) =>
+      // These are said already, and a category still serves its other foods.
+      !["food", "balance", "category"].includes(kind) && rows.some(changes),
   );
-  const changing = others
-    .flatMap(({ rows }) => rows)
-    // What is resolved stays as written, such as each revision of a recipe.
-    .filter(
-      ({ treatment }) => !["keep", "unchanged", "resolve"].includes(treatment),
-    );
-  const records = changing.length === 1 ? "record changes" : "records change";
-  const count =
-    changing.length +
-    (others.some((each) => each.rows_truncated) ? " or more" : "");
+  const changing = others.flatMap(({ rows }) => rows.filter(changes)).length;
+  const cut = others.some((each) => each.rows_truncated);
+  const count = changing + (cut ? " or more" : "");
+  const records = changing === 1 && !cut ? "record changes" : "records change";
   return (
     (decided ? "Merging" : "With your decisions so far, merging") +
     ` retires ${foodTitle(source)} and leaves ${foodTitle(survivor)} ${left}` +
-    (changing.length ? `, and ${count} other ${records} with it.` : ".")
+    (changing ? `, and ${count} other ${records} with it.` : ".")
   );
 }
 
