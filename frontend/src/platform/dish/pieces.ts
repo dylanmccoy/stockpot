@@ -1,9 +1,9 @@
 import { box, NONE, oval, ovals, type Shape } from "./shapes";
 
 /** How many lie on a dish: small ones more than large ones. */
-export const SMALL = 9;
-export const MIDDLE = 7;
-export const LARGE = 6;
+const SMALL = 9;
+const MIDDLE = 7;
+const LARGE = 6;
 
 export type Ingredient = { many: number; shapes: readonly Shape[] };
 

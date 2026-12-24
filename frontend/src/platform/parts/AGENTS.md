@@ -16,7 +16,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 [theme.css](theme.css) holds every color, font, size, radius, shadow and motion time. Tailwind's own theme and its reset are off.
 
 - **Classes** · A name from the theme becomes a class: `--color-quiet` gives `text-quiet` and `bg-quiet`. A class that the theme does not know gives no style. A test refuses it in this folder and in [parts-page](../parts-page).
-- **Light and dark** · Each color holds both, as `light-dark(light, dark)`. You need no `dark:`.
+- **Light and dark** · Each color holds both, as `light-dark(light, dark)`. You need no `dark:`. The colors of a drawn dish (`--color-dish-*`) have one value, because a dish looks the same on a dark page. Only the pan's rim has two.
 - **Accent on the band** · Small text uses `text-accent-strong`. `text-accent` has only 4.37:1 there.
 - **Quieter words** · `text-quiet` is too faint on the eight recipe colors of `Card`. Use the plain ink there.
 - **Boundaries** · In dark the page, a card and the band are close. Use `border-line` or a shadow where the boundary matters.
