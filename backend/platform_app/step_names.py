@@ -191,7 +191,7 @@ def ingredient(line):
     """What a step may call this line. It goes by its saved food and by the food its own words name."""
     text, saved = line["text"], line.get("interpretation") or {}
     current = bool(saved.get("requirements")) and not saved.get("needs_review") and saved.get("source_text") in (None, text)
-    # The rules alone. `read_line` takes about 40 ms for a line they leave, and a recipe is read on each visit.
+    # The rules alone, as in the cooking plan. By `read_line` a step would show an amount that the plan does not have.
     read = interpret(text).model_dump()
     readings = [reading for reading in (saved if current else None, read) if reading and reading.get("requirements")]
     foods = [choice["food"] for reading in readings for requirement in reading["requirements"] for choice in requirement["choices"]]

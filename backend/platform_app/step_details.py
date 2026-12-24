@@ -72,6 +72,9 @@ _OPEN_LINE = re.compile(
 # "peeled and cut into 1-inch chunks", "divided". Anything else, such as "plus some for the pan", may mean more of it.
 _TAIL = re.compile(r"[,(;+]|\b(?:plus|and|with|for|as|to|or)\b(?!\s*\d)", re.I)
 _HANDLED = (DESCRIBING - {"extra", "leftover", "optional", "other"}) | ADVERBS | MEASURE_WORDS | {"divided", "separated", "and", "into", "at", "in"}
+# "(240 ml)", "(about 480 ml)" and "(14 oz)" say the amount again or the size of a can. That is not more of it.
+_SAID_AGAIN = re.compile(rf"\((?:(?:about|around|roughly|approximately|approx\.?)\s+|~\s*)?[\d{GLYPHS}][\d{GLYPHS}\s./–-]*"
+                         rf"(?:{'|'.join(map(re.escape, sorted(MEASURE_WORDS, key=len, reverse=True)))})\.?\)", re.I)
 
 
 # Said in a later step, these repeat the steps before it. Only a veto: what proves an amount is in `_Recipe._scaling`.
@@ -428,8 +431,9 @@ def _stated(line, item):
 
 def _in_all(line, item, convention):
     """What a line comes to in all, as `_total` gives it, or None where there may be more of it."""
-    tail, amount = _TAIL.search(line["text"]), _stated(line, item)
-    if not amount or (tail and any(word.text not in _HANDLED and not word.text.endswith("ed") for word in words(line["text"][tail.start():]))):
+    text, amount = _SAID_AGAIN.sub(" ", line["text"]), _stated(line, item)
+    tail = _TAIL.search(text)
+    if not amount or (tail and any(word.text not in _HANDLED and not word.text.endswith("ed") for word in words(text[tail.start():]))):
         return None
     return _total(_units(amount), convention)
 

@@ -488,6 +488,18 @@ def test_a_line_that_says_how_it_is_prepared_has_a_total(line, text):
     assert [amount for _, _, amount in written([line], text)] == [{"2": "4 tbsp", "1": "2 lb" if "lb" in line else "2 cup"}[line[0]]]
 
 
+@pytest.mark.parametrize("line,text,amount", [
+    ("1 cup (240 ml) milk", "Whisk 3/4 cup milk into a dough", "3/2 cup"), ("2 cups (250 g) flour", "Whisk 2 cups flour into a dough", "4 cup"),
+    ("1 cup (2 sticks) butter, softened", "Whisk 1 cup butter into a dough", "2 cup"), ("2 cups water (about 480 ml)", "Whisk 2 cups water into a dough", "4 cup"),
+    ("1 (14 oz) can tomatoes", "Whisk 1 can tomatoes into a dough", "2 can"),
+    ("1 cup butter (240 g), plus more for the pan", "Whisk 1 cup butter into a dough", None), ("2 cups (250 g) flour", "Whisk 1/2 cup flour into a dough", None),
+])
+def test_a_line_that_says_its_amount_twice_has_a_total(line, text, amount):
+    saved = {"text": line, "interpretation": read_line(line).model_dump()}
+    found = step_details.read(document([saved], [text, "Shape 8 rolls"]), "2")[0]["written_amounts"]
+    assert [shown(each["amount"]) for each in found] == [amount]
+
+
 def test_an_amount_that_ends_a_step_is_read():
     for text in ("Pour in 1 cup warm.", "Simmer until you have 1 cup cooked.", "Stir in 2 tbsp softened", "Top with 1 cup of the remaining"):
         assert len(written(["1 cup milk"], text)) == 1, text
@@ -541,7 +553,7 @@ def test_a_diagram_does_not_prove_that_an_amount_is_used_once(steps, drawn):
 
 
 def test_only_a_saved_reading_comes_from_the_backup():
-    """The library takes too long to read a whole recipe on each visit, and the cooking plan reads by the rules too."""
+    """The cooking plan reads a line without one by the rules alone, and a step shows no amount that the plan does not have."""
     line = "2 cups water (about 480 ml)"
     assert own([line], ["Boil the water"], "2") == [{}]
     assert own([{"text": line, "interpretation": read_line(line).model_dump()}], ["Boil the water"], "2") == [{"i0": "4 cup"}]
