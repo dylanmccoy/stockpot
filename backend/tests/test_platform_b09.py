@@ -8,7 +8,8 @@ import time
 import pytest
 from sqlalchemy import event
 
-from platform_app import catalog_seed, recipe_drawings, shortages
+from platform_app import catalog_seed, line_remarks, recipe_drawings, shortages
+from platform_app.food_resolution import Foods
 from platform_app.persistence import encode, uid
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import dish_of, measurement, platform, recipe, redirect
@@ -385,6 +386,62 @@ def test_a_remark_that_names_another_food_is_unsure(platform, text, food, unit, 
     reading = made["document"]["ingredients"][0]["interpretation"]
     assert reading["requirements"][0]["choices"][0]["food_id"] == food
     assert judged(of(alice, made)) == (status, [], 1, [text] if status == "unsure" else [])
+
+
+# Remarks as recipes word them, by the food of their line. The first ones name no other food, and the second ones do or may.
+DESCRIBING = {
+    "salt": ["or to taste", "to taste", "if needed"],
+    "butter": ["at room temperature", "plus more for the pan", "plus some for dusting", "plus a pinch", "plus 1 stick",
+        "plus 2 tbsp softened butter", "plus 1 tbsp melted butter for brushing", "cut into 1-inch cubes", "plus about 2 tbsp", "cold and cubed",
+        "cut in half", "cut in 1/2-inch cubes", "plus more, softened, for the pan", "or more as needed", "plus a little more", "divided",
+        "softened but not melted"],
+    "lemon": ["juiced (about 3 tbsp)", "zest and juice", "plus wedges to serve", "plus zest", "plus extra wedges for serving", "juice only",
+        "zested, then juiced", "seeds removed"],
+    "egg": ["1 beaten and 1 whole", "plus 1 egg, beaten", "lightly beaten", "at room temperature", "plus 1"],
+    "parsley": ["plus sprigs", "leaves only", "stems discarded", "leaves and tender stems", "leaves picked"],
+    "salmon": ["skin on", "with a thick skin", "with skin", "skinned and boned", "pin bones removed", "with 1/2-inch skin"],
+    "shrimp": ["tails on", "with tails", "peeled and deveined, tails left on", "thawed if frozen"],
+    "tomato": ["drained and rinsed", "with their juices", "in their juice", "cut with a sharp knife", "any color", "with juice", "undrained"],
+    "onion": ["and a half", "cut into 1-inch pieces", "thinly sliced on the bias", "ends trimmed"],
+    "green-onion": ["white and green parts separated", "white and light green parts only", "plus more for garnish"],
+    "pork-chop": ["with 1 inch of fat", "bone-in", "fat trimmed", "about 1 inch thick"],
+    "flour": ["and 2 to serve", "spooned and leveled"],
+    "coconut-milk": ["shaken well", "full-fat", "well-shaken"],
+    "fresh-ginger": ["ground", "peeled and grated"],
+    "garlic": ["plus 1 clove, minced", "minced or pressed", "smashed"],
+    "chicken-breast": ["pounded to 1/2-inch thickness", "excess fat trimmed", "boneless, skinless", "patted dry"],
+    "greek-yogurt": ["such as Fage", "full-fat"],
+    "olive-oil": ["plus more for drizzling", "good quality"],
+    "potato": ["see note", "scrubbed but not peeled"],
+    "parmesan": ["rind removed", "freshly grated", "plus more for serving"],
+    "carrot": ["1 diced and 1 sliced", "peeled and sliced into coins"],
+}
+NAMING = {
+    "chicken-breast": ["plus 2 cups chicken broth", "plus 2 cups dashi", "and dashi", "with dashi"],
+    "egg": ["plus 1 yolk", "plus 4 egg yolks", "plus 1 egg white", "plus 1 cup egg substitute"],
+    "chickpeas": ["and 1 can hominy"],
+    "salt": ["pepper to taste", "and gochugaru"],
+    "shrimp": ["with tails, in olive oil"],
+    "tomato": ["plus a splash of dashi"],
+    "kale": ["plus 1 bunch ramps"],
+    "rice": ["plus 8 rice paper wrappers"],
+    "bell-pepper": ["plus freshly cracked pepper"],
+    "butter": ["plus 1 cup butter beans", "plus another 2 cups dashi", "plus 1 (14 oz) can dashi", "plus 2 pieces of kombu",
+        "plus a few sprigs of shiso", "plus an extra 2 cups dashi", "plus dashi", "plus kombu to taste", "plus 2 tbsp butter chicken paste",
+        "as well as 2 cups dashi", "shiso", "mixed with 2 cups dashi", "(plus 1 cup dashi)", "& kombu", "kombu for serving", "plus red dashi",
+        "plus frozen shiso", "topped with nori", "simmered in 2 cups dashi", "in dashi", "plus sumac, if needed", "plus 1 cup seeds",
+        "plus 2 lbs ribs"],
+}
+
+
+@pytest.mark.parametrize("remarks, names", [(DESCRIBING, False), (NAMING, True)])
+def test_only_known_wording_names_no_other_food(platform, remarks, names):
+    platform.register()
+    with platform.app.state.engine.connect() as connection:
+        household = connection.exec_driver_sql("SELECT household_id FROM users").scalar()
+        read = line_remarks.Remarks(Foods(connection, household))
+        wrong = [(food, words) for food, listed in remarks.items() for words in listed if read.name_another([words], {"food:" + food}) != names]
+    assert wrong == []
 
 
 @pytest.mark.parametrize("food, unit, text", [
