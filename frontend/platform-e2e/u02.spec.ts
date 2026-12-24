@@ -164,31 +164,69 @@ for (const [device, viewport] of Object.entries(SCREENS))
     }
   });
 
-test("focus can be seen on every control", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const search of PAGES) {
-    await open(page, search);
-    const seen = new Set<string>();
-    for (;;) {
-      await page.keyboard.press("Tab");
-      const focus = await page.evaluate(() => {
-        const at = document.activeElement;
-        if (!at || at === document.body) return null;
-        // A card shows the focus of the link that fills it.
-        const shown = [at, at.closest("[data-ui]:has(a)")].some(
-          (element) =>
-            element && getComputedStyle(element).outlineStyle !== "none",
-        );
-        const all = [...document.querySelectorAll("*")];
-        return { id: `${all.indexOf(at)} ${at.textContent}`, shown };
+/** What has focus, and the contrast of its ring with what the ring is drawn on. */
+const focusRing = (page: Page) =>
+  page.evaluate(() => {
+    const at = document.activeElement;
+    if (!at || at === document.body) return null;
+    // A card shows the focus of the link that fills it.
+    const shown = [at, at.closest("[data-ui]:has(a)")].find(
+      (element) => element && getComputedStyle(element).outlineStyle !== "none",
+    );
+    const light = (color: string) => {
+      const [r, g, b] = color.match(/[\d.]+/g)!.map((part) => {
+        const value = Number(part) / 255;
+        return value <= 0.04045
+          ? value / 12.92
+          : ((value + 0.055) / 1.055) ** 2.4;
       });
-      if (!focus || seen.has(focus.id)) break;
-      expect(focus).toEqual({ ...focus, shown: true });
-      seen.add(focus.id);
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+    };
+    let contrast = 0;
+    if (shown) {
+      // The ring lies outside its element, so on the first box around it with a color.
+      let on = shown.parentElement;
+      while (on && !getComputedStyle(on).backgroundColor.startsWith("rgb("))
+        on = on.parentElement;
+      const sides = [
+        light(getComputedStyle(shown).outlineColor),
+        light(getComputedStyle(on ?? document.body).backgroundColor),
+      ];
+      contrast = Math.max(...sides) / Math.min(...sides);
     }
-    expect(seen.size).toBeGreaterThan(9);
-  }
-});
+    const all = [...document.querySelectorAll("*")];
+    return { id: `${all.indexOf(at)} ${at.textContent}`, contrast };
+  });
+
+for (const colorScheme of ["light", "dark"] as const)
+  test(`focus can be seen on every control · ${colorScheme}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
+    for (const search of PAGES) {
+      await open(page, search);
+      const seen = new Set<string>();
+      for (;;) {
+        await page.keyboard.press("Tab");
+        const focus = await focusRing(page);
+        if (!focus || seen.has(focus.id)) break;
+        expect(focus.contrast, focus.id).toBeGreaterThanOrEqual(3);
+        seen.add(focus.id);
+      }
+      expect(seen.size).toBeGreaterThan(9);
+    }
+    await open(page);
+    await button(page, "Remove with Undo").click();
+    await expect(button(page, "Undo")).toBeVisible();
+    // F6 goes to the messages. Tab then stops at the message, Undo and the close button.
+    await page.keyboard.press("F6");
+    for (const part of ["the message", "Undo", "Close"]) {
+      await page.keyboard.press("Tab");
+      const focus = await focusRing(page);
+      expect(focus!.contrast, part).toBeGreaterThanOrEqual(3);
+    }
+    await expect(button(page, "Close message")).toBeFocused();
+  });
 
 test("nothing moves with reduced motion", async ({ page }) => {
   /** Animations that start while each part that can move does so. */

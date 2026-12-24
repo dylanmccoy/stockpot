@@ -222,8 +222,8 @@
     -webkit-text-size-adjust: 100%;
   }
 
-  /* The bar and a message are dark on a light page too. */
-  :where(.bg-bar) {
+  /* The bar and a message are dark on a light page too. Their own ring lies outside, on the page. */
+  :where(.bg-bar *) {
     --color-focus: #9cc4ff;
   }
 
