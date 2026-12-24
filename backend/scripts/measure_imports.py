@@ -177,6 +177,7 @@ def start_worker(ignore_credential_check: bool) -> None:
     sys.addaudithook(refuse)
 
     def too_slow(*_):
+        troubles.append(f"it took more than {PAGE_SECONDS} s")
         raise TooSlow
     signal.signal(signal.SIGALRM, too_slow)
     if ignore_credential_check:
@@ -273,7 +274,7 @@ def on_one_page(task, pages: pathlib.Path, name: str) -> tuple[str, dict, list[s
         signal.setitimer(signal.ITIMER_REAL, PAGE_SECONDS, PAGE_SECONDS)
         result = task(pages, name)
     except TooSlow:
-        troubles.append(f"it took more than {PAGE_SECONDS} s")
+        pass  # Already in `troubles`.
     except Exception as error:
         troubles.append(f"it raised {type(error).__name__}")
     finally:

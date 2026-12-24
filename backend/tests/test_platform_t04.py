@@ -324,6 +324,20 @@ def test_a_page_that_hangs_is_named(pages, monkeypatch, capsys):
     assert f"{SECRET} stopped the run (it took more than" in capsys.readouterr().err
 
 
+def test_a_slow_page_is_named_even_if_a_library_catches_everything(pages, monkeypatch, capsys):
+    monkeypatch.setattr(tool, "PAGE_SECONDS", 0.1)
+
+    def stubborn(*_):
+        try:
+            while True:
+                pass
+        except BaseException:
+            raise ValueError from None
+    monkeypatch.setattr(tool, "importer", stubborn)
+    assert tool.main(["run", "--processes", "1"]) == 1
+    assert f"{SAME} stopped the run (it took more than" in capsys.readouterr().err
+
+
 def test_a_fault_in_the_scoring_names_the_page(pages, monkeypatch, capsys):
     def breaks(*_):
         raise TimeoutError("200 g rice")
