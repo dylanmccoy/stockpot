@@ -214,23 +214,21 @@ export function RecipeDraft({
         busy={busy}
         stored={draft.stored}
         promote={
-          <fieldset disabled={busy} className="session">
-            <PromoteGroup
-              document={draft.value.document}
-              recipe={recipe}
-              dirty={!!recipe && draft.changed}
-              awaitingReview={!!draft.latest}
-              onSave={saveAndStay}
-              onRun={(action) =>
-                run(() => {
-                  checkOpenText();
-                  return action();
-                })
-              }
-              onPromoted={promoted}
-              onReload={() => void run(reloadParent)}
-            />
-          </fieldset>
+          <PromoteGroup
+            document={draft.value.document}
+            recipe={recipe}
+            dirty={!!recipe && draft.changed}
+            awaitingReview={!!draft.latest}
+            onSave={saveAndStay}
+            onRun={(action) =>
+              run(() => {
+                checkOpenText();
+                return action();
+              })
+            }
+            onPromoted={promoted}
+            onReload={() => void run(reloadParent)}
+          />
         }
         onChange={(next) => draft.change({ document: next, reason })}
         onReason={(next) =>

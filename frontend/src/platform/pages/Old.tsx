@@ -17,7 +17,7 @@ export function Old({
   usePageTitle(title);
   return (
     <main>
-      <h1 className="visually-hidden">Stockpot</h1>
+      <h1 className="sr-only">Stockpot</h1>
       {children}
     </main>
   );
