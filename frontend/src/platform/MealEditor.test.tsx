@@ -3,10 +3,11 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
-import { renderPanel, scripted } from "./fakeServer";
+import { Addressed, renderPanel, scripted } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
 import { MealEditor } from "./MealEditor";
 import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
+import * as drafts from "./mealDrafts";
 import { forgetMealDrafts } from "./mealDrafts";
 import type { MealDish, SavedMeal } from "./mealApi";
 
@@ -316,15 +317,26 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+type Props = Omit<Parameters<typeof MealEditor>[0], "id" | "onOpen">;
+/** The Meals page opens an unsaved one-off at once, and otherwise the list. */
+const Meals = (props: Props) => (
+  <Addressed
+    start={drafts.oneOff() && drafts.isUnsaved(drafts.oneOff()!) ? "new" : null}
+  >
+    {(id, onOpen) => <MealEditor id={id} onOpen={onOpen} {...props} />}
+  </Addressed>
+);
+
 function mount() {
   const props = {
+    onMissing: vi.fn(),
     onClose: vi.fn(),
     onOpenRecipe: vi.fn(),
     onCook: vi.fn(),
   };
   return {
     user: userEvent.setup(),
-    ...renderPanel(<MealEditor {...props} />),
+    ...renderPanel(<Meals {...props} />),
     props,
   };
 }
@@ -2420,7 +2432,7 @@ test.each(["the plan", "its stock"])(
 );
 
 const inKitchen = (view: ReturnType<typeof mount>, on = true) =>
-  view.rerender(<MealEditor {...view.props} kitchen={on} />);
+  view.rerender(<Meals {...view.props} kitchen={on} />);
 
 test("kitchen view says that the plan is unsaved", async () => {
   totals = drawnDinner;

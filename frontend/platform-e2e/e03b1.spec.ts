@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { openLibrary, register, test } from "./fixtures";
 
 const file = (name: string) => "platform-e2e/images/" + name;
 const recipe =
@@ -72,7 +72,6 @@ test("photo to recipe", async ({ signedInPage: page }, testInfo) => {
   await button(page, "Cancel preview").click();
   await expect(picture(page, "Preview of the chosen image")).toHaveCount(0);
   await page.reload();
-  await button(page, "Recipe from an image").click();
   await expect(page.getByText("No saved images.")).toBeVisible();
   expect(writes()).toEqual([]);
 
@@ -106,6 +105,7 @@ test("photo to recipe", async ({ signedInPage: page }, testInfo) => {
 
   // Reload shows what the server holds.
   await page.reload();
+  await openLibrary(page);
   await button(page, "Recipe from an image").click();
   await page
     .getByRole("button", { name: /Nan’s ½ card .* open draft/ })
@@ -117,6 +117,7 @@ test("photo to recipe", async ({ signedInPage: page }, testInfo) => {
   await button(page, "Approve and save recipe").click();
   await expect(page.getByText("Approved text · version 2")).toBeVisible();
   await page.reload();
+  await openLibrary(page);
   await button(page, "Recipe from an image").click();
   await page.getByRole("button", { name: /approved/ }).click();
   await expect(page.getByText("Approved text · version 2")).toBeVisible();
@@ -229,8 +230,6 @@ test("two devices", async ({ signedInPage: page, browser }, testInfo) => {
     token,
   );
   await other.goto(page.url());
-  await button(other, "Recipe from an image").click();
-  await other.getByRole("button", { name: /open draft/ }).click();
   await expect(
     other.getByText("Saved version 2", { exact: true }),
   ).toBeVisible();
@@ -251,8 +250,6 @@ test("two devices", async ({ signedInPage: page, browser }, testInfo) => {
     fullPage: true,
   });
   await other.reload();
-  await button(other, "Recipe from an image").click();
-  await other.getByRole("button", { name: /open draft/ }).click();
   await expect(conflict).toContainText("Pancakes from A");
   await expect(other.getByLabel("Transcription")).toHaveValue(
     "Pancakes from B",

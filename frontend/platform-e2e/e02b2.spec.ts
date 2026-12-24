@@ -6,7 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { test } from "./fixtures";
+import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
@@ -129,7 +129,7 @@ async function seed(page: Page, request: APIRequestContext, heat = true) {
 
 async function open(page: Page) {
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Pancakes" }));
   await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
   await recipeLoaded(page);
@@ -428,7 +428,7 @@ test("sizing one stage leaves the others wrapped", async ({
   });
   expect(created.status(), await created.text()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Shortbread" }));
   await expect(table(page).getByText("Into Whisk")).toBeVisible();
   await expect(table(page).getByText("also into Coat")).toBeVisible();

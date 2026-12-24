@@ -18,7 +18,7 @@ Fetch `origin/main` before each ticket. Use one worktree and one pair of free AP
 - **Every Ready check.** Compare the files each open ticket will edit. Keep edits to route, panel and CSS registration small. Coordinate changes to the same table.
 - **After merging both sides**, build a fresh combined fixture. Check a restart with data and a staged restore.
 - **Tracking.** Use one linked nested session, worktree and PR per ticket. Keep its reviews and fixes there. Keep both branches’ entries in the decisions register.
-- **Screens.** Two tickets that edit `RecipePage.tsx`, `main.tsx` or the theme do not run at the same time. [U03A](U03A.md) and [U05A](U05A.md) split those files so that later tickets can.
+- **Screens.** Two tickets that edit `RecipePage.tsx` or the theme do not run at the same time. [U05A](U05A.md) splits the first so that later tickets can. Each page has [its own file](../../../frontend/src/platform/pages/AGENTS.md), and only the lines of the route table are shared.
 - **Accounts.** H01 edits `main.py`, `main.tsx` and every reader of the sign-in token. H02 freezes the stored tables, so finish every other table change first.
 
 ## Finish together

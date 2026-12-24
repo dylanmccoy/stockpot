@@ -11,7 +11,7 @@ import {
   recipe,
 } from "./cooking";
 import { pressEnter } from "./keyboard";
-import { onEachDevice, register, test } from "./fixtures";
+import { onEachDevice, register, test, openCooks, tap } from "./fixtures";
 
 // The server runs on the real clock, so nothing here reads an actual time.
 test.use({ timezoneId: "America/New_York" });
@@ -182,7 +182,7 @@ onEachDevice(() => {
   test("task actions by touch", async ({ page }) => {
     await register(page);
     await cook(page, meal);
-    await button(page, "Resume cooking").tap();
+    await openCooks(page, tap);
     await button(page, /^Resume Rice/).tap();
     await readyBy(page);
     await guided(page).tap();

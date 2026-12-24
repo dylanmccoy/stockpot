@@ -138,6 +138,4 @@ Three engineering conversion fields also keep their own names instead of the [st
 | `drafted_from` | `version` | The version the edits began on. The same request sends `version` for the one it replaces |
 | `target_revision` | `base_revision` | The newer revision corrections move to. The draft's `base_revision` is the older one |
 
-One count does not end in `_count`: `unmatched_foods` in the reply of every write that can match foods, a whole number ([B03A-D3](followups.md#decisions)). No reply uses that name for a list.
-
 Revisit the version rule before anything outside this repository calls the API.

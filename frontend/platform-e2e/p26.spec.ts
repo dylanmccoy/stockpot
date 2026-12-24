@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 test("personal units and household estimate policy survive a phone reload", async ({
   page,
@@ -53,7 +54,7 @@ test("personal units and household estimate policy survive a phone reload", asyn
   });
   expect(created.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour preferences" }));
   await page.getByLabel("Display units").selectOption("personal");
   await pressEnter(updateMeasurements);
@@ -69,7 +70,7 @@ test("personal units and household estimate policy survive a phone reload", asyn
   await pressEnter(page.getByRole("button", { name: "Save estimate policy" }));
   await expect(page.getByText("Estimate policy saved.")).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour preferences" }));
   await page.getByLabel("Display units").selectOption("personal");
   await pressEnter(updateMeasurements);

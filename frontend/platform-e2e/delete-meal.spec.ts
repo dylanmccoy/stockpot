@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { button, call, press, steakDinner } from "./dinners";
-import { test } from "./fixtures";
+import { test, place } from "./fixtures";
 
 type Saved = {
   id: string;
@@ -35,7 +35,7 @@ test("a saved meal is deleted by keyboard once cooking ends, and its grocery lis
   );
 
   await page.reload();
-  await press(page, button(page, "Meals"));
+  await press(page, place(page, "Meals"));
   await press(page, button(page, "Steak dinner (3 dishes)"));
   await press(page, button(page, "Show totals"));
   await press(page, button(page, "Create grocery list"));
@@ -77,7 +77,7 @@ test("a saved meal is deleted by keyboard once cooking ends, and its grocery lis
 
   // The list opens after a reload and can still be shopped.
   await page.reload();
-  await press(page, button(page, "Meals"));
+  await press(page, place(page, "Meals"));
   await expect(page.getByText("No saved meals.")).toBeVisible();
   await press(page, button(page, "Open grocery list for Steak dinner"));
   const list = page.getByRole("region", { name: "Grocery list" });

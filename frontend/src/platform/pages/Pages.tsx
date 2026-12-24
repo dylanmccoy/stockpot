@@ -1,0 +1,53 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { Account } from "./Account";
+import { Cooking } from "./Cooking";
+import { ConvertRecipe } from "./ConvertRecipe";
+import { EditRecipe } from "./EditRecipe";
+import { Evaluations } from "./Evaluations";
+import { Foods } from "./Foods";
+import { ImportText } from "./ImportText";
+import { Imports } from "./Imports";
+import { Meals } from "./Meals";
+import { NewRecipe } from "./NewRecipe";
+import { NotFound } from "./NotFound";
+import { Pictures } from "./Pictures";
+import { Preferences } from "./Preferences";
+import { Recipe } from "./Recipe";
+import { RecipeHistory } from "./RecipeHistory";
+import { RecipeText } from "./RecipeText";
+import { Recipes } from "./Recipes";
+import { Shopping } from "./Shopping";
+import { ShoppingList } from "./ShoppingList";
+import { Stock } from "./Stock";
+import { ViewRecipe } from "./ViewRecipe";
+
+/** Every address and its page. An address holds the ID of a record, never what a cook wrote. */
+export const Pages = () => (
+  <Routes>
+    <Route path="/" element={<Navigate to="/recipes" replace />} />
+    <Route path="/platform.html" element={<Navigate to="/recipes" replace />} />
+    <Route path="/recipes" element={<Recipes />} />
+    <Route path="/recipes/new" element={<NewRecipe />} />
+    <Route path="/recipes/import-text" element={<ImportText />} />
+    <Route path="/recipes/:id" element={<Recipe />}>
+      <Route index element={<ViewRecipe />} />
+      <Route path="edit" element={<EditRecipe />} />
+      <Route path="history" element={<RecipeHistory />} />
+      <Route path="convert" element={<ConvertRecipe />} />
+      <Route path="edit-text" element={<RecipeText mode="edit" />} />
+      <Route path="export" element={<RecipeText mode="export" />} />
+    </Route>
+    <Route path="/imports/:id?" element={<Imports />} />
+    <Route path="/images/:id?" element={<Pictures />} />
+    <Route path="/meals/:id?" element={<Meals />} />
+    <Route path="/shopping" element={<Shopping />} />
+    <Route path="/shopping/:id" element={<ShoppingList />} />
+    <Route path="/stock" element={<Stock />} />
+    <Route path="/cooking/:id?" element={<Cooking />} />
+    <Route path="/foods" element={<Foods />} />
+    <Route path="/account" element={<Account />} />
+    <Route path="/preferences" element={<Preferences />} />
+    <Route path="/evaluations" element={<Evaluations />} />
+    <Route path="*" element={<NotFound />} />
+  </Routes>
+);

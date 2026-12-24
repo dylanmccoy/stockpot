@@ -6,7 +6,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { request, requestFile, requestUpload, RequestError } from "./api";
+import {
+  request,
+  requestFile,
+  requestImage,
+  requestUpload,
+  RequestError,
+} from "./api";
 import { OpeningContext, pressOver } from "./steadyPage";
 import type {
   Checked,
@@ -20,6 +26,8 @@ import { tabToken } from "./signIn";
 
 /** Ends the session in this tab. `App` provides it. */
 export const SignOutContext = createContext<() => void>(() => undefined);
+/** Told of a save that was confirmed after its panel closed. What is on screen may be older. */
+export const LateSaveContext = createContext<() => void>(() => undefined);
 
 export const errorText = (e: unknown) =>
   e instanceof Error ? e.message : "Request failed";
@@ -36,6 +44,7 @@ export const STALE_CODES = [
   "challenge_changed",
   "cook_session_changed",
   "cooking_plan_changed",
+  "doubts_changed",
   "engineering_conversion_changed",
   "evidence_changed",
   "grocery_list_changed",
@@ -77,6 +86,7 @@ export const OTHER_CODES = [
   "purchase_protected",
   "recipe_archived",
   "review_required",
+  "undo_refused",
   "wrong_password",
   "wrong_state",
   "sign_in_required",
@@ -158,7 +168,7 @@ export function whyRefused(e: unknown): Refusal | null {
 /**
  * Requests for one open panel.
  *
- * - `read`, `download`, `upload` and `write` return null when the panel closed or the sign-in changed
+ * - `read`, `picture`, `download`, `upload` and `write` return null when the panel closed or the sign-in changed
  *   before the reply. A 401 for the panel on screen signs out. A reply waits for a tap to finish.
  * - `write` sends an idempotency key. An identical retry repeats the key until the
  *   server settles it. A body with its own `operation_id` keeps that one. `onSaved`
@@ -175,6 +185,8 @@ export function usePanelRequest() {
   const signOut = useContext(SignOutContext);
   const latestSignOut = useRef(signOut);
   latestSignOut.current = signOut;
+  const late = useRef(() => {});
+  late.current = useContext(LateSaveContext);
   /** Who opened this panel. It never sends anything as someone else. */
   const owner = useRef(tabToken()).current;
   const begin = useContext(OpeningContext);
@@ -235,6 +247,12 @@ export function usePanelRequest() {
     [guarded, begin],
   );
 
+  /** The bytes of a stored picture. */
+  const picture = useCallback(
+    (path: string) => guarded(() => requestImage(path)),
+    [guarded],
+  );
+
   /** A file the server builds from the body. It adds no key, so a body that saves something brings one. */
   const download = useCallback(
     (path: string, body: object) => guarded(() => requestFile(path, body)),
@@ -249,13 +267,14 @@ export function usePanelRequest() {
   );
 
   const write = useCallback(
-    <T>(
+    async <T>(
       path: string,
       method: string,
       body: object,
       onSaved?: (result: T) => void,
-    ) =>
-      guarded(async () => {
+    ) => {
+      let saved = false;
+      const reply = await guarded(async () => {
         const signature = JSON.stringify([path, method, body]);
         const key = keys.current.get(signature) ?? crypto.randomUUID();
         keys.current.set(signature, key);
@@ -266,13 +285,17 @@ export function usePanelRequest() {
           });
           keys.current.delete(signature);
           onSaved?.(result);
+          saved = true;
           return result;
         } catch (e) {
           if (isFinal(e)) keys.current.delete(signature);
           throw e;
         }
-      }),
-    [guarded],
+      });
+      if (saved && !mounted.current && owner === tabToken()) late.current();
+      return reply;
+    },
+    [guarded, owner],
   );
 
   const run = useCallback(
@@ -296,5 +319,5 @@ export function usePanelRequest() {
     [owner, signOutOn401],
   );
 
-  return { read, download, upload, write, run, busy, error, setError };
+  return { read, picture, download, upload, write, run, busy, error, setError };
 }

@@ -13,7 +13,15 @@ import {
   type Seeded,
   refuseWakeLock,
 } from "./dinners";
-import { onEachDevice, register, test } from "./fixtures";
+import {
+  onEachDevice,
+  register,
+  test,
+  openLibrary,
+  place,
+  tap,
+  openCooks,
+} from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 // Release journeys that cross features: a nested meal, one dinner's times, a guided cook
@@ -26,7 +34,7 @@ const { fits, plan } = cooking;
 
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await button(page, "Load library").tap();
+  await openLibrary(page, tap);
   await button(page, title).tap();
   await recipeLoaded(page);
 }
@@ -102,7 +110,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await sunday(page);
   const open = async (device: Page) => {
     await device.reload();
-    await button(device, "Meals").tap();
+    await place(device, "Meals").tap();
     await button(device, "Sunday (3 dishes)").tap();
     await expect(device.getByText("Ready to use.")).toBeVisible();
     await button(device, "Show totals").tap();
@@ -173,7 +181,7 @@ const nestedMeal = async (page: Page, other: Page) => {
   await expect(salt(other)).toContainText("50 g salt");
   await expect(linked(other, "dish 2: Pizza")).toContainText("Make 150 g");
   await page.reload();
-  await button(page, "Meals").tap();
+  await place(page, "Meals").tap();
   await button(page, "Sunday (3 dishes)").tap();
   await button(page, "Discard changes").tap();
   await expect(page.getByLabel("Include dish 3: Greens")).toBeChecked();
@@ -256,7 +264,7 @@ const guidedCook = async (page: Page, other: Page) => {
     return { timers, checks, task_progress, schedule };
   };
   const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
-  await button(page, "Resume cooking").tap();
+  await openCooks(page, tap);
   await cooking.button(page, /^Resume Mash/).tap();
   await expect(page.getByText(/could not be kept awake/)).toBeVisible();
   await plan(page).getByText("Plan the times").tap();
@@ -320,7 +328,7 @@ const guidedCook = async (page: Page, other: Page) => {
       steps: [{ ...first, text: "Burn the butter." }, ...rest],
     },
   });
-  await button(other, "Resume cooking").tap();
+  await openCooks(other, tap);
   await cooking.button(other, /^Resume Mash/).tap();
   await expect(other.getByText("Cooking is paused")).toBeVisible();
   await expect(other.getByRole("checkbox", { name: melt })).toBeChecked();
@@ -420,7 +428,17 @@ async function answer(
   await button(page, "Check response").tap();
 }
 
-const recovery = async (page: Page, other: Page, stranger: Page) => {
+/** The file with a new label for the sauce. */
+function relabel(exported: string) {
+  const relabelled = exported.replace(
+    /(components:[\s\S]*?label: )Sauce/,
+    "$1Filling",
+  );
+  expect(relabelled).not.toBe(exported);
+  return relabelled;
+}
+
+const editedElsewhere = async (page: Page, other: Page) => {
   const made = await lasagna(page);
   const now = () => call(page, "GET", "/recipes/" + made.id);
 
@@ -467,17 +485,17 @@ const recovery = async (page: Page, other: Page, stranger: Page) => {
     steps: [{}, {}, { text: "Serve with basil." }],
     engineering: { actions: [{}, { passive_minutes: "15" }] },
   });
+};
 
-  // A new label in the file keeps the link, and the meal still gets the same sauce.
+/** A new label in the file keeps the link, and the meal still gets the same sauce. */
+const relabelledFile = async (page: Page) => {
+  await lasagna(page);
   await openRecipe(page, "Lasagna");
   await page.getByText("⋯ More recipe actions").tap();
   await button(page, "Export YAML").tap();
-  const exported = await page.getByLabel("Exported YAML").inputValue();
-  const relabelled = exported.replace(
-    /(components:[\s\S]*?label: )Sauce/,
-    "$1Filling",
+  const relabelled = relabel(
+    await page.getByLabel("Exported YAML").inputValue(),
   );
-  expect(relabelled).not.toBe(exported);
   await button(page, "Close").tap();
   await page.getByText("⋯ More recipe actions").tap();
   await button(page, "Edit YAML / JSON").tap();
@@ -489,7 +507,7 @@ const recovery = async (page: Page, other: Page, stranger: Page) => {
   await expect(links(page)).toContainText("400 g of Filling");
   await expect(links(page)).not.toContainText("Needs relinking");
   await page.reload();
-  await button(page, "Meals").tap();
+  await place(page, "Meals").tap();
   await button(page, "Lasagna night (1 dish)").tap();
   await button(page, "Review changes to dish 1: Lasagna").tap();
   await button(page, "Use current revision for dish 1: Lasagna").tap();
@@ -503,14 +521,22 @@ const recovery = async (page: Page, other: Page, stranger: Page) => {
       name: "Tomato sauce batch for Tomato sauce in dish 1: Lasagna",
     }),
   ).toContainText("200 g tomatoes");
+};
 
-  // The same file as a new recipe has no link, so its plan makes no sauce.
-  await page.reload();
+const badAnswer = async (page: Page, stranger: Page) => {
+  const made = await lasagna(page);
+  const { content } = await call<{ content: string }>(
+    page,
+    "GET",
+    `/recipes/${made.id}/export?format=yaml`,
+  );
+  // The relabelled file as a new recipe has no link, so its plan makes no sauce.
+  await openLibrary(page, tap);
   await page.getByText("⋯ Advanced import").tap();
   await button(page, "Import YAML / JSON").tap();
   await page
     .getByLabel("Recipe YAML document")
-    .fill(relabelled.replace("title: Lasagna", "title: Lasagna copy"));
+    .fill(relabel(content).replace("title: Lasagna", "title: Lasagna copy"));
   await button(page, "Validate preview").tap();
   await expect(
     page.getByText("Linked recipes to relink after saving: 1"),
@@ -646,17 +672,32 @@ onEachDevice(() => {
     await other.context().close();
   });
 
-  test("one recipe recovers from another device’s edit, a relabelled file and a bad answer", async ({
+  test("a recipe recovers from another device’s edit", async ({
     browser,
     page,
     contextOptions,
   }) => {
     const other = await cooking.twoDevices(browser, page, contextOptions);
+    await editedElsewhere(page, other);
+    await other.context().close();
+  });
+
+  test("a relabelled file keeps the link of a recipe and its meal", async ({
+    page,
+  }) => {
+    await register(page);
+    await relabelledFile(page);
+  });
+
+  test("a copied recipe has no link, and a bad answer gives it none", async ({
+    browser,
+    page,
+  }) => {
+    await register(page);
     const stranger = await browser.newPage();
     await register(stranger);
-    await recovery(page, other, stranger);
+    await badAnswer(page, stranger);
     await stranger.close();
-    await other.context().close();
   });
 
   test("a recipe from a URL keeps its origin through a rejected and an approved conversion", ({

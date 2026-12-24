@@ -1,0 +1,358 @@
+"""What a person should look at before an import becomes a recipe. Pure functions, and nothing here is stored.
+
+A *doubt* belongs to one place in the recipe and has its answers. A *reason to wait* is about the whole import.
+The words of a page are only compared here, never followed.
+"""
+from collections import Counter
+from difflib import SequenceMatcher
+import hashlib
+import re
+from typing import Literal, NamedTuple
+
+from platform_app import card_lines, step_details
+from platform_app.cards import LABELS, STEP_LABEL
+from platform_app.ingredient_parser import interpret
+from platform_app.persistence import encode, uid
+
+FIELDS = ("ingredients", "steps")
+MOST_LINES = 500
+Answer = Literal["page", "data", "keep", "remove", "add", "leave_out", "split"]
+WORDED, HELD, LACKED = ("page", "data"), ("keep", "remove"), ("add", "leave_out")
+# Lines that no step has to name.
+_ON_THE_SIDE = re.compile(r"\bfor\s+(?:garnish\w*|serving)\b|\bto\s+(?:serve|taste)\b", re.I)
+_WATER = re.compile(r"(?:(?:cold|cool|chilled|iced?|warm|hot|lukewarm|tepid|boiling|boiled|simmering|filtered|tap|fresh|clean|plain|"
+                    r"room|temperature)[\s-]+)*water(?:\s+to\s+cover)?", re.I)
+# "All-purpose flour" is not the word "all".
+_EVERYTHING = re.compile(r"(?<![\w-])all(?![\w-]|\s+purpose\b)|\bremaining\s+ingredients\b", re.I)
+_WORD = re.compile(r"[^\W\d_]{2,}")
+# What an amount can say beside its unit.
+_MEASURE = re.compile(r"\b(?:cans?|tins?|jars?|bags?|boxe?s?|packs?|packets?|packages?|sticks?|slices?|pieces?|bunche?s?|"
+                      r"heads?|handfuls?|pinche?s?|dash|dashes|sprigs?|small|medium|large|heaped|about|and|or|to)\b|\s+", re.I)
+# Lines that only name what follows them.
+_HEADING = re.compile(
+    r"(?:(?:recipe|cook['’]?s|chef['’]?s|baker['’]?s)\s+)?(?:notes?|tips?|nutrition(?:al)?(?:\s+(?:facts|information|info|values?))?(?:\s*\(.*\))?|"
+    r"equipment|tools|storage|substitutions?|variations?|faqs?|comments?|reviews?|ingredients?|directions?|instructions?|method|"
+    r"preparation)|(?:for\s+)?(?:dough|topping|filling|sauce|icing|frosting|glaze|marinade|dressing|garnish|crust|batter)s?|"
+    r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
+
+
+class Doubt(NamedTuple):
+    rule: str
+    field: str
+    lines: tuple  # The IDs of its lines. Empty when the draft lacks the line.
+    after: str | None  # The line that a missing one follows.
+    page: tuple | None
+    data: tuple | None
+    answers: tuple
+    about: tuple = ()  # What else tells it from another doubt of the same rule.
+
+    @property
+    def identity(self):
+        value = [self.rule, self.field, self.lines, None if self.lines else self.after, self.page, self.data, self.about]
+        return hashlib.sha256(encode(value).encode()).hexdigest()[:32]
+
+
+def doubts(original, draft, candidate, checked):
+    """The doubts about a draft, in the order of its lines.
+
+    `original` is the draft as it was read, `candidate` its recipe in the evidence and `checked` the recipe that the
+    latest finished local AI check found, or None. What a person changed since in those lines is no longer in doubt.
+    """
+    found = _differing(original, candidate)
+    found += _checked(original, checked, found)
+    typed = _typed_in(found, original, original, draft)
+    found = [doubt for n, doubt in enumerate(found) if n not in typed and _unchanged(doubt, original, draft)]
+    found += _unused(draft) + _several_foods(draft)
+    places = {line["id"]: n for field in FIELDS for n, line in enumerate(draft[field])}
+
+    def place(doubt):
+        after = _still_there(doubt, original, places)
+        at = places[doubt.lines[0]] if doubt.lines else places[after] + 0.5 if after else -1
+        return FIELDS.index(doubt.field), at
+    return _distinct(sorted(found, key=place))
+
+
+def shown(found, original, draft):
+    """The doubts as the API gives them."""
+    here = {line["id"] for field in FIELDS for line in draft[field]}
+    return [{"id": doubt.identity, "rule": doubt.rule, "field": doubt.field,
+             "line_id": doubt.lines[0] if doubt.lines else None, "more_line_ids": list(doubt.lines[1:]),
+             "after_line_id": None if doubt.lines else _still_there(doubt, original, here),
+             "page_text": doubt.page and " ".join(doubt.page), "data_text": doubt.data and " ".join(doubt.data),
+             "answers": list(doubt.answers)} for doubt in found]
+
+
+def _distinct(found):
+    """Two missing lines with the same words at the same place get two IDs."""
+    seen = Counter()
+    result = []
+    for doubt in found:
+        same = seen[doubt.identity]
+        seen[doubt.identity] += 1
+        result.append(doubt._replace(about=(*doubt.about, same)) if same else doubt)
+    return result
+
+
+def _still_there(doubt, original, here):
+    """The line that a missing one follows, or the nearest one before it that was kept."""
+    ids = [line["id"] for line in original[doubt.field]]
+    before = ids[:ids.index(doubt.after) + 1] if doubt.after in ids else []
+    return next((identity for identity in reversed(before) if identity in here), None)
+
+
+def _unchanged(doubt, original, draft):
+    before, now = ({line["id"]: line["text"] for line in document[doubt.field]} for document in (original, draft))
+    return all(now.get(identity) == before[identity] for identity in doubt.lines)
+
+
+def _typed_in(found, original, before, now):
+    """Which of these doubts are about a missing line that a person typed in between two documents, by place.
+
+    One typed line settles one doubt: that at its own place, or else the first with its words.
+    """
+    typed = set()
+    for field in FIELDS:
+        kept = {line["id"] for line in before[field]}
+        texts = Counter(_missing_key(line["text"]) for line in before[field])
+        new = Counter(_missing_key(line["text"]) for line in now[field]) - texts
+        behind, last = set(), None
+        for line in now[field]:
+            if line["id"] in kept:
+                last = line["id"]
+            else:
+                behind.add((_missing_key(line["text"]), last))
+        here = {line["id"] for line in now[field]} & kept
+        missing = [n for n, doubt in enumerate(found) if doubt.field == field and not doubt.lines]
+        for n in sorted(missing, key=lambda n: (_missing_key(_missing_words(found[n])),
+                                                _still_there(found[n], original, here)) not in behind):
+            words = _missing_key(_missing_words(found[n]))
+            if new[words] > 0:
+                new[words] -= 1
+                typed.add(n)
+    return typed
+
+
+def _missing_key(text):
+    return card_lines.key(text), tuple(card_lines.numbers(text))
+
+
+def _differing(original, candidate):
+    """One doubt for each place where the page and its data disagree. The evidence has only the two whole lists."""
+    found = []
+    for conflict in (candidate or {}).get("conflicts") or []:
+        field = conflict["field"]
+        lines = original[field]
+        texts, places = card_lines.differences(conflict["structured"], conflict["visible"], steps=field == "steps")
+        at = _aligned(texts, [line["text"] for line in lines])
+        for each in places:
+            ids = tuple(lines[at[n]]["id"] for n in each.places if n in at)
+            before = next((lines[at[n]]["id"] for n in range(each.after - 1, -1, -1) if n in at), None)
+            answers = LACKED if not ids else WORDED if each.page and each.data else HELD
+            found.append(Doubt("texts_differ", field, ids, before, tuple(each.page) or None, tuple(each.data) or None, answers))
+    return found
+
+
+def _aligned(texts, lines):
+    """Where each text is among the lines of the draft, by place. A draft holds no more than 500 lines."""
+    if texts == lines:
+        return {n: n for n in range(len(texts))}
+    blocks = SequenceMatcher(None, texts, lines, autojunk=False).get_matching_blocks()
+    return {block.a + n: block.b + n for block in blocks for n in range(block.size)}
+
+
+def _checked(original, checked, known):
+    """One doubt for each line that only the draft or only the local AI check has.
+
+    A part in which the check found nothing says nothing about the draft. The check quotes the page, so the words of
+    its lines, and of those it left out, are the page's text.
+    """
+    found = []
+    for field in FIELDS:
+        theirs = [line["text"] for line in (checked or {}).get(field, [])]
+        lines = original[field]
+        if not theirs:
+            continue
+        places, others = {}, set()
+        for ours, matched in card_lines.pairs([line["text"] for line in lines], theirs):
+            others |= set(matched)
+            places.update({n: ours[-1] for n in matched})
+            lines = [None if n in ours else line for n, line in enumerate(lines)]
+        for line in filter(None, lines):
+            if not any(line["id"] in doubt.lines for doubt in known):
+                found.append(Doubt("local_check", field, (line["id"],), None, (line["text"],), None, HELD))
+        for n, text in enumerate(theirs):
+            if n in others or any(not doubt.lines and doubt.field == field and card_lines.same_words(
+                    text, " ".join(doubt.page or doubt.data)) for doubt in known):
+                continue
+            before = max((at for place, at in places.items() if place < n), default=None)
+            after = None if before is None else original[field][before]["id"]
+            found.append(Doubt("local_check", field, (), after, (text,), None, LACKED))
+    return found
+
+
+def recipe_checked(result, evidence):
+    """The recipe in an answer of the local AI check that is the import's own, or None. An answer may hold the
+    page's other recipes too."""
+    candidates = evidence.get("candidates") or []
+    if not result or not candidates:
+        return None
+
+    def keys(document):
+        return {(field, card_lines.key(line["text"])) for field in FIELDS for line in document.get(field, [])}
+    place = evidence.get("selected", 0)
+    own = keys(candidates[place]["document"])
+    others = set().union(*(keys(each["document"]) for n, each in enumerate(candidates) if n != place)) - own
+    if not result["recipes"]:
+        return None
+    found = max(result["recipes"], key=lambda recipe: len(keys(recipe) & own))
+    # With several recipes on either side, one that shares no line is another one.
+    if not keys(found) & own and len(candidates) + len(result["recipes"]) > 2:
+        return None
+    return {field: [line for line in found[field] if (field, card_lines.key(line["text"])) not in others] for field in FIELDS}
+
+
+def _unused(draft):
+    if any(_EVERYTHING.search(step["text"]) for step in draft["steps"]):
+        return []
+    # An import without steps waits for that, and not once more for each of its ingredients.
+    used = step_details.uses(draft) if draft["steps"] else {}
+    return [Doubt("no_step_uses", "ingredients", (line["id"],), None, None, None, ("remove", "keep"), (line["text"],))
+            for line in draft["ingredients"] if used.get(line["id"]) == [] and not _ON_THE_SIDE.search(line["text"])
+            and not _is_water(line["text"])]
+
+
+def _is_water(text):
+    foods = [choice.food for need in interpret(text).requirements for choice in need.choices]
+    return bool(foods) and all(_WATER.fullmatch(food.strip()) for food in foods)
+
+
+def _several_foods(draft):
+    return [Doubt("two_foods", "ingredients", (line["id"],), None, None, None, ("split", "keep"), (line["text"],))
+            for line in draft["ingredients"] if len(interpret(line["text"]).requirements) > 1]
+
+
+def reasons(draft, evidence, media_type, *, earlier):
+    """Why an import waits for a person whatever its lines say. `earlier` is whether this source was imported before."""
+    candidates = evidence.get("candidates") or []
+    chosen = candidates[evidence.get("selected", 0)] if candidates else {}
+    look = next((code for name, code in (("regeneration", "regeneration"), ("refresh_of", "refresh"),
+                                         ("recheck_of", "recheck")) if evidence.get(name)), None)
+    lines = [line["text"] for field in FIELDS for line in draft[field]]
+    found = {
+        "several_recipes": len(candidates) > 1 or (media_type == "text/plain" and _starts_again(evidence)),
+        "title_missing": draft["title"].strip().casefold() == "untitled import" or (
+            media_type == "text/plain" and _named_after_a_line(draft, evidence)),
+        "ingredients_missing": not draft["ingredients"],
+        "steps_missing": not draft["steps"],
+        look: look is not None,
+        "imported_before": earlier,
+        "lines_cut": any(len(chosen.get("document", draft)[field]) >= MOST_LINES for field in FIELDS),
+        "lines_left_out": bool(evidence.get("unassigned")) if media_type == "text/plain" else _lists_more(chosen, evidence),
+        "no_page_data": media_type == "text/html" and not chosen.get("structured_source"),
+        "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
+        "line_without_words": not all(_WORD.search(text) for text in lines) or any(
+            _only_an_amount(line["text"]) for line in draft["ingredients"]),
+        "heading_as_line": any(_is_heading(text) for text in lines),
+        "repeated_lines": any(_repeats(draft[field]) > 1 for field in FIELDS),
+    }
+    return [code for code, holds in found.items() if holds]
+
+
+def _named_after_a_line(draft, evidence):
+    """Whether pasted text started with "Ingredients", so that its first line became the name."""
+    first, second = [span["text"] for span in [*(evidence.get("spans") or [])[:2], {"text": ""}, {"text": ""}]][:2]
+    return first.lower().strip(" :") in LABELS and draft["title"] == second
+
+
+def _starts_again(evidence):
+    """Whether pasted text has another "Ingredients" behind its steps."""
+    labels = [LABELS.get(span["text"].lower().strip(" :")) for span in evidence.get("spans") or []]
+    return "steps" in labels and "ingredients" in labels[labels.index("steps"):]
+
+
+def _lists_more(chosen, evidence):
+    """Whether the page lists a line beside those of the recipe that is in neither the recipe nor a doubt.
+
+    Text behind a list does not count: on all pages measured it was a note or a button.
+    """
+    if not chosen.get("structured_source"):
+        return False  # It waits for that.
+    spans = {span["locator"]: span for span in evidence.get("spans") or []}
+    group, visible = None, {field: [] for field in FIELDS}
+    for entry in chosen.get("locators") or []:
+        span = spans.get(entry["locator"], {"kind": None, "text": ""})
+        if entry.get("role") == "line":
+            visible[entry["field"]].append((span["text"], group, span["kind"]))
+        else:
+            group = span["text"] if entry.get("role") == "group" else None
+    # A page can list its recipe twice.
+    known = {(field, card_lines.key(line["text"])) for field in FIELDS for line in chosen["document"][field]}
+    known |= {(conflict["field"], card_lines.key(text)) for conflict in chosen.get("conflicts") or [] for text in conflict["visible"]}
+    for field, found in visible.items():
+        steps = field == "steps"
+        places = card_lines.beside([line["text"] for line in chosen["document"][field]], [text for text, _, _ in found], steps=steps)
+        for text, heading, kind in (found[n] for n in places):
+            words = re.sub(r"^\d+[.)]\s+", "", text) if steps else text
+            if kind == "item" and (field, card_lines.key(words)) not in known and card_lines.may_belong(text, heading, steps=steps):
+                return True
+    return False
+
+
+def _only_an_amount(text):
+    """Whether an ingredient names no food, as in "2 cups" when its flour is on the next line."""
+    return bool(card_lines.numbers(text)) and not _MEASURE.sub("", " ".join(card_lines.wording(text)))
+
+
+def _is_heading(text):
+    return bool(_WORD.search(text)) and (
+        text.rstrip().endswith(":") or bool(STEP_LABEL.fullmatch(text) or _HEADING.fullmatch(text.strip(" *#-–—."))))
+
+
+def _repeats(lines):
+    """How many lines say what another line of their section says."""
+    return sum(count - 1 for count in Counter((line.get("group"), card_lines.key(line["text"])) for line in lines).values())
+
+
+def with_open_doubts(document, original, draft, open_doubts, added):
+    """The recipe to save when some doubts about `draft` were left open and `document` is what a person made of it.
+
+    An ingredient in doubt is marked, and a step in doubt gets the words of the page. A line that the draft lacks goes
+    in, unless only the data has that step. A line that the person changed or removed is no longer in doubt. `added` are
+    the doubts about missing lines that were answered with their addition.
+    """
+    result = {**document, **{field: [dict(line) for line in document[field]] for field in FIELDS}}
+    texts = {line["id"]: line["text"] for field in FIELDS for line in draft[field]}
+    # A line that the person typed in already is not missing.
+    typed = _typed_in([*added, *open_doubts], original, draft, document)
+    behind = {}
+    for n, doubt in enumerate(open_doubts, len(added)):
+        if not doubt.lines and n not in typed and (doubt.field == "ingredients" or doubt.page):
+            _put_back(result[doubt.field], doubt, original, behind)
+    for doubt in open_doubts:
+        lines = result[doubt.field]
+        own = [line for line in lines if line["id"] in doubt.lines]
+        if not own or {line["id"]: line["text"] for line in own} != {identity: texts[identity] for identity in doubt.lines}:
+            continue
+        if doubt.field == "ingredients":
+            for line in own:
+                line["unresolved"] = True
+        elif doubt.page and sorted(line["text"] for line in own) != sorted(doubt.page):
+            shown_lines = [{**own[0], "id": uid() if n else own[0]["id"], "text": text} for n, text in enumerate(doubt.page)]
+            result[doubt.field] = [new for line in lines for new in (
+                shown_lines if line is own[0] else [] if line["id"] in doubt.lines else [line])]
+    return result
+
+
+def _missing_words(doubt):
+    return " ".join(doubt.page or doubt.data)
+
+
+def _put_back(lines, doubt, original, behind):
+    """Add a missing line after the line it follows, behind those already added there."""
+    here = {line["id"]: n for n, line in enumerate(lines)}
+    after = _still_there(doubt, original, here)
+    at = here[behind.get((doubt.field, after), after)] + 1 if (doubt.field, after) in behind or after else 0
+    line = {"id": uid(), "text": _missing_words(doubt), "group": lines[here[after]]["group"] if after else None,
+            **({"unresolved": True} if doubt.field == "ingredients" else {"optional": False})}
+    behind[doubt.field, after] = line["id"]
+    lines.insert(at, line)

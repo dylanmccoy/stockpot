@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 test("regional display and scaling preserve the saved recipe", async ({
   page,
@@ -60,7 +61,7 @@ test("regional display and scaling preserve the saved recipe", async ({
   await pressEnter(page.getByRole("button", { name: "Convert temperature" }));
   await expect(page.getByText("Approximately 176.6667 °C")).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Regional milk" }));
   await expect(page.getByText("Revision 1")).toBeVisible();
   await expect(page.getByText("Bake at 350 °F")).toBeVisible();

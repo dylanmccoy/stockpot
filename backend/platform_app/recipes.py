@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from platform_app.database import one
 from platform_app.persistence import encode, execute, uid
 from platform_app.food_uses import PINNED, Use, reading
-from platform_app.observations import Observation, record
+from platform_app.observations import Choice, Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.units import Convention
 from platform_app.engineering import Engineering, normalize_graph
@@ -365,11 +365,13 @@ def save_errors(connection, actor, recipe_id, document):
 
 
 def persist_document(connection, actor, recipe_id, current, document, operation_id,
-                     action="recipe.saved", *, reason=None, force=False, copied=False, offered=(), read=None):
+                     action="recipe.saved", *, reason=None, force=False, copied=False, offered=(), read=None,
+                     decided: Choice = "deliberate"):
     """Write a normalized document as an immutable revision unless unchanged. It names every field, empty or not.
 
     A copied document, from a fork or a restore, carries food choices nobody made just now. With `read`, from
-    `automatic_foods.read_first`, the lines get their foods and the reply counts those that found none.
+    `automatic_foods.read_first`, the lines get their foods and the reply counts those that found none. `decided` is
+    `automatic` where nobody pressed anything.
     """
     if current and current.get("archived"):
         raise refuse(409, "recipe_archived", "Unarchive the recipe before editing")
@@ -386,7 +388,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
         if current is None:
             execute(connection, "INSERT INTO recipes (id, household_id) VALUES (:id, :household)",
                     id=recipe_id, household=actor["household_id"])
-        revision, timestamp = _add_revision(connection, actor, recipe_id, current, document, operation_id, action, reason)
+        revision, timestamp = _add_revision(connection, actor, recipe_id, current, document, operation_id, action, reason, decided)
         result = read_recipe(connection, actor, recipe_id)
         if action in ("recipe.saved", "recipe.interchange_saved") and not copied:
             for output in component_links.chosen_foods(connection, recipe_id,
@@ -428,10 +430,10 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                                 source=recipe_id, revision=revision, suggestion=evidence.get("suggestion"),
                                 alternatives=evidence.get("alternatives"), result=choice["food_id"],
                                 context=context, choice="deliberate"))
-    return result if read is None else {**result, "unmatched_foods": unmatched}
+    return result if read is None else {**result, "unmatched_food_count": unmatched}
 
 
-def _add_revision(connection, actor, recipe_id, current, document, operation_id, action, reason):
+def _add_revision(connection, actor, recipe_id, current, document, operation_id, action, reason, decided: Choice = "deliberate"):
     """Store the next revision of a recipe as its latest one. Returns its ID and time."""
     number, parent = (current["number"] + 1, current["revision_id"]) if current else (1, None)
     revision, time = uid(), datetime.now(timezone.utc)
@@ -444,7 +446,7 @@ def _add_revision(connection, actor, recipe_id, current, document, operation_id,
     outcome = "imported" if action == "recipe.imported" else "created" if parent is None else "edited"
     record(connection, operation_id, action, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=time, action=action,
-        source=recipe_id, revision=revision, result=outcome, choice="deliberate"))
+        source=recipe_id, revision=revision, result=outcome, choice=decided))
     return revision, time.isoformat()
 
 
@@ -469,7 +471,8 @@ def save_recipe(engine, actor, payload, recipe_id=None):
                           about=lambda reply: [reply["id"]])
 
 
-def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision=None, copied=False, read=None):
+def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision=None, copied=False, read=None,
+                 decided: Choice = "deliberate"):
     """Save a recipe as part of a write that owns the key and its saved reply."""
     current = None
     if recipe_id:
@@ -494,7 +497,7 @@ def write_recipe(connection, actor, payload, recipe_id=None, *, restore_revision
         document = normalize(payload.document, current["document"] if current else None)
     return persist_document(connection, actor, recipe_id, current, document, payload.operation_id,
         reason=payload.reason, force=bool(restore_revision), copied=copied or bool(restore_revision),
-        offered=[output.id for output in payload.document.outputs], read=read)
+        offered=[output.id for output in payload.document.outputs], read=read, decided=decided)
 
 
 def naming(connection, household, wanted):

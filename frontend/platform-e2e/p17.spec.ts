@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 test("joint stock choices and editable grocery packages survive reload", async ({
   page,
@@ -128,7 +129,7 @@ test("joint stock choices and editable grocery packages survive reload", async (
   });
   expect(response.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Stock check" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   const readiness = page.getByLabel("Stock readiness");
@@ -150,7 +151,7 @@ test("joint stock choices and editable grocery packages survive reload", async (
   await pressEnter(draft.getByRole("button", { name: "Save grocery list" }));
   await expect(draft.getByText("Grocery list saved.")).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Stock check" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await pressEnter(page.getByRole("button", { name: "Browse grocery lists" }));

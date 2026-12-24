@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -142,7 +142,7 @@ async function enter(page: Page, target: Locator) {
 
 async function openPlan(page: Page, press: (target: Locator) => Promise<void>) {
   await page.reload();
-  await press(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, press);
   await press(page.getByRole("button", { name: "Dinner", exact: true }));
   await recipeLoaded(page);
   await press(page.getByRole("button", { name: "Open cooking plan" }));

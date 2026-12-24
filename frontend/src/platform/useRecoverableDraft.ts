@@ -59,6 +59,27 @@ type Draft<Saved, Value> = Kept<Value> & {
   stored: boolean;
 };
 
+/** The save in this tab's copy of a draft whose outcome is not known yet. */
+export function keptSave(scope: string, revision: string) {
+  const kept = readPrivateDraft<Partial<Kept<unknown>>>(
+    scope,
+    revision,
+    tabToken(),
+  );
+  return (kept?.revision === revision && kept.value.pending) || null;
+}
+
+/**
+ * The save `id` was confirmed after its screen closed. Its copy goes, unless it was edited since.
+ * Only a draft without a record needs this. Any other sees its record move.
+ */
+export function dropConfirmed(scope: string, revision: string, id: string) {
+  const kept = readPrivateDraft<Kept<unknown>>(scope, revision, tabToken());
+  const { value, pending } = kept?.value ?? {};
+  if (kept?.revision === revision && pending?.id === id)
+    if (sameValue(value, pending.value)) removePrivateDraft(scope, revision);
+}
+
 /**
  * One draft, from the first edit to the confirmed save.
  *

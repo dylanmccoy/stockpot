@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { call } from "./dinners";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary, place } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 import { OPENING_LIMIT_MS } from "../src/platform/steadyPage";
 
@@ -239,7 +239,7 @@ async function openDinner(
   title = "Dinner",
 ) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   const recipe = page.getByRole("button", { name: title, exact: true });
   await expect(recipe).toBeVisible();
   await holdBack(page, hold, fail);
@@ -276,7 +276,7 @@ async function readMeal(page: Page, hold: string, fail: boolean) {
     ],
   });
   await page.reload();
-  await page.getByRole("button", { name: "Meals", exact: true }).click();
+  await place(page, "Meals").click();
   await holdBack(page, hold, fail);
   await page.getByRole("button", { name: /Friday/ }).click();
   await page.getByRole("button", { name: "Read the meal" }).click();
