@@ -315,7 +315,7 @@ one (batch b1, action mix). Timers have their own identity even on that action.
   allocation, redirects, suggestions and fixture replay never do.
 - [History dependencies](../../backend/platform_app/history.py) currently rechecks
   the removal preview and confirmation in the purge transaction. Archive first.
-  Variants, retained parent links including historical revisions, plans, pending
+  Variants, retained parent links including historical revisions, cooking plans, pending
   cook reviews, cook records, grocery lists, open conversions and open prompt
   exchanges block removal. Closed conversions and prompt exchanges go with the
   recipe, as do view overrides and planned meals.

@@ -434,9 +434,10 @@ def test_a_cook_session_moves_its_plans_along(platform):
     souped, whole = ok(link(client, souped, session=session["id"])), ok(link(client, whole, "whole", session=session["id"]))
     assert souped["status"] == whole["status"] == "cooking"
     first, second, last = (dish["id"] for dish in dinner["dishes"])
-    record(client, session, first)
+    # The last dish of the soup first, so that no single one speaks for the others.
+    record(client, session, second)
     assert (status(client, souped), status(client, whole)) == ("cooking", "cooking")
-    record(client, session, second, key="second", version=2)
+    record(client, session, first, key="second", version=2)
     assert (status(client, souped), status(client, whole)) == ("cooked", "cooking")
     record(client, session, last, key="last", version=3)
     assert listed(client) == [{**souped, "status": "cooked"}, {**whole, "status": "cooked"}]

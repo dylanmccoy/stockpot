@@ -173,16 +173,16 @@ def _check_source(connection, actor, plan):
     """Leftovers come from a plan to cook the same thing, so no two plans can come from each other."""
     if plan["leftover_of_id"] is None:
         return
-    source = _stored(connection, actor, plan["leftover_of_id"], "The plan that these leftovers come from was not found")
+    source = _stored(connection, actor, plan["leftover_of_id"], "The planned meal that these leftovers come from was not found")
     if source["kind"] != "cook" or any(source[name] != plan[name] for name in ("recipe_id", "meal_id")):
-        raise HTTPException(422, "Leftovers come from a plan to cook the same recipe or meal")
+        raise HTTPException(422, "Leftovers come from a planned meal that cooks the same recipe or meal")
 
 
 def _check_kind(plan, sent):
     """A plan to cook has a scale. Leftovers have portions and can name the plan they come from."""
     other = ("portions", "leftover_of_id") if plan["kind"] == "cook" else ("scale",)
     if any(sent.get(name) is not None for name in other):
-        raise HTTPException(422, "Send scale for a plan to cook, and portions for leftovers")
+        raise HTTPException(422, "Send scale for a planned meal to cook, and portions for leftovers")
 
 
 def _check_room(connection, plan):
@@ -289,31 +289,31 @@ def edit(engine, actor, identity, payload):
     return _run(engine, actor, payload, "planned_meal.edit", change, planned_meal_id=identity)
 
 
-def _check_cook(connection, actor, plan, record_id, session_id):
+def _check_cook(connection, actor, plan, cook_record_id, cook_session_id):
     """Refuse a cook of something else, one that ended without this food and one that fulfilled another such plan."""
-    if record_id and session_id:
+    if cook_record_id and cook_session_id:
         raise HTTPException(422, "Link one cook")
     if plan["kind"] != "cook":
-        raise HTTPException(422, "Leftovers are not cooked. Link the plan they come from")
-    if record_id:
+        raise HTTPException(422, "Leftovers are not cooked. Link the planned meal they come from")
+    if cook_record_id:
         made = one(connection, "SELECT recipe_id FROM cook_records WHERE id = :id AND household_id = :household",
-                   id=record_id, household=actor["household_id"])
+                   id=cook_record_id, household=actor["household_id"])
         if not made:
             raise HTTPException(404, "Cook record not found")
         fits = made["recipe_id"] == plan["recipe_id"]
     else:
-        cooking = cook_sessions.dishes_recorded(connection, actor, session_id)
+        cooking = cook_sessions.dishes_recorded(connection, actor, cook_session_id)
         fits = plan["recipe_id"] in cooking["dishes"] if plan["recipe_id"] else cooking["meal_id"] == plan["meal_id"]
         if fits and _standing(plan, cooking) == "planned":
             raise refuse(409, "already_closed", "This cook session was abandoned before this was recorded",
                          state=cooking["state"])
     if not fits:
-        raise HTTPException(422, "This cook made something else than this plan")
+        raise HTTPException(422, "This cook made something else than this planned meal")
     other = one(connection, """SELECT id FROM planned_meals WHERE id != :id AND (cook_record_id = :record
         OR (cook_session_id = :session AND COALESCE(recipe_id, meal_id) = :subject))""",
-        id=plan["id"], record=record_id, session=session_id, subject=plan["recipe_id"] or plan["meal_id"])
+        id=plan["id"], record=cook_record_id, session=cook_session_id, subject=plan["recipe_id"] or plan["meal_id"])
     if other:
-        raise refuse(409, "already_exists", "This cook already fulfils another plan of the same recipe or meal",
+        raise refuse(409, "already_exists", "This cook already fulfils another planned meal of the same recipe or meal",
                      planned_meal_id=other["id"])
 
 
@@ -323,7 +323,7 @@ def link(engine, actor, identity, payload):
         plan = _opened(connection, actor, identity, payload.version)
         linked = {"cook_record_id": payload.cook_record_id, "cook_session_id": payload.cook_session_id}
         if any(linked.values()):
-            _check_cook(connection, actor, plan, *linked.values())
+            _check_cook(connection, actor, plan, **linked)
         if {name: plan[name] for name in linked} != linked:
             execute(connection, """UPDATE planned_meals SET version = version + 1, cook_record_id = :cook_record_id,
                 cook_session_id = :cook_session_id WHERE id = :id""", id=identity, **linked)
