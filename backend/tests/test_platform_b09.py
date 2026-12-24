@@ -398,14 +398,15 @@ def test_a_remark_that_names_another_food_is_unsure(platform, text, food, unit, 
 # or maybe naming another one.
 DESCRIBING = {
     "salt": ["or to taste", "to taste", "if needed", "or another kind"],
-    "butter": ["at room temperature", "plus more for the pan", "plus some for dusting", "plus a pinch", "cut into 1-inch cubes", "cold and cubed",
+    "butter": ["at room temperature", "plus more for the pan", "plus some for dusting", "plus a pinch", "cut into 1-inch cubes", "cold and cubed", "cut into medium-sized cubes", "cut into bite-sized pieces",
+        "bite sized chunks", "cut into a small dice",
         "cut in half", "cut in 1/2-inch cubes", "plus more, softened, for the pan", "or more as needed", "plus a little more", "divided",
         "softened but not melted", "softened, plus more for the pan", "plus more butter for the pan"],
     "lemon": ["juiced (about 3 tbsp)", "zest and juice", "plus wedges to serve", "plus zest", "plus extra wedges for serving", "juice only",
         "zested, then juiced", "seeds removed"],
     "egg": ["1 beaten and 1 whole", "lightly beaten", "at room temperature"],
     "lime": ["plus lime wedges for serving"],
-    "parsley": ["plus sprigs", "leaves only", "stems discarded", "leaves and tender stems", "leaves picked"],
+    "parsley": ["rinsed and dried", "plus sprigs", "leaves only", "stems discarded", "leaves and tender stems", "leaves picked"],
     "salmon": ["skin on", "with a thick skin", "with skin", "skinned and boned", "pin bones removed", "with 1/2-inch skin"],
     "shrimp": ["tails on", "with tails", "peeled and deveined, tails left on", "thawed if frozen"],
     "tomato": ["drained and rinsed", "with their juices", "in their juice", "cut with a sharp knife", "any color", "with juice", "undrained"],
@@ -553,7 +554,7 @@ def test_a_further_amount_is_unsure(platform, text, food, unit, stocked, expecte
     assert (shown["status"], shown["missing_count"], shown["food_count"]) == (expected, int(expected == "missing"), 1)
 
 
-def test_the_shared_lines_name_no_other_food(platform):
+def test_the_shared_lines_name_another_food_only_as_another_product(platform):
     """The remarks in `ingredient_lines.json`. A line that needs one food names no other, unless the remark makes another product of it."""
     read, foods = remarks_of(platform)
     seen, wrong = 0, []

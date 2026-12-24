@@ -77,10 +77,10 @@ MORE = (rf"(?:(?:or|and|with|then) )?(?:plus )?(?:(?:slightly |a )?{SOME})(?: {_
         rf"|(?:plus|with) (?:(?:more|extra|some|additional) )?(?:{_one(CUT)} )*(?:@ )?(?P<cut>{_one(' '.join(CUT_FROM))})(?: {ENOUGH})?")
 NOTE = (r"(?:please )?see (?:the )?(?:recipe )?(?:notes?|above|below)(?: (?:above|below))?|(?:divided|optional)(?: topping| garnish)?|or so"
         r"|(?:any|or another) (?:kind|variety|color|colour|type|brand|size)(?: will do| works)?")
-INTO = rf"(?:(?:in|into|to) (?:(?>about|a|{LENGTH}|#|{STATE_WORDS}|bite size|bite sized|size|sized|{CUTS}) )*{CUTS}(?: {LENGTH})?(?: (?:thick|long|wide)(?!\w))?)"
+INTO = rf"(?:(?:in|into|to) (?:(?>{_one('about|a|bite size|bite sized|size|sized')}|{LENGTH}|#|{STATE_WORDS}|{CUTS}) )*{CUTS}(?: {LENGTH})?(?: (?:thick|long|wide)(?!\w))?)"
 FACT = (rf"(?:(?:at )?room temp(?:erature)?|{LENGTH}(?: (?:thickness|thick|long|wide|diameter)(?!\w))?|on (?:the|a) (?:bias|diagonal)|with a (?:\w+ )?{TOOL}"
         rf"|(?:for |about )?{TIME}|(?:straight )?(?:from|in) the (?:fridge|freezer|refrigerator)|to (?:a |about )?{LENGTH}(?: (?:thickness|thick)(?!\w))?|until {STATE_WORDS}"
-        rf"|(?:skin|bone|tails?|shells?|rind|fat|stems?) (?:on|in|off|free)(?!\w)|full fat|low fat|fat free|(?:from|if) (?:frozen|fresh|large|small|thick|whole|dry|cold)(?!\w)|(?:into|in) (?:a |the )?measuring cups?|leveled off|{INTO}|{STATE_WORDS})")
+        rf"|(?:skin|bone|tails?|shells?|rind|fat|stems?) (?:on|in|off|free)(?!\w)|bite sized? {CUTS}|full fat|low fat|fat free|(?:from|if) (?:frozen|fresh|large|small|thick|whole|dry|cold)(?!\w)|(?:into|in) (?:a |the )?measuring cups?|leveled off|{INTO}|{STATE_WORDS})")
 FACTS = rf"(?:{FACT}(?: {FACT})*+)"
 PART = rf"(?:(?:with|without|in) (?:{LENGTH} (?:of )?)?(?:{ADJECTIVES} )*+{WITH_IT}|(?:{ADJECTIVES} (?:and (?={ADJECTIVES}))?)*+{PARTS})(?: (?:left )?(?:(?:on|in|off|intact)(?!\w)|{FACTS}))?"
 JOIN = "(?:and then|and|or|but|then)"
@@ -115,6 +115,7 @@ def _plain(words):
     said = re.sub(r"(?<=\d)\s*(?:\"|”|″)", " inch ", said).replace("’", "'")
     said = re.sub(r"(?<=[a-z])\.(?=\s|$|[),;])", " ", said).replace("as well as", " plus ").replace("along with", " plus ")
     said = re.sub(rf"\(\s*(?:about )?{FIGURE}\s*(?:cm|mm|inch|inches)\s*\)", " ", said)  # "1 inch (2.5 cm) pieces"
+    said = re.sub(r"(?<!\w)(washed|rinsed) and (?:patted )?dried(?!\w)", r"\1", said)  # Not the dried kind of the food.
     figures = []
 
     def number(match):
