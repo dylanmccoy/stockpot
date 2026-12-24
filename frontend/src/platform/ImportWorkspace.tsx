@@ -14,6 +14,7 @@ import {
   withFacts,
   type Document,
 } from "./api";
+import { Loading } from "./parts/States";
 import { rememberSignIn } from "./signIn";
 import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
@@ -52,11 +53,18 @@ type ImportDraft = ImportItem & {
 };
 
 export function ImportWorkspace({
+  id,
+  onOpen,
+  onMissing,
   onClose,
-  initialId,
 }: {
+  /** The import in the address, or null for a new one and the list. */
+  id: string | null;
+  /** Changes the address. */
+  onOpen: (id: string | null) => void;
+  /** There is no such import. */
+  onMissing: () => void;
   onClose: () => void;
-  initialId?: string | null;
 }) {
   const { read, write, run, busy, error, setError } = usePanelRequest();
   const [items, setItems] = useState<ImportItem[] | null>(null);
@@ -75,7 +83,12 @@ export function ImportWorkspace({
         document: value,
       }),
   });
-  const { open: openDraft, start: startDraft, change: setDocument } = edit;
+  const {
+    open: openDraft,
+    start: startDraft,
+    close: closeDraft,
+    change: setDocument,
+  } = edit;
   const { value: document, latest } = edit;
   // Decisions name the review the edits were made against, so a newer one refuses them.
   const draft = edit.record && { ...edit.record, draft_id: edit.revision! };
@@ -113,36 +126,50 @@ export function ImportWorkspace({
     return value;
   }
   async function list() {
-    setReviewedConflicts(false);
     const found = await read<{ imports: ImportItem[] }>("/imports");
-    if (!found) return;
-    setItems(found.imports);
-    edit.close();
+    if (found) setItems(found.imports);
   }
-  async function open(id: string) {
-    const value = await read<ImportDraft>("/imports/" + id);
-    if (!value) return;
-    await adopt(value);
+  const at = useRef(id);
+  at.current = id;
+  /** Whether the address is still the one this was started on. */
+  const here = () => at.current === id;
+  /** Shows an import that was just made. The address follows. */
+  function begin(made: ImportDraft) {
+    if (!here()) return;
+    edit.start(made);
     setReviewedConflicts(false);
-    setMatches([]);
+    onOpen(made.id);
   }
+  const shown = edit.record?.id ?? null;
+  const [attempt, setAttempt] = useState(0);
+  const [loading, setLoading] = useState(!!id);
+  // The address says what is open. Back and Forward change it too.
   useEffect(() => {
     let active = true;
-    if (initialId) {
-      read<ImportDraft>("/imports/" + initialId)
-        .then((value) => {
-          if (active && value) {
-            void adopt(value);
-          }
+    if (id !== null && id === shown) return;
+    closeDraft();
+    setReviewedConflicts(false);
+    setError("");
+    setLoading(!!id);
+    if (id)
+      read<ImportDraft>("/imports/" + encodeURIComponent(id))
+        .then(async (value) => {
+          if (!active || !value) return;
+          setMatches([]);
+          await adopt(value);
         })
-        .catch(() => {
-          if (active) setError("Could not load import evidence");
+        .catch((e) => {
+          if (!active) return;
+          if (whyRefused(e)?.code === "not_found") onMissing();
+          else setError("Could not load import evidence");
+        })
+        .finally(() => {
+          if (active) setLoading(false);
         });
-    }
     return () => {
       active = false;
     };
-  }, [initialId, adopt, read, setError]);
+  }, [id, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     let active = true;
     const id = draft?.evidence.recheck_of;
@@ -191,8 +218,7 @@ export function ImportWorkspace({
     });
     if (!response.ok) throw refusal(response, result);
     keys.current.delete(signature);
-    edit.start(result);
-    setReviewedConflicts(false);
+    begin(result);
     setSource("");
     setFile(null);
     setOrigin("");
@@ -228,15 +254,14 @@ export function ImportWorkspace({
     }
     keys.current.delete(signature);
     setMatches([]);
-    edit.start(result);
-    setReviewedConflicts(false);
+    begin(result);
     setUrl("");
   }
   /** After a conflict, shows what the server has beside the reader's edits. */
   async function showLatest(e: unknown, id: string) {
     if (whyRefused(e)?.stale) {
       const found = await read<ImportDraft>("/imports/" + id);
-      if (found) edit.review(found);
+      if (found && here()) edit.review(found);
     }
   }
   async function persist() {
@@ -279,7 +304,7 @@ export function ImportWorkspace({
       await showLatest(e, current.id);
       throw e;
     }
-    if (!result) return;
+    if (!result || !here()) return;
     edit.start(result);
   }
   function changeLine(
@@ -305,7 +330,15 @@ export function ImportWorkspace({
       <button type="button" onClick={onClose}>
         Back to library
       </button>
-      {!draft ? (
+      {id && !draft ? (
+        loading ? (
+          <Loading words="Loading the import…" />
+        ) : (
+          <button type="button" onClick={() => setAttempt((n) => n + 1)}>
+            Try again
+          </button>
+        )
+      ) : !draft ? (
         <>
           <form
             onSubmit={(e) => {
@@ -343,7 +376,7 @@ export function ImportWorkspace({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => void run(() => open(item.id))}
+                  onClick={() => onOpen(item.id)}
                 >
                   Open existing import {item.title ?? item.id.slice(0, 8)} ·{" "}
                   {item.state}
@@ -416,10 +449,7 @@ export function ImportWorkspace({
           <ul>
             {items?.map((item) => (
               <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => void run(() => open(item.id))}
-                >
+                <button type="button" onClick={() => onOpen(item.id)}>
                   Import {item.id.slice(0, 8)} · {item.state}
                 </button>
               </li>
@@ -471,7 +501,7 @@ export function ImportWorkspace({
                         await showLatest(e, current.id);
                         throw e;
                       });
-                      if (!selected) return;
+                      if (!selected || !here()) return;
                       edit.start(selected);
                       setReviewedConflicts(false);
                     })
@@ -812,7 +842,13 @@ export function ImportWorkspace({
               </button>
             </>
           )}
-          <button type="button" onClick={() => void run(list)}>
+          <button
+            type="button"
+            onClick={() => {
+              onOpen(null);
+              void run(list);
+            }}
+          >
             Saved imports
           </button>
         </>

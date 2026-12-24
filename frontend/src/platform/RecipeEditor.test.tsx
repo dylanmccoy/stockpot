@@ -4,7 +4,7 @@ import { afterEach, expect, test } from "vitest";
 import type { Document, Recipe } from "./api";
 import { writePrivateDraft } from "./draftStorage";
 import { inTurn, refuse, sent, serve } from "./fakeServer";
-import { App } from "./main";
+import { App } from "./App";
 import { listed } from "./recipes.fixture";
 import { tabToken } from "./signIn";
 

@@ -381,8 +381,11 @@ export function RecipeEditor({
           reload or close this page.
         </p>
       )}
-      <button disabled={busy || !!latest}>Save recipe</button>
-      <button type="button" onClick={onCancel}>
+      <button disabled={busy || !!latest}>
+        {busy ? "Saving…" : "Save recipe"}
+      </button>
+      {/* A save on its way cannot be taken back. */}
+      <button type="button" disabled={busy} onClick={onCancel}>
         Cancel
       </button>
     </form>

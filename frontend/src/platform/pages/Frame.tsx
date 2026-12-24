@@ -1,0 +1,166 @@
+import { useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  Link,
+  NavLink,
+  useLocation,
+  useNavigationType,
+} from "react-router-dom";
+import type { CookSessionSummary } from "../cookSessionApi";
+import { dinnerName } from "../GroceryMeal";
+import { Bar } from "../parts/Bar";
+import { Button, buttonLook } from "../parts/Button";
+import { Card } from "../parts/Card";
+import { Toaster } from "../parts/Toast";
+import { useMedia } from "../useMedia";
+import { PageFault } from "./PageFault";
+import { useLoad } from "./useLoad";
+import { useOnline } from "./useOnline";
+import { useVisit } from "./visit";
+
+const PLACES = [
+  ["Recipes", "/recipes"],
+  ["Meals", "/meals"],
+  ["Shopping", "/shopping"],
+  ["Stock", "/stock"],
+];
+
+const Places = ({ className }: { className: string }) => (
+  <nav data-ui aria-label="Pages" className={className}>
+    {PLACES.map(([name, address]) => (
+      <NavLink
+        key={address}
+        to={address}
+        className="flex min-h-11 items-center px-1 font-medium underline-offset-8 decoration-3 hover:underline aria-[current]:font-bold aria-[current]:underline"
+      >
+        {name}
+      </NavLink>
+    ))}
+  </nav>
+);
+
+/** Shows while the household cooks something. It looks again on each page change. U10 replaces it. */
+function ResumeCooking() {
+  const { key } = useLocation();
+  const { data } = useLoad(
+    async (read) => {
+      const reply = await read<{ cook_sessions: CookSessionSummary[] }>(
+        "/cook-sessions",
+      );
+      return reply?.cook_sessions ?? null;
+    },
+    { key },
+  );
+  if (!data?.length) return null;
+  const [first, ...others] = data;
+  return (
+    <Bar label="Cooking now">
+      <p>
+        {others.length
+          ? data.length + " cooks are open"
+          : "Cooking " + dinnerName(first.meal_name, first.dish_titles)}
+      </p>
+      <Link to="/cooking" className={buttonLook({ look: "bar" })}>
+        Resume cooking
+      </Link>
+    </Bar>
+  );
+}
+
+function CutOff() {
+  const { retry } = useVisit();
+  return (
+    <Card
+      tone="notice"
+      role="status"
+      className="m-4 flex flex-wrap items-center gap-x-4 gap-y-2 p-4"
+    >
+      <p>
+        Connection interrupted. Loaded content remains available. Unsaved
+        changes are unsynced.
+      </p>
+      <Button onClick={retry}>Retry connection</Button>
+    </Card>
+  );
+}
+
+/** Keeps a control that gets the focus from hiding behind the menu at the bottom. */
+function useRoomBelow() {
+  const bottom = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = bottom.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const measured = new ResizeObserver(() => {
+      root.style.scrollPaddingBottom = node.offsetHeight + "px";
+    });
+    measured.observe(node);
+    return () => {
+      measured.disconnect();
+      root.style.scrollPaddingBottom = "";
+    };
+  }, []);
+  return bottom;
+}
+
+/** What stays around every page: the menu, a cook that runs, a lost connection and messages. */
+export function Frame({
+  onSignOut,
+  children,
+}: {
+  onSignOut: () => void;
+  children: ReactNode;
+}) {
+  const { kitchenFor, cutOff } = useVisit();
+  const { key, pathname } = useLocation();
+  const opened = useNavigationType() !== "POP";
+  // As theme.css sets `md:`.
+  const desktop = useMedia("(min-width: 44rem)");
+  const offline = !useOnline();
+  const bottom = useRoomBelow();
+  // A new page starts at its top. For Back and Forward the browser remembers the place.
+  useLayoutEffect(() => {
+    if (opened) window.scrollTo(0, 0);
+  }, [pathname, opened]);
+  const kitchen = kitchenFor !== null;
+  return (
+    // Paper needs plain blocks to divide.
+    <div className="flex min-h-dvh flex-col print:block">
+      {!kitchen && (
+        <header
+          data-ui
+          className="flex flex-wrap items-center gap-x-7 bg-band px-4 py-1 md:px-10 md:py-2 print:hidden"
+        >
+          <Link
+            to="/recipes"
+            className="flex min-h-11 items-center text-xl font-bold"
+          >
+            Stockpot
+          </Link>
+          {desktop && <Places className="flex gap-4" />}
+          <Button look="bare" className="ml-auto" onClick={onSignOut}>
+            Sign out
+          </Button>
+        </header>
+      )}
+      {(offline || cutOff) && <CutOff />}
+      <div className="flex-1">
+        <PageFault at={key}>{children}</PageFault>
+      </div>
+      <div
+        ref={bottom}
+        data-stays
+        className="sticky bottom-0 z-10 print:hidden"
+      >
+        {!kitchen && (
+          <>
+            <ResumeCooking />
+            {!desktop && (
+              <Places className="flex flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
+            )}
+          </>
+        )}
+      </div>
+      <Toaster />
+    </div>
+  );
+}

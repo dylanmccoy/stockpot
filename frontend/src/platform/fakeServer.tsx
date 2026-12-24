@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
 import { RequestError, type Job } from "./api";
 import { SignOutContext } from "./usePanelRequest";
@@ -166,7 +166,26 @@ export function renderPanel(panel: ReactElement, signOut = vi.fn()) {
   };
 }
 
-beforeEach(() => sessionStorage.setItem("platform-token", "alice"));
+/** Stands in for the address of a panel that shows the record in it. */
+export function Addressed({
+  start = null,
+  children,
+}: {
+  start?: string | null;
+  children: (
+    id: string | null,
+    onOpen: (id: string | null) => void,
+  ) => ReactElement;
+}) {
+  const [id, setId] = useState(start);
+  return children(id, setId);
+}
+
+beforeEach(() => {
+  sessionStorage.setItem("platform-token", "alice");
+  // One test's address must not open its page in the next.
+  window.history.replaceState(null, "", "/");
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   sessionStorage.clear();

@@ -6,7 +6,13 @@ import {
   useRef,
   useState,
 } from "react";
-import { request, requestFile, requestUpload, RequestError } from "./api";
+import {
+  request,
+  requestFile,
+  requestImage,
+  requestUpload,
+  RequestError,
+} from "./api";
 import { OpeningContext, pressOver } from "./steadyPage";
 import type {
   Checked,
@@ -158,7 +164,7 @@ export function whyRefused(e: unknown): Refusal | null {
 /**
  * Requests for one open panel.
  *
- * - `read`, `download`, `upload` and `write` return null when the panel closed or the sign-in changed
+ * - `read`, `picture`, `download`, `upload` and `write` return null when the panel closed or the sign-in changed
  *   before the reply. A 401 for the panel on screen signs out. A reply waits for a tap to finish.
  * - `write` sends an idempotency key. An identical retry repeats the key until the
  *   server settles it. A body with its own `operation_id` keeps that one. `onSaved`
@@ -235,6 +241,12 @@ export function usePanelRequest() {
     [guarded, begin],
   );
 
+  /** The bytes of a stored picture. */
+  const picture = useCallback(
+    (path: string) => guarded(() => requestImage(path)),
+    [guarded],
+  );
+
   /** A file the server builds from the body. It adds no key, so a body that saves something brings one. */
   const download = useCallback(
     (path: string, body: object) => guarded(() => requestFile(path, body)),
@@ -296,5 +308,5 @@ export function usePanelRequest() {
     [owner, signOutOn401],
   );
 
-  return { read, download, upload, write, run, busy, error, setError };
+  return { read, picture, download, upload, write, run, busy, error, setError };
 }

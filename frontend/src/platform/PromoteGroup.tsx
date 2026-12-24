@@ -103,7 +103,7 @@ export function PromoteGroup({
   awaitingReview: boolean;
   /** Save the whole draft and keep the editor open. Null when it was not saved. */
   onSave: () => Promise<Recipe | null>;
-  /** Hold the editor still while a write and its refresh are in flight. */
+  /** One write at a time. It says why one could not run. */
   onRun: (action: () => Promise<void>) => Promise<void>;
   onPromoted: (id: string) => Promise<void>;
   onReload: () => void;
