@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, HTTPException
 from pydantic import AfterValidator
 
-from platform_app import (component_batches, cook_plan, cook_sessions, cook_start, draw_down, food_redirects, meal_plan, meals,
+from platform_app import (component_batches, cook_plan, cook_remainder, cook_sessions, cook_start, draw_down, food_redirects, meal_plan, meals,
                           planned_meals, recipe_summaries, session_schedule, shopping, stock, stock_check)
 from platform_app.database import read_transaction
 from platform_app.lists import capped
@@ -55,7 +55,7 @@ def read(connection, actor, today, time_zone):
     plans = planned_meals.between(connection, actor, today, (calendar.today + timedelta(WEEK_DAYS - 1)).isoformat())
     saved = meals.every(connection, actor, {plan["meal_id"] for plan in plans} - {None})
     sessions = {plan["cook_session_id"] for plan in plans if plan["status"] == "cooking"}
-    cooking, recorded = cook_sessions.progress_of(connection, actor, sessions), cook_sessions.recorded_parts(connection, actor, sessions)
+    under_way = cook_sessions.under_way(connection, actor, sessions)
     household = component_batches.Household(connection, actor)
     household.read_all(chosen=_revisions(saved.values()))
     inclusion, remarks = recipe_summaries.to_judge_with(household)
@@ -67,17 +67,20 @@ def read(connection, actor, today, time_zone):
         if plan["kind"] != "cook" or plan["status"] == "cooked":
             week.append({**shown, **_nothing(NOTHING_NEEDED)})
             continue
-        done = recorded.get(plan["cook_session_id"], cook_sessions.Recorded())
         try:
-            dishes = _to_cook(household, inclusion, plan, saved.get(plan["meal_id"]), cooking.get(plan["cook_session_id"]), done)
-            alone = _Needed(household).add(plan, dishes)
-            needed.add(plan, dishes)
+            snapshot, recorded = under_way.get(plan["cook_session_id"], (None, ()))
+            if snapshot:
+                steps = cook_remainder.steps(household, snapshot, recorded, recipe_id=plan["recipe_id"])
+            else:
+                steps = [partial(meal_plan.work_out, dishes=_to_cook(household, inclusion, plan, saved.get(plan["meal_id"])))]
+            alone = _Needed(household).add(plan, steps)
+            needed.add(plan, steps)
         except HTTPException as exc:
             code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
             problem = code if code in PROBLEMS else "cannot_calculate"
             week.append({**shown, **_nothing(NOT_WORKED_OUT), "problem": problem, "reason": PROBLEMS[problem]})
             continue
-        week.append({**shown, **_lacks(alone, remarks, foods.names, done, single=plan["recipe_id"] is not None)})
+        week.append({**shown, **_lacks(alone, remarks, foods.names, begun=bool(recorded), single=plan["recipe_id"] is not None)})
     offered = partial(filter, lambda food_id: not listed(foods.names[food_id], food_id))
     one_short = recipe_summaries.missing_one_food(household, inclusion, remarks)
     return {"buy_soon": [foods.entry(food_id, needed, *why) for food_id, why in _soon(foods, needed, offered)],
@@ -112,74 +115,22 @@ def _revisions(saved):
             yield from (choice["revision_id"] for choice in dish["component_choices"])
 
 
-def _to_cook(household, inclusion, plan, meal, cooking, done):
-    """The dishes of a plan as Cook would start them, without what `done` says is recorded already.
-
-    They come in two groups. The first has what a cook set aside for the rest, so it takes its stock first.
-    """
+def _to_cook(household, inclusion, plan, meal):
+    """The dishes of a plan as Cook would start them."""
     if meal:
         multiplier = str(factor(plan["scale"]) * factor(meal["multiplier"]))
-        # A recorded dish must not take stock from the others. It stays while something it links is still to be made.
-        open_dishes = {scope["dish_id"] for scope in cooking["scopes"] if scope["scope_id"] not in done.scopes} if cooking else ()
-        asked = [cook_start.as_it_is(household, meals.Dish.model_validate(dish)) for dish in meal["dishes"]
-                 if dish["included"] and (dish["id"] not in done.scopes or dish["id"] in open_dishes)]
+        asked = [cook_start.as_it_is(household, meals.Dish.model_validate(dish)) for dish in meal["dishes"] if dish["included"]]
     else:
         multiplier, recipe = plan["scale"], household.recipe(plan["recipe_id"])
         if recipe["archived"]:
             raise HTTPException(409, {"code": "recipe_archived"})
-        # Its batches are named after the dish that the cook has.
-        dish_id = next((scope["scope_id"] for scope in cooking["scopes"] if not scope["batch_id"]
-                        and scope["recipe_id"] == plan["recipe_id"] and scope["scope_id"] not in done.scopes), None) if cooking else None
-        asked = [meals.Dish(id=dish_id or plan["id"], recipe_id=plan["recipe_id"], revision_id=recipe["head_id"])]
+        asked = [meals.Dish(id=plan["id"], recipe_id=plan["recipe_id"], revision_id=recipe["head_id"])]
     dishes = []
     for dish in asked:
-        made = done.made.get(dish.id, component_batches.Made())
         document, scale = household.document(dish.recipe_id, dish.revision_id), str(meals.effective(multiplier, dish))
-        if dish.id in done.scopes:
-            dish = dish.model_copy(update={"selections": {}, "component_choices": []})
-            document = {"title": document["title"], "ingredients": [], "components": []}
-        dishes.append(_open(household, inclusion, *_with_left(household, dish, document, scale, done), scale, made))
-    return [group for group in ([_portions(household, dish, done) for dish in asked if done.waiting.get(dish.id)], dishes) if group]
-
-
-def _with_left(household, asked, document, scale, done):
-    """A dish and its recipe with a link for each part that is left to make. It takes no stock, as the cook planned."""
-    links, choices = [], []
-    for left in done.left.get(asked.id, ()):
-        recipe = household.recipe(left.use["recipe_id"])
-        # Like every link of a plan, at the current recipe. What was chosen for another revision need not fit it.
-        revision = recipe["head_id"] if recipe else left.use["revision_id"]
-        chosen = {**left.choices} if revision == left.use["revision_id"] else {}
-        own = {name: value for name, value in chosen.pop((), {}).items() if name not in ("stock_amount", "retained_food_id")}
-        pin = {"revision_id": revision, "output_id": left.use["output_id"]}
-        links.append({"id": left.id, "label": left.use["label"], "recipe_id": left.use["recipe_id"], **pin,
-                      "amount": str(left.amount / F(scale)), "unit": left.unit})
-        choices += [{**own, **pin, "path": [left.id], "sourcing": "make_all", "extra_amount": left.extra},
-                    *({**choice, "path": [left.id, *path]} for path, choice in chosen.items())]
-    if not links:
-        return asked, document
-    choices = [cook_plan.ComponentChoice.model_validate(choice) for choice in choices]
-    return (asked.model_copy(update={"component_choices": [*asked.component_choices, *choices]}),
-            {**document, "components": [*(document.get("components") or []), *links]})
-
-
-def _portions(household, asked, done):
-    """What the recorded linked recipes of a dish still take from stock or a shop, as a dish of plain ingredients."""
-    amounts = {}
-    for (food_id, unit), amount in done.waiting.get(asked.id, {}).items():
-        place = food_redirects.resolve(household.redirects, food_id), unit
-        amounts[place] = amounts.get(place, F()) + amount
-    lines = []
-    for number, ((food_id, unit), amount) in enumerate(amounts.items()):
-        identity, name = f"{asked.id} {number}", household.stocked.foods[food_id]["name"]
-        choice = {"id": identity, "food": name, "food_id": food_id, "amount": {"kind": "measured", "value": str(amount), "unit": unit}}
-        lines.append({"id": identity, "text": name, "interpretation": {"requirements": [{"id": identity, "choices": [choice]}]}})
-    return _open(household, None, asked.model_copy(update={"selections": {}, "component_choices": []}), {"title": "Set aside", "ingredients": lines}, "1")
-
-
-def _open(household, inclusion, asked, document, scale, made=component_batches.Made()):
-    return meal_plan.OpenDish(asked, document, scale, *cook_plan.plan_lines_for(
-        inclusion, document, scale, asked.selections, recipe_id=asked.recipe_id), made=made)
+        dishes.append(meal_plan.OpenDish(dish, document, scale, *cook_plan.plan_lines_for(
+            inclusion, document, scale, dish.selections, recipe_id=dish.recipe_id)))
+    return dishes
 
 
 def _nothing(status):
@@ -188,17 +139,16 @@ def _nothing(status):
             "problem": None, "reason": None}
 
 
-def _lacks(plans, remarks, names, done, single):
+def _lacks(plans, remarks, names, begun, single):
     """What one plan lacks. The dishes of a meal count each food once."""
     found = recipe_summaries.Checked()
     for plan, dish in ((plan, dish) for plan in plans for dish in plan["dishes"]):
         own = {name: [each for each in plan[name] if each["dish_id"] == dish["dish_id"]] for name in ("rows", "warnings")}
         checked = recipe_summaries.judge({**plan, **own, "dishes": [dish]}, remarks)
-        begun = dish["dish_id"] in done.scopes or dish["dish_id"] in done.made and done.made[dish["dish_id"]].recorded
-        if not checked and not single and not begun:
+        if not checked and not single and not dish.get("begun"):
             checked.doubt((dish["dish_id"],), dish["title"], [])
         found.join(checked)
-    if done.scopes and not found:
+    if begun and not found:
         return _nothing(NOTHING_NEEDED)
     shown = found.shown(names)
     return {**shown, "missing": [{name: each[name] for name in ("food_id", "name")} for each in shown["missing"]],
@@ -234,13 +184,11 @@ class _Needed:
     def __init__(self, household):
         self.household, self.taken, self.foods = household, {}, {}
 
-    def add(self, plan, groups):
-        """Take what a plan needs, one group of dishes after the other, and return each group as it was worked out."""
-        return [self._add(plan, dishes) for dishes in groups]
+    def add(self, plan, steps):
+        """Take what a plan needs, one step after the other, and return each as it was worked out."""
+        return [self._add(plan, step(self.household.with_stock(self.household.stocked.less(self.taken)))) for step in steps]
 
-    def _add(self, plan, dishes):
-        left = self.household.stocked.less(self.taken)
-        worked_out = meal_plan.work_out(self.household.with_stock(left), dishes)
+    def _add(self, plan, worked_out):
         self._prepared(plan, worked_out)
         for row in sorted(worked_out["rows"], key=lambda row: row["deduction_priority"]):
             if row["included"] and not row["optional"] and row["food_id"]:

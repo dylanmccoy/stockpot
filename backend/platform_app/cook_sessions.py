@@ -17,7 +17,6 @@ A schedule follows what the cook reports about its tasks and nothing else. No ch
 Each task action, and resuming, works the schedule out again from the server's time. `guidance` only says whether
 the cook wants to be led through it.
 """
-from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 import json
@@ -26,8 +25,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from platform_app import (component_batches, cook_steps, equipment, meal_deductions, meal_plan, meals, operations,
-                          session_schedule, task_reports)
+from platform_app import cook_steps, equipment, meal_deductions, meal_plan, meals, operations, session_schedule, task_reports
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
@@ -312,8 +310,8 @@ def dishes_recorded(connection, actor, identity):
 def progress_of(connection, actor, identities):
     """What a planned meal asks of these cook sessions, by ID, in one query.
 
-    Each has its state, its saved meal, its `scopes` and, in `dishes`, for the recipe of each dish whether every dish
-    of it is recorded. A batch of a linked recipe is no dish.
+    Each has its state, its saved meal and, in `dishes`, for the recipe of each dish whether every dish of it is
+    recorded. A batch of a linked recipe is no dish.
     """
     found = {}
     for row in execute(connection, """SELECT s.id, s.state, json_extract(s.snapshot, '$.meal.id') AS meal_id,
@@ -321,88 +319,20 @@ def progress_of(connection, actor, identities):
             (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
         FROM cook_sessions s WHERE s.household_id=:household AND s.id IN (SELECT value FROM json_each(:ids))""",
             household=actor["household_id"], ids=encode(sorted(identities))).mappings():
-        scopes, made, dishes = json.loads(row["scopes"]), set(json.loads(row["recorded"])), {}
-        for scope in scopes:
+        made, dishes = set(json.loads(row["recorded"])), {}
+        for scope in json.loads(row["scopes"]):
             if not scope["batch_id"]:
                 dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in made
-        found[row["id"]] = {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes, "scopes": scopes}
+        found[row["id"]] = {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes}
     return found
 
 
-@dataclass
-class Left:
-    """A link that a cook has still to make, though the dish or batch that uses it is recorded."""
-
-    id: str
-    use: dict
-    # As planned: how much was not to come from stock or a shop, and what was to be made on top of it.
-    amount: Fraction
-    unit: str
-    extra: str | None
-    # What was chosen for the link and for those below it, by path from the link.
-    choices: dict
-
-
-@dataclass
-class Recorded:
-    """What a cook has recorded already of the dishes it makes."""
-
-    # The IDs of its dishes and batches.
-    scopes: frozenset = frozenset()
-    # By dish: its linked recipes that were made, and the portions of them still to come from stock or a shop.
-    # A portion is a food, a unit and an amount. Whoever records the part that uses it takes it.
-    made: dict = field(default_factory=dict)
-    waiting: dict = field(default_factory=dict)
-    # By dish, what is `Left` to make of parts that were recorded.
-    left: dict = field(default_factory=dict)
-
-
-def recorded_parts(connection, actor, identities):
-    """What each of these cook sessions has recorded, by ID, in one query."""
-    found = {}
-    for row in execute(connection, """SELECT s.id, json_extract(dish.value, '$.dish_id') AS dish_id, json_extract(dish.value, '$.uses') AS uses,
-            json_extract(dish.value, '$.component_choices') AS choices,
-            (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
-            FROM cook_sessions s, json_each(s.snapshot, '$.dishes') dish
-            WHERE s.household_id = :household AND s.id IN (SELECT value FROM json_each(:ids))""",
-            household=actor["household_id"], ids=encode(sorted(identities))).mappings():
-        session, dish_id = found.setdefault(row["id"], Recorded(frozenset(json.loads(row["recorded"])))), row["dish_id"]
-        uses = {tuple(use["path"]): use for use in json.loads(row["uses"])}
-        choices = {tuple(choice["path"]): choice for choice in json.loads(row["choices"])}
-        scopes = {(): dish_id, **{path: use["batch_id"] for path, use in uses.items()}}
-        # Each link as it was planned. One that is left to make is a link of the dish itself from now on.
-        links = {**uses}
-        portions, left = session.waiting.setdefault(dish_id, {}), session.left.setdefault(dish_id, [])
-        for path, use in uses.items():
-            made, taken = use["batch_id"] in session.scopes, scopes[path[:-1]] in session.scopes
-            if made and not taken:
-                for place, amount in _portions(use["supply"]):
-                    portions[place] = portions.get(place, Fraction()) + amount
-            elif taken and not made and (part := _left(f"{dish_id} {len(left)}", path, use, choices)):
-                left.append(part)
-                links |= {(part.id, *below[len(path):]): each for below, each in uses.items() if below[:len(path)] == path}
-        started = {(path, use["recipe_id"]): use["batch_id"] in session.scopes for path, use in links.items()}
-        session.made[dish_id] = component_batches.Made(frozenset(link for link, made in started.items() if made), frozenset(started))
-    return found
-
-
-def _portions(supply):
-    """What a linked use was planned to take from stock and to buy, by food and unit."""
-    if supply["food"]:
-        for unit, amount in [*((share["unit"], share["amount"]) for share in supply["shares"]), (supply["unit"], supply["bought"])]:
-            if Fraction(amount):
-                yield (supply["food"]["id"], unit), Fraction(amount)
-
-
-def _left(identity, path, use, choices):
-    """What a cook planned to make for one linked use, or None for a use that stock and a shop supply."""
-    supply, extra = use["supply"], choices.get(path, {}).get("extra_amount")
-    amount, unit = Fraction(supply["made"]) + Fraction(supply["unresolved"]), supply["unit"]
-    if not amount:
-        if not extra or not Fraction(supply["needed"]):
-            return None
-        amount, unit, extra = Fraction(extra), use["demand_unit"], None
-    return Left(identity, use, amount, unit, extra, {below[len(path):]: choice for below, choice in choices.items() if below[:len(path)] == path})
+def under_way(connection, actor, identities):
+    """The snapshot of each of these cook sessions and the scopes it recorded, by ID, in one query."""
+    return {row["id"]: (json.loads(row["snapshot"]), frozenset(json.loads(row["recorded"]))) for row in execute(connection, """
+        SELECT s.id, s.snapshot, (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
+        FROM cook_sessions s WHERE s.household_id = :household AND s.id IN (SELECT value FROM json_each(:ids))""",
+        household=actor["household_id"], ids=encode(sorted(identities))).mappings()}
 
 
 def _planned(connection, identity):

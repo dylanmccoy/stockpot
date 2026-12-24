@@ -48,8 +48,6 @@ class OpenDish:
     initial: dict
     explanations: dict
     expansion: component_batches.Expansion | None = None
-    # Its linked recipes that a cook recorded already. The plan leaves them out.
-    made: component_batches.Made = component_batches.Made()
 
 
 @dataclass(eq=False)
@@ -130,7 +128,7 @@ def work_out(household, dishes, keeping=None):
     """The plan for these dishes. It queries nothing for a household whose `read_all` has run."""
     expansions, shelf = component_batches.expand_together(household, [
         component_batches.Root(dish.asked.recipe_id, dish.document, Fraction(dish.scale), dish.asked.linked_choices(),
-                               dish.asked.id, dish.made) for dish in dishes])
+                               dish.asked.id) for dish in dishes])
     groups, purchases = [], []
     for dish, expansion in zip(dishes, expansions):
         dish.expansion = expansion

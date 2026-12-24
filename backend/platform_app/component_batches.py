@@ -37,24 +37,6 @@ class _TooManyPaths(Exception):
 
 
 @dataclass(frozen=True)
-class Made:
-    """The linked recipes that a cook of one dish has recorded. Nothing below them is needed anymore.
-
-    Each link is its path with the recipe it leads to, since the same link can be changed to another recipe.
-    """
-
-    recorded: frozenset = frozenset()
-    # Every link that the cook started with, recorded or not.
-    started: frozenset = frozenset()
-
-    def covers(self, path, recipe_id):
-        """Whether this link was made. One that came since was if any link to its recipe was."""
-        if (path, recipe_id) in self.started:
-            return (path, recipe_id) in self.recorded
-        return any(recipe_id == made for _, made in self.recorded)
-
-
-@dataclass(frozen=True)
 class Root:
     """A recipe to expand at one scale: a cooking plan's own, or one dish of a meal."""
 
@@ -64,8 +46,6 @@ class Root:
     choices: list
     # The dish this is. It joins every batch ID, so two dishes of one recipe never share one.
     dish_id: str | None = None
-    # Links that are left out, because their recipe was cooked already.
-    made: Made = Made()
 
 
 @dataclass(eq=False)
@@ -287,13 +267,11 @@ def _selections(document, chosen):
     return planned, pending, sorted(key)
 
 
-def _walk(household, ancestors, document, prefix, choices, found, made, above=()):
-    """Every use under this revision, without those `made` already. A blocked use is listed and not followed."""
+def _walk(household, ancestors, document, prefix, choices, found, above=()):
+    """Every use under this revision. A blocked use is listed and not followed."""
     uses = []
     for entry in document.get("components", []):
         path = (*prefix, entry["id"])
-        if made.covers(path, entry.get("recipe_id")):
-            continue
         found.append(path)
         if len(found) > MAX_PATHS or len(path) > MAX_DEPTH:
             raise _TooManyPaths
@@ -312,7 +290,7 @@ def _walk(household, ancestors, document, prefix, choices, found, made, above=()
         if use.blocked:
             use.key = _digest([path[-1], child, use.revision_id, use.output_id, separate])
             continue
-        use.children = _walk(household, [*ancestors, child], use.document, path, choices, found, made,
+        use.children = _walk(household, [*ancestors, child], use.document, path, choices, found,
                              (*above, entry["label"]))
         use.selections, use.pending, selected = _selections(use.document, choice.get("selections") or {})
         use.height = 1 + max((below.height for below in use.children), default=0)
@@ -499,7 +477,7 @@ def expand_together(household, roots):
                           "expansion": {"complete": True, "problem": None}}) for choices in ordered]
     found = []
     try:
-        linked = [_walk(household, [root.recipe_id], root.document, (), {tuple(c["path"]): c for c in choices}, found, root.made)
+        linked = [_walk(household, [root.recipe_id], root.document, (), {tuple(c["path"]): c for c in choices}, found)
                   for root, choices in zip(roots, ordered)]
     except _TooManyPaths:
         for expansion in results:
