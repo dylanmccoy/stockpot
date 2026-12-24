@@ -35,7 +35,7 @@ Permanent removal is a separate advanced action. Preview dependencies and requir
 | Mode | Starter assumption | Behavior |
 | --- | --- | --- |
 | Quantity | Meat, produce, eggs, dairy, baking staples, grains, canned goods | Compare and optionally deduct compatible quantities. Allow exact or approximate recalibration. |
-| Presence | Spices, herbs, oils and condiments | Out, a little, half, plenty, full or unknown. Recipes treat half, plenty and full alike. A little suggests optional replenishment. Never decrement on cooking. Do not promise a measured amount. |
+| Presence | Spices, herbs, oils and condiments | Out, a little, half, plenty, full or unknown. Recipes count a little, half, plenty and full as on hand. A little suggests optional replenishment. Never decrement on cooking. Do not promise a measured amount. |
 | Always available | Tap water | Assume available, omit from ordinary shopping and consumption. |
 | Untracked | Household opt-out | Make no availability claim. Allow manual shopping. |
 

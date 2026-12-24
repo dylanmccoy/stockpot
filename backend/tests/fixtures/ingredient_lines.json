@@ -304,6 +304,9 @@
     {"line": "3 minced garlic cloves", "needs": [{"food": "garlic", "amount": "3 clove"}], "result": "read"},
     {"line": "1 cup finely chopped onion", "needs": [{"food": "onion", "amount": "1 cup"}], "result": "read"},
     {"line": "2 cups peeled and diced potatoes", "needs": [{"food": "potatoes", "amount": "2 cup"}], "result": "read"},
-    {"line": "1 cup roasted and chopped peanuts", "needs": [{"food": "roasted and chopped peanuts", "amount": "1 cup"}], "result": "read"}
+    {"line": "1 cup roasted and chopped peanuts", "needs": [{"food": "roasted and chopped peanuts", "amount": "1 cup"}], "result": "read"},
+    {"line": "100 g butter, plus some for dusting", "needs": [{"food": "butter", "amount": "100 g"}], "result": "read"},
+    {"line": "1 lemon, plus wedges to serve", "needs": [{"food": "lemon", "amount": "1"}], "result": "read"},
+    {"line": "500 g shrimp, peeled and deveined, tails left on", "needs": [{"food": "shrimp", "amount": "500 g"}], "result": "read"}
   ]
 }
