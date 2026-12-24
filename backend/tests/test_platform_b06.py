@@ -283,6 +283,8 @@ def test_one_of_several_gives_no_amount():
     ("2 tbsp butter, plus more for the pan", None), ("2 cups flour and more for dusting", None), ({"text": "1 cup milk", "unresolved": True}, None),
     ({"text": "1 cup milk", "interpretation": {"needs_review": True, "source_text": "2 cups milk", "requirements": [
         {"choices": [{"food": "milk", "amount": {"value": "2", "unit": "cup"}}]}]}}, None),
+    ({"text": "1 cup milk", "interpretation": {"needs_review": True, "source_text": "1 cup milk", "requirements": [
+        {"choices": [{"food": "milk", "amount": {"value": "1", "unit": "cup"}}]}]}}, None),
     ("1 cup sugar (200 g)", None), ("2 cups flour, half for topping", None), ("1 cup flour, some for dusting", None), ("1 cup half-and-half", None), ("1 cup butter [unreadable]", None),
     ("1 lb potatoes, peeled and cut into chunks", "1 lb"), ("1 cup milk or cream", "1 cup"), ("1 tbsp extra virgin oil", "1 tbsp"),
 ])
@@ -459,6 +461,19 @@ def test_a_later_step_that_repeats_an_earlier_one(later):
     assert amounts("2 tbsp butter") == ["2 tbsp", "4"]
 
 
+@pytest.mark.parametrize("line,text", [
+    ("2 tbsp butter", "Melt 2 tbsp butter in each pan"), ("3 tbsp butter", "Melt 2 tbsp butter in each pan"), ("1 egg", "Beat in 1 egg at a time"),
+])
+def test_each_is_as_written_even_for_the_whole_line(line, text):
+    assert len(written([line], text)) == 1 and isinstance(written([line], text)[0], str)
+
+
+@pytest.mark.parametrize("line", ["1 tbsp butter, plus more for the skillet", "1 tbsp butter, plus extra", "1 tbsp butter and additional for the pan"])
+def test_a_line_with_more_of_it_has_no_total(line):
+    found = step_details.read(document([line, "2 eggs"], ["Melt 1 tbsp butter in a large skillet. Add a few dumplings.", "Cook the rest, adding more butter."]), "2")
+    assert [shown(each["amount"]) for each in found[0]["written_amounts"]] == [None]
+
+
 def test_an_amount_that_ends_a_step_is_read():
     for text in ("Pour in 1 cup warm.", "Simmer until you have 1 cup cooked.", "Stir in 2 tbsp softened", "Top with 1 cup of the remaining"):
         assert len(written(["1 cup milk"], text)) == 1, text
@@ -483,7 +498,10 @@ def test_a_written_amount_follows_the_diagram():
     assert reading("Melt 20 g butter", "Add 70 g butter", "2", even) == ["40 g", "140 g"]
     assert reading("Spread 10 g butter on the toast", "Bake", "2", even) == ["20 g"]
     assert reading("Spread 10 g butter on the toast", "Bake", "2") == [None]
-    for one in ("Melt 10 g butter in each pan", "Make one omelet at a time. Melt 10 g butter", "For one serving, melt 10 g butter"):
+    custom = graph(("s0", {"scale_mode": "custom", "custom_factor": "3"}), total=None)
+    assert reading("Spread 10 g butter on the toast", "Bake", "2", custom) == ["30 g"]
+    assert reading("Spread 10 g butter on the toast", "Bake", "2", graph(("s0", {}), total=None)) == ["20 g"]
+    for one in ("Fill the shells with 10 g butter", "Shape 10 g butter into a ball", "Place 10 g butter on a plate", "Melt 10 g butter in each pan", "Make one omelet at a time. Melt 10 g butter", "For one serving, melt 10 g butter"):
         assert reading(one, "Bake", "2", even) == [None]
     assert reading("Melt 10 g butter", "Repeat with the others", "2", even) == [None]
 
