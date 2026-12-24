@@ -18,7 +18,7 @@ from fastapi import Depends, HTTPException
 from pydantic import Field
 
 from platform_app import operations, owned_jobs
-from platform_app.background_threads import Threads
+from platform_app.background_threads import Stopped, Threads
 from platform_app.database import is_busy, one, read_transaction, write_transaction
 from platform_app.imports import (
     MATCH_LIMIT, capture, capture_identity, for_review, observe_url_failure, read_import, url_hash, url_matches,
@@ -302,7 +302,7 @@ class Links:
         at = self._next_at()
         if at is None or at > self.clock():
             return False
-        with write_transaction(self.engine) as connection:
+        with self.threads.saving(), write_transaction(self.engine) as connection:
             now = self.clock()
             lost = owned_jobs.release_lost(connection, owner_kind=KIND, now=now, detail=INTERRUPTED)
             for job in lost:
@@ -317,6 +317,8 @@ class Links:
             self._import(job)
         except owned_jobs.OwnedJobError:
             pass  # It was cancelled, or took so long that another thread has it. Nothing was saved.
+        except Stopped:
+            raise  # Its claim runs out, and the next process reads the page.
         except FetchError as exc:
             self._fail(job, "fetch_failed", str(exc))
         except HTTPException as exc:
@@ -340,9 +342,11 @@ class Links:
             """Together with the import, so that neither exists without the other."""
             self._end(connection, job, state="complete", result={"import_id": import_id})
             owned_jobs.blank_input(connection, **_owner(actor, job["owner_id"]))
-        self.counts.keep(actor, capture(
-            self.engine, actor, _key(job), raw, media, "url", final_url, decision=decision, inference=self.inference,
-            identity=capture_identity(["url", url, decision], True), also=finish, save_when_clear=True))
+        with self.threads.saving():
+            made = capture(self.engine, actor, _key(job), raw, media, "url", final_url, decision=decision,
+                           inference=self.inference, identity=capture_identity(["url", url, decision], True), also=finish,
+                           save_when_clear=True)
+        self.counts.keep(actor, made)
 
     def _refused(self, job, exc):
         detail = exc.detail if isinstance(exc.detail, dict) else {"message": str(exc.detail)}
@@ -366,7 +370,7 @@ class Links:
 
     def _record(self, job, write):
         try:
-            with write_transaction(self.engine) as connection:
+            with self.threads.saving(), write_transaction(self.engine) as connection:
                 write(connection)
         except owned_jobs.OwnedJobError:
             pass  # As above.

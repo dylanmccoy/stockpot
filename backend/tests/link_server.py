@@ -1,7 +1,7 @@
 """The real app in a process of its own, for tests that kill it while it reads a link.
 
 Every site is the test's own server on this machine: only the address lookup is replaced, by `STOCKPOT_TEST_SITE`.
-`STOCKPOT_TEST_KILL` names the step at which the process kills itself, as a crash would.
+`STOCKPOT_TEST_KILL` names the step at which the process kills itself, as a crash would. `slow` only makes saving slow.
 """
 import os
 from pathlib import Path
@@ -27,7 +27,17 @@ def then_kill(step):
     return run
 
 
+def slowly(step):
+    def run(*args, **values):
+        saved = step(*args, **values)
+        print("SAVING", flush=True)
+        time.sleep(1.5)
+        return saved
+    return run
+
+
 STEPS = {
+    "slow": lambda: setattr(imports, "save_as_recipe", slowly(imports.save_as_recipe)),
     "queued": lambda: setattr(owned_jobs, "claim_local", kill),
     "claimed": lambda: setattr(import_links.Links, "_read", kill),
     "read": lambda: setattr(import_links, "capture", kill),

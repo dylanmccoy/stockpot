@@ -1165,6 +1165,16 @@ def test_starting_and_stopping_wait_for_no_page(home, site):
     assert made(home) == ONE
 
 
+def test_stopping_waits_for_a_save(home, site):
+    """The file can be copied after the app ended, with no write of it cut off."""
+    add(home, LINK)
+    with app_process(home, site, kill="slow") as process:
+        until(lambda: "SAVING" in home.with_name(home.name + ".log").read_text())
+        process.terminate()
+        process.wait(10)
+    assert not home.with_name(home.name + "-journal").exists() and made(home) == ONE
+
+
 def test_two_processes_never_read_one_page_together(home, site):
     urls = [f"http://recipes.example/{n}" for n in range(8)]
     add(home, *urls)
