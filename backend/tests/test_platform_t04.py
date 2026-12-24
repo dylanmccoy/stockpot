@@ -309,15 +309,17 @@ def test_a_page_that_reaches_out_stops_the_run(pages, monkeypatch, capsys, reach
 
 
 def test_a_page_that_hangs_is_named(pages, monkeypatch, capsys):
-    monkeypatch.setattr(tool, "PAGE_SECONDS", 0.4)
+    # The last page hangs in both readers, and the importer catches every Exception of the library. The other worker
+    # started its own last page earlier, so a time limit that is still set there would go off first.
+    monkeypatch.setattr(tool, "PAGE_SECONDS", 0.7)
 
     def hangs(html, *_, **__):
-        if "Secret" in html:
-            time.sleep(0.2)  # Now the other worker has been without a page for longer than this one hangs.
-            while True:
-                pass
+        while "Secret" in html:
+            pass
+        time.sleep(0.1)  # So the last page starts well after the one before it.
         raise ValueError
-    monkeypatch.setattr(cards, "scrape_html", hangs)
+    for module in (cards, tool.evaluation, tool):
+        monkeypatch.setattr(module, "scrape_html", hangs)
     assert tool.main(["run", "--processes", "2", "--ignore-credential-check"]) == 1
     assert f"{SECRET} stopped the run (it took more than" in capsys.readouterr().err
 
@@ -350,6 +352,9 @@ def test_page_text_needs_show(pages, monkeypatch, capfd):
     assert "[For the pan] 200 g rice" in shown and "300 g rice" in shown and "Plain rice" not in shown
     assert tool.main(["compare", str(path), str(path), "--show", DIFFERENT]) == 0
     assert "300 g rice" in capfd.readouterr().out
+    monkeypatch.setattr(tool, "our_code", lambda: {"commit": "a" * 40, "changed": True})
+    assert tool.main(["run", "--show", DIFFERENT]) == 0
+    assert f"Imported now by {'a' * 12} with uncommitted changes" in capfd.readouterr().out
     assert [path.read_bytes() for path in (pages / "reports").iterdir()] == [before]
     assert tool.main(["run", "--show", "two.invalid/nothing"]) == 1
     assert counts["importer"]["refused"] == [1, 3]

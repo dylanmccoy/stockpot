@@ -68,6 +68,10 @@ class Refused(Exception):
     """One sentence for the person at the terminal."""
 
 
+class TooSlow(BaseException):
+    """A page is over its time. No Exception, since the importer catches those and would go on."""
+
+
 # The page folder
 
 def folder() -> pathlib.Path:
@@ -173,8 +177,7 @@ def start_worker(ignore_credential_check: bool) -> None:
     sys.addaudithook(refuse)
 
     def too_slow(*_):
-        troubles.append(f"it took more than {PAGE_SECONDS} s")
-        raise TimeoutError
+        raise TooSlow
     signal.signal(signal.SIGALRM, too_slow)
     if ignore_credential_check:
         setattr(capture, "check_secrets", lambda *_: None)
@@ -265,9 +268,12 @@ def on_one_page(task, pages: pathlib.Path, name: str) -> tuple[str, dict, list[s
     """Do the task, and say why the page has to stop the run, if it does."""
     troubles.clear()
     result = {}
-    signal.setitimer(signal.ITIMER_REAL, PAGE_SECONDS)
     try:
+        # Again after each period, in case a library catches everything.
+        signal.setitimer(signal.ITIMER_REAL, PAGE_SECONDS, PAGE_SECONDS)
         result = task(pages, name)
+    except TooSlow:
+        troubles.append(f"it took more than {PAGE_SECONDS} s")
     except Exception as error:
         troubles.append(f"it raised {type(error).__name__}")
     finally:
@@ -347,11 +353,14 @@ def totals(results: dict) -> dict:
     return counts
 
 
+def importer_name(code: dict) -> str:
+    return code["commit"][:12] + (" with uncommitted changes" if code["changed"] else "")
+
+
 def conditions(report: dict) -> str:
-    changed = " with uncommitted changes" if report["code"]["changed"] else ""
     check = ("off, as for a page fetched by its address since #388" if report["ignore_credential_check"]
              else "on, as for a pasted or saved page, and for every page before #388")
-    return (f"Importer {report['code']['commit'][:12]}{changed} · pages {report['pages_commit'][:12]} · "
+    return (f"Importer {importer_name(report['code'])} · pages {report['pages_commit'][:12]} · "
             f"recipe-scrapers {report['library_version']} · credential check {check}")
 
 
@@ -409,7 +418,7 @@ def show(name: str, *, ignore: bool) -> None:
     def printable(text):
         return "".join(char if char.isprintable() else repr(char)[1:-1] for char in text)
     for title, document in in_workers(page_text, pages, [name], processes=1, ignore=ignore)[name].items():
-        by = f" now by {code['commit'][:12]}" if title == "Imported" else ""
+        by = f" now by {importer_name(code)}" if title == "Imported" else ""
         print(f"\n{title}{by} · {name}")
         if "refused" in document:
             print(f"  Refused · {document['refused']}")
