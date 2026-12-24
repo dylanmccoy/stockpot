@@ -776,7 +776,8 @@ def _followed(connection, row, frozen, now):
     checked = {(check["scope_id"], check["line_id"]) for check in _checked(connection, identity) if check["kind"] == "step"}
     return {"timers": timers, "forgotten": forgotten(row, now), **cook_steps.follow(
         frozen, row["state"] == "active", checked, timers, recorded(connection, identity), task_reports.told(_reports(connection, identity)),
-        planned and session_schedule.finish_at(planned), now)}
+        # Nobody follows a schedule while cooking is paused. Resume plans it again.
+        planned and not row["paused_at"] and session_schedule.finish_at(planned) or None, now)}
 
 
 def list_active(connection, actor, clock):

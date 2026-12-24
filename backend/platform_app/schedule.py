@@ -307,12 +307,13 @@ def _drawn(document):
     return bool(graph.get("complete") and graph.get("actions"))
 
 
-def remaining(snapshot, recorded, progress, counted):
+def remaining(snapshot, recorded, progress, counted, waits):
     """The minutes left without a schedule, or None when the diagrams cannot tell. Quick enough for each read.
 
     That is the longest chain of what is left, or all of its hands-on time if that is more: one cook has one pair of
     hands. `counted` holds the minutes that a timer has already counted for a step, by scope and step. They come off
-    the action it times, so only when one action of the step is left.
+    the action it times, so only when one action of the step is left. `waits` holds the minutes that a timer of a step
+    still has to go. Nothing after that step starts sooner, even if the cook has checked it.
     """
     if not all(_drawn(part["document"]) for dish in snapshot["dishes"] for name, part in (
             (dish["dish_id"], dish), *((batch["batch_id"], batch) for batch in dish["batches"])) if name not in recorded):
@@ -334,23 +335,28 @@ def remaining(snapshot, recorded, progress, counted):
             task, = steps[step]
             active, passive = left[task]
             left[task] = (active - min(active, max(minutes - passive, Fraction())), passive - min(passive, minutes))
-    longest = _longest(tasks, {task: sum(minutes) for task, minutes in left.items()})
+    longest = _longest(tasks, {task: sum(minutes) for task, minutes in left.items()}, waits)
     return None if longest is None else math.ceil(max(longest, sum(active for active, _ in left.values())))
 
 
-def _longest(tasks, minutes):
-    """The length of the longest chain, or None for a cycle. What is done takes no time but keeps the order."""
+def _longest(tasks, minutes, waits):
+    """The length of the longest chain, or None for a cycle. What is done takes no time but keeps the order.
+
+    The last actions of a step end no sooner than its `waits`.
+    """
     after = {task: [] for task in tasks}
     waiting = {task: 0 for task in tasks}
     for task in tasks:
         for prior in task.waits_for & after.keys():
             after[prior].append(task)
             waiting[task] += 1
+    timed = {task: waits.get((task.scope_id, task.step_id), 0) for task in tasks
+             if not any(later.step_id == task.step_id and later.scope_id == task.scope_id for later in after[task])}
     ends, ready, placed, longest = dict.fromkeys(tasks, Fraction()), [t for t in tasks if not waiting[t]], 0, Fraction()
     while ready:
         task = ready.pop()
         placed += 1
-        ends[task] += minutes.get(task, 0)
+        ends[task] = max(ends[task] + minutes.get(task, 0), timed.get(task, 0))
         longest = max(longest, ends[task])
         for later in after[task]:
             ends[later] = max(ends[later], ends[task])

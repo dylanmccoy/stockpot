@@ -31,7 +31,7 @@ def follow(snapshot, active, checked, timers, recorded, reported, finish_at, now
     """The minutes left and each part with its current step, at the time `now`.
 
     `checked` holds (scope, step). `timers` are the open ones with their `status`, `recorded` the scopes that are,
-    `reported` what the cook said about each task and `finish_at` what a saved schedule ends with, if it can tell.
+    `reported` what the cook said about each task and `finish_at` when a schedule that is followed ends, if it can tell.
     """
     overdue = {}
     for timer in timers:
@@ -90,9 +90,7 @@ def _as_written(line):
 
 
 def _minutes(snapshot, done, timers, recorded, reported, finish_at, now):
-    """A saved schedule says when dinner is ready. Without one, or once that has passed, the diagrams do."""
-    if finish_at and finish_at > now:
-        return -((now - finish_at) // timedelta(minutes=1))
+    """A saved schedule says when dinner is ready. Without one, or once that has passed or nothing is left, the diagrams do."""
     progress = {}
     for scope_id, document in documents(snapshot).items():
         for action in (document.get("engineering") or {}).get("actions", []):
@@ -107,16 +105,18 @@ def _minutes(snapshot, done, timers, recorded, reported, finish_at, now):
             said = reported.get(name)
             if (scope_id, step_id) in done or said and said["completed_at"]:
                 progress[name] = schedule.Progress(completed=Fraction())
-    return schedule.remaining(snapshot, recorded, progress, _counted(timers, now))
+    found = schedule.remaining(snapshot, recorded, progress, *_timed(timers, now))
+    return -((now - finish_at) // timedelta(minutes=1)) if finish_at and finish_at > now and found != 0 else found
 
 
-def _counted(timers, now):
-    """The longest time that an open timer of each step has counted so far, in minutes."""
-    found = {}
+def _timed(timers, now):
+    """The longest time that an open timer of each step has counted so far, and the longest it has to go, in minutes."""
+    counted, waits = {}, {}
     for timer in timers:
         if timer["step"]:
-            left = (timer["remaining_seconds"] if timer["deadline_at"] is None else
-                    max(0, (datetime.fromisoformat(timer["deadline_at"]) - now).total_seconds()))
+            left = Fraction(timer["remaining_seconds"] if timer["deadline_at"] is None else
+                            max(0, (datetime.fromisoformat(timer["deadline_at"]) - now).total_seconds()))
             step = timer["step"]["scope_id"], timer["step"]["step_id"]
-            found[step] = max(found.get(step, Fraction()), (timer["duration_seconds"] - Fraction(left)) / 60)
-    return found
+            counted[step] = max(counted.get(step, Fraction()), (timer["duration_seconds"] - left) / 60)
+            waits[step] = max(waits.get(step, Fraction()), left / 60)
+    return counted, waits

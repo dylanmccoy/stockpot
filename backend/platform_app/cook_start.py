@@ -210,7 +210,8 @@ class _Meal:
             _as_it_is(self.connection, self.actor, dish) if dish.included else dish for dish in found.dishes]})
 
     def step(self, connection, snapshot, recorded, asked):
-        if asked.step_id in cook_steps.step_ids(snapshot, asked.scope_id):
+        # What is recorded is over. The time then counts for something else, such as a second pot.
+        if asked.scope_id not in recorded and asked.step_id in cook_steps.step_ids(snapshot, asked.scope_id):
             return asked
         # The meal can have a dish that this cook started without.
         return _unlinked(connection, next((part["recipe_id"] for part in (*snapshot["scopes"], *(

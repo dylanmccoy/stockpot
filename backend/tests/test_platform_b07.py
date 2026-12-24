@@ -354,6 +354,17 @@ def test_a_step_that_the_cook_lacks(kitchen):
     assert everything(kitchen) == before
 
 
+def test_a_recorded_dish_of_a_meal_gets_no_step(kitchen):
+    client = kitchen.register()
+    made, bread = soup(client), soup(client, "Bread")
+    kept = meal(client, [(made, "1"), (bread, "1")], multiplier="1")
+    own = kept["dishes"][0]["id"]
+    started = pressed(client, "one", meal_id=kept["id"])["id"]
+    record(client, started, own)
+    again = pressed(client, "two", meal_id=kept["id"], timer=timer(step(made, 1), own))
+    assert (again["id"], again["timers"][0]["step"], again["checks"], again["checks_version"]) == (started, None, [], 1)
+
+
 def test_a_malformed_start_changes_nothing(kitchen):
     client = kitchen.register()
     made = soup(client)
@@ -928,13 +939,13 @@ def test_a_running_timer_shortens_its_step(kitchen, noon):
     noon.advance(690)
     assert minutes(client, identity) == 19
     # A second, younger timer does not count twice, and a paused one stands still.
-    second = timed(client, identity, 3, own, step(made, 1), 3600)["timer_id"]
+    second = timed(client, identity, 3, own, step(made, 1), 900)["timer_id"]
     assert minutes(client, identity) == 19
     noon.advance(60)
     saved(on(client, identity, second, "pause", 4), 5)
     noon.advance(3600)
-    # The first is over. The step still has its paused timer, so it is not done.
-    assert minutes(client, identity) == 0 and current(client, identity) == 2
+    # The first is over. The step still has its paused timer with 14 minutes to go, so it is not done.
+    assert minutes(client, identity) == 14 and current(client, identity) == 2
 
 
 def test_a_timer_shortens_only_a_step_of_one_action(kitchen, noon):
@@ -945,6 +956,42 @@ def test_a_timer_shortens_only_a_step_of_one_action(kitchen, noon):
     started = pressed(client, recipe_id=made["id"], timer=timer(step(made)))
     noon.advance(300)
     assert minutes(client, started["id"]) == 30
+
+
+def test_a_timer_that_runs_holds_dinner_back(kitchen, noon):
+    client = kitchen.register()
+    made = recipe(client, "broth", method(action("stock", "5", "120"), action("chop", "10", "0"),
+                                          action("fry", "5", "0", after=["chop"]), action("pour", "3", "0", after=["stock", "fry"])))
+    started = pressed(client, recipe_id=made["id"], timer=timer(step(made), seconds=7200))
+    identity, own = started["id"], scope(client, started["id"])
+    assert minutes(client, identity) == 128
+    # On to the frying. The stock still simmers, and is poured after that.
+    saved(move(client, identity, 1, own, step(made, 2)), 2)
+    assert minutes(client, identity) == 123
+    noon.advance(119 * 60)
+    assert minutes(client, identity) == 8
+    saved(move(client, identity, 2, own, step(made, 3)), 3)
+    assert minutes(client, identity) == 4
+    # Everything is checked, but for the timer.
+    saved(check(client, identity, 3, (own, "step", step(made, 3))), 4)
+    assert minutes(client, identity) == 1
+    noon.advance(60)
+    assert minutes(client, identity) == 0
+
+
+def test_a_schedule_that_nobody_follows_gives_no_minutes(kitchen, noon):
+    client = kitchen.register()
+    made = dinner(client)
+    identity = pressed(client, recipe_id=made["id"])["id"]
+    saved(schedule(client, identity, 1, ready_by_at=iso("18:00")), 2)
+    assert minutes(client, identity) == 360
+    saved(write(client, identity, "pause", 2), 3)
+    assert minutes(client, identity) == 45
+    saved(write(client, identity, "resume", 3), 4)
+    assert minutes(client, identity) == 360
+    own = scope(client, identity)
+    saved(check(client, identity, 4, *((own, "step", step(made, index)) for index in range(3))), 5)
+    assert minutes(client, identity) == 0
 
 
 # Forgotten
