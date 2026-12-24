@@ -132,6 +132,8 @@ def prepared_lines(dish):
                 "requirement_id": line_id, "food_id": food["id"], "food": food["name"], "unit": supply["unit"],
                 "requested": share["covers"], "included": True, "default_skip": False, "estimated": False,
                 "choice_id": None, "options": [],
+                # What a balance leaves of a simple amount can be a long fraction.
+                "remainder": draw_down.recordable(supply["needed"]),
                 "deduction_resources": draw_down.stored_sources([{
                     "key": key, "factor": Fraction(share["covers"]) / Fraction(share["amount"]),
                     "conversion": None, "estimated": False}])})
