@@ -23,7 +23,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           backend: "true"
-      - run: uv run pytest -n auto --dist worksteal --shard ${{ matrix.shard }}
+      - run: uv run pytest -n auto --dist worksteal --shard ${{ matrix.shard }} -m "not alone"
         working-directory: backend
 
   backend-checks:
@@ -38,6 +38,9 @@ jobs:
       - run: uv run basedpyright
         working-directory: backend
       - run: uv run python -m scripts.platform_tickets
+        working-directory: backend
+      # The time limits that the shards leave out, since their six workers share four cores.
+      - run: uv run pytest -m alone -rP
         working-directory: backend
       - run: git ls-files '*.sh' | xargs shellcheck -x
 
