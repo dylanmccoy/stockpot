@@ -194,6 +194,8 @@ class Household:
 
     def _food(self, food_id):
         if self._recipes is not None:
+            if food_id not in self.stocked.foods:
+                raise HTTPException(404, "Catalog item not found")
             return self.stocked.foods[food_id]
         return visible(self.connection, "foods", food_id, self.actor["household_id"])
 

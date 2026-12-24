@@ -178,6 +178,7 @@ CURRIES: dict[Color, str] = {"yellow": "korma|dal|daal|dahl", "green": "saag|pal
 SIDE = re.compile(r"\s(?:with|in|on|for|from|over)\s|[,(:–—]|\s-\s")  # What follows is not the dish itself.
 AND = re.compile(r"\s(?:and|&)\s")
 FOODS_TOO = {"eggs", "rice", "bread", "noodles", "pasta"}  # Dish types that are a part of other dishes as well.
+NO_MEAT = re.compile(r"(?<!\w)(?:vegan|vegetarian|veggie|meatless|mock)(?!\w)")
 ROASTED = re.compile(r"(?<!\w)roast(?:ed)?(?!\w)")
 
 
@@ -290,9 +291,11 @@ def _words(line, names):
 
 def draw(document, names):
     """The drawing for a recipe with the foods it uses now, or None when nothing says what it is. `names` has them by ID."""
-    title = _plain(document["title"])
+    title = re.sub(r"(?<!\w)\w+[- ]free(?!\w)", " ", _plain(document["title"])).strip()  # "Egg-free pancakes" have none.
     words = [each for line in document.get("ingredients") or [] for each in _words(line, names)]
     dish, shown = _type(title), _shown(title)
+    if NO_MEAT.search(title):
+        shown = [word for word in shown if word not in FROM_ANIMALS]
     seen = [found for each in words if (found := _ingredient(each))[0]]
     lying = [word for word, faint in seen if not faint]
     if not dish and not shown:

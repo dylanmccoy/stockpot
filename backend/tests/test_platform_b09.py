@@ -9,7 +9,9 @@ import pytest
 from sqlalchemy import event
 
 from platform_app import catalog_seed, line_remarks, recipe_drawings, shortages
+from platform_app.catalog_values import key, same_but_for_number
 from platform_app.food_resolution import Foods
+from platform_app.ingredient_backup import read_line
 from platform_app.persistence import encode, uid
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import dish_of, measurement, platform, recipe, redirect
@@ -20,6 +22,7 @@ from tests.test_platform_e05a import archive, everything
 from tests.test_platform_e05b import BUTTER, OIL, butter, choice, cook, either, line, plan, requirement
 from tests.test_platform_e07a import abandon, member, usually
 from tests.test_platform_e09a import RECORDS, complete, recorded, review as review_meal
+from tests.test_platform_ingredient_lines import CASES
 from tests.test_platform_h05 import done, draw as choose, send as send_photo
 
 URL = "/api/recipe-summaries"
@@ -172,14 +175,18 @@ FOODS = [("food:" + name, shown) for name, shown, *_ in catalog_seed.FOODS]
 
 
 def fill(platform, first, many, lines=12, linked=None):
-    """Put recipes in the file, each with other foods. `linked` gives each a sauce, a picture and a cook of its own."""
+    """Put recipes in the file, each with other foods. One line in four has a remark, every time in other words.
+
+    `linked` gives each a sauce, a picture and a cook of its own.
+    """
     def ingredients(number):
         for position in range(lines):
             food, name = FOODS[(number * lines + position) % len(FOODS)]
-            text = f"{100 + position} g {name}"
+            text = f"{100 + position} g {name}"  # Its remark is only in the reading, as nothing reads the text again.
             yield {"id": uid(), "text": text, "interpretation": {"source_text": text, "requirements": [{
                 "id": uid(), "choices": [{"id": uid(), "food": name, "food_id": food, "amount": {
-                    "kind": "measured", "value": str(100 + position), "unit": "g"}}]}]}}
+                    "kind": "measured", "value": str(100 + position), "unit": "g"}}]}],
+                **({"unresolved": [f"cut into {number * lines + position}-inch pieces", "plus more for the pan"]} if position % 4 == 0 else {})}}
 
     with sqlite3.connect(platform.path) as db:
         household, actor = db.execute("SELECT household_id, id FROM users WHERE username='alice'").fetchone()
@@ -430,7 +437,8 @@ NAMING = {
         "plus a few sprigs of shiso", "plus an extra 2 cups dashi", "plus dashi", "plus kombu to taste", "plus 2 tbsp butter chicken paste",
         "as well as 2 cups dashi", "shiso", "mixed with 2 cups dashi", "(plus 1 cup dashi)", "& kombu", "kombu for serving", "plus red dashi",
         "plus frozen shiso", "topped with nori", "simmered in 2 cups dashi", "in dashi", "plus sumac, if needed", "plus 1 cup seeds",
-        "plus 2 lbs ribs"],
+        "plus a 2-inch piece of kombu", "plus a 1-inch slice of brioche", "plus 4 servings of nori", "at least 2 cups dashi", "plus fat for frying",
+        "plus for the sauce 1/2 cup mirin", "plus to serve 2 cups dashi", "plus 1 cup juice", "plus 2 cups liquid", "plus 2 lbs ribs"],
 }
 
 
@@ -440,8 +448,25 @@ def test_only_known_wording_names_no_other_food(platform, remarks, names):
     with platform.app.state.engine.connect() as connection:
         household = connection.exec_driver_sql("SELECT household_id FROM users").scalar()
         read = line_remarks.Remarks(Foods(connection, household))
-        wrong = [(food, words) for food, listed in remarks.items() for words in listed if read.name_another([words], {"food:" + food}) != names]
+        wrong = [(food, words) for food, listed in remarks.items() for words in listed if read.may_name_another([words], {"food:" + food}) != names]
     assert wrong == []
+
+
+def test_the_shared_lines_name_no_other_food(platform):
+    """The remarks in `ingredient_lines.json`. A line that needs one food names no other."""
+    platform.register()
+    with platform.app.state.engine.connect() as connection:
+        foods = Foods(connection, connection.exec_driver_sql("SELECT household_id FROM users").scalar())
+        read, seen, wrong = line_remarks.Remarks(foods), 0, []
+        for case in CASES:
+            remarks = read_line(case["line"]).unresolved
+            asked = [option["food"] for need in case["needs"] for option in [need, *need.get("or", [])]]
+            own = {food for food, names in foods.names.items() for name in names if any(same_but_for_number(name, key(each)) for each in asked)}
+            if len(case["needs"]) == 1 and remarks and own and case["result"] == "read" and "[unreadable]" not in case["line"]:
+                seen += 1
+                wrong += [case["line"]] if read.may_name_another(remarks, own) else []
+    assert not wrong, wrong
+    assert seen > 20
 
 
 @pytest.mark.parametrize("food, unit, text", [
@@ -464,6 +489,18 @@ def test_more_of_the_same_food_is_no_second_food(platform, food, unit, text):
     alice = platform.register()
     count(alice, food, "5000", unit)
     assert judged(of(alice, written(alice, "Dish", text))) == READY
+
+
+@pytest.mark.parametrize("stocked, expected", [(BUTTER, "unsure"), (OIL, "ready")])
+def test_a_remark_that_names_the_other_choice_is_unsure(platform, stocked, expected):
+    alice = platform.register()
+    quantity_mode(alice, OIL)
+    count(alice, stocked, "500")
+    text = "100 g olive oil or butter, plus more olive oil for serving"
+    made = written(alice, "Dish", text)
+    if len(requirement(made)["choices"]) != 2:
+        pytest.fail(str(requirement(made)))
+    assert of(alice, made)["status"] == expected
 
 
 def test_the_chicken_with_broth(platform):
@@ -540,6 +577,17 @@ def test_a_line_that_waits_for_the_cook_is_unsure(platform):
         "engineering": {"complete": False, "totals": [], "actions": [{"id": "mix", "step_id": "temp:stir", "label": "Stir", "inputs": [
             {"source": "ingredient", "source_id": "temp:butter", "scale_mode": "custom", "custom_factor": "3"}]}]}})
     assert judged(of(alice, around(alice, child, "Pasta"))) == ("unsure", [], 0, ["200 g butter"])
+
+
+def test_prepared_stock_covers_a_link_without_a_yield(platform):
+    alice = platform.register()
+    food_id = prepared_food(alice, "Red sauce")
+    child = recipe(alice, "Sauce", {"title": "Sauce", "ingredients": [butter("200")], "outputs": [{"label": "Sauce", "food_id": food_id}]})
+    made = around(alice, child, "Pasta", label="Filling")
+    count(alice, food_id, "50")
+    assert judged(of(alice, made))[0] == "unsure" and judged(of(alice, made))[3] == ["Filling"]
+    count(alice, food_id, "100", operation="more", version=1)
+    assert judged(of(alice, made)) == READY
 
 
 def test_a_linked_recipe_without_ingredients_is_unsure(platform):
@@ -753,7 +801,7 @@ def test_the_eight_dishes_of_the_design(title, texts, dish, color, shown):
     ("Eggplant parmesan", "casserole"), ("Roasted salmon", "plate"), ("Roasted tomato soup", "soup"), ("Roast chicken sandwich", "sandwich"),
     ("Taco salad", "salad"), ("Beef stew and dumplings", "stew"), ("Ham and cheese omelet", "eggs"), ("Mac and cheese", "pasta"),
     ("Soy sauce chicken", "plate"), ("Salmon with roasted vegetables", "plate"), ("Crème brûlée", "pudding"), ("Chicken noodle soup", "soup"),
-    ("Pancakes", "pancakes"), ("Crab cakes", "plate"), ("Chili", "stew"), ("Sweet chili chicken", "plate"), ("Steak with eggs", "plate")])
+    ("Egg-free pancakes", "pancakes"), ("Crab cakes", "plate"), ("Chili", "stew"), ("Sweet chili chicken", "plate"), ("Steak with eggs", "plate")])
 def test_a_title_gives_the_dish_type(title, dish):
     assert drawn(title)["dish_type"] == dish
 
@@ -764,6 +812,11 @@ def test_the_most_visible_ingredients_come_first():
     assert full["ingredients"] == ["beef", "carrot", "potato", "peas", "mushroom", "zucchini"]
     assert drawn("Dinner", foods=["food:chicken-broth", "food:pepper", "food:fish-sauce", "food:coconut-oil"]) is None
     assert drawn("Dinner", foods=["food:butternut-squash"])["ingredients"] == ["squash"]
+
+
+def test_a_title_that_leaves_something_out():
+    assert words(drawn("Egg-free pancakes", "2 cups flour")) == ("pancakes", "golden", [])
+    assert drawn("Meatless meatballs", "1 lb mushrooms")["ingredients"] == ["mushroom"]
 
 
 def test_an_unknown_dish_gets_a_plain_plate():
