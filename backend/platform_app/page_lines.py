@@ -26,19 +26,19 @@ LEADING_NUMBER = re.compile(r"\W*(?:[^\W\d_]{2,12}\s)?(\d{1,2})\s*[.):]")
 # A word before the method, as in "Method: stir well".
 NAME = re.compile(r"[^:.!?]{2,80}:\s*")
 LEAD = re.compile(r"[^\W\d_][^:.!?\d]{1,30}:\s*")
-MINUTES = re.compile(r"\b(?:h|hrs?|hours?|m|mins?|minutes?|minuten|minuter|minuti|minutos|secs?|seconds?|std|stunden?|sek|cook|prep|rest|"
+MINUTES = re.compile(r"\b(?:h|hrs?|hours?|m|mins?|minutes?|minuten|minuter|minuti|minutos|secs?|seconds?|std|stunden?|sek|(?:cook|prep|rest)\w*\s+time|"
                      r"total|time)\b", re.I)
 # The headings of kitchen tools. No food has one of these names.
 TOOLS = re.compile(
     r"(?:(?:special|kitchen|recommended|useful|required|needed|you.ll need)\s+)*"
     r"(?:equipment|tools|utensils|cookware|küchengeräte|küchenutensilien|utensilien|küchenhelfer|zubehör|ustensiles|matériel|"
-    r"équipement|utensilios|utensílios|equipo|equipamiento|utensili|attrezzatura|attrezzi|keukengerei|benodigdheden|"
+    r"équipement|utensilios|utensílios|equipo|equipamiento|utensili|attrezzatura|attrezzi|keukengerei|"
     r"köksredskap|redskap|utstyr|kjøkkenutstyr|udstyr|køkkenudstyr)"
     r"(?:\s+(?:needed|required|used|list|de cuisine|de cocina|(?:for|you.ll need|you need|to make)\b.{0,40}))?", re.I)
 
 
 # Such a section has mostly tools, but it can name food too.
-EXTRAS = re.compile(r"extra (?:nodig|benodigd)|(?:dit heb je )?(?:verder|ook|nog) nodig", re.I)
+EXTRAS = re.compile(r"benodigdheden|extra (?:nodig|benodigd)|(?:dit heb je )?(?:verder|ook|nog) nodig", re.I)
 
 
 # "Ingredients for 6 cakes" above the first one.
@@ -65,7 +65,8 @@ def _letters(text):
 
 
 def _is_amount(text):
-    return AMOUNT.fullmatch(card_lines.plain(text).strip()) is not None
+    said = card_lines.plain(text).strip()
+    return len(said) <= 60 and AMOUNT.fullmatch(said) is not None  # A long line would take the pattern minutes.
 
 
 def _starts_with_number(text):
@@ -75,6 +76,23 @@ def _starts_with_number(text):
 def bag(text):
     """The words and numbers of a line in any order."""
     return frozenset(Counter([*card_lines.tokens(text), *numbers(text)]).items())
+
+
+def _one_part_moved(one, other):
+    """Whether two lines with the same words differ only in where one part stands, as in "200 g flour" and "flour 200 g".
+
+    In "1 cup milk plus 2 tbsp cream" and "2 cup milk plus 1 tbsp cream" two numbers changed places.
+    """
+    def said(text):
+        return re.findall(r"[^\W\d_]+|\d[\d/.,]*", card_lines.plain(text).casefold())
+    one, other = said(one), said(other)
+    if len(one) != len(other):
+        return len(numbers(" ".join(one))) < 2
+    while one and one[0] == other[0]:
+        one, other = one[1:], other[1:]
+    while one and one[-1] == other[-1]:
+        one, other = one[:-1], other[:-1]
+    return not one or any(one[n:] + one[:n] == other for n in range(1, len(one)))
 
 
 # One line from several parts
@@ -120,6 +138,10 @@ def _without_buttons(group, often):
     if len(own) in (0, len(group)):
         return [each for _, each in group]
     lines = [each for _, each in group]
+    # "1 cup" or "or oat milk" in a button can be a part of the line.
+    if any(n not in own and (numbers(each.text) or re.match(r"[^\W\d_]", each.text) and each.text[0].islower() and often[key(each.text)] < 3)
+           for n, each in enumerate(lines)):
+        return [_join(lines)]
     rest = card_lines.wording(" ".join(lines[n].text for n in own))
     # "200 g" and a button "flour". In "3 eggs" and "Add", the button that stands behind other lines too is none of it.
     if not rest or len(rest) == 1 and _is_amount(lines[own[0]].text) and not card_lines.UNIT.search(card_lines.plain(lines[own[0]].text)) and all(
@@ -406,19 +428,33 @@ def names_tools(heading):
 
 
 def tools(spans, texts):
-    """The keys of these lines that the page lists as kitchen tools and nowhere else."""
+    """The keys of these lines that the page lists as kitchen tools and nowhere else, and those that may be tools.
+
+    Only the list straight under the heading is surely one of tools.
+    """
     wanted = {key(text) for text in texts} - {""}
-    below, elsewhere, inside = set(), set(), False
+    below, unsure, elsewhere, inside, under = set(), set(), set(), False, None
     for span in spans:
         text = repaired(span["text"])
         if TOOLS.fullmatch(text.strip(" :.!*")):
-            inside = True
-        elif span["kind"] == "heading" or key(text) in ENDS_TOOLS:
+            inside, under = True, "heading"
+            continue
+        if span["kind"] == "heading" or key(text) in ENDS_TOOLS:
             inside = False
-        elif (own := key(line_text(text))) in wanted:
-            (below if inside else elsewhere).add(own)
+        if under == "heading":
+            under = span.get("list")
+        elif under is not None and span.get("list") != under:
+            under = None
+        if (own := key(line_text(text))) in wanted:
+            (below if inside and under is not None else unsure if inside else elsewhere).add(own)
     # Without another line of the recipe on the page, nothing shows that these are only the tools.
-    return below - elsewhere if elsewhere else set()
+    sure = below - elsewhere - unsure if elsewhere else set()
+    return sure, (below | unsure) - elsewhere - sure
+
+
+def all_said(spans):
+    """How often the page says each of its lines, in its lists and beside them."""
+    return Counter(key(line_text(repaired(span["text"]))) for span in spans)
 
 
 ENDS_TOOLS = {"ingredients", "ingredient", "method", "directions", "instructions", "steps", "preparation", "notes", "nutrition"}
@@ -428,7 +464,7 @@ def line_text(text):
     return MARK.sub("", text.strip())
 
 
-def ingredients(data, page, tools):
+def ingredients(data, page, tools, said):
     """The data's ingredients and the page's, each without what the other proves to be no line of its own."""
     data = [each for each in data if key(each["text"]) not in tools]
     page = [each for each in page if key(each.text) not in tools and not OF_THE_LIST.fullmatch(each.text) and not (each.group and TOOLS.fullmatch(each.group.strip(" :")))]
@@ -436,7 +472,7 @@ def ingredients(data, page, tools):
     data = under_headings(data, {key(each.group) for each in page if each.group} - {key(each.text) for each in page})
     page = _page_under_headings(page, {key(each["group"]) for each in data if each.get("group")} - {key(each["text"]) for each in data})
     data, page = _in_the_same_words(data, page)
-    return _shown_once(data, page), page
+    return _shown_once(data, page, said), page
 
 
 def _joined_at_commas(data, page):
@@ -517,7 +553,8 @@ def _in_the_same_words(data, page):
             if len(parts) < size or any(part.group != parts[0].group for part in parts):
                 size = 0
                 break
-            if text := bags.get(bag(" ".join(part.text for part in parts))):
+            whole = " ".join(part.text for part in parts)
+            if (text := bags.get(bag(whole))) and _one_part_moved(text, whole):
                 if size == 1 and _starts_with_number(parts[0].text) >= _starts_with_number(text):
                     better[text] = parts[0].text
                     text = parts[0].text
@@ -531,7 +568,7 @@ def _in_the_same_words(data, page):
     return [{**each, "text": better.get(each["text"], each["text"])} for each in data], result
 
 
-SECOND_AMOUNT = re.compile(r"(?P<amount>\d[\d/.,]*(?:\s+\d+/\d+)?)(?P<unit>(?:\s*[^\W\d_]+\.?)?)\s+(?P=amount)(?![\w/.,-]*\d|[\w-])(?P<rest>.*)", re.S)
+SECOND_AMOUNT = re.compile(r"(?P<amount>\d[\d/.,]*(?:\s+\d+/\d+)?)(?P<unit>(?:\s*[^\W\d_]+\.?)?)\s+(?P=amount)(?=\s)(?P<rest>.*)", re.S)
 
 
 def _without_second_amount(text, known):
@@ -543,8 +580,8 @@ def _without_second_amount(text, known):
     return known.get(key(once), text)
 
 
-def _shown_once(data, page):
-    """The data without the lines that it repeats and the page shows once.
+def _shown_once(data, page, said):
+    """The data without the lines that it repeats and the page shows once, also beside its lists.
 
     Only two or more such lines side by side are surely a repeat. One "1 tsp salt" can belong to another part.
     """
@@ -553,18 +590,18 @@ def _shown_once(data, page):
     keys = [key(each.text) for each in page]
     seen, again = set(), [False]
     for each in data:
-        said = key(each["text"]), tuple(numbers(each["text"]))
+        own = key(each["text"]), tuple(numbers(each["text"]))
         # The page can have a step in several parts.
-        again.append(said in seen and sum(bool(first) and said[0].startswith(first) and card_lines.makes_up(said[0], keys[n:n + 20]) > 0
-                                          for n, first in enumerate(keys)) == 1)
-        seen.add(said)
+        again.append(own in seen and said[own[0]] < 2 and sum(
+            bool(first) and own[0].startswith(first) and card_lines.makes_up(own[0], keys[n:n + 20]) > 0 for n, first in enumerate(keys)) == 1)
+        seen.add(own)
     again.append(False)
     return [each for n, each in enumerate(data, 1) if not (again[n] and (again[n - 1] or again[n + 1]))]
 
 
-def steps(data, page, names, ingredients):
+def steps(data, page, names, ingredients, said):
     """The data's steps and the page's, without what stands around them. `names` are the keys of step and section names,
-    `ingredients` those of the recipe's ingredients."""
+    `ingredients` those of the recipe's ingredients, and `said` counts what the whole page says."""
     data = [{**each, "text": text} for each in data if (text := ADVERTISEMENT.sub("", each["text"]).strip())]
     page = [each for each in page if not ADVERTISEMENT.fullmatch(each.text)]
     data = [each for each in data if not is_step_number(each["text"])] or data
@@ -574,10 +611,13 @@ def steps(data, page, names, ingredients):
     names = names | {key(each["group"]) for each in grouped if each.get("group")}
     if grouped is not data and len({each.get("group") for each in grouped}) == 1:
         grouped = [{**each, "group": None} for each in grouped]  # "Method:" above all steps.
-    data = _shown_once(grouped, page)
+    half = len(grouped) // 2
+    if half and [key(each["text"]) for each in grouped[:half]] == [key(each["text"]) for each in grouped[half:]]:
+        grouped = _shown_once(grouped, page, said)  # A few equal steps are the author's, such as folding a dough twice.
+    data = grouped
     own = {key(each["text"]) for each in data}
     page = [each if key(each.text) in own else each._replace(text=GLUED_NUMBER.sub("", each.text)) for each in page]
-    data = _without_leads(data, page)
+    data = _without_leads(data, page, said)
     names = names | {key(each["group"]) for each in data if each.get("group")}
     keys = [key(each.text) for each in page]
     often = Counter(keys)
@@ -593,19 +633,6 @@ def steps(data, page, names, ingredients):
         if n in inside or not around:
             kept.append(each)
     return data, kept
-
-
-def going_on(steps, sections):
-    """The steps, with the ones after "Dough" in that section too, when the data names only the first step of each part
-    and all these names are sections of the ingredients."""
-    named = [each["group"] for each in steps if each.get("group")]
-    if not named or len(set(named)) < len(named) or not {key(name) for name in named} <= sections:
-        return steps
-    result, group = [], None
-    for each in steps:
-        group = each.get("group") or group
-        result.append({**each, "group": group} if group else each)
-    return result
 
 
 # "Step 2Meanwhile" is a number and a step without a space. In "Step 25 eggs" the number could be the step's.
@@ -628,10 +655,11 @@ def _is_time(text):
         r"[^\W\d_]", MINUTES.sub("", text)))
 
 
-def _without_leads(data, page):
+def _without_leads(data, page, said):
     """The steps without a name before them that the page shows apart from its step.
 
-    One such name is that of the whole method, as in "Method: stir well". Several are the names of their steps.
+    One such name is that of the whole method, as in "Method: stir well". Several are the names of their steps. A name
+    that the page shows nowhere stays.
     """
     keys = [key(each.text) for each in page]
     found = {}
@@ -639,7 +667,7 @@ def _without_leads(data, page):
         if lead := NAME.match(each["text"]):
             rest = key(each["text"][lead.end():])
             if any(first and rest.startswith(first) and card_lines.makes_up(rest, keys[m:m + 200])
-                   and (LEAD.fullmatch(lead[0]) or m and keys[m - 1] == key(lead[0])) for m, first in enumerate(keys)):
+                   and (LEAD.fullmatch(lead[0]) and said[key(lead[0])] or m and keys[m - 1] == key(lead[0])) for m, first in enumerate(keys)):
                 found[n] = lead
     return [{**each, "text": each["text"][found[n].end():],
              **({"group": found[n][0].strip(" :")} if len(found) > 1 and not each.get("group") else {})} if n in found else each

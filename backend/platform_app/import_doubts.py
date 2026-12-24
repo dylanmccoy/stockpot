@@ -33,13 +33,13 @@ _HEADING = re.compile(
     r"(?:(?:recipe|cook['’]?s|chef['’]?s|baker['’]?s)\s+)?(?:notes?|tips?|nutrition(?:al)?(?:\s+(?:facts|information|info|values?))?(?:\s*\(.*\))?|"
     r"equipment|tools|storage|substitutions?|variations?|faqs?|comments?|reviews?|ingredients?|directions?|instructions?|method|"
     r"preparation)|(?:for\s+)?(?:dough|topping|filling|sauce|icing|frosting|glaze|marinade|dressing|garnish|crust|batter)s?|"
-    r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|to\s+make\s+the(?:\s+[^\W\d_]+){1,3}|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
+    r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
 
 
 # "6-8 weeks." is the end of the step before it.
 _ONLY_A_TIME = re.compile(r"\W*\d[\d\s/.,–-]*[^\W\d_]+\W*")
-# "Looking for more soups?" is the title of something else and no step.
-_QUESTION = re.compile(r"[^.!?]+\?\s*")
+# "Looking for more soups?" is the title of something else and no step, and "To make the icing" that of the next ones.
+_LEADS_ON = re.compile(r"[^.!?]+\?\s*|to\s+make\s+the(?:\s+[^\W\d_]+){1,3}\W*", re.I)
 
 
 class Doubt(NamedTuple):
@@ -244,6 +244,7 @@ def reasons(draft, evidence, media_type, *, earlier):
     look = next((code for name, code in (("regeneration", "regeneration"), ("refresh_of", "refresh"),
                                          ("recheck_of", "recheck")) if evidence.get(name)), None)
     lines = [line["text"] for field in FIELDS for line in draft[field]]
+    page = media_type == "text/html"  # Pasted text is read as before.
     found = {
         "several_recipes": len(candidates) > 1 or bool(chosen.get("two_recipes")) or (media_type == "text/plain" and _starts_again(evidence)),
         "title_missing": draft["title"].strip().casefold() == "untitled import" or (
@@ -258,9 +259,11 @@ def reasons(draft, evidence, media_type, *, earlier):
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
         "line_without_words": not all(_WORD.search(text) for text in lines) or any(
             _only_an_amount(line["text"]) for line in draft["ingredients"]) or any(
-            _ONLY_A_TIME.fullmatch(line["text"]) for line in draft["steps"]),
-        "heading_as_line": any(_is_heading(text) for text in lines) or any(_QUESTION.fullmatch(line["text"]) for line in draft["steps"]),
-        "tools_among_ingredients": any(page_lines.names_tools(title) for title in _sections(draft)),
+            page and _ONLY_A_TIME.fullmatch(line["text"]) for line in draft["steps"]),
+        "heading_as_line": any(_is_heading(text) for text in lines) or any(
+            page and _LEADS_ON.fullmatch(line["text"]) for line in draft["steps"]),
+        "tools_among_ingredients": page and (any(map(page_lines.names_tools, _sections(draft))) or any(
+            card_lines.key(line["text"]) in (chosen.get("perhaps_tools") or ()) for line in draft["ingredients"])),
         "steps_run_together": bool(chosen.get("steps_run_together")) and len(draft["steps"]) == 1,
         "repeated_lines": any(_repeats(draft[field]) > 1 for field in FIELDS),
     }

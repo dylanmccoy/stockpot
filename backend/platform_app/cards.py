@@ -510,19 +510,17 @@ def fill_in(card, doc, spans, tried, taken):
             taken = taken | {locator for line in found.lines for locator in line.locators}
 
 
-def cleaned(entry, card, tools):
+def cleaned(entry, card, tools, said):
     """The page data of a recipe and its card without what is no line of it, once for each recipe that they hold.
 
     Returns the pairs, and whether they seem to hold two recipes that nothing tells apart.
     """
     doc, source, recipe = entry
     runs = {field: page_lines.in_runs(card["lines"][field], steps=field == "steps") for field in LINE_FIELDS}
-    ingredients, shown = page_lines.ingredients(doc["ingredients"], runs["ingredients"], tools)
+    ingredients, shown = page_lines.ingredients(doc["ingredients"], runs["ingredients"], tools, said)
     names = set(names_in(recipe.get("recipeInstructions"))) | {card_lines.key(line["group"]) for line in doc["steps"] if line.get("group")}
     foods = {card_lines.key(line["text"]) for line in ingredients} | {card_lines.key(line.text) for line in shown}
-    steps, shown_steps = page_lines.steps(doc["steps"], runs["steps"], names, foods)
-    sections = [line.get("group") for line in ingredients] + [line.group for line in shown]
-    steps = page_lines.going_on(steps, {card_lines.key(name) for name in sections if name})
+    steps, shown_steps = page_lines.steps(doc["steps"], runs["steps"], names, foods, said)
     data = {**doc, "ingredients": ingredients, "steps": steps}
     card = with_lines({**card, "lines": runs}, {"ingredients": shown, "steps": shown_steps})
     card = with_lines(card, {"ingredients": shown, "steps": page_lines.beside_one_text(steps, shown_steps)}, role="line")
@@ -628,14 +626,19 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
                            "structured_source": entry and entry[1], **({"two_recipes": True} if unclear else {}),
                            **({"steps_run_together": True} if page_lines.run_together(doc["steps"]) else {})})
 
+    said = page_lines.all_said(evidence["spans"])
+
     def add_settled(entry, card, own_facts):
         fill_in(card, entry[0], evidence["spans"], searches, taken)
-        pairs, unclear = cleaned(entry, card, page_lines.tools(evidence["spans"], [x["text"] for x in entry[0]["ingredients"]]))
+        tools, unsure = page_lines.tools(evidence["spans"], [x["text"] for x in entry[0]["ingredients"]])
+        pairs, unclear = cleaned(entry, card, tools, said)
         for each, shown in pairs:
             merged, conflicts = merge(shown, each[0])
             if own_facts:
                 merged.update(recipe_facts.stated(entry[0]))
             add(merged, each, locators_of(shown), conflicts, unclear)
+            if unsure:
+                candidates[-1]["perhaps_tools"] = sorted(unsure)
 
     for place, (doc, card) in enumerate(visible):
         if place in matched:

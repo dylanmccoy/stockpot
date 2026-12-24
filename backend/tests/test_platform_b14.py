@@ -235,12 +235,6 @@ def test_section_names_stay_on_their_lines():
         {"@type": "HowToStep", "name": "Make the dough", "text": MIX}]}
     assert Import(f"<html>{data(steps=[inside])}<h1>Bun</h1></html>").sections("steps") == [("Dough", MIX)]
 
-    # The data names only the first step of each part.
-    parts = [{"@type": "HowToStep", "name": "Dough", "text": MIX}, BAKE, {"@type": "HowToStep", "name": "Top", "text": "Beat the sugar with the milk."}]
-    foods = "<h3>Dough</h3>" + items(FOODS) + "<h3>Top</h3>" + items(["50 g sugar"])
-    sectioned = Import(page(data([*FOODS, "50 g sugar"], parts), foods, [MIX, BAKE, "Beat the sugar with the milk."]))
-    assert [name for name, _ in sectioned.sections("steps")] == ["Dough", "Dough", "Top"]
-
     told = data(["For the dough:", FLOUR, "Fresh herbs", "For the top:", SALT])
     for html in (f"<html>{told}<h1>Bun</h1></html>", page(told, ["For the dough:", FLOUR, "Fresh herbs", "For the top:", SALT])):
         assert Import(html).sections() == [
@@ -257,6 +251,38 @@ def test_a_line_that_is_none_makes_the_import_wait():
         read = Import(page(data([FLOUR, SALT, "Baking tray"]), items(FOODS) + f"<h3>{tools}</h3>" + items(["Baking tray"]), heads=DUTCH))
         assert "Baking tray" not in read.foods or "tools_among_ingredients" in read.reasons
     assert Import(page(data(steps=[MIX, "Is it brown? Then take it out."]), steps=[MIX, "Is it brown? Then take it out."])).clear
+
+
+def test_a_word_for_tools_never_takes_food_away():
+    foods, steps = [FLOUR, "2 eggs", SALT, "50 g sugar"], ["Mix the flour and eggs.", "Top with salt and sugar, then bake."]
+    told = data(foods, steps)
+    for between in ("<p>Equipment</p><p>You need a bowl.</p><p>For the topping</p>", "<div>Tools</div><p>A bowl.</p>"):
+        read = Import(page(told, items(foods[:2]) + between + items(foods[2:]), steps))
+        assert read.foods == foods
+    needed = Import(page(told, items(foods[:2]) + "<h3>Voor de saus</h3>" + items(foods[2:]), steps, heads=("Benodigdheden", "Bereiding")))
+    assert needed.foods == foods
+
+
+def test_what_the_page_says_differently_is_a_doubt():
+    steps = ["Mix the flour, milk and salt.", BAKE]
+    for told, shown in ((["1 cup milk plus 2 tbsp cream"], ["2 cup milk plus 1 tbsp cream"]), (["2 eggs, 1 yolk"], ["1 eggs, 2 yolk"]),
+                        (["1 cup milk"], ["1 cup 1% milk"]), (["milk"], ["<button>1 cup</button> milk"]),
+                        (["1 cup milk"], ["1 cup milk <button>or oat milk</button>"])):
+        read = Import(page(data([FLOUR, *told], steps), [FLOUR, *[each if "<" not in each else f"<span>{each}</span>" for each in shown]], steps))
+        assert not read.clear, shown
+    rest = Import(page(data(steps=[MIX, BAKE]), steps=[MIX, "Rest 1 hour.", BAKE]))
+    assert not rest.clear
+    prefix = Import(page(data(steps=[MIX, "Air fryer: bake the bun for 9 minutes."]), steps=[MIX, "Bake the bun for 9 minutes."]))
+    assert not prefix.clear
+
+
+def test_a_repeat_that_the_author_wrote_stays():
+    base, top = [*FOODS, "2 tbsp sugar", "1 tsp cinnamon"], ["2 tbsp sugar", "1 tsp cinnamon"]
+    foods = Import(page(data(base + top), items(base) + "<p><b>For the topping</b></p><p>2 tbsp sugar</p><p>1 tsp cinnamon</p>"))
+    assert foods.foods == base + top
+    fold = [MIX, "Fold the dough.", "Let it rest.", "Fold the dough.", "Let it rest.", BAKE]
+    steps = Import(page(data(steps=fold), steps=items(fold[:3], "ol") + "<p>Repeat both.</p>" + items(fold[5:], "ol")))
+    assert steps.steps == fold
 
 
 def test_the_name_of_an_icon_is_no_word_of_a_line():
@@ -283,6 +309,9 @@ def test_codes_and_doubled_brackets():
 
 
 def test_a_hostile_page_is_read_in_time():
+    started = time.monotonic()
+    Import(page("", [f"1{'x' * 3900}_1"]))
+    assert time.monotonic() - started < 3
     start = time.monotonic()
     Import(f'<html>{data(["(" * 4000] * 500, ["&" * 4000] * 500)}<h1>Bun</h1></html>')
     assert time.monotonic() - start < 10
