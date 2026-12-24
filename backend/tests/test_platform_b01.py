@@ -594,8 +594,9 @@ def test_dev_mode_changes_no_other_read(platform, monkeypatch):
     def read():
         found = {url: client.get(url) for url in urls}
         assert all(reply.status_code == 200 for reply in found.values()), found
-        cook = found.pop(f"/api/cook-sessions/{session}").json()
-        return cook.pop("read_at") and cook, {url: reply.content for url, reply in found.items()}
+        timed = [found.pop(url).json() for url in ("/api/cook-sessions", f"/api/cook-sessions/{session}")]
+        assert all(reply.pop("read_at") for reply in timed)
+        return timed, {url: reply.content for url, reply in found.items()}
     before = read()
     saved(put(client, MODE, 0, mode="dev"), 1)
     assert read() == before
