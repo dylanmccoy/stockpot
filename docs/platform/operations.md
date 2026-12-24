@@ -233,7 +233,7 @@ For a trial installation. This deletes its records.
 
 Only after [R01D](tickets/R01D.md) passed and Dylan said go. An agent does all of it. v1 data is not moved. The platform starts empty.
 
-**Needs Dylan in person** · Running PowerShell as administrator, opening the address on a phone, and a time to restart Windows. Nothing else.
+**Needs Dylan in person** · Running PowerShell as administrator, choosing the account passwords, opening the address on a phone and signing in there, and a time to restart Windows. Only if the task needs `-LogonType Password`, also the Windows password.
 
 **Checks that only the switch can make** · [H03](tickets/H03.md) left these four open as [H03-G1](followups.md#bugs-and-gaps). Do each at its step, record the result there, and close the row when all passed. Until then v1 stays installed, and [H04](tickets/H04.md) waits.
 
@@ -322,7 +322,13 @@ If a check fails and its section does not help, stop there. The household keeps 
    ```
 
    **Expect** · `start` exits 1, because nothing runs that starts the app.
-2. Register the task as in [Start it with Windows](#start-it-with-windows). Wait a minute, then look.
+2. Register the task as in [Start it with Windows](#start-it-with-windows), and start it. Don't start `run` by hand, or `status` passes without the task.
+
+   ```powershell
+   Start-ScheduledTask -TaskName StockpotPlatform
+   ```
+
+   Wait a minute, then look.
 
    ```sh
    "$HOUSEHOLD/platform.sh" "$FILE" status
@@ -342,7 +348,9 @@ If a check fails and its section does not help, stop there. The household keeps 
 2. After signing in, compare the times.
 
    ```powershell
-   Get-CimInstance Win32_LogonSession | Where-Object LogonType -in 2,10,11 | Sort-Object StartTime | Select-Object -First 1 StartTime
+   $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+   Get-WinEvent -FilterHashtable @{ LogName = "System"; ProviderName = "Microsoft-Windows-Winlogon"; Id = 7001; StartTime = $boot } |
+     Sort-Object TimeCreated | Select-Object -First 1 TimeCreated
    ```
 
    ```sh
