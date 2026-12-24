@@ -495,30 +495,48 @@ def test_an_amount_that_ends_a_step_is_read():
     assert written(["2 cups milk"], "Add three-quarters of a cup of milk") == [("three-quarters of a cup", "i0", "3/2 cup")]
 
 
-def test_a_written_amount_follows_the_diagram():
-    lines = ["100 g butter"]
+def in_a_diagram(steps, drawn, scale="2", line="100 g butter"):
+    found = step_details.read(document([line, "8 eggs"], steps, engineering=drawn), scale)
+    return [shown(each["amount"]) for step in found for each in step["written_amounts"]]
 
-    def reading(first, second, scale, drawn=BUTTER):
-        found = step_details.read(document(lines, [first, second], engineering=drawn), scale)
-        return [shown(each["amount"]) for step in found for each in step["written_amounts"]]
-    assert reading("Melt 30 g butter", "Add 70 g butter", "2") == ["30 g", "170 g"]
-    assert reading("Melt 30 g butter", "Add 70 g butter", "1/4") == [None, None]
-    # The shares scale differently, so nobody can tell how 20 g does.
-    assert reading("Melt 20 g butter", "Add 50 g butter", "2") == [None, None]
-    fixed = graph(("s0", {"quantity": "30", "scale_mode": "fixed"}), ("s1", {"remainder": True, "scale_mode": "fixed"}))
-    assert reading("Melt 20 g butter", "Add 70 g butter", "2", fixed) == ["20 g", "70 g"]
-    even = graph(("s0", {"quantity": "30"}), ("s1", {"remainder": True}))
-    assert reading("Melt 20 g butter", "Add 70 g butter", "2", even) == ["40 g", "140 g"]
-    for text in ("Spread 10 g butter on the toast", "Stir in 10 g butter and serve", "Roll out the dough with 10 g butter"):
-        assert reading(text, "Bake", "2", even) == ["20 g"]
-    assert reading("Spread 10 g butter on the toast", "Bake", "2") == [None]
-    custom = graph(("s0", {"scale_mode": "custom", "custom_factor": "3"}), total=None)
-    assert reading("Spread 10 g butter on the toast", "Bake", "2", custom) == ["30 g"]
-    assert reading("Spread 10 g butter on the toast", "Bake", "2", graph(("s0", {}), total=None)) == ["20 g"]
-    for one in ("Fill the shells with 10 g butter", "Shape 10 g butter into a ball", "Place 10 g butter on a plate", "Melt 10 g butter in each pan", "Make one omelet at a time. Melt 10 g butter", "For one serving, melt 10 g butter"):
-        assert reading(one, "Bake", "2", even) == [None]
-    assert reading("Melt 10 g butter", "Repeat with the others", "2", even) == [None]
-    assert reading("Melt 10 g butter", "Beat in the eggs, one at a time", "2", even) == ["20 g"]
+
+FIXED = graph(("s0", {"quantity": "30", "scale_mode": "fixed"}), ("s1", {"remainder": True, "scale_mode": "fixed"}))
+EVEN = graph(("s0", {"quantity": "30"}), ("s1", {"remainder": True}))
+CUSTOM = graph(("s0", {"scale_mode": "custom", "custom_factor": "3"}))
+
+
+def test_a_written_amount_follows_the_diagram():
+    assert in_a_diagram(["Melt 30 g butter", "Add 70 g butter"], BUTTER) == ["30 g", "170 g"]
+    assert in_a_diagram(["Melt 30 g butter", "Add 70 g butter"], BUTTER, "1/4") == [None, None]
+    # Its own share needs no more proof.
+    assert in_a_diagram(["Melt 30 g butter", "Make the rest of the sandwiches"], EVEN) == ["60 g"]
+    # These are no shares. They add up to the line, or are most of it.
+    assert in_a_diagram(["Melt 20 g butter", "Add 80 g butter"], EVEN) == ["40 g", "160 g"]
+    assert in_a_diagram(["Melt 20 g butter", "Add 80 g butter"], FIXED) == ["20 g", "80 g"]
+    assert in_a_diagram(["Melt 60 g butter", "Bake"], EVEN) == ["120 g"]
+    assert in_a_diagram(["Melt 60 g butter", "Bake"], CUSTOM) == ["180 g"]
+    # The shares scale differently, so nobody can tell how 20 g or 60 g does.
+    assert in_a_diagram(["Melt 20 g butter", "Add 80 g butter"], BUTTER) == [None, None]
+    assert in_a_diagram(["Melt 60 g butter", "Bake"], BUTTER) == [None]
+    # An ingredient that is not drawn follows the scale.
+    assert in_a_diagram(["Beat 8 eggs for the first omelet", "Bake"], EVEN) == ["16"]
+
+
+@pytest.mark.parametrize("drawn", [EVEN, FIXED, CUSTOM, BUTTER])
+@pytest.mark.parametrize("steps", [
+    ["Melt 10 g butter", "Make the rest of the sandwiches"],
+    ["Melt 10 g butter", "Continue until batter is gone"],
+    ["For each cocktail, chill a glass", "Stir in 10 g butter"],
+    ["Melt 10 g butter", "Repeat with the others"],
+    ["Melt 10 g butter", "Beat in the eggs, one at a time"],
+    ["Spread 10 g butter on the toast", "Bake"],
+    ["Roll out the dough with 10 g butter", "Bake"],
+    ["Fill the shells with 10 g butter", "Bake"],
+    ["Melt 10 g butter in each pan", "Bake"],
+    ["For one serving, melt 10 g butter", "Bake"],
+])
+def test_a_diagram_does_not_prove_that_an_amount_is_used_once(steps, drawn):
+    assert in_a_diagram(steps, drawn) == [None]
 
 
 def test_a_written_amount_that_differs_wins():
