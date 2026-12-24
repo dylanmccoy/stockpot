@@ -385,7 +385,7 @@ test("a failed search can be repeated, and its error leaves with its text", asyn
   expect(asked()).toEqual(["flo", "flo"]);
 });
 
-test("a new draft is offered unless another search was typed meanwhile", async () => {
+test("a new draft is offered even if the search text changed meanwhile", async () => {
   const { user, box, answer } = heldPicker("flo");
   const draft = { id: "d", name: "Rye", form: "", state: "draft" };
   const save = async () => {
@@ -402,8 +402,9 @@ test("a new draft is offered unless another search was typed meanwhile", async (
   expect(select("Rye")).toBeVisible();
   await save();
   await user.type(box, "r");
-  await answer("draft", draft);
   expect(select("Rye")).toBeNull();
+  await answer("draft", draft);
+  expect(select("Rye")).toBeVisible();
 });
 
 test("Enter that ends a composed word neither searches nor submits", () => {

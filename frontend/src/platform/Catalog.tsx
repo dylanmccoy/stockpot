@@ -230,7 +230,6 @@ export function FoodPicker({
   }
   const create = () =>
     run(async () => {
-      const asked = text.current;
       const food = await write<Food>("/catalog/foods", "POST", {
         name: draftName,
         form,
@@ -238,7 +237,6 @@ export function FoodPicker({
       });
       if (!food) return;
       setCreating(false);
-      if (asked !== text.current) return;
       setResults([food]);
       setTruncated(false);
     });
