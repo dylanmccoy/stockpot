@@ -1,0 +1,7 @@
+{"version": 1, "title": "Pancakes", "convention": "metric",
+ "ingredient_groups": [{"id": "g-batter", "title": "Batter"}],
+ "ingredients": [{"id": "i-flour", "text": "200 g flour", "group": "g-batter", "unresolved": false},
+                 {"id": "i-eggs", "text": "2 eggs", "group": null, "unresolved": true}],
+ "instruction_groups": [], "steps": [{"id": "s-whisk", "text": "Whisk.", "group": null, "optional": false},
+                                     {"id": "s-fry", "text": "Fry for 3 minutes.", "group": null, "optional": true}],
+ "engineering": null, "outputs": [{"id": "o-stack", "label": "Pancakes"}], "components": []}

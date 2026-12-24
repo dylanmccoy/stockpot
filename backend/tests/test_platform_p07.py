@@ -131,7 +131,8 @@ def test_household_edit_survives_upstream_time_change(world):
     proposal = refresh(client, alice, recipe).json()
     assert proposal["outcome"] == "proposed"
     fields = {field["field"]: field["status"] for field in proposal["preview"]["fields"]}
-    assert fields == {"title": "unchanged", "convention": "unchanged", "ingredients": "household",
+    assert fields == {"title": "unchanged", "servings": "unchanged", "total_minutes": "unchanged",
+                      "convention": "unchanged", "ingredients": "household",
                       "steps": "incoming", "engineering": "unchanged"}
     assert proposal["preview"]["conflicts"] == []
 
@@ -504,7 +505,7 @@ def saved_card(client, auth, remote, index, *cards):
     """Import a page of several cards and approve the one at `index`."""
     remote.body = "".join(cards).encode()
     draft = client.post("/api/imports/url", headers=auth, json={"operation_id": "first", "url": URL}).json()
-    if index:
+    if index != draft["evidence"]["selected"]:
         draft = client.post(f"/api/imports/{draft['id']}/candidate", headers=auth, json={
             "operation_id": "card", "draft_id": draft["draft_id"], "index": index}).json()
     done = client.post(f"/api/imports/{draft['id']}/approve", headers=auth, json={
@@ -600,7 +601,7 @@ def test_refresh_of_one_recipe_read_as_two_cards(world, index):
     recipe = saved_card(client, people["alice"], remote, index, twice("200 g sugar", "2 eggs", "Bake for 30 minutes"))
     found, title = checked(client, people["alice"], remote, recipe,
                            twice("180 g sugar", "3 eggs", "Bake for 40 minutes"))
-    assert (found["outcome"], title) == ("proposed", ["Cake", "Untitled import"][index])
+    assert (found["outcome"], title) == ("proposed", ["Untitled import", "Cake"][index])
 
 
 def test_refresh_of_two_copies_in_another_order(world):

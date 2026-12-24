@@ -205,7 +205,7 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
                            "presence": status, "stock_detail": stock_details(rows)})
             continue
         if choice.get("basis") == "usable" and not choice.get("state"):
-            result.append({**base, "status": "unknown", "stock_detail": stock_details(rows)})
+            result.append({**base, "status": "unknown", "on_hand": _on_hand(rows), "stock_detail": stock_details(rows)})
             continue
         state = key(choice.get("state") or "")
         form = key(choice.get("form_constraint") or "")
@@ -232,7 +232,9 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
         target = compatible[0][1] if compatible else preferred_unit(choice, convention)
         need, estimate, conversion = converted(choice, target, convention, facts, context)
         if not need:
-            result.append({**base, "status": "unknown", "stock_detail": stock_details(rows)})
+            # “To taste” is content with any that fits. An amount that cannot be compared is not.
+            some = _on_hand(rows, None if bounds(choice["amount"]) or choice["amount"].get("sum") else state_matches)
+            result.append({**base, "status": "unknown", "on_hand": some, "stock_detail": stock_details(rows)})
             continue
         resources = []
         accepted = []
@@ -252,6 +254,17 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
             "estimated": estimate, "uncertain_stock": uncertain, "stock_detail": stock_details(rows),
             "package_size": package_size(choice, convention, target)})
     return result
+
+
+def _on_hand(rows, enough=None):
+    """What a counted food's balances say about a need that has no amount in their units: some, none or unclear.
+
+    `enough` tells which balances settle such a need whatever they hold. Without it none does.
+    """
+    held = [row for row in rows if row["stale"] or F(row["value"]) > 0]
+    if enough and any(enough(row) for row in held if not row["stale"]):
+        return "some"
+    return "unclear" if held else "none"
 
 
 def stock_details(rows):
@@ -298,7 +311,7 @@ def penalty(status, fraction):
 
 def allocation_order(items, group):
     def constraint(i):
-        options = items[i]["options"]
+        options = items[i].get("offered") or items[i]["options"]
         return (items[i]["optional"], len(options),
                 min((len(o.get("resources", [])) for o in options), default=0), i)
     return sorted(group, key=constraint)
@@ -438,6 +451,8 @@ class Part:
     scope: dict = field(default_factory=dict)
     # The foods were settled when cooking started. One that no longer fits its line is unresolved, not refused.
     settled: bool = False
+    # A food to stay with, by requirement, while its line accepts it. The line keeps its turn at the stock.
+    keeping: dict = field(default_factory=dict)
 
 
 def check(c, actor, document, plan, reserved=None, purchases=()):
@@ -471,6 +486,22 @@ def _might_cover(option):
 def _holds_some(option):
     return any(row["value"] != "out" if row["unit"] == "presence" else F(row["value"]) > 0
                for row in option.get("stock_detail", []))
+
+
+def _left(item, option):
+    """Whether any of a counted food is left when its need cannot be counted, over every food the line accepts.
+
+    As in `_at_best`, an author's alternative that nobody can tell leaves doubt, and a food that only satisfies
+    one does when some is on hand.
+    """
+    if option.get("mode") != "quantity" or option.get("need"):
+        return None
+    found, named = set(), set()
+    for each in item["eligible"] or item["options"]:
+        doubt = _holds_some(each) or _might_cover(each) and each["choice_id"] not in named
+        found.add(each.get("on_hand") or ("unclear" if doubt else "none"))
+        named.add(each["choice_id"])
+    return next(word for word in ("some", "unclear", "none") if word in found)
 
 
 def _at_best(item):
@@ -570,7 +601,9 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
         # Omitted lines never compete for stock.
         if not options:
             options = [{"choice_id": selected["choice_id"], "food_id": None, "food": req["food"], "status": "unresolved"}]
-        yield {"req": req, "scope": part.scope, "optional": req["optional"], "options": options,
+        offered = options
+        kept = [o for o in eligible if o["food_id"] == part.keeping[req["id"]]] if req["id"] in part.keeping else []
+        yield {"req": req, "scope": part.scope, "optional": req["optional"], "options": kept or offered, "offered": offered, "kept": bool(kept),
                "eligible": eligible, "all_options": all_options, "preference": preference}
 
 
@@ -623,7 +656,8 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
             low_short = evaluate(lowest, least_left)[1]
             least_left = consume(lowest, least_left, resource_order)
             low_short = min(low_short or F(0), need[0] * missing[i])
-        if status == "short" and not low_short or status == "out" and missing[i] < 1:
+        # Another food may do for a part of the line. Only a kept food stays the answer then.
+        if status == "short" and not low_short or status == "out" and missing[i] < 1 and not (item["kept"] and missing[i]):
             status = "unknown"
         if status != "short" and need:
             low_short = F(0)
@@ -638,6 +672,8 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
                "approximate": bool(option.get("estimated")),
                "estimated": bool(option.get("estimated") or (need and need[0] != need[1])),
                "stock_detail": option.get("stock_detail", []),
+               # How the food is tracked, and for a counted one without `needed` whether any is left.
+               "mode": option.get("mode"), "on_hand": _left(item, option),
                "quantity_unverified": status == "available" and
                    (req["amount"].get("kind", "measured") == "measured"),
                "options": list(option_rows.values())}

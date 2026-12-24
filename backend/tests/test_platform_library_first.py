@@ -20,7 +20,7 @@ def site(ingredients, steps, visible, directions=("Stir",), title="Stew", name="
 
 def read(raw, origin=None):
     doc, evidence = extract_cards(raw, "text/html", origin)
-    return doc, evidence["candidates"][0]
+    return doc, evidence["candidates"][evidence["selected"]]
 
 
 def texts(lines):
@@ -170,11 +170,25 @@ def test_library_failure_leaves_the_page_data(monkeypatch):
     assert texts(read(site(["Rice"], STIR, []))[0]["ingredients"]) == ["Rice"]
 
 
-def test_complete_recipe_with_page_data_is_the_first_candidate():
+def test_complete_recipe_with_page_data_is_selected_first():
     notes = b"<h1>About rice</h1><h2>Ingredients</h2><li>Use long grain</li><h2>Directions</h2><li>Rinse</li>"
     doc, evidence = extract_cards(notes + site(["1 cup rice"], STIR, ["1 cup rice"]), "text/html")
     assert doc["title"] == "Stew"
-    assert [x["title"] for x in evidence["candidates"]] == ["Stew", "About rice"]
+    assert ([x["title"] for x in evidence["candidates"]], evidence["selected"]) == (["About rice", "Stew"], 1)
+
+
+def test_a_whole_recipe_after_fifty_cards_is_still_offered():
+    notes = b"".join(b"<h1>Note %d</h1><h2>Ingredients</h2><li>Use grain %d</li>" % (n, n) for n in range(60))
+    doc, evidence = extract_cards(notes + site(["1 cup rice"], STIR, ["1 cup rice"]), "text/html")
+    assert (doc["title"], len(evidence["candidates"]), evidence["selected"]) == ("Stew", 50, 49)
+
+
+def test_only_data_of_the_same_recipe_fills_in_missing_steps():
+    def steps(*visible):
+        return read(site(["1 cup flour", "2 eggs"], STIR, visible, directions=[]))
+    assert texts(steps("1 cup flour", "4 eggs")[0]["steps"]) == ["Stir"]
+    doc, card = steps("2 cups flour", "4 eggs")
+    assert doc["steps"] == [] and card["conflicts"][-1] == {"field": "steps", "visible": [], "structured": ["Stir"]}
 
 
 def test_a_line_from_the_data_still_finds_what_the_page_said():
