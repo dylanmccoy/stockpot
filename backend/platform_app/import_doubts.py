@@ -271,6 +271,7 @@ def reasons(draft, evidence, media_type, *, earlier):
             page and _LEADS_ON.fullmatch(line["text"]) for line in draft["steps"]) or page and any(map(_POINTS.search, lines)),
         "tools_among_ingredients": page and (any(map(page_lines.names_tools, _sections(draft))) or any(
             card_lines.key(line["text"]) in (chosen.get("perhaps_tools") or ()) for line in draft["ingredients"])),
+        "numbers_before_steps": page and page_lines.perhaps_numbered(draft["steps"]),
         "steps_run_together": bool(chosen.get("steps_run_together")) and len(draft["steps"]) == 1,
         "repeated_lines": any(_repeats(draft[field]) > 1 for field in FIELDS),
     }

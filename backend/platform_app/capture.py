@@ -109,6 +109,7 @@ class Blocks(HTMLParser):
         self.list_count = 0
         self.buttons = 0  # The buttons that are open in a list item.
         self.captions = 0  # The picture captions that are open.
+        self.blocks = []  # The blocks that are open, by tag.
         self.ignored = []
 
     def flush(self):
@@ -120,7 +121,7 @@ class Blocks(HTMLParser):
             if len(self.spans) >= MAX_SPANS:
                 raise ValueError("Too many source blocks")
             kind = "item" if self.items and self.kind != "heading" else self.kind
-            self.spans.append({"locator": len(self.spans), "kind": kind, "text": value,
+            self.spans.append({"locator": len(self.spans), "kind": kind, "text": value, "tag": self.blocks[-1] if self.blocks else "",
                                **({"level": self.level} if self.level else {}),
                                **({"list": self.lists[-1]} if kind == "item" and self.lists else {}),
                                **({"item": self.items[-1]} if kind == "item" and self.items else {}),
@@ -147,6 +148,10 @@ class Blocks(HTMLParser):
                 self.items.append(self.item_count)
             self.kind = "heading" if re.fullmatch(r"h[1-6]", tag) else "item" if tag == "li" else "text"
             self.level = int(tag[1]) if re.fullmatch(r"h[1-6]", tag) else None
+            if self.blocks[-1:] == ["p"]:
+                self.blocks.pop()  # Another block ends a paragraph.
+            if tag != "br":
+                self.blocks.append(tag)
         elif tag in CELLS:
             self.parts.append(" ")
         elif tag == "figcaption":
@@ -163,6 +168,8 @@ class Blocks(HTMLParser):
             return
         if tag in BLOCKS:
             self.flush()
+            if tag in self.blocks:
+                del self.blocks[len(self.blocks) - 1 - self.blocks[::-1].index(tag):]
             if tag in {"ul", "ol"} and self.lists:
                 self.lists.pop()
             if tag == "li" and self.items:

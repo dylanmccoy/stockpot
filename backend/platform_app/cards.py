@@ -543,7 +543,13 @@ def lines_missing(doc, lines, pairs, settled, tools, spans):
         after += [text for conflict in conflicts for text in (*conflict["visible"], *conflict["structured"])]
     keys = [card_lines.key(line["text"]) for merged, _ in settled for field in LINE_FIELDS for line in merged[field]]
     everything = "".join(keys)
-    for field in LINE_FIELDS:
+    # A card can go on to the end of its page, so look only around the lines that the recipe has.
+    own = {field: {locator for line in lines[field] for locator in line.locators if (
+        said := card_lines.key(line.text)) in keys or len(said) >= 20 and said in everything} for field in LINE_FIELDS}
+    here = [line["text"] for merged, _ in settled for field in LINE_FIELDS for line in merged[field]]
+    if any(own["ingredients"] & set(line.locators) and page_lines.lost_amount(spans, line) for line in lines["ingredients"]):
+        return True
+    for field, other in zip(LINE_FIELDS, reversed(LINE_FIELDS)):
         steps = field == "steps"
         told = [line["text"] for line in doc[field]]
         kept = {card_lines.key(line["text"]) for (data, *_), _ in pairs for line in data[field]}
@@ -554,10 +560,8 @@ def lines_missing(doc, lines, pairs, settled, tools, spans):
         often = Counter(card_lines.key(line.text) for line in lines[field])
         theirs = [line.text for line in page_lines.without_tools(lines[field]) if not shown & set(line.locators)
                   and not (steps and page_lines.around(line.text, often[card_lines.key(line.text)]))]
-        # A card can go on to the end of its page, so look only around the lines that the recipe has.
-        own = [line for line in lines[field] if (said := card_lines.key(line.text)) in keys or len(said) >= 20 and said in everything]
-        near = page_lines.beside(spans, own, steps=steps)
-        if page_lines.left_out([*ours, *theirs, *near], after, tools=tools, counting=page_lines.counting(told) if steps else ()):
+        near = page_lines.beside(spans, own[field], own[other], steps=steps)
+        if page_lines.lacks(near, here, after) or page_lines.left_out([*ours, *theirs], after, tools=tools):
             return True
     return False
 
@@ -707,6 +711,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
         warnings.append("Steps are missing")
     if any(doc is first for doc in shortened):
         warnings.append(f"Only the first {STEP_LIMIT} steps were read")
-    return first, {**evidence, "warnings": warnings, "version": VERSION, "candidates": candidates,
+    spans = [{name: value for name, value in span.items() if name != "tag"} for span in evidence["spans"]]  # Only for `beside`.
+    return first, {**evidence, "spans": spans, "warnings": warnings, "version": VERSION, "candidates": candidates,
                                        "selected": selected, "structured_sources": structured_sources,
                                        "snapshot": hashlib.sha256(raw).hexdigest()}

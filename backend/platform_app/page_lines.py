@@ -273,8 +273,8 @@ def section(heading):
 def _as_the_data_says(texts, page, *, items, steps, behind=()):
     """The lines of a list that only its likeness to the data found, so its parts can be badly divided.
 
-    A line that says less than its data, or more beside an amount that is the same, stands for the data. What stays
-    different is another amount, an amount that the data lacks, a list item that the data does not have, and the text
+    A line that says less than its data, or other words beside the same amounts, stands for the data. What stays
+    different is an amount that the data lacks, a list item that the data does not have, and the text
     `behind` the list that the data has in its last step.
     """
     result, done = [], 0
@@ -316,10 +316,12 @@ def _amounts(text):
 
 
 def _differs(told, shown):
+    """Whether a line of the page has another amount than its data, or one more, such as "plus 20 g for dusting"."""
     ours, theirs = _amounts(told), _amounts(shown)
     # "500 carrots" can be "500 g carrots" on the page.
     units = [card_lines.UNIT.search(card_lines.plain(text)) for text in (told, shown)]
-    return bool(ours - theirs and theirs - ours) or not ours and bool(theirs) or bool(ours and ours == theirs and units[1] and not units[0])
+    more = theirs - ours and (ours - theirs or not ours or numbers(told)[0] == numbers(shown)[0])
+    return bool(more) or bool(ours and ours == theirs and units[1] and not units[0])
 
 
 def _hits(spans, texts, *, steps, taken):
@@ -738,12 +740,24 @@ def counting(texts):
 
 
 def without_numbers(lines):
-    """The steps without their own numbers, when these count from 1 to the last step or the one before it."""
-    found = [LINE_NUMBER.match(each["text"]) for each in lines]
-    count = next((n for n, each in enumerate(found) if not each or int(each[1]) != n + 1), len(found))
-    if count < 3 or count < len(lines) - 1 or any(found[count:]):
+    """The steps without their own numbers, such as "1. " or "2) ", when these count from 1 to the last step or the one
+    before it. A number with only a space behind it can be an amount and stays."""
+    found = _counted(lines)
+    if not found or any(each and not re.search(r"[.):]", each[0][each.end(1) - each.start():]) for each in found):
         return lines
     return [{**line, "text": line["text"][each.end():]} if each else line for line, each in zip(lines, found)]
+
+
+def perhaps_numbered(lines):
+    """Whether "1 Mix it" and "2 Bake it" may be step numbers. "1 egg goes in" and "2 cups go in" are amounts."""
+    return any(each and not line["text"][each.end()].islower() for line, each in zip(lines, _counted(lines)))
+
+
+def _counted(lines):
+    """What stands before each step, when that counts up from 1 to the last step or the one before it. Otherwise nothing."""
+    found = [LINE_NUMBER.match(each["text"]) for each in lines]
+    count = next((n for n, each in enumerate(found) if not each or int(each[1]) != n + 1), len(found))
+    return [] if count < 3 or count < len(lines) - 1 or any(found[count:]) else found
 
 
 LINE_NUMBER = re.compile(r"\W*(\d{1,2})(?:\s*[.):]\s*|\s+)(?=[^\W\d_])")
@@ -811,7 +825,7 @@ def run_together(steps):
 
 # Nothing goes missing without a word
 
-def left_out(before, after, *, tools, counting: Collection[str] = ()):
+def left_out(before, after, *, tools):
     """Whether a line that was taken out is neither elsewhere in the recipe nor surely no line of it.
 
     `before` are the texts that were taken out, and `after` all that the recipe or its doubts say.
@@ -823,37 +837,86 @@ def left_out(before, after, *, tools, counting: Collection[str] = ()):
         words, amounts = set(card_lines.tokens(text)), set(numbers(text))
         return key(text) in everything or any(words <= line and amounts <= own for line, own in said)
     before = [text[lead.end():] or text if (lead := NAME.match(text)) and not is_there(text) else text for text in before]
-    return any(not (is_step_number(text, counting) or not _letters(text) or ADVERTISEMENT.fullmatch(text) or OF_THE_LIST.fullmatch(text)
-                    or METHOD.fullmatch(text.strip(" :")) or card_lines.FURNITURE.fullmatch(card_lines.plain(text).strip())
-                    or key(text) in tools or is_there(text)) for text in before)
+    return any(not (is_none(text) or key(text) in tools or is_there(text)) for text in before)
 
 
-def beside(spans, lines, *, steps):
-    """The texts between and behind these lines of the page that look like more of the recipe but are in no list."""
-    own = {locator for each in lines for locator in each.locators}
+def beside(spans, own, others, *, steps):
+    """The texts that stand where the page has the lines of this field: between two of them, or next to them in the same
+    kind of block without a heading between. What they say does not count, only their place.
+
+    `own` are the locators of these lines, and `others` those of the other field, where the look around ends.
+    """
     if not own:
         return []
-    last, found = max(own), []
+    first, last = min(own), max(own)
     listed = 2 * sum(spans[n]["kind"] == "item" for n in own) > len(own)
-    for span in spans[min(own):last + 1 + NEAR]:
-        place, text = span["locator"], span["text"][:card_lines.LONGEST]
-        if place > last and (span["kind"] == "heading" or heads_tools(text) or card_lines.OTHER_SECTION.search(text)):
-            break
-        if span["kind"] != "text" or place in own or span.get("button") or span.get("caption"):
-            continue
-        words = len(wording(text))
-        if steps:
-            # On the pages measured, text behind a list of steps was a note, unless it had a number.
-            if words >= 5 and text.rstrip()[-1] in ".!" and (place < last or not listed or LINE_NUMBER.match(text)):
-                found.append(text)
-            elif place > last and not names_section(text):
-                break
-        elif names_section(text) and place + 1 in own or (
-                numbers(text) and 0 < words <= 6 and _letters(MINUTES.sub("", text)) and FOOD.fullmatch(card_lines.plain(text).strip())):
-            found.append(text)
-    # A table or a second view can say a line again, with more around it.
-    known = [own for each in lines if len(own := key(each.text)) >= 5]
-    return [text for text in found if not any(own in key(text) for own in known)]
+    tags = {spans[n]["tag"] for n in own if (spans[n]["kind"] == "item") == listed}
+    lists = {spans[n].get("list") for n in own}  # Loose text is in none.
+
+    def ends(span):
+        return span["kind"] == "heading" or heads_tools(span["text"]) or len(span["text"]) <= 60 and card_lines.OTHER_SECTION.search(span["text"])
+
+    def next_to(places, behind):
+        for place in places:
+            span = spans[place]
+            if place in others or ends(span):
+                return
+            alike = (span["kind"] == "item") == listed and span["tag"] in tags and (
+                span.get("list") in lists or card_lines.may_belong(span["text"], None, steps=steps))
+            # Other text behind the lines is most often a note, unless it has a number or is a sentence behind loose steps.
+            text = span["text"][:card_lines.LONGEST]
+            other = behind and span["kind"] == "text" and (
+                LINE_NUMBER.match(text) or not listed and len(wording(text)) >= 5 and text.rstrip()[-1] in ".!"
+                if steps else FOOD.fullmatch(card_lines.plain(text[:200]).strip()))
+            if alike or other:
+                yield span
+    around = [*next_to(range(first - 1, max(-1, first - 1 - NEAR), -1), False), *spans[first:last + 1],
+              *next_to(range(last + 1, min(len(spans), last + 1 + NEAR)), True)]
+    return [(span["text"][:card_lines.LONGEST], span["locator"] in own | others) for span in sorted(around, key=lambda span: span["locator"])
+            if span["kind"] != "heading" and not span.get("button") and not span.get("caption")]
+
+
+def lacks(found, lines, names):
+    """Whether one of the texts that `beside` found may be a line of the recipe that it does not have. `lines` are the
+    recipe's lines in order, and `names` its other texts.
+
+    A text can be several of its lines, and several short texts one line.
+    """
+    names = {key(name) for name in names}
+    bags = {bag(text) for text in lines}
+    keys = [own for text in lines if (own := key(text))]
+    starts = {}
+    for n, own in enumerate(keys):
+        starts.setdefault(own[:2], []).append(n)
+    left = WORK
+
+    def is_said(text):
+        nonlocal left
+        own = key(text)
+        if own in names or bag(text) in bags:
+            return True
+        near = [*starts.get(own[:2], ()), *starts.get(own[:1], ())]
+        left -= len(near)
+        return left > 0 and any(card_lines.makes_up(own, keys[n:n + 20]) for n in near)
+
+    def is_part(n):
+        return any(is_said(" ".join(text for text, _ in found[start:end])) for start in range(max(0, n - 3), n + 1)
+                   for end in range(n + 1, start + 5) if all(len(text) <= 300 for text, _ in found[start:end]))
+    return any(not (known or is_none(text) or not _letters(MINUTES.sub("", text)) or is_said(text)
+                    or is_said(LINE_NUMBER.sub("", GLUED_NUMBER.sub("", text), count=1)) or is_part(n))
+               for n, (text, known) in enumerate(found))
+
+
+def lost_amount(spans, each):
+    """Whether the page has an amount in this ingredient that the line, in the words of its data, has not."""
+    shown = " ".join(line_text(repaired(spans[n]["text"])) for n in each.locators)
+    return bool(_amounts(shown).keys() - _amounts(each.text).keys())
+
+
+def is_none(text):
+    """Whether a text is surely no line of a recipe, such as "Step 2" or "Advertisement"."""
+    return (is_step_number(text) or not _letters(text) or ADVERTISEMENT.fullmatch(text) or OF_THE_LIST.fullmatch(text)
+            or METHOD.fullmatch(text.strip(" :")) or card_lines.FURNITURE.fullmatch(card_lines.plain(text).strip()))
 
 
 # "2 eggs", "150 g cream" and "Olive oil (1 tbsp)". "Serves 4" and "Calories 193kcal" are none.

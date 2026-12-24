@@ -250,6 +250,60 @@ def test_what_the_page_has_and_the_import_lacks_makes_it_wait(heads):
         assert icing.sections() == [(None, FLOUR), ("For the icing:", SALT)] or not icing.clear
 
 
+MORE = [*FOODS, "50 g sugar"]
+METHOD = ["Mix the flour, salt and sugar with 2 eggs.", "Knead the dough well for a while.", "Let it rest under a cloth."]
+
+
+@pytest.mark.parametrize("tag", ["p", "div", "br"])
+@pytest.mark.parametrize("extra", ["Bake the bun.", "Bake the bun for 20 minutes", "2 eggs", "Butter",
+                                   "100 g dark chocolate, chopped and melted in a bowl"])
+def test_the_place_of_a_line_makes_the_import_wait_and_not_its_words(tag, extra):
+    def loose(lines):
+        return "<div>" + "<br>".join(lines) + "</div>" if tag == "br" else "".join(f"<{tag}>{each}</{tag}>" for each in lines)
+
+    def reads(foods, steps):
+        return Import(page(data(MORE, METHOD), loose(foods), loose(steps), heads=("Zutaten", "Zubereitung")))
+    assert reads(MORE, METHOD).clear
+    for at in range(len(MORE) + 1):
+        assert not reads([*MORE[:at], extra, *MORE[at:]], METHOD).clear
+        assert not reads(MORE, [*METHOD[:at], extra, *METHOD[at:]]).clear
+    assert not reads(MORE, [*METHOD, "Shape the bun.", BAKE]).clear
+    for foods, steps in (([*MORE], [*METHOD, "<blockquote>Let the bun cool on a rack.</blockquote>"]), ([*MORE, "<blockquote>2 eggs</blockquote>"], METHOD)):
+        assert not reads(foods, steps).clear
+
+
+def test_a_second_amount_on_the_page_is_not_lost():
+    for line in ("200 g flour, plus 20 g for dusting", "20 g butter and 200 g flour"):
+        for foods in ([line, *MORE[1:]], "".join(f"<p>{each}</p>" for each in [line, *MORE[1:]])):
+            assert not Import(page(data(MORE, METHOD), foods, METHOD, heads=DUTCH)).clear
+
+
+@pytest.mark.parametrize("foods,steps", [
+    (["1 egg", "2 cups flour", "3 spoons sugar"], ["1 egg goes in first.", "2 cups of flour go in next.", "3 spoons of sugar go in last."]),
+    (["1 Ei", "2 Becher Mehl", "3 Löffel Zucker"], ["1 Ei kommt zuerst.", "2 Becher Mehl kommen dazu.", "3 Löffel Zucker kommen zuletzt."])])
+def test_amounts_that_count_up_are_no_step_numbers(foods, steps):
+    for more in ([], [BAKE]):
+        assert Import(page(data(foods, [*steps, *more]), foods, [*steps, *more])).steps == [*steps, *more]
+
+
+def test_numbers_that_may_be_amounts_stay_and_make_the_import_wait():
+    for steps in ([f"{n} {each}" for n, each in enumerate(METHOD, 1)], ["1 Ei kommt zuerst.", "2 Becher Mehl kommen dazu.", "3 Löffel Zucker kommen zuletzt."]):
+        read = Import(page(data(MORE, steps), MORE, steps))
+        assert read.steps == steps and "numbers_before_steps" in read.reasons
+    for steps in ([f"{n}. {each}" for n, each in enumerate(METHOD, 1)], [f"{n}) {each}" for n, each in enumerate(METHOD, 1)]):
+        read = Import(page(data(MORE, steps), MORE, steps))
+        assert read.steps == METHOD and read.clear
+    amounts = ["1 egg goes in first.", "2 cups of flour go in next.", "3 spoons of sugar go in last."]
+    foods = ["1 egg", "2 cups flour", "3 spoons sugar"]
+    assert Import(page(data(foods, amounts), foods, amounts)).clear
+
+
+def test_counting_words_between_steps_are_not_lost():
+    steps = [MIX, "Repeat 1.", "Knead the dough well for a while.", "Repeat 2.", BAKE]
+    read = Import(page(data(FOODS, steps), FOODS, steps))
+    assert read.steps == steps or not read.clear
+
+
 def test_a_short_step_or_a_name_with_a_colon_stays():
     for short in ("Repeat 3.", "Bake 20.", "Gas 6.", "Makes 12."):
         steps = [MIX, short, BAKE]
@@ -385,7 +439,7 @@ def test_a_word_for_tools_never_takes_food_away():
     told = data(foods, steps)
     for between in ("<p>Equipment</p><p>You need a bowl.</p><p>For the topping</p>", "<div>Tools</div><p>A bowl.</p>"):
         read = Import(page(told, items(foods[:2]) + between + items(foods[2:]), steps))
-        assert read.foods == foods and read.reasons == ["tools_among_ingredients"]
+        assert read.foods == foods and "tools_among_ingredients" in read.reasons
     needed = Import(page(told, items(foods[:2]) + "<h3>Voor de saus</h3>" + items(foods[2:]), steps, heads=("Benodigdheden", "Bereiding")))
     assert needed.foods == foods
 
