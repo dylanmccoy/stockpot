@@ -1,28 +1,33 @@
 """Platform SQLite backup, status, validation and staged restore.
 
-Uses SQLite's online backup API via hidden temp files, verifies the same schema definitions
-as startup, integrity, foreign keys and every compressed source_blobs SHA-256 digest before publishing or
-staging a restore. Never restores over an existing/live database path.
+Uses SQLite's online backup API via hidden temp files, verifies the complete definitions of the file's
+version, integrity, foreign keys and every compressed source_blobs SHA-256 digest before publishing or
+staging a restore. Never restores over an existing/live database path. Takes this version and earlier ones.
 Automated retention expiry is intentionally deferred to P31 (policy is indefinite).
 """
 
 from __future__ import annotations
 
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
+import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import sqlite3
+import time
 from typing import Any
 import zlib
 
+from platform_app import build
 from platform_app.capture import MAX_BYTES
-from platform_app.database import open_read_only
-from platform_app.schema import SchemaError
+from platform_app.database import is_other_version, open_known
+from platform_app.schema import SchemaError, discard, side_files
 
 MANIFEST_SCHEMA_VERSION = 1
 RETENTION_POLICY = "indefinite"
+WAIT_FOR_ANOTHER = 30
 
 
 class BackupError(Exception):
@@ -31,6 +36,14 @@ class BackupError(Exception):
 
 class RestoreError(Exception):
     """A validation or staged restore failed; target was not modified."""
+
+
+class FolderInUse(BackupError):
+    """Another backup or restore is still writing to the folder."""
+
+
+class TargetInUse(RestoreError):
+    """The path to restore to holds something already."""
 
 
 def _sha256_file(path: Path) -> tuple[str, int]:
@@ -54,9 +67,9 @@ def _safe_snapshot_path(manifest_dir: Path, filename: str) -> Path:
 
 
 def _open_compatible(db_path: Path) -> sqlite3.Connection:
-    """Open a current platform file read-only, naming the file and next step when it is incompatible."""
+    """Open a file of a known version read-only, naming the file and next step when it is incompatible."""
     try:
-        return open_read_only(db_path)
+        return open_known(db_path)[0]
     except SchemaError as exc:
         raise RestoreError(
             f"Incompatible platform schema in {db_path.name}: {exc}. Use the build that created it."
@@ -65,7 +78,7 @@ def _open_compatible(db_path: Path) -> sqlite3.Connection:
         raise RestoreError(f"Cannot open SQLite snapshot {db_path.name}: {exc}") from exc
 
 
-def _inspect_sqlite(db_path: Path) -> dict[str, Any]:
+def inspect(db_path: Path) -> dict[str, Any]:
     """Validate the schema, integrity, foreign keys, and every source blob digest read-only."""
     conn = _open_compatible(db_path)
     try:
@@ -163,10 +176,49 @@ def _create_private_temp(path: Path) -> None:
     os.close(fd)
 
 
+def sync(path: Path) -> None:
+    """Wait until a file, or the names in a folder, are on the disk."""
+    handle = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+
+
 def _publish_no_replace(tmp_path: Path, final_path: Path) -> None:
     """Atomically publish tmp_path at final_path without overwriting any existing file or symlink."""
     os.link(tmp_path, final_path)
     tmp_path.unlink(missing_ok=True)
+
+
+@contextmanager
+def _only_writer(folder: Path):
+    """Hold the folder, so that every unfinished file in it was left by a run that is gone."""
+    handle = os.open(folder, os.O_RDONLY)
+    try:
+        deadline = time.monotonic() + WAIT_FOR_ANOTHER
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError as exc:
+                if time.monotonic() > deadline:
+                    raise FolderInUse(f"in use: {folder}. Another backup or restore is still writing to it") from exc
+                time.sleep(0.1)
+        yield
+    finally:
+        os.close(handle)
+
+
+def _delete_unfinished(folder: Path) -> None:
+    """Remove what killed backups left. Only for the one that holds the folder."""
+    for left in folder.glob(".platform-*.manifest.json.tmp"):
+        manifest = folder / left.name.removeprefix(".").removesuffix(".tmp")
+        if not manifest.exists():
+            manifest.with_name(manifest.name.replace(".manifest.json", ".sqlite")).unlink(missing_ok=True)
+        left.unlink()
+    for left in folder.glob(".platform-*.sqlite.tmp*"):
+        left.unlink()
 
 
 def create_platform_backup(
@@ -180,13 +232,24 @@ def create_platform_backup(
     dest_dir = Path(dest_dir)
     if not source_db.is_file():
         raise BackupError(f"Source database not found: {source_db}")
+    try:
+        made_by = build.current()
+        _open_compatible(source_db).close()  # Before the folder is made.
+    except (build.UnknownBuild, RestoreError) as exc:
+        raise BackupError(f"Backup of {source_db} failed: {exc}") from exc
 
     try:
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(dest_dir, 0o700)
+        if not dest_dir.is_dir():
+            dest_dir.mkdir(parents=True)
+            os.chmod(dest_dir, 0o700)
+        with _only_writer(dest_dir):
+            _delete_unfinished(dest_dir)
+            return _create(source_db, dest_dir, made_by, now)
     except OSError as exc:
         raise BackupError(f"Cannot prepare backup directory {dest_dir}: {exc}") from exc
 
+
+def _create(source_db: Path, dest_dir: Path, made_by: str, now: datetime | None) -> dict[str, Any]:
     ts = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     stamp = ts.strftime("%Y%m%dT%H%M%S%fZ")
     snapshot_name = f"platform-{stamp}.sqlite"
@@ -198,16 +261,16 @@ def create_platform_backup(
     if final_snapshot.exists() or final_snapshot.is_symlink() or final_manifest.exists() or final_manifest.is_symlink():
         raise BackupError(f"Backup archive already exists for timestamp {stamp}")
 
-    snapshot_published = False
     try:
         tmp_snapshot.unlink(missing_ok=True)
         tmp_manifest.unlink(missing_ok=True)
         _create_private_temp(tmp_snapshot)
         _online_copy(source_db, tmp_snapshot)
-        metadata = _inspect_sqlite(tmp_snapshot)
+        metadata = inspect(tmp_snapshot)
         snap_sha256, snap_size = _sha256_file(tmp_snapshot)
         manifest = {
             "schema_version": MANIFEST_SCHEMA_VERSION,
+            "build": made_by,
             "created_at": ts.isoformat(),
             "retention_policy": RETENTION_POLICY,
             "automated_expiry": False,
@@ -218,15 +281,16 @@ def create_platform_backup(
         }
         _create_private_temp(tmp_manifest)
         tmp_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        sync(tmp_manifest)
         # Publish snapshot first without overwriting, then manifest.
         _publish_no_replace(tmp_snapshot, final_snapshot)
-        snapshot_published = True
         _publish_no_replace(tmp_manifest, final_manifest)
+        sync(dest_dir)
     except (OSError, sqlite3.Error, RestoreError) as exc:
-        if snapshot_published:
-            final_snapshot.unlink(missing_ok=True)
-        tmp_snapshot.unlink(missing_ok=True)
-        tmp_manifest.unlink(missing_ok=True)
+        # Nobody else writes here meanwhile, and neither name existed. The manifest goes first, as it vouches for the other.
+        for left in (final_manifest, final_snapshot, tmp_manifest):
+            left.unlink(missing_ok=True)
+        discard(tmp_snapshot)
         raise BackupError(f"Backup of {source_db} failed: {exc}") from exc
 
     return {
@@ -250,14 +314,20 @@ def validate_backup_archive(manifest_path: Path | str) -> dict[str, Any]:
     if manifest.get("schema_version") != MANIFEST_SCHEMA_VERSION:
         raise RestoreError(f"Unsupported backup manifest schema_version: {manifest.get('schema_version')!r}")
 
+    made_by = manifest.get("build", "")
+    if not isinstance(made_by, str) or not made_by.isprintable():
+        raise RestoreError("Manifest build is not one line of text.")
     snapshot_path = _safe_snapshot_path(manifest_path.parent, manifest.get("snapshot_file", ""))
-    actual_sha, actual_size = _sha256_file(snapshot_path)
+    try:
+        actual_sha, actual_size = _sha256_file(snapshot_path)
+    except OSError as exc:
+        raise RestoreError(f"Cannot read {snapshot_path.name}: {exc}") from exc
     if actual_sha != manifest.get("snapshot_sha256") or actual_size != manifest.get("byte_size"):
         raise RestoreError(
             f"Snapshot digest/size mismatch for {snapshot_path.name}"
         )
 
-    metadata = _inspect_sqlite(snapshot_path)
+    metadata = inspect(snapshot_path)
     for key in (
         "platform_db_version",
         "table_counts",
@@ -336,6 +406,39 @@ def backup_status(dest_dir: Path | str) -> dict[str, Any]:
     }
 
 
+def newest_good_archive(folder: Path, now: datetime):
+    """The newest archive that can be restored and its age, with why each newer one cannot.
+
+    Nothing expires, so it reads no further than the first good one. Each problem is the manifest, whether the
+    archive is damaged, and the reason. The other ones are of an unknown version or dated in the future.
+    """
+    problems = []
+    for manifest_path in sorted(folder.glob("platform-*.manifest.json"), reverse=True):
+        try:
+            archive = validate_backup_archive(manifest_path)
+            age = now - datetime.fromisoformat(archive["manifest"]["created_at"])
+        except RestoreError as exc:
+            unknown = isinstance(exc.__cause__, SchemaError) and is_other_version(exc.__cause__)
+            problems.append((manifest_path, not unknown, str(exc)))
+        except (KeyError, TypeError, ValueError):
+            problems.append((manifest_path, True, "Backup manifest has no usable created_at."))
+        else:
+            if age.total_seconds() >= 0:
+                return archive, age, problems
+            problems.append((manifest_path, False, "It is dated in the future, so its age is unknown."))
+    return None, None, problems
+
+
+def _refuse_used(target_path: Path) -> None:
+    if target_path.exists() or target_path.is_symlink():
+        raise TargetInUse(
+            f"Refusing to restore over existing path {target_path}; choose a new staged path."
+        )
+    if leftovers := side_files(target_path):
+        raise TargetInUse(f"Refusing to restore beside {leftovers[0]}, which belongs to an earlier file and would "
+                          "damage the restored one. Move it away or choose another path.")
+
+
 def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[str, Any]:
     """Validate and restore a backup into a NEW staged path (never over an existing/live DB).
 
@@ -343,21 +446,34 @@ def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[st
     cancels open join codes, because one may have been used since the backup.
     """
     target_path = Path(target_path)
-    if target_path.exists() or target_path.is_symlink():
-        raise RestoreError(
-            f"Refusing to restore over existing path {target_path}; choose a new staged path."
-        )
+    _refuse_used(target_path)
 
     validated = validate_backup_archive(manifest_path)
     snapshot_path: Path = validated["snapshot_path"]
     try:
         target_path.parent.mkdir(parents=True, exist_ok=True)
+        with _only_writer(target_path.parent):
+            _refuse_used(target_path)
+            cleared_sessions = _stage(snapshot_path, target_path)
     except OSError as exc:
         raise RestoreError(f"Cannot create staged restore directory {target_path.parent}: {exc}") from exc
 
+    return {
+        "target_path": str(target_path),
+        "manifest": validated["manifest"],
+        "cleared_sessions": cleared_sessions,
+        "platform_db_version": validated["metadata"]["platform_db_version"],
+        "table_counts": validated["metadata"]["table_counts"],
+        "categories": validated["metadata"]["categories"],
+        "unique_artifact_count": validated["metadata"]["unique_artifact_count"],
+    }
+
+
+def _stage(snapshot_path: Path, target_path: Path) -> int:
+    """Put a copy that nobody is signed in to at an unused path. Returns how many sessions it ended."""
     tmp_path = target_path.parent / f".{target_path.name}.tmp"
     try:
-        tmp_path.unlink(missing_ok=True)
+        discard(tmp_path)
         _create_private_temp(tmp_path)
         _online_copy(snapshot_path, tmp_path)
         conn = sqlite3.connect(tmp_path, timeout=30)
@@ -369,17 +485,12 @@ def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[st
             conn.commit()
         finally:
             conn.close()
-        _inspect_sqlite(tmp_path)
+        inspect(tmp_path)
         _publish_no_replace(tmp_path, target_path)
+        with suppress(OSError):  # The file is there, whatever this says.
+            sync(target_path.parent)
     except (OSError, sqlite3.Error, RestoreError) as exc:
-        tmp_path.unlink(missing_ok=True)
+        discard(tmp_path)
         raise RestoreError(f"Staged restore failed: {exc}") from exc
 
-    return {
-        "target_path": str(target_path),
-        "cleared_sessions": cleared_sessions,
-        "platform_db_version": validated["metadata"]["platform_db_version"],
-        "table_counts": validated["metadata"]["table_counts"],
-        "categories": validated["metadata"]["categories"],
-        "unique_artifact_count": validated["metadata"]["unique_artifact_count"],
-    }
+    return cleared_sessions
