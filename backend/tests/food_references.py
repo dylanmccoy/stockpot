@@ -116,6 +116,7 @@ NO_FOOD_ID = {
     "prompt_exchanges": "id state prompt_version prompt_sha256 draft_format created_at updated_at",
     "purchase_defaults": "unit state basis size",
     "recipe_diagram_layouts": "rows widths",
+    "recipe_pictures": "media_type origin drawing updated_at",
     "recipe_view_overrides": "format",
     "recipe_view_preferences": "format",
     "recipes": "id",

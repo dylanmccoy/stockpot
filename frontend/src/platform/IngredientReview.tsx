@@ -584,6 +584,23 @@ function clearFoodEvidence(choice: Choice): Choice {
   };
 }
 
+/** The draft lists hold what is typed, so spaces and blank entries go only when applied. */
+function withoutBlanks(draft: Interpretation): Interpretation {
+  const clean = (list: string[]) =>
+    list.map((entry) => entry.trim()).filter(Boolean);
+  return {
+    ...draft,
+    unresolved: clean(draft.unresolved),
+    requirements: draft.requirements.map((r) => ({
+      ...r,
+      choices: r.choices.map((choice) => ({
+        ...choice,
+        preparation: clean(choice.preparation),
+      })),
+    })),
+  };
+}
+
 export function IngredientReview({
   line,
   onApply,
@@ -663,7 +680,7 @@ export function IngredientReview({
               onChange={(e) =>
                 setDraft({
                   ...draft,
-                  unresolved: e.target.value.split("\n").filter(Boolean),
+                  unresolved: e.target.value.split("\n"),
                 })
               }
             />
@@ -888,9 +905,7 @@ export function IngredientReview({
                         onChange={(e) =>
                           change({
                             ...choice,
-                            preparation: e.target.value
-                              .split(",")
-                              .map((s) => s.trim()),
+                            preparation: e.target.value.split(","),
                           })
                         }
                       />
@@ -1235,7 +1250,7 @@ export function IngredientReview({
             type="button"
             onClick={() => {
               onApply({
-                ...draft,
+                ...withoutBlanks(draft),
                 source_text: line.text,
                 needs_review: false,
               });

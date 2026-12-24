@@ -1,3 +1,4 @@
+import { AmountBox } from "./AmountBox";
 import type { ComponentChoice } from "./PlanBatches";
 import { readable, typedAmount } from "./readableAmount";
 import "./PreparedStock.css";
@@ -187,13 +188,13 @@ export function UseSupply({
           {food && sourcing !== "make_all" && supply.coverage !== "always" && (
             <label>
               From stock for {name} ({supply.unit})
-              <input
-                value={choice?.stock_amount ?? ""}
+              <AmountBox
+                value={choice?.stock_amount}
                 placeholder="Automatic"
                 inputMode="decimal"
                 maxLength={32}
-                onChange={(e) =>
-                  onChange({ stock_amount: e.target.value || undefined })
+                onEdit={(amount) =>
+                  onChange({ stock_amount: amount || undefined })
                 }
               />
             </label>
@@ -201,14 +202,14 @@ export function UseSupply({
           {yieldUnit && (
             <label>
               Extra to make for {name} ({yieldUnit})
-              <input
-                value={choice?.extra_amount ?? ""}
+              <AmountBox
+                value={choice?.extra_amount}
                 inputMode="decimal"
                 maxLength={32}
-                onChange={(e) =>
+                onEdit={(amount) =>
                   onChange({
-                    extra_amount: e.target.value || undefined,
-                    ...(e.target.value ? {} : { retained_food_id: undefined }),
+                    extra_amount: amount || undefined,
+                    ...(amount ? {} : { retained_food_id: undefined }),
                   })
                 }
               />

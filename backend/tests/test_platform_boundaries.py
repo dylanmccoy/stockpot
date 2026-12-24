@@ -19,6 +19,7 @@ OWNED = {
     "operations": ("operations", set()),
     "owned_jobs": ("owned_jobs", {"challenge_cases", "conversion_generate", "evaluation_queue", "food_resolution",
                                   "recognition", "span_resolution"}),
+    "recipe_pictures": ("recipe_pictures", {"backup", "imports"}),
     "source_blobs": ("imports", {"backup", "evaluation_bundle", "image_source"}),
     "stock_settings": ("stock_settings", {"preferences"}),
 }

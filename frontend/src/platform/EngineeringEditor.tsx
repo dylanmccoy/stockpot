@@ -23,6 +23,9 @@ function ReferenceField({
   useEffect(() => {
     setDraft(value ?? "");
   }, [value]);
+  const commit = () => {
+    if (draft !== (value ?? "")) onCommit(draft);
+  };
   return (
     <label>
       {label}{" "}
@@ -30,8 +33,12 @@ function ReferenceField({
         maxLength={12}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          if (draft !== (value ?? "")) onCommit(draft);
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          // It would submit the recipe form before the reference is in the draft.
+          e.preventDefault();
+          commit();
         }}
       />
     </label>

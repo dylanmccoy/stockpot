@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from fractions import Fraction
 import json
 import re
-import secrets
 from typing import Annotated, Literal
 
 from fastapi import HTTPException
@@ -17,7 +16,7 @@ from platform_app.engineering import normalize_quantity
 from platform_app.food_uses import EDITABLE, Use, reading, repicked, selected
 from platform_app.ingredient_models import requirements
 from platform_app.observations import Observation, record
-from platform_app.persistence import encode, execute
+from platform_app.persistence import encode, execute, new_version
 from platform_app.plan_lines import Selection, factor, resolve_plan
 from platform_app.preference_subjects import subject_key
 from platform_app.recipes import read_recipe
@@ -294,18 +293,13 @@ def recipes_in(recipe_id, plan):
     return sorted({recipe_id, *(item["recipe_id"] for item in shown if item["recipe_id"])})
 
 
-def _new_version():
-    """A plan can be deleted and made again, so counting up could repeat a version."""
-    return secrets.randbelow(2**53 - 1) + 1
-
-
 def assign(connection, owner, recipe_id, foods):
     """Pick another food in some places of a cook's plan. `foods` maps the `at` of a pick to its food."""
     where = {"actor": owner, "recipe": recipe_id}
     data = json.loads(one(connection, "SELECT data FROM cook_plans WHERE actor_id=:actor AND recipe_id=:recipe", **where)["data"])
     data["selections"], choices = repicked(data["selections"], data.get("component_choices", ()), foods)
     execute(connection, "UPDATE cook_plans SET data=:data,version=:version WHERE actor_id=:actor AND recipe_id=:recipe",
-            data=encode({**data, **({"component_choices": choices} if choices else {})}), version=_new_version(), **where)
+            data=encode({**data, **({"component_choices": choices} if choices else {})}), version=new_version(), **where)
 
 
 def save_plan(engine, actor, recipe_id, payload):
@@ -314,7 +308,7 @@ def save_plan(engine, actor, recipe_id, payload):
         before = food_redirects.live_picks(plan.redirects, plan.saved)
         result = plan.show(payload, confirming=True)
         choices = result["component_choices"]
-        version = _new_version()
+        version = new_version()
         # A pick that stays keeps its ID as saved, and so do the batches hashed from it.
         data = encode(food_redirects.picks_as_saved(plan.redirects, {
             "scale": payload.scale, "selections": result["selections"], "checked": result["checked"],
