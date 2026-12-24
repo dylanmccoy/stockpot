@@ -1,0 +1,218 @@
+"""Commands for whoever runs the installation: `python -m platform_app.admin <command>`.
+
+They keep and recover the database file. Each names its paths in full, because a default could reach another
+database. Results are `name: value` lines on stdout and problems are on stderr. Scripts read both and the exit
+codes below, so docs/platform/install.md lists them and a test compares it with this file.
+"""
+import argparse
+from datetime import datetime, timezone
+import getpass
+import math
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import warnings
+
+from pydantic import TypeAdapter, ValidationError
+from sqlalchemy.exc import DBAPIError
+from typing_extensions import Annotated
+
+from platform_app import accounts, backup, migrations, upgrade
+from platform_app.database import IncompatibleDatabase, is_busy, open_database
+from platform_app.schema import SchemaError
+
+DONE, FAILED, UNUSABLE, IN_USE, OTHER_VERSION, TOO_OLD = range(6)
+
+
+class Refused(Exception):
+    """An argument or password that cannot be used."""
+
+
+class _Parser(argparse.ArgumentParser):
+    def __init__(self, **options):
+        super().__init__(allow_abbrev=False, **options)
+
+    def error(self, message):
+        # The arguments it did not expect can hold a password, so they are not repeated.
+        if message.startswith("unrecognized arguments"):
+            message = "unrecognized arguments. This command takes only the ones above"
+        super().error(message)
+
+
+def _path(text):
+    path = Path(text)
+    if not path.is_absolute():
+        raise argparse.ArgumentTypeError(f"{text} is not an absolute path")
+    if not text.isprintable():
+        raise argparse.ArgumentTypeError("the path holds a character that cannot be printed")
+    return path
+
+
+def _hours(text):
+    hours = float(text)
+    if not math.isfinite(hours) or hours <= 0:
+        raise ValueError
+    return hours
+
+
+def _existing(path):
+    if not path.is_file():
+        raise Refused(f"{path} does not exist or is not a file")
+    return path.resolve()
+
+
+def _folder(path):
+    if path.exists() and not path.is_dir():
+        raise Refused(f"{path} is not a folder")
+    return path
+
+
+def _archive(manifest_path, manifest):
+    return [("archive", manifest_path), ("version", _label(manifest["platform_db_version"])),
+            ("build", manifest.get("build", "not recorded"))]
+
+
+def _label(identity):
+    version = migrations.find(identity)
+    return version.label if version else "unfrozen"
+
+
+# --- Commands -------------------------------------------------------------------
+
+def _backup(options):
+    made = backup.create_platform_backup(_existing(options.database), _folder(options.archives))
+    return _archive(made["manifest_path"], made["manifest"])
+
+
+def _verify(options):
+    checked = backup.validate_backup_archive(_existing(options.archive))
+    return _archive(checked["manifest_path"], checked["manifest"])
+
+
+def _status(options):
+    found, age, problems = backup.newest_good_archive(_folder(options.archives), datetime.now(timezone.utc))
+    lines = _archive(found["manifest_path"], found["manifest"]) if found else []
+    hours = age.total_seconds() / 3600 if age is not None else None
+    if hours is not None:
+        lines.append(("age_hours", f"{hours:.2f}"))
+    for manifest_path, damaged, reason in problems:
+        _complain(f"{manifest_path}: {reason}")
+        if damaged:
+            lines.append(("damaged", manifest_path))
+    if hours is None or hours > options.max_age_hours:
+        _complain(f"no good archive in {options.archives} is at most {options.max_age_hours:g} hours old")
+        return lines, TOO_OLD
+    return lines
+
+
+def _restore(options):
+    archive = _existing(options.archive)
+    restored = backup.stage_restore(archive, options.to)
+    source = dict(_archive(archive, restored["manifest"]))
+    return [("database", restored["target_path"]), ("version", source["version"]), ("build", source["build"]),
+            ("sessions_ended", restored["cleared_sessions"])]
+
+
+def _reset_password(options):
+    path = _existing(options.database)
+    engine = open_database(path)
+    try:
+        return list(accounts.reset_password(engine, options.username, _new_password()).items())
+    except accounts.UnknownUser:
+        raise Refused(f"nobody has the username {options.username}") from None
+    finally:
+        engine.dispose()
+
+
+def _migrate(options):
+    return list(upgrade.migrate(_existing(options.database), _folder(options.archives)).items())
+
+
+def _new_password():
+    """Ask twice without showing it, or read one line from a pipe."""
+    if sys.stdin.isatty():
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)  # It would show what is typed.
+            try:
+                password, again = getpass.getpass("New password: "), getpass.getpass("New password again: ")
+            except getpass.GetPassWarning:
+                raise Refused("this terminal cannot hide a password") from None
+        if password != again:
+            raise Refused("the two passwords differ")
+    else:
+        line = sys.stdin.buffer.readline().removesuffix(b"\n").removesuffix(b"\r")
+        password = line.decode("utf-8", "surrogateescape")
+    try:
+        password.encode()
+        return TypeAdapter(Annotated[str, accounts.NewPassword]).validate_python(password)
+    except (UnicodeEncodeError, ValidationError):  # Both quote the password.
+        raise Refused("a password has 8 to 128 characters of ordinary text") from None
+
+
+COMMANDS = {
+    "backup": (_backup, "save a checked copy, also while the app runs", ("database", "archives")),
+    "verify": (_verify, "check an archive completely", ("archive",)),
+    "status": (_status, "find the newest good archive", ("archives", "max-age-hours")),
+    "restore": (_restore, "write an archive to an unused path", ("archive", "to")),
+    "reset-password": (_reset_password, "set a password and sign that person out", ("database", "username")),
+    "migrate": (_migrate, "move a database to this build's version", ("database", "archives")),
+}
+ARGUMENTS = {
+    "database": (_path, "the database file"),
+    "archives": (_path, "the folder that holds the backups"),
+    "archive": (_path, "the .manifest.json file of a backup"),
+    "to": (_path, "the unused path to restore to"),
+    "username": (str, "whose password to set"),
+    "max-age-hours": (_hours, "the greatest age of a good backup"),
+}
+
+
+def _parser():
+    parser = _Parser(prog="python -m platform_app.admin", description="Keep and recover a platform database.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name, (_, summary, arguments) in COMMANDS.items():
+        command = commands.add_parser(name, help=summary, description=summary)
+        for argument in arguments:
+            kind, explanation = ARGUMENTS[argument]
+            command.add_argument(f"--{argument}", type=kind, required=True, help=explanation)
+    return parser
+
+
+def _complain(problem):
+    print(problem, file=sys.stderr)
+
+
+def _code(exc):
+    """The exit code for a failure, from the first cause that has its own."""
+    cause = exc
+    while cause is not None:
+        if isinstance(cause, (Refused, backup.TargetInUse)):
+            return UNUSABLE
+        if isinstance(cause, (upgrade.InUse, backup.FolderInUse)) or is_busy(cause):
+            return IN_USE
+        if isinstance(cause, (SchemaError, IncompatibleDatabase)):
+            return OTHER_VERSION
+        cause = cause.__cause__
+    return FAILED
+
+
+def main(argv=None):
+    options = _parser().parse_args(argv)
+    try:
+        result = COMMANDS[options.command][0](options)
+    except DBAPIError as exc:
+        _complain(f"{options.command} failed: {exc.orig}")  # Its own text would quote the values.
+        return _code(exc)
+    except (Refused, SchemaError, RuntimeError, OSError, sqlite3.Error, backup.BackupError, backup.RestoreError,
+            upgrade.UpgradeError) as exc:
+        _complain(str(exc))
+        return _code(exc)
+    lines, code = result if isinstance(result, tuple) else (result, DONE)
+    for name, value in lines:
+        print(f"{name}: {value}")
+    return code
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

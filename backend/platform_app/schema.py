@@ -26,7 +26,30 @@ class Feature:
 
 
 class SchemaError(Exception):
-    """A file does not have exactly the current definitions."""
+    """A file does not have exactly these definitions. `identity` is the one it claims, if any."""
+
+    def __init__(self, problem, identity=None):
+        super().__init__(problem)
+        self.identity = identity
+
+
+SIDE_FILES = ("-journal", "-wal", "-shm")
+
+
+def side_files(path):
+    """What SQLite left beside a path. It would apply these to any other file that is put there."""
+    return [side for suffix in SIDE_FILES if (side := path.with_name(path.name + suffix)).exists()]
+
+
+def discard(path):
+    """Delete an unfinished file of our own, with what SQLite left beside it."""
+    for left in (path, *side_files(path)):
+        left.unlink(missing_ok=True)
+
+
+def identity_of(features):
+    """What a file made from these definitions says it is."""
+    return _expected(features).identity
 
 
 @dataclass(frozen=True)
@@ -84,15 +107,36 @@ def check_copy(path, features):
 
 def check(connection, features):
     """Compare the actual structure, identity and seed rows with the definitions."""
-    _check_objects(connection, features)
-    expected = _expected(features)
-    identities = [row[0] for row in connection.execute("SELECT version FROM platform_version")]
-    if identities != [expected.identity]:
-        raise SchemaError(f"its schema identity is {identities!r}, not {expected.identity!r}")
+    expected, claimed = _expected(features), _claimed(connection)
+    _check_objects(connection, features, claimed)
+    if claimed != expected.identity:
+        raise SchemaError(f"its schema identity is {claimed!r}, not {expected.identity!r}", claimed)
     for table, required in expected.seed_ids.items():
         missing = sorted(required - _ids(connection, table))
         if missing:
-            raise SchemaError(f"{table} is missing required rows: {_some(missing)}")
+            raise SchemaError(f"{table} is missing required rows: {_some(missing)}", claimed)
+
+
+def seed_rows(features):
+    """The rows every file has, by table and ID. Each row is a dictionary of its columns."""
+    with closing(sqlite3.connect(":memory:")) as connection:
+        _build(connection, features)
+        connection.row_factory = sqlite3.Row
+        return {table: {row["id"]: dict(row) for row in connection.execute(f'SELECT * FROM "{table}"')}
+                for table in _expected(features).seed_ids}
+
+
+def definitions(features):
+    """The SQL of every table, index, trigger and view by name, such as `table meals`."""
+    return dict(_expected(features).objects)
+
+
+def _claimed(connection):
+    """The identity a file gives itself, or None if it is not a platform file."""
+    if "table platform_version" not in _objects(connection):
+        return None
+    found = [row[0] for row in connection.execute("SELECT * FROM platform_version")]
+    return found[0] if len(found) == 1 else found
 
 
 def _connect(path, mode):
@@ -150,13 +194,15 @@ def _expected(features):
         return _Expected(digest.hexdigest(), objects, seed_ids)
 
 
-def _check_objects(connection, features):
+def _check_objects(connection, features, claimed):
     expected, actual = _expected(features).objects, _objects(connection)
     problems = [f"missing {name}" for name in expected if name not in actual]
     problems += [f"unexpected {name}" for name in actual if name not in expected]
     problems += [f"different {name}" for name in expected if name in actual and actual[name] != expected[name]]
+    if "table platform_version" not in actual:
+        raise SchemaError("it is not a platform database")
     if problems:
-        raise SchemaError(_some(problems))
+        raise SchemaError(_some(problems), claimed)
 
 
 def _some(items, limit=5):

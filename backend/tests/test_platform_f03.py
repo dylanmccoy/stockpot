@@ -98,9 +98,12 @@ def test_seed_change_changes_identity(tmp_path, monkeypatch):
 
 
 def test_feature_definition_joins_creation_and_backup(tmp_path, monkeypatch):
+    # Another starter food makes this a version that no build knows. H02 lets backups of a known one through.
+    current = database.FEATURES
+    monkeypatch.setattr(database, "FEATURES", (*current, Feature(ddl=(), seeds=NOTES.seeds)))
     plain = fresh(tmp_path / "plain.sqlite")
     archive = create_platform_backup(plain, tmp_path / "plain-backups")
-    monkeypatch.setattr(database, "FEATURES", (*database.FEATURES, NOTES))
+    monkeypatch.setattr(database, "FEATURES", (*current, NOTES))
     path = fresh(tmp_path / "notes.sqlite")
     with closing(sqlite3.connect(path)) as connection:
         connection.execute("INSERT INTO households VALUES ('h')")
