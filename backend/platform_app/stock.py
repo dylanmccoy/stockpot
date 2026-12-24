@@ -22,6 +22,7 @@ from platform_app.food_uses import IMMUTABLE, Use
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
+from platform_app.preference_subjects import split_subject
 from platform_app.stale import stale_edit
 from platform_app.units import ALIASES, METRIC, UK, US, unit_info
 
@@ -592,17 +593,24 @@ def _standing(entries):
 def fullness(c, household, held, redirects):
     """How full each of these counted balances is, from 0 to 1, by food, unit, state and basis.
 
-    It is what is left of the most there was since the last count, or since there was nothing. The history
-    is replayed for that, because the totals it saved still hold what was undone later. A balance that
-    needs a count has none.
+    It is what is left of the most there was since there was nothing. The first count since then is also
+    compared with the package size saved now. The history is replayed for that, because the totals it saved
+    still hold what was undone later. A balance that needs a count has none.
     """
+    sizes = preferences.read(c, {"household_id": household}, "purchase.size").saved
+    packages = {split_subject("purchase.size", subject): Fraction(size) for subject, (size, _) in sizes.items()}
+
+    def package(food, place):
+        """A merge leaves one size, so what a retired food counted is compared with that of its survivor."""
+        return packages.get((food_redirects.resolve(redirects, food), place), Fraction())
+
     history = {}
     for row in execute(c, """SELECT * FROM stock_changes WHERE household_id=:h AND unit NOT IN ('mode','presence')
             ORDER BY sequence""", h=household).mappings():
         history.setdefault((row["unit"], row["state"], row["basis"]), []).append(row)
     most = {}
     for place, entries in history.items():
-        for food, highest in _highest(entries).items():
+        for food, highest in _highest(entries, partial(package, place=place)).items():
             whole = food_redirects.resolve(redirects, food), *place
             most[whole] = most.get(whole, Fraction()) + highest
     found = {}
@@ -612,8 +620,11 @@ def fullness(c, household, held, redirects):
     return found
 
 
-def _highest(entries):
-    """The most that each food's own row of one unit, state and basis held, as `fullness` counts it."""
+def _highest(entries, package):
+    """The most that each food's own row of one unit, state and basis held, as `fullness` counts it.
+
+    `package` gives the package size of a food there, or 0.
+    """
     moved = {}
     for entry in entries:
         if entry["merge_id"]:
@@ -624,14 +635,18 @@ def _highest(entries):
     now, highest = {}, {}
     for change in _standing(_brought([entry for entry in entries if entry["merge_id"] not in gone])):
         for entry in change:
-            food = entry["food_id"]
-            now[food] = now.get(food, Fraction()) + _difference(entry)
-            if entry["action"] == "transfer" and entry is not change[0]:
-                # The first entry is the food that the amount came from.
-                highest[food] = highest.get(food, Fraction()) + highest.pop(change[0]["food_id"], Fraction())
-            # A share of nothing can still have entries, for its estimate alone.
-            counted = entry["action"] == "recalibrate" or entry["action"] in ("split", "transfer_back") and _difference(entry)
-            highest[food] = now[food] if counted else max(now[food], highest.get(food, Fraction()))
+            # The first entry of a move is the food that the amount came from.
+            food, source, amount = entry["food_id"], change[0]["food_id"], _difference(entry)
+            now[food] = now.get(food, Fraction()) + amount
+            if entry["action"] == "transfer" and food != source:
+                highest[food] = highest.get(food, Fraction()) + highest.pop(source, Fraction())
+            elif entry["action"] in ("split", "transfer_back") and food != source and now[source] + amount > 0:
+                # The same part of the highest goes along, so both foods stay as full as they were together.
+                share = highest[source] * amount / (now[source] + amount)
+                highest[food], highest[source] = highest.get(food, Fraction()) + share, highest[source] - share
+            elif entry["action"] == "recalibrate" and not highest.get(food):
+                highest[food] = package(food)
+            highest[food] = max(now[food], highest.get(food, Fraction()))
         for entry in change:
             if now[entry["food_id"]] <= 0:
                 highest[entry["food_id"]] = Fraction()
