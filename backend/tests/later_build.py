@@ -1,10 +1,10 @@
-"""Builds that come after this one, with a changed schema and the steps that lead to it.
+"""Builds that come after this one, one or two schema versions ahead, with the steps that lead there.
 
-`install(number)` turns the current process into such a build. As a program it runs one module of it, or tries
-a kill or failure at every point of a migration:
+`install(ahead)` turns the current process into such a build. As a program it runs one module of it, or tries
+a kill or failure at every point of a migration. An `ahead` of 0 is this build.
 
-    python -m tests.later_build 2 platform_app.admin migrate --database …
-    python -m tests.later_build 2 break kill 1/4 <database> <folder>
+    python -m tests.later_build 1 platform_app.admin migrate --database …
+    python -m tests.later_build 1 break kill 1/4 <database> <folder>
 """
 from contextlib import closing
 import hashlib
@@ -21,18 +21,18 @@ from platform_app import database, migrations, schema, upgrade
 from platform_app.migrations import Version
 from platform_app.schema import Feature
 
-FIRST = migrations.versions()[0]
+NOW = migrations.versions()[-1]
 NOTE = "note TEXT NOT NULL DEFAULT 'none'"
 RENAMED = ("food:garlic", "Garlic", "Garlic bulb")
 
 
-def _second():
+def _next():
     """Every table gets other SQL text, `join_codes` a column. A table, index, trigger and food are new."""
     def changed(sql):
         if sql.startswith("CREATE TABLE join_codes ("):
             sql = sql.replace("(", f"({NOTE},", 1)
         if sql.startswith("CREATE TABLE "):
-            return sql[:sql.rindex(")")] + "/* 2 */" + sql[sql.rindex(")"):]
+            return sql[:sql.rindex(")")] + "/* next */" + sql[sql.rindex(")"):]
         return sql.replace("Cook records are immutable", "A cook record never changes")
 
     def seeded(seed):
@@ -41,7 +41,7 @@ def _second():
             values = tuple({RENAMED[1]: RENAMED[2], RENAMED[1].lower(): RENAMED[2].lower()}.get(v, v) for v in values)
         return sql, values
 
-    feature, = FIRST.features
+    feature, = NOW.features
     ddl = tuple(changed(sql) for sql in feature.ddl if "INDEX owned_jobs_due" not in sql)
     seeds = tuple(seeded(seed) for seed in feature.seeds if seed[1][0] != "alias:acv")
     return Feature(
@@ -52,21 +52,21 @@ def _second():
                   ("food:dragon-fruit", "Dragon fruit", "dragon fruit", "", "category:produce", "curated"))))
 
 
-def _third():
-    second = _second()
+def _after_next():
+    second = _next()
     return Feature(tuple(sql.replace(NOTE, "remark TEXT NOT NULL, made_by TEXT NOT NULL") for sql in second.ddl),
                    second.seeds)
 
 
-def _to_second(move):
-    for name in schema.definitions(FIRST.features):
+def _to_next(move):
+    for name in schema.definitions(NOW.features):
         kind, table = name.split(" ", 1)
         if kind == "table" and table != "platform_version":
             move.rebuild(table)
     _pause("step")
 
 
-def _to_third(move):
+def _to_after_next(move):
     move.rebuild("join_codes", {"remark": "'was ' || note", "made_by": "created_by"}, removed=("note",))
 
 
@@ -79,13 +79,15 @@ def _pause(where):
             time.sleep(0.02)
 
 
-def install(number, patch=setattr):
-    """Make this process the build of version 2 or 3."""
-    features = [(feature,) for feature in (_second(), _third())]
-    made = [Version(place, schema.identity_of(each), each) for place, each in enumerate(features, 2)]
-    patch(database, "FEATURES", features[number - 2])
-    patch(migrations, "versions", lambda: (FIRST, *made)[:number])
-    patch(migrations, "STEPS", dict([(2, _to_second), (3, _to_third)][:number - 1]))
+def install(ahead, patch=setattr):
+    """Make this process the build that is one or two versions ahead."""
+    known, steps = migrations.versions(), dict(migrations.STEPS)
+    for feature, step in ((_next(), _to_next), (_after_next(), _to_after_next))[:ahead]:
+        number = len(known) + 1
+        known, steps[number] = (*known, Version(number, schema.identity_of((feature,)), (feature,))), step
+    patch(database, "FEATURES", known[-1].features)
+    patch(migrations, "versions", lambda: known)
+    patch(migrations, "STEPS", steps)
 
 
 # --- Killing and failing at every point ----------------------------------------
@@ -162,7 +164,7 @@ def break_everywhere(how, part, source, folder):
         moved += path.stat().st_nlink == 1 and digest(path) != before
         upgrade.migrate(path, one / "archives")
         assert rows(path) == expected, place
-        kept = list(one.glob("db.sqlite.version-1-*"))
+        kept = list(one.glob(f"db.sqlite.version-{NOW.number}-*"))
         assert [digest(file) for file in kept] == [before], place
         assert {file.name for file in one.iterdir()} == {"db.sqlite", kept[0].name, "archives"}, place
         archives = {file.name for file in (one / "archives").iterdir()}
@@ -175,19 +177,19 @@ def break_everywhere(how, part, source, folder):
 def check(place, path, before, expected):
     """Straight after the break: the file is the original, or the complete result with the original beside it."""
     if digest(path) == before:
-        with closing(schema.open_read_only(path, FIRST.features)):
+        with closing(schema.open_read_only(path, NOW.features)):
             return
     connection, version = database.open_known(path)
     connection.close()
-    assert version.number == 2 and rows(path) == expected, place
-    kept, = path.parent.glob("db.sqlite.version-1-*")
+    assert version.number == NOW.number + 1 and rows(path) == expected, place
+    kept, = path.parent.glob(f"db.sqlite.version-{NOW.number}-*")
     assert digest(kept) == before, place
 
 
 def main():
-    number, module, *arguments = sys.argv[1:]
-    if number != "1":
-        install(int(number))
+    ahead, module, *arguments = sys.argv[1:]
+    if int(ahead):
+        install(int(ahead))
     link = os.link
 
     def pausing(source, target):

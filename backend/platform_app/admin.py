@@ -137,6 +137,8 @@ def _new_password():
                 password, again = getpass.getpass("New password: "), getpass.getpass("New password again: ")
             except getpass.GetPassWarning:
                 raise Refused("this terminal cannot hide a password") from None
+            except EOFError:
+                raise Refused("no password was entered") from None
         if password != again:
             raise Refused("the two passwords differ")
     else:

@@ -55,7 +55,7 @@ Run them from `backend` of the build in use, as `uv run python -m platform_app.a
 | 0 | Done. For `migrate` also: the file is current already | all |
 | 1 | It failed or the archive is damaged. The database is unchanged | `backup`, `verify`, `restore`, `reset-password`, `migrate` |
 | 2 | An argument, a path or the password cannot be used | all |
-| 3 | The file is in use or stayed locked, or another backup is writing to the folder | `backup`, `reset-password`, `migrate` |
+| 3 | The file is in use or stayed locked, or another backup or restore is writing to the folder | `backup`, `restore`, `reset-password`, `migrate` |
 | 4 | The file is no platform database, or of a version this command does not take | `backup`, `verify`, `restore`, `reset-password`, `migrate` |
 | 5 | No good archive is as young as the limit | `status` |
 

@@ -65,7 +65,7 @@ def _move(path, original, archives, source, target):
         os.close(os.open(copy, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         shutil.copyfile(archive["snapshot_path"], copy)
         _advance(copy, source, target)
-        shutil.copymode(path, copy)
+        _give_owner(path, copy)
         backup.sync(copy)
 
         _settle(path)
@@ -75,8 +75,8 @@ def _move(path, original, archives, source, target):
             if _digest(original) != content:
                 raise InUse(f"in use: {path}. It changed while it was copied")
             if leftovers := side_files(path):
-                raise UpgradeError(f"{leftovers[0]} would be applied to the new file. Start and stop the build "
-                                   "that made this database, then run this again")
+                raise UpgradeError(f"{leftovers[0]} is beside the database and would be applied to the "
+                                   "new file. SQLite did not remove it, so find out what made it")
             if not _is_held(original):
                 raise InUse(f"in use: {path}. Something opened it")
             os.link(path, kept)
@@ -101,6 +101,14 @@ def _advance(copy, source, target):
     except Exception as exc:  # A step is ordinary code and can fail in any way.
         raise UpgradeError(f"the step from version {source.label} to {target.label} failed: {exc}. "
                            "The database was not changed") from exc
+
+
+def _give_owner(path, copy):
+    """Let the same people use the new file, also when root runs the command."""
+    wanted, found = path.stat(), copy.stat()
+    if (wanted.st_uid, wanted.st_gid) != (found.st_uid, found.st_gid):
+        os.chown(copy, wanted.st_uid, wanted.st_gid)
+    shutil.copymode(path, copy)
 
 
 @contextmanager
@@ -134,6 +142,11 @@ def _settle(path):
     """Let SQLite put what it left beside the file back into it and remove that. `open_known` checked the file."""
     with closing(sqlite3.connect(path)) as connection:
         connection.execute("SELECT count(*) FROM sqlite_schema").fetchone()
+        if connection.execute("PRAGMA journal_mode").fetchone() == ("delete",):
+            # A write that was killed early leaves a journal with nothing to undo, which no read removes.
+            # Going back to this mode does, and changes nothing in the file.
+            connection.execute("PRAGMA journal_mode=PERSIST").fetchone()
+            connection.execute("PRAGMA journal_mode=DELETE").fetchone()
 
 
 def _digest(original):

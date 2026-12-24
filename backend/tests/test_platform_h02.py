@@ -31,6 +31,7 @@ from tests.test_platform_persistence_contract import UNFILLED, full
 BACKEND = Path(__file__).resolve().parents[1]
 DOCS = BACKEND.parent / "docs" / "platform"
 # Version 1 is what the build at b3edcdc5 makes. A real household file has this identity, so it never changes.
+NOW = later_build.NOW.number
 BASELINE = "fbf061440672fca93164161ed04cb3383f5e48945155bb7dba084a9fc958097f"
 SECRET = "correct horse battery"
 
@@ -67,7 +68,7 @@ def command(capsys, monkeypatch):
 @pytest.fixture
 def later(monkeypatch):
     """Turns this process into the build of a later version."""
-    return lambda number=2: later_build.install(number, monkeypatch.setattr)
+    return lambda ahead=1: later_build.install(ahead, monkeypatch.setattr)
 
 
 @pytest.fixture
@@ -90,12 +91,12 @@ class Programs:
     def __init__(self, tmp_path, queue):
         self.folder, self.queue, self.started = tmp_path, queue, []
 
-    def start(self, path, *arguments, number=1, **env):
+    def start(self, path, *arguments, ahead=0, **env):
         log = self.folder / f"program-{len(self.started)}.log"
         clean = {name: value for name, value in os.environ.items() if not name.startswith("STOCKPOT_")}
         with log.open("w") as output:
             process = subprocess.Popen(
-                [sys.executable, "-m", "tests.later_build", str(number), *map(str, arguments)], cwd=BACKEND,
+                [sys.executable, "-m", "tests.later_build", str(ahead), *map(str, arguments)], cwd=BACKEND,
                 stdin=subprocess.DEVNULL, stdout=output, stderr=output, env={
                     **clean, "STOCKPOT_PLATFORM_DB": str(path), "STOCKPOT_PLATFORM_REGISTRATION_CODE": "fixture-code",
                     "STOCKPOT_PLATFORM_INFERENCE_URL": self.queue.url, **env})
@@ -103,10 +104,10 @@ class Programs:
         self.started.append(process)
         return process
 
-    def app(self, path, number=1):
+    def app(self, path, ahead=0):
         """An app that is ready, with the address it serves."""
         process = self.start(path, "uvicorn", "platform_app.main:from_environment", "--factory", "--port", "0",
-                             number=number)
+                             ahead=ahead)
         found = until(lambda: re.search(r"running on (http://\S+)", process.log()) or process.poll() is not None,
                       process.log)
         assert found is not True, process.log()
@@ -121,7 +122,7 @@ class Programs:
 
     def migrate(self, path, archives, **env):
         return self.start(path, "platform_app.admin", "migrate", "--database", path, "--archives", archives,
-                          number=2, **env)
+                          ahead=1, **env)
 
     def stop(self, process):
         process.terminate()
@@ -172,7 +173,7 @@ def kept_rows(path, like):
             for name, found in columns.items()}
 
 
-def make_old(path, version=1):
+def make_old(path, version=NOW):
     """An empty file of a version."""
     found = migrations.versions()[version - 1]
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
@@ -276,10 +277,14 @@ def test_one_backup_writes_to_a_folder_at_a_time(command, home, archives, monkey
     monkeypatch.setattr(backup, "WAIT_FOR_ANOTHER", 0)
     unfinished = archives / ".platform-20260101T000000000000Z.sqlite.tmp"
     unfinished.touch()
-    with backup._only_backup(archives):
-        assert not unfinished.exists()
+    with backup._only_writer(archives):
         assert command("backup", database=home, archives=archives) == 3
-    assert "in use" in command.problem
+        assert command("restore", archive=first, to=archives / "platform.sqlite") == 3
+        assert unfinished.exists()
+    assert "in use" in command.problem and not (archives / "platform.sqlite").exists()
+    saved(command, home, archives)
+    assert not unfinished.exists()
+    archives.joinpath(Path(command.out["archive"]).name).unlink()
     assert list(archives.glob("*.manifest.json")) == [first]
 
 
@@ -310,7 +315,7 @@ def test_verify_names_the_damage(command, tmp_path, home, archives, how):
     archive = saved(command, home, archives)
     good = command.out
     assert command("verify", archive=archive) == 0
-    assert command.out == good and good["version"] == "1"
+    assert command.out == good and good["version"] == str(NOW)
     problem = break_archive(archive, how)
     before = listing(tmp_path)
     assert command("verify", archive=archive) == 1
@@ -352,6 +357,20 @@ def test_status_reports_the_newest_good_archive(command, tmp_path, home, archive
     assert listing(tmp_path).keys() == before.keys()
 
 
+def test_status_passes_over_an_archive_it_cannot_read(command, home, archives, monkeypatch):
+    good, newest = aged(saved(command, home, archives), 5), saved(command, home, archives)
+    read = backup._sha256_file
+
+    def unreadable(path):
+        if path.name.startswith(newest.name.split(".")[0]):
+            raise PermissionError(13, "Permission denied")
+        return read(path)
+
+    monkeypatch.setattr(backup, "_sha256_file", unreadable)
+    assert command("status", archives=archives, max_age_hours=30) == 0
+    assert command.out["archive"] == str(good) and command.out["damaged"] == str(newest)
+
+
 def test_status_trusts_no_archive_from_the_future(command, home, archives):
     ahead = aged(saved(command, home, archives), -5)
     assert command("status", archives=archives, max_age_hours=30) == 5
@@ -377,7 +396,7 @@ def test_restore_needs_an_unused_path_and_signs_out(command, tmp_path, home, arc
     assert listing(tmp_path) == before
     target = tmp_path / "new" / "platform.sqlite"
     assert command("restore", archive=archive, to=target) == 0
-    assert command.lines == [("database", str(target)), ("version", "1"), ("build", build.current()),
+    assert command.lines == [("database", str(target)), ("version", str(NOW)), ("build", build.current()),
                              ("sessions_ended", "1")]
     assert query(target, "SELECT count(*) FROM sessions") == [(0,)]
     assert dump(target) == {**dump(home), "sessions": []}
@@ -461,6 +480,8 @@ def test_a_reset_password_is_shown_nowhere(command, home, caplog):
         answer = instance.client().post("/api/login", json={"username": "alice", "password": SECRET})
         assert answer.status_code == 200
     # Someone who types it as an argument is refused without seeing it again.
+    code, shown = on_a_terminal(home, SECRET, "\x04")
+    assert code == 2 and "Traceback" not in shown and SECRET not in shown
     for wrong in (("--password", SECRET), (f"--password={SECRET}",), (SECRET,)):
         assert command("reset-password", *wrong, database=home, username="alice") == 2
         assert SECRET not in command.problem and "unrecognized arguments" in command.problem
@@ -544,9 +565,10 @@ def test_an_uncovered_change_is_found(monkeypatch, later):
     later()
     assert uncovered() is None
     with monkeypatch.context() as patch:
+        steps = dict(migrations.STEPS)
         patch.setattr(migrations, "STEPS", {})
         assert "needs its step" in uncovered()
-        patch.setattr(migrations, "STEPS", {2: lambda move: None})
+        patch.setattr(migrations, "STEPS", {**steps, NOW + 1: lambda move: None})
         with pytest.raises(schema.SchemaError, match="different table"):
             uncovered()
 
@@ -554,7 +576,7 @@ def test_an_uncovered_change_is_found(monkeypatch, later):
 def test_the_baseline_identity_is_frozen(tmp_path):
     first = migrations.versions()[0]
     assert (first.number, first.identity) == (1, BASELINE)
-    assert query(make_old(tmp_path / "one.sqlite"), "SELECT version FROM platform_version") == [(BASELINE,)]
+    assert query(make_old(tmp_path / "one.sqlite", 1), "SELECT version FROM platform_version") == [(BASELINE,)]
 
 
 def test_a_changed_version_file_is_refused(tmp_path):
@@ -567,14 +589,15 @@ def test_a_changed_version_file_is_refused(tmp_path):
 
 def test_freezing_writes_the_next_version_once(tmp_path, monkeypatch, capsys):
     from scripts import freeze_schema
-    shutil.copy(migrations.FOLDER / "0001.json", tmp_path)
+    for file in migrations.FOLDER.glob("*.json"):
+        shutil.copy(file, tmp_path)
     monkeypatch.setattr(migrations, "FOLDER", tmp_path)
-    assert freeze_schema.main() == 0 and len(list(tmp_path.iterdir())) == 1
+    assert freeze_schema.main() == 0 and len(list(tmp_path.iterdir())) == NOW
     monkeypatch.setattr(database, "FEATURES", (*database.FEATURES, Feature(ddl=("CREATE TABLE extra (id TEXT)",))))
     assert freeze_schema.main() == 0
-    assert "STEPS[2]" in capsys.readouterr().out
-    made = migrations.read_version(tmp_path / "0002.json")
-    assert (made.number, made.identity) == (2, schema.identity_of(database.FEATURES))
+    assert f"STEPS[{NOW + 1}]" in capsys.readouterr().out
+    made = migrations.read_version(tmp_path / f"{NOW + 1:04}.json")
+    assert (made.number, made.identity) == (NOW + 1, schema.identity_of(database.FEATURES))
 
 
 def moved(command, path, archives):
@@ -612,7 +635,7 @@ def test_a_migration_keeps_every_row_of_every_table(command, filled, archives, l
     sequence = query(filled, "SELECT * FROM sqlite_sequence ORDER BY name")
     later()
     kept = moved(command, filled, archives)
-    assert command.lines[:2] == [("version", "2"), ("from", "1")]
+    assert command.lines[:2] == [("version", str(NOW + 1)), ("from", str(NOW))]
     assert [name for name, _ in command.lines] == ["version", "from", "archive", "kept"]
     old, new = kept_rows(before, before), kept_rows(filled, before)
     for name in ("foods", "platform_version"):  # A starter food was added and one renamed.
@@ -646,7 +669,7 @@ def test_a_migrated_file_restarts_and_restores(command, full, archives, tmp_path
     assert answers(tokens) == before and dump(path) == migrated
     restored = tmp_path / "restored.sqlite"
     assert command("restore", archive=saved(command, path, archives), to=restored) == 0
-    assert command.out["version"] == "2"
+    assert command.out["version"] == str(NOW + 1)
     closed = [tuple("cancelled" if value == "open" else value for value in row) for row in migrated["join_codes"]]
     assert dump(restored) == {**migrated, "sessions": [], "join_codes": sorted(closed, key=repr)}
     database.open_database(restored).dispose()
@@ -695,9 +718,9 @@ def test_a_new_starter_food_keeps_the_households_own(command, home, archives, la
 
 def test_two_versions_in_one_run(command, filled, archives, later):
     old = query(filled, "SELECT id, created_by, code_hash FROM join_codes ORDER BY rowid")
-    later(3)
+    later(2)
     moved(command, filled, archives)
-    assert command.lines[:2] == [("version", "3"), ("from", "1")]
+    assert command.lines[:2] == [("version", str(NOW + 2)), ("from", str(NOW))]
     found = query(filled, "SELECT id, made_by, code_hash, remark FROM join_codes ORDER BY rowid")
     assert found == [(*row, "was none") for row in old] and old
 
@@ -706,7 +729,7 @@ def test_a_current_file_is_left_alone(command, tmp_path, home, archives, program
     before = listing(home.parent)
     programs.app(home)
     assert command("migrate", database=home, archives=archives) == 0
-    assert command.lines == [("version", "1")]
+    assert command.lines == [("version", str(NOW))]
     assert listing(home.parent) == before and not archives.exists()
 
 
@@ -718,8 +741,8 @@ def test_a_current_file_is_left_alone(command, tmp_path, home, archives, program
 ])
 def test_a_step_that_would_lose_or_guess_a_value_fails(command, home, archives, monkeypatch, later, problem, step):
     before = listing(home.parent)
-    later(3)
-    monkeypatch.setitem(migrations.STEPS, 3, step)
+    later(2)
+    monkeypatch.setitem(migrations.STEPS, NOW + 2, step)
     assert command("migrate", database=home, archives=archives) == 1
     assert problem in command.problem and "was not changed" in command.problem
     assert listing(home.parent) == before
@@ -731,7 +754,7 @@ def test_a_step_that_would_lose_or_guess_a_value_fails(command, home, archives, 
 @pytest.mark.parametrize("how", ["kill", "failure"])
 def test_a_break_at_any_step_keeps_the_original(home, tmp_path, how, part):
     """`later_build` breaks a migration at one point after another, checks the files and runs it again."""
-    result = subprocess.run([sys.executable, "-m", "tests.later_build", "2", "break", how, part, home, tmp_path / "all"],
+    result = subprocess.run([sys.executable, "-m", "tests.later_build", "1", "break", how, part, home, tmp_path / "all"],
                             cwd=BACKEND, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     places, broken, completed = map(int, result.stdout.split()[-3:])
@@ -776,11 +799,11 @@ def test_a_failed_backup_stops_the_migration(command, home, archives, monkeypatc
 
 def test_the_app_and_worker_name_the_command_for_an_older_file(home, archives, programs):
     before = listing(home.parent)
-    app = programs.start(home, "uvicorn", "platform_app.main:from_environment", "--factory", "--port", "0", number=2)
-    worker = programs.start(home, "platform_app.worker", "--child", number=2)
+    app = programs.start(home, "uvicorn", "platform_app.main:from_environment", "--factory", "--port", "0", ahead=1)
+    worker = programs.start(home, "platform_app.worker", "--child", ahead=1)
     assert app.wait(timeout=60) != 0 and worker.wait(timeout=60) == 4
     for process in (app, worker):
-        assert "has version 1, and this build needs version 2" in process.log()
+        assert f"has version {NOW}, and this build needs version {NOW + 1}" in process.log()
         assert f"platform_app.admin migrate --database {home}" in process.log()
     assert listing(home.parent) == before
 
@@ -789,7 +812,7 @@ def test_this_build_refuses_a_newer_file_unchanged(command, tmp_path, home, arch
     assert programs.migrate(home, archives).wait(timeout=60) == 0
     newer = tmp_path / "newer"
     assert programs.start(home, "platform_app.admin", "backup", "--database", home, "--archives", newer,
-                          number=2).wait(timeout=60) == 0
+                          ahead=1).wait(timeout=60) == 0
     archive, = newer.glob("*.manifest.json")
     before = listing(tmp_path)
     with pytest.raises(database.IncompatibleDatabase):
@@ -810,14 +833,14 @@ def test_an_older_known_version_is_backed_up_and_restored(command, tmp_path, hom
     before = saved(command, home, archives)
     later()
     after = saved(command, home, archives)
-    assert command.out["version"] == "1"
+    assert command.out["version"] == str(NOW)
     for archive in (before, after):
-        assert command("verify", archive=archive) == 0 and command.out["version"] == "1"
+        assert command("verify", archive=archive) == 0 and command.out["version"] == str(NOW)
     assert command("status", archives=archives, max_age_hours=1) == 0
-    assert command.out["archive"] == str(after) and command.out["version"] == "1"
+    assert command.out["archive"] == str(after) and command.out["version"] == str(NOW)
     restored = tmp_path / "restored.sqlite"
     assert command("restore", archive=before, to=restored) == 0
-    assert command.out["version"] == "1" and dump(restored) == {**dump(home), "sessions": []}
+    assert command.out["version"] == str(NOW) and dump(restored) == {**dump(home), "sessions": []}
     moved(command, restored, archives)
     database.open_database(restored).dispose()
 
@@ -892,12 +915,17 @@ def test_one_migration_runs_at_a_time(command, home, archives, programs, tmp_pat
     assert first.wait(timeout=60) == 0, first.log()
 
 
-@pytest.mark.parametrize("statement", [REWRITE, GROW])
+SMALL = "UPDATE foods SET name = 'Lost' WHERE id = 'food:tap-water'"
+
+
+@pytest.mark.parametrize("statement", [REWRITE, GROW, SMALL], ids=["rewrite", "growth", "nothing written yet"])
 def test_an_interrupted_write_is_settled_before_the_backup(command, tmp_path, archives, later, statement):
     path = make_old(tmp_path / "platform.sqlite")
     fill(path)
     before = dump(path)["households"]
     crash(path, statement)
+    # A journal without its header has nothing to undo, so SQLite leaves it there when it reads.
+    assert (statement == SMALL) == path.with_name(path.name + "-journal").read_bytes().startswith(b"\0")
     later()
     kept = moved(command, path, archives)
     assert dump(path)["households"] == dump(kept)["households"] == before
@@ -947,11 +975,22 @@ def test_leftover_journals_are_never_applied(command, tmp_path, home, archives, 
     assert ("last commit",) in dump(home)["households"] and dump(home)["recipes"] == recipes
 
 
+def test_a_moved_file_keeps_its_owner(command, home, archives, later, monkeypatch):
+    """Root may run the command for the person whose database it is."""
+    others = [group for group in os.getgroups() if group != home.stat().st_gid]
+    if not others:
+        pytest.skip("This user has one group, so no other owner can be set")
+    os.chown(home, -1, others[0])
+    later()
+    moved(command, home, archives)
+    assert home.stat().st_gid == others[0]
+
+
 def test_the_kept_original_is_the_file_from_before(command, home, archives, later, monkeypatch):
     home.chmod(0o640)
     content, before = home.read_bytes(), dump(home)
     with monkeypatch.context() as patch:
-        later_build.install(2, patch.setattr)
+        later_build.install(1, patch.setattr)
         kept = moved(command, home, archives)
     assert kept.parent == home.parent and kept.read_bytes() == content
     assert home.stat().st_mode & 0o777 == 0o640
@@ -1008,6 +1047,7 @@ CODES = {
     ("restore", 0): test_restore_needs_an_unused_path_and_signs_out,
     ("restore", 1): test_verify_names_the_damage,
     ("restore", 2): test_restore_needs_an_unused_path_and_signs_out,
+    ("restore", 3): test_one_backup_writes_to_a_folder_at_a_time,
     ("restore", 4): test_this_build_refuses_a_newer_file_unchanged,
     ("reset-password", 0): test_a_reset_changes_only_that_person,
     ("reset-password", 1): test_a_failed_reset_keeps_password_and_sessions,

@@ -8,7 +8,7 @@ Automated retention expiry is intentionally deferred to P31 (policy is indefinit
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timezone
 import fcntl
 import hashlib
@@ -39,7 +39,7 @@ class RestoreError(Exception):
 
 
 class FolderInUse(BackupError):
-    """Another backup is still writing to the folder."""
+    """Another backup or restore is still writing to the folder."""
 
 
 class TargetInUse(RestoreError):
@@ -192,8 +192,8 @@ def _publish_no_replace(tmp_path: Path, final_path: Path) -> None:
 
 
 @contextmanager
-def _only_backup(folder: Path):
-    """Hold the folder, so that every unfinished file in it was left by a backup that is gone. Deletes those."""
+def _only_writer(folder: Path):
+    """Hold the folder, so that every unfinished file in it was left by a run that is gone."""
     handle = os.open(folder, os.O_RDONLY)
     try:
         deadline = time.monotonic() + WAIT_FOR_ANOTHER
@@ -203,18 +203,22 @@ def _only_backup(folder: Path):
                 break
             except BlockingIOError as exc:
                 if time.monotonic() > deadline:
-                    raise FolderInUse(f"in use: {folder}. Another backup is still writing to it") from exc
+                    raise FolderInUse(f"in use: {folder}. Another backup or restore is still writing to it") from exc
                 time.sleep(0.1)
-        for left in folder.glob(".platform-*.manifest.json.tmp"):
-            manifest = folder / left.name.removeprefix(".").removesuffix(".tmp")
-            if not manifest.exists():
-                manifest.with_name(manifest.name.replace(".manifest.json", ".sqlite")).unlink(missing_ok=True)
-            left.unlink()
-        for left in folder.glob(".platform-*.sqlite.tmp*"):
-            left.unlink()
         yield
     finally:
         os.close(handle)
+
+
+def _delete_unfinished(folder: Path) -> None:
+    """Remove what killed backups left. Only for the one that holds the folder."""
+    for left in folder.glob(".platform-*.manifest.json.tmp"):
+        manifest = folder / left.name.removeprefix(".").removesuffix(".tmp")
+        if not manifest.exists():
+            manifest.with_name(manifest.name.replace(".manifest.json", ".sqlite")).unlink(missing_ok=True)
+        left.unlink()
+    for left in folder.glob(".platform-*.sqlite.tmp*"):
+        left.unlink()
 
 
 def create_platform_backup(
@@ -238,7 +242,8 @@ def create_platform_backup(
         if not dest_dir.is_dir():
             dest_dir.mkdir(parents=True)
             os.chmod(dest_dir, 0o700)
-        with _only_backup(dest_dir):
+        with _only_writer(dest_dir):
+            _delete_unfinished(dest_dir)
             return _create(source_db, dest_dir, made_by, now)
     except OSError as exc:
         raise BackupError(f"Cannot prepare backup directory {dest_dir}: {exc}") from exc
@@ -276,6 +281,7 @@ def _create(source_db: Path, dest_dir: Path, made_by: str, now: datetime | None)
         }
         _create_private_temp(tmp_manifest)
         tmp_manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        sync(tmp_manifest)
         # Publish snapshot first without overwriting, then manifest.
         _publish_no_replace(tmp_snapshot, final_snapshot)
         _publish_no_replace(tmp_manifest, final_manifest)
@@ -312,7 +318,10 @@ def validate_backup_archive(manifest_path: Path | str) -> dict[str, Any]:
     if not isinstance(made_by, str) or not made_by.isprintable():
         raise RestoreError("Manifest build is not one line of text.")
     snapshot_path = _safe_snapshot_path(manifest_path.parent, manifest.get("snapshot_file", ""))
-    actual_sha, actual_size = _sha256_file(snapshot_path)
+    try:
+        actual_sha, actual_size = _sha256_file(snapshot_path)
+    except OSError as exc:
+        raise RestoreError(f"Cannot read {snapshot_path.name}: {exc}") from exc
     if actual_sha != manifest.get("snapshot_sha256") or actual_size != manifest.get("byte_size"):
         raise RestoreError(
             f"Snapshot digest/size mismatch for {snapshot_path.name}"
@@ -420,13 +429,7 @@ def newest_good_archive(folder: Path, now: datetime):
     return None, None, problems
 
 
-def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[str, Any]:
-    """Validate and restore a backup into a NEW staged path (never over an existing/live DB).
-
-    Clears all `sessions` rows in the staged copy so captured or revoked tokens cannot replay, and
-    cancels open join codes, because one may have been used since the backup.
-    """
-    target_path = Path(target_path)
+def _refuse_used(target_path: Path) -> None:
     if target_path.exists() or target_path.is_symlink():
         raise TargetInUse(
             f"Refusing to restore over existing path {target_path}; choose a new staged path."
@@ -435,13 +438,39 @@ def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[st
         raise TargetInUse(f"Refusing to restore beside {leftovers[0]}, which belongs to an earlier file and would "
                           "damage the restored one. Move it away or choose another path.")
 
+
+def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[str, Any]:
+    """Validate and restore a backup into a NEW staged path (never over an existing/live DB).
+
+    Clears all `sessions` rows in the staged copy so captured or revoked tokens cannot replay, and
+    cancels open join codes, because one may have been used since the backup.
+    """
+    target_path = Path(target_path)
+    _refuse_used(target_path)
+
     validated = validate_backup_archive(manifest_path)
     snapshot_path: Path = validated["snapshot_path"]
     try:
         target_path.parent.mkdir(parents=True, exist_ok=True)
+        with _only_writer(target_path.parent):
+            _refuse_used(target_path)
+            cleared_sessions = _stage(snapshot_path, target_path)
     except OSError as exc:
         raise RestoreError(f"Cannot create staged restore directory {target_path.parent}: {exc}") from exc
 
+    return {
+        "target_path": str(target_path),
+        "manifest": validated["manifest"],
+        "cleared_sessions": cleared_sessions,
+        "platform_db_version": validated["metadata"]["platform_db_version"],
+        "table_counts": validated["metadata"]["table_counts"],
+        "categories": validated["metadata"]["categories"],
+        "unique_artifact_count": validated["metadata"]["unique_artifact_count"],
+    }
+
+
+def _stage(snapshot_path: Path, target_path: Path) -> int:
+    """Put a copy that nobody is signed in to at an unused path. Returns how many sessions it ended."""
     tmp_path = target_path.parent / f".{target_path.name}.tmp"
     try:
         discard(tmp_path)
@@ -458,17 +487,10 @@ def stage_restore(manifest_path: Path | str, target_path: Path | str) -> dict[st
             conn.close()
         inspect(tmp_path)
         _publish_no_replace(tmp_path, target_path)
-        sync(target_path.parent)
+        with suppress(OSError):  # The file is there, whatever this says.
+            sync(target_path.parent)
     except (OSError, sqlite3.Error, RestoreError) as exc:
         discard(tmp_path)
         raise RestoreError(f"Staged restore failed: {exc}") from exc
 
-    return {
-        "target_path": str(target_path),
-        "manifest": validated["manifest"],
-        "cleared_sessions": cleared_sessions,
-        "platform_db_version": validated["metadata"]["platform_db_version"],
-        "table_counts": validated["metadata"]["table_counts"],
-        "categories": validated["metadata"]["categories"],
-        "unique_artifact_count": validated["metadata"]["unique_artifact_count"],
-    }
+    return cleared_sessions
