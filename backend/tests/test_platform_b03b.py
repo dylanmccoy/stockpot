@@ -385,7 +385,7 @@ ICED = card(["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Bake fo
     (b"<h3>To finish</h3><ol><li>Cool on a rack, then brush with melted butter.</li></ol>", True),
     (b"<ul><li>Cool on a rack, then brush with butter</li></ul>", True),
     (b"<h3>How to make the icing</h3><ol><li>Whisk the sugar with lemon juice until smooth.</li></ol>", True),
-    (b"<h3>Icing recipe</h3><ol><li>Whisk the sugar with lemon juice until smooth.</li></ol>", True),
+    (b"<h3>Recipe Notes</h3><ul><li>Cool it on a rack before you slice it.</li></ul>", False),
     (b"<h3>Icing instructions</h3><ol><li>Whisk the sugar with lemon juice until smooth.</li></ol>", True),
     (b"<h3>Notes</h3><ul><li>Cool it on a rack before you slice it.</li></ul>", False),
     (b"<ul><li>Share on Facebook</li></ul>", False),
