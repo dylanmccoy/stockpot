@@ -41,7 +41,7 @@ DATA = Download(
 BIAS = ("The ingredient-parser library was trained on these lines, so its own score on them would say nothing. "
         "The labels have mistakes too, so a line that differs is not always one that the rules read wrong.")
 UNSEEN = ("Not compared at all: how a food is prepared, its size, “about”, “optional”, and lines where the labels name "
-          "several foods or amounts. A change to those shows nowhere here.")
+          "several foods or amounts. A change to those moves no line here.")
 # Raise this with every change to how a line gets its group. `compare` refuses reports that were scored in two ways.
 SCORING = 1
 SHOWN = 20
