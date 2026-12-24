@@ -758,11 +758,10 @@ def _(k):
 @sample("POST /api/cook-records/meals/{record_id}/undo")
 def _(k):
     """Takes back a cook whose copy starts with a check. No field but the key can change."""
-    started = fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])
-    shown = k.client.get(f"/api/cook-sessions/{started['id']}").json()
-    ingredient = shown["snapshot"]["scopes"][0]["document"]["ingredients"][0]["id"]
+    recipe = k.recipe()
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")])
     k.send("PATCH", f"/api/cook-sessions/{started['id']}", {"version": 1, "checks": [
-        {"scope_id": "dish", "kind": "ingredient", "line_id": ingredient, "checked": True}]})
+        {"scope_id": "dish", "kind": "step", "line_id": recipe["document"]["steps"][0]["id"], "checked": True}]})
     review = k.send("POST", f"/api/cook-sessions/{started['id']}/cook-reviews", {"version": 2})
     done = k.send("POST", f"/api/cook-sessions/{started['id']}/complete", {"version": 2, "review_id": review["id"], "deduct": True, "edits": []})
     return {"record_id": done["cook_record"]["id"]}, {}, {}

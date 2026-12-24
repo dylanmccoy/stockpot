@@ -454,6 +454,14 @@ def merged_since(c, household, foods, sequence, moment=None):
         h=household, foods=encode(foods), at=moment, sequence=sequence) is not None
 
 
+def came_in_since(c, household, foods, moment):
+    """Whether some of these foods was added or counted since, and that was not undone. What an undo returned does not count."""
+    return one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND food_id IN (SELECT value FROM json_each(:foods))
+        AND created_at>=:moment AND action IN ('add','recalibrate') AND after_value NOT IN ('0','out')
+        AND id NOT IN (SELECT reverses_id FROM stock_changes WHERE reverses_id IS NOT NULL)""",
+        h=household, foods=encode(foods), moment=moment) is not None
+
+
 def tracking_changed_since(c, household, foods, moment):
     """Whether one of these foods was tracked another way since. An untracked food has no entry to count from."""
     return one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND action='mode' AND created_at>=:moment

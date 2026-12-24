@@ -265,6 +265,30 @@ def test_a_later_change_of_a_counted_food_refuses(splitting, problem, since):
     protected(splitting, record, problem, a)
 
 
+def says_it_ran_out(client, key="later", amount="10"):
+    session = cook_session(client, [dish_of(cook(client, "Eggs", butter(amount)), id="dish")], key)
+    return finished(client, session, review(client, session, operation="review " + key), key, ran_out=[BUTTER])
+
+
+@pytest.mark.parametrize(("start", "answers"), [
+    ("counted", {"ran_out": [BUTTER]}), ("all taken", {}), ("level", {"ran_out": [BUTTER]})])
+def test_a_later_cook_that_ran_out_refuses_without_a_stock_change(platform, start, answers):
+    """The food was at 0 or Out already, so only that cook's record says it."""
+    client = platform.register()
+    presence(client, BUTTER, "available") if start == "level" else count(client, BUTTER, "60" if start == "all taken" else "100")
+    record = butter_gone(client, **answers)
+    later = says_it_ran_out(client)
+    assert later["ran_out"][0]["stock_changes"] == []
+    before = everything(platform)
+    detail = refused(undo(client, record), 409, "undo_refused")
+    assert (detail["problem"], detail["food"]["id"]) == ("counted", BUTTER) and previewed(client, record)["problem"] == "counted"
+    assert everything(platform) == before
+    # Nobody says it any more once that cook is taken back.
+    undone(client, later, "first")
+    undone(client, record)
+    assert balance(client) == [({"all taken": "60", "level": "available"}.get(start, "100"), False)]
+
+
 def test_a_merge_into_another_food_names_that_one(splitting):
     a, b = splitting.named("Garden scallions", "Market scallions")
     splitting.stock(a, "100")
@@ -493,6 +517,18 @@ def test_what_is_gone_stops_nothing(platform):
     assert [each["scope_id"] for each in copy["answers"]["leftovers"]] == ["pizza", "salad"]
 
 
+def test_a_list_item_that_a_later_cook_needs_stays(platform):
+    client = platform.register()
+    quantity_mode(client, BUTTER)
+    record = butter_gone(client, ran_out=[BUTTER])
+    later = says_it_ran_out(client)
+    assert later["ran_out"][0]["shopping_item_id"] is None
+    copy = undone(client, record)
+    only, = copy["kept"]
+    assert (only["kind"], only["name"], only["problem"]) == ("shopping_item", "Butter", "ran_out") and only["reason"]
+    assert [name for name, *_ in on_list(client)] == ["Butter"]
+
+
 @pytest.mark.parametrize(("problem", "since"), [
     ("ticked", lambda client, item: tick(client, item)),
     ("changed", lambda client, item: change_item(client, item, name="Good butter")),
@@ -626,6 +662,16 @@ def test_the_answers_make_the_same_record(platform):
     assert (closed["state"], closed["answers"], closed["undone"]) == ("completed", None, None)
 
 
+def test_output_that_names_no_credit(platform):
+    evening = Kitchen(platform.register())
+    client, sent = evening.client, evening.keep()
+    sent.pop("credit", None)
+    record = finished(client, evening.session, review(client, evening.session), outputs=[sent])
+    copy = undone(client, record)
+    assert copy["answers"]["outputs"] == [{**sent, "credit": None}]
+    assert strip(again(client, copy)) == strip(record)
+
+
 def test_two_batches_kept_as_one_new_food_name_it(platform):
     client = platform.register()
     dough = cook(client, "Dough", line("350 g flour", choice("flour", FLOUR, "350")),
@@ -705,6 +751,30 @@ def test_a_food_merged_and_split_between_two_dones(splitting):
     assert (splitting.on_hand(a), splitting.on_hand(b)) == ("80", "160")
     undone(client, record, "last")
     assert (splitting.on_hand(a), splitting.on_hand(b)) == ("100", "160")
+
+
+def test_what_was_bought_since_done_is_not_emptied(platform):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    record = butter_gone(client, ran_out=[BUTTER])
+    adjust(client, BUTTER, "add", "250")
+    copy = undone(client, record)
+    assert copy["answers"]["ran_out"] == []
+    again(client, copy)
+    assert balance(client) == [("290", False)]
+
+
+@pytest.mark.parametrize(("since", "stays"), [
+    ([("add", "250")], False), ([("recalibrate", "40")], False), ([("recalibrate", "0")], True), ([("remove", "10")], True),
+    ([("add", "250"), ("reverse", None)], True)])
+def test_what_came_in_after_the_undo_is_not_emptied(platform, since, stays):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    copy, changed = undone(client, butter_gone(client, ran_out=[BUTTER])), {}
+    assert copy["answers"]["ran_out"] == [BUTTER]
+    for action, amount in since:
+        changed = adjust(client, BUTTER, action, amount, key=action, reverse_id=changed.get("id"))
+    assert opened(client, copy["id"])["answers"]["ran_out"] == ([BUTTER] if stays else [])
 
 
 def test_answers_shrink_with_each_part(platform):

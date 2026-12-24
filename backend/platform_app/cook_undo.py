@@ -28,6 +28,7 @@ SINCE: dict[stock.Protection, str] = {**shopping_purchases.SINCE, "used": "Less 
 KEPT: dict[tuple[str, str], str] = {
     ("planned_meal", "changed"): "Someone changed these leftovers since, so they stay planned",
     ("shopping_item", "bought"): "It was bought since, so it stays",
+    ("shopping_item", "ran_out"): "It ran out in another cook since, so it stays on the list",
     ("shopping_item", "ticked"): "Someone ticked it since, so it stays on the list",
     ("shopping_item", "changed"): "Someone changed it since, so it stays on the list"}
 
@@ -112,6 +113,8 @@ def _refusal(connection, actor, made, tracking):
     foods = {}
     for (food, *_), problems in stock.protections(connection, actor["household_id"], _stock_changes(made), tracking).items():
         foods.setdefault(food, set()).update(problems)
+    for food in foods.keys() & _ran_out_since(connection, actor["household_id"], made, tracking.redirects):
+        foods[food].add("counted")
     for food, problems in foods.items():
         if problems:
             name = catalog.visible(connection, "foods", food, actor["household_id"])["name"]
@@ -121,21 +124,35 @@ def _refusal(connection, actor, made, tracking):
     return None
 
 
+def _ran_out_since(connection, household, made, redirects):
+    """The foods in use that a later cook said ran out. One that read 0 or Out already has no stock change that tells."""
+    return {food_redirects.resolve(redirects, food) for food in execute(connection, """SELECT json_extract(f.value, '$.food_id')
+        FROM meal_cook_records r JOIN cook_sessions s ON s.id = r.cook_session_id, json_each(r.result, '$.ran_out') f
+        WHERE s.household_id = :household AND r.id NOT IN (SELECT record_id FROM meal_cook_undos)
+        AND (r.created_at, r.rowid) > (SELECT created_at, rowid FROM meal_cook_records WHERE id = :id)""",
+        household=household, id=made["id"]).scalars()}
+
+
 def _added(connection, actor, made):
     """The leftover plans and the list items that Done added and nobody changed since, and what is kept of the others."""
     plans = planned_meals.as_added(connection, actor, [each["planned_meal_id"] for each in made.get("leftovers", []) if each["planned_meal_id"]])
+    redirects = food_redirects.saved(connection, actor["household_id"])
+    needed = _ran_out_since(connection, actor["household_id"], made, redirects)
     stored = shopping.as_stored(connection, actor["household_id"], [food["shopping_item_id"] for food in made.get("ran_out", [])])
-    items = [stored[food["shopping_item_id"]] for food in made.get("ran_out", []) if food["shopping_item_id"] in stored]
+    items = [{**stored[food["shopping_item_id"]], "needed": food_redirects.resolve(redirects, food["food_id"]) in needed}
+             for food in made.get("ran_out", []) if food["shopping_item_id"] in stored]
 
     def kept(kind, saved, name, problem):
         return {"kind": kind, "id": saved["id"], "name": name, "problem": problem, "reason": KEPT[kind, problem]}
-    return ([plan for plan in plans if plan["untouched"]], [item for item in items if item["version"] == 1], [
+    return ([plan for plan in plans if plan["untouched"]], [item for item in items if not _changed(item)], [
         *(kept("planned_meal", plan, plan["title"], "changed") for plan in plans if not plan["untouched"]),
-        *(kept("shopping_item", item, item["name"], _changed(item)) for item in items if item["version"] != 1)])
+        *(kept("shopping_item", item, item["name"], problem) for item in items if (problem := _changed(item)))])
 
 
-def _changed(item) -> Literal["bought", "ticked", "changed"]:
-    return "bought" if item["received_at"] else "ticked" if item["ticked_at"] else "changed"
+def _changed(item) -> Literal["bought", "ticked", "changed", "ran_out"] | None:
+    """Why a list item is no longer only of the cook that added it."""
+    return ("bought" if item["received_at"] else "ticked" if item["ticked_at"] else "changed" if item["version"] != 1
+            else "ran_out" if item["needed"] else None)
 
 
 def of_session(connection, actor, cook_session_id):
@@ -172,11 +189,13 @@ def _answers(connection, actor, session):
         lines = {line.key: line for line in meal_deductions.lines(
             connection, actor, meal_deductions.as_assigned(connection, household, session["id"], snapshot), left)}
     used = {food_redirects.resolve(redirects, line.food_id) for line in lines.values() if line.food_id}
-    outputs = [{**output, "credit": output["credit"] and {"food_id": kept_as[output["scope_id"]]}}
+    outputs = [{**output, "credit": output.get("credit") and {"food_id": kept_as[output["scope_id"]]}}
                for output in said["outputs"] if output["scope_id"] in left]
     # A food that is kept cannot have run out. Two foods of the undone cook can be one by now.
     used -= {output["credit"]["food_id"] for output in outputs if output["credit"]}
-    ran_out = dict.fromkeys(food_redirects.resolve(redirects, food) for food in said["ran_out"])
+    # Nor one that came in since, which the next Done would empty.
+    ran_out = [food for food in dict.fromkeys(food_redirects.resolve(redirects, food) for food in said["ran_out"])
+               if not stock.came_in_since(connection, household, food_redirects.alike(redirects, food), made["created_at"])]
     # A leftover plan that stayed is not planned again.
     planned = {plan["id"] for plan in planned_meals.as_added(connection, actor, [each["planned_meal_id"] for each in made["leftovers"]])}
     return {**said, "edits": [_edit(edit, lines[key]) for edit in said["edits"] if (key := (edit["scope_id"], edit["line_id"])) in lines],
