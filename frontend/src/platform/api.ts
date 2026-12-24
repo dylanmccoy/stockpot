@@ -531,6 +531,13 @@ export async function request<T>(
   return data as T;
 }
 
+/** Whether someone can start a household of their own. Without an answer, no. */
+export const registrationIsOpen = () =>
+  request<{ registration_open: boolean }>("/health").then(
+    (health) => health.registration_open,
+    () => false,
+  );
+
 /** A stored image. `<img src>` cannot send the session token. */
 export async function requestImage(path: string): Promise<Blob> {
   const { response, data } = await sessionFetch(path, {}, (response) =>

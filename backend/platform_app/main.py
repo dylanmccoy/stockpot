@@ -20,6 +20,7 @@ from platform_app import (
     evaluation_runs,
     food_resolution,
     groceries,
+    health,
     image_source,
     import_routes,
     ingredient_backup,
@@ -59,6 +60,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
 
     authenticate = account_routes.install(app, engine, registration_code, clock)
     # Each feature module registers its own routes. Add a feature with one line here.
+    health.install(app, engine, registration_code)
     recipe_routes.install(app, authenticate, engine)
     recipe_pictures.install(app, authenticate, engine)
     preference_routes.install(app, authenticate, engine)

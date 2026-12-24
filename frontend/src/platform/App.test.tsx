@@ -11,6 +11,12 @@ import { forgetMealDrafts } from "./mealDrafts";
 import { startSignIn, tabToken } from "./signIn";
 import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
 
+// The sign-in page asks this. Answer it apart from a test's queued replies.
+vi.mock("./api", async (original) => ({
+  ...(await original<object>()),
+  registrationIsOpen: async () => true,
+}));
+
 // The fake server signs a cook in. These tests start signed out.
 beforeEach(() => sessionStorage.clear());
 afterEach(() => {
@@ -1929,7 +1935,7 @@ test("a tab that missed a change of person starts clean", async () => {
   // Frozen while another tab changed person, then shown again.
   for (const [next, shown] of [
     ["bob", "Load library"],
-    [null, "Register"],
+    [null, "Sign in"],
   ] as const) {
     await draftSoup(user);
     if (next) localStorage.setItem(SHARED, next);
