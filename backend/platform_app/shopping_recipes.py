@@ -298,24 +298,31 @@ def add(engine, actor, payload):
         shown = [{**each, "result": "added" if each["id"] in added else "changed" if each["id"] in before else "kept",
                   "status": told[each["id"]].deciding.sort, "earlier_amount": before.get(each["id"], {}).get("amount")}
                  for each in shopping.items(c, actor, [*told])]
-        return {"kind": ADDED, "items": shown, "before": before}
+        left = shopping.as_stored(c, household, [*added, *before])
+        return {"kind": ADDED, "items": shown, "before": before, "after": {identity: _content(row) for identity, row in left.items()}}
 
-    # The earlier columns are for an undo. No client needs them.
+    # How the items were, and were left, is for an undo. No client needs it.
     return operations.run(engine, actor, payload.operation_id, ADDED, operations.sent(payload), change,
                           about=[*dict.fromkeys(each.recipe_id for each in payload.recipes)],
                           rebuild=lambda c, reply: {"items": reply["items"]})
 
 
+def _content(row):
+    return {name: value for name, value in row.items() if name != "version"}
+
+
 def undo(engine, actor, payload):
-    """Put the list back as it was before one add, unless somebody has touched one of its items since."""
+    """Put the list back as it was before one add, unless one of its items is not as that left it.
+
+    What was taken back since, such as a purchase, leaves an item as it was.
+    """
     def change(c):
         reply = operations.replied(c, actor, payload.add_operation_id)
         if not reply or reply.get("kind") != ADDED:
             raise HTTPException(404, "You added nothing from a recipe with this operation_id")
-        touched = {each["id"]: each for each in reply["items"] if each["result"] != "kept"}
-        rows = shopping.as_stored(c, actor["household_id"], [*touched])
-        moved = [identity for identity, each in touched.items() if identity not in rows
-                 or rows[identity]["version"] != each["version"] or rows[identity]["received_at"] is not None]
+        touched = [each["id"] for each in reply["items"] if each["result"] != "kept"]
+        rows = shopping.as_stored(c, actor["household_id"], touched)
+        moved = [identity for identity in touched if identity not in rows or _content(rows[identity]) != reply["after"][identity]]
         if moved:
             raise stale_edit("shopping_item_changed", "Someone changed what this added, so it cannot be undone. Change the items themselves.",
                              item_ids=moved)

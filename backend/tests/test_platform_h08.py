@@ -706,7 +706,6 @@ def test_undo_is_refused_once_an_item_changed(platform):
     assert refused(undo(alice, add="more"), 409, "shopping_item_changed")["item_ids"] == [item["id"]]
     assert rows(platform) == before and item["amount"] == "200"
     done(untick(mia, item))
-    refused(undo(alice, "still", add="more"), 409, "shopping_item_changed")
     # What was only kept does not hold up an undo, and a later add does.
     done(change(mia, first[1], name="Known"))
     third = add(alice, asked(pie, "3"), key="third")
@@ -714,18 +713,58 @@ def test_undo_is_refused_once_an_item_changed(platform):
     assert done(undo(alice, "latest", add="third"))["items"][0]["amount"] == "200"
     refused(undo(alice, "twice", add="third"), 409, "shopping_item_changed")
     assert third[1]["result"] == "kept"
+    # The third add was taken back, so the one before it can be too.
+    assert done(undo(alice, "in turn", add="more"))["items"][0]["amount"] == "100"
     done(remove(mia, listed(alice)["items"][0]))
     tart = add(alice, cook(alice, "Tart", butter("5")), key="tart")
     done(remove(mia, tart[0], "gone"))
     refused(undo(alice, "removed", add="tart"), 409, "shopping_item_changed")
 
 
-def test_a_bought_item_cannot_be_undone(platform):
+def receive(client, item, key="buy", **bought):
+    return done(client.post("/api/shopping-list/receive", json={
+        "operation_id": key, "items": [{"id": item["id"], "version": item["version"], **bought}]}))
+
+
+def give_back(client, received, key="return"):
+    return done(client.post(f"/api/shopping-list/received-purchases/{received['received_purchase_id']}/undo", json={"operation_id": key}))
+
+
+def test_an_add_can_be_undone_only_while_nothing_of_it_is_bought(platform):
     alice = platform.register()
-    add(alice, cook(alice, "Pie", butter("100")))
-    with platform.app.state.engine.begin() as c:
-        c.exec_driver_sql("UPDATE shopping_items SET received_purchase_id='p',received_by=added_by,received_at=added_at")
+    pie = cook(alice, "Pie", butter("100"))
+    [item] = add(alice, pie)
+    received = receive(alice, item)
+    assert received["left_items"] == [] and add(alice, pie, key="in stock") == []
+    before = rows(platform)
     refused(undo(alice), 409, "shopping_item_changed")
+    assert rows(platform) == before
+    give_back(alice, received)
+    assert done(undo(alice, "after the return")) == {"items": [], "removed_item_ids": [item["id"]]}
+
+
+def test_a_purchase_taken_back_is_not_asked_for_twice(platform):
+    alice = platform.register()
+    pie = cook(alice, "Pie", butter("100"))
+    [item] = add(alice, pie)
+    received = receive(alice, item)
+    [more] = add(alice, asked(pie, "3"), key="more")
+    assert (more["amount"], more["result"]) == ("200", "added")
+    give_back(alice, received)
+    [again] = add(alice, asked(pie, "3"), key="again")
+    assert (again["id"], again["amount"], again["result"]) == (item["id"], "300", "changed")
+
+
+@pytest.mark.parametrize("sent_back", [True, False])
+def test_buying_an_exact_amount_covers_the_recipe(platform, sent_back):
+    alice = platform.register()
+    chicken = prepared_food(alice, "Chicken")
+    roast = asked(cook(alice, "Roast", line("1 lb chicken", choice("Chicken", chicken, "1", "lb"))), "1/13")
+    [item] = add(alice, roast)
+    assert item["amount"] == "45359237/1300000"
+    received = receive(alice, item, **({"amount": item["amount"], "unit": item["unit"]} if sent_back else {}))
+    assert received["left_items"] == [] and only(received["bought_items"])["received_amount"] == item["amount"]
+    assert add(alice, roast, key="enough") == []
 
 
 def test_only_the_person_who_added_can_undo(platform):

@@ -25,6 +25,7 @@ Code = Literal[
     "invalid_join_code",
     "key_reused",
     "other_unit",
+    "purchase_protected",
     "recipe_archived",
     "review_required",
     "wrong_password",

@@ -15,7 +15,8 @@ the linked uses that lead there, and is empty for the recipe's own lines:
 may have chosen, and `output_id` is what it makes. An item without a food keeps the `words` it was named
 by, or the `substitute` that the cook typed, and names the ingredient line beside its need if it is the whole line.
 
-A bought item is a record of the past. It cannot change, and no food merge asks about it.
+A bought item is a record of the past. It cannot change until its purchase is undone, and no food merge asks
+about it. `shopping_purchases` buys items and undoes that.
 """
 from datetime import datetime, timezone
 import json
@@ -161,13 +162,13 @@ def _insert(c, actor, stored, operation_id, added_from, now):
     return identity
 
 
-def _observe(c, actor, operation_id, what, identity, item, changed=None):
+def _observe(c, actor, operation_id, what, identity, item, changed=None, *, choice: Literal["passive", "deliberate"] = "deliberate"):
     """One event for each item, without its name. An observation outlives a recipe, so it holds none of its words."""
     action = "shopping.item_" + what
     kept = {name: item[name] for name in (*WANTED, "added_from")}
     record(c, operation_id, f"{action}.{identity}", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc), action=action, source=identity,
-        revision=None, result=encode(kept), context={"changed": encode(changed)} if changed else None, choice="deliberate"))
+        revision=None, result=encode(kept), context={"changed": encode(changed)} if changed else None, choice=choice))
 
 
 def _open(c, actor, identity, version):
@@ -287,6 +288,49 @@ def as_stored(c, household, identities):
     """These items as stored, by ID, without those that are gone."""
     return {row["id"]: dict(row) for row in execute(c, """SELECT * FROM shopping_items WHERE household_id=:h
         AND id IN (SELECT value FROM json_each(:ids))""", h=household, ids=encode(identities)).mappings()}
+
+
+# Buying items. `shopping_purchases` decides what goes in stock
+
+
+def to_buy(c, actor, versions):
+    """The stored items with these IDs in the order of the list, or one refusal for them all. `versions` has what was read of each."""
+    found = execute(c, """SELECT * FROM shopping_items WHERE household_id=:h AND id IN (SELECT value FROM json_each(:ids))
+        ORDER BY added_at,rowid""", h=actor["household_id"], ids=encode(list(versions))).mappings().all()
+    if len(found) < len(versions):
+        raise HTTPException(404, "Shopping item not found")
+    if old := _versions([row for row in found if row["version"] != versions[row["id"]]]):
+        raise stale_edit("shopping_item_changed", "Some items changed. Reload the list before you put them in stock.", items=old)
+    if gone := _versions([row for row in found if row["received_at"] is not None]):
+        raise refuse(409, "already_bought", "Some of these items were already bought. Reload the list.", items=gone)
+    return found
+
+
+def _versions(rows):
+    return [{"id": row["id"], "version": row["version"]} for row in rows]
+
+
+def buy(c, actor, row, purchase, operation_id, *, at, amount, unit, stock_change_id, choice):
+    """Record what was bought for an open item. What it wanted and its tick stay. One that changed stock is observed with that."""
+    execute(c, """UPDATE shopping_items SET received_purchase_id=:purchase,received_by=:by,received_at=:at,received_amount=:amount,
+            received_unit=:unit,stock_change_id=:change,version=version+1 WHERE id=:id""",
+        id=row["id"], purchase=purchase, by=actor["id"], at=at, amount=amount, unit=unit, change=stock_change_id)
+    if stock_change_id is None:
+        _observe(c, actor, operation_id, "bought", row["id"], row, choice=choice)
+
+
+def purchased(c, household, purchase):
+    """The stored items of one purchase, in the order of the list."""
+    return execute(c, """SELECT * FROM shopping_items WHERE household_id=:h AND received_purchase_id=:purchase ORDER BY added_at,rowid""",
+                   h=household, purchase=purchase).mappings().all()
+
+
+def unbuy(c, actor, rows, operation_id):
+    """Put bought items back on the list, each with the tick it had."""
+    for row in rows:
+        execute(c, """UPDATE shopping_items SET received_purchase_id=NULL,received_by=NULL,received_at=NULL,received_amount=NULL,
+                received_unit=NULL,stock_change_id=NULL,version=version+1 WHERE id=:id""", id=row["id"])
+        _observe(c, actor, operation_id, "unbought", row["id"], row)
 
 
 # The recipes and foods that items name
