@@ -26,7 +26,7 @@ HUGE = re.compile(r"\d{7}|\de[+-]?\d", re.I)  # The library writes "1e9999999999
 # An amount for each person or piece, or one that something is taken from.
 NOT_THE_WHOLE = re.compile(r"(?<!\w)(?:per|each|apiece|minus|less)(?!\w)", re.I)
 BRACKETS = re.compile(r"\s*\(([^()]*)\)")
-SAYS_HOW = re.compile(r"\s*(?:optional|divided)\s*", re.I)  # The rules read these in brackets.
+SAYS_HOW = re.compile(r"\b(?:optional|divided)\b", re.I)  # The rules read these in brackets, when nothing else is there.
 JOINS = re.compile(r"(?<!\w)(?:and|or|plus|with)(?!\w)|[&+/]", re.I)
 # "Juice of 1 lemon" needs one lemon, and says what to do with it.
 TAKEN_FROM = re.compile(r"((?:finely\s+)?(?:grated\s+)?(?:juice|zest)(?:\s+(?:and|&)\s+(?:juice|zest))?)\s+of\s+(?:the\s+)?(?=\S)", re.I)
@@ -78,17 +78,23 @@ def _ask(text) -> _Found | None:
     library = load()
     if library is None:
         return None
+    from ingredient_parser.dataclasses import IngredientAmount
     try:
         with _one_at_a_time:
             found = library.parse_ingredient(text, string_units=True, expect_name_in_output=False)
         [name] = found.name
-        amounts = [(amount.quantity, amount.quantity_max, _unit(amount.unit)) for amount in found.amount]
         if min(part.confidence for part in (name, *found.amount)) < CONFIDENCE:
             return None
-        if not all(isinstance(value, Fraction) for low, high, _ in amounts for value in (low, high)):
-            return None
-        sure = found.preparation is not None and found.preparation.confidence >= CONFIDENCE
-        return _Found(name.text, amounts, frozenset(_words(found.preparation.text) if sure else ()))
+        amounts = []
+        for amount in found.amount:
+            if not isinstance(amount, IngredientAmount):  # Two together, as in "1 lb 2 oz".
+                return None
+            low, high = amount.quantity, amount.quantity_max
+            if not isinstance(low, Fraction) or not isinstance(high, Fraction):  # "a few"
+                return None
+            amounts.append((low, high, _unit(str(amount.unit))))
+        done = found.preparation
+        return _Found(name.text, amounts, frozenset(_words(done.text) if done and done.confidence >= CONFIDENCE else ()))
     except Exception:  # Whatever is wrong in there, the rules have read the line already.
         return None
 
@@ -137,11 +143,21 @@ def _same_amount(main: Amount, other: Amount):
     if not kind or kind[1] == "count":
         weighs = other_kind is not None and other_kind[1] == "mass"
         return low == high == 1 and unit not in {"dozen", *CONTAINERS} and weighs, False
+    if other_kind and other_kind[1] != kind[1] and "oz" in (unit, other_unit):
+        # "1 cup honey (8 oz)" may mean fluid ounces, and a cup of honey weighs 12. So it is no weight to save.
+        sizes = [unit_info("fl oz" if name == "oz" else name, "us_customary") for name in (unit, other_unit)]
+        if all(size and size[1] == "volume" for size in sizes):
+            one, two = [size[2] for size in sizes if size]
+            if _close(low, high, one, other_low, other_high, two):
+                return True, True
     if not other_kind or other_kind[1] != kind[1]:
         return other_kind is None or other_kind[1] != "count", False
-    close = all(abs(one * kind[2] - two * other_kind[2]) <= one * kind[2] / 10
-                for one, two in ((low, other_low), (high, other_high)))
-    return close, True
+    return _close(low, high, kind[2], other_low, other_high, other_kind[2]), True
+
+
+def _close(low, high, size, other_low, other_high, other_size):
+    """Whether two amounts of one kind are within 10%, at both ends of a range."""
+    return all(abs(one * size - two * other_size) <= one * size / 10 for one, two in ((low, other_low), (high, other_high)))
 
 
 def _same_food(food, found: _Found):
@@ -159,6 +175,60 @@ def _prepares(words, found: _Found):
     return bool(known) and PREPARES.issuperset(known) and found.preparation.issuperset(known)
 
 
+class _Trimmed(NamedTuple):
+    """A line without what the rules cannot read, and what was taken out."""
+    rest: str
+    measures: list[Amount]
+    notes: list[str]
+    taken: str  # "juice" in "juice of 1 lemon".
+    informal: str  # "splash" in "a splash of milk", which `rest` has as a pinch.
+
+
+def _trimmed(text, rules: Interpretation, found: _Found) -> _Trimmed | None:
+    measures, notes, rest = [], [], text
+    # The rules read some sizes in brackets, as in "2 (15 oz) cans beans".
+    for bracket in [] if rules.requirements else BRACKETS.finditer(text):
+        inside = bracket[1].strip()
+        if SAYS_HOW.fullmatch(inside):
+            continue
+        measure = _measure(inside)
+        if measure and "," in text[:bracket.start()] or not inside or SAYS_HOW.search(inside):
+            return None  # It may measure what is left after a preparation, as in "1 lemon, juiced (3 tbsp)".
+        measures.extend([measure] if measure else [])
+        notes.extend([] if measure else [inside])
+        rest = rest.replace(bracket[0], "" if text[bracket.end():].startswith(",") else " ", 1).strip()
+    taken = TAKEN_FROM.match(rest)
+    if taken:
+        rest = rest[taken.end():]
+    informal = IN_WORDS.match(rest)
+    if informal:
+        several = informal[2].casefold() not in INFORMAL_WORDS.values()
+        rest = f"{informal[1]}{'pinches' if several else 'pinch'}{rest[informal.end():]}"
+    *described, last = found.food.split(", ")
+    if described and not any(map(names_food, described)):  # "Boneless, skinless chicken breasts" is one name.
+        rest = rest.replace(found.food, " ".join([*described, last]))
+    return _Trimmed(rest, measures, notes, " ".join(taken[1].casefold().split()) if taken else "", informal[2] if informal else "")
+
+
+def _agree(choice: Choice, line: _Trimmed, found: _Found):
+    """Whether the rules' reading of the rest and the library's of the line are the same food and amounts."""
+    amount = choice.amount
+    if SAYS_AMOUNT.search(choice.food.casefold()) or not names_food(choice.food) or not _same_food(choice.food, found):
+        return False
+    if amount.sum or amount.kind not in ("measured", "unspecified") or len(line.measures) > 1:
+        return False
+    if amount.kind == "unspecified" and (line.measures or line.taken) or line.taken and line.measures:
+        return False
+    stated = [amount] if amount.kind == "measured" else []
+    held = [choice.package] if choice.package else []
+    return sorted(map(_bounds, [*stated, *held, *line.measures])) == sorted(found.amounts)
+
+
+def _states_another(words):
+    """Whether words that are left over hold an amount, besides a length such as "1/4 inch thick"."""
+    return re.search(rf"\d|(?<!\w)(?:{NUMBER_WORDS})(?!\w)", LENGTH.sub(" ", words), re.I)
+
+
 def _checked(text, rules: Interpretation) -> Interpretation | None:
     """The line as both readers understand it, or None when a check fails or nothing is gained."""
     if len(text) > LENGTH_LIMIT or HUGE.search(text) or unreadable(text) or NOT_THE_WHOLE.search(text):
@@ -166,71 +236,35 @@ def _checked(text, rules: Interpretation) -> Interpretation | None:
     found = _ask(text)
     if found is None or re.search(rf"\d|(?<!\w)(?:{NUMBER_WORDS}|and|or)(?!\w)|&", found.food, re.I):
         return None
-
-    # Take out what the rules cannot read. They read some sizes in brackets, as in "2 (15 oz) cans beans".
-    measures, notes = [], []
-    brackets = [] if rules.requirements else [each for each in BRACKETS.finditer(text) if not SAYS_HOW.fullmatch(each[1])]
-    for bracket in brackets:
-        measure = _measure(bracket[1])
-        if measure and "," in text[:bracket.start()]:
-            return None  # It may measure what is left after a preparation, as in "1 lemon, juiced (3 tbsp)".
-        if measure:
-            measures.append(measure)
-        else:
-            notes.append(bracket[1].strip())
-    rest = text
-    for bracket in brackets:
-        rest = rest.replace(bracket[0], "" if text[bracket.end():].startswith(",") else " ", 1).strip()
-    taken = TAKEN_FROM.match(rest)
-    if taken:
-        rest = rest[taken.end():]
-    informal = IN_WORDS.match(rest)
-    if informal:  # The rules read "a pinch of milk", so they can read a splash of it.
-        several = informal[2].casefold() not in INFORMAL_WORDS.values()
-        rest = f"{informal[1]}{'pinches' if several else 'pinch'}{rest[informal.end():]}"
-    *described, last = found.food.split(", ")
-    if described and not any(map(names_food, described)):  # "Boneless, skinless chicken breasts" is one name.
-        rest = rest.replace(found.food, " ".join([*described, last]))
-
-    # The rules read the rest, and the library must agree.
-    reading = interpret(rest) if rest != text else rules
+    line = _trimmed(text, rules, found)
+    if line is None:
+        return None
+    reading = interpret(line.rest) if line.rest != text else rules
     if len(reading.requirements) != 1 or len(reading.requirements[0].choices) != 1:
         return None
     [choice] = reading.requirements[0].choices
-    amount = choice.amount
-    if informal:
-        amount.unit, written = INFORMAL_WORDS[informal[2].casefold()], informal[2]
-        amount.source_unit = written if written != amount.unit else None
-    if SAYS_AMOUNT.search(choice.food.casefold()) or not names_food(choice.food) or not _same_food(choice.food, found):
+    if line.informal:
+        choice.amount.unit = INFORMAL_WORDS[line.informal.casefold()]
+        choice.amount.source_unit = line.informal if line.informal != choice.amount.unit else None
+    if not _agree(choice, line, found) or not found.preparation.issuperset(_words(line.taken)):
         return None
-    if amount.sum or amount.kind not in ("measured", "unspecified") or len(measures) > 1:
-        return None
-    if amount.kind == "unspecified" and (measures or taken) or taken and measures:
-        return None
-    stated = [amount] if amount.kind == "measured" else []
-    if sorted(map(_bounds, [*stated, *([choice.package] if choice.package else []), *measures])) != sorted(found.amounts):
-        return None
-    for measure in measures:
-        agrees, alike = _same_amount(amount, measure)
+    for measure in line.measures:
+        agrees, alike = _same_amount(choice.amount, measure)
         if not agrees:
             return None
         if not alike:  # Stock takes a second weight for a weight as a conflict, unless they are equal to the gram.
             choice.equivalents.append(Evidence(amount=measure, source="author"))
 
-    # Words that are left over.
+    choice.preparation.extend([line.taken] if line.taken else [])
     left = []
-    if taken:
-        if not found.preparation.issuperset(_words(taken[1])):
-            return None
-        choice.preparation.append(" ".join(taken[1].casefold().split()))
-    for words in [*reading.unresolved, *notes]:
+    for words in [*reading.unresolved, *line.notes]:
         if _prepares(words, found):
             choice.preparation.append(words)
-        elif re.search(rf"\d|(?<!\w)(?:{NUMBER_WORDS})(?!\w)", LENGTH.sub(" ", words), re.I) or words in notes and JOINS.search(words):
+        elif _states_another(words) or words in line.notes and JOINS.search(words):
             return None
         else:
             left.append(words)
-    if rest == text and left == reading.unresolved:
+    if line.rest == text and left == reading.unresolved:
         return None
     reading.unresolved = left
     # Checked again as a whole, because it is saved as it is.
