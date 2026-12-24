@@ -26,7 +26,7 @@ from typing import NamedTuple
 import unicodedata
 
 from platform_app import ingredient_backup, ingredient_parser
-from platform_app.ingredient_models import Amount, Interpretation
+from platform_app.ingredient_models import Amount, Choice, Interpretation
 from scripts import measure_imports
 from scripts.reference_weights import Download, Refused, refuse_repository
 
@@ -152,6 +152,12 @@ def comparable(words: list[tuple[str, str]]) -> bool:
     return labels["QTY"] < 2 and labels["B_NAME_TOK"] < 2 and not labels.keys() & {"NAME_SEP", "NAME_VAR", "OTHER"}
 
 
+def other_measures(choice: Choice) -> list[Amount]:
+    """What the rules read beside the amount, such as the size of a package. One labelled number says nothing of it."""
+    return [*filter(None, (choice.package, choice.per_item)), *(second.amount for second in choice.equivalents),
+            *choice.additional]
+
+
 def differences(words: list[tuple[str, str]], reading: Interpretation) -> list[str]:
     choices = [choice for requirement in reading.requirements for choice in requirement.choices]
     choice = choices[0]
@@ -166,7 +172,7 @@ def differences(words: list[tuple[str, str]], reading: Interpretation) -> list[s
     if theirs != ours:
         rest = iter(ours)
         found.append("extra-words" if all(word in rest for word in theirs) else "food")
-    if len(choices) > 1 or choice.package or choice.equivalents:
+    if len(choices) > 1 or other_measures(choice):
         found.append("choice")
     return found
 
@@ -292,18 +298,21 @@ def show(wanted: str, *, among: set[str] | None = None) -> None:
     print(f"\n{len(picked)} of {len(found):,} lines, without those kept apart · now read by "
           f"{ingredient_parser.VERSION}. Keep them out of Git, pull requests and messages.")
     for line, reading, scored in picked:
-        read = [f"{said(choice.amount)}{choice.food}" for need in reading.requirements for choice in need.choices]
+        read = [" or ".join(map(said, need.choices)) for need in reading.requirements]
         print("\n" + printable(" · ".join([str(line.id), line.source, GROUPS[scored.group], *scored.details])))
         print(printable(f"  Line    · {line.text}"))
         print(printable("  Labels  · " + " ".join(f"{word}/{label}" for word, label in line.words)))
-        print(printable("  Reading · " + (" or ".join(read) or "nothing")
+        print(printable("  Reading · " + (" and ".join(read) or "nothing")
                         + (f" · left over: {', '.join(reading.unresolved)}" if reading.unresolved else "")))
 
 
-def said(amount: Amount) -> str:
-    terms = [" ".join(filter(None, (term.value or f"{term.min}-{term.max}", term.unit)))
-             for term in amount.sum or [amount] if term.kind == "measured"]
-    return f"[{' + '.join(terms) or amount.kind}] "
+def said(choice: Choice) -> str:
+    amounts = []
+    for amount in (choice.amount, *other_measures(choice)):
+        terms = [" ".join(filter(None, (term.value or f"{term.min}-{term.max}", term.unit)))
+                 for term in amount.sum or [amount] if term.kind == "measured"]
+        amounts.append(" + ".join(terms) or amount.kind)
+    return f"[{', '.join(amounts)}] {choice.food}"
 
 
 def printable(text: str) -> str:
@@ -340,7 +349,7 @@ def compare(first: Path, second: Path, wanted: str | None) -> None:
         else:
             continue
         moved.setdefault((new.apart, title), []).append(name)
-        if wanted in (new.group, *new.details):
+        if wanted in {new.group, *new.details} - {old.group, *old.details}:
             reached.add(name)
     for (apart, title), names in sorted(moved.items()):
         print(f"\n{title}{' · kept apart' if apart else ''} · {len(names):,}\n  {' '.join(names)}")

@@ -232,7 +232,7 @@ def test_two_spellings_of_one_value_are_the_same(text, short):
 
 @pytest.mark.parametrize("one, several", [
     ("clove", "cloves"), ("leaf", "leaves"), ("knife", "knives"), ("berry", "berries"), ("cookie", "cookies"),
-    ("tomato", "tomatoes"), ("cheese", "cheeses"), ("glass", "glasses"), ("box", "boxes"), ("bunch", "bunches"),
+    ("mango", "mangoes"), ("cheese", "cheeses"), ("glass", "glasses"), ("box", "boxes"), ("bunch", "bunches"),
     ("olive", "olives"), ("slice", "slices")])
 def test_one_and_several_are_one_word(one, several):
     assert tool.singular(one) == tool.singular(several)
@@ -263,9 +263,12 @@ def test_differs_says_what_differs(text, short, details):
 
 def test_a_second_measure_or_a_sum_is_a_difference():
     reading = ingredient_parser.interpret(SAME[0])
-    choice = reading.requirements[0].choices[0]
-    choice.equivalents = [ingredient_models.Evidence(amount=choice.amount)]
-    assert tool.score(line(*SAME), reading).details == ["choice"]
+    second = ingredient_models.Amount(value="9", unit="oz")
+    for field, value in (("equivalents", [ingredient_models.Evidence(amount=second)]), ("per_item", second),
+                         ("additional", [ingredient_models.AdditionalAmount(value="9", unit="oz", purpose="topping")])):
+        other = reading.model_copy(deep=True)
+        setattr(other.requirements[0].choices[0], field, value)
+        assert tool.score(line(*SAME), other).details == ["choice"]
     assert scored("1 cup plus 2 tbsp moonberries", "1/Q cup/U plus/C 2/C tbsp/C moonberries/B") == (
         "differs", ["number", "unit"])
 
@@ -390,6 +393,18 @@ def test_show_repeats_its_pick_and_hides_lines_kept_apart(pin, cache, capsys):
     assert not (cache / "reports").exists()
 
 
+def test_show_prints_all_that_can_differ(pin, cache, capsys):
+    pin([("one", "2 (15-ounce) cans moonbeans", "2/Q can/U moonbeans/B 15/C ounce/C"),
+         ("one", "1 cup moonberries and 2 cups stardust", "1/Q cup/U moonberries/B and/C 2/C cup/C stardust/C"),
+         ("one", "1 cup moonberries or 2 cups stardust", "1/Q cup/U moonberries/B or/C 2/C cup/C stardust/C")])
+    assert tool.main(["fetch"]) == 0
+    assert tool.main(["run", "--show", "choice"]) == 0
+    printed = capsys.readouterr().out
+    for reading in ("[2 can, 15 oz] moonbeans", "[1 cup] moonberries and [2 cup] stardust",
+                    "[1 cup] moonberries or [2 cup] stardust"):
+        assert f"  Reading · {reading}\n" in printed
+
+
 def test_shown_text_cannot_steer_the_terminal(pin, cache, capsys):
     pin([("one", "4 cups moon\x1b[2Jberries", "4/Q cup/U moon\x1b[2Jberries/B")])
     assert tool.main(["fetch"]) == 0
@@ -432,6 +447,12 @@ def test_compare_lists_a_changed_difference(cache, capsys):
     printed = capsys.readouterr().out
     assert "Differs in extra-words → in number and food · 1\n  3" in printed
     assert printed.count("→") == 1
+
+    # A difference that was there before is no change to it.
+    more = edited(cache, "more.json", n3=("differs", "extra-words", "choice"))
+    for wanted, count in (("choice", 1), ("extra-words", 0), ("differs", 0)):
+        assert tool.main(["compare", str(newest(cache)), str(more), "--show", wanted]) == 0
+        assert f"{count} of {count} lines" in capsys.readouterr().out
 
 
 def test_compare_refuses_other_data_or_scoring(pin, cache, capsys):

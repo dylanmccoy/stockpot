@@ -160,7 +160,7 @@ uv run python -m scripts.measure_ingredient_lines compare <before.json> <after.j
 | **Not compared**, several foods or amounts | 25,703 (34%) | 20,607 | 5,096 |
 | Lines | 75,678 | 60,713 | 14,965 |
 
-Of the lines that differ, 5,020 only keep more words in the food than the labels do, such as “packed”. The unit differs in 2,100, the number in 239. A line can count in several.
+Of the lines that differ, 2,882 only keep more words in the food than the labels do, such as “packed”. The unit differs in 2,100, the number in 239.
 
 - **A difference is not an error** · The labels mark words, not which amount belongs to which food, and they have mistakes. Read the lines before you change a rule.
 - **One line in five is kept apart** · Never tune a rule on one. If the rules get better on the others only, they learned those lines and not the language. `--show` leaves them out.
