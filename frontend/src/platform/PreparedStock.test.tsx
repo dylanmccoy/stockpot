@@ -543,3 +543,34 @@ test("an always available food takes no amount from stock", async () => {
     screen.queryByRole("textbox", { name: "From stock for Left (g)" }),
   ).toBeNull();
 });
+
+test("a level that is not counted reads as a word", async () => {
+  await open(
+    plan(
+      [
+        linked("Left", {
+          supply: supply({
+            stored: "0",
+            made: "120",
+            coverage: "unknown",
+            review: ["presence"],
+            recorded: [
+              {
+                unit: "presence",
+                state: "",
+                basis: "",
+                value: "low",
+                stale: 0,
+                estimated: 0,
+              },
+            ],
+          }),
+        }),
+      ],
+      { prepared_stock: [] },
+    ),
+  );
+  expect(
+    screen.getByRole("region", { name: "Linked recipes" }),
+  ).toHaveTextContent(/Not counted: A little(?! presence)/);
+});

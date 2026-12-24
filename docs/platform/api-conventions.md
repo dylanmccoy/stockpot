@@ -106,6 +106,7 @@ Build it with `owned_jobs.describe`. Put what is asked about the next job, such 
 Based on [AIP-142](https://google.aip.dev/142) and [AIP-141](https://google.aip.dev/141).
 
 - Send a moment as ISO 8601 text in UTC, in a field ending in `_at`. This includes deadlines.
+- One exception · `dinner_at` is the usual dinner time on the clock at home, `HH:MM` with no zone ([B01-D1](followups.md#decisions)).
 - When a local time matters, also send its IANA name, such as `America/New_York`, in `time_zone`.
 - End a number with a fixed unit in that unit, such as `remaining_seconds` or `active_minutes`.
 - End a count in `_count`. Never give it the name another reply uses for the list.

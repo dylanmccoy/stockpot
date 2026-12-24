@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `1299e4f`, **84 of 142 tickets merged**. None is in progress, 51 tickets are planned and seven are deferred. **[H08](H08.md), [H09](H09.md), [B01](B01.md), [B12](B12.md), [B02](B02.md), [B06](B06.md), [B08](B08.md) and [U01](U01.md) are ready.**
+At `origin/main` `8c20a31`, **86 of 143 tickets merged**. None is in progress, 50 tickets are planned and seven are deferred. **[H08](H08.md), [H09](H09.md), [B12](B12.md), [B02](B02.md), [B06](B06.md), [U01](U01.md) and [B13](B13.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -162,7 +162,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P13B1 — Undo a separable merge](P13B1.md) | P13A2b | Merged · #340 · `279bd8a` |
 | [P13B2 — Reconcile a manual food split](P13B2.md) | P13B1 | Merged · #345 · `80adee9` |
 | [R01A — Rehearse supervised worker recovery](R01A.md) | P20, P21B, F04, F05 | Merged · #215 · `18b2d61` |
-| [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b, H03, H08, H09, U18 | Planned |
+| [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b, H03, H08, H09, U18, B13 | Planned |
 | [R01B2 — Verify recovery and household isolation](R01B2.md) | R01B1 | Planned |
 | [R01C1 — Verify import, shopping and evaluation](R01C1.md) | R01B2 | Planned |
 | [R01C2 — Verify cooking and device coverage](R01C2.md) | R01C1 | Planned |
@@ -186,16 +186,17 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 
 ## Release design
 
-Dylan approved these on 2026-12-23. They rebuild every screen, and add the work behind the screens and dev mode. Read the [release design](../release-design.md) first: it holds the waves, the coverage and what is left out. B tickets have no screen of their own. U tickets are the screens. Only B01 changes tables, and only B01 and B12 change the schema identity, so both land before [H02](H02.md). [R01B1](R01B1.md) waits for U18.
+Dylan approved these on 2026-12-23. They rebuild every screen, and add the work behind the screens and dev mode. Read the [release design](../release-design.md) first: it holds the waves, the coverage and what is left out. B tickets have no screen of their own. U tickets are the screens. Only B01 changes tables, and only B01 and B12 change the schema identity, so both land before [H02](H02.md). [R01B1](R01B1.md) waits for U18 and B13.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
-| [B01 — Personal settings, and the last columns the screens need](B01.md) | None | Planned |
+| [B01 — Personal settings, and the last columns the screens need](B01.md) | None | Merged · #378 · `cf8c4a8` |
 | [B12 — Know the common foods](B12.md) | None | Planned |
 | [B02 — Servings and total time on a recipe](B02.md) | None | Planned |
 | [B06 — Read amounts and times inside steps](B06.md) | None | Planned |
-| [B08 — Stock levels in one tap, and undo without a reason](B08.md) | None | Planned |
+| [B08 — Stock levels in one tap, and undo without a reason](B08.md) | None | Merged · #380 · `8c20a31` |
 | [U01 — React 19](U01.md) | None | Planned |
+| [B13 — Read more ingredient lines with a checked backup](B13.md) | None | Planned |
 | [B03A — Match foods when a recipe is saved](B03A.md) | B02, B12 | Planned |
 | [U02 — One theme and one set of parts](U02.md) | U01 | Planned |
 | [B03B — Save an import in one press](B03B.md) | B03A, B06 | Planned |

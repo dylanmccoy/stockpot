@@ -711,7 +711,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
           version: 0,
           density: "comfortable",
           text_size: 100,
-          theme: "light",
+          theme: "device",
           monochrome: false,
         });
       return json({ version: 0, format: "traditional" });
@@ -758,6 +758,63 @@ test("a recipe that was never imported says nothing about a saved source", async
   ).not.toBeInTheDocument();
 });
 
+test("late kitchen settings leave the next person’s theme", async () => {
+  const recipe = {
+    id: "r1",
+    revision_id: "rev1",
+    number: 1,
+    document: { version: 1, title: "Soup", ingredients: [], steps: [] },
+  };
+  const settings = (theme: string) => ({
+    version: 1,
+    density: "comfortable",
+    text_size: 100,
+    theme,
+    monochrome: false,
+  });
+  const json = (body: unknown) => ({ ok: true, json: async () => body });
+  let late = () => {};
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((url: string, init: RequestInit) => {
+      const token = new Headers(init.headers).get("Authorization");
+      if (url === "/api/login") return Promise.resolve(json({ token: "bob" }));
+      if (url === "/api/recipes")
+        return Promise.resolve(json({ recipes: [listed(recipe)] }));
+      if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
+      if (!url.includes("kitchen-view"))
+        return Promise.resolve(json({ version: 0, format: "traditional" }));
+      if (token === "Bearer bob")
+        return Promise.resolve(json(settings("dark")));
+      return new Promise((resolve) => {
+        late = () => resolve(json(settings("light")));
+      });
+    }),
+  );
+  sessionStorage.setItem("platform-token", "alice");
+  const user = userEvent.setup();
+  render(<App />);
+  const openSoup = async () =>
+    user.click(await screen.findByRole("button", { name: "Soup" }));
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openSoup();
+  await screen.findByText("⋯ More recipe actions");
+  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await user.type(await screen.findByLabelText("Username"), "bob");
+  await user.type(screen.getByLabelText("Password"), "password123");
+  await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await openSoup();
+  await user.click(await screen.findByRole("button", { name: "Kitchen view" }));
+  const theme = () => document.documentElement.dataset.kitchenTheme;
+  await waitFor(() => expect(theme()).toBe("dark"));
+  await act(async () => late());
+  expect(theme()).toBe("dark");
+  expect(screen.getByRole("button", { name: "Dark" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
 test("a panel that replaces the recipe ends kitchen view", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const recipe = {
@@ -789,7 +846,7 @@ test("a panel that replaces the recipe ends kitchen view", async () => {
             version: 0,
             density: "comfortable",
             text_size: 100,
-            theme: "light",
+            theme: "device",
             monochrome: false,
           }),
         );
@@ -1438,7 +1495,7 @@ async function openDinner(routes: Record<string, unknown> = {}) {
       version: 0,
       density: "comfortable",
       text_size: 100,
-      theme: "light",
+      theme: "device",
       monochrome: false,
     },
     ...routes,
@@ -1506,6 +1563,7 @@ test("kitchen view for a meal needs it open to read, names it and hides its cont
     "125%",
     "150%",
     "200%",
+    "Same as device",
     "Light",
     "Dark",
     "Monochrome",

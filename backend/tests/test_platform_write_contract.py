@@ -166,6 +166,8 @@ STALE = {
     "POST /api/food-proposals/{proposal_id}/approve-terms": {"base_revision": "recipe_changed"},
     "PATCH /api/preferences/recipe-view": {"version": "view_preferences_changed"},
     "PUT /api/preferences/kitchen-view": {"version": "kitchen_settings_changed"},
+    "PUT /api/preferences/interface": {"version": "interface_preferences_changed"},
+    "PUT /api/preferences/household": {"version": "household_settings_changed"},
     "PUT /api/preferences/diagram-layout": {"version": "layout_changed", "base_revision": "recipe_changed"},
 }
 # Fields with one of those names that the stale edit test does not send, and why.
@@ -672,7 +674,8 @@ def _(k):
     action = {"scope_id": "dish", "action_id": "boil"}
     return ({"cook_session_id": started["id"]},
             {"version": 1, "label": "Boil", "duration_seconds": 600, "action": action},
-            {"action": {**action, "action_id": "rest"}})
+            {"action": {**action, "action_id": "rest"},
+             "step": {"scope_id": "dish", "step_id": recipe["document"]["steps"][0]["id"]}})
 
 
 def scheduled(k):
@@ -1139,7 +1142,17 @@ def _(k):
 @sample("PUT /api/preferences/kitchen-view")
 def _(k):
     return ({}, {"version": 0, "density": "compact", "text_size": 150, "theme": "dark", "monochrome": True},
-            {"density": "comfortable", "theme": "light", "text_size": 200})
+            {"density": "comfortable", "theme": "device", "text_size": 200})
+
+
+@sample("PUT /api/preferences/interface")
+def _(k):
+    return {}, {"version": 0, "mode": "dev"}, {}
+
+
+@sample("PUT /api/preferences/household")
+def _(k):
+    return {}, {"version": 0, "dinner_at": "19:15"}, {"dinner_at": "20:00"}
 
 
 @sample("PUT /api/preferences/diagram-layout")

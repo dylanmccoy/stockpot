@@ -1199,3 +1199,29 @@ test("one estimate makes the whole amount an estimate", async () => {
   expect(stock).toHaveTextContent("Green onions (kept) · about 50 g now");
   expect(stock).toHaveTextContent("the merge leaves about 150 g");
 });
+
+test("levels read as words", async () => {
+  await open(
+    reply({
+      buckets: [
+        {
+          ...grams,
+          unit: "presence",
+          active: "full",
+          total: "full",
+          amounts: [
+            { food_id: "a", value: "half", estimated: false, stale: false },
+            { food_id: "b", value: "full", estimated: false, stale: false },
+          ],
+        },
+      ],
+    }),
+  );
+  const bucket = screen.getByRole("region", { name: "Without an amount" });
+  expect(
+    within(bucket)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent?.split(" · ")[1]),
+  ).toEqual(["Half now", "Full now"]);
+  expect(bucket).not.toHaveTextContent(/half|full|presence/);
+});
