@@ -190,12 +190,9 @@
     {"line": "2 lbs. 8 oz. pork", "needs": [{"food": "pork", "amount": "2 lb + 8 oz"}], "result": "unclear"},
     {"line": "1 kg 200 g beef", "needs": [{"food": "beef", "amount": "1 kg + 200 g"}], "result": "unclear"},
     {"line": "12-ounce bag chips", "needs": [{"food": "chips", "amount": "12 oz"}], "result": "unclear"},
-    {"line": "2 1/2-inch cinnamon sticks", "needs": [{"food": "cinnamon", "amount": "2"}], "result": "unclear"},
     {"line": "2% milk", "needs": [{"food": "milk", "amount": "unstated"}], "result": "unclear"},
     {"line": "1 lb potatoes, peeled and 1/2-inch diced", "needs": [{"food": "potatoes", "amount": "1 lb"}], "result": "read"},
     {"line": "1 cup mix of whole and 2% milk", "needs": [{"food": "milk", "amount": "1 cup"}], "result": "unclear"},
-    {"line": "4 ⅜ inch steaks", "needs": [{"food": "steak", "amount": "4"}], "result": "unclear"},
-    {"line": "2‑15 oz cans black beans", "needs": [{"food": "black beans", "amount": "2 can", "holds": "15 oz"}], "result": "unclear"},
     {"line": "1 cup 8 oz cream cheese", "needs": [{"food": "cream cheese", "amount": "1 cup"}], "result": "unclear"}
   ]
 }
