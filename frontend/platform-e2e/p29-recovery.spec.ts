@@ -29,18 +29,16 @@ test("a committed recipe with a lost response is recovered after reload", async 
   );
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  await page.reload();
-  await openLibrary(page);
-  await page.getByRole("button", { name: "New recipe" }).click();
-  await expect(page.getByLabel("Title")).toHaveValue("Recovered soup");
   page.on("request", (r) => {
     if (r.url().endsWith("/api/recipes") && r.method() === "POST")
       operations.push(r.postDataJSON().operation_id);
   });
-  await page.getByRole("button", { name: "Save recipe" }).click();
+  // The address opens the new recipe again, which sends the same save first.
+  await page.reload();
   await expect(
     page.getByRole("heading", { name: "Recovered soup" }),
   ).toBeVisible();
+  expect(operations).toHaveLength(2);
   expect(new Set(operations).size).toBe(1);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
