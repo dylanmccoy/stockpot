@@ -40,6 +40,7 @@ from platform_app import (
     regeneration,
     shopping,
     shopping_purchases,
+    shopping_recipes,
     stock_routes,
     training_export,
 )
@@ -79,6 +80,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     groceries.install(app, authenticate, engine)
     shopping.install(app, authenticate, engine)
     shopping_purchases.install(app, authenticate, engine)
+    shopping_recipes.install(app, authenticate, engine)
     learning.install(app, authenticate, engine)
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
     evaluation_bundle.install(app, authenticate, engine)
