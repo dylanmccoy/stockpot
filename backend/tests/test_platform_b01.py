@@ -534,9 +534,10 @@ def test_an_undone_record_still_keeps_its_recipe(platform):
 
 
 def test_restart_and_restore_keep_the_new_rows(tmp_path, noon):
+    """One fresh file, together with the planned meal of H06 that the open cook fulfils."""
     path, restored = tmp_path / "platform.sqlite", tmp_path / "restored.sqlite"
     tables = ("interface_preferences", "household_settings", "kitchen_view_preferences", "cook_sessions",
-              "cook_session_timers", "meal_cook_undos")
+              "cook_session_timers", "meal_cook_undos", "planned_meals")
     with installation(path, clock=noon) as instance:
         client = instance.register()
         _, record = recorded(client)
@@ -545,12 +546,16 @@ def test_restart_and_restore_keep_the_new_rows(tmp_path, noon):
         identity = cook_session(client, [dish_of(made, id="mash")], "second")["id"]
         noon.advance(60)
         saved(start(client, identity, 1, step=link))
+        plan = saved(client.post("/api/planned-meals", json={
+            "operation_id": "plan", "planned_on": "2026-12-24", "slot": "dinner", "kind": "cook", "recipe_id": made["id"]}))
+        plan = saved(client.put(f"/api/planned-meals/{plan['id']}/cook", json={
+            "operation_id": "cooks", "version": plan["version"], "cook_record_id": None, "cook_session_id": identity}))
         for number, (url, fields) in enumerate(((MODE, {"mode": "dev"}), (DINNER, {"dinner_at": "19:15"}), (KITCHEN, theme()))):
             saved(put(client, url, 0, f"k{number}", **fields), 1)
         with closing(sqlite3.connect(path)) as db, db:
             undo(db, record, *db.execute("SELECT id FROM users").fetchone())
         kept = {name: rows(instance, f"SELECT * FROM {name} ORDER BY 1") for name in tables}
-        assert [len(kept[name]) for name in tables] == [1, 1, 1, 2, 1, 1]
+        assert [len(kept[name]) for name in tables] == [1, 1, 1, 2, 1, 1, 1]
     restore_backup(path, restored)
     for file in (path, restored):
         with installation(file, clock=noon) as instance:
@@ -560,6 +565,7 @@ def test_restart_and_restore_keep_the_new_rows(tmp_path, noon):
             assert saved(client.get(DINNER)) == {"version": 1, "dinner_at": "19:15"}
             assert saved(client.get(KITCHEN)) == {"version": 1, **theme()}
             assert [timer["step"] for timer in opened(client, identity)["timers"]] == [link]
+            assert saved(client.get(f"/api/planned-meals/{plan['id']}")) == plan
             saved(put(client, DINNER, 1, "later", dinner_at="20:00"), 2)
 
 
