@@ -136,7 +136,7 @@ export function Frame({
           >
             Stockpot
           </Link>
-          {desktop && <Places className="flex gap-4" />}
+          {desktop && <Places className="flex flex-wrap gap-x-4" />}
           <Button look="bare" className="ml-auto" onClick={onSignOut}>
             Sign out
           </Button>

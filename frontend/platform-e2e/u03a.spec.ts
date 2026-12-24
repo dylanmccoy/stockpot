@@ -620,16 +620,18 @@ test("the menu covers no control", async ({ signedInPage: page }) => {
       .locator("button, a, input, summary")
       .filter({ visible: true })
       .last();
-    await last.focus();
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    const clear = await last.evaluate((control) => {
-      const { bottom } = control.getBoundingClientRect();
-      const top = document
-        .querySelector("[data-stays]")!
-        .getBoundingClientRect().top;
-      return bottom <= top;
-    });
-    expect(clear, address).toBe(true);
+    // Again while the page still grows, as its lists come in.
+    await expect(async () => {
+      const clear = await last.evaluate((control) => {
+        window.scrollTo(0, document.body.scrollHeight);
+        const { bottom } = control.getBoundingClientRect();
+        const top = document
+          .querySelector("[data-stays]")!
+          .getBoundingClientRect().top;
+        return bottom <= top;
+      });
+      expect(clear, address).toBe(true);
+    }).toPass({ timeout: 5_000 });
   }
   // By keyboard a control stops above the menu too.
   await page.goto("/recipes/" + soup.id);
