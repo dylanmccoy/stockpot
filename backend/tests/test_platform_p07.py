@@ -1,5 +1,7 @@
 """Explicit source refresh: fetch on request, per-field three-way merge, controlled HTTP fixtures."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -553,6 +555,72 @@ def test_refresh_refuses_when_no_card_is_clearly_the_recipe(world, before, after
     assert client.get("/api/imports", headers=alice).json() == imports
     assert client.get(f"/api/recipes/{recipe['id']}/refresh", headers=alice).json() == {"proposal": None}
     assert client.get("/api/recipes/" + recipe["id"], headers=alice).json() == recipe
+
+
+def metadata(title, *lines, step):
+    recipe = {"@type": "Recipe", "name": title, "recipeIngredient": lines, "recipeInstructions": step}
+    return f'<script type="application/ld+json">{json.dumps(recipe)}</script>'
+
+
+def twice(sugar, eggs, step):
+    """One recipe that is read as two cards. A title in the page header is ignored, so the visible card has none."""
+    lines = (sugar, eggs, "100 g butter", "150 g flour")
+    return "<header><h1>Cake</h1></header>" + card("", *lines, step=step).replace("<h1></h1>", "") + metadata(
+        "Cake", *lines, step=["Beat the eggs", step])
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_refresh_of_one_recipe_read_as_two_cards(world, index):
+    client, _, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, index, twice("200 g sugar", "2 eggs", "Bake for 30 minutes"))
+    found, title = checked(client, people["alice"], remote, recipe,
+                           twice("180 g sugar", "3 eggs", "Bake for 40 minutes"))
+    assert (found["outcome"], title) == ("proposed", ["Untitled import", "Cake"][index])
+
+
+def test_refresh_of_two_copies_in_another_order(world):
+    client, _, remote, people = world
+
+    def copies(sugar):
+        return metadata("Cake", sugar, "2 eggs", step="Bake") + metadata("Cake", "2 eggs", sugar, step="Bake")
+    recipe = saved_card(client, people["alice"], remote, 1, copies("200 g sugar"))
+    found, _ = checked(client, people["alice"], remote, recipe, copies("180 g sugar"))
+    lines = next(f["incoming"] for f in found["preview"]["fields"] if f["field"] == "ingredients")
+    assert lines == ["2 eggs", "180 g sugar"]
+
+
+def test_untitled_cards_that_swapped_and_changed_are_refused(world):
+    """The place cannot decide when the card there is clearly another one."""
+    client, _, remote, people = world
+    cake, soup = (text.replace(f"<h1>{name}</h1>", "<h1>Untitled import</h1>")
+                  for text, name in ((CAKE, "Cake"), (SOUP, "Soup")))
+    recipe = saved_card(client, people["alice"], remote, 0, cake, soup)
+    remote.body = (soup + METRIC.replace("<h1>Cake</h1>", "<h1>Untitled import</h1>")).encode()
+    assert refresh(client, people["alice"], recipe).status_code == 409
+
+
+def test_a_replaced_recipe_that_keeps_every_title_is_proposed(world):
+    """Nothing on the page tells this from a rewrite, so the cook sees every line and decides."""
+    client, _, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, 0, twice("200 g sugar", "2 eggs", "Bake for 30 minutes"))
+    soup = card("", "1 l water", "2 leeks", step="Simmer").replace("<h1></h1>", "")
+    found, _ = checked(client, people["alice"], remote, recipe,
+                       soup + metadata("Cake", "1 l water", "2 leeks", step="Simmer"))
+    assert found["outcome"] == "proposed"
+    assert next(f["incoming"] for f in found["preview"]["fields"] if f["field"] == "steps") == ["Simmer"]
+
+
+@pytest.mark.parametrize("index", [0, 1])
+def test_a_page_with_no_recipe_left_is_a_failed_fetch(world, index):
+    client, app, remote, people = world
+    recipe = saved_card(client, people["alice"], remote, index, CAKE, SOUP)
+    remote.body = b"<h1>Just a moment</h1><p>Verify you are human.</p>"
+    for _ in range(2):
+        failed = refresh(client, people["alice"], recipe)
+        assert (failed.status_code, failed.json()["detail"]) == (422, {
+            "code": "invalid_request", "message": "No recipe content was found. Paste the recipe instead.",
+            "fallback": "paste"})
+    assert observations(app, "import.url_failed") == 1
 
 
 def test_a_refused_refresh_leaves_its_key_unused(world):

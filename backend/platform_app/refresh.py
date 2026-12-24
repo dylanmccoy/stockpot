@@ -216,26 +216,32 @@ def _supersede(connection, actor, recipe_id):
 
 
 def _card(baseline, evidence):
-    """The index of the recipe's card on the page fetched now, or None when unsure. Its old position proves nothing."""
+    """The index of the recipe's card on the page fetched now, or None when unsure."""
     kept, found = baseline["evidence"], evidence["candidates"]
     if not kept.get("candidates"):  # An older import kept only its document.
         document = baseline["original_document"]
         kept = {**kept, "candidates": [{"title": document["title"], "document": document}], "selected": 0}
     before, place = kept["candidates"], kept.get("selected", 0)
-    if len(before) == len(found) == 1:
+    # With no recipe left on the page, the first card is empty and `capture` refuses it.
+    if len(before) == len(found) == 1 or not any(
+            other["document"]["ingredients"] or other["document"]["steps"] for other in found):
         return 0
     card = before[place]
     for index, other in enumerate(found):
         if other["document"] == card["document"]:
             return index
-    worded = import_decisions.match_card(kept, evidence)
+
+    def was(index):
+        return import_decisions.match_card({**evidence, "selected": index}, kept)
+    closest = import_decisions.match_card(kept, evidence)
     # Another recipe on the old page can be closer to that card, as with two versions of a cake.
-    if worded is not None and import_decisions.match_card({**evidence, "selected": worded}, kept) != place:
-        worded = None
+    worded = closest if closest is not None and was(closest) == place else None
     name, *names = [other["title"].casefold().strip() for other in (card, *before)]
     titles = [other["title"].casefold().strip() for other in found]
     if name in ("", "untitled import") or not names.count(name) == titles.count(name) == 1:
-        return worded
+        # The title cannot tell. The old place can, if every title kept its place and no wording points elsewhere.
+        kept_place = names == titles and {closest, was(place)} <= {None, place}
+        return place if kept_place else worded
     titled = titles.index(name)
     return titled if worded in (None, titled) else None
 
