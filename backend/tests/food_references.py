@@ -115,6 +115,7 @@ NO_FOOD_ID = {
         "id owner_kind owner_id input_digest task state problem detail claim_token remote_id requested "
         "provider_status execution prompt_sha256"),
     "personal_display_preferences": "mode",
+    "planned_meals": "id created_at planned_on slot kind scale",
     "platform_version": "version",
     "prompt_exchanges": "id state prompt_version prompt_sha256 draft_format created_at updated_at",
     "purchase_defaults": "unit state basis size",

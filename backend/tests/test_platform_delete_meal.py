@@ -38,7 +38,7 @@ def test_a_deleted_meal_is_gone_for_the_household(platform):
 
     response = delete(client, saved)
 
-    assert (response.status_code, response.json()) == (200, {"id": saved["id"], "deleted": True})
+    assert (response.status_code, response.json()) == (200, {"id": saved["id"], "deleted": True, "planned_meal_count": 0})
     second = platform.login()
     assert [each["id"] for each in second.get("/api/meals").json()["meals"]] == [other["id"]]
     assert view(second, other["id"]) == kept
@@ -55,7 +55,7 @@ def test_a_retry_deletes_once(platform):
     saved = put(client, saved, "rename", name="Breakfast").json()
     discard_success(lambda: delete(client, saved))
     before = everything(platform)
-    assert delete(client, saved).json() == {"id": saved["id"], "deleted": True}
+    assert delete(client, saved).json() == {"id": saved["id"], "deleted": True, "planned_meal_count": 0}
     assert code(delete(client, {**saved, "version": 1})) == "key_reused"
     # A late retry of an earlier save must not say that the meal is still there.
     assert code(client.post("/api/meals", json=body), 410) == "removed"

@@ -158,6 +158,11 @@ A set of dishes planned together, which can be cooked many times.
 A meal used without being saved.
 _Avoid_: working plan
 
+**Planned meal**:
+A recipe, a saved meal or leftovers that the household put on a day, at breakfast, lunch,
+dinner or as a snack. It starts no cook.
+_Avoid_: cooking plan (that is how one recipe or meal will be cooked), scheduled meal
+
 **Cooking plan**:
 The scaled amounts, substitutions and sourcing decisions for cooking one recipe
 or meal.

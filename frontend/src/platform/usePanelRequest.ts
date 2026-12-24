@@ -50,6 +50,7 @@ export const STALE_CODES = [
   "meal_changed",
   "package_size_changed",
   "picture_changed",
+  "planned_meal_changed",
   "preview_changed",
   "proposal_changed",
   "recipe_changed",

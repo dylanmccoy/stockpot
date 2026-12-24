@@ -13,10 +13,10 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import Field
 
-from platform_app import operations
+from platform_app import import_decisions, operations
 from platform_app.database import one, read_transaction, write_transaction
-from platform_app.imports import (capture, extract_document, fresh_copy, now, operation, origin_url,
-                                  read_import, record_url_failure)
+from platform_app.imports import (capture, extract_document, fresh_copy, normalized_candidate, now, operation,
+                                  origin_url, read_import, record_url_failure)
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
 from platform_app.recipes import Document, Save, StrictModel, latest_source, read_recipe, write_recipe
@@ -35,6 +35,9 @@ LINES = {"ingredients": ("ingredients", "ingredient_groups"), "steps": ("steps",
 LIST_KEYS = {"ingredient_groups", "ingredients", "instruction_groups", "steps"}
 DEFAULTS = {"unchanged": "household", "household": "household", "same": "household",
             "incoming": "incoming", "conflict": None}
+
+UNSURE = ("The page changed, and it is not clear which of its recipes is this one. Your saved recipe is unchanged. "
+          "To choose a recipe from the page, import it again.")
 
 
 class Request(StrictModel):
@@ -212,6 +215,37 @@ def _supersede(connection, actor, recipe_id):
         stop_import(connection, actor, import_id)
 
 
+def _card(baseline, evidence):
+    """The index of the recipe's card on the page fetched now, or None when unsure."""
+    kept, found = baseline["evidence"], evidence["candidates"]
+    if not kept.get("candidates"):  # An older import kept only its document.
+        document = baseline["original_document"]
+        kept = {**kept, "candidates": [{"title": document["title"], "document": document}], "selected": 0}
+    before, place = kept["candidates"], kept.get("selected", 0)
+    # With no recipe left on the page, the first card is empty and `capture` refuses it.
+    if len(before) == len(found) == 1 or not any(
+            other["document"]["ingredients"] or other["document"]["steps"] for other in found):
+        return 0
+    card = before[place]
+    for index, other in enumerate(found):
+        if other["document"] == card["document"]:
+            return index
+
+    def was(index):
+        return import_decisions.match_card({**evidence, "selected": index}, kept)
+    closest = import_decisions.match_card(kept, evidence)
+    # Another recipe on the old page can be closer to that card, as with two versions of a cake.
+    worded = closest if closest is not None and was(closest) == place else None
+    name, *names = [other["title"].casefold().strip() for other in (card, *before)]
+    titles = [other["title"].casefold().strip() for other in found]
+    if name in ("", "untitled import") or not names.count(name) == titles.count(name) == 1:
+        # The title cannot tell. The old place can, if every title kept its place and no wording points elsewhere.
+        kept_place = names == titles and {closest, was(place)} <= {None, place}
+        return place if kept_place else worded
+    titled = titles.index(name)
+    return titled if worded in (None, titled) else None
+
+
 def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     """Fetch the recipe's source once, on request. Outcomes: unchanged, no_source_change or proposed."""
     with read_transaction(engine) as connection:
@@ -222,11 +256,10 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
     if baseline is None or baseline["source"]["method"] != "url":
         raise HTTPException(422, "Only a recipe saved from a public URL can be refreshed")
     url = baseline["source"]["origin"]
-    selected = baseline["evidence"].get("selected", 0)
     identity = ["url", url, "recheck"]
     with read_transaction(engine) as connection:
         # An unchanged source saves no reply, so refuse a key used elsewhere before the download.
-        operations.prior(connection, actor, payload.operation_id, "import.capture", identity)
+        saved = operations.prior(connection, actor, payload.operation_id, "import.capture", identity)
 
     def proposed(connection):
         _record_check(connection, actor, payload.operation_id, recipe_id, "proposed")
@@ -236,8 +269,14 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
         if hashlib.sha256(raw).hexdigest() == baseline["source"]["digest"]:
             outcome = {"outcome": "unchanged"}
         else:
-            incoming, _ = extract_document(raw, media, origin_url(final_url), selected)
-            if not upstream_changed(baseline["original_document"], incoming):
+            _, evidence = extract_document(raw, media, origin_url(final_url))
+            selected = _card(baseline, evidence)
+            if selected is None:
+                if saved is None:
+                    raise HTTPException(409, UNSURE)
+                outcome = {"outcome": "proposed", "import_id": saved["id"]}
+            elif not upstream_changed(baseline["original_document"],
+                                      normalized_candidate(evidence["candidates"][selected])):
                 outcome = {"outcome": "no_source_change"}
             else:
                 imported = capture(engine, actor, payload.operation_id, raw, media, "url", final_url,

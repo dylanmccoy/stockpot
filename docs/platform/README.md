@@ -58,4 +58,4 @@ and the [testing guide](testing.md) to choose fixtures, run checks and record ev
 
 ## Deferred
 
-Public sharing, unrelated households in one deployment, calendar meal planning, arbitrary branching methods, full offline synchronization, barcode or purchase-lot requirements, a browser extension, cumulative weighing, automatic code deployment, model training, generic inference scheduling and paid API routing are outside this release. Revisit site-specific extraction rules only after recurring failures justify them.
+Public sharing, unrelated households in one deployment, repeating meal plans, calendar sync, arbitrary branching methods, full offline synchronization, barcode or purchase-lot requirements, a browser extension, cumulative weighing, automatic code deployment, model training, generic inference scheduling and paid API routing are outside this release. Revisit site-specific extraction rules only after recurring failures justify them.
