@@ -9,8 +9,8 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
-import type { Document, Recipe } from "./api";
-import { inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import type { Recipe } from "./api";
+import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
 import { listed } from "./recipes.fixture";
 
 afterEach(() => vi.restoreAllMocks());
@@ -41,20 +41,6 @@ const press = (name: string) =>
 const goTo = (name: string) =>
   userEvent.click(screen.getByRole("link", { name }));
 const move = (by: () => void) => act(async () => by());
-/** A route that answers when told to. */
-function held() {
-  const waiting: Array<(reply: unknown) => void> = [];
-  return {
-    route: (body: { document?: Document }) =>
-      new Promise((resolve) => {
-        waiting.push((reply) =>
-          resolve(typeof reply === "function" ? reply(body) : reply),
-        );
-      }),
-    answer: (reply: unknown) =>
-      act(async () => waiting.splice(0).forEach((send) => send(reply))),
-  };
-}
 const list = (id: string, changes: object = {}) => ({
   id,
   recipe_id: "soup",

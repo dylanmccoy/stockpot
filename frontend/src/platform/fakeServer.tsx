@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 import { useState, type ReactElement } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
@@ -63,6 +63,21 @@ export function inTurn(...replies: unknown[]): Handler {
   return (body) => {
     const reply = replies[Math.min(next++, replies.length - 1)];
     return typeof reply === "function" ? reply(body) : reply;
+  };
+}
+
+/** A route that answers when told to. */
+export function held() {
+  const waiting: Array<(reply: unknown) => void> = [];
+  return {
+    route: (body: Body) =>
+      new Promise((resolve) => {
+        waiting.push((reply) =>
+          resolve(typeof reply === "function" ? reply(body) : reply),
+        );
+      }),
+    answer: (reply: unknown) =>
+      act(async () => waiting.splice(0).forEach((send) => send(reply))),
   };
 }
 

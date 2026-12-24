@@ -280,6 +280,7 @@ export function PreferencesPanel() {
           key={capability + " " + data.active_version}
           capability={capability}
           data={data}
+          locked={busy}
           onActivated={(version) =>
             void run(() => show(`Rule version ${version} is active.`))
           }
@@ -309,9 +310,11 @@ function Choice({
 }) {
   const { dev } = useMode();
   const { subject, reason, counts, confidence } = preference;
-  const forgotten = `What the app learned about ${name} is forgotten. What you chose stays.`;
+  const forgotten = `What the app learned about ${name} is forgotten. What is set elsewhere stays.`;
   const source = sourceOf(preference);
-  const kept = setElsewhere(preference);
+  const elsewhere = setElsewhere(preference);
+  // Forgetting changes nothing that is shown here.
+  const kept = elsewhere || inherited(preference);
   return (
     <>
       <h3 className="font-bold">{nameOf(preference)}</h3>
@@ -320,7 +323,7 @@ function Choice({
         {source && (
           <span className="block text-sm text-quiet">
             {source}
-            {kept && ". It stays until you change it where you set it"}.
+            {elsewhere && ". It stays until you change it where you set it"}.
           </span>
         )}
       </p>
@@ -333,7 +336,7 @@ function Choice({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        {changeable(capability) && !kept && (
+        {changeable(capability) && !elsewhere && (
           <Button
             aria-expanded={editing}
             aria-label={"Change " + name}
@@ -347,7 +350,7 @@ function Choice({
           title={`Reset ${name}?`}
           description={
             kept
-              ? "The app forgets what it learned about this and learns it again from what you do next. What you chose stays."
+              ? "The app forgets what it learned about this and learns it again from what you do next. What is set elsewhere stays."
               : "The app forgets the choice and learns it again from what you do next."
           }
           button="Reset"
@@ -365,7 +368,7 @@ function Choice({
           title={`Delete ${name}?`}
           description={
             kept
-              ? "The app deletes everything it noted about this. You cannot get that back. What you chose stays."
+              ? "The app deletes everything it noted about this. You cannot get that back. What is set elsewhere stays."
               : "The app forgets the choice and deletes everything it noted about it. You cannot get that back."
           }
           button="Delete"
@@ -581,10 +584,13 @@ function Change({
 function Rules({
   capability,
   data,
+  locked,
   onActivated,
 }: {
   capability: Capability;
   data: Preferences;
+  /** Another change is being saved. */
+  locked: boolean;
   onActivated: (version: number) => void;
 }) {
   const { read, write, run, busy, error } = usePanelRequest();
@@ -650,7 +656,7 @@ function Rules({
           </p>
           <Button
             busy={busy && doing === "activate" && "Activating…"}
-            disabled={busy}
+            disabled={busy || locked}
             onClick={() =>
               start("activate", async () => {
                 if (await post("activate", { run_id: replay.id }))

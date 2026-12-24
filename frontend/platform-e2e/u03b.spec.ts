@@ -269,14 +269,14 @@ test("a chef mode edit that no longer fits the diagram can be saved", async ({
   // Nothing was lost by the refusal, also after a reload.
   await page.reload();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("250 g butter");
-  // Something else is wrong as well. That refusal does not cost the diagram.
   await button(page, "Save recipe").click();
   await expect(anyway).toBeVisible();
+  // After another change it can fit again, so only the next save tells.
   await page.getByLabel("Title").fill("");
-  await anyway.click();
+  await expect(anyway).toHaveCount(0);
+  await button(page, "Save recipe").click();
   await expect(page.getByRole("alert").first()).toBeVisible();
   await expect(anyway).toHaveCount(0);
-  await expect.poll(() => storedText(page)).toMatch(/complete\\*":true/);
   await page.getByLabel("Title").fill("Soup");
   await button(page, "Save recipe").click();
   await anyway.click();

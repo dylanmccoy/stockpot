@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useLoad } from "./pages/useLoad";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
@@ -25,8 +25,11 @@ export function DinnerTime() {
   );
   const { write, run, busy, error: problem, setError } = usePanelRequest();
   const [empty, setEmpty] = useState(false);
-  /** The time that was saved last. The household can have another one since. */
-  const [saved, setSaved] = useState<string | null>(null);
+  /** What the server said last. Only `send` learns it. */
+  const [outcome, setOutcome] = useState<{ saved: string } | "refused" | null>(
+    null,
+  );
+  const typed = useRef<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const draft = useRecoverableDraft<Household, string>({
     scope: () => "household",
@@ -35,14 +38,24 @@ export function DinnerTime() {
     prepare: same,
     adopt: same,
     merge: same,
-    send: ({ id, revision, value }) =>
-      write<Household>(PATH, "PUT", {
-        operation_id: id,
-        version: Number(revision),
-        dinner_at: value,
-      }),
+    send: async ({ id, revision, value }) => {
+      try {
+        const reply = await write<Household>(PATH, "PUT", {
+          operation_id: id,
+          version: Number(revision),
+          dinner_at: value,
+        });
+        if (reply) setOutcome({ saved: reply.dinner_at });
+        return reply;
+      } catch (e) {
+        if (whyRefused(e)?.stale) setOutcome("refused");
+        throw e;
+      }
+    },
   });
   const { value, latest, changed, unconfirmed } = draft;
+  typed.current = value;
+  const saved = outcome && outcome !== "refused" ? outcome.saved : null;
 
   /** Shows the time the server has, beside one typed here that is not saved. */
   async function open(household: Household) {
@@ -53,37 +66,43 @@ export function DinnerTime() {
       setError(errorText(e));
     }
   }
-  useEffect(() => {
-    if (data) void open(data);
+  useLayoutEffect(() => {
+    if (!data) return;
+    if (changed && !unconfirmed) {
+      if (String(data.version) === draft.revision) return;
+      if (value !== data.dinner_at) return draft.review(data);
+    }
+    void open(data);
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = () =>
     run(async () => {
-      setSaved(null);
+      setOutcome(null);
       if (!value) return setEmpty(true);
-      // It was sent before the page was loaded again. Whether it arrived comes first.
-      if (unconfirmed && latest) {
-        await open(latest);
-        return setSaved(value);
-      }
-      if (latest) draft.keep();
       try {
-        let reply = await draft.save();
-        if (reply?.edited) {
+        let reply: Awaited<ReturnType<typeof draft.save>> = null;
+        if (unconfirmed && latest) {
+          // Whether it arrived comes first. Then the time typed since, unless a person must choose.
+          if (await draft.open(latest)) {
+            draft.keep();
+            reply = await draft.save();
+          }
+        } else {
+          if (latest) draft.keep();
+          reply = await draft.save();
+          if (!reply) return;
           draft.keep();
-          // That was the earlier time, sent again. This press meant the one typed since.
-          if (unconfirmed) reply = await draft.save();
-          if (reply?.edited) draft.keep();
+          // That was the earlier time, sent again. This press meant another one.
+          if (reply.saved.dinner_at !== value && typed.current === value)
+            reply = await draft.save();
         }
-        if (!reply) return;
-        setSaved(reply.saved.dinner_at);
+        if (reply?.edited) draft.keep();
         // An answer to a repeated save can be older than what the household has now.
         if (unconfirmed) await again();
-        else set(reply.saved);
+        else if (reply) set(reply.saved);
       } catch (e) {
         if (!whyRefused(e)?.stale) throw e;
         await again();
-        setSaved(value);
       }
     });
 
@@ -118,7 +137,7 @@ export function DinnerTime() {
             error={empty && "Enter a time"}
             onChange={(e) => {
               setEmpty(false);
-              setSaved(null);
+              if (saved) setOutcome(null);
               setError("");
               draft.change(e.target.value);
             }}
@@ -136,7 +155,7 @@ export function DinnerTime() {
               <Button
                 disabled={busy}
                 onClick={() => {
-                  setSaved(null);
+                  setOutcome(null);
                   draft.start(latest);
                   // This button is about to go.
                   field.current?.focus();
@@ -161,9 +180,16 @@ export function DinnerTime() {
             </Problem>
           )}
           {!busy && !unconfirmed && (problem || error) && (
-            <Problem>{problem || error}</Problem>
+            <Problem>
+              {outcome === "refused" && error && !latest
+                ? `Someone changed the dinner time, so yours was not saved. The new time could not load. ${error}`
+                : problem || error}
+            </Problem>
           )}
           <p role="status" className="empty:hidden">
+            {outcome === "refused" &&
+              !(busy || latest || unconfirmed || changed || error) &&
+              `Someone already changed it to ${shown(value)}.`}
             {saved &&
               !(busy || latest || unconfirmed) &&
               (changed

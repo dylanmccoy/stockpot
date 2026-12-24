@@ -12,7 +12,7 @@ import { Loading } from "../parts/States";
 import { PromoteGroup } from "../PromoteGroup";
 import { RecipeEditor } from "../RecipeEditor";
 import type { EditRequest } from "../RecipePage";
-import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
+import { usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   dropConfirmed,
   keptSave,
@@ -38,7 +38,17 @@ const empty = (): Document => ({
 });
 
 /** A new recipe has no record yet, so its draft starts from null. */
-type Draft = { document: Document; reason: string };
+type Draft = {
+  document: Document;
+  reason: string;
+  /** This save leaves the diagram unfinished. Each press decides it anew. */
+  unfinished?: true;
+};
+/** The document as the server gets it. */
+const asSent = ({ document, unfinished }: Draft): Document =>
+  unfinished && document.engineering
+    ? { ...document, engineering: { ...document.engineering, complete: false } }
+    : document;
 type Kind = DraftKind<Recipe | null, Draft>;
 const recipeDraft: Omit<Kind, "send"> = {
   scope: (recipe) => "recipe:" + (recipe?.id ?? "new"),
@@ -50,7 +60,12 @@ const recipeDraft: Omit<Kind, "send"> = {
   prepare: (draft) => ({ ...draft, document: prepareDraft(draft.document) }),
   adopt: (draft, sent, saved) => ({
     ...draft,
-    document: adoptIdentities(draft.document, sent.document, saved.document),
+    document: adoptIdentities(
+      asSent({ ...draft, unfinished: sent.unfinished }),
+      sent.document,
+      saved.document,
+    ),
+    unfinished: undefined,
   }),
   merge: (draft, latest, base) => ({
     ...draft,
@@ -121,7 +136,7 @@ export function RecipeDraft({
         saved ? "PUT" : "POST",
         {
           operation_id: id,
-          document: value.document,
+          document: asSent(value),
           ...(value.reason ? { reason: value.reason } : {}),
           base_revision: saved ? revision : null,
         },
@@ -162,7 +177,7 @@ export function RecipeDraft({
     if (confirming) void run(async () => void (await confirming));
     if (unsettled) {
       setChecking(true);
-      void run(saveAndClose).finally(() => setChecking(false));
+      void run(() => saveAndClose()).finally(() => setChecking(false));
     }
     // A late reply must find no draft open here.
     return draft.close;
@@ -176,9 +191,11 @@ export function RecipeDraft({
   }, [document, waiting, focus]);
 
   /** Resolves to what was saved, unless later changes are still waiting or the page was left. */
-  async function save() {
+  async function save(unfinished?: true) {
     checkOpenText();
     setUnfit(false);
+    if (unfinished || newest.current?.unfinished)
+      draft.change({ ...newest.current!, unfinished });
     // After a lost reply someone else may have saved as well, so a person compares.
     const compare = draft.unconfirmed;
     let outcome: Awaited<ReturnType<typeof draft.save>>;
@@ -186,7 +203,10 @@ export function RecipeDraft({
       outcome = await draft.save();
     } catch (failed) {
       if (edited && whyRefused(failed)?.stale) {
-        const latest = await read<Recipe>("/recipes/" + edited.id);
+        // That it changed matters more than why the newest one could not load.
+        const latest = await read<Recipe>("/recipes/" + edited.id).catch(
+          () => null,
+        );
         if (latest) draft.review(latest);
       }
       setUnfit(whyRefused(failed)?.code === "diagram_does_not_fit");
@@ -201,28 +221,9 @@ export function RecipeDraft({
     if (!open || recipe) onSaved(saved!, outcome.edited || open);
     return outcome.edited || open ? null : saved;
   }
-  async function saveAndClose() {
-    const saved = await save();
+  async function saveAndClose(unfinished?: true) {
+    const saved = await save(unfinished);
     if (saved) onDone(saved);
-  }
-  /** Marks the diagram as finished or not, and leaves the rest of the draft as it is now. */
-  function finishDiagram(complete: boolean) {
-    const { document, reason } = newest.current!;
-    const engineering = document.engineering && {
-      ...document.engineering,
-      complete,
-    };
-    draft.change({ document: { ...document, engineering }, reason });
-  }
-  async function saveUnfinished() {
-    finishDiagram(false);
-    try {
-      await saveAndClose();
-    } catch (e) {
-      // Refused for another reason. The next save must not cost the diagram.
-      if (isFinal(e)) finishDiagram(true);
-      throw e;
-    }
   }
   async function saveAndStay() {
     let saved: Recipe | null = null;
@@ -275,7 +276,7 @@ export function RecipeDraft({
           <button
             type="button"
             disabled={busy}
-            onClick={() => void run(saveUnfinished)}
+            onClick={() => void run(() => saveAndClose(true))}
           >
             Save with an unfinished diagram
           </button>
@@ -305,7 +306,10 @@ export function RecipeDraft({
             onReload={() => void run(reloadParent)}
           />
         }
-        onChange={(next) => draft.change({ document: next, reason })}
+        onChange={(next) => {
+          setUnfit(false);
+          draft.change({ document: next, reason });
+        }}
         onReason={(next) =>
           draft.change({ document: draft.value!.document, reason: next })
         }
@@ -316,7 +320,7 @@ export function RecipeDraft({
           setError("");
           onSaved(latest, true);
         }}
-        onSave={() => void run(saveAndClose)}
+        onSave={() => void run(() => saveAndClose())}
         onCancel={() => {
           draft.discard();
           onDone(null);

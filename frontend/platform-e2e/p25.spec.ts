@@ -34,7 +34,10 @@ const resetLearning = async ({ page, request }: PlaywrightTestArgs) => {
   await pressEnter(
     page.getByRole("dialog").getByRole("button", { name: "Reset" }),
   );
-  await expect(page.getByText("All foods was reset.")).toBeVisible();
+  // The units are set in Settings, so they stay.
+  await expect(
+    page.getByText("What the app learned about All foods is forgotten."),
+  ).toBeVisible();
   await expect(page.getByText(/Saved personal units/)).toBeVisible();
   // The choices made before the reset are still stored. A replay leaves them out.
   await pressEnter(page.getByRole("button", { name: "Replay rule" }));

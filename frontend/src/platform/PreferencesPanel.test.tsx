@@ -469,12 +469,12 @@ test("a reset says that what was set elsewhere stays", async () => {
       await screen.findByRole("button", { name: act + " Produce" }),
     );
     expect(await screen.findByRole("dialog")).toHaveTextContent(
-      /What you chose stays\./,
+      /What is set elsewhere stays\./,
     );
     await user.click(screen.getByRole("button", { name: act }));
     expect(
       await screen.findByText(
-        "What the app learned about Produce is forgotten. What you chose stays.",
+        "What the app learned about Produce is forgotten. What is set elsewhere stays.",
       ),
     ).toBeVisible();
     expect(screen.queryByText(/was reset|was deleted/)).toBeNull();
@@ -511,4 +511,8 @@ test("two choices of one name are told apart, and one from its category says so"
   // Nothing of its own can be forgotten.
   await user.click(screen.getByRole("button", { name: "Change Leek" }));
   expect(screen.queryByRole("button", { name: "Forget my choice" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Reset Leek" }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent(
+    /What is set elsewhere stays\./,
+  );
 });
