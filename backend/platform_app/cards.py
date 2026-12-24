@@ -113,19 +113,17 @@ def wording(document):
     return name_of(document), *(" ".join(line["text"] for line in document[field]).casefold() for field in LINE_FIELDS)
 
 
-def same_recipe(one, other):
-    """Whether two wordings are copies of one recipe. A copy may leave a part out."""
-    parts = list(zip(one[1:], other[1:]))
-    return (one[0] == other[0] and any(left and left == right for left, right in parts)
-            and all(left == right or not left or not right for left, right in parts))
-
-
-def share_facts(metadata, facts):
-    """Give each copy of a recipe in the page data what its copies prove together."""
-    words = [wording(doc) for doc in metadata]
-    for doc, own in zip(metadata, words):
-        doc.update(recipe_facts.agreed([found for other, found in zip(words, facts)
-                                        if other is own or same_recipe(own, other)]))
+def distinct(metadata, facts, sources):
+    """Each recipe in the page data once, with its source and what all its copies prove together."""
+    copies = defaultdict(list)
+    for doc, found in zip(metadata, facts):
+        copies[wording(doc)].append(found)
+    kept = {}
+    for doc, source in zip(metadata, sources):
+        kept.setdefault(fingerprint(doc), (doc, source))
+    for doc, _ in kept.values():
+        doc.update(recipe_facts.agreed(copies[wording(doc)]))
+    return list(kept.values())
 
 
 def match_data(visible, metadata):
@@ -167,7 +165,7 @@ def match_data(visible, metadata):
         own = pairs[card, item]
         rivals = [pairs[other, item] for other in of_item[item] if other != card]
         rivals += [pairs[card, other] for other in of_card[card]
-                   if other != item and not same_recipe(words[item], words[other])]
+                   if other != item and words[other] != words[item]]
         # Two recipes with one name need more than the name to tell them apart.
         return all(rival < own and ((card, item) in alike or rival[0] < own[0]) for rival in rivals)
     return matched, {card for card, item in matched.items() if sure(card, item)}
@@ -276,7 +274,8 @@ def extract_cards(raw, media_type, origin=None):
         except Exception:
             # Unsupported or incomplete metadata falls back to visible source.
             pass
-    share_facts(metadata, facts)
+    # Before matching, so a page that repeats its data reads like one that states it once.
+    data = distinct(metadata, facts, structured_sources)
     visible = []
     fingerprints = set()
     for card in visible_cards(evidence["spans"]):
@@ -286,13 +285,12 @@ def extract_cards(raw, media_type, origin=None):
             fingerprints.add(fingerprint(doc))
             visible.append((doc, card["locators"]))
     candidates = []
-    matched, sure = match_data([doc for doc, _ in visible], metadata)
-    data_prints = [fingerprint(doc) for doc in metadata]
+    matched, sure = match_data([doc for doc, _ in visible], [doc for doc, _ in data])
     for position, (doc, locators) in enumerate(visible):
         index = matched.get(position)
         conflicts = []
         if index is not None:
-            other = metadata[index]
+            other = data[index][0]
             if position in sure:
                 doc.update({field: other[field] for field in recipe_facts.FIELDS if field in other})
             for field in LINE_FIELDS:
@@ -300,24 +298,15 @@ def extract_cards(raw, media_type, origin=None):
                 right = [x["text"] for x in other[field]]
                 if left != right:
                     conflicts.append({"field": field, "visible": left, "structured": right})
-            if (data_prints.count(data_prints[index]) > 1 and any(other[field] and not doc[field] for field in LINE_FIELDS)
-                    and all(other[field] or not doc[field] for field in LINE_FIELDS)):
-                # The page repeats the data and shows only a part of it. Of the two cards, the complete one stays.
-                doc, locators, conflicts = other, [], []
         candidates.append({"title": doc["title"], "document": doc, "locators": locators,
                            "conflicts": conflicts,
-                           "structured_source": structured_sources[index]
-                           if index is not None and index < len(structured_sources) else None})
+                           "structured_source": None if index is None else data[index][1]})
     # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
-    # A repeat of matched data is the same recipe.
     used = set(matched.values())
-    fingerprints |= {data_prints[i] for i in used}
-    for i, doc in enumerate(metadata):
-        if i not in used:
-            if data_prints[i] not in fingerprints:
-                fingerprints.add(data_prints[i])
-                candidates.append({"title": doc["title"], "document": doc, "locators": [], "conflicts": [],
-                                   "structured_source": structured_sources[i] if i < len(structured_sources) else None})
+    for i, (doc, source) in enumerate(data):
+        if i not in used and fingerprint(doc) not in fingerprints:
+            candidates.append({"title": doc["title"], "document": doc, "locators": [], "conflicts": [],
+                               "structured_source": source})
     if not candidates:
         candidates.append({"title": fallback["title"], "document": fallback, "locators": [], "conflicts": []})
     candidates = candidates[:50]

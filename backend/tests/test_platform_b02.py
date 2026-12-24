@@ -208,10 +208,44 @@ def test_copies_that_split_their_steps_differently_are_one_recipe(listed, whole_
     assert {facts(card) for card in cards(raw)} == {(servings, None)}
 
 
-def test_repeated_data_replaces_a_visible_recipe_without_steps():
-    """Two cards were offered before, and a cook may have chosen the complete one."""
-    raw = page({"recipeYield": 4}, {}, visible="<h1>Bread</h1><h2>Ingredients</h2><ul><li>1 cup flour</li></ul>")
-    assert [(card["steps"], *facts(card)) for card in cards(raw)] == [([{"text": "Bake"}], 4, None)]
+def overview(title="Bread", *lines):
+    return f"<h1>{title}</h1><h2>Ingredients</h2><ul>{''.join(f'<li>{line}</li>' for line in lines)}</ul>"
+
+
+APPLE = {"name": "Apple pie", "recipeIngredient": ["3 apples", "1 cup flour", "2 tbsp sugar"]}
+
+
+@pytest.mark.parametrize("fields, visible", [
+    ({}, overview("Bread", "1 cup flour")), ({}, overview("Bread", "2 cups flour")),
+    ({}, overview("Bread", "3 cups rye", "1 tsp salt")), ({}, card_html(step="Bake hot")),
+    ({}, overview("Bread", "1 cup flour") + card_html()), ({}, card_html("Bread rolls") + card_html()),
+    (APPLE, overview("Easy apple pie", "3 apples", "1 cup flour", "1 egg"))])
+def test_a_page_that_repeats_its_data_reads_like_one_that_states_it_once(fields, visible):
+    """The visible wording stays, and a conflict shows what the data words differently or has besides."""
+    def read_cards(*copies):
+        found = extract_cards(page(*({**fields, **copy} for copy in copies), visible=visible), "text/html")[1]["candidates"]
+        return [(card["document"], card["locators"], card["conflicts"]) for card in found]
+
+    once = read_cards({"recipeYield": 4})
+    assert read_cards({"recipeYield": 4}, {}) == read_cards({}, {"recipeYield": 4}) == once
+    assert len(once) == visible.count("<h1>")
+    assert all(locators for _, locators, _ in once)
+
+
+def test_a_visible_card_without_steps_shows_the_ones_in_repeated_data():
+    raw = page({"recipeYield": 4}, {}, visible=overview("Bread", "2 cups flour"))
+    card, = extract_cards(raw, "text/html")[1]["candidates"]
+    assert (card["document"]["ingredients"], card["document"]["steps"]) == ([{"text": "2 cups flour"}], [])
+    assert facts(card["document"]) == (4, None)
+    assert card["conflicts"] == [
+        {"field": "ingredients", "visible": ["2 cups flour"], "structured": ["1 cup flour"]},
+        {"field": "steps", "visible": [], "structured": ["Bake"]}]
+
+
+def test_an_incomplete_copy_gives_no_number_to_two_recipes_of_its_name():
+    raw = page({"recipeInstructions": "", "recipeYield": 4}, {"recipeInstructions": "Bake"}, {"recipeInstructions": "Fry"})
+    assert [([line["text"] for line in card["steps"]], *facts(card)) for card in cards(raw)] == [
+        ([], 4, None), (["Bake"], None, None), (["Fry"], None, None)]
 
 
 def test_microdata_recipes_with_one_name_are_not_mixed():
@@ -618,6 +652,31 @@ def test_an_unchanged_page_offers_both_only_when_regenerated(platform, remote):
     offered = client.get(f"/api/recipes/{bread['id']}/refresh").json()["regenerated"]
     assert shown(offered) == BOTH_INCOMING
     assert remote.calls == calls
+
+
+def test_regenerating_never_offers_to_delete_the_steps_of_an_older_card(platform, remote):
+    """An older reading offered repeated page data as a card of its own, next to a visible one without steps."""
+    client = platform.register()
+    lines = ["2 lb beef", "3 carrots", "1 onion"]
+    stew = {"name": "Stew", "recipeIngredient": lines, "recipeInstructions": ["Brown", "Simmer"]}
+    draft = imported(client, remote, page(stew, stew, visible=overview("Stew", *lines)))
+    own = {"version": 1, "title": "Stew", "ingredients": [{"text": line} for line in lines],
+           "steps": [{"text": "Brown"}, {"text": "Simmer"}]}
+    with platform.app.state.engine.begin() as db:
+        evidence = json.loads(db.exec_driver_sql("SELECT evidence FROM import_runs").scalar_one())
+        evidence["candidates"][1:] = [{"title": "Stew", "document": own, "locators": [], "conflicts": [],
+                                       "structured_source": evidence["structured_sources"][1]}]
+        db.exec_driver_sql("UPDATE import_runs SET evidence = ?", (encode(evidence),))
+    draft = saved(client.post(f"/api/imports/{draft['id']}/candidate", json={
+        "operation_id": "pick", "draft_id": draft["draft_id"], "index": 1}))
+    recipe = approved(client, draft)
+    base = f"/api/imports/{draft['id']}/regenerate"
+    asked = {"draft_id": draft["draft_id"], "task": "extraction"}
+    view = saved(client.post(base + "/preview", json=asked))
+    reply = client.post(base, json={"operation_id": "again", **asked, "preview_digest": view["preview_digest"]})
+    assert reply.status_code == 409
+    assert client.get(f"/api/recipes/{recipe['id']}/refresh").json() == {"proposal": None}
+    assert [step["text"] for step in opened(client, recipe)["document"]["steps"]] == ["Brown", "Simmer"]
 
 
 def test_previews_leave_both_values_alone(platform, remote):
