@@ -4,7 +4,8 @@ import { usePanelRequest, whyRefused } from "./usePanelRequest";
 export type KitchenSettings = {
   density: "comfortable" | "compact";
   text_size: 100 | 125 | 150 | 200;
-  theme: "light" | "dark";
+  /** `device` follows the light or dark setting of the device. */
+  theme: "device" | "light" | "dark";
   monochrome: boolean;
 };
 type Saved = KitchenSettings & { version: number };
@@ -14,7 +15,7 @@ export type SaveStatus = "idle" | "saving" | "saved" | "failed" | "conflict";
 export const DEFAULT_SETTINGS: KitchenSettings = {
   density: "comfortable",
   text_size: 100,
-  theme: "light",
+  theme: "device",
   monochrome: false,
 };
 const PATH = "/preferences/kitchen-view";

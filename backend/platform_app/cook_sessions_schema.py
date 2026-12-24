@@ -3,11 +3,13 @@ the one schedule in force and what the cook reported about its tasks."""
 from platform_app.schema import Feature
 
 SCHEMA = Feature(ddl=(
+    # `touched_at` is when the cook was last started or changed, whatever changed.
     """CREATE TABLE cook_sessions (
         id TEXT PRIMARY KEY NOT NULL,
         household_id TEXT NOT NULL REFERENCES households(id),
         actor_id TEXT NOT NULL REFERENCES users(id),
         started_at TEXT NOT NULL,
+        touched_at TEXT NOT NULL,
         state TEXT NOT NULL CHECK(state IN ('active','abandoned','completed')),
         version INTEGER NOT NULL CHECK(version >= 1),
         checks_version INTEGER NOT NULL CHECK(checks_version BETWEEN 1 AND version),
@@ -34,18 +36,21 @@ SCHEMA = Feature(ddl=(
         PRIMARY KEY(cook_session_id, scope_id, kind, line_id)
     )""",
     # The deadline while it runs or the seconds left while it is paused. An ended timer keeps the one it had.
+    # A timer can name one step or one action of a scope.
     """CREATE TABLE cook_session_timers (
         id TEXT PRIMARY KEY NOT NULL,
         cook_session_id TEXT NOT NULL REFERENCES cook_sessions(id) ON DELETE CASCADE,
         label TEXT NOT NULL,
         scope_id TEXT,
         action_id TEXT,
+        step_id TEXT,
         duration_seconds INTEGER NOT NULL CHECK(duration_seconds >= 1),
         started_at TEXT NOT NULL,
         state TEXT NOT NULL CHECK(state IN ('running','paused','cancelled','acknowledged')),
         deadline_at TEXT,
         remaining_seconds INTEGER CHECK(remaining_seconds >= 1),
-        CHECK((scope_id IS NULL) = (action_id IS NULL)),
+        CHECK((scope_id IS NULL) = (action_id IS NULL AND step_id IS NULL)),
+        CHECK(action_id IS NULL OR step_id IS NULL),
         CHECK((deadline_at IS NULL) != (remaining_seconds IS NULL)),
         CHECK(state != 'running' OR deadline_at IS NOT NULL),
         CHECK(state != 'paused' OR remaining_seconds IS NOT NULL)

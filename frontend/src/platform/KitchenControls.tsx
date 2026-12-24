@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { tabToken } from "./signIn";
 import { usePastLimit } from "./steadyPage";
 import { useKitchenSettings, type KitchenSettings } from "./useKitchenSettings";
+import { useMedia } from "./useMedia";
 import { useWakeLock } from "./useWakeLock";
 import "./KitchenControls.css";
 
@@ -48,6 +49,10 @@ export function KitchenControls({
   // Bumped when the view closes, so a late fullscreen grant is left again.
   const view = useRef(0);
   const { settings } = display;
+  const dark = useMedia("(prefers-color-scheme: dark)");
+  // The page is only ever marked light or dark.
+  const theme =
+    settings.theme === "device" ? (dark ? "dark" : "light") : settings.theme;
   // The saved text size moves everything, so kitchen view is offered once it is known.
   const loading = display.load === "loading";
   const late = usePastLimit(loading);
@@ -61,7 +66,7 @@ export function KitchenControls({
     root.dataset.kitchen = "on";
     root.dataset.kitchenDensity = settings.density;
     root.dataset.kitchenText = String(settings.text_size);
-    root.dataset.kitchenTheme = settings.theme;
+    root.dataset.kitchenTheme = theme;
     root.dataset.kitchenMonochrome = String(settings.monochrome);
     root.style.fontSize = settings.text_size + "%";
     return () => {
@@ -72,7 +77,7 @@ export function KitchenControls({
       delete root.dataset.kitchenMonochrome;
       root.style.fontSize = "";
     };
-  }, [open, settings]);
+  }, [open, settings, theme]);
 
   useEffect(() => {
     const generation = view;
@@ -193,6 +198,7 @@ export function KitchenControls({
               {SIZES.map((size) => option("text_size", size, size + "%"))}
             </div>
             <div role="group" aria-label="Theme" className="layout-switch">
+              {option("theme", "device", "Same as device")}
               {option("theme", "light", "Light")}
               {option("theme", "dark", "Dark")}
               <button
