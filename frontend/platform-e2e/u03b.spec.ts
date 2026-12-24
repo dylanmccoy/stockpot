@@ -262,15 +262,13 @@ test("a chef mode edit that no longer fits the diagram can be saved", async ({
   const { soup } = await recipes(page);
   type Saved = { document: { engineering: { complete: boolean } } };
   await page.goto(`/recipes/${soup.id}/edit`);
-  await page.getByLabel("Ingredient 1", { exact: true }).fill("250 g butter");
+  await page.getByLabel("Ingredient 1").fill("250 g butter");
   await button(page, "Save recipe").click();
   const anyway = button(page, "Save with an unfinished diagram");
   await expect(anyway).toBeVisible();
   // Nothing was lost by the refusal, also after a reload.
   await page.reload();
-  await expect(page.getByLabel("Ingredient 1", { exact: true })).toHaveValue(
-    "250 g butter",
-  );
+  await expect(page.getByLabel("Ingredient 1")).toHaveValue("250 g butter");
   await button(page, "Save recipe").click();
   await anyway.click();
   await expect(page.getByText("Revision 2")).toBeVisible();

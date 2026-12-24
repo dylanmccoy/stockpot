@@ -1958,7 +1958,7 @@ async function draftSoup(user: ReturnType<typeof userEvent.setup>) {
   await typeSoup(user);
 }
 async function typeSoup(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(screen.getByLabelText("Title"), "Private soup");
+  await user.type(await screen.findByLabelText("Title"), "Private soup");
   expect(JSON.stringify(inTab())).toContain("Private soup");
 }
 

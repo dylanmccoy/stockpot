@@ -167,18 +167,15 @@ export function PreferencesPanel() {
       setSaid(done);
       // The control that was pressed can be gone from the new list.
       heading.current?.focus();
-      await refresh();
+      try {
+        const result = await loadPreferences(capability);
+        if (result) setData(result);
+      } catch (e) {
+        // The old list would contradict what was just saved.
+        setData(null);
+        throw e;
+      }
     });
-  /** The list after a change. An old one would contradict what was said, so it goes when that fails. */
-  async function refresh() {
-    try {
-      const result = await loadPreferences(capability);
-      if (result) setData(result);
-    } catch (e) {
-      setData(null);
-      throw e;
-    }
-  }
 
   const kind = capabilities.find(([id]) => id === capability)![1];
   return (
@@ -222,7 +219,8 @@ export function PreferencesPanel() {
                   if (!(await write("/learning/control", "POST", body))) return;
                   setData({ ...data, enabled });
                   setSaid("Saved.");
-                  await refresh();
+                  const result = await loadPreferences(capability);
+                  if (result) setData(result);
                 });
               }}
             >
