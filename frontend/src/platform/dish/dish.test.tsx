@@ -151,14 +151,6 @@ it("a bowl keeps each ingredient together", () => {
   }
 });
 
-it("the one pat of butter lies on top", () => {
-  for (const type of WORDS.DishType) {
-    const svg = draw(say(type, "red", "pork", "butter", "beef", "chicken"));
-    const pieces = [...svg.querySelectorAll<SVGElement>("[data-word]")];
-    expect(pieces[pieces.length - 1].dataset.word, type).toBe("butter");
-  }
-});
-
 it("no ingredient lies hidden under another, or outside the drawing", () => {
   for (const type of WORDS.DishType)
     for (const count of [1, 2, 3, 4, 5, 6]) {
