@@ -314,7 +314,7 @@ on a table that stays empty and on a recipe reference that purge does not handle
 
 Start in the screen that shows the feature, such as
 [RecipePage](../../frontend/src/platform/RecipePage.tsx).
-[main.tsx](../../frontend/src/platform/main.tsx) owns shared state and picks the screen. Use
+Each page has an address and a file in [pages](../../frontend/src/platform/pages/AGENTS.md). Use
 [api.ts](../../frontend/src/platform/api.ts) `request<T>("/recipes")` for
 JSON. It adds `/api` and the session token. Match the route's wire types,
 handle `RequestError`, and use the existing sign-out path on 401.
