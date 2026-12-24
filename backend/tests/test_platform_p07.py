@@ -109,7 +109,8 @@ def test_household_edit_survives_upstream_time_change(world):
     proposal = refresh(client, alice, recipe).json()
     assert proposal["outcome"] == "proposed"
     fields = {field["field"]: field["status"] for field in proposal["preview"]["fields"]}
-    assert fields == {"title": "unchanged", "convention": "unchanged", "ingredients": "household",
+    assert fields == {"title": "unchanged", "servings": "unchanged", "total_minutes": "unchanged",
+                      "convention": "unchanged", "ingredients": "household",
                       "steps": "incoming", "engineering": "unchanged"}
     assert proposal["preview"]["conflicts"] == []
 
