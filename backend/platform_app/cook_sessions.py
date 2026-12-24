@@ -270,6 +270,22 @@ def cook_records(connection, identity):
     return [{"id": record_id, "scope_ids": scopes} for record_id, scopes in found.items()]
 
 
+def dishes_recorded(connection, actor, identity):
+    """What a planned meal asks of a cook session: its state, its saved meal and, for the recipe of each dish,
+    whether every dish of it is recorded. A batch of a linked recipe is no dish."""
+    row = one(connection, """SELECT state, json_extract(snapshot, '$.meal.id') AS meal_id,
+            json_extract(snapshot, '$.scopes') AS scopes
+        FROM cook_sessions WHERE id=:id AND household_id=:household""", id=identity, household=actor["household_id"])
+    if not row:
+        raise HTTPException(404, "Cook session not found")
+    recorded = {scope_id for made in cook_records(connection, identity) for scope_id in made["scope_ids"]}
+    dishes = {}
+    for scope in json.loads(row["scopes"]):
+        if not scope["batch_id"]:
+            dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in recorded
+    return {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes}
+
+
 def _planned(connection, identity):
     """The stored schedule in force, or None before the first."""
     row = one(connection, "SELECT * FROM cook_session_schedules WHERE cook_session_id=:id", id=identity)

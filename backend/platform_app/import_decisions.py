@@ -18,6 +18,8 @@ from platform_app.persistence import encode
 FIELDS = ("title", "ingredients", "steps")
 CARD_HIDDEN = "This card has no visible text to check"
 DUPLICATE_ERROR = "The answer selected the same text twice."
+# Two cards are the same recipe when their titles match or half of their wording does.
+SAME_CARD = 0.5
 
 
 class Outcome(NamedTuple):
@@ -32,6 +34,37 @@ def chosen(evidence):
     """The candidate the draft was built from, or None when extraction found none."""
     candidates = evidence.get("candidates") or []
     return candidates[evidence.get("selected", 0)] if candidates else None
+
+
+def _wording(candidate, spans):
+    """The words a card was built from, which survive a change of locators or of reading."""
+    text = {span["locator"]: span["text"] for span in spans}
+    lines = [text[item["locator"]] for item in candidate.get("locators") or [] if item["locator"] in text]
+    if not lines:
+        document = candidate["document"]
+        lines = [document.get("title") or ""] + [
+            line["text"] for field in ("ingredients", "steps") for line in document.get(field, [])]
+    return {" ".join(line.casefold().split()) for line in lines if line.strip()}
+
+
+def match_card(retained, extracted):
+    """The index of the newly extracted card that is the retained one, or None when unsure."""
+    old = chosen(retained)
+    if old is None:
+        return None
+    words, title = _wording(old, retained.get("spans") or []), (old.get("title") or "").casefold().strip()
+    scores = []
+    for index, candidate in enumerate(extracted.get("candidates") or []):
+        other = _wording(candidate, extracted.get("spans") or [])
+        overlap = len(words & other) / max(1, len(words | other))
+        same = bool(title) and (candidate.get("title") or "").casefold().strip() == title
+        if overlap >= SAME_CARD:
+            # Wording decides. A shared title only separates cards with equal wording.
+            scores.append(((overlap, same), index))
+    best = max(scores, default=None)
+    if best is None or sum(score == best[0] for score, _ in scores) > 1:
+        return None
+    return best[1]
 
 
 def input_digest(source_digest, evidence, stage, versions):
