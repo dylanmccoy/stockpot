@@ -8,13 +8,15 @@ import {
   type Side,
   type UndoPreview,
 } from "./foodMergeEffects";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Problem } from "./parts/Section";
 import {
   errorText,
   isFinal,
   usePanelRequest,
   whyRefused,
 } from "./usePanelRequest";
-import "./FoodMerge.css";
 
 type PastMerge = {
   id: string;
@@ -140,24 +142,24 @@ export function PastMerges({
 
   if (undone)
     return (
-      <section aria-label="Past merges" className="food-merge">
+      <section aria-label="Past merges" className="grid gap-3">
         <p role="status">
           The merge of {between(undone)} was{" "}
           {ended === "split" ? "split" : "undone"}. They are two foods again.
         </p>
-        <button
-          type="button"
+        <Button
+          className="justify-self-start"
           onClick={() => onUndone(undone.source.id, undone.survivor.id, ended)}
         >
           Show both foods
-        </button>
+        </Button>
       </section>
     );
 
   function status(): ReactNode {
     if (busy)
       return saving.current
-        ? "Undoing the merge…"
+        ? ""
         : chosen
           ? "Working out the undo…"
           : "Loading merges…";
@@ -165,9 +167,9 @@ export function PastMerges({
   }
 
   return (
-    <section aria-label="Past merges" className="food-merge">
-      <button
-        type="button"
+    <section aria-label="Past merges" className="grid w-full gap-4">
+      <Button
+        className="justify-self-start"
         aria-expanded={!!listed}
         aria-disabled={busy}
         onClick={() => {
@@ -179,89 +181,94 @@ export function PastMerges({
         }}
       >
         Past merges
-      </button>
+      </Button>
       <p role="status">{status()}</p>
       {error && (
-        <p role="alert">
+        <Problem>
           {error}
           {unanswered
             ? " It is not known whether the merge was undone. Undo it again to find out. It cannot be undone twice."
             : shown && " The last preview is still shown."}
-        </p>
+        </Problem>
       )}
       {listed && !listed.merges.length && <p>No food was merged here.</p>}
       {!!listed?.merges.length && (
-        <ul aria-label="Merges, newest first" className="merge-effects">
+        <ul aria-label="Merges, newest first" className="grid gap-3">
           {listed.merges.map((merge) => (
             <li key={merge.id} aria-label={between(merge)}>
-              <p>
-                <strong>{between(merge)}</strong> · merged by {merge.actor} on{" "}
-                {when(merge.created_at)}
-                {merge.undone_at &&
-                  ` · ${merge.split ? "split" : "undone"} on ${when(merge.undone_at)}`}
-              </p>
-              {!merge.undone_at && (
-                <button
-                  type="button"
-                  aria-disabled={busy}
-                  onClick={() => void choose(merge)}
-                >
-                  Preview the undo of {between(merge)}
-                </button>
-              )}
-              {chosen?.id === merge.id && splitting && (
-                <FoodSplit
-                  merge={merge}
-                  onSplit={(source, survivor) => {
-                    setEnded("split");
-                    setUndone(merge);
-                    onUndone(source, survivor, "split");
-                  }}
-                  onClosed={(message) =>
-                    void run(async () => {
-                      close();
-                      await list();
-                      throw new Error(message);
-                    })
-                  }
-                />
-              )}
-              {chosen?.id === merge.id && shown && !splitting && (
-                <section aria-label={"Undo " + between(merge)}>
-                  <Effects result={shown} />
-                  <button
-                    type="button"
-                    disabled={!shown.separable}
-                    // A disabled button would lose the focus, and the answer can be to press it again.
+              <Card className="grid gap-3 p-4">
+                <p>
+                  <strong className="font-bold">{between(merge)}</strong> ·
+                  merged by {merge.actor} on {when(merge.created_at)}
+                  {merge.undone_at &&
+                    ` · ${merge.split ? "split" : "undone"} on ${when(merge.undone_at)}`}
+                </p>
+                {!merge.undone_at && (
+                  <Button
+                    className="justify-self-start"
                     aria-disabled={busy}
-                    aria-describedby="merge-undo-reason"
-                    onClick={() => void undo()}
+                    onClick={() => void choose(merge)}
                   >
-                    Undo this merge
-                  </button>
-                  <p id="merge-undo-reason">
-                    {shown.separable
-                      ? `${shown.source.name} becomes a food of its own again, with what is listed above.`
-                      : shown.blockers.every((b) => b.kind === "food_merge")
-                        ? "A later merge has to be undone or split first."
-                        : "This merge cannot be undone, because of the later changes listed above. Split it to say what belongs to which food."}
-                  </p>
-                  {shown.blockers.some((b) => b.kind !== "food_merge") && (
-                    <button
-                      type="button"
-                      aria-disabled={busy}
-                      onClick={() => {
-                        if (busy) return;
-                        setNote("");
-                        setError("");
-                        setSplitting(true);
-                      }}
+                    Preview the undo of {between(merge)}
+                  </Button>
+                )}
+                {chosen?.id === merge.id && splitting && (
+                  <FoodSplit
+                    merge={merge}
+                    onSplit={(source, survivor) => {
+                      setEnded("split");
+                      setUndone(merge);
+                      onUndone(source, survivor, "split");
+                    }}
+                    onClosed={(message) =>
+                      void run(async () => {
+                        close();
+                        await list();
+                        throw new Error(message);
+                      })
+                    }
+                  />
+                )}
+                {chosen?.id === merge.id && shown && !splitting && (
+                  <section
+                    aria-label={"Undo " + between(merge)}
+                    className="grid gap-4"
+                  >
+                    <Effects result={shown} />
+                    <Button
+                      look="main"
+                      className="justify-self-start"
+                      disabled={!shown.separable}
+                      busy={busy && saving.current && "Undoing the merge…"}
+                      aria-describedby="merge-undo-reason"
+                      onClick={() => void undo()}
                     >
-                      Split {between(merge)}
-                    </button>
-                  )}
-                </section>
-              )}
+                      Undo this merge
+                    </Button>
+                    <p id="merge-undo-reason">
+                      {shown.separable
+                        ? `${shown.source.name} becomes a food of its own again, with what is listed above.`
+                        : shown.blockers.every((b) => b.kind === "food_merge")
+                          ? "A later merge has to be undone or split first."
+                          : "This merge cannot be undone, because of the later changes listed above. Split it to say what belongs to which food."}
+                    </p>
+                    {shown.blockers.some((b) => b.kind !== "food_merge") && (
+                      <Button
+                        className="justify-self-start"
+                        aria-disabled={busy}
+                        onClick={() => {
+                          if (busy) return;
+                          setNote("");
+                          setError("");
+                          setSplitting(true);
+                        }}
+                      >
+                        Split {between(merge)}
+                      </Button>
+                    )}
+                  </section>
+                )}
+              </Card>
             </li>
           ))}
         </ul>

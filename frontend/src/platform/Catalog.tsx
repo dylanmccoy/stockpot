@@ -1,12 +1,16 @@
-import { Fragment, useRef, useState } from "react";
-import { FoodMerge } from "./FoodMerge";
-import { PastMerges, type Ending } from "./FoodMergeUndo";
+import { useRef, useState } from "react";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Input, Select } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem } from "./parts/Section";
+import { Tag } from "./parts/Tag";
 import { readable } from "./readableAmount";
 import { recorded } from "./stockLevels";
 import { stockAction } from "./StockPanel";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
-type Relation = {
+export type Relation = {
   id: string;
   source_id: string;
   target_id: string;
@@ -33,9 +37,9 @@ export type Food = {
     alternatives: string[] | null;
   };
 };
-type Category = { id: string; name: string };
+export type Category = { id: string; name: string };
 type Measure = { value?: string | null; unit?: string | null };
-type Knowledge = {
+export type Knowledge = {
   evidence: Array<{
     id: string;
     from_amount: Measure;
@@ -69,14 +73,16 @@ type Knowledge = {
   }>;
   history_truncated: boolean;
 };
-type Detail = Food & {
+export type Detail = Food & {
   aliases: Array<{ id: string; name: string }>;
   relations: Relation[];
   recipes: Array<{ id: string; title: string }>;
   knowledge?: Knowledge;
+  /** The food that was asked for, if it was merged into this one. */
+  merged_from?: { id: string; name: string } | null;
 };
 
-const stockLine = (s: Knowledge["stock"][number]) =>
+export const stockLine = (s: Knowledge["stock"][number]) =>
   [
     `${s.estimated ? "Approximately " : ""}${recorded(s.value, s.unit)}`,
     s.state,
@@ -85,69 +91,94 @@ const stockLine = (s: Knowledge["stock"][number]) =>
   ]
     .filter(Boolean)
     .join(" · ");
+const joined = (...words: Array<string | null | undefined>) =>
+  words.filter(Boolean).join(" · ");
+const measure = ({ value, unit }: Measure) =>
+  [value, unit].filter(Boolean).join(" ");
 
-function FoodKnowledge({
-  knowledge,
-  open = false,
-}: {
-  knowledge?: Knowledge;
-  open?: boolean;
-}) {
+/** What was measured and saved for a food, and how its stock came about. */
+export function FoodKnowledge({ knowledge }: { knowledge?: Knowledge }) {
   if (!knowledge) return null;
-  const measure = (amount: Measure) =>
-    [amount.value, amount.unit].filter(Boolean).join(" ");
+  const { evidence, accounting, purchase_defaults, history } = knowledge;
   return (
-    <details open={open}>
-      <summary>Measurements, calculations and defaults</summary>
-      <h4>Measurement evidence</h4>
-      {!knowledge.evidence.length && <p>No recorded evidence.</p>}
-      <ul>
-        {knowledge.evidence.map((e) => (
+    <More title="Measurements, package sizes and history">
+      <h4 className="font-bold">Measurements</h4>
+      {!evidence.length && <p>None yet.</p>}
+      <ul className="grid gap-1">
+        {evidence.map((e) => (
           <li key={e.id}>
-            {measure(e.from_amount)} = {measure(e.to_amount)} · {e.certainty}
-            {" · "}
-            {e.source} · {e.basis} · {e.context}
+            {joined(
+              measure(e.from_amount) + " = " + measure(e.to_amount),
+              e.certainty,
+              e.source,
+              e.basis,
+              e.context,
+            )}
           </li>
         ))}
       </ul>
-      <h4>Accounting unit and purchase defaults</h4>
-      <ul>
-        {knowledge.accounting.map((a, i) => (
+      <h4 className="font-bold">Units and package sizes</h4>
+      {!accounting.length && !purchase_defaults.length && <p>None saved.</p>}
+      <ul className="grid gap-1">
+        {accounting.map((a, i) => (
           <li key={"a" + i}>
-            Accounting unit · {a.unit} · {a.state} · {a.basis}
+            {joined("Accounting unit", a.unit, a.state, a.basis)}
           </li>
         ))}
-        {knowledge.purchase_defaults.map((p, i) => (
+        {purchase_defaults.map((p, i) => (
           <li key={"p" + i}>
-            Package · {readable(p.size, p.unit)} {p.unit} · {p.state} ·{" "}
-            {p.basis}
+            {joined(
+              "Package",
+              readable(p.size, p.unit) + " " + p.unit,
+              p.state,
+              p.basis,
+            )}
           </li>
         ))}
       </ul>
-      {!knowledge.accounting.length && !knowledge.purchase_defaults.length && (
-        <p>No saved defaults.</p>
-      )}
-      <h4>Stock and history</h4>
-      <ul>
-        {knowledge.stock.map((s, i) => (
-          <li key={"s" + i}>{stockLine(s)}</li>
-        ))}
-        {knowledge.history.map((h) => (
+      <h4 className="font-bold">Stock history</h4>
+      {!history.length && <p>No changes yet.</p>}
+      <ul className="grid gap-1">
+        {history.map((h) => (
           <li key={h.id}>
-            {stockAction(h.action)} · {recorded(h.after_value, h.unit)} ·{" "}
-            {h.created_at}
+            {joined(
+              stockAction(h.action),
+              recorded(h.after_value, h.unit),
+              new Date(h.created_at).toLocaleString(),
+            )}
           </li>
         ))}
       </ul>
       {knowledge.history_truncated && (
-        <p>Showing the latest {knowledge.history.length} stock changes.</p>
+        <p>Showing the latest {history.length} stock changes.</p>
       )}
-      {!knowledge.stock.length && !knowledge.history.length && (
-        <p>No stock records.</p>
-      )}
-    </details>
+    </More>
   );
 }
+
+/** One relationship in words. */
+export const relationText = (r: Relation) =>
+  joined(
+    r.kind === "satisfies"
+      ? `${r.source_name} counts as ${r.target_name}`
+      : `${r.source_name} can replace ${r.target_name}`,
+    r.quantity_factor &&
+      (r.substitute_unit && r.requested_unit
+        ? `${r.quantity_factor} ${r.substitute_unit} per ${r.requested_unit}`
+        : "× " + r.quantity_factor),
+    r.note,
+  );
+
+const STATES: Record<string, string> = {
+  draft: "Draft",
+  approved: "Approved",
+  curated: "Starter food",
+};
+/** Where the food comes from: the app's own list, or the household's. */
+export const FoodState = ({ state }: { state: string }) => (
+  <Tag strong={state === "draft"}>{STATES[state] ?? state}</Tag>
+);
+
 export type FoodSearch = { foods: Food[]; foods_truncated: boolean };
 export function SearchCut({ shown }: { shown: number }) {
   return (
@@ -156,11 +187,6 @@ export function SearchCut({ shown }: { shown: number }) {
     </p>
   );
 }
-type Attention = {
-  id: string;
-  title: string;
-  lines: Array<{ id: string; text: string }>;
-};
 function targetLabel(relation: Relation) {
   return (
     (relation.target_name ?? "requested food") +
@@ -170,6 +196,9 @@ function targetLabel(relation: Relation) {
 function foodLabel(food: Food) {
   return food.name + (food.form ? " " + food.form : "");
 }
+/** Its name and form, as a heading or a link says it. */
+export const foodTitle = ({ name, form }: { name: string; form?: string }) =>
+  name + (form ? " (" + form + ")" : "");
 /** `subject` is added to the control names, for a picker that serves one line of many. */
 export function FoodPicker({
   initial,
@@ -182,7 +211,7 @@ export function FoodPicker({
 }) {
   const named = (control: string) =>
     subject ? control + " for " + subject : undefined;
-  const { read, write, run, busy, error, setError } = usePanelRequest();
+  const { read, run, busy, error, setError } = usePanelRequest();
   const [query, setQuery] = useState(initial);
   /** The text in the box now. A reply shows only if this is still what it answers. */
   const text = useRef(initial);
@@ -190,11 +219,7 @@ export function FoodPicker({
   const failure = useRef("");
   const [results, setResults] = useState<Food[] | null>(null);
   const [truncated, setTruncated] = useState(false);
-  const [draftName, setDraftName] = useState("");
-  const [form, setForm] = useState("");
   const [creating, setCreating] = useState(false);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [category, setCategory] = useState("");
   const [detail, setDetail] = useState<Detail | null>(null);
   function select(food: Food, relationship?: Relation) {
     onSelect({
@@ -229,32 +254,23 @@ export function FoodPicker({
       } while (asked !== text.current && wanted.current === text.current);
     });
   }
-  const create = () =>
-    run(async () => {
-      const food = await write<Food>("/catalog/foods", "POST", {
-        name: draftName,
-        form,
-        category_id: category || null,
-      });
-      if (!food) return;
-      setCreating(false);
-      setResults([food]);
-      setTruncated(false);
-    });
   return (
     <section
+      data-ui
       aria-label="Find catalog food"
-      className="catalog-picker"
+      className="grid gap-3"
       onKeyDown={(e) => {
         // The picker can sit in a form that Enter would save.
         if (e.key === "Enter" && e.target instanceof HTMLInputElement)
           e.preventDefault();
       }}
     >
-      <label>
-        Search foods
-        <input
+      <div className="flex flex-wrap items-end gap-2">
+        <Input
+          label="Search foods"
+          className="min-w-40 flex-1"
           aria-label={named("Search foods")}
+          autoComplete="off"
           value={query}
           onChange={(e) => {
             text.current = e.target.value;
@@ -267,16 +283,17 @@ export function FoodPicker({
               void search();
           }}
         />
-      </label>
-      <button
-        type="button"
-        aria-label={named("Find foods")}
-        disabled={busy || !query.trim()}
-        onClick={() => void search()}
-      >
-        Find foods
-      </button>
-      {error && <p role="alert">{error}</p>}
+        <Button
+          aria-label={named("Find foods")}
+          disabled={busy || !query.trim()}
+          // It must not lose the focus while it searches.
+          focusableWhenDisabled={busy}
+          onClick={() => void search()}
+        >
+          Find foods
+        </Button>
+      </div>
+      {error && <Problem>{error}</Problem>}
       {results && (
         <>
           <p role="status">
@@ -285,50 +302,14 @@ export function FoodPicker({
               : "No match. Keep this ingredient unresolved or create a draft."}
           </p>
           {truncated && <SearchCut shown={results.length} />}
-          <ul>
+          <ul className="grid gap-2">
             {results.map((food) => (
               <li key={food.id}>
-                {food.name} {food.form && "(" + food.form + ")"} · {food.state}
-                {!food.relationships?.length && (
-                  <button type="button" onClick={() => select(food)}>
-                    Select {foodLabel(food)}
-                  </button>
-                )}
-                {food.relationships
-                  ?.filter((r) => r.kind === "satisfies")
-                  .map((r) => (
-                    <div key={r.id}>
-                      <p>
-                        Satisfies {targetLabel(r)}. {r.note}
-                      </p>
-                      <button type="button" onClick={() => select(food, r)}>
-                        Select {foodLabel(food)} for {targetLabel(r)}
-                      </button>
-                    </div>
-                  ))}
-                {food.relationships
-                  ?.filter((r) => r.kind === "substitute")
-                  .map((r) => (
-                    <div key={r.id}>
-                      <p>
-                        Possible substitution for {targetLabel(r)}.{" "}
-                        {r.quantity_factor} {r.substitute_unit} per{" "}
-                        {r.requested_unit}. {r.note}
-                      </p>
-                      <button type="button" onClick={() => select(food, r)}>
-                        Substitute {foodLabel(food)} for {targetLabel(r)}
-                      </button>
-                    </div>
-                  ))}
-                <button
-                  type="button"
-                  aria-label={
-                    "Details for " +
-                    food.name +
-                    (food.form ? " " + food.form : "")
-                  }
-                  disabled={busy}
-                  onClick={() =>
+                <Found
+                  food={food}
+                  busy={busy}
+                  onSelect={select}
+                  onDetails={() =>
                     void run(async () =>
                       setDetail(
                         await read<Detail>(
@@ -337,9 +318,7 @@ export function FoodPicker({
                       ),
                     )
                   }
-                >
-                  Details for {food.name}
-                </button>
+                />
               </li>
             ))}
           </ul>
@@ -347,471 +326,216 @@ export function FoodPicker({
       )}
       {detail && (
         <section aria-label="Selected food details">
-          <h4>
-            {detail.name} {detail.form && "(" + detail.form + ")"}
-          </h4>
-          <p>
-            {detail.state} ·{" "}
-            {detail.aliases.map((a) => a.name).join(", ") || "No aliases"}
-          </p>
-          <ul>
-            {detail.relations.map((r) => (
-              <li key={r.id}>
-                {r.source_name} → {r.target_name} · {r.kind} · {r.note}
-              </li>
-            ))}
-          </ul>
-          <FoodKnowledge knowledge={detail.knowledge} />
-          <button
-            type="button"
-            aria-label={named("Close details")}
-            onClick={() => setDetail(null)}
-          >
-            Close details
-          </button>
+          <Card tone="notice" className="grid gap-3 p-4">
+            <h4 className="font-bold">{foodTitle(detail)}</h4>
+            <FoodState state={detail.state} />
+            <p>
+              {detail.aliases.length
+                ? "Also called " + detail.aliases.map((a) => a.name).join(", ")
+                : "No other names"}
+            </p>
+            {!!detail.relations.length && (
+              <ul className="grid gap-1">
+                {detail.relations.map((r) => (
+                  <li key={r.id}>{relationText(r)}</li>
+                ))}
+              </ul>
+            )}
+            {!!detail.knowledge?.stock.length && (
+              <p>
+                In stock: {detail.knowledge.stock.map(stockLine).join(", ")}
+              </p>
+            )}
+            <FoodKnowledge knowledge={detail.knowledge} />
+            <Button
+              className="justify-self-start"
+              aria-label={named("Close details")}
+              onClick={() => setDetail(null)}
+            >
+              Close details
+            </Button>
+          </Card>
         </section>
       )}
-      {!creating && (
-        <button
-          type="button"
-          aria-label={named("Create draft food")}
-          onClick={() => {
-            setDraftName(query);
-            setCreating(true);
+      {creating ? (
+        <DraftFood
+          initial={query}
+          named={named}
+          onCancel={() => setCreating(false)}
+          onCreated={(food) => {
+            setCreating(false);
+            setResults([food]);
+            setTruncated(false);
           }}
+        />
+      ) : (
+        <Button
+          className="justify-self-start"
+          aria-label={named("Create draft food")}
+          onClick={() => setCreating(true)}
         >
           Create draft food
-        </button>
-      )}
-      {creating && (
-        <fieldset>
-          <legend>New household draft</legend>
-          <label>
-            Name
-            <input
-              aria-label={named("Name")}
-              value={draftName}
-              onChange={(e) => setDraftName(e.target.value)}
-            />
-          </label>
-          <label>
-            Form
-            <input
-              aria-label={named("Form")}
-              value={form}
-              onChange={(e) => setForm(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            aria-label={named("Load categories")}
-            disabled={busy}
-            onClick={() =>
-              void run(async () =>
-                setCategories(
-                  (
-                    await read<{ categories: Category[] }>(
-                      "/catalog/categories",
-                    )
-                  )?.categories ?? [],
-                ),
-              )
-            }
-          >
-            Load categories
-          </button>
-          {categories.length > 0 && (
-            <label>
-              Category
-              <select
-                aria-label={named("Category")}
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-              >
-                <option value="">Uncategorized</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <button
-            type="button"
-            aria-label={named("Save draft food")}
-            disabled={busy || !draftName.trim()}
-            onClick={() => void create()}
-          >
-            Save draft food
-          </button>
-          <button
-            type="button"
-            aria-label={named("Cancel draft")}
-            onClick={() => setCreating(false)}
-          >
-            Cancel draft
-          </button>
-        </fieldset>
+        </Button>
       )}
     </section>
   );
 }
 
-export function CatalogPanel({
-  onClose,
-  onRecipe,
+/** One food that was found, with a press for each way to use it. */
+function Found({
+  food,
+  busy,
+  onSelect,
+  onDetails,
 }: {
-  onClose: () => void;
-  onRecipe: (id: string) => void;
+  food: Food;
+  busy: boolean;
+  onSelect: (food: Food, relationship?: Relation) => void;
+  onDetails: () => void;
+}) {
+  const label = foodLabel(food);
+  const of = (kind: Relation["kind"]) =>
+    (food.relationships ?? []).filter((r) => r.kind === kind);
+  return (
+    <Card className="grid justify-items-start gap-2 p-3">
+      <p className="flex flex-wrap items-center gap-2">
+        <b className="font-bold">{foodTitle(food)}</b>
+        {food.state && <FoodState state={food.state} />}
+      </p>
+      {!food.relationships?.length && (
+        <Button look="main" onClick={() => onSelect(food)}>
+          Select {label}
+        </Button>
+      )}
+      {of("satisfies").map((r) => (
+        <div key={r.id} className="grid justify-items-start gap-2">
+          <p>
+            Satisfies {targetLabel(r)}. {r.note}
+          </p>
+          <Button look="main" onClick={() => onSelect(food, r)}>
+            Select {label} for {targetLabel(r)}
+          </Button>
+        </div>
+      ))}
+      {of("substitute").map((r) => (
+        <div key={r.id} className="grid justify-items-start gap-2">
+          <p>
+            Possible substitution for {targetLabel(r)}. {r.quantity_factor}{" "}
+            {r.substitute_unit} per {r.requested_unit}. {r.note}
+          </p>
+          <Button onClick={() => onSelect(food, r)}>
+            Substitute {label} for {targetLabel(r)}
+          </Button>
+        </div>
+      ))}
+      <Button
+        look="bare"
+        aria-label={"Details for " + label}
+        disabled={busy}
+        focusableWhenDisabled={busy}
+        onClick={onDetails}
+      >
+        Details for {food.name}
+      </Button>
+    </Card>
+  );
+}
+
+/** Creates a food of the household. It stays a draft until someone approves it. */
+export function DraftFood({
+  initial = "",
+  named = () => undefined,
+  onCreated,
+  onCancel,
+}: {
+  initial?: string;
+  /** The whole name of a control where several pickers stand on one page. */
+  named?: (control: string) => string | undefined;
+  onCreated: (food: Food) => void;
+  onCancel?: () => void;
 }) {
   const { read, write, run, busy, error } = usePanelRequest();
-  const [query, setQuery] = useState("");
-  const [results, setResults] = useState<Food[]>([]);
-  const [truncated, setTruncated] = useState(false);
-  const [detail, setDetail] = useState<Detail | null>(null);
-  const [merged, setMerged] = useState("");
-  /** The food that undoing a merge parted from the one that is open. */
-  const [parted, setParted] = useState<Detail | null>(null);
-  const [ending, setEnding] = useState<Ending>("undo");
-  const [undos, setUndos] = useState(0);
-  const heading = useRef<HTMLHeadingElement>(null);
-  const [attention, setAttention] = useState<Attention[] | null>(null);
-  const [categories, setCategories] = useState<Category[] | null>(null);
-  const [categoryName, setCategoryName] = useState("");
-  const [alias, setAlias] = useState("");
-  const [target, setTarget] = useState("");
-  const [kind, setKind] = useState<"satisfies" | "substitute">("satisfies");
-  const [factor, setFactor] = useState("");
-  const [requestedUnit, setRequestedUnit] = useState("");
-  const [substituteUnit, setSubstituteUnit] = useState("");
-  const [note, setNote] = useState("");
-  async function readCategories() {
-    const found = await read<{ categories: Category[] }>("/catalog/categories");
-    return found?.categories ?? null;
-  }
-  async function open(id: string) {
-    const food = await read<Detail>("/catalog/foods/" + encodeURIComponent(id));
-    if (!food) return;
-    setDetail(food);
-    setMerged("");
-    setParted(null);
-    setAlias("");
-    setTarget("");
-    setNote("");
-    setFactor("");
-  }
-  /** Opens the food that another was merged into. The one it was opened from is no longer listed. */
-  const showMerged = (retired: string, survivor: string) =>
-    void run(async () => {
-      setResults((found) => found.filter((food) => food.id !== retired));
-      await open(survivor);
-      setMerged(survivor);
-      // The button that had the focus is gone with the retired food.
-      heading.current?.focus();
-    });
-  /** Shows both foods of a merge that ended, with the one that was kept open. */
-  const showParted = (source: string, survivor: string, how: Ending) =>
-    void run(async () => {
-      const other = await read<Detail>(
-        "/catalog/foods/" + encodeURIComponent(source),
-      );
-      if (!other) return;
-      await open(survivor);
-      setParted(other);
-      setEnding(how);
-      setUndos((count) => count + 1);
-      // The button that had the focus is gone with the preview.
-      heading.current?.focus();
-    });
-  const change = (suffix: string, data: object) =>
+  const [name, setName] = useState(initial);
+  const [form, setForm] = useState("");
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [category, setCategory] = useState("");
+  const create = () =>
     run(async () => {
-      if (!detail) return;
-      const changed = await write(
-        "/catalog/foods/" + encodeURIComponent(detail.id) + suffix,
-        "POST",
-        data,
+      const food = await write<Food>("/catalog/foods", "POST", {
+        name,
+        form,
+        category_id: category || null,
+      });
+      if (food) onCreated(food);
+    });
+  const load = () =>
+    run(async () => {
+      const found = await read<{ categories: Category[] }>(
+        "/catalog/categories",
       );
-      if (changed) await open(detail.id);
+      if (found) setCategories(found.categories);
     });
   return (
-    <section aria-label="Household food catalog">
-      <h2>Food catalog</h2>
-      <button type="button" onClick={onClose}>
-        Back to library
-      </button>
-      {error && <p role="alert">{error}</p>}
-      <label>
-        Food name
-        <input value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
-      <button
-        type="button"
-        disabled={busy || !query.trim()}
-        onClick={() =>
-          void run(async () => {
-            const found = await read<FoodSearch>(
-              "/catalog/search?q=" + encodeURIComponent(query),
-            );
-            setResults(found?.foods ?? []);
-            setTruncated(!!found?.foods_truncated);
-          })
-        }
-      >
-        Search catalog
-      </button>
-      {truncated && <SearchCut shown={results.length} />}
-      <ul>
-        {results.map((food) => (
-          <li key={food.id}>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run(() => open(food.id))}
-            >
-              {food.name} {food.form && "(" + food.form + ")"}
-            </button>
-          </li>
-        ))}
-      </ul>
-      <FoodPicker
-        initial=""
-        onSelect={(food) => void run(() => open(food.id))}
+    <fieldset className="grid justify-items-start gap-3 rounded-xl border border-line p-4">
+      <legend className="float-left font-bold">New household draft</legend>
+      <Input
+        label="Name"
+        className="w-full"
+        aria-label={named("Name")}
+        autoComplete="off"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
       />
-      {detail && (
-        <section aria-label="Food detail">
-          <h3 ref={heading} tabIndex={-1}>
-            {detail.name} {detail.form && "(" + detail.form + ")"}
-          </h3>
-          {merged === detail.id && (
-            <p role="status">
-              The foods were merged into this one. Its stock is below.
-            </p>
-          )}
-          {parted && (
-            <section aria-label={"Foods after the " + ending}>
-              <p role="status">
-                The merge was {ending === "split" ? "split" : "undone"}. These
-                are two foods again.
-              </p>
-              {[parted, detail].map((food) => (
-                <section key={food.id} aria-label={food.name}>
-                  <h4>{foodLabel(food)}</h4>
-                  <ul>
-                    {food.knowledge?.stock.map((s, i) => (
-                      <li key={i}>{stockLine(s)}</li>
-                    ))}
-                  </ul>
-                  {!food.knowledge?.stock.length && <p>No stock.</p>}
-                </section>
-              ))}
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void run(() => open(parted.id))}
-              >
-                Open {foodLabel(parted)}
-              </button>
-            </section>
-          )}
-          <p>Status · {detail.state}</p>
-          {detail.state === "draft" && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void change("/approve", {})}
-            >
-              Approve food
-            </button>
-          )}
-          <h4>Approved aliases</h4>
-          <ul>
-            {detail.aliases.map((a) => (
-              <li key={a.id}>{a.name}</li>
-            ))}
-          </ul>
-          <label>
-            Alias
-            <input value={alias} onChange={(e) => setAlias(e.target.value)} />
-          </label>
-          <button
-            type="button"
-            disabled={busy || !alias.trim()}
-            onClick={() => void change("/aliases", { name: alias })}
-          >
-            Approve alias
-          </button>
-          <h4>Relationships</h4>
-          <ul>
-            {detail.relations.map((r) => (
-              <li key={r.id}>
-                {r.source_name} → {r.target_name} · {r.kind}{" "}
-                {r.quantity_factor && "× " + r.quantity_factor} · {r.note}
-              </li>
-            ))}
-          </ul>
-          <label>
-            Target food ID
-            <input value={target} onChange={(e) => setTarget(e.target.value)} />
-          </label>
-          <FoodPicker initial="" onSelect={(food) => setTarget(food.id)} />
-          <label>
-            Relationship
-            <select
-              value={kind}
-              onChange={(e) => setKind(e.target.value as typeof kind)}
-            >
-              <option value="satisfies">This food satisfies target</option>
-              <option value="substitute">
-                This food may substitute for target
-              </option>
-            </select>
-          </label>
-          {kind === "substitute" && (
-            <label>
-              Quantity factor
-              <input
-                value={factor}
-                onChange={(e) => setFactor(e.target.value)}
-              />
-            </label>
-          )}
-          {kind === "substitute" && (
-            <>
-              <label>
-                Requested unit
-                <input
-                  value={requestedUnit}
-                  onChange={(e) => setRequestedUnit(e.target.value)}
-                />
-              </label>
-              <label>
-                Substitute unit
-                <input
-                  value={substituteUnit}
-                  onChange={(e) => setSubstituteUnit(e.target.value)}
-                />
-              </label>
-            </>
-          )}
-          <label>
-            Reason
-            <input value={note} onChange={(e) => setNote(e.target.value)} />
-          </label>
-          <button
-            type="button"
-            disabled={busy || !target || !note.trim()}
-            onClick={() =>
-              void change("/relations", {
-                target_id: target,
-                kind,
-                note,
-                ...(kind === "substitute"
-                  ? {
-                      quantity_factor: factor,
-                      requested_unit: requestedUnit,
-                      substitute_unit: substituteUnit,
-                    }
-                  : {}),
-              })
-            }
-          >
-            Approve relationship
-          </button>
-          <FoodKnowledge
-            knowledge={detail.knowledge}
-            open={merged === detail.id}
-          />
-          <h4>Recipes using this food</h4>
-          <ul>
-            {detail.recipes.map((r) => (
-              <li key={r.id}>
-                <button type="button" onClick={() => onRecipe(r.id)}>
-                  {r.title}
-                </button>
-              </li>
-            ))}
-          </ul>
-          <Fragment key={detail.id + " " + undos}>
-            <FoodMerge
-              food={detail}
-              onMerged={(survivor) => showMerged(detail.id, survivor)}
-            />
-            <PastMerges food={detail} onUndone={showParted} />
-          </Fragment>
-        </section>
-      )}
-      <h3>Household categories</h3>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          void run(async () => setCategories(await readCategories()))
-        }
-      >
-        Show categories
-      </button>
-      {categories && (
-        <ul>
+      <Input
+        label="Form"
+        hint="Such as dried or ground, if that matters"
+        className="w-full"
+        aria-label={named("Form")}
+        autoComplete="off"
+        value={form}
+        onChange={(e) => setForm(e.target.value)}
+      />
+      {categories.length > 0 ? (
+        <Select
+          label="Category"
+          className="w-full"
+          aria-label={named("Category")}
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          <option value="">Uncategorized</option>
           {categories.map((c) => (
-            <li key={c.id}>{c.name}</li>
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
           ))}
-        </ul>
+        </Select>
+      ) : (
+        <Button
+          aria-label={named("Load categories")}
+          disabled={busy}
+          onClick={() => void load()}
+        >
+          Load categories
+        </Button>
       )}
-      <label>
-        New category
-        <input
-          value={categoryName}
-          onChange={(e) => setCategoryName(e.target.value)}
-        />
-      </label>
-      <button
-        type="button"
-        disabled={busy || !categoryName.trim()}
-        onClick={() =>
-          void run(async () => {
-            const created = await write("/catalog/categories", "POST", {
-              name: categoryName,
-            });
-            if (!created) return;
-            setCategoryName("");
-            setCategories(await readCategories());
-          })
-        }
-      >
-        Create category
-      </button>
-      <h3>Needs attention</h3>
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() =>
-          void run(async () =>
-            setAttention(
-              (await read<{ recipes: Attention[] }>("/catalog/attention"))
-                ?.recipes ?? null,
-            ),
-          )
-        }
-      >
-        Show unresolved foods
-      </button>
-      {attention && (
-        <ul>
-          {attention.map((r) => (
-            <li key={r.id}>
-              <button type="button" onClick={() => onRecipe(r.id)}>
-                {r.title}
-              </button>
-              <ul>
-                {r.lines.map((l) => (
-                  <li key={l.id}>{l.text}</li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
+      {error && <Problem>{error}</Problem>}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          look="main"
+          aria-label={named("Save draft food")}
+          disabled={busy || !name.trim()}
+          focusableWhenDisabled={busy}
+          onClick={() => void create()}
+        >
+          Save draft food
+        </Button>
+        {onCancel && (
+          <Button aria-label={named("Cancel draft")} onClick={onCancel}>
+            Cancel draft
+          </Button>
+        )}
+      </div>
+    </fieldset>
   );
 }

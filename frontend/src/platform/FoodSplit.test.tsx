@@ -268,6 +268,53 @@ test("shows a share that is left as a decimal and sends it exactly", async () =>
   );
 });
 
+test("gives a food a rest that is too long to type", async () => {
+  const [all, rest, beside50] = [
+    "4754307927210367/15772549100000",
+    "3177053017210367/15772549100000",
+    "3965680472210367/15772549100000",
+  ];
+  const { user, calls, onUndone } = await show({
+    [PREVIEW]: (body: Record<string, unknown>) => {
+      const reply = answering([{ ...grams, now: all }])(body) as SplitPreview;
+      const [first] = reply.questions;
+      if (!("left" in first)) return reply;
+      const { a, b } = first.shares ?? {};
+      const left = b === "100" ? rest : b === "50" ? beside50 : all;
+      const done = !!a && a === left;
+      return {
+        ...reply,
+        confirmable: done,
+        missing: done ? [] : ["grams"],
+        questions: [{ ...first, left: done ? "0" : left }],
+      };
+    },
+    [SPLIT]: { source_id: "a", survivor_id: "b" },
+  });
+  const offer = (amount: string) =>
+    screen.findByRole("button", {
+      name: `Give Scallions the ${amount} g left`,
+    });
+  await user.type(box("Green onions"), "100{Enter}");
+  await user.click(await offer("201"));
+  expect(box("Scallions")).toHaveValue("201");
+  expect(box("Scallions")).toBeValid();
+  // Another share leaves another rest, so that one has to be offered again.
+  await user.clear(box("Green onions"));
+  await user.type(box("Green onions"), "50{Enter}");
+  expect(box("Scallions")).toHaveValue("");
+  await offer("251");
+  await user.clear(box("Green onions"));
+  await user.type(box("Green onions"), "100{Enter}");
+  await user.click(await offer("201"));
+  await enabled();
+  await user.click(confirm());
+  await waitFor(() => expect(onUndone).toHaveBeenCalled());
+  expect(sent(calls, SPLIT)[0].body.assignments).toEqual([
+    { id: "grams", shares: { a: rest, b: "100" } },
+  ]);
+});
+
 test("says why an amount is refused, also one the server cannot keep", async () => {
   const { user } = await show({ [PREVIEW]: answering([grams]) });
   await user.type(box("Scallions"), "10000000000000{Enter}");
