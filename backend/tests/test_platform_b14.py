@@ -122,6 +122,12 @@ def test_a_line_shown_once_is_there_once():
     assert once.clear
     twice = Import(page(data([*FOODS, SALT]), items(FOODS) + "<h3>Top</h3>" + items([SALT])))
     assert twice.sections() == [(None, FLOUR), (None, SALT), ("Top", SALT)]
+    # The second copy can have two steps in one.
+    steps = [MIX, "Shape the dough.", "Let it rest.", BAKE]
+    parts = Import(page(data(steps=[*steps, *steps[:2], " ".join(steps[2:])]), steps=steps))
+    assert parts.steps == steps and parts.clear
+    other = [*steps[:3], "Bake the bun for 9 minutes."]
+    assert len(Import(page(data(steps=[*steps, *other]), steps=steps)).steps) == 8
     # One line that the data has twice can be a real one, so it stays and waits.
     single = Import(page(data([SALT, FLOUR, SALT]), [SALT, FLOUR]))
     assert single.foods == [SALT, FLOUR, SALT]

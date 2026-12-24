@@ -8,7 +8,7 @@ A rule here needs proof from the page or its data. Without it a line stays, and 
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Collection
-from itertools import groupby
+from itertools import accumulate, groupby
 import re
 from typing import NamedTuple
 
@@ -26,8 +26,8 @@ LEADING_NUMBER = re.compile(r"\W*(?:[^\W\d_]{2,12}\s)?(\d{1,2})\s*[.):]")
 # A word before the method, as in "Method: stir well".
 NAME = re.compile(r"[^:.!?]{2,80}:\s*")
 LEAD = re.compile(r"[^\W\d_][^:.!?\d]{1,30}:\s*")
-MINUTES = re.compile(r"\b(?:h|hrs?|hours?|m|mins?|minutes?|minuten|minuter|minuti|minutos|secs?|seconds?|std|stunden?|sek|(?:cook|prep|rest)\w*\s+time|"
-                     r"total|time)\b", re.I)
+MINUTES = re.compile(r"\b(?:h|hrs?|hours?|m|mins?|minutes?|minuten|minuter|minuti|minutos|secs?|seconds?|std|stunden?|sek|(?:cook|prep|rest)\w*\s+time|(?:cook|prep):|"
+                     r"total|time)(?:\b|(?<=:))", re.I)
 # The headings of kitchen tools. No food has one of these names.
 TOOLS = re.compile(
     r"(?:(?:special|kitchen|recommended|useful|required|needed|you.ll need)\s+)*"
@@ -580,6 +580,20 @@ def _without_second_amount(text, known):
     return known.get(key(once), text)
 
 
+def _written_twice(data, page):
+    """How many lines the first of two copies has, when the data is a whole list and then the same list again, and the
+    page shows it once."""
+    def said(lines):
+        text = " ".join(each["text"] for each in lines)
+        return key(text), numbers(text)
+    lengths = [0, *accumulate(len(key(each["text"])) for each in data)]
+    if not lengths[-1] < 3 * sum(len(key(each.text)) for each in page) < 2.25 * lengths[-1]:
+        return 0
+    # Between two sections, equal lines are no copy.
+    return next((n for n in range(2, len(data) - 1) if 2 * lengths[n] == lengths[-1] and said(data[:n]) == said(data[n:])
+                 and not any(each.get("group") for each in data)), 0)
+
+
 def _shown_once(data, page, said):
     """The data without the lines that it repeats and the page shows once, also beside its lists.
 
@@ -587,6 +601,8 @@ def _shown_once(data, page, said):
     """
     if any(each.get("group") for each in data):
         return data
+    if once := _written_twice(data, page):
+        return data[:once]
     keys = [key(each.text) for each in page]
     seen, again = set(), [False]
     for each in data:
@@ -611,9 +627,9 @@ def steps(data, page, names, ingredients, said):
     names = names | {key(each["group"]) for each in grouped if each.get("group")}
     if grouped is not data and len({each.get("group") for each in grouped}) == 1:
         grouped = [{**each, "group": None} for each in grouped]  # "Method:" above all steps.
-    half = len(grouped) // 2
-    if half and [key(each["text"]) for each in grouped[:half]] == [key(each["text"]) for each in grouped[half:]]:
-        grouped = _shown_once(grouped, page, said)  # A few equal steps are the author's, such as folding a dough twice.
+    # A few equal steps are the author's, such as folding a dough twice.
+    if once := _written_twice(grouped, page):
+        grouped = grouped[:once]
     data = grouped
     own = {key(each["text"]) for each in data}
     page = [each if key(each.text) in own else each._replace(text=GLUED_NUMBER.sub("", each.text)) for each in page]
