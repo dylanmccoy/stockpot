@@ -1,7 +1,9 @@
+import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { CookSession } from "../CookSession";
 import { CookSessionList } from "../CookSessionList";
-import { useGo } from "./address";
+import { useGo, useInside } from "./address";
+import { NotFound } from "./NotFound";
 import { Old } from "./Old";
 import { useVisit } from "./visit";
 
@@ -10,7 +12,11 @@ export function Cooking() {
   const go = useGo();
   const { id } = useParams();
   const { keepAwake, update } = useVisit();
-  const close = () => go("/recipes");
+  const [missing, setMissing] = useState<string | null>(null);
+  const { from } = useInside();
+  // Back to the recipe it was started from.
+  const close = () => (from?.startsWith("/recipes/") ? go(-1) : go("/recipes"));
+  if (id && missing === id) return <NotFound />;
   return (
     <Old title="Cooking">
       {id ? (
@@ -20,6 +26,7 @@ export function Cooking() {
           keepAwake={keepAwake}
           onKeepAwake={(keep) => update({ keepAwake: keep })}
           onOpenRecipe={(recipe) => go("/recipes/" + recipe)}
+          onMissing={() => setMissing(id)}
           onList={() => go("/cooking")}
           onClose={close}
         />

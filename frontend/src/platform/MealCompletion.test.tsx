@@ -132,6 +132,7 @@ async function mount(routes: Record<string, unknown>) {
     onKeepAwake: vi.fn(),
     onOpenRecipe: vi.fn(),
     onList: vi.fn(),
+    onMissing: vi.fn(),
     onClose: vi.fn(),
   };
   const view = renderPanel(<CookSession id="k" {...props} />);

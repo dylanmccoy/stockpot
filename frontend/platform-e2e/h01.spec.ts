@@ -68,6 +68,7 @@ const openRecipe = async (page: Page, title: string) => {
 };
 /** Leaves an unsaved new recipe in this tab. */
 async function draftSoup(page: Page) {
+  await openLibrary(page);
   await library(page).click();
   await page.getByLabel("Title").fill("Private soup");
   await expect.poll(() => storedText(page)).toContain("Private soup");
@@ -78,13 +79,11 @@ test("two people share one household", async ({ browser, page }) => {
   expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
   // A used code is no longer listed, also after a reload.
   await page.reload();
-  await button(page, "Account").click();
   await expect(page.getByText("No join code is open.")).toBeVisible();
   await expect(page.getByText(`Signed in as ${alice}.`)).toBeVisible();
   await button(page, "Make a join code").click();
   await expect(page.getByText(/^New join code/)).toBeVisible();
   await page.reload();
-  await button(page, "Account").click();
   await expect(account(page).getByText(`Made by ${alice}`)).toBeVisible();
   await expect(page.getByText(/^New join code/)).toHaveCount(0);
 
@@ -180,7 +179,7 @@ test("signing out clears every tab, also offline", async ({
       );
     else {
       await signIn(page, alice);
-      await expect(library(second)).toBeVisible();
+      await expect(place(second, "Recipes")).toBeVisible();
     }
   }
 });
@@ -377,7 +376,7 @@ test("a busy save keeps the edits and is sent again", async ({ page }) => {
 
 test("by keyboard", async ({ browser, page }) => {
   const { alice, other } = await couple(browser, page);
-  await page.reload();
+  await openLibrary(page, (link) => press(page, link));
   await press(page, button(page, "Account"));
   await press(page, button(page, "Make a join code"));
   await expect(page.getByText(/^New join code/)).toBeVisible();

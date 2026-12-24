@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { BUTTER, button, call, line, seed } from "./dinners";
-import { SCREENS, test, openLibrary } from "./fixtures";
+import { SCREENS, test, openLibrary, openCooks } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -177,7 +177,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
       await expect(page.getByText("Revision 3")).toBeVisible();
       await expect(steps(page)).toHaveText(["Simmer for an hour."]);
       await page.reload();
-      await pressEnter(page.getByRole("link", { name: "Resume cooking" }));
+      await openCooks(page, pressEnter);
       await pressEnter(button(page, /^Resume Stew/));
       await expect(pinned).toBeChecked();
       expect(await cooking()).toEqual(before);

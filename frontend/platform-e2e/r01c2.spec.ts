@@ -20,6 +20,7 @@ import {
   openLibrary,
   place,
   tap,
+  openCooks,
 } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
@@ -263,7 +264,7 @@ const guidedCook = async (page: Page, other: Page) => {
     return { timers, checks, task_progress, schedule };
   };
   const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
-  await page.getByRole("link", { name: "Resume cooking" }).tap();
+  await openCooks(page, tap);
   await cooking.button(page, /^Resume Mash/).tap();
   await expect(page.getByText(/could not be kept awake/)).toBeVisible();
   await plan(page).getByText("Plan the times").tap();
@@ -327,7 +328,7 @@ const guidedCook = async (page: Page, other: Page) => {
       steps: [{ ...first, text: "Burn the butter." }, ...rest],
     },
   });
-  await other.getByRole("link", { name: "Resume cooking" }).tap();
+  await openCooks(other, tap);
   await cooking.button(other, /^Resume Mash/).tap();
   await expect(other.getByText("Cooking is paused")).toBeVisible();
   await expect(other.getByRole("checkbox", { name: melt })).toBeChecked();
@@ -336,7 +337,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await expect(other.getByText("Burn the butter.")).toHaveCount(0);
 
   // The dinner is recorded, then the recipe goes back to what was cooked.
-  await page.getByRole("link", { name: "Resume cooking" }).tap();
+  await openCooks(page, tap);
   await button(page, "Review and record this meal").tap();
   await button(page, "Record this meal").tap();
   const record = page.getByRole("region", { name: "Cook record", exact: true });

@@ -186,10 +186,13 @@ test("a record that is gone or of another household says it was not found", asyn
     ["/shopping/x", "/groceries/x"],
     ["/meals/x", "/meals/x"],
     ["/imports/x", "/imports/x"],
+    ["/images/x", "/image-sources/x"],
+    ["/cooking/x", "/cook-sessions/x"],
   ]) {
     const { unmount } = visit(path, {
       ["GET " + route]: refuse(404, "Not found"),
-      "GET /imports": { imports: [] },
+      "GET /image-sources/x/transcript": refuse(404, "Not found"),
+      "GET /image-sources/x/image": refuse(404, "Not found"),
       "GET /meals": { meals: [] },
       "GET /groceries?kind=meal": { grocery_lists: [] },
     });

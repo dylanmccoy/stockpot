@@ -213,9 +213,8 @@ test.describe("on a touch phone", () => {
       base_revision: pie.revision_id,
       document: { ...latest.document, title: "Tart" },
     });
+    // This tab kept the unsaved one-off, and its address.
     await page.reload();
-    await place(page, "Meals").tap();
-    // This tab kept the unsaved one-off, so it opens first.
     await button(page, "All meals").tap();
     await button(page, "Open grocery list for Pie, Buns").tap();
     await expect(

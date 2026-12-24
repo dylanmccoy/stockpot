@@ -139,6 +139,7 @@ test("a group becomes a linked recipe that survives a relabel and needs relinkin
   await expect(
     page.getByText("Group promoted into a linked recipe.", { exact: true }),
   ).toBeVisible();
+  await expect(page).toHaveURL(/\/recipes\/[^/]+$/);
 
   await reopen(page, "Lasagna bake");
   await expect(links).toContainText("400 g of Sauce");

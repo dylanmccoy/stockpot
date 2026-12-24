@@ -31,6 +31,15 @@ export async function openLibrary(
   await page.getByText("Loading your recipes…").waitFor({ state: "hidden" });
 }
 
+/** Opens the cooks from the menu. It looks for one that began elsewhere only on a page change. */
+export async function openCooks(
+  page: Page,
+  press = (control: Locator) => control.click(),
+) {
+  await openLibrary(page, press);
+  await press(page.getByRole("link", { name: "Resume cooking" }));
+}
+
 /** The sign-in of the person this tab shows. */
 export const tabToken = (page: Page) =>
   page.evaluate(() => sessionStorage.getItem("platform-token"));

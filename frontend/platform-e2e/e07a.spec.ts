@@ -15,6 +15,7 @@ import {
   openLibrary,
   place,
   tap,
+  openCooks,
 } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
@@ -24,7 +25,7 @@ const box = (page: Page, name: string) => page.getByRole("checkbox", { name });
 const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
 const rest = "Step 2 of Dish 1: Mash: Let it rest.";
 const resume = async (page: Page) => {
-  await press(page, page.getByRole("link", { name: "Resume cooking" }));
+  await openCooks(page, (link) => press(page, link));
   await press(page, button(page, /^Resume Dinner: Mash, Mash, Pasta/));
   await expect(page.getByRole("heading", { level: 3 }).last()).toBeVisible();
 };

@@ -50,6 +50,8 @@ export function useInside() {
   const { pathname, state } = useLocation();
   const from = (state as { from?: string } | null)?.from;
   return {
+    /** The page it was opened from, if that is known. */
+    from,
     enter: (address: string) => go(address, { state: { from: pathname } }),
     leave: (address: string) =>
       from === address ? go(-1) : go(address, { replace: true }),
