@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { exact, readable } from "./readableAmount";
+import { LEVELS, recorded } from "./stockLevels";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 /** Each is half of moving stock between two foods. Its reason names the other food. */
@@ -11,7 +12,14 @@ const MOVES: Record<string, string> = {
 /** What a line of stock history did. */
 export const stockAction = (action: string) => MOVES[action] ?? action;
 
-type View = "available" | "low" | "out" | "unknown" | "all";
+const VIEWS = {
+  available: "On hand",
+  low: LEVELS.low,
+  out: LEVELS.out,
+  unknown: LEVELS.unknown,
+  all: "All",
+};
+type View = keyof typeof VIEWS;
 type Mode = "quantity" | "presence" | "always" | "untracked";
 type Balance = {
   unit: string;
@@ -66,7 +74,6 @@ type Preview = {
   }>;
 };
 const modes: Mode[] = ["quantity", "presence", "always", "untracked"];
-const states = ["available", "low", "out", "unknown"];
 
 function packagePart(size: string, quarters: number) {
   const [whole, decimal = ""] = size.split(".");
@@ -108,7 +115,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   const [unit, setUnit] = useState("g");
   const [state, setState] = useState("");
   const [basis, setBasis] = useState("");
-  const [presence, setPresence] = useState("unknown");
+  /** The level picked or being saved, or null while the form shows the saved one. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [estimated, setEstimated] = useState(false);
   const [reason, setReason] = useState("");
   const [categories, setCategories] = useState<Category[]>([]);
@@ -123,6 +131,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       "/stock?q=" + encodeURIComponent(q) + "&view=" + filter,
     );
     if (stock && serial === inventoryRequest.current) setFoods(stock.foods);
+    return stock?.foods;
   }
   useEffect(() => {
     const serial = ++inventoryRequest.current;
@@ -134,6 +143,15 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         if (serial === inventoryRequest.current) setError(errorText(e));
       });
   }, [read, setError]);
+  /** Loads the list. A new balance can take the open food out of its view, so then all foods show. */
+  async function loadKeeping(id: string) {
+    const listed = await load();
+    if (!listed || listed.some((f) => f.id === id)) return;
+    if (selection.current !== id) return;
+    setQuery("");
+    setView("all");
+    await load("", "all");
+  }
   function resetDraft() {
     setAction("recalibrate");
     setAmount("");
@@ -141,9 +159,12 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setUnit("g");
     setState("");
     setBasis("");
-    setPresence("unknown");
     setEstimated(false);
     setReason("");
+  }
+  function showSaved() {
+    resetDraft();
+    setPicked(null);
   }
   function clearSelection() {
     selection.current = null;
@@ -153,7 +174,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setPreview(null);
     setStale(false);
     setNotice("");
-    resetDraft();
+    showSaved();
   }
   async function show(id: string) {
     selection.current = id;
@@ -162,7 +183,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setHistory([]);
     setStale(false);
     setNotice("");
-    resetDraft();
+    showSaved();
     await loadHistory(id);
   }
   async function loadHistory(id: string) {
@@ -174,7 +195,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       setHistory(found.changes);
   }
   /** Looking around never waits for a save. The latest choice wins. */
-  async function browse(fn: () => Promise<void>) {
+  async function browse(fn: () => Promise<unknown>) {
     setError("");
     setNotice("");
     try {
@@ -188,6 +209,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       (v) => v.unit === u && v.state === s && v.basis === b,
     );
   }
+  const presence = picked ?? balanceFor("presence", "", "")?.value ?? "unknown";
   function balanceVersion(u: string, s: string, b: string) {
     return balanceFor(u, s, b)?.version ?? 0;
   }
@@ -225,8 +247,11 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           setNotice(saved);
           resetDraft();
         }
-        await load();
-        if (shown()) await loadHistory(food.id);
+        await loadKeeping(food.id);
+        if (shown()) {
+          setPicked(null);
+          await loadHistory(food.id);
+        }
       } catch (e) {
         if (confirmed) throw e;
         const why = whyRefused(e);
@@ -249,6 +274,10 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     });
   function change(reverse?: Change) {
     if (!food) return;
+    const sendsLevel =
+      !reverse && food.mode === "presence" && action === "recalibrate";
+    // A reload must not swap the level that is being saved for another device's.
+    if (sendsLevel) setPicked(presence);
     const u =
       reverse?.unit ?? (food.mode === "presence" ? "presence" : baseUnit(unit));
     const s = reverse?.state ?? (food.mode === "presence" ? "" : state);
@@ -267,12 +296,9 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         state: s,
         basis: b,
         amount: reverse || food.mode === "presence" ? null : entered,
-        presence:
-          !reverse && food.mode === "presence" && action === "recalibrate"
-            ? presence
-            : null,
+        presence: sendsLevel ? presence : null,
         estimated: reverse ? false : estimated,
-        reason,
+        reason: reason.trim() ? reason : null,
         reverse_id: reverse?.id ?? null,
       },
       "Stock change saved.",
@@ -298,7 +324,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     (p) => p.unit === baseUnit(unit) && p.state === state && p.basis === basis,
   );
   function selectBalance(b: Balance) {
-    resetDraft();
+    showSaved();
     setUnit(b.unit === "presence" ? "g" : b.unit);
     setState(b.state);
     setBasis(b.basis);
@@ -329,11 +355,11 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             value={view}
             onChange={(e) => setView(e.target.value as View)}
           >
-            {(["available", "low", "out", "unknown", "all"] as View[]).map(
-              (v) => (
-                <option key={v}>{v}</option>
-              ),
-            )}
+            {Object.entries(VIEWS).map(([value, words]) => (
+              <option key={value} value={value}>
+                {words}
+              </option>
+            ))}
           </select>
         </label>
         <button>Search stock</button>
@@ -364,7 +390,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             {f.balances.map((b) => (
               <span key={JSON.stringify([b.unit, b.state, b.basis])}>
                 {" "}
-                · {readable(b.value, b.unit)} {b.unit} {b.state} {b.basis}{" "}
+                · {recorded(b.value, b.unit)} {b.state} {b.basis}{" "}
                 {b.stale
                   ? "(count required)"
                   : b.estimated
@@ -391,7 +417,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                   key={JSON.stringify([b.unit, b.state, b.basis])}
                   onClick={() => selectBalance(b)}
                 >
-                  Edit {readable(b.value, b.unit)} {b.unit} {b.state} {b.basis}{" "}
+                  Edit {recorded(b.value, b.unit)} {b.state} {b.basis}{" "}
                   {b.stale ? "(count required)" : ""}
                 </button>
               ))}
@@ -533,13 +559,15 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                 ) : (
                   action === "recalibrate" && (
                     <label>
-                      Presence
+                      Level
                       <select
                         value={presence}
-                        onChange={(e) => setPresence(e.target.value)}
+                        onChange={(e) => setPicked(e.target.value)}
                       >
-                        {states.map((s) => (
-                          <option key={s}>{s}</option>
+                        {Object.entries(LEVELS).map(([value, words]) => (
+                          <option key={value} value={value}>
+                            {words}
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -556,7 +584,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                 <label>
                   Reason
                   <input
-                    required
+                    placeholder="Optional"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                   />
@@ -571,7 +599,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                       type="button"
                       onClick={() =>
                         void browse(async () => {
-                          await load();
+                          await loadKeeping(food.id);
                           setStale(false);
                         })
                       }
@@ -588,15 +616,18 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           <ul>
             {history.map((h) => (
               <li key={h.id}>
-                {stockAction(h.action)} · {readable(h.before_value, h.unit)} →{" "}
-                {readable(h.after_value, h.unit)} {h.unit} {h.state} {h.basis} ·{" "}
+                {stockAction(h.action)} ·{" "}
+                {h.unit === "presence"
+                  ? recorded(h.before_value, h.unit)
+                  : readable(h.before_value, h.unit)}{" "}
+                → {recorded(h.after_value, h.unit)} {h.state} {h.basis} ·{" "}
                 {h.actor} · {h.created_at} · {h.reason}{" "}
                 {h.estimated ? "(estimated)" : ""}
                 {!h.reversed_by &&
                   ["add", "remove", "recalibrate"].includes(h.action) && (
                     <button
                       type="button"
-                      disabled={!reason.trim() || saving || stale}
+                      disabled={saving || stale}
                       onClick={() => change(h)}
                     >
                       Reverse change
