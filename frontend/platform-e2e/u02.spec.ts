@@ -102,6 +102,29 @@ test("does not scroll sideways", async ({ page }) => {
   }
 });
 
+test("words in a message and the bar stay whole with large text", async ({
+  page,
+}) => {
+  await page.setViewportSize(SCREENS.phone);
+  for (const size of [100, 125, 150, 200]) {
+    await open(page);
+    await page.addStyleTag({ content: `html { font-size: ${size}%; }` });
+    await button(page, "Remove with Undo").click();
+    for (const words of [
+      page.getByText("Soup removed"),
+      page.getByRole("region", { name: "Cooking" }).getByText("Chickpea curry"),
+    ]) {
+      const lines = await words.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+      });
+      expect(lines, `${size}%`).toBeLessThanOrEqual(2);
+    }
+    await expectNoSideways(page);
+  }
+});
+
 test("follows the device while open", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await open(page);

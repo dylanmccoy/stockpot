@@ -4,7 +4,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 
 ## A new or finished screen
 
-1. Call `useDeviceTheme()` from [useDeviceTheme.ts](useDeviceTheme.ts) in the screen. Only then does it follow a dark device. Do it once nothing on the screen uses an old sheet.
+1. Call `useDeviceTheme()` from [useDeviceTheme.ts](useDeviceTheme.ts) in the screen. Only then does it follow a dark device. Do it once nothing on the screen uses an old sheet, apart from panels in `data-old` (step 4).
 2. Render `<Toaster />` once, near the root. `say(words, undo)` works from anywhere.
 3. Put `data-ui` on the outermost element. Inside it, plain elements lose the browser's look and the old sheets'. Each part brings its own.
 4. Put `data-old` around an old panel inside such a screen. It keeps its look, and stays light on a dark page.
@@ -27,7 +27,7 @@ Every new screen is made of these parts. To see them all, run `npx vite --config
 
 ## Parts
 
-`className` on a part is for its place only: margin, width or grid. For another look add a variant to the part.
+`className` on a part is for its place only: margin, width or grid. For another look add a variant to the part. `Card` has no padding, so its `className` also sets padding and the layout inside.
 
 | Need | Part |
 | --- | --- |

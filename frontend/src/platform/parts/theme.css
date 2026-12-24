@@ -158,7 +158,8 @@
     }
 
     &:where(ul, ol) {
-      list-style: none;
+      /* Not `none`: Safari would no longer call it a list. */
+      list-style-type: "";
     }
 
     &:where(a, button, input, select, textarea, [role="alert"]) {
@@ -219,6 +220,11 @@
     color: var(--color-ink);
     overflow-wrap: break-word;
     -webkit-text-size-adjust: 100%;
+  }
+
+  /* The bar and a message are dark on a light page too. */
+  :where(.bg-bar) {
+    --color-focus: #9cc4ff;
   }
 
   /* An old panel inside a new screen looks as it did, so on a dark page it is a light island. */

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-/** The dark bar at the bottom of every page, such as for a cook that runs. Its buttons are `look="bar"`. */
+/** The dark bar at the bottom of every page, such as for a cook that runs. Its words are a `<p>` and its buttons `look="bar"`. */
 export function Bar({
   label,
   children,
@@ -12,7 +12,7 @@ export function Bar({
     <section
       data-ui
       aria-label={label}
-      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-bar-edge bg-bar px-4 py-2 text-on-bar md:px-10"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-bar-edge bg-bar px-4 py-2 text-on-bar md:px-10 [&>p]:grow [&>p]:basis-40"
     >
       {children}
     </section>

@@ -298,7 +298,7 @@ export function AllParts() {
         </Part>
       </main>
       <Bar label="Cooking">
-        <p className="flex-1 font-semibold">Chickpea curry</p>
+        <p className="font-semibold">Chickpea curry</p>
         <Button look="bar">Simmer 4:20</Button>
         <Button look="bar">Open</Button>
       </Bar>

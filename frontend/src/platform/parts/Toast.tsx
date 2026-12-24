@@ -40,8 +40,9 @@ function Messages() {
       toast={toast}
       className="rounded-xl border border-bar-edge bg-bar text-on-bar shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:translate-y-6 motion-safe:data-starting-style:opacity-0"
     >
-      <BaseToast.Content className="flex items-center gap-1 py-1 pr-1 pl-4">
-        <BaseToast.Title render={<p />} className="flex-1 py-2" />
+      <BaseToast.Content className="flex flex-wrap items-center justify-end gap-1 py-1 pr-1 pl-4">
+        {/* With large text the buttons go below, so the words are never squeezed. */}
+        <BaseToast.Title render={<p />} className="grow basis-40 py-2" />
         {toast.actionProps && (
           <BaseToast.Action render={<Button look="bar" />} />
         )}
