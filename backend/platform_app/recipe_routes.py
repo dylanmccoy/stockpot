@@ -7,7 +7,7 @@ from pydantic import Field
 from platform_app import components, recipe_pictures
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
-from platform_app.ingredient_parser import interpret
+from platform_app.ingredient_backup import read_line
 from platform_app.recipes import Replace, Save, StrictModel, execute, read_recipe, save_recipe
 
 
@@ -18,7 +18,7 @@ class IngredientPreview(StrictModel):
 def install(app, authenticate, engine):
     @app.post("/api/ingredients/interpret")
     def ingredient_preview(payload: IngredientPreview, actor=Depends(authenticate)):
-        return interpret(payload.text).model_copy(update={"source_text": payload.text}).model_dump()
+        return read_line(payload.text).model_copy(update={"source_text": payload.text}).model_dump()
 
     @app.get("/api/recipes")
     def list_recipes(include_archived: bool = False, actor=Depends(authenticate)):

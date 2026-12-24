@@ -56,11 +56,12 @@ SAME_FOOD = frozenset(
     "zest juice juices liquid with their its on off left inch inches pieces chunks slices strips cubes".split())
 # What follows one of these says what to do with the food, as in "cut into coins" or "plus more for dusting".
 AND_SO_ON = {"for", "into", "until", "to", "at", "about", "as", "plus", "then"}
-# These need one of the others beside them. "Seeds removed" leaves cumin as it is, but "cumin, seeds" is another food.
-PARTS = {"seed", "seeds", "split", "juice", "juices", "zest"}
-WHAT_BECOMES_OF_THEM = {"removed", "discarded", "reserved", "squeezed", "strained", "with", "in", "half", "lengthwise"}
+# These need one of the others beside them. "Seeds removed" leaves cumin as it is, but "cumin, seeds" is another food,
+# and so is "beef stock, cubes".
+PARTS = {"seed", "seeds", "split", "juice", "juices", "zest", "cubes"}
+WHAT_BECOMES_OF_THEM = {"removed", "discarded", "reserved", "squeezed", "strained", "with", "in", "half", "lengthwise", "cut", "into"}
 SIZE = re.compile(r"(?!0)\d[\d./]*(?:%|-inch)?")
-SPOONS = {"tsp", "tbsp", "pinch", "pinches"}
+SPOONS = {"tsp", "tbsp", "pinch", "pinches", *INFORMAL}  # "A dash of pepper" is the spice too.
 BUNCHES = {"bunch", "handful", "sprig", "stalk"}
 ITS_PEPPER = re.compile(r"(?:(?:and|freshly|ground|cracked|black)\s+)*pepper(?:\s+to\s+taste)?")  # "Salt, pepper to taste"
 CUT_UP = {"dice", "diced", "chop", "chopped", "slice", "sliced", "seeded", "cored"}
@@ -185,7 +186,9 @@ def asks_for(reading, requirement, position):
     amount, preparation = choice["amount"], choice.get("preparation") or []
     kind, unit = amount["kind"], key((amount["sum"][0] if amount.get("sum") else amount).get("unit") or "")
     name = wanted = key(choice["food"])
-    notes = [key(note) for note in reading.get("unresolved") or []]
+    # The backup reader calls "peeled" a preparation of plum tomatoes. It still names the food here, as when nobody read it.
+    done = [word for word in preparation if word not in PREPS.values()]
+    notes = [key(note) for note in [*(reading.get("unresolved") or []), *done]]
     notes = [note for note in notes if not (name.endswith("salt") and ITS_PEPPER.fullmatch(note))]
     # Words that nothing read may be about any choice of the line.
     alone = len(reading["requirements"]) == len(reading["requirements"][0]["choices"]) == 1

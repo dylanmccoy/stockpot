@@ -11,7 +11,7 @@ from pydantic import BaseModel, model_validator
 from platform_app import recipe_facts
 from platform_app.conversion_transfer import placed
 from platform_app.ingredient_models import Interpretation
-from platform_app.ingredient_parser import interpret
+from platform_app.ingredient_backup import read_line
 from platform_app.persistence import encode
 
 PARTS = ("title", *recipe_facts.FIELDS, "ingredient", "step", "group", "amount", "link")
@@ -100,7 +100,7 @@ def _step_parts(old, new, tokens):
 def _reading(line):
     """The saved reading of a line, or the parser's when nobody has given one."""
     found = line.get("interpretation")
-    return Interpretation.model_validate(found if found else interpret(line["text"]).model_dump()).model_dump()
+    return Interpretation.model_validate(found if found else read_line(line["text"]).model_dump()).model_dump()
 
 
 def _reading_parts(old, new):

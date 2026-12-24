@@ -127,6 +127,9 @@ say that it cannot read a line. It may never show another amount or drop one sil
   bug shows a wrong amount. Write what it means before you run it.
 - `result` is `read` or `unclear`. When the code learns a line, the test fails until you
   change `unclear` to `read`. Never change `needs` to match the output.
+- `measures` lists other measures of the same amount, and `also` other names of the food. Only the [benchmark](../../backend/platform_app/ingredient_benchmark.py) reads them.
+- [ingredient_lines_held_out.json](../../backend/tests/fixtures/ingredient_lines_held_out.json) holds lines that no reader was tuned on. Never tune a rule or a check on one. If you must, move it to the first file and add a fresh one.
+- For the rules alone and with the [backup](tickets/B13.md), run `uv run python -m platform_app.ingredient_benchmark tests/fixtures/ingredient_lines.json`, and the same for the other file.
 - `gap` names a logged defect and the stages that show it. Remove it with the fix.
 
 ### Worked check for a lost response

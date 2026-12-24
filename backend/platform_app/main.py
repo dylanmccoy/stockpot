@@ -22,6 +22,7 @@ from platform_app import (
     groceries,
     image_source,
     import_routes,
+    ingredient_backup,
     interchange_routes,
     learning,
     meal_completion_routes,
@@ -51,6 +52,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
                inference: queue_client.Provider | None = None, clock=time.time):
     path = path.resolve()
     engine = open_database(path)
+    ingredient_backup.load()  # Now, so that no cook waits for it.
     app = FastAPI(title="Stockpot platform")
     app.state.engine = engine
     refusals.install(app)
