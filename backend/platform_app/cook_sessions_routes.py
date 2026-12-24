@@ -22,11 +22,11 @@ def install(app, authenticate, engine, clock):
 
     @app.patch("/api/cook-sessions/{cook_session_id}")
     def check_cook_session(cook_session_id: str, payload: cook_sessions.Checks, actor=Depends(authenticate)):
-        return cook_sessions.check(engine, actor, cook_session_id, payload)
+        return cook_sessions.check(engine, actor, cook_session_id, payload, clock)
 
     @app.post("/api/cook-sessions/{cook_session_id}/abandon")
     def abandon_cook_session(cook_session_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
-        return cook_sessions.abandon(engine, actor, cook_session_id, payload)
+        return cook_sessions.abandon(engine, actor, cook_session_id, payload, clock)
 
     @app.post("/api/cook-sessions/{cook_session_id}/pause")
     def pause_cook_session(cook_session_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):

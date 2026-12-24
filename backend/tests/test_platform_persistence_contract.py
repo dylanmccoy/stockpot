@@ -21,6 +21,7 @@ UNFILLED = {
     "purge_authorizations": "holds a row only inside the purge transaction",
     "owned_job_grants": "filled by the worker's owners, covered by P22A1a",
     "import_stage_grants": "needs a used-up import limit, covered by P07B",
+    "meal_cook_undos": "B10B writes it, covered by B01 until then",
     "learning_invalidations": "filled when learning evidence is deleted, covered by P25",
 }
 

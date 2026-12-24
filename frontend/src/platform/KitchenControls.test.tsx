@@ -12,7 +12,7 @@ const DEFAULTS = {
   version: 0,
   density: "comfortable",
   text_size: 100,
-  theme: "light",
+  theme: "device",
   monochrome: false,
 };
 type Body = typeof DEFAULTS & { operation_id: string };
@@ -108,6 +108,7 @@ beforeEach(() => {
   setVisibility("visible");
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   sessionStorage.clear();
   delete (navigator as { wakeLock?: unknown }).wakeLock;
   delete (document.documentElement as { requestFullscreen?: unknown })
@@ -484,8 +485,88 @@ test("a version conflict keeps the choice and can save it again", async () => {
   expect(writes[1]).toMatchObject({
     version: 3,
     text_size: 150,
-    theme: "light",
+    theme: "device",
   });
+});
+
+/** A device whose theme the test sets. Every other media query is false. */
+function fakeDevice(dark: boolean) {
+  const listeners = new Set<() => void>();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    get matches() {
+      return query === "(prefers-color-scheme: dark)" && dark;
+    },
+    addEventListener: (_: string, listener: () => void) =>
+      listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) =>
+      listeners.delete(listener),
+  }));
+  return (next: boolean) => {
+    dark = next;
+    act(() => listeners.forEach((listener) => listener()));
+  };
+}
+const shown = () => document.documentElement.dataset.kitchenTheme;
+
+test("same as device is the default choice", async () => {
+  await ready();
+  expect(pressed("Same as device")).toBe(true);
+  expect(pressed("Light")).toBe(false);
+  expect(pressed("Dark")).toBe(false);
+});
+
+test("same as device follows the device and sends nothing", async () => {
+  const device = fakeDevice(true);
+  const { user } = await ready();
+  expect(shown()).toBe("dark");
+  device(false);
+  expect(shown()).toBe("light");
+  device(true);
+  expect(shown()).toBe("dark");
+  expect(writes).toEqual([]);
+  await user.click(button("Exit kitchen view"));
+  expect(shown()).toBeUndefined();
+  device(false);
+  await user.click(button("Kitchen view"));
+  expect(shown()).toBe("light");
+});
+
+test("a chosen theme stays whatever the device does, until same as device is chosen", async () => {
+  const device = fakeDevice(true);
+  const { user } = await ready();
+  await user.click(button("Light"));
+  expect(shown()).toBe("light");
+  await user.click(button("Dark"));
+  device(false);
+  expect(shown()).toBe("dark");
+  await user.click(button("Same as device"));
+  expect(shown()).toBe("light");
+  expect(pressed("Same as device")).toBe(true);
+  expect(writes.map((write) => write.theme)).toEqual([
+    "light",
+    "dark",
+    "device",
+  ]);
+});
+
+test("without matchMedia the kitchen is light", async () => {
+  vi.stubGlobal("matchMedia", undefined);
+  await ready();
+  expect(shown()).toBe("light");
+});
+
+test("a version conflict keeps same as device and can save it again", async () => {
+  server = { ...DEFAULTS, version: 1, theme: "dark" };
+  const { user } = await ready();
+  server = { ...DEFAULTS, version: 3, theme: "light" };
+  loseNextReply(
+    new RequestError("changed", 409, { code: "kitchen_settings_changed" }),
+  );
+  await user.click(button("Same as device"));
+  expect(await screen.findByText(/changed elsewhere/)).toBeVisible();
+  expect(pressed("Same as device")).toBe(true);
+  await user.click(button("Save again"));
+  expect(writes[1]).toMatchObject({ version: 3, theme: "device" });
 });
 
 test("settings that cannot load leave defaults, an explanation and a reload", async () => {
