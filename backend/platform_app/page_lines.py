@@ -273,7 +273,7 @@ def _amounts(text):
 
 def _differs(told, shown):
     ours, theirs = _amounts(told), _amounts(shown)
-    # "600 tomatoes" can be "600 g tomatoes" on the page.
+    # "500 carrots" can be "500 g carrots" on the page.
     units = [card_lines.UNIT.search(card_lines.plain(text)) for text in (told, shown)]
     return bool(ours - theirs and theirs - ours) or not ours and bool(theirs) or bool(ours and ours == theirs and units[1] and not units[0])
 
@@ -581,7 +581,7 @@ def steps(data, page, names, ingredients):
     names = names | {key(each["group"]) for each in data if each.get("group")}
     keys = [key(each.text) for each in page]
     often = Counter(keys)
-    # One step can stand on several lines, such as "for" and "12-18 months."
+    # One step can stand on several lines, such as "for" and "6-8 weeks."
     own = {key(each["text"]) for each in data}
     inside = {m for said in own for n, first in enumerate(keys) if first and said.startswith(first)
               for m in range(n, n + card_lines.makes_up(said, keys[n:n + 200]))}

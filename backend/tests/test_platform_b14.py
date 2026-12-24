@@ -167,8 +167,8 @@ def test_what_stands_beside_one_text_of_steps():
 
 
 def test_text_behind_the_list_is_not_quietly_part_of_the_last_step():
-    links = "Links: Chicken soup, great for a cold day!"
-    for after in ("<p>Links:</p><p>Chicken soup, great for a cold day!</p>", f"<div>{links}</div>"):
+    links = "Links: Our other buns and breads."
+    for after in ("<p>Links:</p><p>Our other buns and breads.</p>", f"<div>{links}</div>"):
         read = Import(page(data(steps=[MIX, f"{BAKE} {links}"]), after=after))
         assert not read.clear
     # Text that the page shows nowhere is the data's own.
@@ -248,7 +248,7 @@ def test_section_names_stay_on_their_lines():
 
 
 def test_a_line_that_is_none_makes_the_import_wait():
-    for last, code in (("Looking for more buns?", "heading_as_line"), ("To make the icing", "heading_as_line"), ("12-18 months.", "line_without_words")):
+    for last, code in (("Looking for more buns?", "heading_as_line"), ("To make the icing", "heading_as_line"), ("6-8 weeks.", "line_without_words")):
         read = Import(page(data(steps=[MIX, BAKE, last]), steps=[MIX, BAKE, last]))
         assert code in read.reasons, last
         assert MIX in read.steps

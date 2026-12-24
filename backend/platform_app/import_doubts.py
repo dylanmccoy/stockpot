@@ -36,7 +36,7 @@ _HEADING = re.compile(
     r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|to\s+make\s+the(?:\s+[^\W\d_]+){1,3}|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
 
 
-# "12-18 months." is the end of the step before it.
+# "6-8 weeks." is the end of the step before it.
 _ONLY_A_TIME = re.compile(r"\W*\d[\d\s/.,–-]*[^\W\d_]+\W*")
 # "Looking for more soups?" is the title of something else and no step.
 _QUESTION = re.compile(r"[^.!?]+\?\s*")
