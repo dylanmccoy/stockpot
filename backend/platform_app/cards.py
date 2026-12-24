@@ -1,6 +1,6 @@
 """Offline recipe card extraction with snapshot-local provenance."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 import hashlib
 import json
@@ -209,7 +209,7 @@ def library_recipe(html, origin):
                 line["group"] = group
     steps = [x for x in read(scraper.instructions) if x.strip()]
     if len(steps) > 1:
-        steps = [re.sub(r"^\d+[.)]\s+", "", x.strip()) for x in steps]
+        steps = [re.sub(r"^(?:\d+[.)]\s+|\d{1,2}[.)](?=[^\W\d_]))", "", x.strip()) for x in steps]
     return {"title": title, "labels": [group for group, _ in groups if group], "ingredients": ingredients[:500],
             "steps": [{"text": line} for x in steps for line in step_lines(x, alone=len(steps) == 1)]}
 
@@ -394,10 +394,12 @@ def visible_cards(spans):
         parts = {name: [] for name in LINE_FIELDS}
         current, title_level = {"title": title, "locators": [], "parts": parts}, level
 
+    # A list item that is more than the word itself, such as one with a button, is a part of the site's menu.
+    parts_of = Counter(span["item"] for span in spans if "item" in span)
     for span in spans:
         value = repaired(span["text"])
         # In a list, a word that has a hidden sign is more often a part of the site's menu.
-        label = (span["text"] if span["kind"] == "item" else value).lower().strip(" :")
+        label = (span["text"] if span["kind"] == "item" else value).lower().strip(" :") if parts_of[span.get("item")] < 2 else ""
         level = span.get("level", 6)
         if label in LABELS:
             if current is None:
@@ -434,11 +436,26 @@ def visible_cards(spans):
                 parts[field].append((span, line))
     if current and any(parts.values()):
         cards.append(current)
+    cards = _across_tools(cards)
     for card in cards:
         parts = card.pop("parts")
         card["lines"] = {field: [line for _, line in parts[field]] for field in LINE_FIELDS}
         with_lines(card, {field: page_lines.whole(parts[field], steps=field == "steps") for field in LINE_FIELDS})
     return cards
+
+
+def _across_tools(cards):
+    """The cards, with the ingredients before a list of kitchen tools and the steps behind it as one."""
+    result = []
+    for card in cards:
+        before = result[-1] if result else None
+        if before and page_lines.TOOLS.fullmatch(card["title"].strip(" :")) and (
+                not before["parts"]["steps"] and not card["parts"]["ingredients"]):
+            before["parts"]["steps"] = card["parts"]["steps"]
+            before["locators"] += [entry for entry in card["locators"] if entry["field"] != "title"]
+        else:
+            result.append(card)
+    return result
 
 
 def with_lines(card, lines, role="around"):
@@ -503,11 +520,9 @@ def cleaned(entry, card, tools):
     if not parts:
         return [((data, source, recipe), card)], unclear
     pairs = []
-    for n, part in enumerate(parts):
+    for n, (part, lines) in enumerate(parts):
         title = doc["title"] if n == 0 else f"{doc['title'][:290]} ({n + 1})"
-        pairs.append((({**data, "title": title, **part}, source, recipe), {**card, "title": title, "lines": {
-            field: [line for line in lines if line.run == sorted({each.run for each in lines})[n]]
-            for field, lines in card["lines"].items()}}))
+        pairs.append((({**data, "title": title, **part}, source, recipe), {**card, "title": title, "lines": lines}))
     return pairs, False
 
 

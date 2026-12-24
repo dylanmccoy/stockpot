@@ -23,6 +23,7 @@ STEP_WORD = r"(?:step|schritt|stap|[ée]tape|steg|paso|passo|passaggio|trinn|tri
 STEP_NUMBER = re.compile(r"\W*(?:[^\W\d_]{2,12}\W{0,2})?(\d{1,2})\W*")
 LEADING_NUMBER = re.compile(r"\W*(?:[^\W\d_]{2,12}\s)?(\d{1,2})\s*[.):]")
 # A word before the method, as in "Method: stir well".
+NAME = re.compile(r"[^:.!?]{2,80}:\s*")
 LEAD = re.compile(r"[^\W\d_][^:.!?\d]{1,30}:\s*")
 MINUTES = re.compile(r"\b(?:h|hrs?|hours?|m|mins?|minutes?|minuten|minuter|minuti|minutos|secs?|seconds?|std|stunden?|sek|cook|prep|rest|"
                      r"total|time)\b", re.I)
@@ -33,6 +34,10 @@ TOOLS = re.compile(
     r"équipement|utensilios|utensílios|equipo|equipamiento|utensili|attrezzatura|attrezzi|keukengerei|benodigdheden|"
     r"köksredskap|redskap|utstyr|kjøkkenutstyr|udstyr|køkkenudstyr)"
     r"(?:\s+(?:needed|required|used|list|de cuisine|de cocina|(?:for|you.ll need|you need|to make)\b.{0,40}))?", re.I)
+
+
+# "Ingredients for 6 cakes" above the first one.
+OF_THE_LIST = re.compile(r"(?:ingredi[eë]n\w*|ingr[ée]dients?|zutaten)(?:\s+(?:for|per|für|voor|pour|para)\s.{1,30})?\s*:?", re.I)
 
 
 class Line(NamedTuple):
@@ -69,7 +74,7 @@ def bag(text):
 
 # One line from several parts
 
-MARK = re.compile(r"^(?:[-*•]\s+|[▢☐□]\s*|\d+[.)]\s+)")
+MARK = re.compile(r"^(?:[-*•]\s+|[▢☐□]\s*|\d+[.)]\s+|\d{1,2}[.)](?=[^\W\d_]))")
 
 
 def line(span, group):
@@ -115,9 +120,14 @@ def _without_buttons(group, often):
     if not rest or len(rest) == 1 and _is_amount(lines[own[0]].text) and not card_lines.UNIT.search(card_lines.plain(lines[own[0]].text)) and all(
             often[key(lines[n].text)] < 2 for n in range(len(lines)) if n not in own):
         return [_join(lines)]
-    if own != list(range(own[0], own[-1] + 1)):
-        return [_join(lines[own[0]:own[-1] + 1])]  # A button within a sentence is a word of it.
-    return [lines[n] for n in own]
+    result = []
+    for n, each in enumerate(lines):
+        if n in own:
+            # A button within a sentence is a word of it.
+            word = n - 1 not in own and n - 2 in own and re.match(r"[^\W\d_A-Z]|[,;.)]", each.text) and not re.search(
+                r"[.!?:]$", lines[n - 2].text)
+            result.append(_join([result.pop(), lines[n - 1], each]) if word else each)
+    return result
 
 
 def _with_amounts(lines):
@@ -198,7 +208,7 @@ def find(spans, texts, *, steps, taken):
             headings.append({"locator": span["locator"], "role": "group"})
         elif span["locator"] not in taken and (span["kind"] == "item" or not items) and (each := line(span, group)):
             parts.append((span, each))
-    if not steps and 4 * sum(len(wording(each.text)) > 12 for _, each in parts) > len(parts):
+    if not steps and 4 * sum(_is_sentence(each.text) for _, each in parts) > len(parts):
         return None  # The list went on into the method.
     lines = _as_the_data_says(texts, whole(parts, steps=steps), items=items, steps=steps)
     kept = {locator for each in lines for locator in each.locators}
@@ -226,7 +236,7 @@ def _as_the_data_says(texts, page, *, items, steps):
         elif key(told) == key(shown) and (steps or len(ours) == len(lines)):
             result += lines if len(lines) != len(ours) else [
                 each._replace(text=texts[n]) for n, each in zip(ours, lines)] if _amounts(told) == _amounts(shown) else lines
-        elif len(ours) > 1 or _differs(told, shown):
+        elif len(ours) > 1 or _differs(told, shown) or steps and len(key(shown)) > len(key(told)) + 12:
             result += lines if len(ours) > 1 or steps else [_join(lines)]
         else:
             result.append(_join(lines)._replace(text=told))
@@ -245,7 +255,9 @@ def _amounts(text):
 
 def _differs(told, shown):
     ours, theirs = _amounts(told), _amounts(shown)
-    return bool(ours - theirs and theirs - ours) or not ours and bool(theirs)
+    # "600 tomatoes" can be "600 g tomatoes" on the page.
+    units = [card_lines.UNIT.search(card_lines.plain(text)) for text in (told, shown)]
+    return bool(ours - theirs and theirs - ours) or not ours and bool(theirs) or bool(ours and ours == theirs and units[1] and not units[0])
 
 
 def _hits(spans, texts, *, steps, taken):
@@ -256,6 +268,7 @@ def _hits(spans, texts, *, steps, taken):
         exact.setdefault(own, set()).add(n)
         for word in () if steps else set(wording(text[:200])):
             words.setdefault(word, []).append(n)
+    begins = {own[:60]: n for n, own in enumerate(keys) if len(own) >= 60} if steps else {}
     starts, joined = [], ""
     for own in keys:
         starts.append(len(joined))
@@ -269,11 +282,13 @@ def _hits(spans, texts, *, steps, taken):
         said = set(exact.get(own, ()))
         if not said and len(own) >= (12 if steps else 5) and (at := joined.find(own)) >= 0:
             said = {bisect_left(starts, at + 1) - 1}  # A part of a longer line.
+        if not said and own[:60] in begins:
+            said = {begins[own[:60]]}
         if not said and not steps and len(span["text"]) <= 200 and left > 0:
             here = set(wording(span["text"]))
             near = [n for word in here for n in words.get(word, ())]
             left -= len(near)
-            said = {n for n in near if food[n] <= here and len(here) <= len(food[n]) + 8}
+            said = {n for n in near if food[n] <= here and len(here) <= len(food[n]) + 8} if not _is_sentence(span["text"]) else set()
         if said:
             found[place] = said
     return found
@@ -281,6 +296,8 @@ def _hits(spans, texts, *, steps, taken):
 
 def _one_copy(spans, texts, places, region):
     """The part of a region that says every line once, if the rest only repeats it, as for another number of servings."""
+    if len({key(text) for text in texts}) < len(texts):
+        return region  # Which of two equal lines a place shows is not certain.
     every = {n for place in region for n in places[place]}
     exact = {place: {n for n in places[place] if key(texts[n]) == key(spans[place]["text"])} for place in region}
     for said in (exact, {place: places[place] for place in region}):
@@ -300,9 +317,14 @@ def _one_copy(spans, texts, places, region):
     return region
 
 
+def _is_sentence(text):
+    count = len(wording(text))
+    return count > 12 or count > 5 and text.rstrip()[-1] in ".!?"
+
+
 def _is_prose(spans, region):
     """Whether a list of ingredients would be the text of the steps, which names them too."""
-    return 4 * sum(len(wording(spans[place]["text"])) > 12 for place in range(region[0], region[-1] + 1)) > len(region)
+    return 4 * sum(_is_sentence(spans[place]["text"]) for place in range(region[0], region[-1] + 1)) > len(region)
 
 
 def _enough(spans, texts, region, lines):
@@ -385,7 +407,7 @@ def line_text(text):
 def ingredients(data, page, tools):
     """The data's ingredients and the page's, each without what the other proves to be no line of its own."""
     data = [each for each in data if key(each["text"]) not in tools]
-    page = [each for each in page if key(each.text) not in tools and not (each.group and TOOLS.fullmatch(each.group.strip(" :")))]
+    page = [each for each in page if key(each.text) not in tools and not OF_THE_LIST.fullmatch(each.text) and not (each.group and TOOLS.fullmatch(each.group.strip(" :")))]
     data = _joined_at_commas(data, page)
     data = under_headings(data, {key(each.group) for each in page if each.group} - {key(each.text) for each in page})
     page = _page_under_headings(page, {key(each["group"]) for each in data if each.get("group")} - {key(each["text"]) for each in data})
@@ -527,14 +549,17 @@ def steps(data, page, names, ingredients):
     page = [each if key(each.text) in own else each._replace(text=GLUED_NUMBER.sub("", each.text)) for each in page]
     data = _without_leads(data, page)
     names = names | {key(each["group"]) for each in data if each.get("group")}
-    often = Counter(key(each.text) for each in page)
+    keys = [key(each.text) for each in page]
+    often = Counter(keys)
+    # One step can stand on several lines, such as "for" and "12-18 months."
+    inside = {m for said in own | {key(each["text"]) for each in data} for n, first in enumerate(keys) if first and said.startswith(first)
+              for m in range(n, n + card_lines.makes_up(said, keys[n:n + 200]))}
     kept = []
-    for each in page:
+    for n, each in enumerate(page):
         said, bare = key(each.text), key(LEADING_NUMBER.sub("", each.text) if numbers(each.text) else each.text)
         around = (not _letters(each.text) or is_step_number(each.text) or _is_time(each.text) or said in names or bare in names
                   or said in ingredients or (often[said] > 2 and len(wording(each.text)) < 5))
-        # "for" and "12-18 months." can be one step on two lines.
-        if said in own or not around or kept and key(kept[-1].text) not in own and key(kept[-1].text) + said in own:
+        if n in inside or not around:
             kept.append(each)
     return data, kept
 
@@ -562,9 +587,10 @@ def _without_leads(data, page):
     keys = [key(each.text) for each in page]
     found = {}
     for n, each in enumerate(data):
-        if lead := LEAD.match(each["text"]):
+        if lead := NAME.match(each["text"]):
             rest = key(each["text"][lead.end():])
-            if any(first and rest.startswith(first) and card_lines.makes_up(rest, keys[m:m + 200]) for m, first in enumerate(keys)):
+            if any(first and rest.startswith(first) and card_lines.makes_up(rest, keys[m:m + 200])
+                   and (LEAD.fullmatch(lead[0]) or m and keys[m - 1] == key(lead[0])) for m, first in enumerate(keys)):
                 found[n] = lead
     return [{**each, "text": each["text"][found[n].end():],
              **({"group": found[n][0].strip(" :")} if len(found) > 1 and not each.get("group") else {})} if n in found else each
@@ -603,29 +629,38 @@ def run_together(steps):
 # Two recipes in one list
 
 def apart(data, page):
-    """The parts of a recipe whose data holds two, by field, and whether it seems to hold two that the page cannot tell apart."""
-    runs = {}
+    """The parts of a recipe whose data holds two, each as its data and page lines by field, and whether it seems to hold
+    two that the page cannot tell apart."""
+    runs, stray = {}, {}
     for field, lines in page.items():
-        if any(each.group for each in lines) or any(each.get("group") for each in data[field]) or not lines:
+        own = {key(each["text"]) for each in data[field]}
+        known = [each for each in lines if key(each.text) in own]
+        if any(each.group for each in known) or any(each.get("group") for each in data[field]) or not known:
             return None, False
-        runs[field] = [list(group) for _, group in groupby(lines, key=lambda each: each.run)]
+        runs[field] = [list(group) for _, group in groupby(known, key=lambda each: each.run)]
+        stray[field] = [each for each in lines if key(each.text) not in own]
     count = len(runs["ingredients"])
     if count < 2 or count > 5 or len(runs["steps"]) != count:
         return None, False
     first, *others = ([set(wording(each.text)) for each in run] for run in runs["ingredients"])
     if not all(_foods_alike(first, other) for other in others):
-        return None, False
-    parts = [{} for _ in range(count)]
+        return None, all(_foods_alike(first, other, letters=1, share=0.5) for other in others)
+    parts = [({}, {}) for _ in range(count)]
     for field, found in runs.items():
         own = [each for each in data[field]]
         if [key(each["text"]) for each in own] != [key(each.text) for run in found for each in run]:
             return None, True
-        for part, run in zip(parts, found):
-            part[field], own = own[:len(run)], own[len(run):]
+        for n, run in enumerate(found):
+            # What only the page says belongs to the part that it stands in or behind.
+            last = found[n + 1][0].locators[0] if n + 1 < count else None
+            here = [each for each in stray[field] if (last is None or each.locators[0] < last)
+                    and (n == 0 or each.locators[0] >= run[0].locators[0])]
+            parts[n][0][field], own = own[:len(run)], own[len(run):]
+            parts[n][1][field] = sorted([*run, *here], key=lambda each: each.locators[0])
     return parts, False
 
 
-def _foods_alike(one, other):
+def _foods_alike(one, other, letters=4, share=0.6):
     small, large = sorted((one, other), key=len)
-    words = set().union(*large)
-    return sum(bool(each & words) for each in small) * 2 >= len(small)
+    words = {word for each in large for word in each if len(word) >= letters}
+    return sum(bool(each & words) for each in small) >= share * len(small)
