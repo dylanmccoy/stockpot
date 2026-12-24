@@ -288,6 +288,33 @@ def test_microdata_recipes_with_one_name_are_not_mixed(name):
     assert facts(cards(microdata() + second.replace(b"Bread", b"Sauce"))[0]) == (4, None)
 
 
+def loose_json(*recipes, visible=""):
+    """Page data with a raw line break in a step, which strict JSON refuses and the scraper still reads."""
+    scripts = b"".join(page({"recipeInstructions": "Mix\n and bake", **fields}) for fields in recipes)
+    return scripts.replace(b"Mix\\n", b"Mix\n") + visible.encode()
+
+
+SOY = {"recipeIngredient": ["1 cup soy"], "recipeYield": "8 servings", "totalTime": "PT2H"}
+APART = (b'<div itemscope itemtype="https://schema.org/Recipe" itemref="%s"><span itemprop="recipeIngredient">1 cup %s</span>'
+         b'<div itemprop="recipeInstructions">Bake</div>%s</div><p id="%s"><span itemprop="name">Bread</span></p>')
+
+
+@pytest.mark.parametrize("raw", [
+    loose_json({}, SOY), loose_json({}, SOY, visible=card_html()),
+    APART % (b"a", b"flour", b"", b"a") + APART % (b"b", b"soy", b'<i itemprop="recipeYield">8 servings</i>', b"b"),
+    b'<script type="application/ld+json">{"@context": "https://schema.org", "@type": "Recipe", "name": "Bread", '
+    b'"recipeYield": 6}</script>' + microdata("4 servings")])
+def test_no_value_comes_from_another_entry_of_the_name(raw):
+    """The scraper fills the gaps of the first recipe from every later one with its name."""
+    document = cards(raw)[0]
+    assert (document["title"], document["ingredients"]) == ("Bread", [{"text": "1 cup flour"}])
+    assert facts(document) == (None, None)
+
+
+def test_loose_page_data_still_gives_its_values():
+    assert facts(cards(loose_json({"recipeYield": 4, "totalTime": "PT1H"}))[0]) == (4, 60)
+
+
 def test_visible_words_are_not_read():
     document, = cards(("<p>Serves 4</p>" + card_html(line="Serves 4")).encode())
     assert facts(document) == (None, None)

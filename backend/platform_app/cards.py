@@ -8,6 +8,7 @@ import re
 import textwrap
 
 from bs4 import BeautifulSoup
+import extruct
 from recipe_scrapers import scrape_html
 
 from platform_app import recipe_facts
@@ -210,15 +211,12 @@ def match_data(visible, metadata):
     return matched, {card for card, item in matched.items() if sure(card, item)}
 
 
-def same_name_recipes(soup, title):
-    """How many recipes in the page's microdata have this name."""
+def recipes_named(html, title):
+    """The page's recipe data with this name, as written. The scraper fills the gaps of the first from the others."""
     def joined(text):
-        return "".join(text.split())  # Line breaks and markup in a name change only its spaces.
-
-    def named(recipe):
-        return any(joined(plain(tag.get("content") or tag.get_text(" "))) == joined(title)
-                   for tag in recipe.find_all(itemprop="name"))
-    return sum(named(recipe) for recipe in soup.find_all(itemtype=re.compile(r"/Recipe\b", re.I)))
+        return "".join(plain(text).split())[:300]  # Line breaks and markup in a name change only its spaces.
+    found = extruct.extract(html, syntaxes=["json-ld", "microdata"], uniform=True, errors="ignore")
+    return [recipe for _, recipe in recipes_in(found) if joined(recipe.get("name")) == joined(title)]
 
 
 def visible_cards(spans):
@@ -299,19 +297,17 @@ def extract_cards(raw, media_type, origin=None):
     # Let the specialist handle generic microdata and RDFa when JSON-LD is absent.
     if not metadata:
         try:
-            scraper = scrape_html(part_fractions(html), origin or "https://stockpot.invalid/recipe", online=False,
+            fractions = part_fractions(html)
+            scraper = scrape_html(fractions, origin or "https://stockpot.invalid/recipe", online=False,
                                   supported_only=False, best_image=False)
             doc = {"version": 1, "title": plain(scraper.title())[:300],
                    "ingredients": [{"text": plain(x)} for x in scraper.ingredients()[:500] if plain(x)],
                    "steps": [{"text": line} for x in scraper.instructions().splitlines()
                              for line in step_lines(re.sub(r"^\d+[.)]\s+", "", x.strip()))]}
             if doc["title"] and (doc["ingredients"] or doc["steps"]):
-                # The scraper's own readings guess, so read its raw data, if that is this recipe's.
-                # It fills the gaps of one recipe from another with the same name.
-                data = scraper.schema.data
-                name = plain(data.get("name"))
-                own = name[:300] == doc["title"] and same_name_recipes(soup, name) < 2
-                facts.append(recipe_facts.read(data, plain) if own else {})
+                # The scraper's own readings guess, so read the data itself, if only one recipe has this name.
+                own = recipes_named(fractions, doc["title"])
+                facts.append(recipe_facts.read(own[0], plain) if len(own) == 1 else {})
                 metadata.append(doc)
                 structured_sources.append({"adapter": "recipe-scrapers", "origin": origin,
                                            "fields": {"ingredients": "ingredients", "steps": "instructions"}})

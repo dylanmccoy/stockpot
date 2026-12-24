@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Recipe app backend (FastAPI + SQLAlchemy + SQLite)"
 requires-python = ">=3.12"
 dependencies = [
+    "extruct>=0.18.0",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "sqlalchemy>=2.0",
