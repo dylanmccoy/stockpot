@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
 import { token } from "./cooking";
-import { SCREENS, test } from "./fixtures";
+import { SCREENS, test, openLibrary, place } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const keepApart = async ({ page }: PlaywrightTestArgs) => {
@@ -11,9 +11,7 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
     await page.getByLabel("Password").fill("password123");
     await page.getByLabel("Registration code").fill("p01-fixture");
     await page.getByRole("button", { name: "Register" }).click();
-    await expect(
-      page.getByRole("button", { name: "New recipe" }),
-    ).toBeVisible();
+    await expect(place(page, "Recipes")).toBeVisible();
   };
   await register("alice_" + randomUUID());
   const headers = { Authorization: "Bearer " + (await token(page)) };
@@ -27,7 +25,7 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
   const first = await create("Private A", "a");
   await create("Private B", "b");
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Private A" }).click();
   await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
   await page.getByLabel("Title").fill("Local A");
@@ -63,8 +61,12 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
     )
     .toBe(401);
   await register("bob_" + randomUUID());
-  // The library has loaded once this can be pressed. Until then it is empty for anyone.
-  await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
+  // The address stays, and it says nothing about someone else's recipe.
+  await expect(
+    page.getByRole("heading", { name: "Page not found" }),
+  ).toBeVisible();
+  await expect(page.getByText("Private")).toHaveCount(0);
+  await openLibrary(page);
   await expect(page.getByText("Private A")).toHaveCount(0);
   await expect(page.getByText("Private B")).toHaveCount(0);
   const reply = await page.request.get("/api/recipes/" + first.id, {
@@ -85,7 +87,9 @@ for (const [screen, viewport] of Object.entries(SCREENS))
     );
   });
 
-test("saving locks the editor until the response arrives", async ({ page }) => {
+test("while it saves, nothing can take the save back or send it twice", async ({
+  page,
+}) => {
   await page.setViewportSize(SCREENS.phone);
   await page.goto("/platform.html");
   await page.getByLabel("Username").fill("delay_" + Date.now());
@@ -103,8 +107,9 @@ test("saving locks the editor until the response arrives", async ({ page }) => {
     await route.continue();
   });
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByLabel("Title")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeEnabled();
   release();
   await expect(page.getByText("Revision 1")).toBeVisible();
 });

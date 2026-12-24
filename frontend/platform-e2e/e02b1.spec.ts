@@ -5,7 +5,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -127,7 +127,7 @@ async function seed(page: Page, request: APIRequestContext) {
 
 async function open(page: Page) {
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Carbonara" }));
   await expect(page.getByRole("button", { name: "Edit recipe" })).toBeEnabled();
   await recipeLoaded(page);

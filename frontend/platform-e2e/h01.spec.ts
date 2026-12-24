@@ -2,7 +2,14 @@ import { randomUUID } from "node:crypto";
 import { expect, type Browser, type Page } from "@playwright/test";
 import { button, call, fits, focusShows, make, mash, press } from "./cooking";
 import { recipeLoaded } from "./loaded";
-import { register, storedText, tabToken, test } from "./fixtures";
+import {
+  register,
+  storedText,
+  tabToken,
+  test,
+  openLibrary,
+  place,
+} from "./fixtures";
 
 const shots = "shots/h01-";
 const person = (name: string) =>
@@ -55,12 +62,13 @@ async function couple(browser: Browser, page: Page) {
 }
 const openRecipe = async (page: Page, title: string) => {
   await page.reload();
-  await button(page, "Load library").click();
+  await openLibrary(page);
   await page.getByRole("button", { name: title, exact: true }).click();
   await recipeLoaded(page);
 };
 /** Leaves an unsaved new recipe in this tab. */
 async function draftSoup(page: Page) {
+  await openLibrary(page);
   await library(page).click();
   await page.getByLabel("Title").fill("Private soup");
   await expect.poll(() => storedText(page)).toContain("Private soup");
@@ -71,13 +79,11 @@ test("two people share one household", async ({ browser, page }) => {
   expect(code).toMatch(/^([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}$/);
   // A used code is no longer listed, also after a reload.
   await page.reload();
-  await button(page, "Account").click();
   await expect(page.getByText("No join code is open.")).toBeVisible();
   await expect(page.getByText(`Signed in as ${alice}.`)).toBeVisible();
   await button(page, "Make a join code").click();
   await expect(page.getByText(/^New join code/)).toBeVisible();
   await page.reload();
-  await button(page, "Account").click();
   await expect(account(page).getByText(`Made by ${alice}`)).toBeVisible();
   await expect(page.getByText(/^New join code/)).toHaveCount(0);
 
@@ -173,7 +179,7 @@ test("signing out clears every tab, also offline", async ({
       );
     else {
       await signIn(page, alice);
-      await expect(library(second)).toBeVisible();
+      await expect(place(second, "Recipes")).toBeVisible();
     }
   }
 });
@@ -210,7 +216,7 @@ test("a lost connection or a 5xx keeps the sign-in", async ({
         ? route.abort()
         : route.fulfill({ status: answer, body: "Internal Server Error" }),
     );
-    await button(page, "Load library").click();
+    await openLibrary(page);
     await expect(page.getByRole("alert")).toBeVisible();
     await page.unroute("**/api/recipes");
     await page.reload();
@@ -260,13 +266,13 @@ test("a tab that shows the previous person sends nothing", async ({
   const sent: string[] = [];
   page.on("request", (request) => sent.push(request.url()));
   await button(page, "Save recipe").click();
-  await expect(page.getByLabel("Title")).toHaveCount(0);
-  await expect(library(page)).toBeVisible();
-  expect(sent.filter((url) => url.includes("/api/"))).toEqual([]);
+  // The address stays, so the next person gets a new recipe of their own.
+  await expect(page.getByLabel("Title")).toHaveValue("");
+  expect(sent.filter((url) => /\/api\/recipes/.test(url))).toEqual([]);
   expect(await tabToken(page)).toBe(mine);
   expect(await storedText(page)).not.toContain("Private soup");
-  await button(page, "Load library").click();
-  await expect(button(page, "Load library")).toHaveCount(0);
+  await openLibrary(page);
+  await expect(page.getByText(/^No recipes to show/)).toBeVisible();
   const { recipes } = await call<{ recipes: object[] }>(
     page,
     "GET",
@@ -305,9 +311,7 @@ test("a password change keeps this tab and its edits", async ({
   await button(page, "Save recipe").click();
   await expect(page.getByText("Revision 1")).toBeVisible();
   // The phone has to sign in again.
-  await button(phone, "Load library").or(library(phone)).first().click();
   await phone.reload();
-  await button(phone, "Load library").click();
   await expect(phone.getByRole("alert")).toHaveText("Sign in required");
   await signIn(phone, alice);
   await expect(phone.getByRole("alert")).toBeVisible();
@@ -344,7 +348,7 @@ test("a busy save keeps the edits and is sent again", async ({ page }) => {
 
   // A stock change that was refused never shows as done.
   await page.reload();
-  await button(page, "Food stock").click();
+  await place(page, "Stock").click();
   await button(page, "Browse tracking settings").click();
   await button(page, /Butter · quantity/)
     .first()
@@ -372,7 +376,7 @@ test("a busy save keeps the edits and is sent again", async ({ page }) => {
 
 test("by keyboard", async ({ browser, page }) => {
   const { alice, other } = await couple(browser, page);
-  await page.reload();
+  await openLibrary(page, (link) => press(page, link));
   await press(page, button(page, "Account"));
   await press(page, button(page, "Make a join code"));
   await expect(page.getByText(/^New join code/)).toBeVisible();

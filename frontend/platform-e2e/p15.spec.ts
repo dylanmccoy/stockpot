@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 test("personal cooking choices scale and reopen without changing the recipe", async ({
   page,
@@ -74,7 +75,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
   expect(response.status()).toBe(201);
   const original = await response.json();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Omelette" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(page.getByText("Provisional plan")).toBeVisible();
@@ -98,7 +99,7 @@ test("personal cooking choices scale and reopen without changing the recipe", as
     page.getByText(/Plan adjustment · Use dried oregano/),
   ).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Omelette" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
   await expect(page.getByText("Saved plan", { exact: true })).toBeVisible();

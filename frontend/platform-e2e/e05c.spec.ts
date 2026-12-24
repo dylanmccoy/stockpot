@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test } from "./fixtures";
+import { register, test, place } from "./fixtures";
 
 type Seeded = { id: string; revision_id: string };
 
@@ -109,7 +109,7 @@ test("the steak dinner is shopped by keyboard on desktop", async ({
     })),
   });
 
-  await press(page, button(page, "Meals"));
+  await press(page, place(page, "Meals"));
   await press(page, button(page, "Steak dinner (3 dishes)"));
   await expect(
     page.getByText("Show totals first. The grocery list is made from them."),
@@ -161,7 +161,7 @@ test("the steak dinner is shopped by keyboard on desktop", async ({
   await page.screenshot({ path: "shots/e05c-moved.png", fullPage: true });
 
   await page.reload();
-  await press(page, button(page, "Meals"));
+  await press(page, place(page, "Meals"));
   await press(page, button(page, "Open grocery list for Steak dinner"));
   await expect(list(page).getByText("Received so far · 250 g")).toBeVisible();
   await expect(list(page).getByText("Received in full")).toBeVisible();
@@ -185,7 +185,7 @@ test.describe("on a touch phone", () => {
     const pie = await cook(page, "Pie", "120");
     const buns = await cook(page, "Buns", "30");
     await page.reload();
-    await button(page, "Meals").tap();
+    await place(page, "Meals").tap();
     await button(page, "New meal").tap();
     for (const { id } of [pie, buns])
       await page.getByLabel("Add a dish").selectOption(id);
@@ -213,9 +213,8 @@ test.describe("on a touch phone", () => {
       base_revision: pie.revision_id,
       document: { ...latest.document, title: "Tart" },
     });
+    // This tab kept the unsaved one-off, and its address.
     await page.reload();
-    await button(page, "Meals").tap();
-    // This tab kept the unsaved one-off, so it opens first.
     await button(page, "All meals").tap();
     await button(page, "Open grocery list for Pie, Buns").tap();
     await expect(

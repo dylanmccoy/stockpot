@@ -14,7 +14,7 @@ import {
   type Transcript,
 } from "./ImageReview";
 import { clearPrivateDrafts } from "./draftStorage";
-import { renderPanel } from "./fakeServer";
+import { Addressed, renderPanel } from "./fakeServer";
 
 type Call = {
   method: string;
@@ -101,6 +101,7 @@ function serve(more: typeof routes = {}) {
 }
 const sent = (method: string) => calls.filter((call) => call.method === method);
 const props = () => ({
+  onMissing: vi.fn(),
   onClose: vi.fn(),
   onManual: vi.fn(),
   onRecipe: vi.fn(),
@@ -109,7 +110,11 @@ function show(initialId: string | null = "s") {
   const given = props();
   return {
     ...given,
-    ...renderPanel(<ImageReview initialId={initialId} {...given} />),
+    ...renderPanel(
+      <Addressed start={initialId}>
+        {(id, onOpen) => <ImageReview id={id} onOpen={onOpen} {...given} />}
+      </Addressed>,
+    ),
   };
 }
 const box = () => screen.findByLabelText("Transcription");
@@ -800,10 +805,10 @@ test("a late image never appears under another source", async () => {
   });
   const given = props();
   const { rerender } = renderPanel(
-    <ImageReview key="s" initialId="s" {...given} />,
+    <ImageReview id="s" onOpen={vi.fn()} {...given} />,
   );
   await waitFor(() => expect(calls).toHaveLength(3));
-  rerender(<ImageReview key="b" initialId="b" {...given} />);
+  rerender(<ImageReview id="b" onOpen={vi.fn()} {...given} />);
   expect(await box()).toHaveValue("Second");
   await act(async () => answer({ body: new Blob(["late"]) }));
   expect(shown).toEqual(["stored"]);

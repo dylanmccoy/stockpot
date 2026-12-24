@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, openLibrary } from "./fixtures";
 
 test("a committed recipe with a lost response is recovered after reload", async ({
   page,
@@ -29,18 +29,16 @@ test("a committed recipe with a lost response is recovered after reload", async 
   );
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
-  await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
-  await page.getByRole("button", { name: "New recipe" }).click();
-  await expect(page.getByLabel("Title")).toHaveValue("Recovered soup");
   page.on("request", (r) => {
     if (r.url().endsWith("/api/recipes") && r.method() === "POST")
       operations.push(r.postDataJSON().operation_id);
   });
-  await page.getByRole("button", { name: "Save recipe" }).click();
+  // The address opens the new recipe again, which sends the same save first.
+  await page.reload();
   await expect(
     page.getByRole("heading", { name: "Recovered soup" }),
   ).toBeVisible();
+  expect(operations).toHaveLength(2);
   expect(new Set(operations).size).toBe(1);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
@@ -83,9 +81,7 @@ test("lines saved by a request whose reply was lost are not saved twice", async 
   await page.getByLabel("Ingredient 2").fill("Pepper");
   await page.getByRole("button", { name: "Move up" }).nth(1).click();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
-  await page.getByRole("button", { name: "Broth" }).click();
-  await page.getByRole("button", { name: "Edit recipe" }).click();
+  // The address opens the editor again, which settles the lost save.
   await page
     .getByRole("button", { name: "Keep my draft against this revision" })
     .click();
@@ -120,7 +116,7 @@ test("a cooking plan and a grocery list saved without a reply reopen as saved", 
     });
   const reopenPlan = async () => {
     await page.reload();
-    await page.getByRole("button", { name: "Load library" }).click();
+    await openLibrary(page);
     await page.getByRole("button", { name: "Bread" }).click();
     await page.getByRole("button", { name: "Open cooking plan" }).click();
   };
@@ -230,10 +226,8 @@ test("a conversion saved without a reply keeps later edits and reopens as saved"
   await label.fill("Melt slowly");
   await save.click();
   await expect(page.getByRole("alert").first()).toBeVisible();
+  // The address opens the review again, which sends the same save first.
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
-  await page.getByRole("button", { name: "Butter sauce" }).click();
-  await page.getByRole("button", { name: "Convert to engineering" }).click();
   await expect(page.getByText("Draft · saved version 4")).toBeVisible();
   await expect(label).toHaveValue("Melt slowly");
   await expect(elsewhere).toHaveCount(0);

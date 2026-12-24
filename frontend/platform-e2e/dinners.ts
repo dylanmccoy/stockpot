@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { tabToken } from "./fixtures";
+import { tabToken, place } from "./fixtures";
 
 export type Seeded = {
   id: string;
@@ -256,7 +256,7 @@ export async function openMeal(
   act: (target: Locator) => Promise<void> = (target) => target.click(),
 ) {
   await page.reload();
-  await act(button(page, "Meals"));
+  await act(place(page, "Meals"));
   await act(page.getByRole("button", { name: title }));
   await expect(page.getByText("Ready to use.")).toBeVisible();
   await act(button(page, "Read the meal"));

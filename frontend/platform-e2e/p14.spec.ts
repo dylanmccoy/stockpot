@@ -1,5 +1,5 @@
 import { expect, type Locator } from "@playwright/test";
-import { test } from "./fixtures";
+import { test, openLibrary } from "./fixtures";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
@@ -55,7 +55,7 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   });
   expect(created.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Drained chickpeas" }));
   await page.getByLabel("Measurement basis").selectOption("usable");
   await pressEnter(page.getByRole("button", { name: "Update measurements" }));
@@ -87,7 +87,7 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await pressEnter(form.getByRole("button", { name: "Save evidence" }));
   await expect(page.getByText("Evidence saved.")).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Drained chickpeas" }));
   await pressEnter(
     page.getByRole("button", { name: "Food measurement evidence" }),
@@ -141,7 +141,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({
   });
   expect(created.status()).toBe(201);
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour test" }));
   await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
   await pressEnter(page.getByRole("button", { name: "Review interpretation" }));
@@ -159,7 +159,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
   await expect(page.getByText("Revision 2")).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour test" }));
   await pressEnter(page.getByRole("button", { name: "Update measurements" }));
   await page.getByLabel(/Unit for Flour/).selectOption("g");
@@ -236,7 +236,7 @@ test.describe("household measurements", () => {
         await page.reload();
         const press = (name: string) =>
           activate(page.getByRole("button", { name, exact: true }));
-        await press("Load library");
+        await openLibrary(page, activate);
         await press("Sifted flour");
         await recipeLoaded(page);
         await press("Food measurement evidence");

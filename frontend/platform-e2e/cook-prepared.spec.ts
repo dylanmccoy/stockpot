@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { call, make, type Seeded } from "./cooking";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary, place } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -52,10 +52,8 @@ async function kitchen(page: Page) {
 
 async function openSauce(page: Page) {
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
-  await pressEnter(
-    page.getByRole("button", { name: "Food stock", exact: true }),
-  );
+  await openLibrary(page, pressEnter);
+  await pressEnter(place(page, "Stock"));
   await pressEnter(
     page.getByRole("button", { name: "Browse tracking settings" }),
   );
@@ -77,7 +75,7 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   await expect(page.getByText("Stock change saved.")).toBeVisible();
 
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Dinner", exact: true }));
   await recipeLoaded(page);
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));

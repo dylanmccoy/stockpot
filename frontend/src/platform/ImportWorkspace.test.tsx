@@ -1,7 +1,15 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+import {
+  Addressed,
+  inTurn,
+  lost,
+  refuse,
+  renderPanel,
+  sent,
+  serve,
+} from "./fakeServer";
 import { ImportWorkspace } from "./ImportWorkspace";
 import { readPrivateDraft, writePrivateDraft } from "./draftStorage";
 import {
@@ -9,6 +17,26 @@ import {
   originHeader,
   reconcileDraftWithLatest,
 } from "./api";
+
+const missing = vi.fn();
+const Workspace = ({
+  id = null,
+  onClose = () => {},
+}: {
+  id?: string | null;
+  onClose?: () => void;
+}) => (
+  <Addressed start={id}>
+    {(open, onOpen) => (
+      <ImportWorkspace
+        id={open}
+        onOpen={onOpen}
+        onMissing={missing}
+        onClose={onClose}
+      />
+    )}
+  </Addressed>
+);
 
 // The panel reads on its own and has its own tests.
 vi.mock("./LocalCheckPanel", () => ({ LocalCheckPanel: () => null }));
@@ -44,7 +72,7 @@ test("a stale review keeps edits and offers the latest revision", async () => {
     [SAVE]: refuse(409, { code: "import_changed", message: "Conflict" }),
   });
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<Workspace id="import" />);
   const title = await screen.findByLabelText("Reviewed title");
   await user.clear(title);
   await user.type(title, "My soup");
@@ -78,7 +106,7 @@ test("a late correction response cannot clear a different sign-in's draft", asyn
     [SAVE]: () => new Promise((resolve) => (finish = resolve)),
   });
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<Workspace id="import" />);
   const title = await screen.findByLabelText("Reviewed title");
   await user.clear(title);
   await user.type(title, "Alice soup");
@@ -140,7 +168,7 @@ test("grouped import conflict merge clears removed groups and trims duplicate te
     ),
   });
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<Workspace id="import" />);
   const title = await screen.findByLabelText("Reviewed title");
   await user.clear(title);
   await user.type(title, "My Bread");
@@ -185,7 +213,7 @@ test("lines saved by a correction whose reply was lost keep their identity", asy
     })),
   });
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<Workspace id="import" />);
   const save = await screen.findByRole("button", {
     name: "Save review corrections",
   });
@@ -220,16 +248,14 @@ test("no decision is offered while a lost correction is being confirmed", async 
     [SAVE]: inTurn(lost, () => new Promise((resolve) => (answer = resolve))),
   });
   const user = userEvent.setup();
-  const page = renderPanel(
-    <ImportWorkspace onClose={() => {}} initialId="import" />,
-  );
+  const page = renderPanel(<Workspace id="import" />);
   await user.type(await screen.findByLabelText("Reviewed title"), " verde");
   await user.click(
     screen.getByRole("button", { name: "Save review corrections" }),
   );
   await screen.findByText("Failed to fetch");
   page.unmount();
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<Workspace id="import" />);
   await waitFor(() => expect(answer).toBeDefined());
   expect(screen.queryByRole("button", { name: "Reject import" })).toBeNull();
   answer(saved);
@@ -247,7 +273,7 @@ test("the screen cannot be left while a correction is on its way", async () => {
   });
   const onClose = vi.fn();
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={onClose} initialId="import" />);
+  renderPanel(<Workspace id="import" onClose={onClose} />);
   await user.type(await screen.findByLabelText("Reviewed title"), " verde");
   await user.click(
     screen.getByRole("button", { name: "Save review corrections" }),
@@ -283,7 +309,7 @@ test("keeping edits takes an output food the reader never changed from the lates
     ),
   });
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<Workspace id="import" />);
   await user.type(await screen.findByLabelText("Reviewed title"), " verde");
   const save = screen.getByRole("button", { name: "Save review corrections" });
   await user.click(save);
@@ -325,7 +351,7 @@ test.each([
     [LOAD]: review,
     [route]: inTurn(lost, { ...review, draft_id: "two" }),
   });
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<Workspace id="import" />);
   const button = await screen.findByRole("button", { name });
   await userEvent.click(button);
   await screen.findByRole("alert");
@@ -341,7 +367,7 @@ test("an ended session signs out from a load and from an upload", async () => {
     "POST /imports/url": refuse(401, "Sign in again"),
   });
   const user = userEvent.setup();
-  const { signOut } = renderPanel(<ImportWorkspace onClose={() => {}} />);
+  const { signOut } = renderPanel(<Workspace />);
   await user.click(screen.getByRole("button", { name: "Load saved imports" }));
   await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
   await user.type(
@@ -370,7 +396,7 @@ test("a source imported before offers its earlier import", async () => {
     ),
   });
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={() => {}} />);
+  renderPanel(<Workspace />);
   await user.type(
     screen.getByLabelText("Public recipe URL"),
     "https://example.com/soup",
@@ -468,7 +494,7 @@ test("a source still being read is never sent for the next person", async () => 
     randomUUID: () => "key",
   });
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId={null} />);
+  renderPanel(<Workspace />);
   await user.type(screen.getByLabelText("Paste source"), "Alice’s soup");
   await user.click(screen.getByRole("button", { name: "Capture for review" }));
   sessionStorage.setItem("platform-token", "bob");
@@ -496,7 +522,7 @@ test("sends null for a draft without the fields and shows what the page gave", a
     [SAVE]: { ...draft, draft_id: "two", document: read },
   });
   const user = userEvent.setup();
-  renderPanel(<ImportWorkspace onClose={() => {}} initialId="import" />);
+  renderPanel(<Workspace id="import" />);
   await screen.findByText("Servings: not found · Total time: not found");
   await user.type(screen.getByLabelText("Reviewed title"), "!");
   await user.click(
