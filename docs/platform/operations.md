@@ -240,7 +240,7 @@ Only after [R01D](tickets/R01D.md) passed and Dylan said go. v1 data is not move
    "$HOUSEHOLD/platform.sh" "$FILE" address show
    ```
 
-   Go on only if it leads to v1, `http://127.0.0.1:8000`. This is the address that every device uses.
+   Go on only if it leads to v1, `http://127.0.0.1:8000`. It exits 1, because the address does not lead to the platform yet. This is the address that every device uses.
 
 3. Back up v1 a last time, from the checkout that runs it.
 
