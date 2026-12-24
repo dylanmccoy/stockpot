@@ -26,7 +26,7 @@ from platform_app.recipes import Document, StrictModel, encode, execute, read_re
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
-VERSIONS = {"workflow": "conversion-graph/1", "prompt": "1", "schema": "1", "validator": "2"}
+VERSIONS = {"workflow": "conversion-graph/1", "prompt": "1", "schema": "1", "validator": "1"}
 MESSAGE_LIMIT = 60_000
 
 CLOSED = "This draft is already {state}."
