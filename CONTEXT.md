@@ -208,7 +208,8 @@ household can add an item, change it, tick it or remove it.
 _Avoid_: grocery list (that belongs to one recipe or meal)
 
 **Received purchase**:
-Groceries marked as bought and added to stock.
+Groceries marked as bought, and added to stock where the food is tracked. On the shopping list
+it can be undone, all of it or nothing.
 _Avoid_: receipt
 
 **Receipt**:
