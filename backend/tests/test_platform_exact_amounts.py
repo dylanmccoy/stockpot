@@ -397,7 +397,12 @@ def test_every_action_conserves_every_gram_of_every_amount(platform):
         assert kitchen.has != before
 
     kitchen.shop(("1", "lb"))
+    for action in (kitchen.cook, kitchen.cook_a_meal):
+        then(action, ("1", "lb"))
+        then(kitchen.undo)
     then(kitchen.cook, ("1", "lb"))
+    then(kitchen.shop, ("1", "lb"))
+    then(kitchen.undo)
     for nothing_left in (kitchen.cook, kitchen.cook_a_meal):
         nothing_left(("1", "lb"))
         kitchen.every_gram_is_there()
