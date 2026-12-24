@@ -48,6 +48,8 @@ class OpenDish:
     initial: dict
     explanations: dict
     expansion: component_batches.Expansion | None = None
+    # Its linked recipes that a cook recorded already. The plan leaves them out.
+    made: component_batches.Made = component_batches.Made()
 
 
 @dataclass(eq=False)
@@ -59,8 +61,6 @@ class _Lines:
     plan: dict
     # A food to stay with, by requirement.
     keeping: dict = field(default_factory=dict)
-    # Whether it was cooked and recorded already, so it asks for nothing more.
-    done: bool = False
     rows: list = field(default_factory=list)
 
     @property
@@ -74,8 +74,6 @@ class _Lines:
     @property
     def part(self):
         """What the stock check allocates. A line still waiting for its amount asks for nothing yet."""
-        if self.done:
-            return stock_check.Part(self.document, {**self.plan, "requirements": [], "unresolved": []}, self.scope)
         waiting = self.batch.pending if self.batch else ()
         lines = [line for line in self.plan["requirements"] if line["id"] not in waiting]
         return stock_check.Part(self.document, {**self.plan, "requirements": lines}, self.scope, keeping=self.keeping)
@@ -128,30 +126,15 @@ def resolve(connection, actor, payload, keeping=None):
     return work_out(component_batches.Household(connection, actor), _open(connection, actor, payload), keeping)
 
 
-@dataclass
-class Recorded:
-    """What a cook has recorded already of the dishes it makes."""
-
-    # The IDs of its dishes and batches.
-    scopes: frozenset = frozenset()
-    # By dish: its linked recipes that were made, and what their uses still take from stock with the dish itself.
-    made: dict = field(default_factory=dict)
-    waiting: dict = field(default_factory=dict)
-
-
-def work_out(household, dishes, keeping=None, done=None):
-    """The plan for these dishes. It queries nothing for a household whose `read_all` has run.
-
-    What is `done`, as `Recorded`, asks for nothing.
-    """
-    done = done or Recorded()
+def work_out(household, dishes, keeping=None):
+    """The plan for these dishes. It queries nothing for a household whose `read_all` has run."""
     expansions, shelf = component_batches.expand_together(household, [
         component_batches.Root(dish.asked.recipe_id, dish.document, Fraction(dish.scale), dish.asked.linked_choices(),
-                               dish.asked.id, done.made.get(dish.asked.id, component_batches.Made())) for dish in dishes])
+                               dish.asked.id, dish.made) for dish in dishes])
     groups, purchases = [], []
     for dish, expansion in zip(dishes, expansions):
         dish.expansion = expansion
-        groups.append(_Lines(dish, None, dish.initial, done=dish.asked.id in done.scopes))
+        groups.append(_Lines(dish, None, dish.initial))
         groups += [_Lines(dish, batch, batch.planned) for batch in expansion.batches if batch.planned]
         purchases += [{"dish_id": dish.asked.id, "batch_id": None, **row} for row in expansion.purchases]
     for (dish_id, batch_id, requirement_id), food in (keeping or {}).items():
@@ -259,7 +242,7 @@ def _warnings(dish, groups):
     """What nobody has settled yet in one dish and its batches."""
     found = []
     for group in groups:
-        if group.dish is not dish or group.done:
+        if group.dish is not dish:
             continue
         read = {line["ingredient_id"] for line in group.plan["requirements"]}
         # A line can be read and counted, apart from a remark such as "crushed".

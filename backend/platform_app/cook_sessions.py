@@ -17,6 +17,7 @@ A schedule follows what the cook reports about its tasks and nothing else. No ch
 Each task action, and resuming, works the schedule out again from the server's time. `guidance` only says whether
 the cook wants to be led through it.
 """
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 import json
@@ -25,7 +26,7 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from platform_app import (component_batches, cook_steps, draw_down, equipment, meal_deductions, meal_plan, meals, operations,
+from platform_app import (component_batches, cook_steps, equipment, meal_deductions, meal_plan, meals, operations,
                           session_schedule, task_reports)
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
@@ -328,24 +329,39 @@ def progress_of(connection, actor, identities):
     return found
 
 
+@dataclass
+class Recorded:
+    """What a cook has recorded already of the dishes it makes."""
+
+    # The IDs of its dishes and batches.
+    scopes: frozenset = frozenset()
+    # By dish: its linked recipes that were made, and the portions of them still to come from stock or a shop.
+    # A portion is a food, a unit and an amount. Whoever records the part that uses it takes it.
+    made: dict = field(default_factory=dict)
+    waiting: dict = field(default_factory=dict)
+
+
 def recorded_parts(connection, actor, identities):
-    """What each of these cook sessions has recorded, as `meal_plan.Recorded` by ID, in one query."""
+    """What each of these cook sessions has recorded, by ID, in one query."""
     found = {}
     for row in execute(connection, """SELECT s.id, json_extract(dish.value, '$.dish_id') AS dish_id, json_extract(dish.value, '$.uses') AS uses,
             (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
             FROM cook_sessions s, json_each(s.snapshot, '$.dishes') dish
             WHERE s.household_id = :household AND s.id IN (SELECT value FROM json_each(:ids))""",
             household=actor["household_id"], ids=encode(sorted(identities))).mappings():
-        session = found.setdefault(row["id"], meal_plan.Recorded(frozenset(json.loads(row["recorded"]))))
+        session = found.setdefault(row["id"], Recorded(frozenset(json.loads(row["recorded"]))))
         uses = {tuple(use["path"]): use for use in json.loads(row["uses"])}
         made = {path: use for path, use in uses.items() if use["batch_id"] in session.scopes}
         session.made[row["dish_id"]] = component_batches.Made(*(
             frozenset((path, use["recipe_id"]) for path, use in each.items()) for each in (made, uses)))
-        # A use inside a recorded batch took its stock with that batch.
-        session.waiting[row["dish_id"]] = [
-            (draw_down.BalanceKey(use["supply"]["food"]["id"], *(share[name] for name in ("unit", "state", "basis"))), Fraction(share["amount"]))
-            for path, use in made.items() for share in use["supply"]["shares"]
-            if (uses[path[:-1]]["batch_id"] if path[1:] else row["dish_id"]) not in session.scopes]
+        portions = session.waiting[row["dish_id"]] = {}
+        for path, use in made.items():
+            supply = use["supply"]
+            if supply["food"] and (uses[path[:-1]]["batch_id"] if path[1:] else row["dish_id"]) not in session.scopes:
+                for unit, amount in [*((share["unit"], share["amount"]) for share in supply["shares"]), (supply["unit"], supply["bought"])]:
+                    if Fraction(amount):
+                        place = supply["food"]["id"], unit
+                        portions[place] = portions.get(place, Fraction()) + Fraction(amount)
     return found
 
 

@@ -1091,6 +1091,68 @@ def test_a_link_to_another_recipe_is_still_to_be_made(platform):
     assert week(alice) == [("Pasta", "missing", ["Egg"], [])]
 
 
+def bought_and_made(alice, food):
+    """A dinner with two portions of sauce: one to buy and one to make. Returns its cook session."""
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}, "food_id": food}])
+    pasta = cook(alice, "Pasta", components=[use(sauce, "100", identity=f"temp:{name}") for name in ("bought", "made")])
+    pick = {"path": [pasta["document"]["components"][0]["id"]], "revision_id": sauce["revision_id"],
+            "output_id": sauce["document"]["outputs"][0]["id"], "sourcing": "buy"}
+    dinner = meal(alice, [dish_of(pasta, component_choices=[pick])], name="Dinner", multiplier="1")
+    session = from_meal(alice, dinner)
+    link(alice, planned(alice, dinner), session=session["id"])
+    return session
+
+
+def test_a_portion_to_buy_is_still_needed_after_its_batch(platform):
+    alice = platform.register()
+    food = prepared_food(alice)
+    session = bought_and_made(alice, food)
+    record(alice, session, scopes(alice, session)[1])
+    [entry] = read(alice)["buy_soon"]
+    assert (entry["food"]["id"], entry["status"]) == (food, "short")
+    assert entry["needed"] == [{"amount": "100", "unit": "g", "estimated": False}]
+    [plan] = read(alice)["week"]
+    assert (plan["status"], [each["food_id"] for each in plan["missing"]]) == ("missing", [food])
+    count(alice, food, "100")
+    assert [each["status"] for each in read(alice)["buy_soon"]] == ["used_up"] and read(alice)["week"][0]["status"] == "ready"
+
+
+def test_a_portion_nobody_counts_is_unsure(platform):
+    alice = platform.register()
+    food = prepared_food(alice)
+    session = bought_and_made(alice, food)
+    record(alice, session, scopes(alice, session)[1])
+    track(alice, food, "untracked")
+    found = read(alice)
+    assert found["buy_soon"] == [] and (found["week"][0]["status"], found["week"][0]["missing"]) == ("unsure", [])
+
+
+def test_a_recorded_dish_buys_nothing_more(platform):
+    alice = platform.register()
+    session = bought_and_made(alice, prepared_food(alice))
+    record(alice, session, scopes(alice, session)[0])
+    assert soon(alice) == [("Butter", "short", FRIDAY)] and week(alice) == [("Dinner", "missing", ["Butter"], [])]
+
+
+def test_stock_that_a_cook_waits_for_counts_once(platform):
+    """Friday's pasta made 60 g of its sauce and waits for the 40 g in stock, which Thursday's dip takes."""
+    alice = platform.register()
+    food = prepared_food(alice)
+    count(alice, food, "40")
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}, "food_id": food}])
+    pasta = cook(alice, "Pasta", components=[use(sauce, "100")])
+    session = cooking(alice, pasta)
+    link(alice, planned(alice, pasta), session=session["id"])
+    record(alice, session, scopes(alice, session)[1])
+    planned(alice, cook(alice, "Dip", components=[use(sauce, "40")]), THURSDAY)
+    [entry] = read(alice)["buy_soon"]
+    assert (entry["food"]["id"], entry["status"], entry["runs_out_on"]) == (food, "short", FRIDAY)
+    assert entry["needed"] == [{"amount": "80", "unit": "g", "estimated": False}]
+    assert [each["status"] for each in read(alice)["week"]] == ["ready", "ready"]
+    count(alice, food, "0", operation="gone", version=1)
+    assert [each["status"] for each in read(alice)["week"]] == ["missing", "missing"]
+
+
 def test_a_recorded_linked_recipe_still_takes_its_stock(platform):
     """40 g of sauce was there, so the cook made only the other 60 g."""
     alice = platform.register()
