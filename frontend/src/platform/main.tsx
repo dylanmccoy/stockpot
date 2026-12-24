@@ -313,6 +313,9 @@ function Visit({
         "Apply or cancel the open ingredient review before saving.",
       );
     }
+    if (window.document.querySelector("[data-pasted-lines]")) {
+      throw new Error("Insert or cancel the pasted lines before saving.");
+    }
     let outcome: Awaited<ReturnType<typeof draft.save>>;
     try {
       outcome = await draft.save();
