@@ -17,6 +17,7 @@ import {
   recipeOf,
   linkOf,
 } from "./mealGraph.fixture";
+import type { Mode } from "./mode";
 import { RecipeFormat, type CookPlanView } from "./RecipeFormat";
 
 const request = scripted();
@@ -132,11 +133,16 @@ const prose = (note: (lineId: string) => React.ReactNode) => (
   <p>Prose {note("flour")}</p>
 );
 
-function show(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
+function show(
+  props: Partial<Parameters<typeof RecipeFormat>[0]> = {},
+  mode?: Mode,
+) {
   return renderPanel(
     <RecipeFormat recipe={recipe()} {...props}>
       {prose}
     </RecipeFormat>,
+    undefined,
+    mode,
   );
 }
 
@@ -200,6 +206,16 @@ test("a draft graph keeps prose and links to a repair", async () => {
   show({ recipe: recipe(false), onRepair });
   await user.click(screen.getByRole("link", { name: /Repair the links/ }));
   expect(onRepair).toHaveBeenCalled();
+  expect(screen.getByText(/Prose/)).toBeInTheDocument();
+});
+
+test("a draft graph in chef mode says where it can be repaired", async () => {
+  mockServer();
+  show({ recipe: recipe(false), onRepair: vi.fn() }, "chef");
+  expect(screen.getByText(/^The diagram of this recipe/)).toHaveTextContent(
+    "It can be repaired in dev mode, which you turn on in Settings.",
+  );
+  expect(screen.queryByRole("link", { name: /Repair/ })).toBeNull();
   expect(screen.getByText(/Prose/)).toBeInTheDocument();
 });
 

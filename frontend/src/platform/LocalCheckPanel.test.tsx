@@ -13,6 +13,7 @@ import {
   serve,
 } from "./fakeServer";
 import { LocalCheckPanel } from "./LocalCheckPanel";
+import type { Mode } from "./mode";
 
 const LOAD = "GET /imports/imp/check";
 const CHECK = "POST /imports/imp/check";
@@ -44,6 +45,7 @@ function panel(
   loads: unknown,
   actions: Record<string, unknown> = {},
   importState = "review",
+  mode?: Mode,
 ) {
   const calls = serve({ [LOAD]: loads, ...actions });
   const element = (draftId: string) => (
@@ -53,7 +55,7 @@ function panel(
       importState={importState}
     />
   );
-  const view = renderPanel(element("r1"));
+  const view = renderPanel(element("r1"), undefined, mode);
   return { ...view, calls, move: (to: string) => view.rerender(element(to)) };
 }
 
@@ -230,6 +232,22 @@ test("a reached limit shows partial results and the extension", async () => {
     screen.getByRole("button", { name: "Retry local AI check" }),
   ).toBeDisabled();
   expect(screen.getByText(/Limit reached: calls/)).toBeVisible();
+});
+
+test("a reached limit in chef mode", async () => {
+  panel(atLimit(), {}, undefined, "chef");
+  expect(
+    await screen.findByText(/^The local AI can do no more for this import/),
+  ).toHaveTextContent("You can check and save this draft without it.");
+  // What it found before still helps.
+  expect(screen.getByText("Salt")).toBeVisible();
+  expect(
+    screen.getByRole("region", { name: "Local AI check" }),
+  ).not.toHaveTextContent(/limit|\d|calls|extend/i);
+  expect(screen.queryByRole("button", { name: /Extend/ })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Retry local AI check" }),
+  ).toBeDisabled();
 });
 
 test("cancelling the extension sends nothing", async () => {
