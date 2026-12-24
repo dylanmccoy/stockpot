@@ -7,7 +7,9 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-// First, so each component's own styles come after the shared ones.
+// First, because it sets the order of the layers.
+import "./parts/theme.css";
+// Next, so each component's own styles come after the shared ones.
 import "./platform.css";
 import { AccountPanel } from "./AccountPanel";
 import {
