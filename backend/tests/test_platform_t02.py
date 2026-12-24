@@ -115,11 +115,11 @@ def test_every_unit_converts_there_and_back():
     assert {target for _, _, target in tried} == {unit for kind in KINDS for unit in compatible_units(kind)}
 
 
-@given(conversions, st.randoms(use_true_random=False), st.integers(0, 3))
+@given(conversions, st.permutations(range(5)), st.integers(0, 3))
 def test_a_sum_is_the_same_in_any_order(case, order, together):
     amount, convention, target = case
     terms = [Amount(**term) for term in amount.get("sum") or [amount]]
-    mixed = order.sample(terms, len(terms))
+    mixed = [terms[place] for place in order if place < len(terms)]
     if 2 <= together < len(mixed):  # Some terms may already be a sum of their own.
         mixed = [Amount(sum=mixed[:together]), *mixed[together:]]
     total = sum_amounts(terms, convention, target)
