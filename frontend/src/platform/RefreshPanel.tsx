@@ -37,6 +37,8 @@ type Outcome = {
 
 const LABELS: Record<string, string> = {
   title: "Title",
+  servings: "Servings",
+  total_minutes: "Total time",
   convention: "Measurement convention",
   ingredients: "Ingredients",
   steps: "Steps",
