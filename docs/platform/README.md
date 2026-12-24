@@ -23,6 +23,7 @@ R01 verifies the integrated application including coordinated meals. It is a rea
 | [Import and inference](import.md) | Source acquisition, validation, queued jobs and review |
 | [Evaluation and improvement](evaluation.md) | Datasets, scoring, replay and reviewed Codex-assisted improvements |
 | [Engineering and meals](engineering.md) | Coordinated cooking, retained scenarios and mapping of all 38 earlier issues |
+| [Household operation](operations.md) | Install, update, back up and roll back on the household PC, and the switch from v1 |
 | [Roadmap](tickets/README.md) | Direct prerequisites, release passes, household use and deferred tickets |
 | [Foundation](tickets/README.md#foundation) and [parallel plan](tickets/parallel-plan.md) | Five prerequisites, queue ownership and handoffs for remaining tickets |
 | [Acceptance criteria](acceptance.md) | Approved behavior for the original 16 batches and shared criteria for all tickets |
