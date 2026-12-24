@@ -26,6 +26,8 @@ import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 type Mode = { version: number; mode: "chef" | "dev" };
 const heading = (page: Page, name: string) =>
   page.getByRole("heading", { name, exact: true });
+const group = (page: Page, name: string) =>
+  page.getByRole("group", { name, exact: true });
 const box = (page: Page) => page.getByRole("checkbox", { name: "Dev mode" });
 const dinner = (page: Page) => page.getByLabel("We eat at");
 const save = (page: Page) => button(page, "Save dinner time");
@@ -48,9 +50,11 @@ async function secondDevice(browser: Browser, name: string) {
   await enter(page, name);
   return page;
 }
+const joinCode = () =>
+  randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
 /** Someone else of this household, on a device of their own. */
 async function housemate(browser: Browser, page: Page) {
-  const code = randomUUID().replaceAll("-", "").slice(0, 16).toUpperCase();
+  const code = joinCode();
   await call(page, "POST", "/join-codes", { code });
   const other = await (await browser.newContext()).newPage();
   await other.goto("/");
@@ -121,8 +125,8 @@ async function waysIn(page: Page, soup: string, draft: string, dev: boolean) {
   await expect(page.getByLabel("Title")).toHaveValue("Soup");
   await expect(heading(page, "Edit connections")).toHaveCount(count);
   await expect(button(page, "Promote a group")).toHaveCount(count);
-  await expect(page.locator("#engineering-actions")).toHaveCount(count);
-  await expect(heading(page, "Outputs and linked recipes")).toBeVisible();
+  await expect(group(page, "Engineering actions")).toHaveCount(count);
+  await expect(group(page, "Outputs and linked recipes")).toBeVisible();
 }
 
 test("chef mode hides every technical tool", async ({ page }) => {
@@ -193,7 +197,10 @@ test("Back opens the tool once dev mode is on", async ({ page, browser }) => {
   const stranger = await (await browser.newContext()).newPage();
   await register(stranger, { chef: true });
   for (const dev of [false, true]) {
-    if (dev) await devMode(stranger);
+    if (dev) {
+      await stranger.goto("/recipes");
+      await devMode(stranger);
+    }
     for (const [, address] of toolsOf(soup.id).slice(2)) {
       await stranger.goto(address);
       await expect(heading(stranger, "Page not found")).toBeVisible();
@@ -221,7 +228,10 @@ test("a chef mode edit keeps the diagram", async ({ page }) => {
   const before = await saved();
   // A diagram edit that is left in dev mode.
   await page.goto(`/recipes/${soup.id}/edit`);
-  const label = page.getByLabel("Action label").first();
+  const label = page
+    .getByRole("group", { name: "Melt", exact: true })
+    .getByRole("textbox", { name: "label", exact: true })
+    .first();
   await label.fill("Brown");
   await expect.poll(() => storedText(page)).toContain("Brown");
   await settings(page).click();
@@ -455,8 +465,14 @@ for (const [name, path, waits, control, tool] of LATE)
       const used = button(page, control);
       await expect(used).toBeVisible();
       await expect(button(page, tool)).toHaveCount(0);
-      await page.waitForLoadState("networkidle").catch(() => {});
+      if (path === "/recipes/ID") await recipeLoaded(page);
       const place = async () => Math.round((await used.boundingBox())!.y);
+      // Until everything that is not held back is drawn.
+      await expect(async () => {
+        const first = await place();
+        await page.waitForTimeout(300);
+        expect(await place()).toBe(first);
+      }).toPass();
       if (pressed) {
         await used.hover();
         const before = await place();
@@ -531,7 +547,7 @@ async function pagesOf(page: Page, name: (typeof PAGES)[number]) {
     return;
   }
   if (name === "Settings") {
-    await call(page, "POST", "/join-codes", { code: "7K3MQ9ZT4WXA0BCD" });
+    await call(page, "POST", "/join-codes", { code: joinCode() });
     await settings(page).click();
     await expect(dinner(page)).toBeVisible();
     await expect(box(page)).toBeVisible();
@@ -636,6 +652,7 @@ test("no ID on any page of this ticket in chef mode", async ({ page }) => {
   expect(await words()).not.toMatch(technical);
 });
 
+const EVENING = "0715PM";
 /** Signing in, joining, the dinner time, dev mode and signing out, with one way of pressing. */
 async function journey(
   browser: Browser,
@@ -667,7 +684,7 @@ async function journey(
   await expect(button(other, "New recipe")).toBeVisible();
   await act(other, settings(other));
   await expect(dinner(other)).toHaveValue("18:30");
-  await type(other, dinner(other), "0715PM");
+  await type(other, dinner(other), EVENING);
   await expect(dinner(other)).toHaveValue("19:15");
   await act(other, save(other));
   await expect(other.getByText("Saved.", { exact: true })).toBeVisible();
@@ -699,7 +716,9 @@ test.describe("on a phone", () => {
       (_, control) => tap(control),
       async (on, field, words) => {
         await field.tap();
-        await on.keyboard.type(words);
+        // A phone picks a time with its own wheel.
+        if (words === EVENING) await field.fill("19:15");
+        else await on.keyboard.type(words);
       },
     );
   });

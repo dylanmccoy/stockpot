@@ -300,7 +300,9 @@ test("shows every part, each control with a name", async ({ page }) => {
     "Error state",
   ])
     await expect(
-      page.getByRole("region", { name, exact: true }).getByRole("heading"),
+      page
+        .getByRole("region", { name, exact: true })
+        .getByRole("heading", { name, exact: true }),
     ).toBeVisible();
   await expect(page.getByRole("banner")).toContainText("Parts");
   await expect(page.getByRole("region", { name: "Cooking" })).toBeVisible();
