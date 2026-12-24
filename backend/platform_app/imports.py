@@ -136,9 +136,9 @@ def release_bytes(connection, household, digest):
     return remaining
 
 
-def extract_document(raw, media_type, origin, selected=0):
+def extract_document(raw, media_type, origin, selected=0, *, check=True):
     """Deterministic extraction of one candidate, normalized as a reviewable draft."""
-    document, evidence = extract_cards(raw, media_type, origin)
+    document, evidence = extract_cards(raw, media_type, origin, check=check)
     if selected:
         candidates = evidence.get("candidates", [])
         if selected >= len(candidates):
@@ -204,7 +204,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
     origin = origin_url(origin)
     digest = hashlib.sha256(raw).hexdigest()
     try:
-        document, evidence = extract_document(raw, media_type, origin, selected)
+        document, evidence = extract_document(raw, media_type, origin, selected, check=method != "url")
         if refresh_of:
             evidence["refresh_of"] = refresh_of
         if method == "url" and not any(c["document"]["ingredients"] or c["document"]["steps"]

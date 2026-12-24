@@ -269,7 +269,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
         if hashlib.sha256(raw).hexdigest() == baseline["source"]["digest"]:
             outcome = {"outcome": "unchanged"}
         else:
-            _, evidence = extract_document(raw, media, origin_url(final_url))
+            _, evidence = extract_document(raw, media, origin_url(final_url), check=False)
             selected = _card(baseline, evidence)
             if selected is None:
                 if saved is None:

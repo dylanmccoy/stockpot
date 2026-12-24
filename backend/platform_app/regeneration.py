@@ -125,7 +125,7 @@ def _extract(raw, imported):
     """Run the current extractor on the stored snapshot and pick the same card. No write lock is held."""
     source = imported["source"]
     try:
-        _, evidence = extract_document(raw, source["media_type"], source["origin"])
+        _, evidence = extract_document(raw, source["media_type"], source["origin"], check=source["method"] != "url")
         index = import_decisions.match_card(imported["evidence"], evidence)
         if index is None:
             raise HTTPException(409, "The current extractor cannot tell which card is this recipe.")
