@@ -263,71 +263,27 @@ test("names the food each side stands for", async () => {
 });
 
 test("says in one sentence what will change", async () => {
+  const levels = { unit: "presence", active: "available", total: "available" };
   await open(
     inTurn(
       packs()({ decisions: {} }),
       reply({ buckets: [] }),
-      reply({
-        buckets: [{ ...grams, active: null, needs_count: true }],
-        categories: [
-          foods,
-          category([row("setting", "s", { treatment: "retire" })]),
-          // Every revision of a recipe stays as written.
-          category(
-            [row("recipe_revision", "1", { treatment: "resolve" })],
-            [row("recipe_revision", "2", { treatment: "resolve" })],
-          ),
-        ],
-      }),
-      reply({
-        categories: [
-          foods,
-          category(
-            [row("cooking_plan", "1", { treatment: "move" })],
-            [row("cooking_plan", "2", { treatment: "move" })],
-          ),
-        ],
-      }),
-      reply({
-        buckets: [
-          {
-            ...grams,
-            unit: "presence",
-            active: "available",
-            total: "available",
-          },
-        ],
-      }),
+      reply({ buckets: [{ ...grams, active: null, needs_count: true }] }),
+      reply({ buckets: [{ ...grams, ...levels }] }),
     ),
   );
   const sentence = () => screen.getByText(/retires Scallions/);
   expect(sentence()).toHaveTextContent(
-    /^With your decisions so far, merging retires Scallions and leaves Green onions with 250 g in stock, and 2 other records change with it\.$/,
+    /^With your decisions so far, merging retires Scallions: its names, recipes and stock then belong to Green onions, which has 250 g in stock\.$/,
   );
-  again();
-  await waitFor(() =>
-    expect(sentence()).toHaveTextContent(
-      /^Merging retires Scallions and leaves Green onions without tracked stock\.$/,
-    ),
-  );
-  again();
-  await waitFor(() =>
-    expect(sentence()).toHaveTextContent(
-      "with stock that needs a new count, and 1 other record changes with it.",
-    ),
-  );
-  again();
-  await waitFor(() =>
-    expect(sentence()).toHaveTextContent(
-      "and 1 or more other records change with it.",
-    ),
-  );
-  again();
-  await waitFor(() =>
-    expect(sentence()).toHaveTextContent(
-      "leaves Green onions marked “Plenty”.",
-    ),
-  );
+  for (const said of [
+    /^Merging retires Scallions: its names and recipes then belong to Green onions, which has no tracked stock\.$/,
+    /stock then belong to Green onions, which needs a new count\.$/,
+    /stock then belong to Green onions, which is marked “Plenty”\.$/,
+  ]) {
+    again();
+    await waitFor(() => expect(sentence()).toHaveTextContent(said));
+  }
 });
 
 test("shows the decisions, and the full list after one press", async () => {

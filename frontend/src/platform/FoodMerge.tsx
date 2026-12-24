@@ -565,9 +565,12 @@ function Effective({ side, verb }: { side: Side; verb: string }) {
   );
 }
 
-/** What merging does, for someone who reads nothing else. The full list has the rest. */
+/**
+ * What merging does, for someone who reads nothing else. It gives no number of records: the preview
+ * lists only the first of each kind, and cannot say how many of the others change.
+ */
 function inOneSentence(result: MergePreview, decided: boolean) {
-  const { source, survivor, buckets, categories } = result;
+  const { source, survivor, buckets } = result;
   const used = buckets.filter((bucket) => bucket.in_use);
   const amounts = used.map(({ total, unit, amounts }) =>
     [
@@ -577,29 +580,19 @@ function inOneSentence(result: MergePreview, decided: boolean) {
       .filter(Boolean)
       .join(" "),
   );
-  const left = used.some((bucket) => bucket.needs_count)
-    ? "with stock that needs a new count"
-    : !used.length
-      ? "without tracked stock"
-      : used.every(({ unit }) => unit === "presence")
-        ? `marked “${amounts.join(", ")}”`
-        : "with " + amounts.join(" and ") + " in stock";
-  // What is resolved stays as written, such as each revision of a recipe.
-  const changes = ({ treatment }: Row) =>
-    !["keep", "unchanged", "resolve"].includes(treatment);
-  const others = categories.filter(
-    ({ kind, rows }) =>
-      // These are said already, and a category still serves its other foods.
-      !["food", "balance", "category"].includes(kind) && rows.some(changes),
-  );
-  const changing = others.flatMap(({ rows }) => rows.filter(changes)).length;
-  const cut = others.some((each) => each.rows_truncated);
-  const count = changing + (cut ? " or more" : "");
-  const records = changing === 1 && !cut ? "record changes" : "records change";
+  const [moved, then] = !used.length
+    ? ["names and recipes", "has no tracked stock"]
+    : [
+        "names, recipes and stock",
+        used.some((bucket) => bucket.needs_count)
+          ? "needs a new count"
+          : used.every(({ unit }) => unit === "presence")
+            ? `is marked “${amounts.join(", ")}”`
+            : `has ${amounts.join(" and ")} in stock`,
+      ];
   return (
     (decided ? "Merging" : "With your decisions so far, merging") +
-    ` retires ${foodTitle(source)} and leaves ${foodTitle(survivor)} ${left}` +
-    (changing ? `, and ${count} other ${records} with it.` : ".")
+    ` retires ${foodTitle(source)}: its ${moved} then belong to ${foodTitle(survivor)}, which ${then}.`
   );
 }
 

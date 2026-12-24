@@ -168,7 +168,7 @@ test.describe("by touch", () => {
     await keep.tap();
     await expect(
       merging(page).getByText(
-        /^Merging retires Garden scallions and leaves Market scallions with 250 g in stock/,
+        /^Merging retires Garden scallions: .* Market scallions, which has 250 g in stock/,
       ),
     ).toBeVisible();
     await button(page, "Merge foods").tap();
