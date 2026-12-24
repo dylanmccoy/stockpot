@@ -497,7 +497,7 @@ def test_nothing_hides_inside_a_harmless_remark(platform, added):
     (None, "1 beaten and 1 whole", line_remarks.FURTHER), (("1", "cup"), "about 16 tbsp", line_remarks.NOTHING),
     (("1", "cup"), "about 20 tbsp", line_remarks.FURTHER), (("1", "cup"), "about 150 g", line_remarks.NOTHING),
     (("100", "g"), "melted, about 200 g", line_remarks.FURTHER), (("100", "g"), "or more (200 g)", line_remarks.FURTHER),
-    (("100", "g"), "cubed (about 1 cup)", line_remarks.NOTHING), (("1", "cup"), "chopped " * 100, line_remarks.UNKNOWN)])
+    (("100", "g"), "cubed (about 1 cup)", line_remarks.NOTHING), (("1", "bunch"), "about 2 cups", line_remarks.NOTHING), (("1", "cup"), "chopped " * 100, line_remarks.UNKNOWN)])
 def test_a_repeated_amount_has_to_fit_the_line(platform, amount, remark, expected):
     assert remarks_of(platform)[0].read([remark], {EGG}, amount) == expected
 

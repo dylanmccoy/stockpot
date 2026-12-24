@@ -226,13 +226,13 @@ def _together(said, figures, own, amount):
 
 def _sizes(clause, numbers, amount, *, first=False):
     """Whether the amounts in a clause fit in the amount of the line, or None when they cannot be compared."""
-    if amount is None:
+    line = unit_info(amount[1] or "unit", "us_customary") if amount else None
+    if not line:
         return None
-    line = unit_info(amount[1] or "unit", "us_customary")
     total = 0
     for number, unit in [*zip(numbers, OF.findall(clause))][:1 if first else None]:
         info = unit_info(UNITS.get(unit, unit) or "unit", "us_customary")
-        if not line or not info or info[1] != line[1]:
+        if not info or info[1] != line[1]:
             return None
         total += number * F(info[2])
     return total <= F(amount[0]) * F(line[2]) * F(11, 10)
