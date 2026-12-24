@@ -8,10 +8,12 @@ import {
   merge,
   NAME,
   noSidewaysScroll,
+  openFood,
   past,
   read,
   seed,
   send,
+  title,
 } from "./scallions";
 
 /** What the server has for each food: its own ID, grams and package size. */
@@ -43,12 +45,7 @@ test("undo a merge by keyboard and reopen both foods", async ({
 }) => {
   const foods = await seed(page);
   await merge(page, foods);
-  await pressEnter(button(page, "Food catalog"));
-  await page.getByLabel("Food name").focus();
-  await page.keyboard.type("scallions");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await pressEnter(button(page, "Market scallions"));
+  await openFood(page, "Market scallions");
   await pressEnter(button(page, "Past merges"));
   const item = past(page).getByRole("listitem", { name: NAME });
   await pressEnter(button(item, "Preview the undo of " + NAME));
@@ -73,11 +70,7 @@ test("undo a merge by keyboard and reopen both foods", async ({
   await past(page).screenshot({ path: "shots/p13b1-preview.png" });
   await page.keyboard.press("Enter");
 
-  const heading = page.getByRole("heading", {
-    name: "Market scallions",
-    exact: true,
-    level: 3,
-  });
+  const heading = title(page, "Market scallions");
   await focused(heading);
   const both = page.getByRole("region", { name: "Foods after the undo" });
   await expect(
@@ -91,23 +84,14 @@ test("undo a merge by keyboard and reopen both foods", async ({
 
   // Each name finds its own food again, also after a reload.
   await page.reload();
-  await page.getByLabel("Food name").focus();
-  await page.keyboard.type("scallions");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  const detail = page.getByRole("region", { name: "Food detail" });
   for (const [name, grams] of [
     ["Garden scallions", /^100 g/],
     ["Market scallions", /^150 g/],
   ] as const) {
-    await pressEnter(button(page, name));
+    await openFood(page, name);
     await expect(
-      detail.getByRole("heading", { name, exact: true, level: 3 }),
+      page.getByRole("listitem").filter({ hasText: grams }),
     ).toBeVisible();
-    const amounts = detail.getByText("Measurements, calculations and defaults");
-    const total = detail.getByRole("listitem").filter({ hasText: grams });
-    if (!(await total.isVisible())) await pressEnter(amounts);
-    await expect(total).toBeVisible();
   }
   await apart(page, foods);
 });
@@ -119,10 +103,7 @@ test.describe("on a phone", () => {
     const foods = await seed(page);
     await merge(page, foods);
     const { id } = await send(page, "/stock/change", bought(foods[1], "50", 4));
-    await button(page, "Food catalog").tap();
-    await page.getByLabel("Food name").fill("market scallions");
-    await button(page, "Search catalog").tap();
-    await button(page, "Market scallions").tap();
+    await openFood(page, "Market scallions", true);
     await button(page, "Past merges").tap();
     const item = past(page).getByRole("listitem", { name: NAME });
     await button(item, "Preview the undo of " + NAME).tap();
@@ -151,9 +132,7 @@ test.describe("on a phone", () => {
     const both = page.getByRole("region", { name: "Foods after the undo" });
     await expect(both).toContainText("100 g");
     await expect(both).toContainText("150 g");
-    await expect(
-      page.getByRole("heading", { name: "Market scallions", level: 3 }),
-    ).toBeInViewport();
+    await expect(title(page, "Market scallions")).toBeInViewport();
     await noSidewaysScroll(page);
     await apart(page, foods);
   });

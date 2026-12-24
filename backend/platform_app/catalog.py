@@ -395,7 +395,7 @@ def _retired_before(c, household, source, target, kind):
 
 def detail(c, household, identity):
     """The food an ID stands for now, with the names, relationships and recipes of each food merged into it."""
-    visible(c, "foods", identity, household)
+    asked = visible(c, "foods", identity, household)
     redirects = food_redirects.saved(c, household)
     foods = food_redirects.alike(redirects, identity)
     food = visible(c, "foods", foods[0], household)
@@ -415,4 +415,5 @@ def detail(c, household, identity):
         if any(ch.get("food_id") in foods for line in doc.get("ingredients", [])
                for req in (line.get("interpretation") or {}).get("requirements", []) for ch in req["choices"]):
             usage.append({"id": row["id"], "title": doc["title"]})
-    return {**food, "aliases": [dict(a) for a in aliases], "relations": relations, "recipes": usage}
+    return {**food, "aliases": [dict(a) for a in aliases], "relations": relations, "recipes": usage,
+            "merged_from": None if asked["id"] == food["id"] else {"id": asked["id"], "name": asked["name"]}}

@@ -4,6 +4,7 @@ import { Cooking } from "./Cooking";
 import { ConvertRecipe } from "./ConvertRecipe";
 import { EditRecipe } from "./EditRecipe";
 import { Evaluations } from "./Evaluations";
+import { Food } from "./Food";
 import { Foods } from "./Foods";
 import { ImportText } from "./ImportText";
 import { Imports } from "./Imports";
@@ -45,6 +46,7 @@ export const Pages = () => (
     <Route path="/stock" element={<Stock />} />
     <Route path="/cooking/:id?" element={<Cooking />} />
     <Route path="/foods" element={<Foods />} />
+    <Route path="/foods/:id" element={<Food />} />
     <Route path="/account" element={<Account />} />
     <Route path="/preferences" element={<Preferences />} />
     <Route path="/evaluations" element={<Evaluations />} />

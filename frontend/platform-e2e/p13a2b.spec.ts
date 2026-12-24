@@ -5,10 +5,13 @@ import {
   bought,
   button,
   focused,
+  more,
   noSidewaysScroll,
+  openFood,
   read,
   seed,
   send,
+  title,
 } from "./scallions";
 
 /** Both IDs open the kept food, which holds all of the stock and the chosen size. */
@@ -39,12 +42,7 @@ test("merge scallions by keyboard and reopen the survivor", async ({
   signedInPage: page,
 }) => {
   const foods = await seed(page);
-  await pressEnter(button(page, "Food catalog"));
-  await page.getByLabel("Food name").focus();
-  await page.keyboard.type("scallions");
-  await page.keyboard.press("Tab");
-  await page.keyboard.press("Enter");
-  await pressEnter(button(page, "Garden scallions"));
+  await openFood(page, "Garden scallions");
   await pressEnter(button(page, "Merge into another food"));
   const merge = page.getByRole("region", { name: "Merge this food" });
   await page.keyboard.press("Tab");
@@ -55,6 +53,7 @@ test("merge scallions by keyboard and reopen the survivor", async ({
   await pressEnter(button(merge, "Select Market scallions"));
 
   const confirm = button(merge, "Merge foods");
+  await pressEnter(more(merge, "Everything this merge changes"));
   await expect(confirm).toBeDisabled();
   await expect(confirm).toHaveAccessibleDescription("Decide 1 more first.");
   const size = merge.getByRole("group", {
@@ -85,30 +84,25 @@ test("merge scallions by keyboard and reopen the survivor", async ({
   await pressEnter(confirm);
 
   // The kept food opens, and a key can go on from there.
-  const heading = page.getByRole("heading", {
-    name: "Market scallions",
-    exact: true,
-  });
+  const heading = title(page, "Market scallions");
   await focused(heading);
-  const detail = page.getByRole("region", { name: "Food detail" });
-  await expect(detail).toContainText("The foods were merged into this one.");
-  await expect(button(page, "Garden scallions")).toHaveCount(0);
-  // Its stock is open already.
-  const total = detail.getByRole("listitem").filter({ hasText: /^300 g/ });
+  const merged = page.getByText("Garden scallions was merged into this food.");
+  await expect(merged).toBeVisible();
+  const total = page.getByRole("listitem").filter({ hasText: /^300 g/ });
   await expect(total).toBeVisible();
   await page.screenshot({ path: "shots/p13a2b-desktop.png", fullPage: true });
   await mergedInto(page, foods, "50", "300");
 
-  // The old name still finds the kept food, also after a reload.
+  // The old address and the old name still find the kept food, also after a reload.
   await page.reload();
-  await page.getByLabel("Food name").focus();
-  await page.keyboard.type("garden scallions");
-  await page.keyboard.press("Tab");
+  await expect(merged).toBeVisible();
+  await expect(total).toBeVisible();
+  await pressEnter(page.getByRole("link", { name: "All foods" }));
+  await page.getByLabel("Food name").fill("garden scallions");
   await page.keyboard.press("Enter");
-  await expect(button(page, "Garden scallions")).toHaveCount(0);
-  await pressEnter(button(page, "Market scallions"));
+  await pressEnter(page.getByRole("link", { name: "Market scallions" }));
   await expect(heading).toBeVisible();
-  await pressEnter(detail.getByText("Measurements, calculations and defaults"));
+  await expect(merged).toHaveCount(0);
   await expect(total).toBeVisible();
   await mergedInto(page, foods, "50", "300");
 });
@@ -118,10 +112,7 @@ test.describe("on a phone", () => {
 
   test("merge by touch at 390 px", async ({ signedInPage: page }) => {
     const foods = await seed(page);
-    await button(page, "Food catalog").tap();
-    await page.getByLabel("Food name").fill("garden scallions");
-    await button(page, "Search catalog").tap();
-    await button(page, "Garden scallions").tap();
+    await openFood(page, "Garden scallions", true);
     await button(page, "Merge into another food").tap();
     const merge = page.getByRole("region", { name: "Merge this food" });
     await merge
@@ -139,11 +130,9 @@ test.describe("on a phone", () => {
     await merge.screenshot({ path: "shots/p13a2b-phone.png" });
     await confirm.tap();
     await expect(
-      page.getByRole("region", { name: "Food detail" }),
-    ).toContainText("The foods were merged into this one.");
-    await expect(
-      page.getByRole("heading", { name: "Market scallions", exact: true }),
-    ).toBeInViewport();
+      page.getByText("Garden scallions was merged into this food."),
+    ).toBeVisible();
+    await expect(title(page, "Market scallions")).toBeInViewport();
     await expect(
       page.getByRole("listitem").filter({ hasText: /^250 g/ }),
     ).toBeVisible();
