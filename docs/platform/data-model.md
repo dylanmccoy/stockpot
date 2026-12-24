@@ -66,6 +66,7 @@ The table below adds eight later ones. The owner map covers the rest.
 | `cook_plans` | — | `cook_plan.py` | Personal recipe revision, version and working choices |
 | `cook_reviews` | — | `cook_records.py` | Actor's frozen plan and stock review |
 | `cook_records` | — | `cook_records.py` | Immutable result per review with revision and effects |
+| `planned_meals` | `planned_meals_day`, `planned_meals_recipe`, `planned_meals_meal`, `planned_meals_cook_session` | `planned_meals_schema.py` | A recipe, a saved meal or leftovers on one day, with the cook that fulfilled it |
 | `learning_observation_order` | — | `learning_schema.py` | Observation sequence for replay |
 | `learning_invalidations` | — | `learning_schema.py` | Attributed supersession history |
 | `learning_state` | — | `learning_schema.py` | Active rule version and enabled flag |
@@ -175,6 +176,14 @@ and a nullable `origin`) or a `drawing` as JSON. The database refuses both and n
 Its `version` is random, because clearing deletes the row. No revision, recipe read or
 export names it. A variant copies the row, and purge deletes it and releases its bytes.
 Routes and drawing fields are in the [ticket](tickets/H05.md#routes-and-drawing-fields).
+
+**Planned meals.** [H06](tickets/H06.md) adds `planned_meals` in
+[planned_meals_schema.py](../../backend/platform_app/planned_meals_schema.py), one row per
+plan. It names a recipe, not a revision, or a saved meal. The database keeps that subject and
+the `kind` for good. `planned_on` is a plain date without a time zone, sent by the client.
+A cook link names a `cook_records` row or a cook session. Whether the plan is cooked is
+worked out from it on each read. Purge deletes a recipe's plans, and deleting a saved meal
+deletes its plans. Routes and columns are in the [ticket](tickets/H06.md#the-table).
 
 **Food proposals.** [P22A2](tickets/P22A2.md) adds `food_proposals` in
 [food_resolution_schema.py](../../backend/platform_app/food_resolution_schema.py).
@@ -307,10 +316,10 @@ one (batch b1, action mix). Timers have their own identity even on that action.
   allocation, redirects, suggestions and fixture replay never do.
 - [History dependencies](../../backend/platform_app/history.py) currently rechecks
   the removal preview and confirmation in the purge transaction. Archive first.
-  Variants, retained parent links including historical revisions, plans, pending
+  Variants, retained parent links including historical revisions, cooking plans, pending
   cook reviews, cook records, grocery lists, open conversions and open prompt
   exchanges block removal. Closed conversions and prompt exchanges go with the
-  recipe, as do view overrides.
+  recipe, as do view overrides and planned meals.
   Detach imports, preserve source bytes and suppress resurrection from saved replies.
   Keep original evidence readable until authorized removal releases its final
   eligible reference. Saved paths, meals, meal grocery snapshots, active cook

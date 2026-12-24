@@ -292,16 +292,19 @@ def _check_not_cooking(connection, actor, identity):
 
 
 def delete(engine, actor, identity, payload):
-    """Delete a saved meal with its dishes. Grocery lists and cook sessions hold their own copy of it and stay."""
+    """Delete a saved meal with its dishes and its planned meals. Grocery lists and cook sessions hold their own copy
+    of it and stay."""
     def change(connection):
         check_version(stored(connection, actor, identity), payload.version)
         _check_not_cooking(connection, actor, identity)
+        planned = one(connection, "SELECT COUNT(*) AS count FROM planned_meals WHERE meal_id = :id", id=identity)["count"]
+        # Its dishes and planned meals go with it. The replies about a plan name its meal too.
         execute(connection, "DELETE FROM meals WHERE id = :id", id=identity)
         operations.forget(connection, identity, "This meal was deleted")
         record(connection, payload.operation_id, "meal.deleted", Observation(
             actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
             action="meal.deleted", source=identity, revision=None, result="deleted", choice="deliberate"))
-        return {"id": identity, "deleted": True}
+        return {"id": identity, "deleted": True, "planned_meal_count": planned}
     return operations.run(engine, actor, payload.operation_id, "meal.delete",
                           operations.sent(payload, meal_id=identity), change, about=[])
 

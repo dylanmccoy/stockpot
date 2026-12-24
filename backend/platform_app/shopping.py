@@ -239,7 +239,7 @@ def remove(engine, actor, identity, payload):
 # The recipes and foods that items name
 
 
-def added_for(c, recipe_id):
+def of_recipe(c, recipe_id):
     """The items, also bought ones, that were added for this recipe."""
     return execute(c, "SELECT id FROM shopping_items WHERE recipe_id=:id ORDER BY id", id=recipe_id).scalars().all()
 
