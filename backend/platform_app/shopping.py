@@ -252,7 +252,7 @@ def _finder(c, household):
     return find
 
 
-def _how_much(choice):
+def _how_much(choice) -> dict:
     """The amount to buy that a line names. One that the app would have to pick or work out is left to the cook."""
     amount, package = choice["amount"], choice.get("package")
     nothing = dict.fromkeys(HOW_MUCH)
