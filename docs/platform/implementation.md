@@ -381,7 +381,7 @@ account or revision. Scope private drafts and clear them on sign-out.
   - Write a `TypedDict` of its own beside the code that makes the reply, as in [measurement_evidence](../../backend/platform_app/measurement_evidence.py). Every key is required. Use `NotRequired` only for one that some reply lacks.
   - Do not share a model with a body, because both then get another name. Nor reuse a class name of another module.
   - Validate real replies against it with `strict=True, extra="forbid"`, as in [T01](../../backend/tests/test_platform_t01.py).
-- **Two PRs that change routes** · Before the second merges, run [`merges`](testing.md#ticket-workflow-commands).
+- **Merge order** · Before a PR that changes or uses these types merges, if main changed them since its last push, run [`merges`](testing.md#ticket-workflow-commands).
 
 ### Work the app does itself
 
