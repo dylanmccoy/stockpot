@@ -215,3 +215,26 @@ def test_a_food_for_one_line_changes_only_that_line(platform):
     with platform.app.state.engine.connect() as connection:
         events = [json.loads(envelope) for envelope in connection.execute(text("SELECT envelope FROM observations")).scalars()]
     assert sum(each["action"] == "food.selected" for each in events) == 1
+
+
+# The address of a food
+
+
+def test_a_merged_food_opens_as_the_one_that_was_kept(platform):
+    kitchen = Kitchen(platform)
+    a, b, c = kitchen.named("Garden flour", "Market flour", "Shop flour")
+
+    def opened(identity):
+        found = done(kitchen.client.get("/api/catalog/foods/" + identity))
+        return found["id"], found["merged_from"]
+
+    first = kitchen.merge(a, b)
+    assert opened(a) == (b, {"id": a, "name": "Garden flour"}) and opened(b) == (b, None)
+    kitchen.merge(b, c)
+    assert opened(a) == (c, {"id": a, "name": "Garden flour"}) and opened(b) == (c, {"id": b, "name": "Market flour"})
+    kitchen.part(only([each for each in kitchen.client.get(f"/api/foods/merges?food_id={c}").json()["merges"]
+                       if each["source"]["id"] == b]))
+    kitchen.part(first)
+    assert opened(a) == (a, None) and opened(b) == (b, None)
+    stranger = platform.register("stranger")
+    assert [stranger.get("/api/catalog/foods/" + each).status_code for each in (a, "missing")] == [404, 404]
