@@ -331,3 +331,192 @@ def test_the_unsure_is_never_listed_as_short(platform):
     assert soon(alice) == []
     [(_, status, missing, unsure)] = week(alice)
     assert (status, missing, len(unsure)) == ("unsure", [], 3)
+
+
+# What ran out or is due
+
+
+def test_out_ends_after_sixty_days(platform, at):
+    alice = platform.register()
+    at("2026-10-20")
+    change(alice, LEMON, "add", "3")
+    change(alice, LEMON, "add", "200", "g")
+    change(alice, LEMON, "remove", "3")
+    assert soon(alice, "2026-10-20") == []
+    at("2026-10-25")
+    change(alice, LEMON, "remove", "200", "g")
+    assert [(each["status"], each["reason"]) for each in read(alice)["buy_soon"]] == [("out", "None left")]
+    assert soon(alice, THURSDAY) == [("Lemon", "out", None)] and soon(alice, FRIDAY) == []
+
+
+def test_only_running_out_starts_the_sixty_days(platform, at):
+    alice = platform.register()
+    at("2026-10-24")
+    change(alice, LEMON, "add", "1")
+    change(alice, LEMON, "remove", "1")
+    at("2026-12-20")
+    change(alice, LEMON, "recalibrate", "0")
+    assert soon(alice) == []
+    change(alice, LEMON, "add", "2")
+    undo(alice, LEMON)
+    assert soon(alice) == [], "It ran out in October, and what was undone never happened"
+    change(alice, LEMON, "add", "1")
+    change(alice, LEMON, "remove", "1")
+    assert soon(alice) == [("Lemon", "out", None)]
+
+
+def test_an_undone_first_purchase_is_not_out(platform):
+    alice = platform.register()
+    change(alice, LEMON, "add", "3")
+    undo(alice, LEMON)
+    assert soon(alice) == []
+    change(alice, BUTTER, "recalibrate", "0", "g")
+    assert soon(alice) == [("Butter", "out", None)]
+
+
+def test_a_food_marked_out_is_out_for_sixty_days(platform, at):
+    alice = platform.register()
+    at("2026-10-25")
+    for level in ("half", "out"):
+        change(alice, SALT, "recalibrate", presence=level)
+    assert soon(alice, THURSDAY) == [("Salt", "out", None)] and soon(alice, FRIDAY) == []
+    at("2026-12-20")
+    change(alice, SALT, "recalibrate", presence="out")
+    assert soon(alice, FRIDAY) == []
+
+
+def test_a_food_out_too_long_is_not_due(platform, buy):
+    alice = platform.register()
+    buy(alice, LEMON, "2026-10-01", "2026-10-08", "2026-10-15")
+    change(alice, LEMON, "remove", "3")
+    assert soon(alice, "2026-12-14") == [("Lemon", "out", None)] and soon(alice, "2026-12-15") == []
+
+
+def test_low_is_under_a_quarter(platform):
+    alice = platform.register()
+    count(alice, BUTTER, "400")
+    change(alice, BUTTER, "remove", "300", "g")
+    assert soon(alice) == []
+    change(alice, BUTTER, "remove", "1", "g")
+    [entry] = read(alice)["buy_soon"]
+    assert (entry["status"], entry["reason"], entry["left"][0]["amount"], entry["left"][0]["level"]) == ("low", "Running low", "99", 99 / 400)
+    change(alice, BUTTER, "recalibrate", "1", "unit")
+    assert soon(alice) == [], "The highest level decides"
+    presence(alice, SALT, "low")
+    assert [(each["food"]["name"], each["presence"], each["left"]) for each in read(alice)["buy_soon"]] == [("Salt", "low", [])]
+
+
+def test_an_uncounted_balance_says_nothing(platform):
+    alice = platform.register()
+    count(alice, BUTTER, "0")
+    count(alice, BUTTER, "3", "unit")
+    recount(alice, BUTTER)
+    change(alice, BUTTER, "recalibrate", "0", "g")
+    assert soon(alice) == []
+    planned(alice, cook(alice, "Pie", butter("100")))
+    if entries := read(alice)["buy_soon"]:
+        assert [(each["amount"], each["unit"], each["level"]) for each in entries[0]["left"]] == [("0", "g", 0), (None, "unit", None)]
+
+
+def test_due_starts_on_the_day_of_the_median_gap(platform, buy):
+    alice = platform.register()
+    buy(alice, LEMON, "2026-12-01", "2026-12-08")
+    assert soon(alice, "2027-06-01") == [], "Two days are no habit"
+    buy(alice, LEMON, "2026-12-16")
+    assert soon(alice, WEDNESDAY) == []
+    [entry] = read(alice)["buy_soon"]
+    assert (entry["status"], entry["reason"]) == ("due", "You buy it about every 8 days. Last bought 8 days ago")
+    assert entry_of(alice, LEMON, FRIDAY)["reason"] == "You buy it about every 8 days. Last bought 9 days ago"
+    assert soon(alice, "2029-01-01") == [("Lemon", "due", None)]
+
+
+def test_a_daily_habit_reads_well(platform, buy):
+    alice = platform.register()
+    buy(alice, LEMON, "2026-12-21", "2026-12-22", WEDNESDAY)
+    assert entry_of(alice, LEMON)["reason"] == "You buy it about every day. Last bought 1 day ago"
+    assert soon(alice, WEDNESDAY) == []
+
+
+def test_each_food_is_listed_once_in_order(platform, buy):
+    alice = platform.register()
+    buy(alice, LEMON, "2026-12-01", "2026-12-02", "2026-12-03")
+    for food in (BUTTER, EGG):
+        count(alice, food, "0", "g" if food == BUTTER else "unit")
+    presence(alice, SALT, "low")
+    count(alice, RICE, "100")
+    planned(alice, cook(alice, "Rice", rice("100")), FRIDAY)
+    planned(alice, cook(alice, "Cake", eggs()), SATURDAY)
+    assert soon(alice) == [("Jasmine rice", "used_up", FRIDAY), ("Egg", "short", SATURDAY), ("Butter", "out", None),
+                           ("Salt", "low", None), ("Lemon", "due", None)]
+
+
+def test_an_entry_says_what_is_left_and_needed(platform):
+    alice = platform.register()
+    count(alice, BUTTER, "400")
+    change(alice, BUTTER, "remove", "350", "g")
+    count(alice, BUTTER, "2", "unit", state="cold")
+    made = planned(alice, cook(alice, "Pie", butter("20"), {**line("some butter", {"food": "butter", "food_id": BUTTER, "amount": {"kind": "unspecified"}})}))
+    [entry] = [each for each in read(alice)["buy_soon"]] or [None]
+    assert entry is None, "The cold one is full"
+    change(alice, BUTTER, "remove", "2", "unit", state="cold")
+    entry = entry_of(alice, BUTTER)
+    assert entry["status"] == "low" and entry["food"]["category"] == {"id": "category:dairy", "name": "Dairy"}
+    assert entry["left"] == [
+        {"amount": "50", "unit": "g", "state": "", "basis": "", "estimated": False, "level": 0.125},
+        {"amount": "0", "unit": "unit", "state": "cold", "basis": "", "estimated": False, "level": 0}]
+    assert entry["needed"] == [{"amount": "20", "unit": "g", "estimated": False}]
+    assert entry["planned_meals"] == [{"id": made["id"], "title": "Pie", "planned_on": FRIDAY}]
+
+
+# Purchases and usual items
+
+
+def test_usual_needs_three_days_in_ninety(platform, buy):
+    alice = platform.register()
+    first = date(2026, 12, 24) - timedelta(89)
+    buy(alice, LEMON, first.isoformat(), "2026-10-10", "2026-12-24T09:00", "2026-12-24T10:00")
+    change(alice, LEMON, "remove", "3")
+    assert usual(alice) == [("Lemon", 3)] and usual(alice, FRIDAY) == []
+    buy(alice, EGG, "2026-12-20", "2026-12-21", "2026-12-22", WEDNESDAY)
+    change(alice, EGG, "remove", "4")
+    assert usual(alice) == [("Egg", 4), ("Lemon", 3)]
+
+
+@pytest.mark.parametrize("used, offered", [("50", False), ("51", True)])
+def test_half_a_bar_is_plentiful(platform, buy, used, offered):
+    alice = platform.register()
+    for day, gone in (("2026-12-20", "100"), ("2026-12-21", "100"), ("2026-12-22", used)):
+        buy(alice, LEMON, day, amount="100")
+        change(alice, LEMON, "remove", gone)
+    assert usual(alice) == ([("Lemon", 3)] if offered else [])
+
+
+@pytest.mark.parametrize("level, listed", [("available", False), ("full", False), ("half", True), ("low", True), ("unknown", True)])
+def test_usual_leaves_out_plenty(platform, at, level, listed):
+    alice = platform.register()
+    for day in ("2026-12-20", "2026-12-21", "2026-12-22"):
+        at(day)
+        change(alice, SALT, "add", unit="presence")
+    change(alice, SALT, "recalibrate", presence=level)
+    assert usual(alice) == ([("Salt", 3)] if listed else [])
+
+
+def test_untracked_foods_are_not_offered(platform, buy):
+    alice = platform.register()
+    buy(alice, LEMON, "2026-12-01", "2026-12-02", "2026-12-03")
+    change(alice, LEMON, "remove", "3")
+    assert usual(alice) == [("Lemon", 3)] and soon(alice) == [("Lemon", "out", None)]
+    for mode in ("untracked", "always"):
+        track(alice, LEMON, mode)
+        found = read(alice)
+        assert (found["buy_soon"], found["usual"]) == ([], [])
+
+
+def test_only_the_way_it_is_tracked_now_counts(platform):
+    alice = platform.register()
+    presence(alice, SALT, "out")
+    assert soon(alice) == [("Salt", "out", None)]
+    quantity_mode(alice, SALT)
+    assert soon(alice) == []
+    count(alice, SALT, "500")
+    assert soon(alice) == []
