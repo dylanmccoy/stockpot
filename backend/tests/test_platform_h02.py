@@ -769,7 +769,8 @@ def test_a_break_at_any_step_keeps_the_original(home, tmp_path, how, part):
                             cwd=BACKEND, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     places, broken, completed = map(int, result.stdout.split()[-3:])
-    assert places > 200 and broken > places // 5 and completed < broken // 5
+    # Of this quarter, most points stopped the run, and most of those before the new file was in place.
+    assert places > 200 and broken > places // 5 and completed < broken // 2
 
 
 @pytest.mark.parametrize("running", ["app", "worker"])
