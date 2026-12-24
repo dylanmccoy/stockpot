@@ -167,9 +167,11 @@ def recipe_checked(result, evidence):
     place = evidence.get("selected", 0)
     own = keys(candidates[place]["document"])
     others = set().union(*(keys(each["document"]) for n, each in enumerate(candidates) if n != place)) - own
-    best, found = max(((len(keys(recipe) & own), -n, recipe) for n, recipe in enumerate(result["recipes"])),
-                      key=lambda each: each[:2], default=(0, 0, None))[::2]
-    if found is None or not best and len(candidates) + len(result["recipes"]) > 2:
+    if not result["recipes"]:
+        return None
+    found = max(result["recipes"], key=lambda recipe: len(keys(recipe) & own))
+    # With several recipes on either side, one that shares no line is another one.
+    if not keys(found) & own and len(candidates) + len(result["recipes"]) > 2:
         return None
     return {field: [line for line in found[field] if (field, card_lines.key(line["text"])) not in others] for field in FIELDS}
 

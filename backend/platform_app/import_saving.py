@@ -1,6 +1,7 @@
 """One press that saves an import with its edits and answers, and the undo of a saved import."""
 import json
 
+from fastapi import HTTPException
 from pydantic import Field
 
 from platform_app import automatic_foods, history, import_doubts, operations
@@ -34,7 +35,7 @@ def answered(found, answers, shown, *, known=True):
                          doubts=shown(found))
     asked = [(doubt, given[doubt.identity]) for doubt in found if doubt.identity in given]
     if any(answer is not None and answer not in doubt.answers for doubt, answer in asked):
-        raise refuse(422, "invalid_request", "That is not an answer to this doubt")
+        raise HTTPException(422, "That is not an answer to this doubt")
     return [doubt for doubt, answer in asked if answer is None], [doubt for doubt, answer in asked if answer == "add"]
 
 
@@ -42,7 +43,7 @@ def recipe_to_save(document, draft, found, answers, shown, *, known=True):
     """The document with what its open doubts add to it."""
     recipe = import_doubts.with_open_doubts(document, draft, *answered(found, answers, shown, known=known))
     if any(len(recipe[field]) > LONGEST for field in import_doubts.FIELDS):
-        raise refuse(422, "invalid_request", f"With its open lines this recipe has more than {LONGEST} ingredients or steps")
+        raise HTTPException(422, f"With its open lines this recipe has more than {LONGEST} ingredients or steps")
     return recipe
 
 
@@ -107,22 +108,24 @@ def approve(engine, actor, import_id, payload):
             continue
 
 
+def _documents(view, checked, payload):
+    """The document that a request leaves as the draft, and the recipe that it saves."""
+    draft = view["document"]
+    document = normalize(payload.document, draft) if payload.document else with_empty_fields(draft)
+    # The recipe of a saved import is only compared.
+    return document, recipe_to_save(document, draft, doubts_of(view, checked), payload.doubts,
+                                    lambda found: import_doubts.shown(found, view["original_document"], draft),
+                                    known=view["state"] == "review")
+
+
 def _approve(engine, actor, import_id, payload):
     data = operations.sent(payload, import_id=import_id)
-    document = recipe = checked = None
+    view = checked = document = recipe = None
     with read_transaction(engine) as connection:
-        repeated = operations.prior(connection, actor, payload.operation_id, "import.approve", data) is not None
-        if not repeated:
-            view = _draft(connection, actor, import_id, payload.draft_id)
-            checked = finished(connection, actor, import_id)
-    if not repeated:
-        draft = view["document"]
-        document = normalize(payload.document, draft) if payload.document else with_empty_fields(draft)
-        recipe = recipe_to_save(
-            document, draft, doubts_of(view, checked), payload.doubts,
-            lambda found: import_doubts.shown(found, view["original_document"], draft),
-            # The recipe of a saved import is only compared.
-            known=view["state"] == "review")
+        if operations.prior(connection, actor, payload.operation_id, "import.approve", data) is None:
+            view, checked = _draft(connection, actor, import_id, payload.draft_id), finished(connection, actor, import_id)
+    if view:  # A repeated request gets its saved reply below.
+        document, recipe = _documents(view, checked, payload)
     read = automatic_foods.read_first(engine, actor, payload.operation_id, "import.approve", data,
                                       lambda connection: (recipe, None))
 

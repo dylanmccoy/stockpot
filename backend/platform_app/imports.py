@@ -17,7 +17,7 @@ from platform_app.lists import capped
 from platform_app import (automatic_foods, challenge_decisions, components as component_links, import_decisions, import_doubts,
     operations, review_records)
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
-from platform_app.observations import Observation, record
+from platform_app.observations import Choice, Observation, record
 from platform_app.refusals import refuse
 from platform_app.stages import finished, queue_new_import, stop_import
 from platform_app.recipes import (Document, Save, StrictModel, WholeDocument, encode, with_empty_fields, execute, normalize,
@@ -96,7 +96,7 @@ def origin_url(value):
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
 
 
-def operation(engine, actor, key, action, data, change):
+def operation(engine, actor, key, action, data, change, *, doubts=True):
     """Keep only what names the result. A retry rebuilds its reply from the import as it is now."""
     valid_key(key)
 
@@ -104,9 +104,9 @@ def operation(engine, actor, key, action, data, change):
         result = change(connection)
         return {k: result[k] for k in ("id", "draft_id", "state", "recipe_id", "outcome", "unmatched_foods") if k in result}
     # The reply drops a removed recipe by itself, so nothing needs erasing.
-    return for_review(engine, actor, operations.run(
-        engine, actor, key, action, data, kept, about=[],
-        rebuild=lambda connection, saved: _reply(connection, actor, saved)))
+    reply = operations.run(engine, actor, key, action, data, kept, about=[],
+                           rebuild=lambda connection, saved: _reply(connection, actor, saved))
+    return for_review(engine, actor, reply) if doubts else reply
 
 
 def valid_key(key):
@@ -329,23 +329,23 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
         current = read_import(connection, actor, import_id)
         if clear and not import_doubts.reasons(document, evidence, media_type,
                                                earlier=_pasted_before(connection, actor, import_id)):
-            return save_as_recipe(connection, actor, key, current, document, read, choice="automatic")
+            return save_as_recipe(connection, actor, key, current, document, read, decided="automatic")
         return current
     return operation(engine, actor, key, "import.capture", identity, action)
 
 
-def save_as_recipe(connection, actor, key, current, document, read, *, choice="deliberate"):
+def save_as_recipe(connection, actor, key, current, document, read, *, decided: Choice = "deliberate"):
     """Make a recipe of an open import. The recipe, the decision and the observations commit together.
 
     Saved recipes own fresh line identities. The reviewed draft stays as it was.
     """
     saved = write_recipe(connection, actor, Save(operation_id=key, document=Document.model_validate(fresh_copy(document))),
-                         read=read, choice=choice)
+                         read=read, decided=decided)
     execute(connection, "UPDATE imports SET state = 'approved', recipe_id = :recipe WHERE id = :id",
             recipe=saved["id"], id=current["id"])
     record(connection, key, "import.approved", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=now(), action="import.approved",
-        source=current["id"], revision=current["draft_id"], result=saved["id"], choice=choice))
+        source=current["id"], revision=current["draft_id"], result=saved["id"], choice=decided))
     return {**read_import(connection, actor, current["id"]), "unmatched_foods": saved["unmatched_foods"]}
 
 
@@ -480,7 +480,7 @@ def select_candidate(engine, actor, import_id, payload, *, inference=None):
         queue_new_import(connection, actor, new_id, inference)
         return read_import(connection, actor, new_id)
     reply = operation(engine, actor, payload.operation_id, "import.candidate",
-                      operations.sent(payload, import_id=import_id), action)
+                      operations.sent(payload, import_id=import_id), action, doubts=False)
     with engine.connect() as connection:
         current = read_import(connection, actor, reply["id"])
     return for_review(engine, actor, current)
