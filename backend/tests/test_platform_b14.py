@@ -264,7 +264,7 @@ def test_a_word_for_tools_never_takes_food_away():
     told = data(foods, steps)
     for between in ("<p>Equipment</p><p>You need a bowl.</p><p>For the topping</p>", "<div>Tools</div><p>A bowl.</p>"):
         read = Import(page(told, items(foods[:2]) + between + items(foods[2:]), steps))
-        assert read.foods == foods
+        assert read.foods == foods and read.reasons == ["tools_among_ingredients"]
     needed = Import(page(told, items(foods[:2]) + "<h3>Voor de saus</h3>" + items(foods[2:]), steps, heads=("Benodigdheden", "Bereiding")))
     assert needed.foods == foods
 
