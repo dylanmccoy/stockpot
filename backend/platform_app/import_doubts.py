@@ -36,10 +36,14 @@ _HEADING = re.compile(
     r"(?:to|for)\s+(?:serve|serving|garnish|decorate)|step\s+\d+\s*(?:/|of)\s*\d+|for\s+the(?:\s+[^\W\d_]+){1,3}", re.I)
 
 
-# "6-8 weeks." is the end of the step before it.
+# "3-4 hours." is the end of the step before it.
 _ONLY_A_TIME = re.compile(r"\W*\d[\d\s/.,–-]*[^\W\d_]+\W*")
 # "Looking for more soups?" is the title of something else and no step, and "To make the icing" that of the next ones.
 _LEADS_ON = re.compile(r"[^.!?]+\?\s*|to\s+make\s+the(?:\s+[^\W\d_]+){1,3}\W*", re.I)
+
+
+# "For a softer bun, click here" sends the cook to another page.
+_POINTS = re.compile(r"\b(?:go|click|tap|find\s+(?:it|them|one)|get\s+(?:it|them|one)|see)\s+here\b(?!\s+and\s+there)", re.I)
 
 
 class Doubt(NamedTuple):
@@ -254,14 +258,14 @@ def reasons(draft, evidence, media_type, *, earlier):
         look: look is not None,
         "imported_before": earlier,
         "lines_cut": any(len(chosen.get("document", draft)[field]) >= MOST_LINES for field in FIELDS),
-        "lines_left_out": bool(evidence.get("unassigned")) if media_type == "text/plain" else _lists_more(chosen, evidence),
+        "lines_left_out": bool(evidence.get("unassigned")) if media_type == "text/plain" else bool(chosen.get("lines_missing")) or _lists_more(chosen, evidence),
         "no_page_data": media_type == "text/html" and not chosen.get("structured_source"),
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
         "line_without_words": not all(_WORD.search(text) for text in lines) or any(
             _only_an_amount(line["text"]) for line in draft["ingredients"]) or any(
             page and _ONLY_A_TIME.fullmatch(line["text"]) for line in draft["steps"]),
         "heading_as_line": any(_is_heading(text) for text in lines) or any(
-            page and _LEADS_ON.fullmatch(line["text"]) for line in draft["steps"]),
+            page and _LEADS_ON.fullmatch(line["text"]) for line in draft["steps"]) or page and any(map(_POINTS.search, lines)),
         "tools_among_ingredients": page and (any(map(page_lines.names_tools, _sections(draft))) or any(
             card_lines.key(line["text"]) in (chosen.get("perhaps_tools") or ()) for line in draft["ingredients"])),
         "steps_run_together": bool(chosen.get("steps_run_together")) and len(draft["steps"]) == 1,

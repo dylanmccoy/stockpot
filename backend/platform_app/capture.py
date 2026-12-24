@@ -35,7 +35,8 @@ ASSIGNMENT = re.compile(
     rf"""(?:password|api[_-]?key|access[_-]?token|csrf[_-]?token)\s*[:=]\s*(?!{LOOKUP}|(?-i:{FIELD_TYPE}))["']?[^\s"'<>;,]{{8,}}""", re.I)
 # The class of a button that shows a password: `.show-password::after{`. Only in a style, where it is no value.
 STYLE = re.compile(r"(<style\b[^<>]*>)([^<]*)(?=</style\s*>)", re.I)
-SHOW_PASSWORD = re.compile(r"(\.[a-z][a-z-]*-password)::?(?:after|before)(?=\s*[{,])")
+# Not with a word of 8 characters in the rule, as that could be one.
+SHOW_PASSWORD = re.compile(r"""(\.[a-z][a-z-]*-password)::?(?:after|before)(?=\s*(?:,[^{}]*)?\{(?![^{}]*["'][^"'{}]*[\w-]{8}))""")
 
 
 class SecretCheck(HTMLParser):

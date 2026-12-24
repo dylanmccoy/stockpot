@@ -22,6 +22,10 @@ AMOUNT = re.compile(r"(?:(?:ca|about|approx|circa)\W+)?\d[\d\s/.,x–-]*(?:[^\W\
 # "Step 1", "Schritt 01" and "Étape 2:", or only a number.
 STEP_WORD = r"(?:step|schritt|stap|[ée]tape|steg|paso|passo|passaggio|trinn|trin|krok|vaihe|lépés)"
 STEP_NUMBER = re.compile(r"\W*(?:[^\W\d_]{2,12}\W{0,2})?(\d{1,2})\W*")
+# The name of the whole method, which is no section of it.
+METHOD = re.compile(
+    r"(?:method|directions?|instructions?|preparation|steps|zubereitung|bereiding(?:swijze)?|werkwijze|(?:modo de )?prepara(?:ción|ção|zione)|"
+    r"modo de preparo|elaboración|préparation|procedimento|procedimiento|fremgangsmåde|fremgangsmåte|tillagning|gör så här)", re.I)
 LEADING_NUMBER = re.compile(r"\W*(?:[^\W\d_]{2,12}\s)?(\d{1,2})\s*[.):]")
 # A word before the method, as in "Method: stir well".
 NAME = re.compile(r"[^:.!?]{2,80}:\s*")
@@ -233,6 +237,9 @@ def find(spans, texts, *, steps, taken):
         if span["kind"] == "heading":
             group = section(span["text"])
             headings.append({"locator": span["locator"], "role": "group"})
+        elif not steps and span["kind"] != "item" and span["locator"] not in taken and names_section(span["text"]) and span["locator"] not in places:
+            group = section(span["text"])  # "For the icing:" is a text between the ingredients.
+            headings.append({"locator": span["locator"], "role": "group"})
         elif span["locator"] not in taken and (span["kind"] == "item" or not items) and (each := line(span, group)):
             parts.append((span, each))
     if not steps and 4 * sum(_is_sentence(each.text) for _, each in parts) > len(parts):
@@ -246,6 +253,11 @@ def find(spans, texts, *, steps, taken):
     kept = {locator for each in lines for locator in each.locators}
     headings += [{"locator": span["locator"], "role": "around"} for span, _ in parts if span["locator"] not in kept]
     return Found(lines, headings)
+
+
+def names_section(text):
+    """Whether a line is the name of a section, such as "For the icing:"."""
+    return text.rstrip().endswith(":") and 0 < len(wording(text)) <= 5 and not numbers(text)
 
 
 def section(heading):
@@ -275,12 +287,18 @@ def _as_the_data_says(texts, page, *, items, steps, behind=()):
         elif key(told) == key(shown) and (steps or len(ours) == len(lines)):
             result += lines if len(lines) != len(ours) else [
                 each._replace(text=texts[n]) for n, each in zip(ours, lines)] if _amounts(told) == _amounts(shown) else lines
-        elif (len(ours) > 1 or _differs(told, shown) or steps and len(key(shown)) > len(key(told)) + 12
+        elif (len(ours) > 1 or _differs(told, shown) or steps and _says_more(shown, told)
               or any(own in key(told) and own not in key(shown) for own in behind)):
             result += lines if len(ours) > 1 or steps else [_join(lines)]
         else:
             result.append(_join(lines)._replace(text=told))
     return result
+
+
+def _says_more(shown, told):
+    """Whether a step on the page has a word or number that the data lacks, such as "not" or "at 180°C"."""
+    shown = LEADING_NUMBER.sub("", GLUED_NUMBER.sub("", shown), count=1) if numbers(shown) else shown
+    return bool(Counter(card_lines.tokens(shown)) - Counter(card_lines.tokens(told))) or bool(_amounts(shown) - _amounts(told))
 
 
 def _amounts(text):
@@ -320,6 +338,9 @@ def _hits(spans, texts, *, steps, taken):
         if span["kind"] == "heading" or span["locator"] in taken or not own:
             continue
         said = set(exact.get(own, ()))
+        if not said and steps and (counted := LINE_NUMBER.match(span["text"])):
+            own = key(span["text"][counted.end():1000])[:400] or own  # "4 Stir well": the page numbers its steps.
+            said = set(exact.get(own, ()))
         if not said and len(own) >= (12 if steps else 5) and (at := joined.find(own)) >= 0:
             said = {bisect_left(starts, at + 1) - 1}  # A part of a longer line.
         if not said and own[:60] in begins:
@@ -467,12 +488,24 @@ def line_text(text):
 def ingredients(data, page, tools, said):
     """The data's ingredients and the page's, each without what the other proves to be no line of its own."""
     data = [each for each in data if key(each["text"]) not in tools]
-    page = [each for each in page if key(each.text) not in tools and not OF_THE_LIST.fullmatch(each.text) and not (each.group and TOOLS.fullmatch(each.group.strip(" :")))]
+    page = [each for each in page if key(each.text) not in tools and not OF_THE_LIST.fullmatch(each.text)]
+    page = without_tools(page)
     data = _joined_at_commas(data, page)
     data = under_headings(data, {key(each.group) for each in page if each.group} - {key(each.text) for each in page})
     page = _page_under_headings(page, {key(each["group"]) for each in data if each.get("group")} - {key(each["text"]) for each in data})
     data, page = _in_the_same_words(data, page)
     return _shown_once(data, page, said), page
+
+
+def without_tools(page):
+    """The page's lines without the first list under a heading of tools. Below it there can be food again."""
+    result, first = [], {}
+    for each in page:
+        if not each.group or not TOOLS.fullmatch(each.group.strip(" :")):
+            result.append(each)
+        elif first.setdefault(each.group, each.list) != each.list or each.list is None:
+            result.append(each._replace(group=None))
+    return result
 
 
 def _joined_at_commas(data, page):
@@ -524,7 +557,7 @@ def under_headings(data, headings: Collection[str] = (), longest=300):
 def _page_under_headings(page, names):
     """The same for the lines of a page. `names` are the keys of the sections that the data has."""
     if any(each.group for each in page):
-        return [each for each in page if key(each.text) not in names]
+        return _with_names(page, names)
     result, group = [], None
     for each in page:
         if key(each.text) in names:
@@ -535,6 +568,19 @@ def _page_under_headings(page, names):
         return [each._replace(group=group) for each, group in result]
     named = under_headings([{"text": each.text, "n": n} for n, each in enumerate(page)])
     return [page[each["n"]]._replace(group=each.get("group")) for each in named]
+
+
+def _with_names(page, names):
+    """The lines of a page, with a line that is one of these names as the section of the lines behind it in its list."""
+    result, group, of = [], None, None
+    for each in page:
+        if key(each.text) in names:
+            group, of = each.text[:300], (each.list, each.group)
+        else:
+            if (each.list, each.group) != of:
+                group = None
+            result.append(each._replace(group=group) if group else each)
+    return result
 
 
 def _in_the_same_words(data, page):
@@ -620,13 +666,19 @@ def steps(data, page, names, ingredients, said):
     `ingredients` those of the recipe's ingredients, and `said` counts what the whole page says."""
     data = [{**each, "text": text} for each in data if (text := ADVERTISEMENT.sub("", each["text"]).strip())]
     page = [each for each in page if not ADVERTISEMENT.fullmatch(each.text)]
-    data = [each for each in data if not is_step_number(each["text"])] or data
+    page = [each._replace(text=line["text"]) for each, line in zip(page, without_numbers([{"text": each.text} for each in page]))]
+    counts = counting([each["text"] for each in data] + [each.text for each in page])
+    data = [each for each in data if not is_step_number(each["text"], counts)] or data
     # A long step can end with a colon.
     groups = {key(each.group) for each in page if each.group}
     grouped = under_headings(data, groups - {key(each.text) for each in page}, longest=5)
     names = names | {key(each["group"]) for each in grouped if each.get("group")}
-    if grouped is not data and len({each.get("group") for each in grouped}) == 1:
-        grouped = [{**each, "group": None} for each in grouped]  # "Method:" above all steps.
+    only = {each.get("group") for each in grouped}
+    if len(only) == 1 and only != {data[0].get("group")}:
+        # "Method:" above all steps names no section. "Mix the dough:" there can be the first step, so it stays and waits.
+        grouped = [{**each, "group": None} for each in grouped] if METHOD.fullmatch(grouped[0]["group"].strip(" :")) else data
+    page = _with_names(page, {key(each["group"]) for each in grouped if each.get("group")} - {key(each["text"]) for each in grouped}
+                       ) if grouped is not data else page
     # A few equal steps are the author's, such as folding a dough twice.
     if once := _written_twice(grouped, page):
         grouped = grouped[:once]
@@ -637,14 +689,14 @@ def steps(data, page, names, ingredients, said):
     names = names | {key(each["group"]) for each in data if each.get("group")}
     keys = [key(each.text) for each in page]
     often = Counter(keys)
-    # One step can stand on several lines, such as "for" and "6-8 weeks."
+    # One step can stand on several lines, such as "for" and "3-4 hours."
     own = {key(each["text"]) for each in data}
     inside = {m for said in own for n, first in enumerate(keys) if first and said.startswith(first)
               for m in range(n, n + card_lines.makes_up(said, keys[n:n + 200]))}
     kept = []
     for n, each in enumerate(page):
         said, bare = key(each.text), key(LEADING_NUMBER.sub("", each.text) if numbers(each.text) else each.text)
-        around = (not _letters(each.text) or is_step_number(each.text) or _is_time(each.text) or said in names or bare in names
+        around = (not _letters(each.text) or is_step_number(each.text, counts) or _is_time(each.text) or said in names or bare in names
                   or said in ingredients or (often[said] > 2 and len(wording(each.text)) < 5))
         if n in inside or not around:
             kept.append(each)
@@ -656,13 +708,39 @@ GLUED_NUMBER = re.compile(rf"^\W*(?i:{STEP_WORD})\s*\d{{1,2}}\s*[.:)]?\s*(?=[^\W
 
 
 # The word "advertisement" where one stood between two steps.
-ADVERTISEMENT = re.compile(r"(?:(?<=[.!?])\s*|^\s*)(?:Advertisement|Pubblicità|Publicité|Publicidad|Publicidade|Anzeige|Werbung|Advertentie|Annonse?)"
+ADVERTISEMENT = re.compile(r"(?:(?<=[.!?])\s*|^\s*)(?:Advertisement|Pubblicità|Publicité|Publicidad|Publicidade|Anzeige|Werbung|Advertentie|Annon[cs]er?)"
                            r"(?=\s*$|\s+[A-ZÀ-Þ])")
 
 
-def is_step_number(text):
-    found = STEP_NUMBER.fullmatch(text)
-    return bool(found) and (not _letters(text) or text.rstrip()[-1] in ":.)" or re.match(rf"\W*{STEP_WORD}\b", text, re.I) is not None)
+def is_step_number(text, counting: Collection[str] = ()):
+    """Whether a line only counts the steps. `counting` are words that do so on this page, beside those of STEP_WORD."""
+    if not STEP_NUMBER.fullmatch(text):
+        return False
+    return not _letters(text) or re.match(rf"\W*{STEP_WORD}\b", text, re.I) is not None or "".join(card_lines.tokens(text)) in counting
+
+
+def counting(texts):
+    """The words that stand alone with 1 and with 2, as in "Fase 1" and "Fase 2". "Repeat 3." is a step."""
+    alone = {(" ".join(card_lines.tokens(text)), int(found[1])) for text in texts if (found := STEP_NUMBER.fullmatch(text))}
+    return {word for word, number in alone if word and number == 1 and (word, 2) in alone}
+
+
+def without_numbers(lines):
+    """The steps without their own numbers, when these count from 1 to the last step or the one before it."""
+    found = [LINE_NUMBER.match(each["text"]) for each in lines]
+    count = next((n for n, each in enumerate(found) if not each or int(each[1]) != n + 1), len(found))
+    if count < 3 or count < len(lines) - 1 or any(found[count:]):
+        return lines
+    return [{**line, "text": line["text"][each.end():]} if each else line for line, each in zip(lines, found)]
+
+
+LINE_NUMBER = re.compile(r"\W*(\d{1,2})(?:\s*[.):]\s*|\s+)(?=[^\W\d_])")
+
+
+def around(text, often=1):
+    """Whether a line that only the page has is surely no step: a time, or a few words such as a button or what the page
+    says `often`."""
+    return _is_time(text) or len(wording(text)) < 5 and (often > 2 or not text.rstrip().endswith((".", "!", ":")))
 
 
 def _is_time(text):
@@ -717,6 +795,57 @@ def run_together(steps):
     """Whether one text holds the whole method and two of its sentences stand without a space, as in "salt.Bake"."""
     return len(steps) == 1 and any(found[1].islower() and found[2].istitle() for found in re.finditer(
         r"([^\W\d_]{2})[.!?](?=([^\W\d_]{2}))", steps[0]["text"]))
+
+
+# Nothing goes missing without a word
+
+def left_out(before, after, *, tools, counting: Collection[str] = ()):
+    """Whether a line that was taken out is neither elsewhere in the recipe nor surely no line of it.
+
+    `before` are the texts that were taken out, and `after` all that the recipe or its doubts say.
+    """
+    everything = "".join(map(key, after))
+    said = [(set(card_lines.tokens(text)), set(numbers(text))) for text in after]
+
+    def is_there(text):
+        words, amounts = set(card_lines.tokens(text)), set(numbers(text))
+        return key(text) in everything or any(words <= line and amounts <= own for line, own in said)
+    before = [text[lead.end():] or text if (lead := NAME.match(text)) and not is_there(text) else text for text in before]
+    return any(not (is_step_number(text, counting) or not _letters(text) or ADVERTISEMENT.fullmatch(text) or OF_THE_LIST.fullmatch(text)
+                    or METHOD.fullmatch(text.strip(" :")) or card_lines.FURNITURE.fullmatch(card_lines.plain(text).strip())
+                    or key(text) in tools or is_there(text)) for text in before)
+
+
+def beside(spans, lines, *, steps):
+    """The texts between and behind these lines of the page that look like more of the recipe but are in no list."""
+    own = {locator for each in lines for locator in each.locators}
+    if not own:
+        return []
+    last, found = max(own), []
+    listed = 2 * sum(spans[n]["kind"] == "item" for n in own) > len(own)
+    for span in spans[min(own):last + 1 + NEAR]:
+        place, text = span["locator"], span["text"][:card_lines.LONGEST]
+        if place > last and (span["kind"] == "heading" or TOOLS.fullmatch(text.strip(" :.!*")) or card_lines.OTHER_SECTION.search(text)):
+            break
+        if span["kind"] != "text" or place in own or span.get("button") or span.get("caption"):
+            continue
+        words = len(wording(text))
+        if steps:
+            # On the pages measured, text behind a list of steps was a note, unless it had a number.
+            if words >= 5 and text.rstrip()[-1] in ".!" and (place < last or not listed or LINE_NUMBER.match(text)):
+                found.append(text)
+            elif place > last and not names_section(text):
+                break
+        elif names_section(text) and place + 1 in own or (
+                numbers(text) and 0 < words <= 6 and _letters(MINUTES.sub("", text)) and FOOD.fullmatch(card_lines.plain(text).strip())):
+            found.append(text)
+    # A table or a second view can say a line again, with more around it.
+    known = [own for each in lines if len(own := key(each.text)) >= 5]
+    return [text for text in found if not any(own in key(text) for own in known)]
+
+
+# "2 eggs", "150 g cream" and "Olive oil (1 tbsp)". "Serves 4" and "Calories 193kcal" are none.
+FOOD = re.compile(r"\d[\d\s/.,–-]*[^\W\d_].*|[^\W\d_][^\d]*\(\d[^()]*[^\W\d_]\)", re.S)
 
 
 # Two recipes in one list

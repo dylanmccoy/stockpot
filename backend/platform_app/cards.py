@@ -534,6 +534,34 @@ def cleaned(entry, card, tools, said):
     return pairs, False
 
 
+def lines_missing(doc, lines, pairs, settled, tools, spans):
+    """Whether a line of the data or the page that `cleaned` and `merge` took out may be one of the recipe."""
+    after = []
+    for merged, conflicts in settled:
+        merged_lines = [line for field in LINE_FIELDS for line in merged[field]]
+        after += [merged["title"], *(line["text"] for line in merged_lines), *(line.get("group") or "" for line in merged_lines)]
+        after += [text for conflict in conflicts for text in (*conflict["visible"], *conflict["structured"])]
+    keys = [card_lines.key(line["text"]) for merged, _ in settled for field in LINE_FIELDS for line in merged[field]]
+    everything = "".join(keys)
+    for field in LINE_FIELDS:
+        steps = field == "steps"
+        told = [line["text"] for line in doc[field]]
+        kept = {card_lines.key(line["text"]) for (data, *_), _ in pairs for line in data[field]}
+        shown = {locator for _, card in pairs for line in card["lines"][field] for locator in line.locators}
+        ours = [text for text in told if card_lines.key(text) not in kept]
+        groups = [{line.get("group") for line in data[field]} for (data, *_), _ in pairs]
+        ours += [name for found in groups if len(found) > 1 for name in found if name]
+        often = Counter(card_lines.key(line.text) for line in lines[field])
+        theirs = [line.text for line in page_lines.without_tools(lines[field]) if not shown & set(line.locators)
+                  and not (steps and page_lines.around(line.text, often[card_lines.key(line.text)]))]
+        # A card can go on to the end of its page, so look only around the lines that the recipe has.
+        own = [line for line in lines[field] if (said := card_lines.key(line.text)) in keys or len(said) >= 20 and said in everything]
+        near = page_lines.beside(spans, own, steps=steps)
+        if page_lines.left_out([*ours, *theirs, *near], after, tools=tools, counting=page_lines.counting(told) if steps else ()):
+            return True
+    return False
+
+
 def merge(card, data):
     """A visible card settled with its page data: the document and the conflicts.
 
@@ -599,6 +627,10 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
         own = recipes_named(part_fractions(html), library["title"])
         doc = {"version": 1, **{field: library[field] for field in ("title", *LINE_FIELDS)}}
         metadata.append((doc, source, {}, recipe_facts.read(own[0], plain) if len(own) == 1 else {}))
+    for doc, *_ in metadata:
+        doc["steps"] = page_lines.without_numbers(doc["steps"])
+    if library:
+        library["steps"] = page_lines.without_numbers(library["steps"])
     # Before matching, so a page that repeats its data reads like one that states it once.
     data = distinct(metadata)
     if library:
@@ -631,14 +663,18 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
     def add_settled(entry, card, own_facts):
         fill_in(card, entry[0], evidence["spans"], searches, taken)
         tools, unsure = page_lines.tools(evidence["spans"], [x["text"] for x in entry[0]["ingredients"]])
+        before = card["lines"]
         pairs, unclear = cleaned(entry, card, tools, said)
-        for each, shown in pairs:
-            merged, conflicts = merge(shown, each[0])
+        settled = [merge(shown, each[0]) for each, shown in pairs]
+        missing = lines_missing(entry[0], before, pairs, settled, tools, evidence["spans"])
+        for (each, shown), (merged, conflicts) in zip(pairs, settled):
             if own_facts:
                 merged.update(recipe_facts.stated(entry[0]))
             add(merged, each, locators_of(shown), conflicts, unclear)
             if unsure:
                 candidates[-1]["perhaps_tools"] = sorted(unsure)
+            if missing:
+                candidates[-1]["lines_missing"] = True
 
     for place, (doc, card) in enumerate(visible):
         if place in matched:

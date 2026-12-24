@@ -225,6 +225,121 @@ def test_a_page_without_data_or_title():
     assert untitled.steps == STEPS
 
 
+# --- No line goes missing -----------------------------------------------------
+
+def paragraphs(lines):
+    return "".join(f"<p>{each}</p>" for each in lines)
+
+
+@pytest.mark.parametrize("heads", [("Ingredients", "Directions"), ("Ingrediënten", "Bereiding"), ("Zutaten", "Zubereitung")])
+def test_what_the_page_has_and_the_import_lacks_makes_it_wait(heads):
+    def reads(told, foods=FOODS, steps=STEPS):
+        return Import(page(told, foods, steps, heads=heads))
+    assert reads(data(), paragraphs(FOODS), paragraphs(STEPS)).clear
+    assert not reads(data(steps=[MIX]), steps=paragraphs(STEPS)).clear
+    assert not reads(data(), paragraphs([*FOODS, "2 eggs"])).clear
+    assert not reads(data(), paragraphs([*FOODS, "Check that you have:", "Olive oil (1 tbsp)"])).clear
+    for told, shown in (("Bake for 20 minutes.", "Bake for 20 minutes at 180°C."), ("Open the oven door.", "Do not open the oven door.")):
+        assert not reads(data(steps=[MIX, told]), steps=[MIX, shown]).clear
+    numbered = f"<p>1. {MIX}</p><p>For the icing:</p><p>1. Whisk the sugar with the warm milk.</p>"
+    assert not reads(data(steps=[MIX]), steps=items([MIX]) + numbered).clear
+    between = items([MIX]) + "<p>Bake the bun until it is brown, then turn it.</p>" + items([BAKE])
+    assert not reads(data(), steps=between).clear
+    for named in (items([FLOUR]) + "<p>For the icing:</p>" + items([SALT]), paragraphs([FLOUR, "For the icing:", SALT])):
+        icing = reads(data(), named)
+        assert icing.sections() == [(None, FLOUR), ("For the icing:", SALT)] or not icing.clear
+
+
+def test_a_short_step_or_a_name_with_a_colon_stays():
+    for short in ("Repeat 3.", "Bake 20.", "Gas 6.", "Makes 12."):
+        steps = [MIX, short, BAKE]
+        assert Import(page(data(steps=steps), steps=steps)).steps == steps
+    counted = [MIX, "Fase 1", BAKE, "Fase 2", "Let it cool."]
+    assert Import(page(data(steps=counted), steps=counted)).steps == [MIX, BAKE, "Let it cool."]
+    first = ["Mix the dough:", "Flour first, then salt.", BAKE]
+    assert Import(page(data(steps=first), steps=first)).reasons == ["heading_as_line"]
+    after = "<h2>Nutrition</h2><ul><li>Fat 3 g</li></ul><h2>Share</h2><ul><li>Mail</li></ul>"
+    icing = Import(page(data(steps=[MIX, "For the icing:", BAKE]), steps=[MIX, "For the icing:", BAKE], after=after))
+    assert icing.sections("steps") == [(None, MIX), ("For the icing:", BAKE)]
+    foods = Import(page(data([FLOUR, "For the icing:", SALT]), [FLOUR, "For the icing:", SALT], after=after))
+    assert foods.sections() == [(None, FLOUR), ("For the icing:", SALT)]
+
+
+def test_food_in_a_second_list_below_the_tools_is_no_tool():
+    for between in ("", "<h3>For the topping</h3>"):
+        read = Import(page(data(), items(FOODS) + "<h3>Tools</h3>" + items(["Bowl"]) + between + items(["50 g sugar", "2 eggs"])))
+        assert not read.clear and "Bowl" not in read.foods
+
+
+def test_numbers_that_count_the_steps_are_no_part_of_them():
+    steps = [MIX, "Shape the dough.", "Let it rest.", BAKE]
+    for end in ("Enjoy it warm.", None):
+        numbered = [f"{n}. {each}" for n, each in enumerate(steps, 1)] + ([end] if end else [])
+        assert Import(f"<html>{data(steps=numbered)}<h1>Bun</h1></html>").steps == steps + ([end] if end else [])
+    amounts = ["1 egg goes in first.", "3 eggs go in next.", BAKE]
+    assert Import(f"<html>{data(steps=amounts)}<h1>Bun</h1></html>").steps == amounts
+
+
+def test_a_line_that_points_to_another_page_makes_the_import_wait():
+    for foods, steps in ((FOODS, [*STEPS, "For a softer bun, click here."]), ([FLOUR, "1 tsp salt (find it here)"], STEPS)):
+        assert Import(page(data(foods, steps), foods, steps)).reasons == ["heading_as_line"]
+    here = [MIX, "Fold it here and there.", BAKE]
+    assert Import(page(data(steps=here), steps=here)).clear
+
+
+# --- The words that a rule knows ----------------------------------------------
+
+@pytest.mark.parametrize("name,sure", [
+    ("Equipment", True), ("Kitchen tools", True), ("Special equipment needed", True), ("Küchengeräte", True), ("Zubehör", True),
+    ("Ustensiles", True), ("Utensilios de cocina", True), ("Attrezzatura", True), ("Keukengerei", True), ("Köksredskap", True),
+    ("Benodigdheden", None), ("Extra nodig", None), ("Ook nodig", None),
+    ("Extra", False), ("Toolbox cookies", False), ("Bowl", False), ("For the pan sauce", False), ("Matériel cake", False)])
+def test_headings_of_tools(name, sure):
+    assert bool(page_lines.TOOLS.fullmatch(name)) is bool(sure)
+    assert page_lines.names_tools(name) is (sure is not False)
+
+
+@pytest.mark.parametrize("pattern,text,holds", [
+    ("OF_THE_LIST", "Ingredients for 6 cakes", True), ("OF_THE_LIST", "Zutaten für 2 Personen", True),
+    ("OF_THE_LIST", "Ingredients of the first bowl", False), ("OF_THE_LIST", "2 cups flour for 6 cakes", False),
+    ("METHOD", "Method", True), ("METHOD", "Zubereitung", True), ("METHOD", "Bereidingswijze", True), ("METHOD", "Préparation", True),
+    ("METHOD", "Mix the dough", False), ("METHOD", "Icing", False), ("METHOD", "Preparation of the dough", False),
+    ("ADVERTISEMENT", "Advertisement", True), ("ADVERTISEMENT", "Werbung", True), ("ADVERTISEMENT", "Annonce", True),
+    ("ADVERTISEMENT", "Advertisement cookies", False), ("ADVERTISEMENT", "Bake it.", False),
+    ("FOOD", "2 eggs", True), ("FOOD", "150 g cream", True), ("FOOD", "olive oil (1 tbsp)", True),
+    ("FOOD", "serves 4", False), ("FOOD", "calories 193", False), ("FOOD", "568 (135)", False)])
+def test_what_a_whole_text_has_to_be(pattern, text, holds):
+    assert bool(getattr(page_lines, pattern).fullmatch(text)) is holds
+
+
+@pytest.mark.parametrize("text,left", [
+    ("Step 2Meanwhile, heat the oven.", "Meanwhile, heat the oven."), ("Schritt 1: Mix it.", "Mix it."),
+    ("Step 25 eggs go in.", "Step 25 eggs go in."), ("Stir 2 eggs in.", "Stir 2 eggs in.")])
+def test_a_number_glued_to_its_step(text, left):
+    assert page_lines.GLUED_NUMBER.sub("", text) == left
+
+
+@pytest.mark.parametrize("text,left", [
+    ("Bake it. Advertisement", "Bake it."), ("Bake it. Advertisement Then cool it.", "Bake it. Then cool it."),
+    ("Read the advertisement on the pack.", "Read the advertisement on the pack.")])
+def test_an_advertisement_within_a_step(text, left):
+    assert page_lines.ADVERTISEMENT.sub("", text) == left
+
+
+@pytest.mark.parametrize("text,is_time", [
+    ("20 min", True), ("Prep: 15 min.", True), ("Total time: 1 hour", True), ("1 Std. 20 Min.", True),
+    ("Rest 1 hour.", False), ("Cook 10 minutes.", False), ("Bake 20.", False), ("2 eggs, beaten", False)])
+def test_a_time_beside_the_steps(text, is_time):
+    assert page_lines._is_time(text) is is_time
+
+
+@pytest.mark.parametrize("text,is_amount", [
+    ("200 g", True), ("1 1/2 cups", True), ("about 3", True), ("2 (400 g)", True), ("2 x 400 g", True), ("1–2 tbsp", True),
+    ("flour", False), ("200 g plain white flour", False), ("a pinch", False)])
+def test_an_amount_alone(text, is_amount):
+    assert page_lines._is_amount(text) is is_amount
+
+
 # --- Sections -----------------------------------------------------------------
 
 def test_section_names_stay_on_their_lines():
@@ -248,7 +363,7 @@ def test_section_names_stay_on_their_lines():
 
 
 def test_a_line_that_is_none_makes_the_import_wait():
-    for last, code in (("Looking for more buns?", "heading_as_line"), ("To make the icing", "heading_as_line"), ("6-8 weeks.", "line_without_words")):
+    for last, code in (("Looking for more buns?", "heading_as_line"), ("To make the icing", "heading_as_line"), ("3-4 hours.", "line_without_words")):
         read = Import(page(data(steps=[MIX, BAKE, last]), steps=[MIX, BAKE, last]))
         assert code in read.reasons, last
         assert MIX in read.steps
@@ -324,6 +439,11 @@ def test_a_hostile_page_is_read_in_time():
 
 
 # --- Credentials --------------------------------------------------------------
+
+def test_a_value_in_a_style_is_no_selector():
+    with pytest.raises(ValueError, match="credential"):
+        capture.check_secrets('<style>.show-password::after{content:"hunter2hunter2"}</style>', "text/html")
+
 
 def uploaded(extra):
     return page(data(), after=extra)
