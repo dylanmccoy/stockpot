@@ -326,7 +326,7 @@ def take_back(c, actor, operation_id, identity, reason, tracking):
 def tracking_changed_since(c, household, foods, moment):
     """Whether one of these foods was tracked another way since. An untracked food has no entry to count from."""
     return one(c, """SELECT id FROM stock_changes WHERE household_id=:h AND action='mode' AND created_at>=:moment
-        AND food_id IN (SELECT value FROM json_each(:foods))""", h=household, moment=moment, foods=encode(sorted(foods))) is not None
+        AND food_id IN (SELECT value FROM json_each(:foods))""", h=household, moment=moment, foods=encode(foods)) is not None
 
 
 # Said when an older change can no longer be undone.

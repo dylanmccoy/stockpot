@@ -198,14 +198,10 @@ def undo(engine, actor, purchase, payload):
 
 def _protections(c, household, row, tracking) -> set[stock.Protection]:
     """Everything that happened to the food of a bought item since."""
-    foods = {row["food_id"]}
-    found: set[stock.Protection] = set()
+    # The item's own food and each one it is merged into. A merge that ended since names one of them.
+    foods = food_redirects.path(tracking.redirects, row["food_id"])
     entry = stock.entry(c, household, row["stock_change_id"]) if row["stock_change_id"] else None
-    if entry:
-        # Once an earlier merge is undone, the item's own food no longer leads to the one that was credited.
-        foods.add(entry["food_id"])
-        found |= stock.protection(c, household, entry["id"], tracking)
-    foods = {each for food in foods for each in food_redirects.path(tracking.redirects, food)}
+    found = stock.protection(c, household, entry["id"], tracking) if entry else set()
     if entry is None and stock.tracking_changed_since(c, household, foods, row["received_at"]):
         found.add("tracking_changed")
     # Both tables have the last stock entry from before them, which needs no clock. An item without one has only the time.
@@ -213,7 +209,7 @@ def _protections(c, household, row, tracking) -> set[stock.Protection]:
             WHERE m.household_id=:h AND EXISTS (SELECT 1 FROM json_each(:foods) WHERE value IN (m.source_id,m.survivor_id))
             AND (CASE WHEN :sequence IS NULL THEN m.created_at>=:at OR u.created_at>=:at
                 ELSE m.stock_sequence>=:sequence OR u.stock_sequence>=:sequence END)""",
-            h=household, foods=encode(sorted(foods)), at=row["received_at"], sequence=entry and entry["sequence"]):
+            h=household, foods=encode(foods), at=row["received_at"], sequence=entry and entry["sequence"]):
         found.add("merged")
     return found
 
