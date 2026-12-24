@@ -24,12 +24,16 @@ export type CookSessionSummary = {
   meal_name: string | null;
   dish_titles: string[];
 };
+/** One step of one dish or batch. */
+export type ScopedStep = { scope_id: string; step_id: string };
 /** One action of one dish or batch. */
 export type ScopedAction = { scope_id: string; action_id: string };
 /** A timer that has not ended. It has a deadline while it runs and the seconds left while paused. */
 export type Timer = {
   id: string;
   label: string;
+  /** What it times: a step, an action or neither. Never both. */
+  step: ScopedStep | null;
   action: ScopedAction | null;
   duration_seconds: number;
   state: "running" | "paused";

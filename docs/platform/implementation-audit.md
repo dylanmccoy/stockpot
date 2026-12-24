@@ -46,6 +46,7 @@ The counts include the screen rules at the end of each screen ticket.
 | [B08](tickets/B08.md) · Stock levels in one tap, and undo without a reason | Guided | 7 | Find every place that reads a level, and prove that half and full count as available. |
 | [U01](tickets/U01.md) · React 19 | Guided | 2 | Show that no screen changed, in v1 too. |
 | [B03A](tickets/B03A.md) · Match foods when a recipe is saved | Expert | 6 | Never record an automatic food as the cook’s choice, and never touch a reading without the mark. |
+| [B13](tickets/B13.md) · Read more ingredient lines with a checked backup | Guided | 11 | Show no wrong amount or food on lines neither parser was tuned on. Keep the rules as the only judge of a model’s answer. |
 | [U02](tickets/U02.md) · One theme and one set of parts | Expert | 13 | Change one theme value and see it everywhere, while old screens, print and v1 look the same. |
 | [B03B](tickets/B03B.md) · Save an import in one press | Expert | 9 | Save a clean import once under a race. Undo removes everything or refuses. |
 | [B07](tickets/B07.md) · Start a timer from a step, and follow a cook from any page | Expert | 11 | Start the cook and its timer together or not at all. Race two people, and never guess the minutes left. |

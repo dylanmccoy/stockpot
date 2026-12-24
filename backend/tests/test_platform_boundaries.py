@@ -16,6 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 # the owner. Add a reader only if the owner cannot answer, and say why in the PR.
 OWNED = {
     "cook_plans": ("cook_plan", {"history"}),
+    # The mode is a display choice, so no other answer may depend on it.
+    "interface_preferences": ("view_preferences", set()),
     "operations": ("operations", set()),
     "owned_jobs": ("owned_jobs", {"challenge_cases", "conversion_generate", "evaluation_queue", "food_resolution",
                                   "recognition", "span_resolution"}),
