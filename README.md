@@ -86,7 +86,7 @@ dependencies and caches them:
   ticket check.
 - **frontend** — `npm run test:run`.
 - **frontend-checks** — `npm run lint`, `npm run format:check`,
-  `npm run build` and the platform build.
+  `npm run api:check`, `npm run build` and the platform build.
 - **platform-browser** — the platform Playwright suite in five shards.
 - **integration** — `npm run test:integration`, in two shards.
   - The real-backend Playwright suite: real SPA + real FastAPI process through

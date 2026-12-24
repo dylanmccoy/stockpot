@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import type { Body } from "./api";
 import type { PlannedPart } from "./cookSessionApi";
 import {
   newDishId,
@@ -161,7 +162,7 @@ export function planAsDish(
       ]),
     ),
     component_choices: plan.component_choices ?? [],
-  };
+  } satisfies Body<"Dish">;
 }
 
 const NOT_READY: Record<string, string> = {
@@ -223,7 +224,7 @@ export function StartFromPlan({
   const reviewed = !blocked && review?.plan === at ? review : null;
   const work = () =>
     run(async () => {
-      const body = {
+      const body: PreviewBody = {
         multiplier: "1",
         dishes: [planAsDish(dishId.current, recipe.id, plan)],
       };

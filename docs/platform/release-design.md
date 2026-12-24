@@ -71,6 +71,7 @@ When files disagree, the one named for that screen wins.
 ## Rules for every ticket
 
 - Another household’s recipes, cooks, stock and list never count or show.
+- A ticket that rebuilds a screen [describes the replies](implementation.md#types-of-the-api) which that screen reads.
 - New modules go in the backend map. Only `owned_jobs.py` writes its table.
 - Each screen ticket from U02 on repeats the screen rules that apply to it as its last acceptance lines. A ticket without a design file uses only the shared parts.
 - Keep native selects. Tests find controls by role and name, so change a test only where the wording or the place changed on purpose.

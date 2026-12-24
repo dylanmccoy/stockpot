@@ -6,6 +6,7 @@ import {
   request,
   requestImage,
   sessionFetch,
+  type Body,
   type Document,
 } from "./api";
 import {
@@ -255,4 +256,20 @@ test("an unchanged value follows the latest revision when a draft is kept", () =
   expect(
     reconcileDraftWithLatest({ ...base, servings: null }, latest, base),
   ).toMatchObject({ servings: null });
+});
+
+test("a body leaves out what has a default on the server", () => {
+  const amount = { value: "1", unit: "cup" };
+  const body: Body<"ObservationInput"> = {
+    food: "Flour",
+    convention: "metric",
+    context: "level",
+    source: "kitchen scale",
+    from_amount: amount,
+    to_amount: amount,
+    certainty: "exact",
+    provenance: "measured",
+  };
+  // It has a default on the server. The type check fails above if the client had to send it.
+  expect(body.state).toBeUndefined();
 });
