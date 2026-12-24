@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { Button } from "./parts/Button";
+import { Input } from "./parts/Field";
+import { Problem, Section } from "./parts/Section";
+import { Loading } from "./parts/States";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
-import "./AccountPanel.css";
 
 type OpenCode = {
   id: string;
@@ -18,24 +21,14 @@ const makeCode = () =>
     (byte) => ALPHABET[byte % ALPHABET.length],
   ).join("");
 const inGroups = (code: string) => code.match(/.{4}/g)!.join("-");
-const when = (raw: string) => new Date(raw).toLocaleString();
+const time = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+const when = (raw: string) => time.format(new Date(raw));
 
-/** Who is signed in, their password and the join codes of the household. */
-export function AccountPanel({ onClose }: { onClose: () => void }) {
-  return (
-    <section aria-label="Account" className="account-panel">
-      <h2>Account</h2>
-      <button type="button" onClick={onClose}>
-        Back to library
-      </button>
-      <SignedInAs />
-      <JoinCodes />
-      <ChangePassword />
-    </section>
-  );
-}
-
-function SignedInAs() {
+/** Who is signed in. Signing out waits for nothing, and nothing that loads moves it. */
+export function Account({ onSignOut }: { onSignOut: () => void }) {
   const { read, run, busy, error } = usePanelRequest();
   const [username, setUsername] = useState("");
   const load = () =>
@@ -46,24 +39,35 @@ function SignedInAs() {
   useEffect(() => {
     void load();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!error) return <p>{username && `Signed in as ${username}.`}</p>;
   return (
-    <>
-      <p role="alert">{error}</p>
-      <button type="button" disabled={busy} onClick={() => void load()}>
-        Load account again
-      </button>
-    </>
+    <Section title="Account">
+      <Button onClick={onSignOut}>Sign out</Button>
+      {error ? (
+        <>
+          <Problem>{error}</Problem>
+          <Button busy={busy && "Loading…"} onClick={() => void load()}>
+            Load account again
+          </Button>
+        </>
+      ) : (
+        <p role="status">
+          {username ? `Signed in as ${username}.` : "Loading your account…"}
+        </p>
+      )}
+    </Section>
   );
 }
 
-function JoinCodes() {
+/** How someone else joins the household. */
+export function JoinCodes() {
   const { read, write, run, busy, error } = usePanelRequest();
   const [open, setOpen] = useState<OpenCode[] | null>(null);
   const [made, setMade] = useState<NewCode | null>(null);
   /** The list was read since `made`, and no longer has it. */
   const [gone, setGone] = useState(false);
   const [message, setMessage] = useState("");
+  /** What was pressed last: a code's ID, or what the button does. */
+  const [doing, setDoing] = useState("");
   // Sent and not answered. The next press asks for the same one again.
   const unanswered = useRef("");
   // The ID of `made`, for the read that follows at once.
@@ -92,6 +96,7 @@ function JoinCodes() {
 
   const make = () =>
     run(async () => {
+      setDoing("make");
       setMessage("");
       unanswered.current ||= makeCode();
       try {
@@ -112,6 +117,7 @@ function JoinCodes() {
 
   const cancel = ({ id }: OpenCode) =>
     run(async () => {
+      setDoing(id);
       setMessage("");
       let ended = "Join code cancelled.";
       try {
@@ -132,38 +138,46 @@ function JoinCodes() {
     });
 
   return (
-    <section aria-labelledby="join-codes">
-      <h3 id="join-codes" ref={heading} tabIndex={-1}>
-        Join codes
-      </h3>
+    <Section title="Join codes" headingRef={heading}>
       <p>
         A join code adds one person to this household. They see its recipes,
         stock and meals. It works once, for 24 hours.
       </p>
-      <button type="button" disabled={busy} onClick={() => void make()}>
+      <Button
+        disabled={busy}
+        busy={busy && doing === "make" && "Making a code…"}
+        onClick={() => void make()}
+      >
         Make a join code
-      </button>
+      </Button>
       {error && (
         <>
-          <p role="alert">{error}</p>
+          <Problem>{error}</Problem>
           {!open && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run(load)}
+            <Button
+              busy={busy && "Loading…"}
+              onClick={() =>
+                void run(() => {
+                  setDoing("load");
+                  return load();
+                })
+              }
             >
               Load join codes again
-            </button>
+            </Button>
           )}
         </>
       )}
-      <div role="status">
+      <div role="status" className="grid gap-2 empty:hidden">
         {message && <p>{message}</p>}
         {made && gone && <p>The code you made here is no longer open.</p>}
         {made && !gone && (
           <>
             <p>
-              New join code: <strong>{inGroups(made.code)}</strong>
+              New join code:{" "}
+              <strong className="text-xl font-bold">
+                {inGroups(made.code)}
+              </strong>
             </p>
             <p>
               Expires {when(made.expires_at)}. Write it down or send it now. It
@@ -172,30 +186,38 @@ function JoinCodes() {
           </>
         )}
       </div>
-      {open && !open.length && <p>No join code is open.</p>}
+      {!open && !error && <Loading words="Loading the open codes…" />}
+      {open && !open.length && (
+        <p className="text-quiet">No join code is open.</p>
+      )}
       {!!open?.length && (
-        <ul aria-label="Open join codes">
+        <ul aria-label="Open join codes" className="grid w-full gap-3">
           {open.map((code) => (
-            <li key={code.id}>
-              Made by {code.created_by}, {when(code.created_at)}. Expires{" "}
-              {when(code.expires_at)}.
-              <button
-                type="button"
+            <li
+              key={code.id}
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3"
+            >
+              <span>
+                Made by {code.created_by}, {when(code.created_at)}. Expires{" "}
+                {when(code.expires_at)}.
+              </span>
+              <Button
                 disabled={busy}
+                busy={busy && doing === code.id && "Cancelling…"}
                 aria-label={`Cancel code made by ${code.created_by}, ${when(code.created_at)}`}
                 onClick={() => void cancel(code)}
               >
                 Cancel code
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </Section>
   );
 }
 
-function ChangePassword() {
+export function ChangePassword() {
   const { write, run, busy, error } = usePanelRequest();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -210,27 +232,27 @@ function ChangePassword() {
       setSaved(true);
     });
   return (
-    <form
-      aria-labelledby="change-password"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void change();
-      }}
-    >
-      <h3 id="change-password">Change password</h3>
-      <label>
-        Current password
-        <input
+    <Section title="Change password">
+      <form
+        aria-label="Change password"
+        className="grid w-full justify-items-start gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void change();
+        }}
+      >
+        <Input
+          label="Current password"
+          className="w-full"
           required
           type="password"
           autoComplete="current-password"
           value={current}
           onChange={(e) => setCurrent(e.target.value)}
         />
-      </label>
-      <label>
-        New password (8 to 128 characters)
-        <input
+        <Input
+          label="New password (8 to 128 characters)"
+          className="w-full"
           required
           type="password"
           autoComplete="new-password"
@@ -239,12 +261,15 @@ function ChangePassword() {
           value={next}
           onChange={(e) => setNext(e.target.value)}
         />
-      </label>
-      <button disabled={busy}>Change password</button>
-      {error && <p role="alert">{error}</p>}
-      <p role="status">
-        {saved && "Password changed. Your other devices have to sign in again."}
-      </p>
-    </form>
+        <Button type="submit" busy={busy && "Changing…"}>
+          Change password
+        </Button>
+        {error && <Problem>{error}</Problem>}
+        <p role="status" className="empty:hidden">
+          {saved &&
+            "Password changed. Your other devices have to sign in again."}
+        </p>
+      </form>
+    </Section>
   );
 }

@@ -12,6 +12,7 @@ import { Loading } from "../parts/States";
 import { PromoteGroup } from "../PromoteGroup";
 import { RecipeEditor } from "../RecipeEditor";
 import type { EditRequest } from "../RecipePage";
+import { sameValue } from "../draftMerge";
 import { usePanelRequest, whyRefused } from "../usePanelRequest";
 import {
   dropConfirmed,
@@ -19,6 +20,7 @@ import {
   useRecoverableDraft,
   type DraftKind,
 } from "../useRecoverableDraft";
+import { useModeOnPage } from "./mode";
 import { useVisit } from "./visit";
 
 const empty = (): Document => ({
@@ -37,7 +39,17 @@ const empty = (): Document => ({
 });
 
 /** A new recipe has no record yet, so its draft starts from null. */
-type Draft = { document: Document; reason: string };
+type Draft = {
+  document: Document;
+  reason: string;
+  /** This save leaves the diagram unfinished. Each press decides it anew. */
+  unfinished?: true;
+};
+/** The document as the server gets it. */
+const asSent = ({ document, unfinished }: Draft): Document =>
+  unfinished && document.engineering
+    ? { ...document, engineering: { ...document.engineering, complete: false } }
+    : document;
 type Kind = DraftKind<Recipe | null, Draft>;
 const recipeDraft: Omit<Kind, "send"> = {
   scope: (recipe) => "recipe:" + (recipe?.id ?? "new"),
@@ -47,10 +59,16 @@ const recipeDraft: Omit<Kind, "send"> = {
     reason: "",
   }),
   prepare: (draft) => ({ ...draft, document: prepareDraft(draft.document) }),
-  adopt: (draft, sent, saved) => ({
-    ...draft,
-    document: adoptIdentities(draft.document, sent.document, saved.document),
-  }),
+  adopt: (draft, sent, saved) => {
+    const marked = { ...draft, unfinished: sent.unfinished };
+    // Another press only took the mark away. That is no later edit.
+    if (sameValue(marked, sent)) return saved;
+    return {
+      ...draft,
+      document: adoptIdentities(asSent(marked), sent.document, saved.document),
+      unfinished: undefined,
+    };
+  },
   merge: (draft, latest, base) => ({
     ...draft,
     document: reconcileDraftWithLatest(
@@ -109,6 +127,9 @@ export function RecipeDraft({
     setError,
   } = usePanelRequest();
   const { update } = useVisit();
+  const { dev, waiting } = useModeOnPage();
+  /** The save was refused only because the finished diagram no longer fits what was typed. */
+  const [unfit, setUnfit] = useState(false);
   const draft = useRecoverableDraft<Recipe | null, Draft>({
     ...recipeDraft,
     send: ({ id, revision, value }, saved) =>
@@ -117,7 +138,7 @@ export function RecipeDraft({
         saved ? "PUT" : "POST",
         {
           operation_id: id,
-          document: value.document,
+          document: asSent(value),
           ...(value.reason ? { reason: value.reason } : {}),
           base_revision: saved ? revision : null,
         },
@@ -132,6 +153,8 @@ export function RecipeDraft({
   const document = draft.value?.document ?? null;
   const changed = useRef(draft.changed);
   changed.current = draft.changed;
+  const newest = useRef(draft.value);
+  newest.current = draft.value;
 
   const run = (action: () => Promise<void>) =>
     runOnce(async () => {
@@ -156,7 +179,7 @@ export function RecipeDraft({
     if (confirming) void run(async () => void (await confirming));
     if (unsettled) {
       setChecking(true);
-      void run(saveAndClose).finally(() => setChecking(false));
+      void run(() => saveAndClose()).finally(() => setChecking(false));
     }
     // A late reply must find no draft open here.
     return draft.close;
@@ -164,14 +187,17 @@ export function RecipeDraft({
 
   const [focus, setFocus] = useState(request?.focus ?? null);
   useEffect(() => {
-    if (!document || focus === null) return;
+    if (!document || waiting || focus === null) return;
     window.document.getElementById("ingredient-edit-" + focus)?.focus();
     setFocus(null);
-  }, [document, focus]);
+  }, [document, waiting, focus]);
 
   /** Resolves to what was saved, unless later changes are still waiting or the page was left. */
-  async function save() {
+  async function save(unfinished?: true) {
     checkOpenText();
+    setUnfit(false);
+    if (unfinished || newest.current?.unfinished)
+      draft.change({ ...newest.current!, unfinished });
     // After a lost reply someone else may have saved as well, so a person compares.
     const compare = draft.unconfirmed;
     let outcome: Awaited<ReturnType<typeof draft.save>>;
@@ -179,9 +205,16 @@ export function RecipeDraft({
       outcome = await draft.save();
     } catch (failed) {
       if (edited && whyRefused(failed)?.stale) {
-        const latest = await read<Recipe>("/recipes/" + edited.id);
+        // That it changed matters more than why the newest one could not load.
+        const latest = await read<Recipe>("/recipes/" + edited.id).catch(
+          (e) => {
+            if (e instanceof TypeError) update({ cutOff: true });
+            return null;
+          },
+        );
         if (latest) draft.review(latest);
       }
+      setUnfit(whyRefused(failed)?.code === "diagram_does_not_fit");
       throw failed;
     }
     if (!outcome?.saved) return null;
@@ -193,8 +226,8 @@ export function RecipeDraft({
     if (!open || recipe) onSaved(saved!, outcome.edited || open);
     return outcome.edited || open ? null : saved;
   }
-  async function saveAndClose() {
-    const saved = await save();
+  async function saveAndClose(unfinished?: true) {
+    const saved = await save(unfinished);
     if (saved) onDone(saved);
   }
   async function saveAndStay() {
@@ -219,17 +252,41 @@ export function RecipeDraft({
     onSaved(latest, false);
   }
 
-  if (!draft.value || checking)
+  if (!draft.value || checking || waiting)
     return (
       <>
         {error && <p role="alert">{error}</p>}
-        <Loading words="Checking your last save…" />
+        <Loading
+          words={
+            draft.value && !checking
+              ? "Loading the editor…"
+              : "Checking your last save…"
+          }
+        />
       </>
     );
   const { reason } = draft.value;
+  const graph = draft.value.document.engineering;
   return (
     <>
       {error && <p role="alert">{error}</p>}
+      {error && unfit && !dev && graph?.complete && (
+        <div>
+          <p>
+            The diagram of this recipe does not fit your changes. You can
+            correct it in dev mode, which is in Settings. Your changes stay here
+            meanwhile. Or save now and leave the diagram unfinished. The recipe
+            then shows as text.
+          </p>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void run(() => saveAndClose(true))}
+          >
+            Save with an unfinished diagram
+          </button>
+        </div>
+      )}
       <RecipeEditor
         recipe={edited}
         document={draft.value.document}
@@ -254,7 +311,10 @@ export function RecipeDraft({
             onReload={() => void run(reloadParent)}
           />
         }
-        onChange={(next) => draft.change({ document: next, reason })}
+        onChange={(next) => {
+          setUnfit(false);
+          draft.change({ document: next, reason });
+        }}
         onReason={(next) =>
           draft.change({ document: draft.value!.document, reason: next })
         }
@@ -265,7 +325,7 @@ export function RecipeDraft({
           setError("");
           onSaved(latest, true);
         }}
-        onSave={() => void run(saveAndClose)}
+        onSave={() => void run(() => saveAndClose())}
         onCancel={() => {
           draft.discard();
           onDone(null);

@@ -24,16 +24,30 @@ const PLACES = [
   ["Stock", "/stock"],
 ];
 
+const MenuLink = ({
+  name,
+  address,
+  className = "",
+}: {
+  name: string;
+  address: string;
+  className?: string;
+}) => (
+  <NavLink
+    to={address}
+    className={
+      "flex min-h-11 items-center px-1 font-medium underline-offset-8 decoration-3 hover:underline aria-[current]:font-bold aria-[current]:underline " +
+      className
+    }
+  >
+    {name}
+  </NavLink>
+);
+
 const Places = ({ className }: { className: string }) => (
   <nav data-ui aria-label="Pages" className={className}>
     {PLACES.map(([name, address]) => (
-      <NavLink
-        key={address}
-        to={address}
-        className="flex min-h-11 items-center px-1 font-medium underline-offset-8 decoration-3 hover:underline aria-[current]:font-bold aria-[current]:underline"
-      >
-        {name}
-      </NavLink>
+      <MenuLink key={address} name={name} address={address} />
     ))}
   </nav>
 );
@@ -111,13 +125,7 @@ function useRoomBelow() {
 }
 
 /** What stays around every page: the menu, a cook that runs, a lost connection and messages. */
-export function Frame({
-  onSignOut,
-  children,
-}: {
-  onSignOut: () => void;
-  children: ReactNode;
-}) {
+export function Frame({ children }: { children: ReactNode }) {
   const { kitchenFor, cutOff } = useVisit();
   const { key, pathname } = useLocation();
   const opened = useNavigationType() !== "POP";
@@ -146,9 +154,7 @@ export function Frame({
             Stockpot
           </Link>
           {desktop && <Places className="flex flex-wrap gap-x-4" />}
-          <Button look="bare" className="ml-auto" onClick={onSignOut}>
-            Sign out
-          </Button>
+          <MenuLink name="Settings" address="/settings" className="ml-auto" />
         </header>
       )}
       {(offline || cutOff) && <CutOff />}

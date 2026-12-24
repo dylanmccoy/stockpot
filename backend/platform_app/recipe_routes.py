@@ -52,7 +52,8 @@ def install(app, authenticate, engine):
     def get_recipe(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)
-        return {**recipe, "scale": scale, "step_details": step_details.read(recipe["document"], scale)}
+            said = recipe_summaries.last_said(connection, actor["household_id"], recipe_id)
+        return {**recipe, **said, "scale": scale, "step_details": step_details.read(recipe["document"], scale)}
 
     @app.post("/api/recipes", status_code=201)
     def create_recipe(payload: Save, actor=Depends(authenticate)):

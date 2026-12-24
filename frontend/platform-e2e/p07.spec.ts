@@ -111,6 +111,8 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await expect(page.getByText("Choose a value for: Ingredients")).toBeVisible();
 
   // Keyboard only: focus the household choice for ingredients, select it with Space, then move on.
+  // The proposal reads before the controls of the page appear, and a hidden one takes no focus.
+  await expect(review.getByLabel("Keep household").first()).toBeVisible();
   await review.getByLabel("Keep household").first().focus();
   await page.keyboard.press("Space");
   await expect(review.getByLabel("Keep household").first()).toBeChecked();

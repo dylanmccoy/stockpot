@@ -110,7 +110,7 @@ $task = @{ Distro = "Ubuntu"; Installation = "/home/you/.local/share/stockpot-ho
 ## Two accounts
 
 1. Open `http://127.0.0.1:8010`. Register the first person with the registration code.
-2. Under **Account**, make a join code. On the sign-in page the second person enters it as **Join code**. Both now share one household.
+2. Under **Settings**, make a join code. On the sign-in page the second person enters it as **Join code**. Both now share one household.
 3. Close registration: delete the registration code from the operator file, then
 
    ```sh

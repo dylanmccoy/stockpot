@@ -6,7 +6,7 @@ import {
   type Page,
 } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { test, openLibrary } from "./fixtures";
+import { test, openLibrary, devMode } from "./fixtures";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
@@ -87,6 +87,7 @@ async function seed(page: Page, request: APIRequestContext, heat = true) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
+  await devMode(page);
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
   );

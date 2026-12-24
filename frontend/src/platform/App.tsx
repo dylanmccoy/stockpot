@@ -11,8 +11,12 @@ import { request, revokeSignIn, SessionChangedError } from "./api";
 import { clearPrivateDrafts } from "./draftStorage";
 import { forgetMealDrafts } from "./mealDrafts";
 import { Frame } from "./pages/Frame";
+import { ModeProvider } from "./pages/mode";
 import { Pages } from "./pages/Pages";
 import { VisitProvider } from "./pages/visit";
+import { Band } from "./parts/Band";
+import { Problem } from "./parts/Section";
+import { useDeviceTheme } from "./parts/useDeviceTheme";
 import { SignIn, type SignInInput } from "./SignIn";
 import {
   endSignIn,
@@ -65,22 +69,24 @@ export function App() {
   );
 
   /** Clears this browser at once. A server out of reach may take minutes to say so. */
-  function signOut() {
+  const signOut = useCallback(() => {
     // Another tab ended this sign-in first, so this one only follows it.
     if (outOfDate()) return followSoon();
     const revoked = revokeSignIn(tabToken()!);
     changePerson(endSignIn, { revoked });
-  }
+  }, [changePerson]);
   return (
     <BrowserRouter
       future={{ v7_startTransition: false, v7_relativeSplatPath: true }}
     >
       {tabToken() ? (
         <SignOutContext.Provider key={visit.number} value={expire}>
-          <VisitProvider>
-            <Frame onSignOut={signOut}>
-              <Pages />
-            </Frame>
+          <VisitProvider signOut={signOut}>
+            <ModeProvider>
+              <Frame>
+                <Pages />
+              </Frame>
+            </ModeProvider>
           </VisitProvider>
         </SignOutContext.Provider>
       ) : (
@@ -103,6 +109,7 @@ function SignedOut({
 }) {
   const [error, setError] = useState(opening.error);
   const [busy, setBusy] = useState(false);
+  useDeviceTheme();
   const running = useRef(false);
   useEffect(() => {
     window.document.title = "Sign in · Stockpot";
@@ -143,10 +150,12 @@ function SignedOut({
     }
   }
   return (
-    <main>
-      <h1>Stockpot</h1>
-      {error && <p role="alert">{error}</p>}
-      <SignIn busy={busy} onSignIn={(input) => void signIn(input)} />
+    <main data-ui>
+      <Band title="Stockpot" />
+      <div className="mx-auto grid max-w-text gap-4 px-4 py-5">
+        {error && <Problem>{error}</Problem>}
+        <SignIn busy={busy} onSignIn={(input) => void signIn(input)} />
+      </div>
     </main>
   );
 }

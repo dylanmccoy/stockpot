@@ -3,7 +3,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
-import { openLibrary } from "./fixtures";
+import { openLibrary, devMode } from "./fixtures";
 
 const shots = process.env.E02A1_SHOTS;
 
@@ -117,6 +117,7 @@ async function signUp(page: Page, name: string) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
+  await devMode(page);
   return page.evaluate(() => sessionStorage.getItem("platform-token"));
 }
 
