@@ -241,3 +241,19 @@ def change_password(engine, actor, token, payload):
                 user=actor["id"], current=secret_hash(token))
         return {"ok": True}
     return operations.run(engine, actor, payload.operation_id, "account.password", request, change, about=[])
+
+
+class UnknownUser(Exception):
+    """Nobody has this username."""
+
+
+def reset_password(engine, username, password):
+    """Set a password for someone who forgot theirs, and end all of their sessions. For the operator only."""
+    hashed = passwords.hash(password)
+    with write_transaction(engine) as connection:
+        user = one(connection, "SELECT id, username FROM users WHERE username = :username", username=username)
+        if not user:
+            raise UnknownUser
+        execute(connection, "UPDATE users SET password_hash = :hash WHERE id = :id", hash=hashed, id=user["id"])
+        ended = execute(connection, "DELETE FROM sessions WHERE user_id = :user", user=user["id"]).rowcount
+    return {"username": user["username"], "sessions_ended": ended}

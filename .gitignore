@@ -40,3 +40,6 @@ frontend/dist-platform/
 frontend/e02a2-shots/
 # Screenshots for visual review. Playwright empties test-results/ on every run
 frontend/shots/
+
+# Written into each release: the commit it was built from
+backend/BUILD

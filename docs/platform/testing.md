@@ -23,15 +23,16 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
 
 ### Fixture rules
 
-- For [S18–S20](acceptance.md#shared-criteria), create an unused file, seed it via public operations and reopen that same file. Restore its backup to a second unused path. An empty replacement cannot prove restart. Reuse the [F02](tickets/F02.md) setup and keep feature assertions in the owning suite. Use current feature definitions and synthetic data, never older database dumps.
+- For [S18–S20](acceptance.md#shared-criteria), create an unused file, seed it via public operations and reopen that same file. Restore its backup to a second unused path. An empty replacement cannot prove restart. Reuse the [F02](tickets/F02.md) setup and keep feature assertions in the owning suite. Use current feature definitions and synthetic data, never older database dumps. For a [schema change](implementation.md#schema-changes) also move an older file.
 
 - `platform_app.database.open_database(path)` creates or checks a file without the
   app. `create_platform_backup(path, folder)` then `stage_restore(manifest_path, target)`
-  covers recovery. Both apply the startup check. Compare `platform_db_version` with
+  covers recovery. Both check the complete definitions and also take [earlier versions](implementation.md#schema-changes). Compare `platform_db_version` with
   the manifest, never with a literal.
 - A temporary failure trigger makes a file incompatible. Drop it before a backup or restart.
 - `PLATFORM_TEST_PROVIDER=off` starts the [browser server](../../backend/tests/platform_browser_server.py)
   with no provider or worker.
+- [later_build.py](../../backend/tests/later_build.py) turns a test or a process into a build with a later schema version.
 - For a test-only table, `monkeypatch.setattr(database, "FEATURES", (*database.FEATURES, Feature(…)))`.
   See [F03](../../backend/tests/test_platform_f03.py). `populate` there saves one household
   across groceries, cooks, preferences, links, proposals and jobs.
