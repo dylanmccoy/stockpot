@@ -333,7 +333,9 @@ test.describe("on a phone", () => {
   });
 });
 
-test("the contrast helper fails in light and in dark", async ({ page }) => {
+test("the contrast helper refuses poor contrast in light and in dark", async ({
+  page,
+}) => {
   await open(page);
   // The accent on the band, 4.37:1, small and at 20 px bold.
   for (const size of ["font-size: 16px", "font: bold 20px sans-serif"])
@@ -362,7 +364,7 @@ test("the contrast helper fails in light and in dark", async ({ page }) => {
     }
 });
 
-test("the contrast helper fails on words that axe leaves open", async ({ page }) => {
+test("the contrast helper reports what axe leaves open", async ({ page }) => {
   await open(page);
   for (const [style, words] of [
     ["color: #fff; background: #fff", "Words"],
