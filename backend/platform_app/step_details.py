@@ -93,7 +93,7 @@ class _Reader:
         if unreadable(self.step["text"]):
             return _Step(self.step["id"], self.text, [], [], {}, self.everyone, self.everyone, self.everyone, False)
         amounts = [found for each in written(self.text) if (found := self._place(each))]
-        self._parts()
+        self._parts({amount.start: identity for amount, identity in amounts if identity})
         self._conditions()
         named = {}
         for mention in self.mentions:
@@ -178,7 +178,7 @@ class _Reader:
         return any(choice["amount"].get("unit") in (None, "unit", "dozen") and (choice["amount"].get("value") or choice["amount"].get("min"))
                    for requirement in reading.get("requirements") or [] for choice in requirement["choices"])
 
-    def _parts(self):
+    def _parts(self, tied):
         """"Half the butter", "Reserve some": what takes a part, or more, of an ingredient."""
         inside = {index for mention in self.mentions for index in range(mention.first, mention.last + 1)}
         for index, word in enumerate(self.said):
@@ -190,6 +190,11 @@ class _Reader:
             wait = bisect_left(self.waits, (word.end, 0))
             if (wait < len(self.waits) and not self.prose[word.end:self.waits[wait][0]].strip()) or (last in ("in", "into", "by") and word.text not in ("some", "several", "enough", "few")) or "-" in around or (
                     word.text == "enough" and last in _ENOUGH):
+                continue
+            # "The remaining 1 tbsp oil" is an amount of its own.
+            following = re.compile(r"\s*").match(self.prose, word.end)
+            if following and following.end() in tied:
+                self.unsure.add(tied[following.end()])
                 continue
             target, stopped = self._after(index + 1, _PART_OF, near=False)
             if target:
@@ -285,14 +290,14 @@ class _Drawn:
         self.sound = bool(self.stated and (not self.total or states_line(self.total, self.line, convention)))
         self.shares = {}  # Step to (amount before scaling, scaled amount).
         if self.sound and self.total:
-            self._divide(graph, inputs, recipe_factor(self.line, self.inputs, self.total, multiplier, convention))
+            self._divide(graph, inputs, self.total, recipe_factor(self.line, self.inputs, self.total, multiplier, convention))
 
-    def _divide(self, graph, inputs, usual):
-        total = Fraction(self.total["quantity"])
+    def _divide(self, graph, inputs, stated, usual):
+        total = Fraction(stated["quantity"])
         before = [allocated(each, total) for each in self.inputs]
         left = total - sum((amount for amount in before if amount is not None), Fraction())
         before = [left if each.get("remainder") else amount for each, amount in zip(self.inputs, before)]
-        alone = {"complete": graph["complete"], "totals": [self.total],
+        alone = {"complete": graph["complete"], "totals": [stated],
                  "actions": [{"id": str(n), "inputs": [each], "outputs": []} for n, each in enumerate(self.inputs)]}
         try:
             after = [each["resolved_quantity"] for each in resolved_inputs(

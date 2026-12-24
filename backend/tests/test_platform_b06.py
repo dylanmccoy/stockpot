@@ -213,6 +213,7 @@ def test_one_of_several_gives_no_amount():
     assert own(["3 eggs"], ["Crack an egg into the pan"]) == [{"i0": None}]
     assert own(["3 eggs"], ["Add the egg"]) == [{"i0": None}]
     assert own(["1 egg"], ["Add the egg"]) == [{"i0": "1"}]
+    assert own(["2 tbsp oil, divided", "1 onion"], ["Heat 1 tbsp oil", "Add the remaining 1 tbsp oil and the onion"]) == [{"i0": None}, {"i0": None, "i1": "1"}]
 
 
 @pytest.mark.parametrize("line,amount", [
