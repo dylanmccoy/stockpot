@@ -830,6 +830,21 @@ def _(k):
     return {"item_id": item["id"]}, {"version": ticked["version"]}, {}
 
 
+@sample("POST /api/shopping-list/recipes")
+def _(k):
+    recipe = k.plan()[0]
+    choice = {"path": ["use"], "revision_id": "revision", "output_id": "output"}
+    return {}, {"recipes": [{"recipe_id": recipe["id"], "scale": "2"}]}, {"recipes": [{"recipe_id": recipe["id"], "scale": "3", "component_choices": [choice]}]}
+
+
+@sample("POST /api/shopping-list/recipes/undo")
+def _(k):
+    recipe = k.plan()[0]
+    k.client.post("/api/shopping-list/recipes", json={
+        "operation_id": "added", "recipes": [{"recipe_id": recipe["id"], "scale": "1"}]}).raise_for_status()
+    return {}, {"add_operation_id": "added"}, {"add_operation_id": "another"}
+
+
 # Conversions and prompts
 
 
