@@ -26,6 +26,8 @@ from platform_app.stale import recipe_changed, stale_edit
 
 FIELDS = {
     "title": ("title",),
+    "servings": ("servings",),
+    "total_minutes": ("total_minutes",),
     "convention": ("convention",),
     "ingredients": ("ingredient_groups", "ingredients"),
     "steps": ("instruction_groups", "steps"),
@@ -77,6 +79,8 @@ def display(document, field):
         return []
     if field == "title":
         return [value]
+    if field == "total_minutes":
+        return [f"{value} min"]
     return [json.dumps(value, sort_keys=True, ensure_ascii=False)]
 
 

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 from platform_app.ingredient_models import Interpretation, Requirement, identify_interpretation
 from platform_app.recipes import canonical_document, is_temp_group_id
-from platform_app import components as component_links
+from platform_app import components as component_links, recipe_facts
 from platform_app.engineering import Engineering, normalize_graph
 from platform_app.units import Convention
 
@@ -514,6 +514,8 @@ class InterchangeDocument(StrictInterchangeModel):
     version: int = Field(strict=True)
     convention: Convention | None = None
     title: str = Field(min_length=1, max_length=MAX_TITLE_LENGTH)
+    servings: recipe_facts.Servings | None = None
+    total_minutes: recipe_facts.TotalMinutes | None = None
     ingredient_groups: list[InterchangeGroup] = Field(default_factory=list, max_length=MAX_GROUPS)
     ingredients: list[InterchangeIngredient] = Field(default_factory=list, max_length=MAX_ITEMS)
     instruction_groups: list[InterchangeGroup] = Field(default_factory=list, max_length=MAX_GROUPS)
@@ -553,9 +555,12 @@ def _hint_for_validation_error(err: dict[str, Any]) -> str:
     if err_type == "missing":
         return f"Add the required field '{loc[-1] if loc else 'value'}'."
     if err_type == "extra_forbidden":
-        return "Remove unsupported fields. Interchange v1 core supports version, title, ingredient_groups, ingredients, instruction_groups, steps, engineering, outputs, and components."
+        return "Remove unsupported fields. Interchange v1 core supports version, title, servings, total_minutes, convention, ingredient_groups, ingredients, instruction_groups, steps, engineering, outputs, and components."
     if err_type in {"int_type", "int_parsing"}:
         return "Provide a plain integer value."
+    if loc in {("servings",), ("total_minutes",)}:
+        most = recipe_facts.MAX_SERVINGS if loc == ("servings",) else recipe_facts.MAX_MINUTES
+        return f"Provide a whole number from 1 to {most}, or leave the field out."
     if err_type == "list_type":
         return "Provide a list (sequence) of items."
     if err_type == "too_long":
@@ -754,6 +759,7 @@ def remap_for_import(doc: InterchangeDocument) -> tuple[dict[str, Any], dict[str
             **({"engineering": graph} if graph else {}),
             "version": SUPPORTED_VERSION,
             "title": doc.title,
+            **recipe_facts.stated(vars(doc)),
             **({"convention": doc.convention} if doc.convention else {}),
             "ingredient_groups": ingredient_groups,
             "ingredients": ingredients,
@@ -878,6 +884,7 @@ def validate_for_edit(doc: InterchangeDocument, previous: dict[str, Any]) -> tup
         **links,
         "version": SUPPORTED_VERSION,
         "title": doc.title,
+        **recipe_facts.stated(vars(doc)),
         **({"convention": doc.convention} if doc.convention else {}),
         "ingredient_groups": out_groups["ingredient_groups"],
         "ingredients": out_lines["ingredients"],
@@ -987,6 +994,7 @@ def export_document(document: dict[str, Any], fmt: Literal["yaml", "json"]) -> s
     payload: dict[str, Any] = {
         "version": SUPPORTED_VERSION,
         "title": document["title"],
+        **recipe_facts.stated(document),
     }
     if document.get("engineering"):
         payload["engineering"] = document["engineering"]

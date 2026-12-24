@@ -8,9 +8,10 @@ import re
 from bs4 import BeautifulSoup
 from recipe_scrapers import scrape_html
 
+from platform_app import recipe_facts
 from platform_app.capture import extract
 
-VERSION = "recipe-cards/1"
+VERSION = "recipe-cards/2"
 LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
           "directions": "steps", "instructions": "steps", "method": "steps",
           "steps": "steps", "preparation": "steps"}
@@ -95,6 +96,22 @@ def structured(recipe):
             "ingredients": lines[:500], "steps": instructions(recipe.get("recipeInstructions", []))[:500]}
 
 
+def fingerprint(document):
+    """What makes two cards the same recipe. One copy may state its servings or time and another not."""
+    return json.dumps({field: value for field, value in document.items() if field not in recipe_facts.FIELDS},
+                      sort_keys=True, ensure_ascii=False)
+
+
+def share_facts(metadata, facts):
+    """Give each copy of a recipe in the page data what its copies say together."""
+    copies = {}
+    for doc, found in zip(metadata, facts):
+        copies.setdefault(fingerprint(doc), []).append((doc, found))
+    for group in copies.values():
+        for doc, _ in group:
+            doc.update(recipe_facts.agreed([found for _, found in group]))
+
+
 def visible_cards(spans):
     cards = []
     current = None
@@ -154,6 +171,7 @@ def extract_cards(raw, media_type, origin=None):
     html = raw.decode("utf-8-sig")
     soup = BeautifulSoup(html, "html.parser")
     metadata = []
+    facts = []
     structured_sources = []
     for script_index, script in enumerate(soup.find_all("script", type=re.compile(r"^application/ld\+json", re.I))[:100]):
         content = script.string or script.get_text()
@@ -163,6 +181,7 @@ def extract_cards(raw, media_type, origin=None):
             for path, recipe in recipes_in(json.loads(content)):
                 doc = structured(recipe)
                 if doc["title"] and (doc["ingredients"] or doc["steps"]):
+                    facts.append(recipe_facts.read(recipe, plain))
                     metadata.append(doc)
                     structured_sources.append({"script": script_index, "pointer": path, "recipe": doc["title"],
                                                "fields": source_paths(recipe, path)})
@@ -177,12 +196,16 @@ def extract_cards(raw, media_type, origin=None):
                    "ingredients": [{"text": plain(x)} for x in scraper.ingredients()[:500] if plain(x)],
                    "steps": [{"text": re.sub(r"^\d+[.)]\s+", "", plain(x))} for x in scraper.instructions().splitlines()[:500] if plain(x)]}
             if doc["title"] and (doc["ingredients"] or doc["steps"]):
+                # The scraper's own readings guess, so read its raw data, if that is this recipe's.
+                data = scraper.schema.data
+                facts.append(recipe_facts.read(data, plain) if plain(data.get("name"))[:300] == doc["title"] else {})
                 metadata.append(doc)
                 structured_sources.append({"adapter": "recipe-scrapers", "origin": origin,
                                            "fields": {"ingredients": "ingredients", "steps": "instructions"}})
         except Exception:
             # Unsupported or incomplete metadata falls back to visible source.
             pass
+    share_facts(metadata, facts)
     visible = visible_cards(evidence["spans"])
     candidates = []
     used = set()
@@ -190,13 +213,13 @@ def extract_cards(raw, media_type, origin=None):
     def similarity(a, b):
         return SequenceMatcher(None, a.casefold().strip(), b.casefold().strip()).ratio()
 
+    named = {card["title"].casefold().strip() for card in visible}
     for card in visible:
         doc = {"version": 1, "title": card["title"], "ingredients": card["ingredients"][:500],
                "steps": card["steps"][:500]}
-        fingerprint = json.dumps(doc, sort_keys=True, ensure_ascii=False)
-        if fingerprint in fingerprints:
+        if fingerprint(doc) in fingerprints:
             continue
-        fingerprints.add(fingerprint)
+        fingerprints.add(fingerprint(doc))
         scores = []
         for i, item in enumerate(metadata):
             if i in used:
@@ -205,7 +228,9 @@ def extract_cards(raw, media_type, origin=None):
             left = {x["text"].casefold() for x in doc["ingredients"]}
             right = {x["text"].casefold() for x in item["ingredients"]}
             overlap = len(left & right) / max(1, len(left | right))
-            if title_score == 1 or (title_score >= 0.6 and overlap >= 0.35):
+            # Data that names another card on the page belongs to that card.
+            similar = title_score >= 0.6 and overlap >= 0.35 and item["title"].casefold().strip() not in named
+            if title_score == 1 or similar:
                 scores.append((title_score + overlap, i))
         matches = [max(scores)[1]] if scores else []
         conflicts = []
@@ -213,6 +238,7 @@ def extract_cards(raw, media_type, origin=None):
             index = matches[0]
             used.add(index)
             other = metadata[index]
+            doc.update({field: other[field] for field in recipe_facts.FIELDS if field in other})
             for field in ("ingredients", "steps"):
                 left = [x["text"] for x in doc[field]]
                 right = [x["text"] for x in other[field]]
@@ -222,11 +248,11 @@ def extract_cards(raw, media_type, origin=None):
                            "conflicts": conflicts,
                            "structured_source": structured_sources[index] if matches and index < len(structured_sources) else None})
     # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
+    fingerprints |= {fingerprint(metadata[i]) for i in used}
     for i, doc in enumerate(metadata):
         if i not in used:
-            fingerprint = json.dumps(doc, sort_keys=True, ensure_ascii=False)
-            if fingerprint not in fingerprints:
-                fingerprints.add(fingerprint)
+            if fingerprint(doc) not in fingerprints:
+                fingerprints.add(fingerprint(doc))
                 candidates.append({"title": doc["title"], "document": doc, "locators": [], "conflicts": [],
                                    "structured_source": structured_sources[i] if i < len(structured_sources) else None})
     if not candidates:

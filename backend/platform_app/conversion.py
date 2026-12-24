@@ -22,7 +22,7 @@ from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
 from platform_app.observations import Observation, record
-from platform_app.recipes import (Document, StrictModel, canonical_document, encode, execute,
+from platform_app.recipes import (Document, StrictModel, canonical_document, encode, every_field, execute,
     normalize, persist_document, read_recipe, uid)
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
@@ -538,7 +538,7 @@ def change(engine, actor, conversion_id, payload):
         if rebased:
             # The next answer merges from the one these edits were made on, not from one never shown.
             bases.append({"from": row["version"] + 1, "record": base})
-        if (rebased or document != held or passages != marked
+        if (rebased or every_field(document) != every_field(held) or passages != marked
                 or conflicts != json.loads(row["conflicts"])):
             execute(connection, """UPDATE conversions SET document = :document, passages = :passages,
                 warnings = :warnings, conflicts = :conflicts, generated = :generated, version = version + 1,
