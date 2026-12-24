@@ -443,6 +443,27 @@ def test_one_line_of_an_item_moving_to_another_food_leaves_it_whole(platform):
     assert (plain["id"], plain["amount"], plain["status"]) == (item["id"], None, "missing")
 
 
+def test_a_kept_food_that_is_out_is_missing(platform):
+    """What is left of the other food does not cover the line, so nothing is in doubt."""
+    alice = platform.register()
+    presence(alice, BUTTER, "out")
+    quantity_mode(alice, OIL)
+    pie = cook(alice, "Pie", either("100"))
+    [item] = add(alice, asked(pie, selections=picked(pie, 0, 0)))
+    count(alice, OIL, "60")
+    assert add(alice, pie, key="again") == [{**item, "result": "kept"}] and item["status"] == "missing"
+
+
+def test_a_line_of_a_linked_recipe_keeps_its_food(platform):
+    alice = platform.register()
+    quantity_mode(alice, OIL)
+    _, dish = linked(alice, either("200"))
+    [item] = add(alice, dish)
+    count(alice, OIL, "20")
+    assert item["amount"] == "50" and add(alice, dish, key="again") == [{**item, "result": "kept"}]
+    assert only(add(alice, asked(dish, "2"), key="twice"))["amount"] == "100"
+
+
 def test_keeping_a_food_takes_no_stock_from_a_line_that_needs_it(platform):
     """The line with a choice still comes last, as it did when its item was added."""
     alice = platform.register()

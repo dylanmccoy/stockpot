@@ -602,8 +602,8 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
         if not options:
             options = [{"choice_id": selected["choice_id"], "food_id": None, "food": req["food"], "status": "unresolved"}]
         offered = options
-        options = [o for o in eligible if o["food_id"] == part.keeping.get(req["id"])] if req["id"] in part.keeping else options
-        yield {"req": req, "scope": part.scope, "optional": req["optional"], "options": options or offered, "offered": offered,
+        kept = [o for o in eligible if o["food_id"] == part.keeping[req["id"]]] if req["id"] in part.keeping else []
+        yield {"req": req, "scope": part.scope, "optional": req["optional"], "options": kept or offered, "offered": offered, "kept": bool(kept),
                "eligible": eligible, "all_options": all_options, "preference": preference}
 
 
@@ -656,7 +656,8 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
             low_short = evaluate(lowest, least_left)[1]
             least_left = consume(lowest, least_left, resource_order)
             low_short = min(low_short or F(0), need[0] * missing[i])
-        if status == "short" and not low_short or status == "out" and missing[i] < 1:
+        # Another food may do for a part of the line. Only a kept food stays the answer then.
+        if status == "short" and not low_short or status == "out" and missing[i] < 1 and not (item["kept"] and missing[i]):
             status = "unknown"
         if status != "short" and need:
             low_short = F(0)

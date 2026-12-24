@@ -124,9 +124,9 @@ def resolve(connection, actor, payload, keeping=None):
         groups.append(_Lines(dish, None, dish.initial))
         groups += [_Lines(dish, batch, batch.planned) for batch in expansion.batches if batch.planned]
         purchases += [{"dish_id": dish.asked.id, "batch_id": None, **row} for row in expansion.purchases]
-    for (*scope, requirement_id), food in (keeping or {}).items():
+    for (dish_id, batch_id, requirement_id), food in (keeping or {}).items():
         for group in groups:
-            if [*group.scope.values()] == scope:
+            if group.scope == {"dish_id": dish_id, "batch_id": batch_id}:
                 group.keeping[requirement_id] = food
     _check_precision(groups)
     choices, checked = stock_check.check_parts(connection, actor, [group.part for group in groups],
