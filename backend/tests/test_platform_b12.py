@@ -48,7 +48,7 @@ MEANT = {
 MISSED = {
     "2 cups flour and more for dusting", "1 lb potatoes peeled and cut into chunks",
     "2 lb bone-in and skin-on chicken thighs", "1 lb mushrooms cleaned and thickly sliced",
-    "1 lb shrimp peeled and tails removed", "1 cup peeled and diced carrots", "Flour for dusting",
+    "1 lb shrimp peeled and tails removed", "Flour for dusting",
     "100 g / 3.5 oz dark chocolate", "Butter for greasing a pan", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
     "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
     "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
@@ -248,7 +248,7 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
     ("2 tbsp olive oil or butter", "olive-oil", "butter"), ("1 onion or 2 shallots", "onion", "shallot"),
     # The unit and the preparation of the first choice count for both.
     ("1/4 cup chopped parsley or coriander", "parsley", "cilantro"), ("1/4 cup parsley or coriander", "parsley", None),
-    ("1 tbsp finely chopped cilantro or coriander", None, "cilantro"), ("1 cup finely chopped onion or cloves", None, None),
+    ("1 tbsp finely chopped cilantro or coriander", "cilantro", "cilantro"), ("1 cup finely chopped onion or cloves", "onion", None),
     ("1 tsp cumin or coriander", "cumin", "coriander"), ("1 cup chopped onion or cloves", "onion", None),
     ("1 jar salsa or tomatoes", "salsa", None), ("1 jar peaches or pears", None, None), ("1 bunch parsley or coriander", "parsley", "cilantro"),
     ("1 cup flour or cornmeal, gluten-free", None, None), ("1 cup flour or cornmeal, sifted", "flour", "cornmeal"),

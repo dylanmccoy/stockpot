@@ -7,7 +7,7 @@ import unicodedata
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
 from platform_app.units import unit_info
 
-VERSION = "ingredient-rules-8"
+VERSION = "ingredient-rules-9"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
@@ -36,6 +36,10 @@ COUNTED = {"bag": "bags", "bulb": "bulbs", "bunch": "bunches", "handful": "handf
            "stick": "sticks"}
 PREPS = {"minced": "mince", "chopped": "chop", "diced": "dice", "drained": "drain",
          "sliced": "slice", "grated": "grate", "beaten": "beat"}
+# Words that may stand beside one of these before a food, as in "finely chopped onion" or "peeled and diced carrots".
+# Any other word may make another food of it, as in "roasted and chopped peanuts".
+HOW = frozenset("very finely coarsely roughly thinly thickly lightly freshly".split())
+ALSO_DONE = frozenset("peeled seeded deseeded cored pitted stemmed trimmed shelled washed rinsed halved quartered cubed".split())
 
 # Words that describe a counted food. Any other word beside its name may be a unit, as in "head garlic".
 DESCRIPTIONS = frozenset(
@@ -90,6 +94,10 @@ REST = [re.compile(rf"%|{DASH}{_MEASURE}(?!\w)", re.I), _before(rf"(?:[/⁄∕¹
 SECOND_MEASURE = re.compile(rf"({NUMBER})[\s-]*(fl(?:uid)?\.?\s*)?({'|'.join(UNITS)})(?!\w|-)", re.I)
 # Units that a cook adds together, as in "1 lb 4 oz".
 SYSTEMS = ({"lb", "oz"}, {"kg", "g"}, {"l", "ml"}, {"gallon", "quart", "pint", "cup", "fl oz", "tbsp", "tsp"})
+# Many countries write "1.000 g" for a thousand.
+THOUSANDS = re.compile(r"(?<![\d.,])[1-9]\d{0,2}\.\d{3}\s*(?:g|grams?|ml|millilit(?:er|re)s?|mg|milligrams?)(?!\w)", re.I)
+# "Or to taste" and "or enough to cover" say how much, and name no second food.
+SO_MUCH = re.compile(r"(?:to|as|enough|more|less)\b", re.I)
 # "2-15 oz cans" is two cans, or 2 to 15 oz. "2 percent milk" states no amount.
 UNCLEAR = re.compile(rf"{NUMBER}\s*per\s?cent\b|(?![01]\b)\d+\s*[–—-]\s*\d+\s*{_MEASURE}\.?\s+{_PACKAGE}e?s\b", re.I)
 # The size of one container, as in "2 (15-ounce) cans", "2 x 400 g cans" or "1 14-ounce can".
@@ -140,7 +148,19 @@ def unreadable(text):
 
 
 def fraction(s):
+    """The sum of the numbers written here. "11/2" is refused, because it is often 1½ with its space lost."""
+    if any(len(top) > 1 and int(top) > int(bottom) for top, bottom in re.findall(r"(\d+)/(\d+)", s)):
+        raise ValueError("The space of a mixed number may be missing")
     return str(sum((Fraction(x) for x in s.split()), Fraction()))
+
+
+def _prepared_first(tokens):
+    """How many words before the food say what to do with it: "chopped", "finely chopped" or "peeled and diced"."""
+    words = [token.casefold() for token in tokens]
+    end = next((n for n, word in enumerate(words) if word not in {*PREPS, *HOW, *ALSO_DONE, "and"}), len(words))
+    while end and words[end - 1] not in {*PREPS, *ALSO_DONE}:
+        end -= 1
+    return end if end > 1 and not PREPS.keys().isdisjoint(words[:end]) else int(bool(words) and words[0] in PREPS)
 
 
 class PartRead(ValueError):
@@ -374,10 +394,12 @@ def _choice(text) -> Choice | None:
         amount.unit, amount.source_unit = "clove", tokens.pop()
     if amount and amount.kind == "measured" and (REST[2].match(" ".join(tokens)) or _goes_on(amount, " ".join(tokens))):
         raise PartRead
-    before = bool(tokens and tokens[0].casefold() in PREPS)
+    before = _prepared_first(tokens)
     after_preparation = list(preparation)
     if before:
-        preparation.insert(0, PREPS[tokens.pop(0).casefold()])
+        done = " ".join(tokens[:before]).casefold()
+        preparation.insert(0, PREPS.get(done, done))
+        tokens = tokens[before:]
     stages = ([preparation[0] + " before measuring"] if before else []) + [
         p + " after measuring" for p in after_preparation]
     food = " ".join(tokens).strip()
@@ -394,6 +416,8 @@ def _interpret(text: str) -> Interpretation:
     if unreadable(text):
         food = Choice(food=text.strip()[:300], amount=Amount(kind="unspecified"))
         return Interpretation(requirements=[Requirement(choices=[food])], unresolved=[UNREADABLE])
+    if THOUSANDS.search(text):
+        raise ValueError("The dot may mark thousands")
     working = text.strip()
     for glyph, replacement in GLYPHS.items():
         working = working.replace(glyph, " " + replacement + " ")
@@ -429,6 +453,8 @@ def _interpret(text: str) -> Interpretation:
         return Interpretation(unresolved=[text])
     unresolved = []
     for parts in alternatives:
+        unresolved.extend("or " + part.strip() for part in parts[1:] if SO_MUCH.match(part))
+        parts = [part for n, part in enumerate(parts) if not n or not SO_MUCH.match(part)]
         cleaned_parts = []
         for part in parts:
             segments = part.strip(" ,").split(",")

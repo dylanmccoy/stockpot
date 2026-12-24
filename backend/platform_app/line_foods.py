@@ -8,7 +8,7 @@ import re
 from typing import NamedTuple
 
 from platform_app.catalog_values import key
-from platform_app.ingredient_parser import INFORMAL, NUMBER, PREPS
+from platform_app.ingredient_parser import INFORMAL, NUMBER, PREPS, SO_MUCH
 from platform_app.units import unit_info
 
 
@@ -145,6 +145,8 @@ def _shared_first(choices, place):
 
 def _same_food(note, counted):
     """Whether words after a comma leave the food as it is. Of a counted one, as in "1 lemon, juice only", a part does."""
+    if note.startswith("or ") and SO_MUCH.match(note, 3):
+        return True
     words = note.split()
     if not counted and not PARTS.isdisjoint(words) and WHAT_BECOMES_OF_THEM.isdisjoint(words):
         return False
