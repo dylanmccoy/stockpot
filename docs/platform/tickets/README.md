@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `29825bc`, **106 of 150 tickets merged**. None is in progress, 37 tickets are planned and seven are deferred. **[B14](B14.md), [B04](B04.md), [B10A](B10A.md), [B11B](B11B.md), [U03B](U03B.md), [U16](U16.md) and [T01](T01.md) are ready.**
+At `origin/main` `e0f8786`, **107 of 150 tickets merged**. None is in progress, 36 tickets are planned and seven are deferred. **[B14](B14.md), [B10A](B10A.md), [B11B](B11B.md), [U03B](U03B.md), [U16](U16.md), [B05](B05.md) and [T01](T01.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -205,7 +205,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U03A — Menu and page addresses](U03A.md) | U02 | Merged · #395 · `ec34f9d` |
 | [U04A — Dish drawings](U04A.md) | U02, H05 | Merged · #396 · `0e1f9c4` |
 | [B14 — Fix what the real pages show](B14.md) | B03B | Planned |
-| [B04 — Import a link in the background](B04.md) | B03B | Planned |
+| [B04 — Import a link in the background](B04.md) | B03B | Merged · #412 · `e0f8786` |
 | [B10A — Finish dinner in one request](B10A.md) | H06, H07, B01, B07, B08, B09 | Planned |
 | [B11B — What to buy soon, and usual items](B11B.md) | B08, B09, H06, H07, H09 | Planned |
 | [U03B — Settings and dev mode](U03B.md) | U03A, B01 | Planned |
