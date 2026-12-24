@@ -84,7 +84,8 @@ export function DinnerTime() {
   useLayoutEffect(() => {
     if (checking || !pressed.current) return;
     pressed.current = false;
-    button.current?.focus();
+    // Someone may be typing in another field by now.
+    if (document.activeElement === document.body) button.current?.focus();
   }, [checking]);
 
   const save = () =>

@@ -15,6 +15,10 @@ A page with several parts keeps them in a folder beside `pages`, as [Foods.tsx](
 
 A page about one record is the component for one ID, with `key={id}` around it, as in [Food.tsx](Food.tsx). A late reply for one record then never shows on another.
 
+A page inside another one, such as the editor of a recipe, uses `useInside()`: `enter()` opens it and `leave()` goes back, so Back never opens a page that is done.
+
+A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.
+
 ## Dev mode
 
 Chef mode hides the technical tools. That is about looks. The server answers the same in both.
@@ -29,10 +33,6 @@ Chef mode hides the technical tools. That is about looks. The server answers the
 - `dev` is false until the server said otherwise. Never say that dev mode is off while it is unknown ([U03B-D3](../../../../docs/platform/followups.md#decisions)).
 - Settings links to a tool that no other page opens.
 - In tests, `register(page)` turns dev mode on and `register(page, { chef: true })` does not. `renderPanel` shows a panel in dev mode unless its last argument is `"chef"`.
-
-A page inside another one, such as the editor of a recipe, uses `useInside()`: `enter()` opens it and `leave()` goes back, so Back never opens a page that is done.
-
-A panel that opens records of its own, such as [Imports.tsx](Imports.tsx), takes `key` and `open` from `useOwnPanel()`. It then starts anew when Back leads to another record, so a late reply finds nobody.
 
 ## Finish an old screen
 

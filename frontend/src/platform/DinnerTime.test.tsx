@@ -181,9 +181,39 @@ test("a refusal whose new time cannot load can be tried again", async () => {
   expect(await field()).toHaveValue("19:15");
 });
 
-test("a reload after another time was typed, and the focus of a repeated save", async () => {
+test.each([false, true])(
+  "the focus after a repeated save on a reloaded page, busy elsewhere: %s",
+  async (elsewhere) => {
+    startSignIn("alice");
+    const slow = held();
+    const put = inTurn(lost, lost, slow.route);
+    const { unmount } = open(at(3, "18:30"), put);
+    await type("19:15");
+    await save();
+    await waitFor(() => expect(says()).toMatch(UNKNOWN));
+    unmount();
+    open(at(4, "19:15"), put);
+    await field();
+    await waitFor(() => expect(says()).toMatch(UNKNOWN));
+    await save();
+    // The form gives way while the last change is checked.
+    await screen.findByText("Checking your last change…");
+    const other = document.body.appendChild(document.createElement("input"));
+    if (elsewhere) other.focus();
+    await slow.answer(at(4, "19:15"));
+    await waitFor(() => expect(says()).toBe("Saved."));
+    expect(
+      elsewhere
+        ? other
+        : screen.getByRole("button", { name: "Save dinner time" }),
+    ).toHaveFocus();
+    other.remove();
+  },
+);
+
+test("a time typed before a reload stays when the earlier one is saved", async () => {
   startSignIn("alice");
-  const put = inTurn(lost, lost, at(4, "19:15"));
+  const put = inTurn(lost, at(4, "19:15"));
   const { unmount } = open(at(3, "18:30"), put);
   await type("19:15");
   await save();
@@ -191,14 +221,8 @@ test("a reload after another time was typed, and the focus of a repeated save", 
   await type("20:00");
   unmount();
   open(at(4, "19:15"), put);
-  await field();
-  await waitFor(() => expect(says()).toMatch(UNKNOWN));
-  await type("19:15");
-  await save();
-  await waitFor(() => expect(says()).toBe("Saved."));
-  expect(
-    screen.getByRole("button", { name: "Save dinner time" }),
-  ).toHaveFocus();
+  expect(await field()).toHaveValue("20:00");
+  expect(says()).toBe("7:15 PM was saved, but not what you typed since.");
 });
 
 test("a time typed during a repeated save is not sent before Save is pressed", async () => {
