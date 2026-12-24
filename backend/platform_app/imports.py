@@ -264,8 +264,8 @@ def capture_identity(source, save_when_clear):
 
 def capture(engine, actor, key, raw, media_type, method, origin, *, identity=None, decision=None, inference=None,
             refresh_of=None, selected=None, also=None, save_when_clear=False):
-    """`also(connection)` runs in the same transaction, once the import is saved. With `save_when_clear` an import that
-    needs nobody to look at it becomes a recipe there too."""
+    """`also(connection, import_id)` runs in the same transaction, once the import is saved. With `save_when_clear` an
+    import that needs nobody to look at it becomes a recipe there too. A second look at a page never does."""
     if not raw or len(raw) > MAX_BYTES:
         raise HTTPException(422, "Source must contain between 1 byte and 20 MB")
     if media_type not in ("text/plain", "text/html"):
@@ -289,7 +289,7 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
         raise HTTPException(422, str(exc)) from exc
     compressed = zlib.compress(raw)
     identity = identity or capture_identity([digest, media_type, method, origin], save_when_clear)
-    clear = (save_when_clear and not import_doubts.reasons(document, evidence, media_type, earlier=False)
+    clear = (save_when_clear and decision != "recheck" and not import_doubts.reasons(document, evidence, media_type, earlier=False)
              and not import_doubts.doubts(document, document, import_decisions.chosen(evidence), None))
     read = automatic_foods.read_first(engine, actor, key, "import.capture", identity,
                                       lambda connection: (document, None)) if clear else None
@@ -326,9 +326,9 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
                 alternatives=["existing", "recheck", "copy"], result=decision, choice="deliberate"))
         queue_new_import(connection, actor, import_id, inference)
         if also:
-            also(connection)
+            also(connection, import_id)
         current = read_import(connection, actor, import_id)
-        if clear and not evidence.get("recheck_of") and not _pasted_before(connection, actor, import_id):
+        if clear and not _pasted_before(connection, actor, import_id):
             return save_as_recipe(connection, actor, key, current, document, read, decided="automatic")
         return current
     return operation(engine, actor, key, "import.capture", identity, action)
@@ -535,10 +535,14 @@ def record_url_failure(engine, actor, key, url, reason):
         prior = one(connection, """SELECT id FROM observations WHERE actor_id = :actor
             AND operation_id = :key AND event_key = 'import.url_failed'""", actor=actor["id"], key=key)
         if not prior:
-            record(connection, key, "import.url_failed", Observation(
-                actor_id=actor["id"], household_id=actor["household_id"], time=now(),
-                action="import.url_failed", source=url_hash(url) if url else None,
-                revision=None, result=reason, choice="automatic"))
+            observe_url_failure(connection, actor, key, url, reason)
+
+
+def observe_url_failure(connection, actor, key, url, reason):
+    record(connection, key, "import.url_failed", Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=now(),
+        action="import.url_failed", source=url_hash(url) if url else None,
+        revision=None, result=reason, choice="automatic"))
 
 
 def naming(connection, household, wanted):

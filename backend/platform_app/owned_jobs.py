@@ -24,18 +24,21 @@ RETRY_LIMIT = 3
 ACTIVE_LIMIT_SECONDS = 3600.0
 RAW_LIMIT = 20_000  # characters kept of any answer, here, by an import check and by an evaluation run
 SWEEP_PROBLEM = "lost_acknowledgement"
+LOSS_LIMIT = 3  # claims of one local job that may run out
 RUNNING = ("queued", "sending", "submitted")  # states that move on without anyone acting
 STOPPABLE = (*RUNNING, "uncertain", "needs_attention")  # the others have ended
 ENDED = ("completed", "failed", "cancelled")  # what the queue calls a finished job
 
+# Local jobs run in the app itself and never reach the queue, so the worker leaves them alone. See "Local jobs" below.
+_FOR_THE_QUEUE = "owner_kind <> 'import_link'"
 # An acknowledged job whose task has no handler here waits, unless only its cancellation is left.
-_CLAIMABLE = """SELECT * FROM owned_jobs
-    WHERE next_due <= :now AND (claim_expires IS NULL OR claim_expires <= :now)
+_CLAIMABLE = f"""SELECT * FROM owned_jobs
+    WHERE {_FOR_THE_QUEUE} AND next_due <= :now AND (claim_expires IS NULL OR claim_expires <= :now)
     AND (state = 'queued' OR (state = 'submitted' AND (cancel_requested = 1 OR :registered IS NULL
         OR EXISTS (SELECT 1 FROM json_each(:registered) WHERE json_extract(value, '$[0]') = owner_kind
                    AND json_extract(value, '$[1]') = task))))
     ORDER BY next_due, rowid LIMIT 1"""
-_ABANDONED = "SELECT 1 FROM owned_jobs WHERE state = 'sending' AND claim_expires <= :now LIMIT 1"
+_ABANDONED = f"SELECT 1 FROM owned_jobs WHERE {_FOR_THE_QUEUE} AND state = 'sending' AND claim_expires <= :now LIMIT 1"
 
 
 class OwnedJobError(Exception):
@@ -195,10 +198,10 @@ def claim(conn, *, now, lease_seconds=LEASE_SECONDS, registered=None):
     `registered` holds the (owner kind, task) pairs with a handler. None accepts every task.
     An expired `sending` lease is never resubmitted. It becomes `uncertain` until an explicit retry.
     """
-    conn.execute(text("""UPDATE owned_jobs SET state = CASE WHEN cancel_requested = 1 THEN 'cancelled'
+    conn.execute(text(f"""UPDATE owned_jobs SET state = CASE WHEN cancel_requested = 1 THEN 'cancelled'
         ELSE 'uncertain' END, problem = CASE WHEN cancel_requested = 1 THEN 'remote_unconfirmed' ELSE :problem END,
         active_unknown = 1, claim_token = NULL, claim_expires = NULL, updated_at = :now
-        WHERE state = 'sending' AND claim_expires <= :now"""),
+        WHERE {_FOR_THE_QUEUE} AND state = 'sending' AND claim_expires <= :now"""),
                  {"problem": SWEEP_PROBLEM, "now": now})
     while True:
         row = _one(conn, _CLAIMABLE, now=now, registered=_encoded(registered))
@@ -553,3 +556,77 @@ def forget(conn, *, household_id, owner_kind, owner_id, now):
 def get(conn, *, household_id, job_id):
     row = _one(conn, "SELECT * FROM owned_jobs WHERE id = :id AND household_id = :h", id=job_id, h=household_id)
     return dict(row) if row else None
+
+
+# --- Local jobs ----------------------------------------------------------------
+#
+# Work that the app does itself, so nothing is submitted, acknowledged or polled. `queued` waits, `sending` runs
+# under a claim, and `calls` counts the claims. A claim that ran out is given again, because a local job may run
+# twice as long as only one result is kept. A new local kind goes in `_FOR_THE_QUEUE` too.
+
+
+def next_local(conn, *, owner_kind):
+    """When the next unfinished job can be claimed, or None without one. A read, so waiting takes no write lock."""
+    return _one(conn, """SELECT MIN(CASE state WHEN 'queued' THEN next_due ELSE claim_expires END) AS at FROM owned_jobs
+        WHERE owner_kind = :k AND state IN ('queued', 'sending')""", k=owner_kind)["at"]
+
+
+def release_lost(conn, *, owner_kind, now, detail):
+    """Give back the jobs whose claim ran out. Returns those that failed, because it was their last."""
+    lost = {"k": owner_kind, "now": now, "limit": LOSS_LIMIT}
+    where = "owner_kind = :k AND state = 'sending' AND claim_expires <= :now"
+    conn.execute(text(f"""UPDATE owned_jobs SET state = 'queued', claim_token = NULL, claim_expires = NULL,
+        updated_at = :now WHERE {where} AND calls < :limit"""), lost)
+    failed = [dict(row) for row in conn.execute(text(f"SELECT * FROM owned_jobs WHERE {where}"), lost).mappings()]
+    for row in failed:
+        _finish(conn, row, "failed", "interrupted", now, detail=detail)
+    return failed
+
+
+def claim_local(conn, *, owner_kind, now, lease_seconds=LEASE_SECONDS):
+    """Claim the job that has waited longest, or None. Commit before starting it."""
+    row = _one(conn, """SELECT id FROM owned_jobs WHERE owner_kind = :k AND state = 'queued' AND next_due <= :now
+        ORDER BY next_due, rowid LIMIT 1""", k=owner_kind, now=now)
+    if row is None:
+        return None
+    conn.execute(text("""UPDATE owned_jobs SET state = 'sending', claim_token = :token, claim_expires = :expires,
+        calls = calls + 1, updated_at = :now WHERE id = :id"""),
+                 {"token": uid(), "expires": now + lease_seconds, "now": now, "id": row["id"]})
+    return dict(_row(conn, row["id"]))
+
+
+def finish_local(conn, *, household_id, token, now, state, problem=None, detail=None, result=None):
+    """Store how a claimed local job ended. Raises StaleClaim once the claim ran out or the job was removed."""
+    _finish(conn, _live(conn, token, now, household_id), state, problem, now, detail=detail,
+            result=None if result is None else encode(result))
+
+
+def wait_for_answer(conn, *, job_id, now, problem, result):
+    """Hold a job that nobody has claimed until a person answers what `result` asks."""
+    _finish(conn, _row(conn, job_id), "needs_attention", problem, now, result=encode(result))
+
+
+def blank_input(conn, *, household_id, owner_kind, owner_id):
+    """Erase what every job of one owner was given."""
+    conn.execute(text("""UPDATE owned_jobs SET frozen_input = '' WHERE household_id = :h AND owner_kind = :k
+        AND owner_id = :o"""), {"h": household_id, "k": owner_kind, "o": owner_id})
+
+
+def remove_local(conn, *, household_id, owner_kind, owner_id):
+    """Delete the jobs of one owner. One that is running loses its claim and so can store nothing."""
+    conn.execute(text("DELETE FROM owned_jobs WHERE household_id = :h AND owner_kind = :k AND owner_id = :o"),
+                 {"h": household_id, "k": owner_kind, "o": owner_id})
+
+
+def local_owners(conn, *, household_id, owner_kind):
+    """Every owner with a job, the newest first, with when its first job was queued."""
+    return [dict(row) for row in conn.execute(text("""SELECT owner_id, MIN(created_at) AS started FROM owned_jobs
+        WHERE household_id = :h AND owner_kind = :k GROUP BY owner_id ORDER BY MIN(rowid) DESC"""),
+                                              {"h": household_id, "k": owner_kind}).mappings()]
+
+
+def forget_finished(conn, *, household_id, owner_kind, before):
+    """Delete the jobs of each owner whose work was done by then."""
+    conn.execute(text("""DELETE FROM owned_jobs WHERE household_id = :h AND owner_kind = :k AND owner_id IN (
+        SELECT owner_id FROM owned_jobs WHERE household_id = :h AND owner_kind = :k AND state = 'complete'
+        AND updated_at <= :before)"""), {"h": household_id, "k": owner_kind, "before": before})
