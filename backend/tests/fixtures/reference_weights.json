@@ -50,7 +50,6 @@
     {"food_id": "food:cherry-tomato", "state": "", "preparation": "", "amount": "1", "unit": "cup", "grams": "149", "fdc_id": "170457", "usda_food": "Tomatoes, red, ripe, raw, year round average", "usda_amount": "1", "usda_measure": "cup cherry tomatoes"},
     {"food_id": "food:cherry-tomato", "state": "", "preparation": "", "amount": "1", "unit": "unit", "grams": "17", "fdc_id": "170457", "usda_food": "Tomatoes, red, ripe, raw, year round average", "usda_amount": "1", "usda_measure": "cherry"},
     {"food_id": "food:cucumber", "state": "", "preparation": "slice", "amount": "1", "unit": "cup", "grams": "104", "fdc_id": "168409", "usda_food": "Cucumber, with peel, raw", "usda_amount": "0.5", "usda_measure": "cup slices"},
-    {"food_id": "food:cucumber", "state": "", "preparation": "", "amount": "1", "unit": "unit", "grams": "301", "fdc_id": "168409", "usda_food": "Cucumber, with peel, raw", "usda_amount": "1", "usda_measure": "cucumber (8-1/4\")"},
     {"food_id": "food:red-bell-pepper", "state": "", "preparation": "chop", "amount": "1", "unit": "cup", "grams": "149", "fdc_id": "170108", "usda_food": "Peppers, sweet, red, raw", "usda_amount": "1", "usda_measure": "cup, chopped"},
     {"food_id": "food:red-bell-pepper", "state": "", "preparation": "slice", "amount": "1", "unit": "cup", "grams": "92", "fdc_id": "170108", "usda_food": "Peppers, sweet, red, raw", "usda_amount": "1", "usda_measure": "cup, sliced"},
     {"food_id": "food:red-bell-pepper", "state": "", "preparation": "", "amount": "1", "unit": "unit", "grams": "119", "fdc_id": "170108", "usda_food": "Peppers, sweet, red, raw", "usda_amount": "1", "usda_measure": "medium (approx 2-3/4\" long, 2-1/2 dia.)"},
@@ -178,7 +177,6 @@
     {"food_id": "food:pecans", "state": "", "preparation": "", "amount": "1", "unit": "cup", "grams": "99", "fdc_id": "170182", "usda_food": "Nuts, pecans", "usda_amount": "1", "usda_measure": "cup, halves"},
     {"food_id": "food:pecans", "state": "", "preparation": "chop", "amount": "1", "unit": "cup", "grams": "109", "fdc_id": "170182", "usda_food": "Nuts, pecans", "usda_amount": "1", "usda_measure": "cup, chopped"},
     {"food_id": "food:pine-nuts", "state": "", "preparation": "", "amount": "1", "unit": "cup", "grams": "135", "fdc_id": "170591", "usda_food": "Nuts, pine nuts, dried", "usda_amount": "1", "usda_measure": "cup"},
-    {"food_id": "food:sesame-seeds", "state": "", "preparation": "", "amount": "1", "unit": "cup", "grams": "144", "fdc_id": "170150", "usda_food": "Seeds, sesame seeds, whole, dried", "usda_amount": "1", "usda_measure": "cup"},
     {"food_id": "food:raisins", "state": "", "preparation": "", "amount": "1", "unit": "cup", "grams": "145", "fdc_id": "168165", "usda_food": "Raisins, dark, seedless (Includes foods for USDA's Food Distribution Program)", "usda_amount": "1", "usda_measure": "cup (not packed)"},
     {"food_id": "food:dried-cranberries", "state": "", "preparation": "", "amount": "1", "unit": "cup", "grams": "160", "fdc_id": "171723", "usda_food": "Cranberries, dried, sweetened (Includes foods for USDA's Food Distribution Program)", "usda_amount": "0.25", "usda_measure": "cup"}
   ]

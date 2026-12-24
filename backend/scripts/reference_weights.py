@@ -10,6 +10,7 @@ import csv
 from fractions import Fraction
 from functools import cache
 import hashlib
+from http.client import HTTPException
 import io
 import json
 import os
@@ -60,7 +61,10 @@ class UsdaFood(NamedTuple):
 
 def download_folder() -> Path:
     named = os.environ.get("STOCKPOT_USDA")
-    return Path(named).expanduser() if named else Path.home() / ".cache/stockpot/usda/sr-legacy-2018-04"
+    try:
+        return Path(named).expanduser() if named else Path.home() / ".cache/stockpot/usda/sr-legacy-2018-04"
+    except RuntimeError as error:
+        raise Refused(f"The folder {named} in STOCKPOT_USDA names no home folder.") from error
 
 
 def git_folder(checkout: Path) -> Path | None:
@@ -96,15 +100,20 @@ def fetch() -> None:
     try:
         with urlopen(URL, timeout=60) as response:
             data = response.read(SIZE + 1)  # A longer file is another one, so the rest of it is not needed.
-    except OSError as error:
+    except (OSError, HTTPException) as error:
         raise Refused(f"The USDA file could not be downloaded ({error}).") from error
+    if len(data) < SIZE:
+        raise Refused("The download was cut off, so nothing was saved.")
     if digest(data) != SOURCE["sha256"]:
         raise Refused(f"The file at {URL} has another SHA-256 than the reviewed one, so nothing was saved.")
-    folder.mkdir(parents=True, exist_ok=True)
-    # Written under another name first, so a crash leaves no half file under the real one.
-    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as part:
-        part.write(data)
-    os.replace(part.name, target)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        # Written under another name first, so a crash leaves no half file under the real one.
+        with tempfile.NamedTemporaryFile(dir=folder, delete=False) as part:
+            part.write(data)
+        os.replace(part.name, target)
+    except OSError as error:
+        raise Refused(f"The USDA file could not be saved ({error}).") from error
     print(f"Saved {target}.")
 
 
@@ -161,7 +170,7 @@ def suggest(asked: str | None) -> int:
     starters = starter_foods()
     if asked:
         starters = {food: names for food, names in starters.items()
-                    if food == "food:" + asked or key(asked) in map(key, names)}
+                    if food.removeprefix("food:") == asked.removeprefix("food:") or key(asked) in map(key, names)}
         if not starters:
             raise Refused(f"No starter food is called {asked}.")
     print_source()

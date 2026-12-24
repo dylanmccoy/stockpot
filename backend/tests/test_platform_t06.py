@@ -4,8 +4,10 @@ import csv
 from fractions import Fraction as F
 import hashlib
 import io
+from http.client import IncompleteRead
 import json
 from pathlib import Path
+import re
 import socket
 import sqlite3
 import subprocess
@@ -102,6 +104,29 @@ def test_the_table_has_the_common_foods():
 
 def test_every_row_names_a_starter_food():
     assert [row["food_id"] for row in WEIGHTS if row["food_id"] not in FOODS] == []
+
+
+def test_the_unit_and_the_preparation_are_those_of_usda():
+    """`check` compares the numbers. This compares what we call the measure with what USDA calls it."""
+    stems = {"chop": "chop", "slice": "slice", "grate": "grated", "dice": "diced", "cube": "cubes", "halve": "halves",
+             "mash": "mashed", "shred": "shredded", "crumble": "crumbled", "pack": "packed", "sift": "sifted",
+             "whip": "whipped", "drain and rinse": "drained rinsed"}
+    for row in WEIGHTS:
+        measure = " ".join(re.findall("[a-z]+", row["usda_measure"].lower()))
+        unit = re.match(r"(cup|tbsp|tsp|fl oz)\b", measure)
+        named = unit.group() if unit else "unit"
+        if row["unit"] not in ("cup", "tbsp", "tsp", "fl oz", "unit"):  # A clove, a stalk, a packet.
+            assert measure.startswith(row["unit"]), row
+        else:
+            assert row["unit"] == named, row
+        # The words in brackets say what it comes to, and "not packed" that nothing was done.
+        done = set(re.findall("[a-z]+", re.sub(r"\(.*?\)|not packed", "", row["usda_measure"].lower())))
+        if row["preparation"]:  # USDA can also say it in the name, as in "Cheese, parmesan, grated".
+            said = done | set(re.findall("[a-z]+", row["usda_food"].lower()))
+            assert all(any(word.startswith(stem) for word in said) for stem in stems[row["preparation"]].split()), row
+        elif row["food_id"] != "food:pecans" and row["unit"] != "slice":  # Pecans are sold as halves, bacon in slices.
+            found = {word for word in done for stem in " ".join(stems.values()).split() if word.startswith(stem)}
+            assert not found, row
 
 
 def test_a_food_has_one_weight_for_each_kind_of_measure(records):
@@ -275,6 +300,24 @@ def test_a_file_with_another_hash_is_refused(usda, capsys, monkeypatch):
     assert not usda.exists()
 
 
+@pytest.mark.parametrize("error", [OSError("no route"), IncompleteRead(b"")])
+def test_a_failed_download_is_told_in_one_sentence(usda, capsys, monkeypatch, error):
+    def fail(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(reference_weights, "urlopen", fail)
+    code, output = run(capsys, "fetch")
+    assert code == 1 and one_sentence(output) and not usda.exists()
+
+
+def test_a_folder_that_cannot_hold_the_file_is_told_in_one_sentence(usda, capsys, monkeypatch, tmp_path):
+    taken = tmp_path / "taken"
+    taken.write_text("a file", encoding="utf-8")
+    for folder in (str(taken), "~nobody-has-this-name/usda"):
+        monkeypatch.setenv("STOCKPOT_USDA", folder)
+        code, output = run(capsys, "fetch")
+        assert code == 1 and one_sentence(output)
+
+
 def test_a_missing_or_cut_off_download_names_the_command(usda, capsys):
     def refused():
         for command in ("suggest", "check"):
@@ -284,7 +327,8 @@ def test_a_missing_or_cut_off_download_names_the_command(usda, capsys):
     source = Path(reference_weights.URL.removeprefix("file://"))
     whole = source.read_bytes()
     source.write_bytes(whole[:-10])
-    assert run(capsys, "fetch")[0] == 1
+    code, output = run(capsys, "fetch")
+    assert code == 1 and one_sentence(output) and "cut off" in output
     refused()
     usda.mkdir(exist_ok=True)
     (usda / reference_weights.SOURCE["file"]).write_bytes(whole[:-10])  # Put there by hand, or cut off by a crash.
@@ -295,9 +339,14 @@ def test_a_missing_or_cut_off_download_names_the_command(usda, capsys):
 
 
 def test_a_folder_inside_the_repository_is_refused(usda, capsys, monkeypatch, tmp_path):
+    def download(*args, **kwargs):
+        raise AssertionError("It downloaded before it looked at the folder")
+
     def refused(folder):
         monkeypatch.setenv("STOCKPOT_USDA", str(folder))
-        code, output = run(capsys, "fetch")
+        with monkeypatch.context() as patch:
+            patch.setattr(reference_weights, "urlopen", download)
+            code, output = run(capsys, "fetch")
         assert code == 1 and one_sentence(output) and "repository" in output
         assert not Path(folder).exists() or list(Path(folder).iterdir()) == []
 
@@ -340,6 +389,16 @@ def test_suggest_refuses_a_food_that_no_starter_food_has(usda, capsys):
     assert code == 1 and one_sentence(output)
 
 
+def test_suggest_lists_all_for_one_food(usda, capsys, monkeypatch):
+    """By its ID, its name or another name, and also what the long list leaves out."""
+    run(capsys, "fetch")
+    monkeypatch.setattr(reference_weights, "SHOWN", 0)
+    assert "1 more with `suggest onion`" in run(capsys, "suggest")[1]
+    for asked in ("rice", "food:rice", "Rice"):
+        assert "3 · Rice, white, cooked · cooked" in run(capsys, "suggest", asked)[1]
+    assert "food:zucchini · Zucchini" in run(capsys, "suggest", "courgette")[1]
+
+
 def test_check_names_each_row_that_differs(usda, capsys, monkeypatch, tmp_path):
     run(capsys, "fetch")
     onion = {"food_id": "food:onion", "state": "", "preparation": "chop", "amount": "1", "unit": "cup",
@@ -361,6 +420,10 @@ def test_check_names_each_row_that_differs(usda, capsys, monkeypatch, tmp_path):
     assert code == 1
     assert [line.split(" · ")[0] for line in output.splitlines() if line.startswith("food:")] == [
         "food:garlic", "food:leek", "food:shallot", "food:chives"]
+    # The real table names the real file, not the made-up one.
+    (tmp_path / "table.json").write_text(json.dumps({"source": TABLE["source"], "weights": []}), encoding="utf-8")
+    code, output = run(capsys, "check")
+    assert code == 1 and "names another file" in output
 
 
 def test_the_commands_name_the_file_they_read(usda, capsys):
