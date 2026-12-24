@@ -1,8 +1,9 @@
-"""The lines of a recipe on its page, and what stands around them. Pure functions, used only while a page is read.
+"""The lines of a recipe on its page, and what stands around them. Pure functions.
 
 `cards` reads a page and its data. This module makes the two comparable before `card_lines.settle` compares them: it
 puts the parts of one line together, finds the lists of a page in any language, and takes out what is not the recipe.
 A rule here needs proof from the page or its data. Without it a line stays, and the import waits for a person.
+`left_out` checks that afterwards: a line that was taken out and is nowhere in the recipe makes the import wait.
 """
 
 from bisect import bisect_left
