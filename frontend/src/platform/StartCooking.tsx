@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from "react";
+import type { Body } from "./api";
 import type { PlannedPart } from "./cookSessionApi";
 import {
   newDishId,
@@ -161,7 +162,7 @@ export function planAsDish(
       ]),
     ),
     component_choices: plan.component_choices ?? [],
-  };
+  } satisfies Body<"Dish">;
 }
 
 const NOT_READY: Record<string, string> = {

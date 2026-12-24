@@ -5,7 +5,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { RequestError, type RecipeSummary } from "./api";
+import { RequestError, type Body, type RecipeSummary } from "./api";
 import {
   newDishId,
   type MealDish,
@@ -361,7 +361,7 @@ export function MealEditor({
           factor: "1",
           selections: {},
           component_choices: [],
-        },
+        } satisfies Body<"Dish">,
       ],
     });
   }

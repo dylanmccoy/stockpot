@@ -360,7 +360,7 @@ Start in the screen that shows the feature, such as
 [RecipePage](../../frontend/src/platform/RecipePage.tsx).
 Each page has an address and a file in [pages](../../frontend/src/platform/pages/AGENTS.md). Use
 [api.ts](../../frontend/src/platform/api.ts) `request<T>("/recipes")` for
-JSON. It adds `/api` and the session token. Use the route's [generated types](#types-of-the-api),
+JSON. It adds `/api` and the session token. Use the route's [generated types](#types-of-the-api) where it has them,
 handle `RequestError`, and use the existing sign-out path on 401.
 Build a new or finished screen from the [theme and parts](../../frontend/src/platform/parts/AGENTS.md). An old screen keeps its styles in a `.css` file beside it and shared ones in `platform.css`. [A test](../../frontend/src/platform/styles.test.ts) refuses a class borrowed from another component's file, and any color outside the theme. Follow the [interaction contract](spec.md#interaction-contract).
 

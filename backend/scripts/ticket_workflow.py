@@ -677,7 +677,8 @@ def merges(root: Path, numbers: list[int]) -> int:
 
     The merges exist only as loose Git objects and in a temporary folder.
     """
-    git(root, "fetch", "-q", "origin")
+    # A newer Git would also set origin/HEAD.
+    git(root, "-c", "remote.origin.followRemoteHEAD=never", "fetch", "-q", "origin")
     main_head = head = git(root, "rev-parse", MAIN)
     # GitHub ignores the merge drivers in .gitattributes, such as `union`. An empty tree names none.
     plain = f"--attr-source={git(root, 'hash-object', '-t', 'tree', '/dev/null')}"
@@ -686,7 +687,7 @@ def merges(root: Path, numbers: list[int]) -> int:
         sha = git(root, "ls-remote", "origin", f"refs/pull/{number}/head").partition("\t")[0]
         if not sha:
             raise UnusableInput(f"There is no PR #{number}")
-        git(root, "fetch", "-q", "origin", sha)
+        git(root, "-c", "remote.origin.followRemoteHEAD=never", "fetch", "-q", "origin", sha)
         merged = run("git", "-C", str(root), plain, "merge-tree", "--write-tree", "--name-only", "--no-messages", head, sha)
         if merged.returncode > 1:
             raise UnusableInput(f"Cannot merge #{number}. {merged.stderr.strip()}")
