@@ -105,7 +105,8 @@ def missing_one_food(household, inclusion, remarks):
         document = food_redirects.live_document(household.redirects, json.loads(row["document"]))
         checked = check(household, inclusion, remarks, row, document, "1")
         if len(checked.missing) == 1 and not checked.unsure:
-            found.setdefault(*checked.missing, []).append({"id": row["id"], "title": document["title"]})
+            [food_id] = checked.missing
+            found.setdefault(food_id, []).append({"id": row["id"], "title": document["title"]})
     return found
 
 

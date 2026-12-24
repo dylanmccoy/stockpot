@@ -224,8 +224,8 @@ def add_sent(engine, actor, payload):
 
     def change(c):
         find = _finder(c, actor["household_id"]) if readings else None
-        items = [{**item.model_dump(), "found": find(readings[item.name], item.model_fields_set) if item.name in readings
-                  and "food_id" not in item.model_fields_set else None} for item in payload.items]
+        items = [{**item.model_dump(), "found": find(readings[item.name], item.model_fields_set)
+                  if find and "food_id" not in item.model_fields_set else None} for item in payload.items]
         return {"items": add(c, actor, items, payload.operation_id)}
 
     return operations.run(engine, actor, payload.operation_id, "shopping.add", operations.sent(payload), change,

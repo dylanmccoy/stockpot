@@ -10,7 +10,7 @@ import time
 import pytest
 
 from platform_app import food_merge_undo, shopping, stock, stock_settings
-from tests.platform_fixtures import dish_of, fail_after_write, meal, platform, race_writes
+from tests.platform_fixtures import dish_of, fail_after_write, meal, measurement, platform, race_writes
 from tests.test_platform_b09 import EGG, eggs, fill, queries, summary, unmatched
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, track
@@ -913,3 +913,17 @@ def test_plans_of_a_day_take_stock_in_their_order(platform):
     planned(alice, two, slot="breakfast")
     titles = [each["title"] for each in read(alice)["week"]]
     assert titles[0] == "Second" and entry_of(alice, EGG)["reason"] == "Not enough for First on Friday"
+
+
+def test_a_need_is_said_in_the_unit_of_stock(platform):
+    alice = platform.register()
+    flour = {"id": prepared_food(alice, "Fixture flour"), "name": "Fixture flour"}
+    measurement(alice, flour, context="", certainty="estimated")
+    count(alice, flour["id"], "300")
+    made = cook(alice, "Bread", line("2 cups fixture flour", choice("Fixture flour", flour["id"], "2", "cup")), convention="metric")
+    planned(alice, made)
+    planned(alice, made)
+    entry = entry_of(alice, flour["id"])
+    assert (entry["status"], entry["left"][0]["unit"], entry["needed"]) == (
+        "short", "g", [{"amount": "480", "unit": "g", "estimated": True}])
+

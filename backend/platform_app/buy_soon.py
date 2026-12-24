@@ -239,8 +239,25 @@ class _Needed:
 # What the household has and buys
 
 
+def purchases(connection, actor, redirects, changes):
+    """When each food in use was bought, oldest first, and the foods that only a finished cook ever put in stock.
+
+    A purchase is an `add` that still stands. `changes` comes from `stock.standing_changes`.
+    """
+    kept = set(execute(connection, """SELECT s.credit_change_id FROM meal_cook_scopes s JOIN cook_sessions c ON c.id = s.cook_session_id
+        WHERE c.household_id = :h AND s.credit_change_id IS NOT NULL""", h=actor["household_id"]).scalars())
+    bought, home_made = {}, set()
+    for entry in (entry for change in changes for entry in change if entry["action"] == "add"):
+        food_id = food_redirects.resolve(redirects, entry["food_id"])
+        if entry["id"] in kept:
+            home_made.add(food_id)
+        else:
+            bought.setdefault(food_id, []).append(entry["created_at"])
+    return bought, home_made - bought.keys()
+
+
 class _Foods:
-    """What there is of each food, when it was bought and since when there is none."""
+    """What there is of each food, how many days ago it was bought, once for a day, and since when there is none."""
 
     def __init__(self, connection, household, calendar):
         self.calendar, self.stocked, self.redirects = calendar, household.stocked, household.redirects
@@ -251,10 +268,9 @@ class _Foods:
         self.held = {food_id: rows for food_id in self.stocked.balances if (rows := self._counting(food_id))}
         self.levels = stock.fullness(connection, household.actor["household_id"], [
             row for rows in self.held.values() for row in rows if row["unit"] != "presence"], self.redirects)
-        kept = set(execute(connection, """SELECT s.credit_change_id FROM meal_cook_scopes s JOIN cook_sessions c ON c.id = s.cook_session_id
-            WHERE c.household_id = :h AND s.credit_change_id IS NOT NULL""", h=household.actor["household_id"]).scalars())
         changes = stock.standing_changes(connection, household.actor["household_id"])
-        self.bought, self.home_made = self._purchases(changes, kept)
+        bought, self.home_made = purchases(connection, household.actor, self.redirects, changes)
+        self.bought = {food_id: sorted({calendar.days_since(moment) for moment in moments}) for food_id, moments in bought.items()}
         self.nothing_since = self._nothing_since(changes)
 
     def _counting(self, food_id):
@@ -262,17 +278,6 @@ class _Foods:
         mode = self.stocked.mode(food_id)
         return [row for row in self.stocked.balances[food_id]
                 if mode in ("quantity", "presence") and (row["unit"] == "presence") == (mode == "presence")]
-
-    def _purchases(self, changes, kept):
-        """How many days ago each food was bought, once for a day, and the foods that only a finished cook put in stock."""
-        bought, home_made = {}, set()
-        for entry in (entry for change in changes for entry in change if entry["action"] == "add"):
-            food_id = food_redirects.resolve(self.redirects, entry["food_id"])
-            if entry["id"] in kept:
-                home_made.add(food_id)
-            else:
-                bought.setdefault(food_id, set()).add(self.calendar.days_since(entry["created_at"]))
-        return {food_id: sorted(days) for food_id, days in bought.items()}, home_made - bought.keys()
 
     def _nothing_since(self, changes):
         """How many days ago the last of each food was gone, by food and whether it is tracked by level.
@@ -368,11 +373,13 @@ class _Foods:
         """One food of `buy_soon` with what is left and what the week needs of it."""
         need, rows = needed.foods.get(food_id) or _Need(), self.held.get(food_id, [])
         by_level = self.stocked.mode(food_id) == "presence"
-        counted = [] if by_level else sorted(rows, key=lambda row: (row["stale"], -(self._level(row) or 0), row["unit"], row["state"], row["basis"]))
+        counted = [] if by_level else sorted(((row, self._level(row)) for row in rows), key=lambda each: (
+            each[0]["stale"], -(each[1] or 0), *(each[0][name] for name in ("unit", "state", "basis"))))
         return {"food": self.shown(food_id), "status": status, "reason": self._reason(food_id, status, plan),
                 "runs_out_on": plan and plan["planned_on"], "presence": (self.level(food_id) or "unknown") if by_level else None,
                 "left": [{"amount": None if row["stale"] else row["value"], **{name: row[name] for name in ("unit", "state", "basis")},
-                          "estimated": bool(row["estimated"]), "level": None if row["stale"] else float(self._level(row))} for row in counted],
+                          "estimated": bool(row["estimated"]), "level": None if level is None else float(level)}
+                         for row, level in counted],
                 "needed": [{"amount": str(amount), "unit": unit, "estimated": bool(roughly)} for unit, (amount, roughly) in need.amounts.items()],
                 "planned_meals": [{name: each[name] for name in ("id", "title", "planned_on")} for each in need.plans]}
 
@@ -381,7 +388,7 @@ class _Foods:
             day = WEEKDAYS[date.fromisoformat(plan["planned_on"]).weekday()]
             return f"Not enough for {plan['title']} on {day}" if status == SHORT else f"Enough for {day}, then out"
         if status == DUE:
-            every, last = int(self.rhythm(food_id) + F(1, 2)), self.bought[food_id][0]
+            every, last = int((self.rhythm(food_id) or 0) + F(1, 2)), self.bought[food_id][0]
             return (f"You buy it about every {'day' if every == 1 else f'{every} days'}. "
                     f"Last bought {last} day{'' if last == 1 else 's'} ago")
         return "None left" if status == OUT else "Running low"

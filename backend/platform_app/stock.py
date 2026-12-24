@@ -679,7 +679,7 @@ def _brought(entries):
     for entry in entries:
         yield entry
         came_from = owner.get(entry["reverses_id"], entry["food_id"])
-        if came_from != entry["food_id"] and entry["unit"] != "presence":  # A word has no amount to move.
+        if came_from != entry["food_id"]:
             back = str(_difference(entry))
             move = {**entry, "action": "transfer", "reverses_id": None, "first_id": entry["id"] + " moved"}
             yield {**move, "id": move["first_id"], "food_id": came_from, "before_value": back, "after_value": "0"}
