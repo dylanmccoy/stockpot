@@ -330,6 +330,20 @@ def progress_of(connection, actor, identities):
 
 
 @dataclass
+class Left:
+    """A link that a cook has still to make, though the dish or batch that uses it is recorded."""
+
+    id: str
+    use: dict
+    # As planned: how much was not to come from stock or a shop, and what was to be made on top of it.
+    amount: Fraction
+    unit: str
+    extra: str | None
+    # What was chosen for the link and for those below it, by path from the link.
+    choices: dict
+
+
+@dataclass
 class Recorded:
     """What a cook has recorded already of the dishes it makes."""
 
@@ -339,30 +353,56 @@ class Recorded:
     # A portion is a food, a unit and an amount. Whoever records the part that uses it takes it.
     made: dict = field(default_factory=dict)
     waiting: dict = field(default_factory=dict)
+    # By dish, what is `Left` to make of parts that were recorded.
+    left: dict = field(default_factory=dict)
 
 
 def recorded_parts(connection, actor, identities):
     """What each of these cook sessions has recorded, by ID, in one query."""
     found = {}
     for row in execute(connection, """SELECT s.id, json_extract(dish.value, '$.dish_id') AS dish_id, json_extract(dish.value, '$.uses') AS uses,
+            json_extract(dish.value, '$.component_choices') AS choices,
             (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
             FROM cook_sessions s, json_each(s.snapshot, '$.dishes') dish
             WHERE s.household_id = :household AND s.id IN (SELECT value FROM json_each(:ids))""",
             household=actor["household_id"], ids=encode(sorted(identities))).mappings():
-        session = found.setdefault(row["id"], Recorded(frozenset(json.loads(row["recorded"]))))
+        session, dish_id = found.setdefault(row["id"], Recorded(frozenset(json.loads(row["recorded"])))), row["dish_id"]
         uses = {tuple(use["path"]): use for use in json.loads(row["uses"])}
-        made = {path: use for path, use in uses.items() if use["batch_id"] in session.scopes}
-        session.made[row["dish_id"]] = component_batches.Made(*(
-            frozenset((path, use["recipe_id"]) for path, use in each.items()) for each in (made, uses)))
-        portions = session.waiting[row["dish_id"]] = {}
-        for path, use in made.items():
-            supply = use["supply"]
-            if supply["food"] and (uses[path[:-1]]["batch_id"] if path[1:] else row["dish_id"]) not in session.scopes:
-                for unit, amount in [*((share["unit"], share["amount"]) for share in supply["shares"]), (supply["unit"], supply["bought"])]:
-                    if Fraction(amount):
-                        place = supply["food"]["id"], unit
-                        portions[place] = portions.get(place, Fraction()) + Fraction(amount)
+        choices = {tuple(choice["path"]): choice for choice in json.loads(row["choices"])}
+        scopes = {(): dish_id, **{path: use["batch_id"] for path, use in uses.items()}}
+        # Each link as it was planned. One that is left to make is a link of the dish itself from now on.
+        links = {**uses}
+        portions, left = session.waiting.setdefault(dish_id, {}), session.left.setdefault(dish_id, [])
+        for path, use in uses.items():
+            made, taken = use["batch_id"] in session.scopes, scopes[path[:-1]] in session.scopes
+            if made and not taken:
+                for place, amount in _portions(use["supply"]):
+                    portions[place] = portions.get(place, Fraction()) + amount
+            elif taken and not made and (part := _left(f"{dish_id} {len(left)}", path, use, choices)):
+                left.append(part)
+                links |= {(part.id, *below[len(path):]): each for below, each in uses.items() if below[:len(path)] == path}
+        started = {(path, use["recipe_id"]): use["batch_id"] in session.scopes for path, use in links.items()}
+        session.made[dish_id] = component_batches.Made(frozenset(link for link, made in started.items() if made), frozenset(started))
     return found
+
+
+def _portions(supply):
+    """What a linked use was planned to take from stock and to buy, by food and unit."""
+    if supply["food"]:
+        for unit, amount in [*((share["unit"], share["amount"]) for share in supply["shares"]), (supply["unit"], supply["bought"])]:
+            if Fraction(amount):
+                yield (supply["food"]["id"], unit), Fraction(amount)
+
+
+def _left(identity, path, use, choices):
+    """What a cook planned to make for one linked use, or None for a use that stock and a shop supply."""
+    supply, extra = use["supply"], choices.get(path, {}).get("extra_amount")
+    amount, unit = Fraction(supply["made"]) + Fraction(supply["unresolved"]), supply["unit"]
+    if not amount:
+        if not extra or not Fraction(supply["needed"]):
+            return None
+        amount, unit, extra = Fraction(extra), use["demand_unit"], None
+    return Left(identity, use, amount, unit, extra, {below[len(path):]: choice for below, choice in choices.items() if below[:len(path)] == path})
 
 
 def _planned(connection, identity):

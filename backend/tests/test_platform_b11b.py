@@ -3,7 +3,7 @@
 Unless a test says otherwise, today is Thursday 24 December 2026 in UTC, whatever the server's clock says.
 """
 from datetime import date, datetime, timedelta, timezone
-from itertools import count as numbers
+from itertools import combinations, count as numbers
 import json
 import time
 
@@ -1132,6 +1132,108 @@ def test_a_recorded_dish_buys_nothing_more(platform):
     session = bought_and_made(alice, prepared_food(alice))
     record(alice, session, scopes(alice, session)[0])
     assert soon(alice) == [("Butter", "short", FRIDAY)] and week(alice) == [("Dinner", "missing", ["Butter"], [])]
+
+
+def test_a_batch_stays_as_planned_after_its_dish(platform):
+    """The pasta took 40 g of sauce from stock and is recorded. The other 60 g, with 30 g of butter, is not."""
+    alice = platform.register()
+    food = prepared_food(alice)
+    count(alice, food, "40")
+    count(alice, BUTTER, "30")
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}, "food_id": food}])
+    dinner = meal(alice, [(cook(alice, "Pasta", components=[use(sauce, "100")]), "1")], name="Dinner", multiplier="1")
+    session = from_meal(alice, dinner)
+    link(alice, planned(alice, dinner), session=session["id"])
+    record(alice, session, scopes(alice, session)[0])
+    change(alice, food, "remove", "40", "g")
+
+    def only_30_g_of_butter():
+        assert week(alice) == [("Dinner", "ready", [], [])]
+        entry = entry_of(alice, BUTTER)
+        assert (entry["status"], entry["needed"]) == ("used_up", [{"amount": "30", "unit": "g", "estimated": False}])
+
+    only_30_g_of_butter()
+    change(alice, food, "add", "100", "g")
+    only_30_g_of_butter()
+    edit(alice, sauce, "retitle", title="Better sauce")
+    only_30_g_of_butter()
+    change(alice, BUTTER, "remove", "30", "g")
+    assert week(alice) == [("Dinner", "missing", ["Butter"], [])]
+
+
+def test_what_a_recorded_batch_links_still_counts(platform):
+    """The filling of a pie is recorded. The sauce in it is not, and neither is the pie."""
+    alice = platform.register()
+    output = [{"label": "Part", "yield": {"amount": "100", "unit": "g"}}]
+    sauce = cook(alice, "Sauce", butter("50"), outputs=output)
+    filling = cook(alice, "Filling", rice("5"), components=[use(sauce, "100")], outputs=output)
+    pie = cook(alice, "Pie", eggs(), components=[use(filling, "200")])
+    session = cooking(alice, pie)
+    link(alice, planned(alice, pie), session=session["id"])
+    parts = {batch["title"]: batch["batch_id"] for batch in
+             alice.get(f"/api/cook-sessions/{session['id']}").json()["snapshot"]["dishes"][0]["batches"]}
+    record(alice, session, parts["Filling"])
+    assert {name for name, _, _ in soon(alice)} == {"Egg", "Butter"}
+    assert entry_of(alice, BUTTER)["needed"] == [{"amount": "100", "unit": "g", "estimated": False}]
+    record(alice, session, parts["Sauce"], key="sauce", version=2)
+    assert week(alice) == [("Pie", "missing", ["Egg"], [])]
+
+
+@pytest.mark.parametrize("extra", [None, "50"])
+@pytest.mark.parametrize("edited", [False, True])
+@pytest.mark.parametrize("size", [0, 1, 2, 3])
+def test_whatever_is_recorded_only_the_rest_counts(platform, size, edited, extra):
+    """A pie has filling and sauce, and the filling has sauce too. Each part has a food of its own, and any can be recorded first."""
+    foods = {"Pie": ("Egg", "3"), "Filling": ("Jasmine rice", "10"), "Sauce": ("Butter", "150" if extra is None else "175")}
+    for number, recorded in enumerate(combinations(foods, size)):
+        alice = platform.register(f"cook{number}")
+        quantity_mode(alice, RICE)
+        output = [{"label": "Part", "yield": {"amount": "100", "unit": "g"}}]
+        sauce = cook(alice, "Sauce", butter("50"), outputs=output)
+        filling = cook(alice, "Filling", rice("5"), components=[use(sauce, "100")], outputs=output)
+        pie = cook(alice, "Pie", eggs("3 eggs", "3"), components=[use(filling, "200"), use(sauce, "100", identity="temp:direct")])
+        pick = {"path": [pie["document"]["components"][1]["id"]], "revision_id": sauce["revision_id"],
+                "output_id": sauce["document"]["outputs"][0]["id"], **({"extra_amount": extra} if extra else {})}
+        # Bread keeps the plan open once every part of the pie is recorded.
+        dinner = meal(alice, [dish_of(pie, component_choices=[pick]), dish_of(cook(alice, "Bread", {"text": "1 g salt", "interpretation": {
+            "requirements": [{"choices": [{"food": "salt", "food_id": SALT, "amount": {"value": "1", "unit": "g"}}]}]}}))], name="Dinner", multiplier="1")
+        session = from_meal(alice, dinner)
+        link(alice, planned(alice, dinner), session=session["id"])
+        shown = alice.get(f"/api/cook-sessions/{session['id']}").json()["snapshot"]["dishes"][0]
+        parts = {"Pie": [shown["dish_id"]]}
+        for batch in shown["batches"]:
+            parts.setdefault(batch["title"], []).append(batch["batch_id"])
+        if recorded:
+            record(alice, session, *(scope for title in recorded for scope in parts[title]))
+        if edited:
+            edit(alice, sauce, "retitle", title="Better sauce")
+            edit(alice, filling, "retitle filling", title="Better filling")
+        found = read(alice)
+        needed = {each["food"]["name"]: int(each["needed"][0]["amount"]) for each in found["buy_soon"] if each["food"]["id"] != SALT}
+        expected = {name: int(amount) for title, (name, amount) in foods.items() if title not in recorded}
+        if edited and needed != expected:
+            # A link to an older revision is unsure until someone looks at it. What is known is never too much.
+            assert found["week"][0]["unsure"] and all(amount <= expected.get(name, 0) for name, amount in needed.items()), recorded
+        else:
+            assert needed == expected, recorded
+
+
+def test_two_portions_nobody_counts_are_two(platform):
+    alice = platform.register()
+    pastas, foods = [], []
+    for name in ("Red sauce", "Green sauce"):
+        foods.append(prepared_food(alice, name))
+        count(alice, foods[-1], "40")
+        sauce = cook(alice, name, butter("50"), outputs=[{"label": name, "yield": {"amount": "100", "unit": "g"}, "food_id": foods[-1]}])
+        pastas.append((cook(alice, f"Pasta with {name}", components=[use(sauce, "100")]), "1"))
+    dinner = meal(alice, pastas, name="Dinner", multiplier="1")
+    session = from_meal(alice, dinner)
+    link(alice, planned(alice, dinner), session=session["id"])
+    _, first, _, second = scopes(alice, session)
+    record(alice, session, first, second)
+    for food in foods:
+        track(alice, food, "untracked")
+    assert week(alice) == [("Dinner", "unsure", [], ["Red sauce", "Green sauce"])]
 
 
 def test_stock_that_a_cook_waits_for_counts_once(platform):
