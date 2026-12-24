@@ -40,6 +40,7 @@ All backend commands run from `backend/`; all frontend commands from `frontend/`
 | Run frontend (dev) | `npm run dev` (serves on :5173, proxies `/api` → `:8000`) |
 | Type-check + build frontend | `npm run build` |
 | Type-check only | `npm run typecheck` |
+| Update the platform's API types | `npm run api:types` after each change to a platform route or model, and after each merge of main (needs `uv` on PATH, no server) |
 | Lint frontend | `npm run lint` (ESLint; `.eslintrc.cjs`) |
 | Format frontend | `npm run format` / check with `npm run format:check` (Prettier) |
 | Run frontend tests | `npm run test:run` (Vitest + MSW) |

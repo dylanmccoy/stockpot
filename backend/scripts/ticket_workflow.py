@@ -8,6 +8,7 @@ See docs/platform/testing.md "Ticket workflow commands".
     uv run python -m scripts.ticket_workflow criteria F05   # compare acceptance wording
     uv run python -m scripts.ticket_workflow preflight F05  # before each review round
     uv run python -m scripts.ticket_workflow ready F05 --reviewed <sha> --mark --wait
+    uv run python -m scripts.ticket_workflow merges 404 409 # can these PRs merge in this order?
     uv run python -m scripts.ticket_workflow cleanup        # list merged worktrees
 
 Exits 0 when the step holds, 1 when it does not and 2 for unusable input. It uses Git
@@ -621,6 +622,14 @@ def preflight(root: Path, ticket: str) -> int:
     return 1 if failed else 0
 
 
+# Written by `npm run api:types` in frontend/. ESLint ignores it, and warns if it is named.
+API_TYPES = "src/platform/apiSchema.d.ts"
+# What that file is made from, the packages included, and the file itself.
+MAKES_TYPES = (
+    "backend/platform_app/", "backend/scripts/platform_openapi.py", "backend/uv.lock", "frontend/package", f"frontend/{API_TYPES}",
+)  # fmt: skip
+
+
 def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
     """Static checks for each side the branch changes, and the test files it changes."""
     python = [f[8:] for f in changed if f.startswith("backend/") and f.endswith(".py")]
@@ -636,9 +645,12 @@ def code_gates(root: Path, changed: list[str]) -> dict[str, str | None]:
         steps["Python types"] = ("backend", [sys.executable, "-m", "basedpyright", "--baselinemode=lock"])
     if pytests:
         steps["Changed backend tests"] = ("backend", [sys.executable, "-m", "pytest", "-q", "--no-header", *pytests])
+    if any(f.startswith(MAKES_TYPES) and not f.endswith(".md") for f in changed):
+        steps["API types"] = ("frontend", ["npm", "run", "--silent", "api:check"])
     if script:
         steps["Types"] = ("frontend", ["npm", "run", "--silent", "typecheck"])
-        steps["Frontend lint"] = ("frontend", ["npx", "--no-install", "eslint", "--max-warnings", "0", *script])
+    if linted := [f for f in script if f != API_TYPES]:
+        steps["Frontend lint"] = ("frontend", ["npx", "--no-install", "eslint", "--max-warnings", "0", *linted])
     if styled := [f[9:] for f in changed if f.startswith("frontend/")]:
         steps["Frontend format"] = ("frontend", ["npx", "--no-install", "prettier", "--check", "--ignore-unknown", *styled])
     if vitests:
@@ -653,6 +665,67 @@ def step_problem(done: subprocess.CompletedProcess) -> str | None:
         return None
     said = lines(f"{done.stdout.rstrip()}\n{done.stderr.rstrip()}")
     return "\n      ".join([f"exit {done.returncode}", *said[-15:]])
+
+
+# Merge order
+
+LOCKS = ("backend/uv.lock", "frontend/package-lock.json")
+
+
+def merges(root: Path, numbers: list[int]) -> int:
+    """Whether these PRs can merge into main in this order. CI only ever saw each with an older main.
+
+    The merges exist only as loose Git objects and in a temporary folder.
+    """
+    # A newer Git would also set origin/HEAD.
+    git(root, "-c", "remote.origin.followRemoteHEAD=never", "fetch", "-q", "origin")
+    main_head = head = git(root, "rev-parse", MAIN)
+    # GitHub ignores the merge drivers in .gitattributes, such as `union`. An empty tree names none.
+    plain = f"--attr-source={git(root, 'hash-object', '-t', 'tree', '/dev/null')}"
+    for number in numbers:
+        # Not FETCH_HEAD, which any other fetch in this checkout replaces.
+        sha = git(root, "ls-remote", "origin", f"refs/pull/{number}/head").partition("\t")[0]
+        if not sha:
+            raise UnusableInput(f"There is no PR #{number}")
+        git(root, "-c", "remote.origin.followRemoteHEAD=never", "fetch", "-q", "origin", sha)
+        merged = run("git", "-C", str(root), plain, "merge-tree", "--write-tree", "--name-only", "--no-messages", head, sha)
+        if merged.returncode > 1:
+            raise UnusableInput(f"Cannot merge #{number}. {merged.stderr.strip()}")
+        tree, *conflicts = lines(merged.stdout)
+        if conflicts:
+            print(f"FAIL #{number} · conflicts in {short(conflicts)}")
+            return 1
+        # One parent, because GitHub squashes.
+        before, head = head, git(root, "commit-tree", tree, "-p", head, "-m", f"#{number}")
+        if problem := client_problem(root, head):
+            # Main can be at fault itself.
+            broken = client_problem(root, before) if before == main_head else None
+            print(f"FAIL {MAIN}, before any PR · {broken}" if broken else f"FAIL #{number} · {problem}")
+            return 1
+        print(f"ok   #{number}", flush=True)
+    print("\nThese can merge in this order")
+    return 0
+
+
+def client_problem(root: Path, commit: str) -> str | None:
+    """Whether the client's API types are current in this commit, and its code fits them. Uses the packages installed here."""
+    packages = root / "frontend/node_modules"
+    if not (packages / ".bin/openapi-typescript").exists() or not (root / "backend/.venv").is_dir():
+        raise UnusableInput("Run npm ci in frontend/ and uv sync in backend/ first")
+    with tempfile.TemporaryDirectory() as folder:
+        copy = Path(folder)
+        archive = copy / "commit.tar"
+        git(root, "archive", "-o", str(archive), commit, "backend", "frontend")
+        with tarfile.open(archive) as tar:
+            tar.extractall(copy, filter="data")
+        (copy / "frontend/node_modules").symlink_to(packages)
+        if other := [f for f in LOCKS if read_or_empty(copy / f) != read_or_empty(root / f)]:
+            print(f"note · other packages than here, so the answer may be wrong: {short(other)}")
+        here = ["env", "UV_NO_SYNC=1", f"UV_PROJECT_ENVIRONMENT={root / 'backend/.venv'}", "npm", "run", "--silent"]
+        for step in ("api:check", "typecheck"):
+            if problem := step_problem(run(*here, step, cwd=copy / "frontend")):
+                return problem
+    return None
 
 
 # Ready
@@ -1109,6 +1182,7 @@ def main(argv: list[str] | None = None) -> int:
     steps.choices["ready"].add_argument(
         "--wait", action="store_true", help="Wait for CI if every other gate holds."
     )
+    steps.add_parser("merges").add_argument("prs", metavar="PR", nargs="+", type=int, help="In the order to merge them.")
     clean = steps.add_parser("cleanup")
     clean.add_argument("--apply", action="store_true", help="Remove what is listed.")
     clean.add_argument("names", nargs="*", help="Only these worktrees.")
@@ -1117,6 +1191,8 @@ def main(argv: list[str] | None = None) -> int:
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
         if args.step == "cleanup":
             return cleanup(root, args.apply, args.names)
+        if args.step == "merges":
+            return merges(root, args.prs)
         if not re.fullmatch(ID, args.ticket):
             raise UnusableInput(f"{args.ticket} is not a ticket ID")
         if args.step == "start":

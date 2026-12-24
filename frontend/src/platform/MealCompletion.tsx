@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { startedAt, type CookReview, type ReviewLine } from "./cookSessionApi";
+import {
+  startedAt,
+  type CookEdit,
+  type CookReview,
+  type ReviewLine,
+} from "./cookSessionApi";
 import {
   FreshPortions,
   NEW,
@@ -266,7 +271,7 @@ export function MealCompletion({
       deduct,
       edits: listed(review!)
         .filter(({ key }) => edits[key])
-        .map(({ key, scope, line }) => ({
+        .map(({ key, scope, line }): CookEdit => ({
           scope_id: scope,
           line_id: line.line_id,
           amount:

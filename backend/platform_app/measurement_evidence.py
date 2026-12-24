@@ -2,7 +2,7 @@
 from collections import deque
 from datetime import datetime, timezone
 from fractions import Fraction as F
-from typing import Literal
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -17,7 +17,11 @@ from platform_app.stale import stale_edit
 from platform_app.units import sum_amounts, unit_info
 
 VERSION = "food-evidence-1"
-
+Convention = Literal["us_customary", "metric", "uk"]
+Basis = Literal["purchase", "consumption", "usable"]
+Certainty = Literal["exact", "estimated"]
+Provenance = Literal["measured", "reviewed_reference", "derived", "accepted_estimate"]
+UnitKind = Literal["item", "package"]
 
 
 class ObservationInput(BaseModel):
@@ -27,15 +31,15 @@ class ObservationInput(BaseModel):
     food_id: str | None = Field(default=None, max_length=128)
     state: str = Field(default="", max_length=100)
     form: str = Field(default="", max_length=100)
-    convention: Literal["us_customary", "metric", "uk"]
-    basis: Literal["purchase", "consumption", "usable"] = "consumption"
+    convention: Convention
+    basis: Basis = "consumption"
     context: str = Field(min_length=1, max_length=300)
     source: str = Field(min_length=1, max_length=300)
     from_amount: Amount
     to_amount: Amount
-    certainty: Literal["exact", "estimated"]
-    provenance: Literal["measured", "reviewed_reference", "derived", "accepted_estimate"]
-    unit_kind: Literal["item", "package"] | None = None
+    certainty: Certainty
+    provenance: Provenance
+    unit_kind: UnitKind | None = None
     package_size: Amount | None = None
     supersedes: str | None = Field(default=None, max_length=128)
 
@@ -52,6 +56,63 @@ class ObservationInput(BaseModel):
         if self.provenance == "measured" and self.certainty != "exact":
             raise ValueError("Record measurement uncertainty in the amount")
         return self
+
+
+# What the routes reply. These only document: a reply is sent as it was made or saved, and nothing checks it
+# against them but tests/test_platform_t01.py. A key is `NotRequired` only if some reply lacks it.
+class SavedAmount(TypedDict):
+    kind: Literal["measured"]
+    value: str
+    min: None
+    max: None
+    unit: str
+    approximate: bool
+    source_unit: NotRequired[str]
+
+
+class SavedEvidence(TypedDict):
+    id: str
+    version: str
+    food: str
+    food_id: str | None
+    state: str
+    form: str
+    convention: Convention
+    basis: Basis
+    context: str
+    source: str
+    from_amount: SavedAmount
+    to_amount: SavedAmount
+    certainty: Certainty
+    provenance: Provenance
+    unit_kind: UnitKind | None
+    package_size: SavedAmount | None
+    supersedes: str | None
+    unassigned: NotRequired[Annotated[Literal[True], Field(
+        description="The split of a merge left it with neither food, so it converts nothing.")]]
+
+
+class EvidenceList(TypedDict):
+    evidence: list[SavedEvidence]
+
+
+class SavedAccounting(TypedDict):
+    food: str
+    food_id: str | None
+    state: str
+    basis: Basis
+    unit: str
+
+
+class AccountingUnit(TypedDict):
+    food_key: str
+    state: str
+    basis: Basis
+    unit: str
+
+
+class AccountingList(TypedDict):
+    preferences: list[AccountingUnit]
 
 
 def every_entry(connection, actor):
@@ -511,7 +572,7 @@ class AccountingPreference(BaseModel):
     food: str = Field(min_length=1, max_length=300)
     food_id: str | None = Field(default=None, max_length=128)
     state: str = Field(default="", max_length=100)
-    basis: Literal["purchase", "consumption", "usable"]
+    basis: Basis
     unit: str = Field(min_length=1, max_length=80)
 
 
