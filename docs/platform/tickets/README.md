@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `ec34f9d`, **102 of 150 tickets merged**. None is in progress, 41 tickets are planned and seven are deferred. **[H03](H03.md), [B03B](B03B.md), [B09](B09.md), [U03B](U03B.md), [U16](U16.md), [T05](T05.md) and [T01](T01.md) are ready.**
+At `origin/main` `70b09da`, **104 of 150 tickets merged**. None is in progress, 39 tickets are planned and seven are deferred. **[B09](B09.md), [B14](B14.md), [B04](B04.md), [U03B](U03B.md), [U16](U16.md), [T05](T05.md) and [T01](T01.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -179,7 +179,7 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 | [H06 — Plan a meal for a day](H06.md) | E05B, E07A, E09A, P06 | Merged · #368 · `0c1eeae` |
 | [H07 — Keep one household shopping list](H07.md) | E05C, P13B2, P06 | Merged · #370 · `1299e4f` |
 | [H02 — Protect real records](H02.md) | H01, P13B2, P23A3, H05, H06, H07, B01, B12 | Merged · #393 · `0903976` |
-| [H03 — Prepare the household deployment](H03.md) | H02, R01A | Planned |
+| [H03 — Prepare the household deployment](H03.md) | H02, R01A | Merged · #402 · `70b09da` |
 | [H08 — Add missing food from a recipe](H08.md) | H07 | Merged · #383 · `34664e4` |
 | [H09 — Put bought items in stock](H09.md) | H07 | Merged · #384 · `626d384` |
 | [H04 — Retire v1](H04.md) | R01D | Deferred |
@@ -199,7 +199,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [B13 — Read more ingredient lines with a checked backup](B13.md) | None | Merged · #387 · `84f0560` |
 | [B03A — Match foods when a recipe is saved](B03A.md) | B02, B12 | Merged · #394 · `be7c123` |
 | [U02 — One theme and one set of parts](U02.md) | U01 | Merged · #391 · `cabf67a` |
-| [B03B — Save an import in one press](B03B.md) | B03A, B06 | Planned |
+| [B03B — Save an import in one press](B03B.md) | B03A, B06 | Merged · #406 · `d7f3cd9` |
 | [B07 — Start a timer from a step, and follow a cook from any page](B07.md) | B01, B06, H06 | Merged · #397 · `c216907` |
 | [B09 — What every recipe lacks, in one read](B09.md) | B02, B03A, B08, H05, H08 | Planned |
 | [U03A — Menu and page addresses](U03A.md) | U02 | Merged · #395 · `ec34f9d` |

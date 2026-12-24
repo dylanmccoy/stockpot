@@ -203,7 +203,7 @@ def test_an_unset_mark_is_left_out(alice):
 def test_each_choice_is_matched_by_itself(alice):
     made = create(alice, "1 cup milk or cream", "2 eggs or 1 dragon fruit")
     assert foods(made) == [[["food:milk", "food:cream"]], [["food:egg", None]]]
-    assert made["unmatched_foods"] == 1
+    assert made["unmatched_food_count"] == 1
     fruit = reading(made, 1)["requirements"][0]["choices"][1]
     assert (fruit["food"], fruit["amount"]["value"], reading(made, 1)["unresolved"]) == ("dragon fruit", "1", [])
 
@@ -219,7 +219,7 @@ def test_only_foods_in_use_match(platform, alice):
     assert foods(create(alice, "2 eggs", key="draft")) == [[["food:egg"]]]
     saved(alice.post(f"/api/catalog/foods/{draft['id']}/approve", json={"operation_id": "approve"}))
     both = create(alice, "2 eggs", key="both")
-    assert (foods(both), both["unmatched_foods"]) == ([None], 1)
+    assert (foods(both), both["unmatched_food_count"]) == ([None], 1)
 
 
 def propose(client, recipe, line=0, choice=None, key="propose"):
@@ -325,18 +325,18 @@ def test_every_way_in_matches_alike(platform, alice, remote, way):
     made = now(alice, {"id": reply.get("recipe_id") or reply["id"]})
     assert [line["text"] for line in made["document"]["ingredients"]] == LINES
     assert (foods(made), marks(made)) == ([[["food:egg"]], None, None], [True, None, None])
-    assert reply["unmatched_foods"] == 2 and "unmatched_foods" not in made
+    assert reply["unmatched_food_count"] == 2 and "unmatched_food_count" not in made
 
 
 def test_the_reply_counts_foods_without_a_match(alice):
     made = create(alice, *LINES)
-    assert made["unmatched_foods"] == 2
+    assert made["unmatched_food_count"] == 2
     again = saved(put(alice, made))
-    assert again["unmatched_foods"] == 0 and recipe_of(again) == recipe_of(made)
+    assert again["unmatched_food_count"] == 0 and recipe_of(again) == recipe_of(made)
     more = [*made["document"]["ingredients"], {"text": "2 whatsits"}, {"text": "3 carrots"}]
-    assert saved(put(alice, made, key="more", ingredients=more))["unmatched_foods"] == 1
-    assert create(alice, chosen("1 onion"), key="cook")["unmatched_foods"] == 0
-    assert create(alice, key="none")["unmatched_foods"] == 0
+    assert saved(put(alice, made, key="more", ingredients=more))["unmatched_food_count"] == 1
+    assert create(alice, chosen("1 onion"), key="cook")["unmatched_food_count"] == 0
+    assert create(alice, key="none")["unmatched_food_count"] == 0
 
 
 # --- What a match is not ------------------------------------------------------
@@ -381,7 +381,7 @@ def test_a_removed_food_never_comes_back(alice, removal):
         del document["ingredients"][0]["interpretation"]["requirements"][0]["choices"][0]["food_id"]
     removed = saved(put(alice, made, document, "remove"))
     wanted = [None, [["food:onion"]]] if removal == "reading" else [[[None]], [["food:onion"]]]
-    assert (foods(removed), marks(removed), removed["unmatched_foods"]) == (wanted, [None, True], 0)
+    assert (foods(removed), marks(removed), removed["unmatched_food_count"]) == (wanted, [None, True], 0)
     for key, change in (("title", {"title": "Dinner"}), ("again", {"title": "Lunch"})):
         removed = saved(put(alice, removed, key=key, **change))
         assert foods(removed) == wanted
@@ -427,7 +427,7 @@ def test_an_old_recipe_is_not_matched(alice, old):
     made = old("2 eggs", "1 onion")
     assert foods(made) == [None, None]
     again = saved(put(alice, made))
-    assert (again["revision_id"], again["unmatched_foods"]) == (made["revision_id"], 0)
+    assert (again["revision_id"], again["unmatched_food_count"]) == (made["revision_id"], 0)
     document = deepcopy(made["document"])
     document["ingredients"][1]["text"] = "2 onions"
     changed = saved(put(alice, made, document, "one"))
@@ -445,9 +445,9 @@ def test_changed_words_are_read_again(alice):
     carrots = words(made, "3 carrots", "carrots")
     assert (foods(carrots), marks(carrots)) == ([[["food:carrot"]], [["food:onion"]]], [True, True])
     assert reading(carrots)["requirements"][0]["choices"][0]["amount"]["value"] == "3"
-    assert reading(carrots)["source_text"] == "3 carrots" and carrots["unmatched_foods"] == 0
+    assert reading(carrots)["source_text"] == "3 carrots" and carrots["unmatched_food_count"] == 0
     fruit = words(carrots, "2 dragon fruits", "fruit")
-    assert (foods(fruit), fruit["unmatched_foods"]) == ([None, [["food:onion"]]], 1)
+    assert (foods(fruit), fruit["unmatched_food_count"]) == ([None, [["food:onion"]]], 1)
     eggs = words(fruit, "4 eggs", "eggs")
     assert foods(eggs) == [[["food:egg"]], [["food:onion"]]]
     assert [line["id"] for line in eggs["document"]["ingredients"]] == ids
@@ -496,7 +496,7 @@ def test_yaml_keeps_a_match(platform, alice, fmt):
     content = saved(alice.get(f"/api/recipes/{made['id']}/export?format={fmt}"))["content"]
     edit = {"base_revision": made["revision_id"], "format": fmt}
     same = saved(alice.put(f"/api/recipes/{made['id']}/interchange", json={"operation_id": "same", "content": content, **edit}))
-    assert (same["revision_id"], same["unmatched_foods"]) == (made["revision_id"], 0)
+    assert (same["revision_id"], same["unmatched_food_count"]) == (made["revision_id"], 0)
     before = counts(platform)
     shown = saved(alice.post("/api/interchange/preview", json={"format": fmt, "content": content}))
     assert shown["valid"] and counts(platform) == before
@@ -571,7 +571,7 @@ def test_copies_and_approved_documents_match_nothing(alice, old):
         "operation_id": "approve", "version": review["version"]}))
     converted = now(alice, made)
     assert converted["number"] == restored["number"] + 1 and (foods(converted), marks(converted)) == kept
-    assert all("unmatched_foods" not in reply for reply in (variant, restored))
+    assert all("unmatched_food_count" not in reply for reply in (variant, restored))
 
 
 @pytest.mark.parametrize("known", [True, False])
@@ -635,7 +635,7 @@ def test_a_stale_or_repeated_save(platform, alice):
     fruit = fixtures.food(alice, "Dragon fruit")
     saved(alice.post(f"/api/catalog/foods/{fruit['id']}/approve", json={"operation_id": "approve"}))
     before = counts(platform)
-    assert create(alice, "2 eggs", "1 dragon fruit") == made and made["unmatched_foods"] == 1
+    assert create(alice, "2 eggs", "1 dragon fruit") == made and made["unmatched_food_count"] == 1
     other = alice.post("/api/recipes", json={"operation_id": "create", "document": supper("3 eggs", "1 dragon fruit")})
     assert (other.status_code, other.json()["detail"]["code"]) == (409, "key_reused")
     assert counts(platform) == before and now(alice, made) == recipe_of(edited)
@@ -717,4 +717,4 @@ def test_lines_are_read_before_the_write(platform, alice, monkeypatch):
         long.join()
     made = saved(replies[0], 201)
     assert foods(made) == [[[names[number % 4][1]]] for number in range(500)]
-    assert made["unmatched_foods"] == 0 and len(read) == 500
+    assert made["unmatched_food_count"] == 0 and len(read) == 500
