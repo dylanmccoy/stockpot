@@ -143,6 +143,15 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         if (serial === inventoryRequest.current) setError(errorText(e));
       });
   }, [read, setError]);
+  /** Loads the list. A new balance can take the open food out of its view, so then all foods show. */
+  async function loadKeeping(id: string) {
+    const listed = await load();
+    if (!listed || listed.some((f) => f.id === id)) return;
+    if (selection.current !== id) return;
+    setQuery("");
+    setView("all");
+    await load("", "all");
+  }
   function resetDraft() {
     setAction("recalibrate");
     setAmount("");
@@ -153,6 +162,10 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setEstimated(false);
     setReason("");
   }
+  function showSaved() {
+    resetDraft();
+    setPicked(null);
+  }
   function clearSelection() {
     selection.current = null;
     historyRequest.current++;
@@ -161,8 +174,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setPreview(null);
     setStale(false);
     setNotice("");
-    resetDraft();
-    setPicked(null);
+    showSaved();
   }
   async function show(id: string) {
     selection.current = id;
@@ -171,8 +183,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setHistory([]);
     setStale(false);
     setNotice("");
-    resetDraft();
-    setPicked(null);
+    showSaved();
     await loadHistory(id);
   }
   async function loadHistory(id: string) {
@@ -236,7 +247,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           setNotice(saved);
           resetDraft();
         }
-        await load();
+        await loadKeeping(food.id);
         if (shown()) {
           setPicked(null);
           await loadHistory(food.id);
@@ -263,8 +274,10 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     });
   function change(reverse?: Change) {
     if (!food) return;
+    const sendsLevel =
+      !reverse && food.mode === "presence" && action === "recalibrate";
     // A reload must not swap the level that is being saved for another device's.
-    if (!reverse && food.mode === "presence") setPicked(presence);
+    if (sendsLevel) setPicked(presence);
     const u =
       reverse?.unit ?? (food.mode === "presence" ? "presence" : baseUnit(unit));
     const s = reverse?.state ?? (food.mode === "presence" ? "" : state);
@@ -283,10 +296,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
         state: s,
         basis: b,
         amount: reverse || food.mode === "presence" ? null : entered,
-        presence:
-          !reverse && food.mode === "presence" && action === "recalibrate"
-            ? presence
-            : null,
+        presence: sendsLevel ? presence : null,
         estimated: reverse ? false : estimated,
         reason: reason.trim() ? reason : null,
         reverse_id: reverse?.id ?? null,
@@ -314,8 +324,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     (p) => p.unit === baseUnit(unit) && p.state === state && p.basis === basis,
   );
   function selectBalance(b: Balance) {
-    resetDraft();
-    setPicked(null);
+    showSaved();
     setUnit(b.unit === "presence" ? "g" : b.unit);
     setState(b.state);
     setBasis(b.basis);
@@ -590,13 +599,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                       type="button"
                       onClick={() =>
                         void browse(async () => {
-                          const listed = await load();
-                          // The food may have left this view, but not the entry.
-                          if (listed && !listed.some((f) => f.id === food.id)) {
-                            setQuery("");
-                            setView("all");
-                            await load("", "all");
-                          }
+                          await loadKeeping(food.id);
                           setStale(false);
                         })
                       }

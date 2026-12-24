@@ -24,10 +24,10 @@ def install(app, authenticate, engine):
                             ids=encode([food_redirects.resolve(tracking.redirects, food) for food in named])).mappings()
             held, sizes = {}, {}
             balances = stock.balances(c, h, redirects=tracking.redirects)
-            levels = stock.levels(c, h, [row for row in balances if row["unit"] != "presence"], tracking.redirects)
+            fullness = stock.fullness(c, h, [row for row in balances if row["unit"] != "presence"], tracking.redirects)
 
             def level_of(row):
-                level = levels.get((row["food_id"], row["unit"], row["state"], row["basis"]))
+                level = fullness.get((row["food_id"], row["unit"], row["state"], row["basis"]))
                 return None if level is None else float(level)
 
             for row in balances:

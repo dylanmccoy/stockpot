@@ -692,3 +692,43 @@ test("a saved level stays on screen when the list cannot be read again", async (
   expect(screen.getByText("Stock change saved.")).toBeVisible();
   expect(screen.getByLabelText("Level")).toHaveDisplayValue("Full");
 });
+
+test("a food saved as Out stays open, so it can be undone", async () => {
+  const { user } = await openSalt({
+    [AVAILABLE]: inTurn({ foods: [salt("half")] }, { foods: [] }),
+    "GET /stock?q=&view=all": { foods: [salt("out", 4)] },
+    [CHANGE]: { id: "change" },
+  });
+  await user.selectOptions(screen.getByLabelText("Level"), "Out");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  await screen.findByRole("button", { name: "Edit Out" });
+  expect(screen.getByText("Stock change saved.")).toBeVisible();
+  expect(screen.getByLabelText("Stock filter")).toHaveDisplayValue("All");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Reverse change" }),
+    ).toBeEnabled(),
+  );
+});
+
+test("a conflict while adding picks no level", async () => {
+  const { user } = await openSalt({
+    [AVAILABLE]: inTurn({ foods: [salt("half")] }, { foods: [salt("low", 4)] }),
+    [CHANGE]: refuse(409, {
+      code: "stock_changed",
+      message: "Stock changed. Reload the current balance.",
+      version: 4,
+    }),
+  });
+  await user.selectOptions(screen.getByLabelText("Change type"), "Add");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Refresh stock balance" }),
+  );
+  await screen.findByRole("button", { name: "Edit A little" });
+  await user.selectOptions(
+    screen.getByLabelText("Change type"),
+    "Physical check",
+  );
+  expect(screen.getByLabelText("Level")).toHaveDisplayValue("A little");
+});

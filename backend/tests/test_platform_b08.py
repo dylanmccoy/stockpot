@@ -493,7 +493,9 @@ def test_one_observation_for_each_change(kitchen):
         body = {"operation_id": f"tap-{number}", "food_id": SALT, "version": number, **change}
         replies = [kitchen.client.post("/api/stock/change", json=body).json() for _ in range(2)]
         assert replies[0] == replies[1]
-    kitchen.reverse(SALT, replies[0])
+    undo = {"operation_id": "undo", "food_id": SALT, "version": 3, "action": "reverse", "reverse_id": replies[0]["id"], "unit": "presence"}
+    replies = [kitchen.client.post("/api/stock/change", json=undo) for _ in range(2)]
+    assert [reply.status_code for reply in replies] == [200, 200] and replies[0].json() == replies[1].json()
     assert [each["action"] for each in kitchen.observed()] == ["stock.recalibrate", "stock.add", "stock.remove", "stock.reverse"]
 
 

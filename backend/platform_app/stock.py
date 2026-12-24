@@ -533,7 +533,7 @@ def _standing(entries):
     return list(found.values())
 
 
-def levels(c, household, held, redirects):
+def fullness(c, household, held, redirects):
     """How full each of these counted balances is, from 0 to 1, by food, unit, state and basis.
 
     It is what is left of the most there was since the last count, or since there was nothing. The history
@@ -557,7 +557,7 @@ def levels(c, household, held, redirects):
 
 
 def _highest(entries):
-    """The most that each food's own row of one unit, state and basis held, as `levels` counts it."""
+    """The most that each food's own row of one unit, state and basis held, as `fullness` counts it."""
     moved = {}
     for entry in entries:
         if entry["merge_id"]:
