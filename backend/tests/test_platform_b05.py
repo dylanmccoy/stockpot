@@ -1,6 +1,6 @@
 """B05: an imported recipe asks the local model for a diagram by itself, behind everything a person asked for.
 
-Driven over HTTP and through `Worker.tick` with the fake loopback queue and a fake clock. SQL only reads what was stored.
+Driven over HTTP and through `Worker.tick` with the fake loopback queue and a fake clock. SQL reads what was stored, and sets up states that would take hours.
 """
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -12,13 +12,14 @@ from types import SimpleNamespace
 import pytest
 from sqlalchemy.exc import DBAPIError, IntegrityError
 
-from platform_app import conversion, conversion_suggestions, import_links, owned_jobs, queue_client
+from platform_app import conversion, conversion_generate, conversion_suggestions, import_links, owned_jobs, queue_client
 from platform_app.database import write_transaction
 from platform_app.queue_client import Provider
 from platform_app.worker_ticks import Worker
 from platform_deploy import app as deployed
 from tests import platform_fixtures as fixtures
 from tests import test_platform_b03b as b03b, test_platform_b04 as b04, test_platform_e03a3 as e03a3
+from tests import test_platform_e03a2 as e03a2, test_platform_e04a2 as e04a2
 from tests import test_platform_p13a1b as p13a1b, test_platform_p22a1b as p22a1b
 from tests.platform_fixtures import clock, purge_preview, queue, race_writes
 from tests.test_platform_e03b1 import approve as approve_picture, edit as edit_picture, transcript, upload
@@ -268,6 +269,15 @@ def test_other_recipes_start_none(bench):
     bench.change_recipe(variant)
     bench.tick()
     assert bench.drafts(variant) == [] and len(bench.drafts()) == 1
+
+    # Nor is a recipe made from a group.
+    made = e04a2.promote(bench.alice, bench.latest(fixtures.recipe(bench.alice, bench.key(), e04a2.lasagna())["id"]))
+    assert made.is_success, made.text
+    [child] = bench.rows(
+        "SELECT recipe_id FROM revisions WHERE json_extract(document, '$.title') = 'Tomato sauce'")
+    bench.change_recipe(bench.latest(child["recipe_id"]))
+    bench.tick()
+    assert len(bench.drafts()) == 1
 
     # One saved before this release has no draft that a change could close.
     bench.sql("DELETE FROM owned_jobs")
@@ -610,6 +620,38 @@ def test_what_counts_as_a_doubt(bench):
     assert "yield" in {warning["kind"] for warning in review["warnings"]} and review["doubt_count"] == 0
 
 
+def test_an_invented_claim_is_never_accepted_in_one_press(bench):
+    """Nothing in a step proves how much it makes, and a temperature has to stand there in the same words."""
+    recipe = bench.imported("Baked sauce", page("Baked sauce", [*STEPS[:2], "Bake at 180°C for 5 minutes."]))
+    draft = bench.draft(recipe)
+    answer = e03a3.graph(draft)
+    melt, stir, bake = answer["engineering"]["actions"]
+    melt["temperature"], bake["temperature"] = "80°C", "180°C"
+    stir["outputs"] = [{"id": "sauce", "label": "Sauce", "quantity": "500", "unit": "g"}]
+    bake["inputs"] = [{"source": "output", "source_id": "sauce", "fraction": "1"}]
+    bench.submit()
+    bench.answer(answer)
+    [listed] = bench.listed(recipe)
+    assert (listed["answer_ready"], listed["doubt_count"]) == (True, 0)
+    saved = bench.accept(bench.view(draft))
+    assert saved.status_code == 200, saved.text
+    actions = bench.latest(recipe["id"])["document"]["engineering"]["actions"]
+    [output], [share] = actions[1]["outputs"], actions[2]["inputs"]
+    assert (output["label"], output.get("quantity"), output.get("unit")) == ("Sauce", None, None)
+    assert (share["source_id"], share.get("quantity"), share.get("fraction")) == (output["id"], None, None)
+    assert [action.get("temperature") for action in actions] == [None, None, "180°C"]
+
+
+@pytest.mark.parametrize("temperature,step,kept", [
+    ("180°C", "Bake at 180°C.", True), ("180°c", "Bake at  180°C.", True), ("medium heat", "Fry over medium heat.", True),
+    ("80°C", "Bake at 180°C.", False), ("350°F", "Bake at 180°C.", False), ("medium", "Fry until done.", False),
+    ("18", "Bake at 180°C.", False)])
+def test_a_temperature_is_kept_only_in_the_words_of_its_step(temperature, step, kept):
+    graph = {"actions": [{"step_id": "s", "temperature": temperature, "inputs": [], "outputs": []}]}
+    conversion_generate._clear_unproved(graph, {"s": step})
+    assert graph["actions"][0]["temperature"] == (temperature if kept else None)
+
+
 def test_whether_a_model_can_make_one(bench):
     recipe = bench.recipe()
     local = bench.listing(recipe)["local"]
@@ -716,6 +758,26 @@ def test_an_own_draft_closes_the_suggestion(bench):
         assert bench.job_of({"id": recipe["id"]}) is None  # The own draft has none.
         [job] = [job for job in bench.jobs() if job["owner_id"] == suggested["id"]]
         assert job["state"] == ("complete" if answered else "cancelled")
+
+
+def pasted(bench, recipe, engineering, key):
+    """An own draft from an answer that somebody pasted from a chat."""
+    exchange = e03a2.export(bench.alice, {}, recipe, key="export-" + key)
+    answer = e03a2.exported_answer(exchange, lambda document: document.update(engineering=engineering))
+    checked = e03a2.validate(bench.alice, {}, exchange, answer).json()
+    assert checked["valid"] is True, checked
+    opened = e03a2.open_review(bench.alice, {}, recipe, exchange["id"], checked["exchange"]["response_digest"], "open-" + key)
+    assert opened.status_code == 201, opened.text
+    return opened.json()
+
+
+def test_a_pasted_answer_closes_the_suggestion(bench):
+    recipe = bench.imported()
+    suggested = bench.draft(recipe)
+    own = pasted(bench, recipe, e03a3.graph(suggested)["engineering"], "one")
+    assert [each["id"] for each in bench.listed(recipe)] == [own["id"]]
+    assert bench.view(suggested)["state"] == "cancelled"
+    assert [job["state"] for job in bench.jobs()] == ["cancelled"]
 
 
 # --- When the recipe changes --------------------------------------------------
@@ -865,6 +927,10 @@ def test_approval_without_the_field_is_as_before(tmp_path, bench, queue, clock):
         graph = e03a3.graph({"source": recipe["document"]})["engineering"]
         own = off.open(recipe, {**recipe["document"], "engineering": graph})
         assert own["document"]["engineering"]["complete"] is False
+        assert off.accept(own).status_code == 200
+        assert off.latest(recipe["id"])["document"]["engineering"]["complete"] is True
+        recipe = off.recipe(title="Pasted sauce")
+        own = pasted(off, recipe, e03a3.graph({"source": recipe["document"]})["engineering"], "off")
         assert off.accept(own).status_code == 200
         assert off.latest(recipe["id"])["document"]["engineering"]["complete"] is True
 

@@ -26,7 +26,7 @@ from platform_app.recipes import Document, StrictModel, encode, execute, read_re
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
-VERSIONS = {"workflow": "conversion-graph/1", "prompt": "1", "schema": "1", "validator": "1"}
+VERSIONS = {"workflow": "conversion-graph/1", "prompt": "1", "schema": "1", "validator": "2"}
 MESSAGE_LIMIT = 60_000
 
 CLOSED = "This draft is already {state}."
@@ -284,6 +284,20 @@ def _clear_unstated_times(graph, steps):
                 action[name] = None
 
 
+def _clear_unproved(graph, steps):
+    """Nothing in a step proves how much it makes, so a result has no amount and neither has a share of it. A
+    temperature stays only where the step has the same words."""
+    for action in graph["actions"]:
+        for output in action["outputs"]:
+            output["quantity"] = output["unit"] = None
+        for item in action["inputs"]:
+            if item["source"] == "output":
+                item["quantity"], item["fraction"], item["remainder"] = None, None, False
+        said, step = (" ".join((text or "").split()) for text in (action["temperature"], steps[action["step_id"]]))
+        if not said or not re.search(rf"(?<![\w.,/-]){re.escape(said)}(?!\w)", step, re.I):
+            action["temperature"] = None
+
+
 def _assign_ids(graph, review_id):
     """Position within a step names an action, so the same answer keeps its IDs on regeneration."""
     positions, actions, outputs = {}, {}, {}
@@ -352,7 +366,9 @@ def check(source, review_id, answer):
     for action in graph["actions"]:
         for item in [*action["inputs"], *action["outputs"]]:
             item["reference"] = None
-    _clear_unstated_times(graph, {line["id"]: line["text"] for line in source["steps"]})
+    steps = {line["id"]: line["text"] for line in source["steps"]}
+    _clear_unstated_times(graph, steps)
+    _clear_unproved(graph, steps)
     try:
         document = conversion._proposal(Document.model_validate({**source, "engineering": graph}), source)
     except HTTPException as error:
