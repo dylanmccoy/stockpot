@@ -136,7 +136,7 @@ const SLOW_MS = 5000;
  * - A change with no answer is repeated with its first key and version, which gets the
  *   original reply if it did arrive.
  */
-export function useCookSession(id: string) {
+export function useCookSession(id: string, onMissing: () => void) {
   const url = "/cook-sessions/" + encodeURIComponent(id);
   const main = usePanelRequest();
   // Apart from `main`, so a line can be checked while an earlier check is on its way.
@@ -313,7 +313,13 @@ export function useCookSession(id: string) {
 
   const load = () =>
     main.run(async () => {
-      const found = await reread();
+      let found: Awaited<ReturnType<typeof reread>>;
+      try {
+        found = await reread();
+      } catch (e) {
+        if (known.current || whyRefused(e)?.code !== "not_found") throw e;
+        return onMissing();
+      }
       if (!found) return;
       if (found.state !== "active") draft.start(found);
       // Only this tab's own check came between, so there is nothing to compare.

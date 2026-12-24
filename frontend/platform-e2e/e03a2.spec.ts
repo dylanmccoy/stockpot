@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { onEachDevice } from "./fixtures";
+import { onEachDevice, openLibrary } from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 // Run with PLATFORM_TEST_PROVIDER=off to prove these journeys need no provider or worker.
@@ -66,7 +66,7 @@ const seed = (page: Page, title: string) =>
 
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: title }));
   await recipeLoaded(page);
 }
@@ -473,11 +473,58 @@ test("relink warnings name both uses before approval and after reload", async ({
   await expect(warnings).toContainText("Dough needs relinking.");
 });
 
+/** Opens a draft from a pasted answer. The first journey below does this by keyboard and by touch. */
+async function openDraft(page: Page) {
+  await register(page);
+  const recipe = await seed(page, "Stale butter");
+  await openRecipe(page, "Stale butter");
+  await page.getByRole("button", { name: "Convert to engineering" }).click();
+  const panel = page.getByRole("region", { name: "Prompt exchange" });
+  await panel.getByRole("button", { name: "Preview prompt" }).click();
+  await panel
+    .getByLabel("I read the free text and it holds nothing private")
+    .check();
+  await panel.getByRole("button", { name: "Export prompt" }).click();
+  await panel.getByLabel("Format").selectOption("json");
+  await panel.getByLabel("Pasted response").fill(await answer(page, recipe.id));
+  await panel.getByRole("button", { name: "Check response" }).click();
+  await panel.getByRole("button", { name: "Open draft" }).click();
+  await expect(
+    page.getByRole("region", { name: "Resolved amounts" }),
+  ).toContainText("remainder 40 g");
+  return recipe;
+}
+
+/** Someone else changes the butter while this review is open. */
+async function changeButter(page: Page, recipe: Recipe) {
+  const butter = recipe.document.ingredients[0];
+  await api(page, "/recipes/" + recipe.id, "PUT", {
+    operation_id: randomUUID(),
+    base_revision: recipe.revision_id,
+    document: {
+      ...recipe.document,
+      ingredients: [{ ...butter, text: "80 g butter" }],
+    },
+  });
+}
+
+/** A draft carried to the changed recipe, by clicks. The second journey below does this by keyboard and by touch. */
+async function transferDraft(page: Page) {
+  await changeButter(page, await openDraft(page));
+  await page.getByRole("button", { name: "Approve and save recipe" }).click();
+  await page
+    .getByRole("button", { name: "Compare with latest revision" })
+    .click();
+  await page.getByRole("button", { name: "Transfer to a new draft" }).click();
+  await expect(page.getByText("Draft · saved version 1")).toBeVisible();
+}
+
+// One journey in four tests, since a walk to every control by Tab takes long.
 for (const input of ["keyboard", "touch"] as const) {
   onEachDevice(() => {
     const name = "by " + input;
 
-    test(`${name}: copy a prompt, paste an answer, resolve a conflict and approve`, async ({
+    test(`${name}: copy a prompt and paste an answer`, async ({
       page,
       context,
     }, testInfo) => {
@@ -521,17 +568,13 @@ for (const input of ["keyboard", "touch"] as const) {
       await expect(
         page.getByRole("region", { name: "Resolved amounts" }),
       ).toContainText("remainder 40 g");
+    });
 
-      // Someone else changes the butter while this review is open.
-      const butter = recipe.document.ingredients[0];
-      await api(page, "/recipes/" + recipe.id, "PUT", {
-        operation_id: randomUUID(),
-        base_revision: recipe.revision_id,
-        document: {
-          ...recipe.document,
-          ingredients: [{ ...butter, text: "80 g butter" }],
-        },
-      });
+    test(`${name}: compare with a newer revision and transfer the draft`, async ({
+      page,
+    }, testInfo) => {
+      const { press } = hands(page, input);
+      await changeButter(page, await openDraft(page));
       await press(
         page.getByRole("button", { name: "Approve and save recipe" }),
       );
@@ -571,8 +614,13 @@ for (const input of ["keyboard", "touch"] as const) {
         transfer.getByRole("button", { name: "Transfer to a new draft" }),
       );
       await expect(page.getByText("Draft · saved version 1")).toBeVisible();
+    });
 
-      // The original review stays readable beside the transferred draft.
+    test(`${name}: the original review stays readable beside the transferred draft`, async ({
+      page,
+    }) => {
+      const { press } = hands(page, input);
+      await transferDraft(page);
       const reviews = page.getByRole("navigation", {
         name: "Conversion drafts of this recipe",
       });
@@ -589,7 +637,13 @@ for (const input of ["keyboard", "touch"] as const) {
       await expect(page.getByRole("region", { name: "Source" })).toContainText(
         "80 g butter",
       );
+    });
 
+    test(`${name}: repair a transferred draft and approve it`, async ({
+      page,
+    }, testInfo) => {
+      const { press, enter } = hands(page, input);
+      await transferDraft(page);
       const conflicts = page.getByRole("region", { name: "Conflicts" });
       await expect(conflicts).toContainText("Conflict · ");
       await press(conflicts.getByRole("button", { name: /^Put back / }));

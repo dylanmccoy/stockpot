@@ -11,7 +11,8 @@ from platform_deploy.releases import PAGE, is_complete, python
 from platform_deploy.settings import clean_environment
 
 HEARTBEAT_SECONDS = 60  # The app calls an older one missing too.
-TRIAL_SECONDS = 90
+TRIAL_SECONDS = 90  # To start listening,
+TRIAL_ANSWER_SECONDS = 20  # and then to give the right answer.
 
 
 def environment(installation, pair, **values):
@@ -105,11 +106,13 @@ def try_out(installation, hold, pair):
                                   folder=installation.release(pair) / "backend", locks=hold.files,
                                   environment=environment(installation, pair))
         try:
-            deadline = time.monotonic() + TRIAL_SECONDS
+            listening, deadline = False, time.monotonic() + TRIAL_SECONDS
             while True:
                 found, problem = health(installation, pair, port, "task")
                 if found:
                     break
+                if not listening and processes.listens(installation.home, "task", port):
+                    listening, deadline = True, time.monotonic() + TRIAL_ANSWER_SECONDS
                 if process.poll() is not None or time.monotonic() > deadline:
                     raise Problem(f"the trial of release {pair['release']} failed: {problem}. See {log_path}")
                 time.sleep(0.1)

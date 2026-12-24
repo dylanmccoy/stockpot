@@ -125,12 +125,12 @@ export function useSteadyPage(reading: string | null) {
     root.style.overflowAnchor = "none";
     const inView = (node: Element) => {
       const { top, bottom, height } = node.getBoundingClientRect();
-      // The kitchen bar sticks to the top, so it says nothing about the page below it.
+      // The kitchen bar and the menu stay in place, so they say nothing about the page.
       return (
         height > 0 &&
         bottom > 0 &&
         top < window.innerHeight &&
-        !node.closest(".kitchen-bar") &&
+        !node.closest(".kitchen-bar, [data-stays]") &&
         getComputedStyle(node).visibility === "visible"
       );
     };

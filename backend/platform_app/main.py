@@ -98,9 +98,20 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
             raise RuntimeError("Build the platform frontend before serving it")
         app.mount("/assets", StaticFiles(directory=frontend_dist / "assets"), name="platform-assets")
 
-        @app.get("/", include_in_schema=False)
-        def frontend():
-            return FileResponse(frontend_dist / "platform.html")
+        def page():
+            # Asked again each time, as an old copy would name files that an update has replaced.
+            return FileResponse(frontend_dist / "platform.html", headers={"Cache-Control": "no-cache"})
+
+        app.get("/", include_in_schema=False)(page)
+        missing = app.router.default
+
+        async def frontend(scope, receive, send):
+            """What no route answers. A route for every path would change what a wrong method or a slash gets."""
+            place = scope["path"].split("/")[1:2]
+            is_page = scope["type"] == "http" and scope["method"] == "GET" and place not in (["api"], ["assets"])
+            await (page() if is_page else missing)(scope, receive, send)
+
+        app.router.default = frontend
 
     return app
 

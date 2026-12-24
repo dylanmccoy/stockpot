@@ -1,12 +1,12 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { App } from "./main";
+import { App } from "./App";
 import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
 import { listed } from "./recipes.fixture";
-import { inTurn, refuse, serve } from "./fakeServer";
+import { inTurn, openRecipes, refuse, serve } from "./fakeServer";
 import { forgetMealDrafts } from "./mealDrafts";
 import { startSignIn, tabToken } from "./signIn";
 import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
@@ -25,7 +25,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The editor loads the diagram layout; answer it apart from a test's queued replies. */
+/** The editor loads the diagram layout, and the menu what cooks. Answers them apart from a test's queued replies. */
 function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
   const layout = {
     recipe_id: "r1",
@@ -35,11 +35,18 @@ function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
     widths: {},
     labels: {},
   };
-  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+  const apart = (url: string) =>
     url.includes("/preferences/diagram-layout")
-      ? Promise.resolve({ ok: true, status: 200, json: async () => layout })
-      : answer(url, init),
-  );
+      ? layout
+      : url.endsWith("/cook-sessions")
+        ? { cook_sessions: [] }
+        : null;
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    const body = apart(url);
+    return body
+      ? Promise.resolve({ ok: true, status: 200, json: async () => body })
+      : answer(url, init);
+  });
 }
 
 test("sign out clears private library before another account signs in", async () => {
@@ -55,7 +62,7 @@ test("sign out clears private library before another account signs in", async ()
     .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "bob" }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ recipes: [] }) });
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   const user = userEvent.setup();
   render(<App />);
   await user.type(screen.getByLabelText("Username"), "alice");
@@ -83,10 +90,10 @@ test("sign out clears private state when server revocation fails", async () => {
       }),
     })
     .mockRejectedValueOnce(new Error("offline"));
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await screen.findByRole("button", { name: "Private soup" });
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await screen.findByLabelText("Username");
@@ -107,10 +114,10 @@ test("401 during interchange preview clears session and shows sign-in", async ()
       status: 401,
       json: async () => ({ detail: "Sign in required" }),
     });
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(screen.getByText("⋯ Advanced import"));
   await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
   await user.type(
@@ -123,7 +130,7 @@ test("401 during interchange preview clears session and shows sign-in", async ()
   expect(screen.getByRole("alert")).toHaveTextContent("Sign in required");
 });
 
-test("post-save list refresh failure after interchange import surfaces alert", async () => {
+test("a list that fails to load after an import says so and can be tried again", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const saved = {
     id: "r1",
@@ -152,11 +159,20 @@ test("post-save list refresh failure after interchange import surfaces alert", a
       }),
     })
     .mockResolvedValueOnce({ ok: true, json: async () => saved })
-    .mockRejectedValueOnce(new Error("Library refresh failed"));
-  vi.stubGlobal("fetch", fetchMock);
+    .mockRejectedValueOnce(new Error("Library refresh failed"))
+    .mockResolvedValue({
+      ok: true,
+      json: async () => ({ recipes: [listed(saved)] }),
+    });
+  stubFetch((url, init) =>
+    // What the recipe page asks for is not in the queue.
+    /\/preferences\/|\/recipes\/r1/.test(url)
+      ? Promise.resolve({ ok: true, json: async () => ({ version: 0 }) })
+      : fetchMock(url, init),
+  );
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(screen.getByText("⋯ Advanced import"));
   await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
   await user.type(
@@ -166,8 +182,15 @@ test("post-save list refresh failure after interchange import surfaces alert", a
   await user.click(screen.getByRole("button", { name: "Validate preview" }));
   await user.click(screen.getByRole("button", { name: "Approve import" }));
   await screen.findByRole("heading", { name: "Saved Soup" });
-  await screen.findByRole("alert");
-  expect(screen.getByRole("alert")).toHaveTextContent("Library refresh failed");
+  await openRecipes(user);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Library refresh failed",
+  );
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(
+    await screen.findByRole("button", { name: "Saved Soup" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("grouped ordinary-editor conflict merge clears dangling removed group refs", async () => {
@@ -250,8 +273,8 @@ test("grouped ordinary-editor conflict merge clears dangling removed group refs"
   );
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
-  await user.click(screen.getByRole("button", { name: "Soup" }));
+  await openRecipes(user);
+  await user.click(await screen.findByRole("button", { name: "Soup" }));
   await user.click(screen.getByRole("button", { name: "Edit recipe" }));
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
   await user.click(
@@ -293,10 +316,10 @@ test("late interchange save cannot populate another household", async () => {
     .mockResolvedValueOnce({ ok: true, json: async () => ({ ok: true }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ token: "bob" }) })
     .mockResolvedValueOnce({ ok: true, json: async () => ({ recipes: [] }) });
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(screen.getByText("⋯ Advanced import"));
   await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
   await user.type(
@@ -309,7 +332,9 @@ test("late interchange save cannot populate another household", async () => {
   await user.type(screen.getByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
-  await screen.findByRole("button", { name: "New recipe" });
+  // The address stays, so the next person gets an import of their own.
+  await screen.findByRole("button", { name: "Validate preview" });
+  expect(screen.getByLabelText("Recipe YAML document")).toHaveValue("");
   await act(async () => {
     finish({
       ok: true,
@@ -329,6 +354,7 @@ test("late interchange save cannot populate another household", async () => {
   await waitFor(() =>
     expect(screen.queryByRole("heading", { name: "Private soup" })).toBeNull(),
   );
+  expect(window.location.pathname).toBe("/recipes/import-text");
   expect(sessionStorage.getItem("platform-token")).toBe("bob");
 });
 
@@ -371,7 +397,7 @@ test("a draft reopened after another device changed an output food does not choo
   });
   const user = userEvent.setup();
   const edit = async () => {
-    await user.click(screen.getByRole("button", { name: "Load library" }));
+    await openRecipes(user);
     await user.click(await screen.findByRole("button", { name: "Sauce" }));
     await user.click(
       await screen.findByRole("button", { name: "Edit recipe" }),
@@ -443,7 +469,7 @@ test("an output saved by a request whose reply was lost keeps its identity on th
   });
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Sauce" }));
   await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
   await user.click(screen.getByRole("button", { name: "Add output" }));
@@ -541,7 +567,7 @@ function losesFirstReply() {
 }
 
 async function openForEditing(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Soup" }));
   await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
 }
@@ -576,8 +602,8 @@ test.each([
     await user.click(screen.getAllByRole("button", { name: "Move up" })[1]);
     if (reload) {
       page.unmount();
+      // The address opens the editor again.
       render(<App />);
-      await openForEditing(user);
     } else
       await user.click(screen.getByRole("button", { name: "Save recipe" }));
     await user.click(
@@ -613,7 +639,7 @@ test("a save whose reply was lost needs no review after a reload when nothing ch
   await screen.findByRole("alert");
   page.unmount();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Soup verde" }));
   await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
   expect(await screen.findByLabelText("Title")).toHaveValue("Soup verde");
@@ -654,7 +680,7 @@ test("an ended session leaves the stock panel for sign-in", async () => {
     json: async () => ({ detail: "Sign in again" }),
   }));
   render(<App />);
-  await userEvent.click(screen.getByRole("button", { name: "Food stock" }));
+  await userEvent.click(await screen.findByRole("link", { name: "Stock" }));
   expect(await screen.findByLabelText("Username")).toBeVisible();
   expect(screen.queryByRole("region", { name: "Food stock" })).toBeNull();
   // The sign-in and every private draft are gone.
@@ -664,8 +690,7 @@ test("an ended session leaves the stock panel for sign-in", async () => {
 test("a late 401 from an earlier session neither signs out nor alarms the next person", async () => {
   sessionStorage.setItem("platform-token", "alice");
   let refuseLate: (value: unknown) => void = () => {};
-  vi.stubGlobal(
-    "fetch",
+  stubFetch(
     vi.fn(
       () =>
         new Promise((resolve) => {
@@ -673,9 +698,8 @@ test("a late 401 from an earlier session neither signs out nor alarms the next p
         }),
     ),
   );
-  const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await screen.findByRole("button", { name: "New recipe" });
   sessionStorage.setItem("platform-token", "bob");
   await act(async () =>
     refuseLate({
@@ -684,11 +708,9 @@ test("a late 401 from an earlier session neither signs out nor alarms the next p
       json: async () => ({ detail: "Sign in required" }),
     }),
   );
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Load library" })).toBeEnabled(),
-  );
   expect(sessionStorage.getItem("platform-token")).toBe("bob");
   expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("button", { name: "New recipe" })).toBeEnabled();
 });
 
 test("kitchen view opens and closes while another request is unanswered", async () => {
@@ -711,7 +733,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
     vi.fn((url: string) => {
       if (url === "/api/recipes") return json({ recipes: [listed(recipe)] });
       if (url === "/api/recipes/r1") return json(recipe);
-      if (url.includes("/export")) return new Promise(() => {});
+      if (url === "/api/cook-sessions") return new Promise(() => {});
       if (url.includes("kitchen-view"))
         return json({
           version: 0,
@@ -725,12 +747,9 @@ test("kitchen view opens and closes while another request is unanswered", async 
   );
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Soup" }));
-  await user.click(await screen.findByText("⋯ More recipe actions"));
-  await user.click(screen.getByRole("button", { name: "Edit YAML / JSON" }));
-  expect(screen.getByRole("button", { name: "Library" })).toBeDisabled();
-  await user.click(screen.getByRole("button", { name: "Kitchen view" }));
+  await user.click(await screen.findByRole("button", { name: "Kitchen view" }));
   expect(screen.queryByRole("button", { name: "Library" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Exit kitchen view" }));
   expect(screen.getByRole("button", { name: "Kitchen view" })).toHaveFocus();
@@ -755,7 +774,7 @@ test("a recipe that was never imported says nothing about a saved source", async
   });
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Typed soup" }));
   expect(await screen.findByText("Simmer.")).toBeInTheDocument();
   expect(screen.queryByText(/No saved source/)).toBeNull();
@@ -802,14 +821,13 @@ test("late kitchen settings leave the next person’s theme", async () => {
   render(<App />);
   const openSoup = async () =>
     user.click(await screen.findByRole("button", { name: "Soup" }));
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await openSoup();
   await screen.findByText("⋯ More recipe actions");
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await user.type(await screen.findByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
-  await openSoup();
   await user.click(await screen.findByRole("button", { name: "Kitchen view" }));
   const theme = () => document.documentElement.dataset.kitchenTheme;
   await waitFor(() => expect(theme()).toBe("dark"));
@@ -821,7 +839,7 @@ test("late kitchen settings leave the next person’s theme", async () => {
   );
 });
 
-test("a panel that replaces the recipe ends kitchen view", async () => {
+test("leaving the recipe with Back ends kitchen view", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const recipe = {
     id: "r1",
@@ -835,14 +853,9 @@ test("a panel that replaces the recipe ends kitchen view", async () => {
     },
   };
   const json = (body: unknown) => ({ ok: true, json: async () => body });
-  let exported = () => {};
   vi.stubGlobal(
     "fetch",
     vi.fn((url: string) => {
-      if (url.includes("/export"))
-        return new Promise((resolve) => {
-          exported = () => resolve(json({ format: "yaml", content: "" }));
-        });
       if (url === "/api/recipes")
         return Promise.resolve(json({ recipes: [listed(recipe)] }));
       if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
@@ -861,14 +874,17 @@ test("a panel that replaces the recipe ends kitchen view", async () => {
   );
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Soup" }));
-  await user.click(await screen.findByText("⋯ More recipe actions"));
-  await user.click(screen.getByRole("button", { name: "Edit YAML / JSON" }));
-  await user.click(screen.getByRole("button", { name: "Kitchen view" }));
-  await act(async () => exported());
-  await user.click(await screen.findByRole("button", { name: /Cancel|Close/ }));
-  expect(screen.getByRole("button", { name: "Kitchen view" })).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Kitchen view" }));
+  expect(screen.queryByRole("link", { name: "Recipes" })).toBeNull();
+  act(() => window.history.back());
+  await screen.findByRole("button", { name: "New recipe" });
+  expect(screen.getByRole("link", { name: "Recipes" })).toBeVisible();
+  act(() => window.history.forward());
+  expect(
+    await screen.findByRole("button", { name: "Kitchen view" }),
+  ).toBeVisible();
   expect(screen.getByRole("button", { name: "Library" })).toBeVisible();
 });
 
@@ -910,7 +926,7 @@ test("promotion saves an unsaved draft first and previews that revision", async 
   );
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Lasagna" }));
   await user.click(await screen.findByRole("button", { name: /Edit recipe/ }));
   await user.type(screen.getByLabelText("Title"), " bake");
@@ -942,9 +958,9 @@ test("promotion saves an unsaved draft first and previews that revision", async 
 test.each([
   [
     "another account signs in",
-    async () => {
+    async (saved: object) => {
       sessionStorage.setItem("platform-token", "bob");
-      return { ok: true, json: async () => ({ recipes: [] }) };
+      return { ok: true, json: async () => saved };
     },
   ],
   [
@@ -956,8 +972,8 @@ test.each([
     }),
   ],
 ])(
-  "save-first stops before the preview when %s during the reload",
-  async (_, reload) => {
+  "save-first stops before the preview when %s during the save",
+  async (_, answer) => {
     sessionStorage.setItem("platform-token", "alice");
     const document = {
       version: 1,
@@ -966,26 +982,22 @@ test.each([
       instruction_groups: [{ id: "g", title: "Make the sauce" }],
       steps: [{ id: "step", text: "Simmer.", group: "g" }],
     };
-    let recipe = { id: "r", revision_id: "r1", number: 1, document };
-    let saved = false;
+    const recipe = { id: "r", revision_id: "r1", number: 1, document };
     const paths: string[] = [];
     stubFetch(
       vi.fn(async (path: string, init: RequestInit) => {
         paths.push(path);
         let data: unknown = { recipes: [listed(recipe)] };
-        if (init.method === "PUT") {
-          saved = true;
-          recipe = { ...recipe, revision_id: "r2", number: 2 };
-          data = recipe;
-        } else if (path === "/api/recipes" && saved) return reload();
-        else if (path === "/api/recipes/r") data = recipe;
+        if (init.method === "PUT")
+          return answer({ ...recipe, revision_id: "r2", number: 2 });
+        if (path === "/api/recipes/r") data = recipe;
         else if (path.endsWith("/dependencies")) data = {};
         return { ok: true, json: async () => data };
       }),
     );
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole("button", { name: "Load library" }));
+    await openRecipes(user);
     await user.click(await screen.findByRole("button", { name: "Lasagna" }));
     await user.click(
       await screen.findByRole("button", { name: /Edit recipe/ }),
@@ -1002,7 +1014,7 @@ test.each([
     await act(async () => {});
 
     expect(paths.filter((path) => path.endsWith("/preview"))).toEqual([]);
-    expect(screen.queryByText(/library could not reload/)).toBeNull();
+    expect(paths.filter((path) => path === "/api/recipes/r")).toHaveLength(2);
   },
 );
 
@@ -1111,7 +1123,7 @@ test("signing out clears the pasted response", async () => {
   );
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Private soup" }));
   await user.click(
     await screen.findByRole("button", { name: "Convert to engineering" }),
@@ -1130,7 +1142,7 @@ test("signing out clears the pasted response", async () => {
   expect(JSON.stringify({ ...sessionStorage })).toBe("{}");
 });
 
-test("signing out from food stock signs back in to the library", async () => {
+test("signing out from food stock signs the next person in to their own", async () => {
   sessionStorage.setItem("platform-token", "alice");
   vi.stubGlobal(
     "fetch",
@@ -1149,13 +1161,15 @@ test("signing out from food stock signs back in to the library", async () => {
   );
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
-  await user.click(await screen.findByRole("button", { name: "Food stock" }));
+  await openRecipes(user);
+  await user.click(await screen.findByRole("link", { name: "Stock" }));
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await user.type(await screen.findByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
-  await screen.findByRole("button", { name: "Food stock" });
+  expect(
+    await screen.findByRole("region", { name: "Food stock" }),
+  ).toBeVisible();
 });
 
 test("signing out discards an unsaved diagram arrangement", async () => {
@@ -1202,22 +1216,24 @@ test("signing out discards an unsaved diagram arrangement", async () => {
   });
   const user = userEvent.setup();
   render(<App />);
-  async function open() {
+  async function open(first: boolean) {
     await user.type(screen.getByLabelText("Username"), "alice");
     await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    await user.click(await screen.findByRole("button", { name: "Pancakes" }));
+    if (first)
+      await user.click(await screen.findByRole("button", { name: "Pancakes" }));
     await user.click(
       await screen.findByRole("button", { name: "Adjust layout" }),
     );
   }
-  await open();
+  await open(true);
   await user.click(
     await screen.findByRole("button", { name: "Move branch Whisk dry up" }),
   );
   expect(screen.getByText(/Layout changes are not saved/)).toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "Sign out" }));
-  await open();
+  // The address stays, so the recipe opens again.
+  await open(false);
   await screen.findByRole("button", { name: "Move branch Whisk dry up" });
   expect(screen.queryByText(/Layout changes are not saved/)).toBeNull();
   expect(writes).toEqual([]);
@@ -1260,8 +1276,8 @@ test("a moved connection survives a conflict and is cleared by signing out", asy
   });
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
-  await user.click(screen.getByRole("button", { name: "Carbonara" }));
+  await openRecipes(user);
+  await user.click(await screen.findByRole("button", { name: "Carbonara" }));
   // Reading mode offers no connection edits.
   await screen.findByRole("button", { name: "Edit recipe" });
   expect(screen.queryByRole("region", { name: "Edit connections" })).toBeNull();
@@ -1339,8 +1355,8 @@ test("saving a recipe archived elsewhere gives the reason, not a newer revision"
   });
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
-  await user.click(screen.getByRole("button", { name: "Carbonara" }));
+  await openRecipes(user);
+  await user.click(await screen.findByRole("button", { name: "Carbonara" }));
   await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
   await user.click(screen.getByRole("button", { name: "Save recipe" }));
   expect(
@@ -1387,8 +1403,10 @@ test.each(["new", "existing"])(
     render(<App />);
     if (kind === "existing") await openForEditing(user);
     else {
-      await user.click(screen.getByRole("button", { name: "Load library" }));
-      await user.click(screen.getByRole("button", { name: "New recipe" }));
+      await openRecipes(user);
+      await user.click(
+        await screen.findByRole("button", { name: "New recipe" }),
+      );
     }
     await user.type(screen.getByLabelText("Title"), " verde");
     await user.click(screen.getByRole("button", { name: "Save recipe" }));
@@ -1510,8 +1528,7 @@ async function openDinner(routes: Record<string, unknown> = {}) {
   render(<App />);
   const click = (name: string | RegExp) =>
     user.click(screen.getByRole("button", { name }));
-  await click("Load library");
-  await user.click(await screen.findByRole("button", { name: "Meals" }));
+  await user.click(await screen.findByRole("link", { name: "Meals" }));
   await user.click(
     await screen.findByRole("button", { name: /^Steak dinner/ }),
   );
@@ -1688,7 +1705,7 @@ async function editing(
     ...routes,
   });
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   if (!saved)
     await user.click(await screen.findByRole("button", { name: "New recipe" }));
   else {
@@ -1921,20 +1938,23 @@ const SHARED = "stockpot.sign-in";
 const inTab = () => ({ ...sessionStorage });
 /** Types into a new recipe, which leaves a private draft in this tab. */
 async function draftSoup(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("button", { name: "New recipe" }));
+  await openRecipes(user);
+  await user.click(screen.getByRole("button", { name: "New recipe" }));
+  await typeSoup(user);
+}
+async function typeSoup(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Title"), "Private soup");
   expect(JSON.stringify(inTab())).toContain("Private soup");
 }
 
 test("a tab that missed a change of person starts clean", async () => {
   startSignIn("alice");
-  const fetchMock = vi.fn();
-  vi.stubGlobal("fetch", fetchMock);
+  const calls = serve({ "GET /recipes": { recipes: [] } });
   const user = userEvent.setup();
   const first = render(<App />);
   // Frozen while another tab changed person, then shown again.
   for (const [next, shown] of [
-    ["bob", "Load library"],
+    ["bob", "Save recipe"],
     [null, "Sign in"],
   ] as const) {
     await draftSoup(user);
@@ -1951,16 +1971,16 @@ test("a tab that missed a change of person starts clean", async () => {
   first.unmount();
   startSignIn("alice");
   const second = render(<App />);
-  await draftSoup(user);
+  // The address of the new recipe stayed.
+  await typeSoup(user);
   const kept = inTab();
   second.unmount();
   localStorage.setItem(SHARED, "bob");
   Object.entries(kept).forEach(([k, v]) => sessionStorage.setItem(k, v));
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "New recipe" }));
   expect(screen.getByLabelText("Title")).toHaveValue("");
   expect(tabToken()).toBe("bob");
-  expect(fetchMock).not.toHaveBeenCalled();
+  expect(calls.every(({ method }) => method === "GET")).toBe(true);
 });
 
 test("a renewal keeps unsaved edits", async () => {
@@ -1978,15 +1998,13 @@ test("a renewal keeps unsaved edits", async () => {
 test("a request of the previous person does not hold up the next", async () => {
   startSignIn("alice");
   const fetchMock = vi.fn(() => new Promise(() => {}));
-  vi.stubGlobal("fetch", fetchMock);
-  const user = userEvent.setup();
+  stubFetch(fetchMock);
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
-  expect(screen.getByRole("button", { name: "Load library" })).toBeDisabled();
+  await screen.findByText("Loading your recipes…");
+  expect(fetchMock).toHaveBeenCalledTimes(1);
   localStorage.setItem(SHARED, "bob");
-  window.dispatchEvent(new Event("storage"));
-  await user.click(screen.getByRole("button", { name: "Load library" }));
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  act(() => void window.dispatchEvent(new Event("storage")));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
 });
 
 test("a join code registers without the registration code, also with Enter", async () => {
@@ -2020,7 +2038,7 @@ test("signing out clears this browser before the server answers", async () => {
   startSignIn("alice");
   let answer: (value: unknown) => void = () => {};
   const fetchMock = vi.fn(() => new Promise((resolve) => (answer = resolve)));
-  vi.stubGlobal("fetch", fetchMock);
+  stubFetch(fetchMock);
   const user = userEvent.setup();
   render(<App />);
   await draftSoup(user);

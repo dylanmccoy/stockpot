@@ -85,16 +85,15 @@ private drafts or “recipe moved” handling.
 
 ## Left out
 
-The first two keep their own sending code but still go through `run`. The third keeps its own keys and
-passes them to `write`.
+The first keep their own sending code but still go through `run`. The second keep their own keys and
+pass them to `write`.
 
 - File and URL uploads in ImageReview and ImportWorkspace.
-- The image download in ImageReview.
 - Saves that store a pending payload: import drafts, recipe view, diagram layout and kitchen settings.
 
 Two files still call `request`:
 
-- `main.tsx`. `App` owns the session and the recipe draft.
+- `App.tsx`. It owns the session.
 - `mealDrafts.ts`. A meal save outlives the panel.
 
 ## Polling

@@ -25,6 +25,7 @@ import { MealGroceries, MealGroceryLists } from "./MealGroceries";
 import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
+import { Loading } from "./parts/States";
 import { tabToken } from "./signIn";
 import { StartCooking, type ReviewedPlan } from "./StartCooking";
 import {
@@ -69,12 +70,21 @@ const wording = (value: unknown) => {
 };
 
 export function MealEditor({
+  id,
+  onOpen,
+  onMissing,
   onClose,
   onOpenRecipe,
   onCook,
   kitchen = false,
   onReading,
 }: {
+  /** The meal in the address, "new" for one that has no record yet, or null for the list. */
+  id: string | null;
+  /** Changes the address. `replace` once the open meal has another name there. */
+  onOpen: (id: string | null, replace?: boolean) => void;
+  /** There is no such meal, and no unsaved work on it here. */
+  onMissing: () => void;
   onClose: () => void;
   onOpenRecipe: (id: string) => void;
   /** Opens the cook session that was just started. */
@@ -91,12 +101,7 @@ export function MealEditor({
     drafts.subscribe,
     drafts.mealDrafts,
   );
-  const [openKey, setOpenKey] = useState(() => {
-    const kept = drafts.oneOff();
-    return kept && (kept.saving || drafts.isUnsaved(kept))
-      ? kept.key
-      : undefined;
-  });
+  const [openKey, setOpenKey] = useState<string>();
   const shown = useRef(openKey);
   const work = works.find((w) => w.key === openKey);
   const draft = work?.draft,
@@ -444,26 +449,70 @@ export function MealEditor({
       setMessage("Meal saved.");
     }
   }
-  async function open(id: string) {
-    const key = await drafts.open(id);
-    if (current()) show(key);
+  /** Only the newest address may show its meal. */
+  const opened = useRef(0);
+  const [opening, setOpening] = useState(!!id && id !== "new");
+  async function open(meal: string) {
+    const turn = ++opened.current;
+    setOpening(true);
+    try {
+      const key = await drafts.open(meal);
+      if (current() && turn === opened.current) show(key);
+    } catch (e) {
+      if (!current() || turn !== opened.current) return;
+      if (e instanceof RequestError && e.status === 401) return signOut();
+      if (whyRefused(e)?.code !== "not_found") return setError(errorText(e));
+      // Someone deleted it, but this tab has unsaved changes to it.
+      const kept = drafts
+        .mealDrafts()
+        .works.find((w) => w.base?.id === meal && drafts.isUnsaved(w));
+      if (kept) show(kept.key);
+      else onMissing();
+    } finally {
+      if (current() && turn === opened.current) setOpening(false);
+    }
   }
+  // The address says what is open. Back and Forward change it too.
+  useEffect(() => {
+    const held = drafts.mealDrafts().works.find((w) => w.key === shown.current);
+    if (id === "new") {
+      if (!held || held.base) show(drafts.startOneOff());
+    } else if (id === null) {
+      if (shown.current) {
+        show();
+        void load().catch((e) => setError(errorText(e)));
+      }
+    } else if (held?.base?.id !== id) {
+      show();
+      void open(id);
+      return;
+    }
+    opened.current++;
+    setOpening(false);
+  }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const recordId = work?.base?.id;
+  // A first save, or a copy, gives the open meal a record of its own.
+  useEffect(() => {
+    if (recordId && id !== null && recordId !== id) onOpen(recordId, true);
+  }, [recordId]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Drops the draft and shows what the household has now. */
-  async function discard() {
+  function discard() {
     if (!work) return;
     drafts.drop(work.key);
     show();
-    if (work.base) await open(work.base.id);
+    if (work.base) void open(work.base.id);
+    else onOpen(null);
   }
 
-  function deleted(id: string, text: string) {
+  function deleted(gone: string, text: string) {
     if (token !== tabToken()) return;
     const open = drafts.mealDrafts().works.find((w) => w.key === shown.current);
-    drafts.deleted(id);
+    drafts.deleted(gone);
     if (!mounted.current) return;
-    setMeals((before) => before.filter((m) => m.id !== id));
-    if (open?.base?.id !== id) return;
+    setMeals((before) => before.filter((m) => m.id !== gone));
+    if (open?.base?.id !== gone) return;
     show();
+    onOpen(null, true);
     setMessage(text);
     heading.current?.focus();
   }
@@ -567,18 +616,29 @@ export function MealEditor({
           type="button"
           hidden={kitchen}
           disabled={busy}
-          onClick={() => {
-            show();
-            void load().catch((e) => setError(errorText(e)));
-          }}
+          onClick={() => onOpen(null)}
         >
           All meals
         </button>
       )}
       <fieldset disabled={busy || !!work?.saving} className="session">
-        {!draft ? (
+        {!draft && id !== null ? (
+          opening ? (
+            <Loading words="Opening the meal…" />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                setError("");
+                if (id !== "new") void open(id);
+              }}
+            >
+              Try again
+            </button>
+          )
+        ) : !draft ? (
           <>
-            <button type="button" onClick={() => show(drafts.startOneOff())}>
+            <button type="button" onClick={() => onOpen("new")}>
               New meal
             </button>
             <h3>Saved meals</h3>
@@ -586,10 +646,7 @@ export function MealEditor({
               <ul>
                 {meals.map((m) => (
                   <li key={m.id}>
-                    <button
-                      type="button"
-                      onClick={() => void perform(() => open(m.id))}
-                    >
+                    <button type="button" onClick={() => onOpen(m.id)}>
                       {m.name} ({m.dish_count}{" "}
                       {m.dish_count === 1 ? "dish" : "dishes"})
                     </button>
@@ -603,7 +660,7 @@ export function MealEditor({
               <p key={w.key}>
                 “{w.base!.name}” is not in this list, but this tab has unsaved
                 changes to it.{" "}
-                <button type="button" onClick={() => show(w.key)}>
+                <button type="button" onClick={() => onOpen(w.base!.id)}>
                   Open draft of {w.base!.name}
                 </button>
               </p>
@@ -656,7 +713,7 @@ export function MealEditor({
                 >
                   Keep my draft
                 </button>
-                <button type="button" onClick={() => void perform(discard)}>
+                <button type="button" onClick={discard}>
                   Use the saved meal
                 </button>
               </section>
@@ -1013,7 +1070,7 @@ export function MealEditor({
                 </button>
               )}
               {dirty && (
-                <button type="button" onClick={() => void perform(discard)}>
+                <button type="button" onClick={discard}>
                   Discard changes
                 </button>
               )}

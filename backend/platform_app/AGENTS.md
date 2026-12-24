@@ -11,6 +11,7 @@ Start with one row. Test links open the matching HTTP or pure fixture suite in `
 | Requirement | Python modules | Tests |
 | --- | --- | --- |
 | [Accounts, join codes and sessions](../../docs/platform/tickets/H01.md#acceptance) | [`account_routes`](account_routes.py) (`authenticate`), [`accounts`](accounts.py) | [H01](../tests/test_platform_h01.py) |
+| [The page for any other address](../../docs/platform/tickets/U03A.md#addresses-of-the-pages) | [`main`](main.py) (`create_app`, with a built frontend) | [U03A](../tests/test_platform_u03a.py) |
 | A locked database | [`refusals`](refusals.py) (503 `busy`), [`database`](database.py) (`brief_write_transaction`) | [H01](../tests/test_platform_h01.py) |
 | [Recipe saves](../../docs/platform/spec.md#capture-and-edit) | [`recipe_routes`](recipe_routes.py), [`recipes`](recipes.py), [`recipe_facts`](recipe_facts.py) (servings and total time), [`operations`](operations.py) (retries), [`persistence`](persistence.py), [`observations`](observations.py) | [P01](../tests/test_platform_p01.py), [B02](../tests/test_platform_b02.py), [operations](../tests/test_platform_operations.py) |
 | [History, forks and purge](../../docs/platform/spec.md#archive-and-restore) | [`recipe_routes`](recipe_routes.py), [`history`](history.py), [`recipes`](recipes.py) | [P06](../tests/test_platform_p06.py) |

@@ -8,7 +8,15 @@ import {
   press,
   twoDevices,
 } from "./cooking";
-import { onEachDevice, register, test } from "./fixtures";
+import {
+  onEachDevice,
+  register,
+  test,
+  openLibrary,
+  place,
+  tap,
+  openCooks,
+} from "./fixtures";
 import { recipeLoaded } from "./loaded";
 
 const button = (page: Page, name: string | RegExp) =>
@@ -17,7 +25,7 @@ const box = (page: Page, name: string) => page.getByRole("checkbox", { name });
 const melt = "Step 1 of Dish 1: Mash: Melt the butter.";
 const rest = "Step 2 of Dish 1: Mash: Let it rest.";
 const resume = async (page: Page) => {
-  await press(page, button(page, "Resume cooking"));
+  await openCooks(page, (link) => press(page, link));
   await press(page, button(page, /^Resume Dinner: Mash, Mash, Pasta/));
   await expect(page.getByRole("heading", { level: 3 }).last()).toBeVisible();
 };
@@ -41,7 +49,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
           new URL(request.url()).pathname.replace(/[0-9a-f-]{36}/, ":id"),
         );
     });
-  await press(page, page.getByRole("button", { name: "Meals", exact: true }));
+  await press(page, place(page, "Meals"));
   await press(page, button(page, "Dinner (3 dishes)"));
   await expect(button(page, "Start cooking")).toBeDisabled();
   await expect(
@@ -138,7 +146,7 @@ onEachDevice(() => {
     await register(page);
     await make(page, mash);
     await page.reload();
-    await button(page, "Load library").tap();
+    await openLibrary(page, tap);
     await button(page, "Mash").tap();
     await recipeLoaded(page);
     await button(page, "Open cooking plan").tap();

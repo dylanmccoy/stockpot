@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 // The two P09 cases as one file. The backend test spells out its lines.
@@ -20,6 +20,7 @@ const why = (page: Page, id: string) =>
   page.getByRole("textbox", { name: `Why ${id} may be used for training` });
 
 async function openPanel(page: Page) {
+  await openLibrary(page);
   await button(page, "Evaluation runs").click();
   await button(page, "Export training examples").click();
   await expect(box(page, /^Use rep_grouped_bread/)).toBeVisible();

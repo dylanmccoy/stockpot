@@ -6,7 +6,7 @@ import {
   type Page,
   type PlaywrightTestArgs,
 } from "@playwright/test";
-import { onEachDevice } from "./fixtures";
+import { onEachDevice, openLibrary, place } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 
 const shots = process.env.E02A3_SHOTS;
@@ -183,7 +183,7 @@ async function create(
 }
 async function openRecipe(page: Page, title: string) {
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: title }).click();
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await recipeLoaded(page);
@@ -248,9 +248,8 @@ for (const [name, document] of kinds) {
     const hidden = async () => {
       for (const control of hiddenControls)
         await expect(page.getByRole("button", { name: control })).toBeHidden();
-      await expect(
-        page.getByRole("heading", { name: "Stockpot" }),
-      ).toBeHidden();
+      await expect(page.getByRole("link", { name: "Stockpot" })).toBeHidden();
+      await expect(place(page, "Recipes")).toBeHidden();
       await expect(page.locator("a.repair-link")).toHaveCount(
         name === "draft" ? 1 : 0,
       );

@@ -1,7 +1,8 @@
+import type { ReactNode } from "react";
 import type { RecipeSummary } from "./api";
 
-export type LibraryPanel =
-  "account" | "meals" | "catalog" | "stock" | "preferences" | "evaluations";
+/** Pages without a place in the menu yet, by their address. */
+export type LibraryPanel = "foods" | "preferences" | "evaluations" | "account";
 
 function groupRecipes(recipes: RecipeSummary[]) {
   const groups = new Map<string, { title: string; recipes: RecipeSummary[] }>();
@@ -22,12 +23,13 @@ type Props = {
   includeArchived: boolean;
   onArchived: (include: boolean) => void;
   onPanel: (panel: LibraryPanel) => void;
-  onResume: () => void;
   onOpen: (recipeId: string) => void;
   onNew: () => void;
   onImport: () => void;
   onImage: () => void;
   onInterchange: () => void;
+  /** Said in place of the list while there is none. */
+  children?: ReactNode;
 };
 
 export function RecipeLibrary({
@@ -35,27 +37,18 @@ export function RecipeLibrary({
   includeArchived,
   onArchived,
   onPanel,
-  onResume,
   onOpen,
   onNew,
   onImport,
   onImage,
   onInterchange,
+  children,
 }: Props) {
   return (
     <section>
       <h2>Recipe library</h2>
-      <button type="button" onClick={() => onPanel("meals")}>
-        Meals
-      </button>
-      <button type="button" onClick={onResume}>
-        Resume cooking
-      </button>
-      <button type="button" onClick={() => onPanel("catalog")}>
+      <button type="button" onClick={() => onPanel("foods")}>
         Food catalog
-      </button>
-      <button type="button" onClick={() => onPanel("stock")}>
-        Food stock
       </button>
       <button type="button" onClick={() => onPanel("preferences")}>
         Learning preferences
@@ -83,6 +76,7 @@ export function RecipeLibrary({
         <summary>⋯ Advanced import</summary>
         <button onClick={onInterchange}>Import YAML / JSON</button>
       </details>
+      {children}
       {groupRecipes(recipes).map(([id, group]) => (
         <section key={id}>
           {(group.recipes.length > 1 ||

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 async function register(page: Page) {
   await page.goto("/platform.html");
@@ -69,7 +70,7 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
 
   await page.getByLabel("label", { exact: true }).nth(1).fill("Stir gently");
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Butter sauce" }));
   await expect(page.getByLabel("Engineering actions")).toHaveCount(0);
   await pressEnter(
@@ -103,7 +104,7 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
   );
   await expect(page.getByText("Revision 2")).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Butter sauce" }));
   await expect(page.getByLabel("Engineering actions")).toContainText(
     "100 g butter (remainder)",
@@ -224,7 +225,7 @@ for (const input of ["keyboard", "touch"] as const) {
       ).toContainText("remainder 180 g");
 
       await page.reload();
-      await pressEnter(page.getByRole("button", { name: "Load library" }));
+      await openLibrary(page, pressEnter);
       await pressEnter(page.getByRole("button", { name: "Spelled butter" }));
       await pressEnter(
         page.getByRole("button", { name: "Convert to engineering" }),

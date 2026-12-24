@@ -1,5 +1,5 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register, test } from "./fixtures";
+import { SCREENS, register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const resetLearning = async ({ page, request }: PlaywrightTestArgs) => {
@@ -37,7 +37,7 @@ const resetLearning = async ({ page, request }: PlaywrightTestArgs) => {
   await pressEnter(page.getByRole("button", { name: "Export learning" }));
   await expect(page.getByRole("link", { name: "Download JSON" })).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await expect(
     page.getByRole("button", { name: "Learning preferences" }),
   ).toBeEnabled();

@@ -592,6 +592,22 @@ def test_a_trial_sends_nothing(household, checkout, queue):
     assert not queue.submissions
 
 
+@pytest.mark.parametrize("answer, says", [
+    ("", "it answers 404"),
+    ("    @app.get('/api/health', response_class=__import__('fastapi').responses.HTMLResponse)\n"
+     "    def health():\n        return '<html>'\n", "it does not answer")])
+def test_a_page_is_no_proof_of_health(household, checkout, answer, says):
+    """The app answers most addresses with its page and 200."""
+    commit = checkout.commit({"backend/platform_app/main.py": lambda text: text.replace(
+        "    health.install(app, engine, registration_code)\n", answer)}, base=checkout.first)
+    household.run()
+    assert household.call("GET", "/health")[0] == 200
+    assert household.call("GET", "/api/nothing")[0] == 404
+    done = household.try_to("update", "--checkout", checkout.path, "--commit", commit)
+    assert done.returncode == FAILED and says in done.stderr, done.stderr
+    assert household.health()["build"] == checkout.first
+
+
 def broken(household, how, number, *command):
     """Run a command that is broken off at one of its steps."""
     release = (household.home / "platform.sh").resolve().parents[1]

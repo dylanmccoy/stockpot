@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test } from "vitest";
 import type { Document, Recipe } from "./api";
 import { writePrivateDraft } from "./draftStorage";
-import { inTurn, refuse, sent, serve } from "./fakeServer";
-import { App } from "./main";
+import { inTurn, openRecipes, refuse, sent, serve } from "./fakeServer";
+import { App } from "./App";
 import { listed } from "./recipes.fixture";
 import { tabToken } from "./signIn";
 
@@ -38,7 +38,7 @@ async function edit(first: Recipe, routes: Record<string, unknown> = {}) {
   });
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole("button", { name: "Load library" }));
+  await openRecipes(user);
   await user.click(await screen.findByRole("button", { name: "Soup" }));
   await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
   return {

@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
 import { clearPrivateDrafts } from "./draftStorage";
-import { renderPanel, scripted } from "./fakeServer";
+import { Addressed, renderPanel, scripted } from "./fakeServer";
 import { MealEditor } from "./MealEditor";
 import type { MealDish } from "./mealApi";
 import { forgetMealDrafts } from "./mealDrafts";
@@ -247,7 +247,18 @@ const creates = () => sent.filter((s) => s.path === "/meals/groceries");
 const panel = () => screen.findByRole("region", { name: "Grocery list" });
 const show = () =>
   renderPanel(
-    <MealEditor onClose={vi.fn()} onOpenRecipe={vi.fn()} onCook={vi.fn()} />,
+    <Addressed>
+      {(id, onOpen) => (
+        <MealEditor
+          id={id}
+          onOpen={onOpen}
+          onMissing={vi.fn()}
+          onClose={vi.fn()}
+          onOpenRecipe={vi.fn()}
+          onCook={vi.fn()}
+        />
+      )}
+    </Addressed>,
   );
 
 async function open(name: RegExp = /^Steak dinner/) {

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { test } from "./fixtures";
+import { test, openLibrary } from "./fixtures";
 
 test("signed-in recipe survives reload and preserves duplicate line identities", async ({
   signedInPage: page,
@@ -16,7 +16,7 @@ test("signed-in recipe survives reload and preserves duplicate line identities",
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("Revision 1")).toBeVisible();
   await page.reload();
-  await page.getByRole("button", { name: "Load library" }).click();
+  await openLibrary(page);
   await page.getByRole("button", { name: "Soup" }).click();
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 2").fill("Pepper");

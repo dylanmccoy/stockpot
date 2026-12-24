@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary } from "./fixtures";
 
 test("public URL review, duplicate choices and reload without AI", async ({
   page,
@@ -28,7 +29,7 @@ test("public URL review, duplicate choices and reload without AI", async ({
   await expect(page.getByText("Status · approved")).toBeVisible();
   await page.getByRole("button", { name: "Back to library" }).click();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
+  await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Soup", exact: true }));
   await expect(page.getByText("Sea salt")).toBeVisible();
   await expect(page.getByText("Simmer")).toBeVisible();

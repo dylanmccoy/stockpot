@@ -11,7 +11,7 @@ import {
   recipe,
   twoDevices,
 } from "./cooking";
-import { onEachDevice, register, test } from "./fixtures";
+import { onEachDevice, register, test, openCooks, tap } from "./fixtures";
 
 // The server runs on the real clock, so targets are in 2099 and worked times never depend on now.
 test.use({ timezoneId: "America/New_York" });
@@ -197,7 +197,7 @@ onEachDevice(() => {
   test("a schedule by touch", async ({ page }) => {
     await register(page);
     await cook(page, [...four, salad]);
-    await button(page, "Resume cooking").tap();
+    await openCooks(page, tap);
     await button(page, /^Resume Potatoes/).tap();
     await plan(page).getByText("Plan the times").tap();
     await page.getByLabel(/Plating time/).fill("5");

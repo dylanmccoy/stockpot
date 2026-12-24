@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { register, test } from "./fixtures";
+import { register, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const GLUGS = "2 glugs milk";
@@ -90,6 +90,7 @@ async function corrected(page: Page, origin: string) {
 }
 
 async function openPanel(page: Page) {
+  await openLibrary(page);
   await button(page, "Evaluation runs").click();
   await button(page, "Review challenge cases").click();
   await expect(

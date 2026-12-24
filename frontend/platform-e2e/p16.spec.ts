@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
+import { openLibrary, place } from "./fixtures";
 
 test("physical stock checks protect later counts across reload", async ({
   page,
@@ -11,12 +12,8 @@ test("physical stock checks protect later counts across reload", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
-  await expect(
-    page.getByRole("button", { name: "Food stock", exact: true }),
-  ).toBeEnabled();
-  await pressEnter(
-    page.getByRole("button", { name: "Food stock", exact: true }),
-  );
+  await expect(place(page, "Stock")).toBeEnabled();
+  await pressEnter(place(page, "Stock"));
   await pressEnter(
     page.getByRole("button", { name: "Browse tracking settings" }),
   );
@@ -28,13 +25,9 @@ test("physical stock checks protect later counts across reload", async ({
   await pressEnter(page.getByRole("button", { name: "Save stock change" }));
   await expect(page.getByText("Stock change saved.")).toBeVisible();
   await page.reload();
-  await pressEnter(page.getByRole("button", { name: "Load library" }));
-  await expect(
-    page.getByRole("button", { name: "Food stock", exact: true }),
-  ).toBeEnabled();
-  await pressEnter(
-    page.getByRole("button", { name: "Food stock", exact: true }),
-  );
+  await openLibrary(page, pressEnter);
+  await expect(place(page, "Stock")).toBeEnabled();
+  await pressEnter(place(page, "Stock"));
   await pressEnter(
     page.getByRole("button", { name: "Browse tracking settings" }),
   );
