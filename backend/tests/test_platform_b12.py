@@ -16,7 +16,7 @@ from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_parser import interpret
 from platform_app.learning_scoring import Rule
 from tests import platform_fixtures as fixtures
-from tests.platform_fixtures import platform, restore_backup
+from tests.platform_fixtures import platform, restore_backup, unread_lines
 from tests.test_platform_p13a1a import HERBS, only
 from tests.test_platform_p13a2b import Kitchen
 from tests.test_platform_persistence_contract import dump
@@ -34,6 +34,7 @@ PAGES = [("2 cups flour", ["flour"]), ("1 tsp salt", ["salt"]), ("1 tsp salt", [
 # The starter food each name in those cases means, where its ID is not simply the name. None has no starter food.
 MEANT = {
     "black pepper": "pepper", "canned chickpeas": "chickpeas", "crushed red pepper": "red-pepper-flakes",
+    "crushed red pepper flakes": "red-pepper-flakes",
     "jalapeños": "jalapeno", "toasted sesame oil": "sesame-oil",
     "bouillon cubes": "bouillon-cube", "chicken stock": "chicken-broth",
     "chicken thighs": "chicken-thigh", "chili flakes": "red-pepper-flakes",
@@ -48,7 +49,7 @@ MEANT = {
 MISSED = {
     "2 cups flour and more for dusting", "1 lb potatoes peeled and cut into chunks",
     "2 lb bone-in and skin-on chicken thighs", "1 lb mushrooms cleaned and thickly sliced",
-    "1 lb shrimp peeled and tails removed", "1 cup peeled and diced carrots", "Flour for dusting",
+    "1 lb shrimp peeled and tails removed", "1 cup roasted and chopped peanuts", "Flour for dusting",
     "100 g / 3.5 oz dark chocolate", "Butter for greasing a pan", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
     "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
     "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
@@ -248,7 +249,7 @@ def test_the_words_around_a_name_decide_its_food(kitchen):
     ("2 tbsp olive oil or butter", "olive-oil", "butter"), ("1 onion or 2 shallots", "onion", "shallot"),
     # The unit and the preparation of the first choice count for both.
     ("1/4 cup chopped parsley or coriander", "parsley", "cilantro"), ("1/4 cup parsley or coriander", "parsley", None),
-    ("1 tbsp finely chopped cilantro or coriander", None, "cilantro"), ("1 cup finely chopped onion or cloves", None, None),
+    ("1 tbsp finely chopped cilantro or coriander", "cilantro", "cilantro"), ("1 cup finely chopped onion or cloves", "onion", None),
     ("1 tsp cumin or coriander", "cumin", "coriander"), ("1 cup chopped onion or cloves", "onion", None),
     ("1 jar salsa or tomatoes", "salsa", None), ("1 jar peaches or pears", None, None), ("1 bunch parsley or coriander", "parsley", "cilantro"),
     ("1 cup flour or cornmeal, gluten-free", None, None), ("1 cup flour or cornmeal, sifted", "flour", "cornmeal"),
@@ -303,7 +304,7 @@ def test_what_a_household_named_or_chose_wins(kitchen):
     assert [on_line(foods, line) for line in ("1 tsp pepper", "1 pepper")] == [[{kampot}], [{"food:bell-pepper"}]]
 
 
-def test_a_comparison_reads_the_words_around_the_name(kitchen):
+def test_a_comparison_reads_the_words_around_the_name(kitchen, unread_lines):
     def compare(text):
         recipe = kitchen.send("/recipes", {"document": {"title": text, "ingredients": [{"text": text}]}})
         view = kitchen.send(f"/recipes/{recipe['id']}/food-proposals", {
@@ -419,7 +420,7 @@ def test_own_foods_and_merges_work_beside_the_list(kitchen):
 
 
 @pytest.mark.parametrize("form,direct", [("dried", False), ("", True)], ids=["another form", "put in the file"])
-def test_a_food_with_a_starter_name_keeps_its_records(kitchen, form, direct):
+def test_a_food_with_a_starter_name_keeps_its_records(kitchen, unread_lines, form, direct):
     if direct:  # As a list that grows later would find it. The route refuses the name today.
         refused = kitchen.client.post("/api/catalog/foods", json={"operation_id": "same", "name": "Leek", "form": form})
         assert (refused.status_code, refused.json()["detail"]["code"]) == (409, "already_exists")
@@ -523,7 +524,7 @@ def test_a_wording_without_a_known_food_offers_only_near_names(kitchen):
         assert offered("basil") == ["Fresh basil"]
 
 
-def test_a_comparison_names_its_shortlist_version(kitchen):
+def test_a_comparison_names_its_shortlist_version(kitchen, unread_lines):
     line = kitchen.send("/recipes", {"document": {"title": "Pie", "ingredients": [{"text": "2 leeks"}]}})
     proposal = kitchen.send(f"/recipes/{line['id']}/food-proposals", {
         "base_revision": line["revision_id"], "ingredient_id": line["document"]["ingredients"][0]["id"], "rank": False})

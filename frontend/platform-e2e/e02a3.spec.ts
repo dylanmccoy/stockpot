@@ -381,7 +381,15 @@ for (const [size, viewport] of [
     const actions = page.getByRole("region", { name: "Engineering actions" });
     const outputs = [{ label: "Bowl", yield: { amount: "500", unit: "g" } }];
     for (const [kind, document] of [
-      ["plain", { ...plain, outputs, components: [link] }],
+      [
+        "plain",
+        {
+          ...plain,
+          ingredients: [{ text: "80 g mystery oats" }],
+          outputs,
+          components: [link],
+        },
+      ],
       [
         "graph",
         { ...graphed, outputs, components: [{ ...link, action_id: "stir" }] },
@@ -398,7 +406,7 @@ for (const [size, viewport] of [
       await panel.getByLabel("Cooking scale", { exact: true }).fill("3");
       await button(page, "Preview plan").click();
       await expect(links.getByText("Plan: 300 g of sauce")).toBeVisible();
-      // The plain recipe's oats were never read, so they do not scale and nor does its yield.
+      // Nobody knows the plain recipe's oats, so they do not scale and nor does its yield.
       const makes = (amount: string) =>
         kind === "graph" ? "Plan: " + amount : /^Plan: Not worked out/;
       await expect(links.getByText(makes("1500 g"))).toBeVisible();

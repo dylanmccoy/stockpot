@@ -701,7 +701,7 @@ def test_a_change_reaches_only_the_results_made_from_it(platform, complete, chan
     client = platform.register()
     lines = [{**line(f"100 g {name}", "temp:" + name), "optional": True} for name in ("pasta", "pepper", "parsley")]
     if change == "unread":
-        lines[1] = {"id": "temp:pepper", "text": "black pepper"}
+        lines[1] = {"id": "temp:pepper", "text": "a grind of the pink one"}
     results = {"pasta": ("water", "150", "ml"), "pepper": ("sauce", "80", "g")}
     made = recipe(client, "pasta", {"title": "Pasta", "ingredients": lines,
         "steps": [{"id": "temp:do-" + name, "text": name} for name in (*results, "toss", "serve")],
