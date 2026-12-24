@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `d8c6cba`, **82 of 137 tickets merged**. None is in progress, 48 tickets are planned and seven are deferred. **[H06](H06.md), [H07](H07.md), [B01](B01.md), [B12](B12.md), [B02](B02.md), [B06](B06.md), [B08](B08.md) and [U01](U01.md) are ready.**
+At `origin/main` `d8c6cba`, **82 of 142 tickets merged**. None is in progress, 53 tickets are planned and seven are deferred. **[H06](H06.md), [H07](H07.md), [B01](B01.md), [B12](B12.md), [B02](B02.md), [B06](B06.md), [B08](B08.md) and [U01](U01.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -46,7 +46,7 @@ Open rows include a bounded outcome, source and file pointers, implementation de
 
 Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker extension for food ranking, evaluation and conversion. Numbered slices can split again into lowercase a and b. Only table rows are assignable. Each row is a separate PR with its own tests. Work in dependency order. Siblings may run independently when they do not share edits. Recheck combined schema definitions and worker registration after merging concurrent work.
 
-[E02](E02.md) · [E03](E03.md) · [E04](E04.md) · [E05](E05.md) · [E06](E06.md) · [E07](E07.md) · [E08](E08.md) · [E09](E09.md) · [P07](P07.md) · [P13](P13.md) · [P22](P22.md) · [P23](P23.md) · [P27](P27.md) · [P31](P31.md) · [R01](R01.md)
+[E02](E02.md) · [E03](E03.md) · [E04](E04.md) · [E05](E05.md) · [E06](E06.md) · [E07](E07.md) · [E08](E08.md) · [E09](E09.md) · [P07](P07.md) · [P13](P13.md) · [P22](P22.md) · [P23](P23.md) · [P27](P27.md) · [P31](P31.md) · [R01](R01.md) · [B03](B03.md) · [B10](B10.md) · [U03](U03.md) · [U05](U05.md) · [U08](U08.md)
 
 ## First usable importer
 
@@ -196,37 +196,42 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [B06 — Read amounts and times inside steps](B06.md) | None | Planned |
 | [B08 — Stock levels in one tap, and undo without a reason](B08.md) | None | Planned |
 | [U01 — React 19](U01.md) | None | Planned |
-| [B03 — Save an import in one press, with its foods matched](B03.md) | B02, B12 | Planned |
+| [B03A — Match foods when a recipe is saved](B03A.md) | B02, B12 | Planned |
 | [U02 — One theme and one set of parts](U02.md) | U01 | Planned |
-| [B04 — Import a link in the background](B04.md) | B03 | Planned |
-| [B05 — Suggest a diagram after each new recipe](B05.md) | B03, B04 | Planned |
-| [B07 — Start a timer from a step, and follow a cook from any page](B07.md) | B01, B06 | Planned |
-| [B09 — What every recipe lacks, in one read](B09.md) | B02, B03, B08, H05, H08 | Planned |
-| [B10 — Finish dinner in one request](B10.md) | H06, H07, B01, B08, B09, B07 | Planned |
-| [U03 — Menu, page addresses and Settings](U03.md) | U02, B01 | Planned |
+| [B03B — Save an import in one press](B03B.md) | B03A, B06 | Planned |
+| [B07 — Start a timer from a step, and follow a cook from any page](B07.md) | B01, B06, H06 | Planned |
+| [B09 — What every recipe lacks, in one read](B09.md) | B02, B03A, B08, H05, H08 | Planned |
+| [U03A — Menu and page addresses](U03A.md) | U02 | Planned |
 | [U04A — Dish drawings](U04A.md) | U02, H05 | Planned |
-| [B11A — Dinner ideas](B11A.md) | B02, B09, B10, H06 | Planned |
-| [B11B — What to buy soon, and usual items](B11B.md) | B08, B09, H06, H07 | Planned |
-| [U04B — The recipe list](U04B.md) | U03, U04A, B04, B09 | Planned |
-| [U05 — The recipe page](U05.md) | U03, U04A, B02, B06, B09, B10, H05, H08 | Planned |
-| [U16 — Foods](U16.md) | U03 | Planned |
-| [U17A — Dev mode: runs and comparing models](U17A.md) | U03 | Planned |
-| [U06A — Tapping an ingredient](U06A.md) | U05 | Planned |
-| [U06B — Kitchen view, print and history](U06B.md) | U05 | Planned |
-| [U07 — Editing a recipe](U07.md) | U05, B02 | Planned |
-| [U08 — Checking an import](U08.md) | U04B, B03 | Planned |
-| [U09A — Reading the diagram](U09A.md) | U05 | Planned |
-| [U10 — Cooking](U10.md) | U05, B07 | Planned |
-| [U14 — Shopping](U14.md) | U03, B11B, H07, H08, H09 | Planned |
-| [U15 — Stock](U15.md) | U03, B08, B11B, H07 | Planned |
+| [B04 — Import a link in the background](B04.md) | B03B | Planned |
+| [B10A — Finish dinner in one request](B10A.md) | H06, H07, B01, B07, B08, B09 | Planned |
+| [B11B — What to buy soon, and usual items](B11B.md) | B08, B09, H06, H07, H09 | Planned |
+| [U03B — Settings and dev mode](U03B.md) | U03A, B01 | Planned |
+| [U16 — Foods](U16.md) | U03A | Planned |
+| [B05 — Suggest a diagram after each new recipe](B05.md) | B03B, B04 | Planned |
+| [B10B — Take Done back](B10B.md) | B10A | Planned |
+| [B11A — Dinner ideas](B11A.md) | B02, B09, B10A, H06 | Planned |
+| [U04B — The recipe list](U04B.md) | U03B, U04A, B04, B09 | Planned |
+| [U05A — The recipe page](U05A.md) | U03B, U04A, B02, B06, B09, B10A, H05, H08 | Planned |
+| [U14 — Shopping](U14.md) | U03A, B11B, H07, H08, H09 | Planned |
+| [U15 — Stock](U15.md) | U03A, B08, B11B, B12, H07, U16 | Planned |
+| [U17A — Dev mode: runs and comparing models](U17A.md) | U03B | Planned |
+| [U05B — Change picture](U05B.md) | U05A, H05 | Planned |
+| [U06A — Tapping an ingredient](U06A.md) | U05A | Planned |
+| [U06B — Kitchen view, print and history](U06B.md) | U05A | Planned |
+| [U07 — Editing a recipe](U07.md) | U05A, B02, B03A | Planned |
+| [U08A — Checking an import from a link or text](U08A.md) | U04B, B03B | Planned |
+| [U09A — Reading the diagram](U09A.md) | U05A | Planned |
+| [U10 — Cooking](U10.md) | U05A, B07 | Planned |
 | [U17B — Dev mode: cases, training and challenges](U17B.md) | U17A | Planned |
+| [U08B — Checking an import from a picture](U08B.md) | U08A | Planned |
 | [U09B — Checking a suggested diagram](U09B.md) | U09A, B05 | Planned |
-| [U11A — Change what is used](U11A.md) | U10, U14 | Planned |
 | [U11B — Finish together](U11B.md) | U10 | Planned |
-| [U12 — After dinner](U12.md) | U10, B10 | Planned |
-| [U13 — Meals](U13.md) | U04B, U10, B11A, H06 | Planned |
-| [U17C — Dev mode: the recipe tools](U17C.md) | U07, U09B | Planned |
-| [U18 — Motion and the final check](U18.md) | U06A, U06B, U08, U11A, U11B, U12, U13, U15, U16, U17B, U17C | Planned |
+| [U12 — After dinner](U12.md) | U10, B10B | Planned |
+| [U13 — Meals](U13.md) | U04B, U10, U14, B11A, B11B, H06 | Planned |
+| [U11A — Change what is used](U11A.md) | U10, U12, U14 | Planned |
+| [U17C — Dev mode: the recipe tools](U17C.md) | U07, U08A, U09B | Planned |
+| [U18 — Motion and the final check](U18.md) | U05B, U06A, U06B, U08B, U11A, U11B, U12, U13, U15, U16, U17B, U17C | Planned |
 
 ## Deferred within this backlog
 
