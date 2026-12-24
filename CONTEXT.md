@@ -184,7 +184,13 @@ independent of how much is on hand.
 _Avoid_: inventory row
 
 **Recalibration**:
-A physical check that establishes the new working balance or presence state.
+A physical check that establishes the new working balance or stock level.
+
+**Stock level**:
+How much of a food is left. A food tracked by presence has a word: out, a little, half,
+plenty or full. A counted one has its amount as a part of the most there was since the
+last count or since it ran out.
+_Avoid_: status, which is what a recipe's stock check says
 
 **Prepared output**:
 A result of cooking that can be consumed in the same plan or explicitly retained
@@ -226,6 +232,16 @@ _Avoid_: Explicit choice (that is made for one cook)
 A value worked out from comparable past choices. It applies only while learning is on for that
 setting. Some learned values are only suggested and wait for a person to confirm them.
 _Avoid_: Prediction, automatic setting
+
+**Chef mode**:
+How the screens look for someone who only wants to cook: the app's inner workings are left out.
+Everyone starts in it.
+_Avoid_: Basic mode, simple mode
+
+**Dev mode**:
+How the screens look for someone who also wants to see the app's inner workings, such as
+evaluation and model details. It is a personal display choice and gives no extra rights.
+_Avoid_: Admin mode, developer permission
 
 ### Evaluation
 

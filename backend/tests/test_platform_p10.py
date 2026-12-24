@@ -1,4 +1,5 @@
 """P10 reviewed interpretations, identity, and HTTP boundaries."""
+from fractions import Fraction
 import json
 from pathlib import Path
 
@@ -175,3 +176,129 @@ def test_an_alternative_with_its_own_amount_does_not_take_the_first(line):
 def test_an_alternative_of_the_same_kind_takes_the_amount(line):
     first, second = interpret(line).requirements[0].choices
     assert first.amount == second.amount and first.amount.kind == "measured"
+
+
+def amounts(line):
+    result = interpret(line)
+    assert result.source_text == line
+    choices = [choice for requirement in result.requirements for choice in requirement.choices]
+    return [(choice.amount.value or f"{choice.amount.min}-{choice.amount.max}", choice.amount.unit, choice.food)
+            for choice in choices], result.unresolved
+
+
+@pytest.mark.parametrize("glyph,value", [
+    ("½", "1/2"), ("⅓", "1/3"), ("⅔", "2/3"), ("¼", "1/4"), ("¾", "3/4"), ("⅕", "1/5"), ("⅖", "2/5"), ("⅗", "3/5"), ("⅘", "4/5"),
+    ("⅙", "1/6"), ("⅚", "5/6"), ("⅐", "1/7"), ("⅛", "1/8"), ("⅜", "3/8"), ("⅝", "5/8"), ("⅞", "7/8"), ("⅑", "1/9"), ("⅒", "1/10"),
+])
+def test_every_fraction_character_is_read(glyph, value):
+    assert amounts(f"{glyph} cup flour") == ([(value, "cup", "flour")], [])
+    for line in (f"2{glyph} cups flour", f"2 {glyph} cups flour", f"2 and {glyph} cups flour"):
+        assert amounts(line) == ([(str(2 + Fraction(value)), "cup", "flour")], [])
+
+
+@pytest.mark.parametrize("line,value,unit,food", [
+    ("1⁄2 cup sugar", "1/2", "cup", "sugar"), ("1 1⁄2 cups flour", "3/2", "cup", "flour"), (".5 cup milk", "1/2", "cup", "milk"),
+    ("1 and 1/2 cups milk", "3/2", "cup", "milk"), ("1 & ½ cups milk", "3/2", "cup", "milk"), ("2 and 1⁄2 cloves garlic", "5/2", "clove", "garlic"),
+    ("about 1 and 1/2 cups milk", "3/2", "cup", "milk"), ("1 and 1/2 to 2 cups milk", "3/2-2", "cup", "milk"), ("1⅜ sticks butter", "11/8", "stick", "butter"),
+    ("1‑2 cups flour", "1-2", "cup", "flour"), ("1 −2 cups flour", "1-2", "cup", "flour"), ("⅓ – ⅜ cup oil", "1/3-3/8", "cup", "oil"),
+    ("1⅜‑1⅝ cups oil", "11/8-13/8", "cup", "oil"), ("2‑3 cloves garlic", "2-3", "clove", "garlic"),
+    ("1 fl. oz. rum", "1", "fl oz", "rum"), ("2 Fl. Oz. rum", "2", "fl oz", "rum"),
+])
+def test_page_wording_of_a_number_is_read_whole(line, value, unit, food):
+    result = interpret(line)
+    assert amounts(line) == ([(value, unit, food)], [])
+    assert type(result).model_validate(result.model_dump()) == result, "It cannot be saved"
+
+
+def test_a_joined_fraction_stays_apart_from_the_next_food():
+    assert amounts("2 eggs and 1 and 1/2 cups flour") == ([("2", None, "eggs"), ("3/2", "cup", "flour")], [])
+    assert amounts("500 g flour type 55 and 1/2 tsp salt") == ([("500", "g", "flour type 55 and 1/2 tsp salt")], [])
+
+
+@pytest.mark.parametrize("line", [
+    "1 / 2 cups flour", "11⁄2 cups flour", "1¹⁄₂ cups flour", "1. 2 cups flour", "1‑1/2 cups flour",
+    "1 and a half cups milk", "1 cup and a tablespoon flour", "1 cup and 2 tbsp flour", "1 cup to 2 cups flour", "1 to two cups flour",
+    "1 lb 4 oz beef", "2 lbs. 8 oz. pork", "1 kg 200 g beef", "1 l 500 ml stock", "1 lb 4oz beef", "1 cup 2 tbsp flour",
+    "1 pint 5 fl. oz. cream", "1 gallon 2 quarts stock", "1 lb 6-oz fillets",
+    "12-ounce bag chips", "12‑ounce bag chips", "3-4-pound chicken", "2% milk", "2 percent milk", "2 cups whole or 2% milk",
+    "2-15 oz cans beans", "2 – 14 oz. cans tomatoes", "1 cup rice and 2-15 oz cans beans", "1 onion and 10 percent cream",
+])
+def test_part_of_an_amount_is_never_the_whole(line):
+    assert amounts(line) == ([], [line])
+
+
+@pytest.mark.parametrize("line,value,unit,food", [
+    # A length or a size after a number. The first number may be a count.
+    ("4 ⅜ inch steaks", "4", None, "⅜ inch steaks"), ("4⅜ inch steaks", "4", None, "⅜ inch steaks"), ('2 ⅜" thick slices ham', "2", None, '⅜" thick slices ham'),
+    ("2 ⅜'' thick steaks", "2", None, "⅜'' thick steaks"), ("4 ⅜ centimeter slices", "4", None, "⅜ centimeter slices"),
+    ("4 ⅜ foot baguettes", "4", None, "⅜ foot baguettes"), ("2 ⅜ lemons", "2", None, "⅜ lemons"), ("2 ⅜ slices ham", "2", None, "⅜ slices ham"),
+    ("2 ⅜ ounce packets yeast", "2", None, "⅜ ounce packets yeast"), ("4 ⅜-oz fillets", "4", None, "⅜-oz fillets"),
+    ("4 ½ inch steaks", "9/2", None, "inch steaks"), ("1 inch piece ginger", "1", None, "inch piece ginger"),
+    ("12 in-shell clams", "12", None, "in-shell clams"), ("6 in-season peaches", "6", None, "in-season peaches"),
+    ("2‑3 inch piece ginger", "2", None, "‑3 inch piece ginger"), ("2 and 1/2 inch piece ginger", "2", None, "and 1/2 inch piece ginger"),
+    # A package word that names the food, or a count beside a newer dash.
+    ("1-2 cups bottle gourd", "1-2", "cup", "bottle gourd"), ("1/2-1 cup bottle gourd", "1/2-1", "cup", "bottle gourd"),
+    ("1-2 cups stick pretzels", "1-2", "cup", "stick pretzels"), ("10-12 oz bag spinach", "10-12", "oz", "bag spinach"),
+    ("2 to 15 oz cans beans", "2-15", "oz", "cans beans"), ("2‑15 oz cans beans", "2", None, "‑15 oz cans beans"),
+    # A second measure that says the same again, or the size of one piece.
+    ("1 lb 450 g beef", "1", "lb", "450 g beef"), ("1 oz 28 g cheddar", "1", "oz", "28 g cheddar"), ("1 lb 16 oz beef", "1", "lb", "16 oz beef"),
+    ("1 kg 8 oz fillets", "1", "kg", "8 oz fillets"), ("1 cup 240 ml milk", "1", "cup", "240 ml milk"), ("1 cup 8 oz cream cheese", "1", "cup", "8 oz cream cheese"),
+    ("2 lb 1-lb lobsters", "2", "lb", "1-lb lobsters"), ("1 lb 1/4-lb burgers", "1", "lb", "1/4-lb burgers"), ("6 slices 1 oz cheddar", "6", "slice", "1 oz cheddar"),
+    ("1 cup 2% milk", "1", "cup", "2% milk"), ("1 2-inch piece ginger", "1", None, "2-inch piece ginger"), ("4 6-oz salmon fillets", "4", None, "6-oz salmon fillets"),
+    ("1 14-ounce can beans", "1", "can", "beans"), ("2 (15-ounce) cans beans", "2", "can", "beans"), ("2 cans 7-up", "2", "can", "7-up"),
+    ("1 .25-ounce package yeast", "1", None, ".25-ounce package yeast"), ("2 .5 oz cookies", "2", None, ".5 oz cookies"), ("100 g / 3.5 oz chocolate", "100", "g", "/ 3.5 oz chocolate"),
+    ("1 cup all‑purpose flour", "1", "cup", "all‑purpose flour"), ("1 cup mix of whole and 2% milk", "1", "cup", "mix of whole and 2% milk"),
+])
+def test_other_numbers_beside_an_amount_do_not_change_it(line, value, unit, food):
+    assert amounts(line) == ([(value, unit, food)], [])
+
+
+@pytest.mark.parametrize("line,first,second", [
+    ("2 cloves garlic and 1 inch piece ginger", ("2", "clove", "garlic"), ("1", None, "inch piece ginger")),
+    ("1 onion and 2 inches ginger", ("1", None, "onion"), ("2", None, "inches ginger")),
+    ("1 lb mussels and 12 in-shell clams", ("1", "lb", "mussels"), ("12", None, "in-shell clams")),
+    ("1 cup rice and 1-2 cups bottle gourd", ("1", "cup", "rice"), ("1-2", "cup", "bottle gourd")),
+])
+def test_two_foods_stay_two(line, first, second):
+    assert amounts(line) == ([first, second], [])
+
+
+@pytest.mark.parametrize("line,first,second", [
+    ("2 beef patties ⅜ lb and 2 buns", ("2", None, "beef patties ⅜ lb"), ("2", None, "buns")),
+    ("4 thin ⅜ lb steaks and 2 onions", ("4", None, "thin ⅜ lb steaks"), ("2", None, "onions")),
+    ("12 wrapped ⅜ oz caramels and 2 eggs", ("12", None, "wrapped ⅜ oz caramels"), ("2", None, "eggs")),
+    ("1 lb cookies ⅜ oz and 2 eggs", ("1", "lb", "cookies ⅜ oz"), ("2", None, "eggs")),
+    ("1 cup ⅜ oz cookies or crackers", ("1", "cup", "⅜ oz cookies"), ("1", "cup", "crackers")),
+])
+def test_a_number_inside_a_food_name_does_not_join_two_foods(line, first, second):
+    assert amounts(line) == ([first, second], [])
+
+
+@pytest.mark.parametrize("line,value,unit,food", [
+    ("4 sticks ⅜ oz string cheese", "4", "stick", "⅜ oz string cheese"), ("2 bunches ⅜ lb kale", "2", "bunch", "⅜ lb kale"),
+    ("2 heads ⅜ lb lettuce", "2", "head", "⅜ lb lettuce"), ("2 cups ⅜ oz cookies", "2", "cup", "⅜ oz cookies"),
+    ("6 slices .5 oz cheddar", "6", "slice", ".5 oz cheddar"), ("1 dozen 2‑3 oz cookies", "1", "dozen", "2‑3 oz cookies"),
+    ("2 1⅜ lb lobsters", "2", None, "1⅜ lb lobsters"), ("1 1⅜-lb lobster", "1", None, "1⅜-lb lobster"),
+    ("1 cup peeled and ⅜ lb diced", "1", "cup", "peeled and ⅜ lb diced"), ("1 cup peeled and 1 and 1/2 lb diced", "1", "cup", "peeled and 1 and 1/2 lb diced"),
+])
+def test_a_number_inside_a_food_name_stays_as_typed(line, value, unit, food):
+    assert amounts(line) == ([(value, unit, food)], [])
+
+
+@pytest.mark.parametrize("line,first,second", [
+    ("1 lb beef or 1 and ⅜ cups milk", ("1", "lb", "beef"), ("11/8", "cup", "milk")),
+    ("2 eggs and about 1 and 1/2 cups milk", ("2", None, "eggs"), ("3/2", "cup", "milk")),
+    ("2 eggs & ⅜ cup milk", ("2", None, "eggs"), ("3/8", "cup", "milk")),
+    ("⅜ tsp each cumin and paprika", ("3/8", "tsp", "cumin"), ("3/8", "tsp", "paprika")),
+])
+def test_every_amount_that_starts_a_food_is_read(line, first, second):
+    assert amounts(line) == ([first, second], [])
+
+
+@pytest.mark.parametrize("line,value,unit,food,unresolved", [
+    ("1 lb potatoes, peeled and 1/2-inch diced", "1", "lb", "potatoes", ["peeled and 1/2-inch diced"]),
+    ("1 lb chicken, trimmed and 6-ounce portions", "1", "lb", "chicken", ["trimmed and 6-ounce portions"]),
+    ("2 cups milk, skim and 1% mixed", "2", "cup", "milk", ["skim and 1% mixed"]),
+])
+def test_a_size_in_the_preparation_keeps_the_amount(line, value, unit, food, unresolved):
+    assert amounts(line) == ([(value, unit, food)], unresolved)

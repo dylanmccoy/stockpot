@@ -196,6 +196,8 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
         if mode == "presence":
             current = next((r for r in rows if not r["stale"]), None)
             status = current["value"] if current else "unknown"
+            # How much is left is for the cook to see. A recipe only knows that there is some.
+            status = "available" if status in stock.ON_HAND else status
             if not (matches_form(choice.get("state"), food["form"])
                     and matches_form(choice.get("form_constraint"), food["form"])):
                 status = "unknown"

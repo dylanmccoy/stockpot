@@ -331,7 +331,7 @@ def _why_not(connection, actor, line, before, row):
         return "This food no longer fits the ingredient, so nothing is taken"
     mode, _, _ = stock.setting(connection, actor["household_id"], row["food_id"])
     return {"always": "Always on hand, so nothing is taken", "untracked": "Not tracked in stock",
-            "presence": "Stock says only whether this is on hand"}.get(
+            "presence": "Stock has no amount for this"}.get(
                 mode, "Its amount cannot be compared with stock")
 
 

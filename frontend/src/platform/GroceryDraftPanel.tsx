@@ -708,7 +708,7 @@ export function GroceryDraftPanel({
                         receiving
                       </p>
                     ) : isPresence(line) ? (
-                      <p>{line.food} · marks available</p>
+                      <p>{line.food} · marks on hand</p>
                     ) : (
                       <label>
                         {line.package_size

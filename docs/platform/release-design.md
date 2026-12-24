@@ -9,7 +9,7 @@ Dylan approved this design and its tickets on 2026-12-23. [Roadmap rows](tickets
 | Wave | Tickets | Note |
 | --- | --- | --- |
 | 1 | [B01](tickets/B01.md), [B12](tickets/B12.md), [B02](tickets/B02.md), [B06](tickets/B06.md), [B08](tickets/B08.md), [U01](tickets/U01.md) | B01 and B12 land before H02 |
-| 2 | [B03A](tickets/B03A.md), [U02](tickets/U02.md) | H08 and H09 run beside them, once H07 is in |
+| 2 | [B03A](tickets/B03A.md), [B13](tickets/B13.md), [U02](tickets/U02.md) | H08 and H09 run beside them, once H07 is in |
 | 3 | [B03B](tickets/B03B.md), [B07](tickets/B07.md), [B09](tickets/B09.md), [U03A](tickets/U03A.md), [U04A](tickets/U04A.md) | B09 also waits for H08. B07 also waits for H06 |
 | 4 | [B04](tickets/B04.md), [B10A](tickets/B10A.md), [B11B](tickets/B11B.md), [U03B](tickets/U03B.md), [U16](tickets/U16.md) | B11B also waits for H09 |
 | 5 | [B05](tickets/B05.md), [B10B](tickets/B10B.md), [B11A](tickets/B11A.md), [U04B](tickets/U04B.md), [U05A](tickets/U05A.md), [U14](tickets/U14.md), [U15](tickets/U15.md), [U17A](tickets/U17A.md) | U14 and U15 can start before U05A |
@@ -19,7 +19,7 @@ Dylan approved this design and its tickets on 2026-12-23. [Roadmap rows](tickets
 | 9 | [U18](tickets/U18.md) | Then R01B1 |
 
 - [H02](tickets/H02.md) waits for [H06](tickets/H06.md), [H07](tickets/H07.md), B01 and B12, and for nothing else here.
-- [R01B1](tickets/R01B1.md) waits for U18.
+- [R01B1](tickets/R01B1.md) waits for U18 and B13.
 - The waves are a guide. “Depends on” in each ticket decides what can start.
 - Two tickets that edit `RecipePage.tsx`, `main.tsx`, `CookSession.tsx`, `CookPlanPanel.tsx`, `MealEditor.tsx`, `recipes.py`, `owned_jobs.py` or the theme do not run at the same time. Compare the Files sections before starting one.
 - Only B01 changes tables. A builder who finds another value with nowhere to go stops and says so while H02 is still open.
@@ -92,7 +92,7 @@ When files disagree, the one named for that screen wins.
 | A clean import saves itself. Doubts under their line. One Save | [B03B](tickets/B03B.md), [U08A](tickets/U08A.md) |
 | See the original beside the recipe | [U08A](tickets/U08A.md), [U08B](tickets/U08B.md) |
 | Optional reasons beside Reject | [U08A](tickets/U08A.md), [U09B](tickets/U09B.md) |
-| New recipes know their foods | [B03A](tickets/B03A.md), [B12](tickets/B12.md) |
+| New recipes know their foods | [B03A](tickets/B03A.md), [B12](tickets/B12.md), [B13](tickets/B13.md) |
 | "Can make now", "30 min or less" | [B02](tickets/B02.md), [B09](tickets/B09.md), [U04B](tickets/U04B.md) |
 | What is missing, on one line at any length | [B09](tickets/B09.md), [U04B](tickets/U04B.md) |
 | Drawings in lists, a photo only on the recipe page | [H05](tickets/H05.md), [B09](tickets/B09.md), [U04A](tickets/U04A.md), [U04B](tickets/U04B.md), [U05A](tickets/U05A.md) |

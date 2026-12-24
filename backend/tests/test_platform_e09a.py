@@ -318,7 +318,7 @@ def test_lines_that_take_nothing_say_why(platform):
         "Sauce": "Planned to be bought, so nothing is taken",
         "Stock cubes": "Its recipe could not be worked out, so nothing is taken",
         "5 g parsley": "Left out of this meal", "5 g rock salt": "Not tracked in stock",
-        "5 g peppercorns": "Stock says only whether this is on hand", "5 g spring water": "Always on hand, so nothing is taken",
+        "5 g peppercorns": "Stock has no amount for this", "5 g spring water": "Always on hand, so nothing is taken",
         "5 g saffron": "Not matched to a food, so nothing is taken", "Something nice": "Not read, so nothing is taken"}
     assert [(each["kind"], each["requested"], each["actual"]) for each in lines(shown)][:2] == [
         ("prepared", "500", "500"), ("prepared", "100", "0")]

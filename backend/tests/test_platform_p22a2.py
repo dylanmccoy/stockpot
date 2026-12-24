@@ -184,7 +184,7 @@ def test_request_freezes_comparison(bench):
     assert offered(view) == {ONION: "exact", RED_ONION: "satisfies", WHITE_ONION: "satisfies", YELLOW_ONION: "satisfies"}
     assert refused(view) == {GREEN_ONION: "different", "food:onion-powder": "different"}
     assert view["versions"] == {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1",
-                                "shortlist": "2", "parser": "ingredient-rules-6"}
+                                "shortlist": "2", "parser": "ingredient-rules-7"}
     assert view["ranking"]["state"] == "queued" and view["ranking"]["attempt"] == 1
 
     added = bench.food("Onion flakes")

@@ -48,6 +48,7 @@ MISSED = {
     "1 lb shrimp peeled and tails removed", "1 cup peeled and diced carrots", "Flour for dusting",
     "100 g / 3.5 oz dark chocolate", "Butter for greasing a pan", "1 lb 16/20 head-on shrimp", "1 [unreadable] cup milk",
     "[unreadable] cup milk", "Seven grain crackers", "2 cups squash cubes", "1 jar garlic cloves",
+    "1 fl. oz. rum", "1 jar tomatoes", "1 cup apple or orange juice", "1 tsp dried basil or oregano",
 }
 # What F01 to P12 shipped: name, form, category and starting tracking.
 FIRST = {
