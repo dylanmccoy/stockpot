@@ -133,6 +133,10 @@ STALE = {
     "DELETE /api/groceries/{identity}": {"version": "grocery_list_changed"},
     "POST /api/groceries/{identity}/receive": {"version": "grocery_list_changed"},
     "POST /api/groceries/purchase-defaults": {"version": "package_size_changed"},
+    "PATCH /api/shopping-list/items/{item_id}": {"version": "shopping_item_changed"},
+    "POST /api/shopping-list/items/{item_id}/tick": {"version": "shopping_item_changed"},
+    "POST /api/shopping-list/items/{item_id}/untick": {"version": "shopping_item_changed"},
+    "DELETE /api/shopping-list/items/{item_id}": {"version": "shopping_item_changed"},
     "POST /api/recipes/{recipe_id}/engineering-conversions": {"base_revision": "recipe_changed"},
     "PATCH /api/engineering-conversions/{engineering_conversion_id}": {"version": "engineering_conversion_changed"},
     "POST /api/engineering-conversions/{engineering_conversion_id}/approve": {"version": "engineering_conversion_changed"},
@@ -248,6 +252,9 @@ class Kitchen:
         line = {"id": draft["lines"][0]["id"], "package_size": "500", "packages": 2, "selected": True,
             "unit": None, "purchase_amount": None}
         return self.send("PUT", f"/api/groceries/{draft['id']}", {"version": draft["version"], "lines": [line]})
+
+    def shopping(self):
+        return self.send("POST", "/api/shopping-list/items", {"items": [{"name": "Flour", "food_id": "food:flour"}]})["items"][0]
 
     def review(self):
         recipe, body = self.reviewable()
@@ -755,6 +762,35 @@ def _(k):
 @sample("POST /api/groceries/purchase-defaults")
 def _(k):
     return {}, {"food_id": "food:flour", "unit": "g", "size": "500", "version": 0}, {"size": "600"}
+
+
+# The shopping list
+
+
+@sample("POST /api/shopping-list/items")
+def _(k):
+    return {}, {"items": [{"name": "Flour", "food_id": "food:flour", "amount": "2", "unit": "kg"}]}, {"items": [{"name": "Milk"}]}
+
+
+@sample("PATCH /api/shopping-list/items/{item_id}")
+def _(k):
+    item = k.shopping()
+    return ({"item_id": item["id"]}, {"version": item["version"], "name": "Rye flour", "amount": "3"},
+            {"food_id": "food:butter", "amount": "4", "package_size": "500"})
+
+
+@sample("POST /api/shopping-list/items/{item_id}/tick")
+@sample("DELETE /api/shopping-list/items/{item_id}")
+def _(k):
+    item = k.shopping()
+    return {"item_id": item["id"]}, {"version": item["version"]}, {}
+
+
+@sample("POST /api/shopping-list/items/{item_id}/untick")
+def _(k):
+    item = k.shopping()
+    ticked = k.send("POST", f"/api/shopping-list/items/{item['id']}/tick", {"version": item["version"]})
+    return {"item_id": item["id"]}, {"version": ticked["version"]}, {}
 
 
 # Conversions and prompts

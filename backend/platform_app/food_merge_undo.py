@@ -22,7 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from platform_app import (
     catalog, cook_plan, cook_records, cook_sessions, food_merge_commit, food_redirects, groceries, meals, measurement_evidence,
-    preferences, recipes, stock, stock_settings,
+    preferences, recipes, shopping, stock, stock_settings,
 )
 from platform_app.catalog import visible
 from platform_app.database import one
@@ -38,7 +38,7 @@ from platform_app.stale import stale_edit
 
 LISTED = 20
 # The modules with work that is still open. A recipe counts by its latest revision.
-OPEN_WORK = (groceries, cook_plan, meals, cook_records, cook_sessions, recipes)
+OPEN_WORK = (groceries, shopping, cook_plan, meals, cook_records, cook_sessions, recipes)
 # Whether a place, or what is in it, goes back as it was, stays with the surviving food or belongs to both.
 SEPARABLE, INDEPENDENT, SHARED = "separable", "independent", "shared"
 # A relationship that stays retired after a split.

@@ -11,7 +11,7 @@ from pydantic import Field
 
 from platform_app import (
     challenge_decisions, components, conversion_jobs, cook_sessions, food_resolution, grocery_meals, meal_completion, meals,
-    operations, recipe_pictures,
+    operations, recipe_pictures, shopping,
 )
 from platform_app.database import one
 from platform_app.observations import Observation, record
@@ -221,8 +221,10 @@ def dependencies(connection, actor, recipe_id):
     used_in = meals.uses(connection, actor["household_id"], recipe_id)
     cooking, abandoned = cook_sessions.uses(connection, recipe_id)
     picture = recipe_pictures.summary(connection, recipe_id)
+    shopping_items = shopping.count_of(connection, recipe_id)
     return {"recipe_id": recipe_id, "head": current["revision_id"], "variants": children,
             **({"picture": picture} if picture else {}),
+            **({"shopping_item_count": shopping_items} if shopping_items else {}),
             **({"dependent_engineering_conversion_count": conversions} if conversions else {}),
             **({"dependent_recipes": parents} if parents else {}),
             **({"dependent_meals": used_in} if used_in else {}),
@@ -305,6 +307,7 @@ def operation(engine, actor, recipe_id, action, payload):
             execute(connection, "UPDATE image_sources SET recipe_id = NULL, approved_revision = NULL WHERE recipe_id = :id",
                     id=recipe_id)
             recipe_pictures.remove(connection, recipe_id)
+            shopping.forget_recipe(connection, recipe_id)
             operations.forget(connection, recipe_id, "The recipe was permanently removed")
             # Closed reviews and prompt exchanges no longer need the source. Open ones blocked removal above.
             conversion_jobs.forget_recipe(connection, actor["household_id"], recipe_id)

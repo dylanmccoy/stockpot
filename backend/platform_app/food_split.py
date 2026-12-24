@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from platform_app import (
     catalog, cook_plan, cook_records, cook_sessions, food_merge_commit, food_merge_undo, food_redirects, groceries, learning_evidence,
-    meal_completion, meals, measurement_evidence, recipes,
+    meal_completion, meals, measurement_evidence, recipes, shopping,
 )
 from platform_app.catalog_values import key
 from platform_app.draw_down import quantity
@@ -450,6 +450,8 @@ class _Split(food_merge_undo.Work):
         match use.kind:
             case "grocery_list":
                 groceries.assign(self.connection, self.household, use.place, {line: food for (line,), food in foods.items()})
+            case "shopping_item":
+                shopping.assign(self.connection, self.household, use.place, foods[()])
             case "cooking_plan":
                 cook_plan.assign(self.connection, use.owner, use.place["recipe_id"], foods)
             case "meal":
@@ -467,6 +469,8 @@ class _Split(food_merge_undo.Work):
                 # A review of these parts still names the other food.
                 meal_completion.drop_reviews(self.connection, use.place, {scope for scope, _ in foods},
                                              "The foods of this cook review were split. Review the meal again.")
+            case _:
+                raise AssertionError(f"Nothing writes the answer about a {use.kind}")
 
     def _measure_again(self, answered):
         """Name the food of each prepared portion that nobody was asked about, so that only its own measurements count."""

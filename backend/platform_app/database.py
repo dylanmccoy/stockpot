@@ -18,6 +18,7 @@ from platform_app import (
     recognition_schema, schema, span_resolution_schema, stage_schema, stock_schema, view_schema,
     evaluation_namespaces_schema,
     training_export_schema,
+    shopping_schema,
 )
 from platform_app.persistence import uid
 
@@ -31,6 +32,7 @@ FEATURES = tuple(module.SCHEMA for module in (
     qualification_schema,
     evaluation_namespaces_schema,
     training_export_schema,
+    shopping_schema,
 ))
 
 

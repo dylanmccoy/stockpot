@@ -25,7 +25,7 @@ TABLES = {
     "food": "foods", "category": "food_categories", "alias": "food_aliases", "relationship": "food_relations",
     "setting": "stock_settings", "balance": "stock_balances", "default": "purchase_defaults",
     "accounting_unit": "measurement_preferences", "evidence": "measurement_evidence", "manual_preference": "learning_overrides",
-    "learning_reset": "learning_resets", "grocery_list": "grocery_lists", "grocery_meal": "grocery_meals",
+    "learning_reset": "learning_resets", "grocery_list": "grocery_lists", "grocery_meal": "grocery_meals", "shopping_item": "shopping_items",
     "cooking_plan": "cook_plans", "meal": "meal_dishes", "recipe_revision": "revisions", "import_draft": "import_drafts",
     "engineering_conversion": "conversions", "prompt_exchange": "prompt_exchanges", "food_proposal": "food_proposals",
     "cook_review": "cook_reviews", "cook_session": "cook_sessions", "meal_cook_review": "meal_cook_reviews",
@@ -340,6 +340,7 @@ def everything(tmp_path_factory):
         meal(k.client, [{**dish, "id": None}], "dinner")
         shown = previewed(k.client, [dish])
         k.send("/meals/groceries", shown)
+        k.send("/shopping-list/items", {"items": [{"name": "For the salad", "food_id": a}]})
         # A dish and its linked batch. The batch is recorded alone, and what was kept goes to the retired food.
         child = k.recipe("Sauce", a, outputs=[{"label": "Sauce", "yield": {"amount": "400", "unit": "g"}}])
         output = child["document"]["outputs"][0]
@@ -392,7 +393,7 @@ def test_every_reference_is_listed_and_covered(everything, tmp_path):
         "food": "category_id='category:pantry'", "category": "name='Greens'", "alias": "name='Bulb'", "relationship": "note='Changed'",
         "setting": "version=version+1", "balance": "version=version+1", "default": "version=version+1", "accounting_unit": "unit='kg'",
         "evidence": "payload=json_set(payload,'$.source','other')", "manual_preference": "value='61'",
-        "learning_reset": "cutoff=cutoff+1", "grocery_list": "version=version+1", "cooking_plan": "version=version+1",
+        "learning_reset": "cutoff=cutoff+1", "grocery_list": "version=version+1", "shopping_item": "version=version+1", "cooking_plan": "version=version+1",
         "engineering_conversion": "version=version+1", "prompt_exchange": "state='approved'", "cook_session": "version=version+1"}
     texts = {"recipe_revision": "document", "import_draft": "document", "food_proposal": "frozen", "cook_review": "snapshot",
              "meal_cook_review": "review", "cook_record": "result", "meal_cook_record": "result"}
