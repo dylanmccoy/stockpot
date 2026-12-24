@@ -191,8 +191,9 @@ def _judge(plan, remarks):
             # With butter on hand, "olive oil or butter, plus more olive oil" still needs the oil.
             own = {row["food_id"]: row["mode"] for row in plan["rows"] if row["food_id"] and row["batch_id"] == warning["batch_id"]
                    and row["ingredient_id"] == warning["ingredient_id"]}
-            if remarks.may_name_another(warning["fragments"], own.keys()) or (
-                    "quantity" in own.values() and remarks.ask_for_more(warning["fragments"])):
+            line = lines[warning["batch_id"]][warning["ingredient_id"]]
+            asked = remarks.read(warning["fragments"], own.keys(), _amount(line, own))
+            if asked == line_remarks.UNKNOWN or asked == line_remarks.FURTHER and "quantity" in own.values():
                 doubt_line(warning["batch_id"], warning["ingredient_id"])
     for use in dish["uses"]:
         if F(use["supply"]["stored"]):
@@ -201,6 +202,19 @@ def _judge(plan, remarks):
             found.doubt(use["path"][-1], use["label"], [_place(use["path"])])
     _in_order(found, dish["document"])
     return found
+
+
+def _amount(line, own):
+    """The one number and unit that a line asks of the food on hand, or None."""
+    needs = line["interpretation"]["requirements"]
+    choices = [choice for need in needs for choice in need["choices"]]
+    if len(choices) > 1:
+        choices = [choice for choice in choices if choice.get("food_id") in own]
+    if len(needs) != 1 or len(choices) != 1:
+        return None
+    amount = choices[0]["amount"]
+    value = amount.get("value") or amount.get("max")
+    return (value, amount.get("unit")) if value and not amount.get("sum") else None
 
 
 def _in_order(found, document):
