@@ -109,7 +109,9 @@ def _line(c, actor, row, sent, tracking, uncounted) -> tuple[Line, Problem | Non
     """What this item puts in stock, or why it has to stay on the list."""
     packages = Fraction(row["package_size"]) * row["packages"] if row["packages"] else None
     suggested = packages or (Fraction(row["amount"]) if row["amount"] else None)
-    amount = suggested if sent.amount is None else groceries.positive(sent.amount, suggested and str(suggested))
+    # The list shows the wanted amount and a screen works out the packages. Either can come back, however long it is.
+    shown = row["amount"] if sent.amount == row["amount"] else suggested and str(suggested)
+    amount = suggested if sent.amount is None else groceries.positive(sent.amount, shown)
     line = Line(dict(row), suggested, amount, sent.unit or row["unit"], sent.amount is not None)
     mode = stock.setting(c, actor["household_id"], row["food_id"], tracking)[0] if row["food_id"] else None
     if mode not in ("quantity", "presence"):

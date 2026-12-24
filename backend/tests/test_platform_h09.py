@@ -231,6 +231,9 @@ def test_an_exact_amount_is_credited_in_full(kitchen, pair):
     # The screen can send back what it was shown.
     buy(alice, (whole, {"amount": exact}), pack)
     assert Fraction(grams(alice, food)) == Fraction(exact) * 4
+    put(kitchen.instance, "both", food_id=food, unit="g", amount=exact, package_size="250", packages=2)
+    buy(alice, (only(listed(alice)["items"]), {"amount": exact}), key="both")
+    assert Fraction(grams(alice, food)) == Fraction(exact) * 5
 
 
 def test_a_changed_item_refuses_the_whole_receipt(kitchen, mia, pair):
