@@ -265,9 +265,9 @@ test("loading the saved layout after a conflict discards the arrangement", async
     await screen.findByRole("button", { name: "Load the saved layout" }),
   );
   await waitFor(() => expect(rowText()).toEqual(AUTOMATIC));
-  expect(screen.getByRole("spinbutton", { name: "Phase 1 width" })).toHaveValue(
-    30,
-  );
+  // An effect fills the field just after the rows change.
+  const width = screen.getByRole("spinbutton", { name: "Phase 1 width" });
+  await waitFor(() => expect(width).toHaveValue(30));
 });
 
 test("a changed recipe offers a reload and saves against the new revision", async () => {
