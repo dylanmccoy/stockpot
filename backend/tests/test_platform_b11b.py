@@ -1,24 +1,34 @@
-"""B11B: what to buy soon and why, what the household usually buys, and foods that typed items name."""
-from datetime import datetime
+"""B11B: what to buy soon and why, what the household usually buys, and foods that typed items name.
+
+Unless a test says otherwise, today is Thursday 24 December 2026 in UTC, whatever the server's clock says.
+"""
+from datetime import date, datetime, timedelta, timezone
 from itertools import count as numbers
 
 import pytest
 
-from platform_app import stock
-from tests.platform_fixtures import platform
-from tests.test_platform_b09 import EGG, eggs
-from tests.test_platform_e04c import count
-from tests.test_platform_e05b import BUTTER, OIL, butter, choice, cook, either, line
-from tests.test_platform_h06 import plan as plan_meal
+from platform_app import food_merge_undo, stock, stock_settings
+from tests.platform_fixtures import dish_of, meal, platform
+from tests.test_platform_b09 import EGG, eggs, summary, unmatched
+from tests.test_platform_e04b import use
+from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, track
+from tests.test_platform_e05a import archive, edit, everything
+from tests.test_platform_e05b import BUTTER, OIL, butter, choice, cook, either, line, picked
+from tests.test_platform_h06 import cook_record, cooking, from_meal, leftovers, link, plan as plan_meal, record
 
 URL = "/api/shopping-offers"
-THURSDAY, FRIDAY, SATURDAY = "2026-12-24", "2026-12-25", "2026-12-26"
-RICE = "food:jasmine-rice"
+WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY = (f"2026-12-{day}" for day in range(23, 28))
+RICE, LEMON, SALT = "food:jasmine-rice", "food:lemon", "food:salt"
+NOTHING = {"buy_soon": [], "usual": [], "buy_too": [], "week": []}
 keys = numbers()
 
 
+def ask(client, today=THURSDAY, zone="UTC"):
+    return client.get(URL, params={"today": today, "time_zone": zone})
+
+
 def read(client, today=THURSDAY, zone="UTC"):
-    response = client.get(URL, params={"today": today, "time_zone": zone})
+    response = ask(client, today, zone)
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -29,9 +39,77 @@ def planned(client, made, day=FRIDAY, slot="dinner", **body):
     return plan_meal(client, f"plan {next(keys)}", **subject, planned_on=day, slot=slot, **body)
 
 
-def soon(client, **when):
+def soon(client, *when):
     """Each food to buy soon, with its status and the day it runs out."""
-    return [(each["food"]["name"], each["status"], each["runs_out_on"]) for each in read(client, **when)["buy_soon"]]
+    return [(each["food"]["name"], each["status"], each["runs_out_on"]) for each in read(client, *when)["buy_soon"]]
+
+
+def entry_of(client, food, *when):
+    return next(each for each in read(client, *when)["buy_soon"] if each["food"]["id"] == food)
+
+
+def usual(client, *when):
+    return [(each["food"]["name"], each["purchase_day_count"]) for each in read(client, *when)["usual"]]
+
+
+def week(client):
+    """How each plan of the week stands, with what it misses and cannot tell."""
+    return [(each["title"], each["status"], [one["name"] for one in each["missing"]], [one["text"] for one in each["unsure"]])
+            for each in read(client)["week"]]
+
+
+def rice(amount, unit="g"):
+    return line(f"{amount} {unit} jasmine rice", choice("jasmine rice", RICE, amount, unit))
+
+
+def scopes(client, session):
+    """The IDs of the dishes and linked recipes that a cook session makes."""
+    dishes = client.get(f"/api/cook-sessions/{session['id']}").json()["snapshot"]["dishes"]
+    return [found for dish in dishes for found in (dish["dish_id"], *(batch["batch_id"] for batch in dish["batches"]))]
+
+
+def change(client, food, action, amount=None, unit="unit", **fields):
+    """A change of stock by hand, against the balance as it is now."""
+    listed = client.get("/api/stock", params={"view": "all"}).json()["foods"]
+    held = [row for each in listed if each["id"] == food for row in each["balances"] if row["unit"] == ("presence" if "presence" in fields else unit)]
+    wanted = {"amount": amount, "unit": unit} if amount is not None else {"unit": unit} if "presence" not in fields else {}
+    response = client.post("/api/stock/change", json={
+        "operation_id": f"change {next(keys)}", "food_id": food, "action": action, "version": held[0]["version"] if held else 0,
+        **wanted, **fields})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def undo(client, food, unit="unit"):
+    """Undo the last change of a food."""
+    last = client.get(f"/api/stock/history/{food}").json()["changes"][0]
+    return change(client, food, "reverse", unit=unit, reverse_id=last["id"])
+
+
+@pytest.fixture
+def at(monkeypatch):
+    """Sets the server's clock for changes of stock. Without a time it is noon."""
+    def set_to(moment):
+        fixed = datetime.fromisoformat(moment if "T" in moment else moment + "T12:00").replace(tzinfo=timezone.utc)
+
+        class Clock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return fixed.astimezone(tz)
+
+        for module in (stock, stock_settings, food_merge_undo):
+            monkeypatch.setattr(module, "datetime", Clock)
+    return set_to
+
+
+@pytest.fixture
+def buy(at):
+    """Puts one of a food in stock by hand on each of these days."""
+    def put(client, food, *days, amount="1", unit="unit"):
+        for day in days:
+            at(day)
+            change(client, food, "add", amount, unit)
+    return put
 
 
 # What the week needs
@@ -48,3 +126,208 @@ def test_two_dinners_share_the_stock_once(platform):
     assert [(each["amount"], each["unit"]) for each in entry["left"]] == [("4", "unit")]
     assert entry["needed"] == [{"amount": "6", "unit": "unit", "estimated": False}]
     assert [each["id"] for each in entry["planned_meals"]] == [first["id"], second["id"]]
+
+
+def test_later_plans_take_what_is_left(platform):
+    alice = platform.register()
+    count(alice, BUTTER, "100")
+    quantity_mode(alice, OIL)
+    count(alice, OIL, "100")
+    planned(alice, cook(alice, "Pie", butter("100")), THURSDAY)
+    planned(alice, cook(alice, "Bake", either("100")), FRIDAY)
+    assert soon(alice) == [("Butter", "used_up", THURSDAY), ("Olive oil", "used_up", FRIDAY)]
+    assert week(alice) == [("Pie", "ready", [], []), ("Bake", "ready", [], [])]
+
+
+def test_prepared_stock_counts_once(platform):
+    alice = platform.register()
+    food = prepared_food(alice)
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}, "food_id": food}])
+    pasta = cook(alice, "Pasta", components=[use(sauce, "100")])
+    count(alice, food, "100")
+    planned(alice, pasta, THURSDAY)
+    planned(alice, pasta, FRIDAY)
+    found = {each["food"]["id"]: each for each in read(alice)["buy_soon"]}
+    assert found[BUTTER]["status"] == "short" and found[BUTTER]["runs_out_on"] == FRIDAY
+    assert found[BUTTER]["needed"] == [{"amount": "50", "unit": "g", "estimated": False}]
+    assert (found[food]["status"], found[food]["runs_out_on"]) == ("used_up", THURSDAY)
+
+
+def test_ranges_and_optional_lines(platform):
+    alice = platform.register()
+    range_ = {"text": "2-3 eggs", "interpretation": {"requirements": [{"choices": [
+        {"food": "egg", "food_id": EGG, "amount": {"min": "2", "max": "3", "unit": "unit"}}]}]}}
+    made = cook(alice, "Omelette", range_)
+    count(alice, EGG, "4", "unit")
+    planned(alice, made, THURSDAY)
+    planned(alice, made, FRIDAY)
+    assert soon(alice) == [("Egg", "used_up", FRIDAY)]
+    assert entry_of(alice, EGG)["needed"] == [{"amount": "4", "unit": "unit", "estimated": False}]
+    count(alice, EGG, "5", "unit", operation="again", version=1)
+    assert soon(alice) == []
+    planned(alice, cook(alice, "Cake", {**eggs("3 eggs", "3"), "optional": True}), THURSDAY, slot="breakfast")
+    assert soon(alice) == []
+
+
+def test_the_reason_says_when_it_runs_out(platform):
+    alice = platform.register()
+    count(alice, RICE, "500")
+    made = cook(alice, "Fried rice", rice("250"))
+    planned(alice, made, THURSDAY)
+    assert soon(alice) == []
+    planned(alice, made, FRIDAY)
+    found = entry_of(alice, RICE)
+    assert (found["status"], found["reason"], found["runs_out_on"]) == ("used_up", "Enough for Friday, then out", FRIDAY)
+    planned(alice, made, SATURDAY)
+    planned(alice, made, SUNDAY)
+    found = entry_of(alice, RICE)
+    assert (found["status"], found["reason"], found["runs_out_on"]) == ("short", "Not enough for Fried rice on Saturday", SATURDAY)
+    assert found["needed"] == [{"amount": "1000", "unit": "g", "estimated": False}] and len(found["planned_meals"]) == 4
+
+
+def test_another_balance_is_still_something_left(platform):
+    alice = platform.register()
+    count(alice, RICE, "500")
+    count(alice, RICE, "200", state="cooked")
+    planned(alice, cook(alice, "Fried rice", rice("500")))
+    assert soon(alice) == []
+
+
+def test_the_week_is_seven_days(platform):
+    alice = platform.register()
+    made = [cook(alice, title, eggs()) for title in ("Before", "First", "Last", "After")]
+    for each, day in zip(made, (WEDNESDAY, THURSDAY, "2026-12-30", "2026-12-31")):
+        planned(alice, each, day)
+    found = read(alice)
+    assert [(each["title"], each["planned_on"]) for each in found["week"]] == [("First", THURSDAY), ("Last", "2026-12-30")]
+    assert [each["title"] for each in found["buy_soon"][0]["planned_meals"]] == ["First", "Last"]
+
+
+def test_leftovers_and_cooked_plans_need_nothing(platform):
+    alice = platform.register()
+    pie, cake = cook(alice, "Pie", butter("100")), cook(alice, "Cake", eggs())
+    made = planned(alice, cake, THURSDAY)
+    link(alice, made, record=cook_record(alice, cake)["id"])
+    leftovers(alice, recipe_id=pie["id"])
+    found = [("Cake", "nothing_needed", [], []), ("Pie", "nothing_needed", [], [])]
+    assert week(alice) == found and soon(alice) == []
+    archive(alice, pie)
+    archive(alice, cake)
+    assert week(alice) == found
+    assert {each["food_count"] for each in read(alice)["week"]} == {0}
+
+
+def test_a_new_household_gets_empty_lists(platform):
+    assert read(platform.register()) == NOTHING
+
+
+def test_reading_changes_nothing(platform):
+    alice = platform.register()
+    count(alice, EGG, "1", "unit")
+    planned(alice, cook(alice, "Cake", eggs("3 eggs", "3"), butter("100")))
+    before = everything(platform)
+    first = read(alice)
+    assert [each["status"] for each in first["buy_soon"]] == ["short", "short"]
+    assert read(alice) == first and everything(platform) == before
+
+
+def test_a_plan_that_cannot_be_worked_out_is_named(platform):
+    alice = platform.register()
+    count(alice, EGG, "3", "unit")
+    old = cook(alice, "Old", eggs("3 eggs", "3"))
+    new = cook(alice, "New", eggs("3 eggs", "3"))
+    planned(alice, old, THURSDAY)
+    planned(alice, meal(alice, [(new, "1"), (old, "1")], name="Both", multiplier="1"), THURSDAY, slot="lunch")
+    planned(alice, new, FRIDAY)
+    archive(alice, old)
+    found = read(alice)
+    assert [(each["title"], each["status"], each["problem"], each["food_count"]) for each in found["week"]] == [
+        ("Both", "not_worked_out", "recipe_archived", None), ("Old", "not_worked_out", "recipe_archived", None), ("New", "ready", None, 1)]
+    assert all(each["reason"] for each in found["week"][:2]) and soon(alice) == [("Egg", "used_up", FRIDAY)]
+
+
+def test_saved_choices_that_no_longer_fit_are_named(platform):
+    alice = platform.register()
+    made = cook(alice, "Bake", either("100"))
+    quantity_mode(alice, OIL)
+    count(alice, OIL, "100")
+    dinner = meal(alice, [dish_of(made, selections=picked(made, 0, 1))], name="Dinner", multiplier="1")
+    planned(alice, dinner)
+    assert week(alice) == [("Dinner", "ready", [], [])] and soon(alice) == [("Olive oil", "used_up", FRIDAY)]
+    edit(alice, made, ingredients=[butter("100")])
+    [shown] = read(alice)["week"]
+    assert (shown["status"], shown["problem"], shown["missing_count"]) == ("not_worked_out", "recipe_changed", None)
+
+
+def test_a_saved_meal_counts_as_cook_would_start_it(platform):
+    alice = platform.register()
+    egg, pie = cook(alice, "Egg", eggs()), cook(alice, "Pie", butter("100"))
+    dinner = meal(alice, [dish_of(egg, "1/2"), dish_of(pie, included=False)], name="Dinner", multiplier="2")
+    planned(alice, dinner, scale="3")
+    [entry] = read(alice)["buy_soon"]
+    assert (entry["food"]["id"], entry["needed"]) == (EGG, [{"amount": "3", "unit": "unit", "estimated": False}])
+    edit(alice, egg, ingredients=[eggs("4 eggs", "4")])
+    assert entry_of(alice, EGG)["needed"] == [{"amount": "12", "unit": "unit", "estimated": False}]
+
+
+def test_a_recorded_dish_does_not_count_twice(platform):
+    alice = platform.register()
+    soup, bread = cook(alice, "Soup", butter("100")), cook(alice, "Bread", eggs())
+    dinner = meal(alice, [(soup, "1"), (bread, "1")], name="Dinner", multiplier="1")
+    made = planned(alice, dinner)
+    session = from_meal(alice, dinner)
+    link(alice, made, session=session["id"])
+    assert week(alice) == [("Dinner", "missing", ["Butter", "Egg"], [])]
+    record(alice, session, dinner["dishes"][0]["id"])
+    assert week(alice) == [("Dinner", "missing", ["Egg"], [])] and soon(alice) == [("Egg", "short", FRIDAY)]
+
+
+def test_a_recorded_linked_recipe_does_not_count_twice(platform):
+    alice = platform.register()
+    sauce = cook(alice, "Sauce", butter("100"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}}])
+    pasta = cook(alice, "Pasta", eggs(), components=[use(sauce, "100")])
+    made = planned(alice, pasta)
+    session = cooking(alice, pasta)
+    link(alice, made, session=session["id"])
+    assert {name for name, _, _ in soon(alice)} == {"Butter", "Egg"}
+    batch = next(scope for scope in scopes(alice, session) if scope != "dish-0")
+    record(alice, session, batch)
+    assert week(alice) == [("Pasta", "missing", ["Egg"], [])] and soon(alice) == [("Egg", "short", FRIDAY)]
+
+
+def test_each_plan_is_checked_alone(platform):
+    alice = platform.register()
+    count(alice, EGG, "1", "unit")
+    one, two = cook(alice, "Fried egg", eggs()), cook(alice, "Boiled egg", eggs(), butter("5"), unmatched())
+    for made, scale in ((one, "1"), (one, "1"), (two, "2")):
+        planned(alice, made, scale=scale)
+    shown = read(alice)["week"]
+    assert [each["status"] for each in shown] == ["ready", "ready", "missing"]
+    for each, made, scale in zip(shown, (one, one, two), ("1", "1", "2")):
+        alone = summary(alice, made, scale)
+        assert {name: each[name] for name in ("status", "food_count", "missing_count", "unsure_count")} == {
+            name: alone[name] for name in ("status", "food_count", "missing_count", "unsure_count")}
+        assert [each["name"] for each in each["missing"]] == [each["name"] for each in alone["missing"]]
+        assert [each["text"] for each in each["unsure"]] == [each["text"] for each in alone["unsure"]]
+
+
+def test_dishes_of_a_meal_share_stock(platform):
+    alice = platform.register()
+    count(alice, EGG, "1", "unit")
+    one, two, plain = cook(alice, "Fried egg", eggs()), cook(alice, "Boiled egg", eggs()), cook(alice, "Water")
+    planned(alice, meal(alice, [(one, "1"), (two, "1"), (plain, "1")], name="Brunch", multiplier="1"))
+    [shown] = read(alice)["week"]
+    assert (shown["status"], [each["name"] for each in shown["missing"]], shown["food_count"]) == ("missing", ["Egg"], 1)
+    assert shown["unsure"] == [{"text": "Water"}]
+
+
+def test_the_unsure_is_never_listed_as_short(platform):
+    alice = platform.register()
+    track(alice, OIL, "untracked")
+    count(alice, BUTTER, "500")
+    recount(alice, BUTTER)
+    count(alice, RICE, "500")
+    planned(alice, cook(alice, "Pie", butter("100"), line("10 g olive oil", choice("olive oil", OIL, "10")), rice("1", "cup")))
+    assert soon(alice) == []
+    [(_, status, missing, unsure)] = week(alice)
+    assert (status, missing, len(unsure)) == ("unsure", [], 3)
