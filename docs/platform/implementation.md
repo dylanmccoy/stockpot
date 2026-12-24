@@ -225,7 +225,7 @@ To add another action in the same feature, keep both entry points unchanged.
    [MeasurementPanel](../../frontend/src/platform/MeasurementPanel.tsx) once
    per recipe and revision. Add a sibling form in
    [MeasurementEvidencePanel](../../frontend/src/platform/MeasurementEvidencePanel.tsx)
-   and its request type in [measurementApi.ts](../../frontend/src/platform/measurementApi.ts).
+   and its [generated types](#types-of-the-api) in [measurementApi.ts](../../frontend/src/platform/measurementApi.ts).
    Send it with `write` from [usePanelRequest](../../frontend/src/platform/usePanelRequest.ts).
    It adds the key and keeps it until the server accepts or refuses the save.
    Report a subsequent refresh failure separately from the save.
@@ -360,7 +360,7 @@ Start in the screen that shows the feature, such as
 [RecipePage](../../frontend/src/platform/RecipePage.tsx).
 Each page has an address and a file in [pages](../../frontend/src/platform/pages/AGENTS.md). Use
 [api.ts](../../frontend/src/platform/api.ts) `request<T>("/recipes")` for
-JSON. It adds `/api` and the session token. Match the route's wire types,
+JSON. It adds `/api` and the session token. Use the route's [generated types](#types-of-the-api),
 handle `RequestError`, and use the existing sign-out path on 401.
 Build a new or finished screen from the [theme and parts](../../frontend/src/platform/parts/AGENTS.md). An old screen keeps its styles in a `.css` file beside it and shared ones in `platform.css`. [A test](../../frontend/src/platform/styles.test.ts) refuses a class borrowed from another component's file, and any color outside the theme. Follow the [interaction contract](spec.md#interaction-contract).
 
@@ -368,6 +368,19 @@ Retain the payload and operation ID across a lost response. Give a changed
 submission a new ID. Preserve edits on conflict, distinguish failed refresh
 from failed save, and prevent late responses from updating a different
 account or revision. Scope private drafts and clear them on sign-out.
+
+### Types of the API
+
+`npm run api:types` in `frontend/` writes [apiSchema.d.ts](../../frontend/src/platform/apiSchema.d.ts) from the server's routes and models. It takes about 5 s and needs no server.
+
+- **When** · After each change to a route or model, its docstring included, and after each merge of main. Commit the file. Never edit it or resolve a conflict in it by hand. `preflight` and CI fail while it is out of date.
+- **A body** · `Body<"ObservationInput">` from [api.ts](../../frontend/src/platform/api.ts), by the name of the model. Put the type on the object where it is built, or TypeScript does not notice a renamed optional field. Keep a type written by hand where the client's value differs on purpose, such as a draft.
+- **A reply** · `Reply<"SavedEvidence">`. A ticket that rebuilds a screen describes the replies which that screen reads. Leave the others.
+- **Describe a reply** · Add `responses={200: {"model": SavedEvidence}}` to the route. Never add `response_model` or a return type to the handler. They change the reply, also a saved one.
+  - Write a `TypedDict` of its own beside the code that makes the reply, as in [measurement_evidence](../../backend/platform_app/measurement_evidence.py). Every key is required. Use `NotRequired` only for one that some reply lacks.
+  - Do not share a model with a body, because both then get another name. Nor reuse a class name of another module.
+  - Validate real replies against it with `strict=True, extra="forbid"`, as in [T01](../../backend/tests/test_platform_t01.py).
+- **Two PRs that change routes** · Before the second merges, run [`merges`](testing.md#ticket-workflow-commands).
 
 ### Queued inference
 
