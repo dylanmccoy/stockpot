@@ -59,10 +59,20 @@ $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoi
   -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartInterval (New-TimeSpan -Minutes 1) -RestartCount 999 `
   -MultipleInstances IgnoreNew
 
-Register-ScheduledTask -TaskName $TaskName -Force -Trigger $triggers -Settings $settings `
-  -Action (New-ScheduledTaskAction -Execute "wsl.exe" -Argument $arguments) `
-  -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType $LogonType -RunLevel Limited) `
-  -Description "Keeps WSL and the Stockpot platform running." | Out-Null
+$task = @{
+  TaskName = $TaskName; Trigger = $triggers; Settings = $settings; Force = $true
+  Action = New-ScheduledTaskAction -Execute "wsl.exe" -Argument $arguments
+  Description = "Keeps WSL and the Stockpot platform running."
+}
+if ($LogonType -eq "Password") {
+  # Windows keeps it for the task. It is not the PIN.
+  $login = Get-Credential -UserName $user -Message "The Windows password of $user, for the task '$TaskName'"
+  Register-ScheduledTask @task -User $user -Password $login.GetNetworkCredential().Password -RunLevel Limited | Out-Null
+}
+else {
+  Register-ScheduledTask @task `
+    -Principal (New-ScheduledTaskPrincipal -UserId $user -LogonType S4U -RunLevel Limited) | Out-Null
+}
 
 # Windows versions differ in what they keep of a trigger, so look at what is there.
 $found = Get-ScheduledTask -TaskName $TaskName

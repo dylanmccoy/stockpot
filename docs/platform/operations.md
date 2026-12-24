@@ -19,7 +19,7 @@ CHECKOUT="$HOME/projects/dylan/recipe"
 
 ## Operator file
 
-The only place that settings come from. `.env` files and exported variables change nothing. Lines are `NAME=value`, without quotes, and only you may read the file. Run `stop` and `start` after a change. Changes of `STOCKPOT_PORT` also need `address map` again.
+The only place that settings come from. `.env` files and exported variables change nothing. Lines are `NAME=value`, without quotes, and only you may read the file. Run `stop` and `start` after a change. After a change of `STOCKPOT_PORT` also run `address map --replace`. Run `address unmap` before you change `STOCKPOT_HTTPS_PORT`.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -45,7 +45,7 @@ The only place that settings come from. `.env` files and exported variables chan
 | `run` | Keeps the app, worker and daily backup running. Windows starts this one |
 | `status` | Shows what runs and whether it is well |
 | `start` | Lets the app and worker run, and waits until the app answers |
-| `stop` | Stops both until `start` or the next boot. `--all` also ends `run`, which can let WSL shut down |
+| `stop` | Stops both until `start` or the next boot. `--all` also ends `run`. If WSL then shuts down, the Windows task starts it within five minutes, which counts as a boot |
 | `update --checkout <folder> --commit <commit>` | Moves to that commit, or stays where it is |
 | `rollback` | Goes back to the release before. `--leave-records` answers its question with yes |
 | `backup` | Saves a checked copy now |
@@ -80,7 +80,7 @@ The only place that settings come from. `.env` files and exported variables chan
    nano "$FILE"
    ```
 
-2. Install the commit that passed the [release checks](tickets/README.md).
+2. Install the commit that passed the [release checks](tickets/README.md). Name it instead of `origin/main` if main has moved on.
 
    ```sh
    git -C "$CHECKOUT" fetch origin
@@ -93,7 +93,7 @@ The only place that settings come from. `.env` files and exported variables chan
 
 ## Start it with Windows
 
-A task of Windows starts `run` at boot, with nobody signed in. In PowerShell on Windows, from a copy of `deploy/windows`:
+A task of Windows starts `run` at boot, with nobody signed in. In PowerShell as administrator, from a copy of `deploy/windows`:
 
 ```powershell
 $task = @{ Distro = "Ubuntu"; Installation = "/home/you/.local/share/stockpot-household"; OperatorFile = "/home/you/.config/stockpot/household.env" }
@@ -105,12 +105,12 @@ $task = @{ Distro = "Ubuntu"; Installation = "/home/you/.local/share/stockpot-ho
 - It starts within a minute. Check with `status`.
 - If only Linux restarts, the task starts it again within five minutes.
 - After the next restart of Windows, compare `linux_started` with the times of `app` and `worker` in `status`.
-- If WSL does not start with nobody signed in, register again with `-LogonType Password`.
+- If WSL does not start with nobody signed in, register again with `-LogonType Password`. It asks for your Windows password.
 
 ## Two accounts
 
 1. Open `http://127.0.0.1:8010`. Register the first person with the registration code.
-2. In **Settings**, make a join code. On the sign-in page the second person enters it as **Join code**. Both now share one household.
+2. Under **Account**, make a join code. On the sign-in page the second person enters it as **Join code**. Both now share one household.
 3. Close registration: delete the registration code from the operator file, then
 
    ```sh
@@ -218,23 +218,29 @@ It asks for the new password. That person is signed out everywhere, and the app 
 
 For a trial installation. This deletes its records.
 
-```sh
-"$HOUSEHOLD/platform.sh" "$FILE" address unmap
-"$HOUSEHOLD/platform.sh" "$FILE" stop --all
-```
+1. Remove the Windows task as in [Start it with Windows](#start-it-with-windows). It would start the installation again.
+2. Unmap the address and end everything.
 
-Remove the Windows task as in [Start it with Windows](#start-it-with-windows), before `stop --all`. Then delete the folder `STOCKPOT_HOME` and the operator file.
+
+   ```sh
+   "$HOUSEHOLD/platform.sh" "$FILE" address unmap
+   "$HOUSEHOLD/platform.sh" "$FILE" stop --all
+   ```
+
+3. Delete the folder `STOCKPOT_HOME` and the operator file.
 
 ## Switch from v1
 
 Only after [R01D](tickets/R01D.md) passed and Dylan said go. v1 data is not moved. The platform starts empty.
 
 1. Install the platform beside v1, as above, up to closing registration. `status` exits 0.
-2. Show what the address leads to now, and note it.
+2. Set `STOCKPOT_HTTPS_PORT` to the port of v1, which is `443`. If you tried another port, run `address unmap` before you change it. Then look where the address leads.
 
    ```sh
    "$HOUSEHOLD/platform.sh" "$FILE" address show
    ```
+
+   Go on only if it leads to v1, `http://127.0.0.1:8000`. This is the address that every device uses.
 
 3. Back up v1 a last time, from the checkout that runs it.
 
@@ -275,10 +281,10 @@ What was recorded in the platform stays there and does not come along.
    Start-ScheduledTask -TaskName RecipeAppWslKeeper
    ```
 
-2. Give the address back.
+2. Wait until v1 answers, then give it the address. This takes it from the platform.
 
    ```sh
-   "$HOUSEHOLD/platform.sh" "$FILE" address unmap
+   until curl -fsS http://127.0.0.1:8000/api/health; do sleep 2; done
    "$CHECKOUT/deploy/tailscale-serve.sh" apply
    "$CHECKOUT/deploy/tailscale-serve.sh" status
    ```

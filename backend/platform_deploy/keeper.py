@@ -87,7 +87,7 @@ class Keeper:
     def __init__(self, installation, stop):
         self.installation, self.stop = installation, stop
         self.supervisor = self.settling = self.release = None
-        self.delay = self.failures = self.started = self.next_try = 0
+        self.delay = self.failures = self.started = self.next_try = self.next_settling = 0
 
     def loop(self):
         say(f"keeping {self.installation.home} running")
@@ -126,9 +126,9 @@ class Keeper:
 
     def _settle(self):
         """Finish the change of a command that was cut off after the switch, or of one made while all was stopped."""
-        if self.settling and self.settling.poll() is not None:
-            self.settling = None
-        if self.settling or self.installation.stopped() or self.installation.busy():
+        if self.settling and (code := self.settling.poll()) is not None:
+            self.settling, self.next_settling = None, time.monotonic() + (LONGEST_DELAY if code else 0)
+        if self.settling or time.monotonic() < self.next_settling or self.installation.stopped() or self.installation.busy():
             return
         if "before" in self.installation.record():  # Read now, because a command may just have confirmed its own.
             say("the last change is unconfirmed")
@@ -356,7 +356,10 @@ def _last_line(log):
 
 def note_backup(installation, database, code, problem=None):
     """Record how a backup went, because the archives alone do not show one that failed."""
-    found = {**(read_json(installation.run / "backup.json") or {}), "database": database, "tried": now()}
+    before = read_json(installation.run / "backup.json") or {}
+    # A good backup of another database file does not count for this one.
+    good = before.get("good") if before.get("database") == database else None
+    found = {"database": database, "tried": now(), "good": good}
     if code == DONE:
         found.update(good=found["tried"], problem=None)
     else:

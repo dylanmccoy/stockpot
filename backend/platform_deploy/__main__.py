@@ -84,12 +84,12 @@ def _backup(options):
 def _reset_password(options):
     """With the operator's own terminal, because it asks for the password there."""
     installation = options.installation
-    with installation.one_at_a_time():  # An update would replace the database that gets the new password.
+    with installation.one_at_a_time() as lock:  # An update would replace the database that gets the new password.
         pair = installation.pair()
         folder = installation.release(pair)
         done = subprocess.run([python(folder), "-m", "platform_app.admin", "reset-password", "--database",
                                installation.database(pair), "--username", options.username],
-                              cwd=folder / "backend", env=clean_environment(TERM=os.environ.get("TERM", "dumb")))
+                              cwd=folder / "backend", pass_fds=[lock.fileno()], env=clean_environment(TERM=os.environ.get("TERM", "dumb")))
     return [], done.returncode
 
 

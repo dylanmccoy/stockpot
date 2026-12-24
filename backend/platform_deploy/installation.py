@@ -105,7 +105,7 @@ class Installation:
     def lock(self):
         """One command at a time, and nobody else starts the app or worker meanwhile. Yields the hold on starting."""
         with self.one_at_a_time() as command, open(self.run / "start.lock", "a", encoding="utf-8") as start:
-            hold = Hold(self, command, start)
+            hold = Hold(command, start)
             hold.take()
             self._sweep()
             yield hold
@@ -156,8 +156,8 @@ class Installation:
 class Hold:
     """A command's hold on starting the app and worker. While it is lent, the supervisor may start them."""
 
-    def __init__(self, installation, command, start):
-        self.installation, self.command, self.start = installation, command, start
+    def __init__(self, command, start):
+        self.command, self.start = command, start
 
     @property
     def files(self):

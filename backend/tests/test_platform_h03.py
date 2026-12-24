@@ -375,6 +375,14 @@ def test_a_backup_is_due_once_a_day(household):
         noted(**{name: value.isoformat() for name, value in values.items()})
         assert backup.is_due("x") == due, values
     assert backup.is_due("another file")
+    # Today's good backup was of the file from before, and the first one of this file fails.
+    noted(good=moment.isoformat())
+    keeper.note_backup(installation, "another file", FAILED, "the disk is full")
+    assert not backup.is_due("another file")
+    found = json.loads((household.home / "run/backup.json").read_text())
+    (household.home / "run/backup.json").write_text(json.dumps(
+        {**found, "tried": (moment - timedelta(minutes=31)).isoformat()}))
+    assert backup.is_due("another file")
 
 
 def test_a_second_run_starts_nothing(household):

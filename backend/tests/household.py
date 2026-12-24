@@ -6,8 +6,10 @@ the packages of this test run. The rehearsal in the ticket builds with the real 
 import json
 import os
 from pathlib import Path
+import random
 import shutil
 import signal
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -16,7 +18,6 @@ import time
 import urllib.error
 import urllib.request
 
-from tests.test_deploy import _free_port
 
 BACKEND = Path(__file__).resolve().parent.parent
 ROOT = BACKEND.parent
@@ -39,6 +40,18 @@ FAKES = {
         mkdir -p dist-platform/assets
         { echo '<html>'; cat page; env | grep ^VITE_ || true; cat .env 2>/dev/null || true; } > dist-platform/platform.html""",
 }
+
+
+def free_port():
+    """Below the range that outgoing connections use."""
+    while True:
+        port = random.randrange(20000, 32000)
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
 
 
 def until(condition, seconds=60, message="the condition"):
@@ -115,7 +128,7 @@ class Household:
         base.mkdir(parents=True, exist_ok=True)
         self.base, self.checkout = base, checkout
         self.home, self.file = base / "stockpot", base / "operator.env"
-        self.port = int(_free_port())
+        self.port = free_port()
         self.runs = []
         fakes = base / "bin"
         fakes.mkdir(exist_ok=True)
