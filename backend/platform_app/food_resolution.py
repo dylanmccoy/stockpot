@@ -124,6 +124,8 @@ def _whole(name):
 ALONE = {"water", "pepper", "peppers"}
 # A jar of anything else is not the fresh food of that name, as a can is not.
 SOLD_IN_JARS = {"category:pantry", "category:sauces", "category:baking", "category:oils", "category:dairy"}
+# The starter foods here are dry or bottled, so a line that asks for a fresh one means another food.
+CUPBOARD = SOLD_IN_JARS - {"category:dairy"} | {"category:herbs"}
 
 
 def _ends_with(name, food):
@@ -258,12 +260,14 @@ class Foods:
         return set() if found and any(self.exact(other) - found for other in asked.unless) else found
 
     def _named_by(self, asked):
-        for name, own, kept in asked.names:
+        for name, own, kept, fresh in asked.names:
             if own and self._starts_with(name):
                 continue
             found = self.exact(name)
             if kept:
                 found = {food for food in found if self.foods[food]["category_id"] in SOLD_IN_JARS}
+            if fresh and self._starts_with(name):
+                found = {food for food in found if self.foods[food]["category_id"] not in CUPBOARD}
             if found:
                 return found
         if asked.names:

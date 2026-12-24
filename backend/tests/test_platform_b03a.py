@@ -84,6 +84,17 @@ def test_pieces_are_not_counted_as_whole_foods(platform, line, food, amount, lef
     assert (choice["food_id"], choice["amount"].get("value"), reading["unresolved"]) == (food, amount, left)
 
 
+def test_a_fresh_food_is_not_the_one_from_the_cupboard(platform):
+    alice = platform.register()
+    found = {line: foods(create(alice, line, key=line)) for line in (
+        "1 cup breadcrumbs, fresh", "1 cup fresh breadcrumbs", "1 tsp turmeric, fresh", "1 cup breadcrumbs, dried",
+        "2 tomatoes, fresh", "1 cup basil, fresh", "1 lb mozzarella, fresh")}
+    assert found == {
+        "1 cup breadcrumbs, fresh": [None], "1 cup fresh breadcrumbs": [None], "1 tsp turmeric, fresh": [None],
+        "1 cup breadcrumbs, dried": [[["food:breadcrumbs"]]], "2 tomatoes, fresh": [[["food:tomato"]]],
+        "1 cup basil, fresh": [[["food:fresh-basil"]]], "1 lb mozzarella, fresh": [[["food:fresh-mozzarella"]]]}
+
+
 @pytest.mark.parametrize("line,first,left", [
     ("8 cups water, or enough to cover", ("8", "cup", "water", [], ""), ["or enough to cover"]),
     ("1 tsp salt, or to taste", ("1", "tsp", "salt", [], ""), ["or to taste"]),
