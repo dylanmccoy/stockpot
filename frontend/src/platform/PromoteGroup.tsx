@@ -33,7 +33,6 @@ type Preview = {
   crossings: Crossing[];
   preview_digest: string | null;
 };
-type Receipt = { id: string };
 
 const NOTHING: Picked = { ingredients: [], steps: [] };
 const NO_REPAIRS: Repairs = { source: null, actions: {} };
@@ -105,7 +104,7 @@ export function PromoteGroup({
   onSave: () => Promise<Recipe | null>;
   /** One write at a time. It says why one could not run. */
   onRun: (action: () => Promise<void>) => Promise<void>;
-  onPromoted: (id: string) => Promise<void>;
+  onPromoted: () => Promise<void>;
   onReload: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -266,9 +265,9 @@ export function PromoteGroup({
     onRun(async () => {
       if (!current?.result.preview_digest) return;
       setError("");
-      let receipt: Receipt | null;
+      let receipt: object | null;
       try {
-        receipt = await write<Receipt>(
+        receipt = await write<object>(
           "/recipes/" + recipe!.id + "/promote-group",
           "POST",
           {
@@ -282,7 +281,7 @@ export function PromoteGroup({
         setError(errorText(e));
         return;
       }
-      if (receipt) await onPromoted(receipt.id);
+      if (receipt) await onPromoted();
     });
 
   const unavailable = !recipe

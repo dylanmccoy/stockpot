@@ -91,7 +91,8 @@ export function RecipeDraft({
   onSaved: (recipe: Recipe, more: boolean) => void;
   /** The editor closes: saved or cancelled. */
   onDone: (saved: Recipe | null) => void;
-  onPromoted: (id: string) => void;
+  /** A group went to a recipe of its own, so this one has changed. */
+  onPromoted: () => Promise<void>;
 }) {
   const {
     read,
@@ -179,12 +180,11 @@ export function RecipeDraft({
     });
     return saved;
   }
-  function promoted(id: string) {
+  async function promoted() {
     // What was typed meanwhile stays in the draft of the parent recipe.
     if (!changed.current) draft.discard();
     say("Group promoted into a linked recipe.");
-    onPromoted(id);
-    return Promise.resolve();
+    await onPromoted();
   }
   async function reloadParent() {
     if (!recipe) return;

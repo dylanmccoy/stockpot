@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import type { RecipeSummary } from "../api";
 import type { GrocerySummary } from "../GroceryDraftPanel";
 import { dinnerName } from "../GroceryMeal";
@@ -22,23 +22,27 @@ const when = new Intl.DateTimeFormat(undefined, {
 export function Shopping() {
   useDeviceTheme();
   usePageTitle("Shopping");
-  const { state, data, error, again } = useLoad<Named[]>(async (read) => {
-    // Only the recipes know the name of a recipe's list. An archived one keeps its lists.
-    const [lists, recipes] = await Promise.all([
-      read<{ grocery_lists: Listed[] }>("/groceries"),
-      read<{ recipes: RecipeSummary[] }>("/recipes?include_archived=true"),
-    ]);
-    if (!lists || !recipes) return null;
-    const titles = new Map(recipes.recipes.map((r) => [r.id, r.title]));
-    return lists.grocery_lists.map(({ id, meal, recipe_id, created_at }) => ({
-      id,
-      name:
-        (meal
-          ? dinnerName(meal.name, meal.dish_titles)
-          : titles.get(recipe_id ?? "")) || "Shopping list",
-      made: when.format(new Date(created_at)),
-    }));
-  });
+  const { key } = useLocation();
+  const { state, data, error, again } = useLoad<Named[]>(
+    async (read) => {
+      // Only the recipes know the name of a recipe's list. An archived one keeps its lists.
+      const [lists, recipes] = await Promise.all([
+        read<{ grocery_lists: Listed[] }>("/groceries"),
+        read<{ recipes: RecipeSummary[] }>("/recipes?include_archived=true"),
+      ]);
+      if (!lists || !recipes) return null;
+      const titles = new Map(recipes.recipes.map((r) => [r.id, r.title]));
+      return lists.grocery_lists.map(({ id, meal, recipe_id, created_at }) => ({
+        id,
+        name:
+          (meal
+            ? dinnerName(meal.name, meal.dish_titles)
+            : titles.get(recipe_id ?? "")) || "Shopping list",
+        made: when.format(new Date(created_at)),
+      }));
+    },
+    { key },
+  );
   return (
     <main data-ui>
       <Band title="Shopping" />

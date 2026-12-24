@@ -136,9 +136,9 @@ test("a group becomes a linked recipe that survives a relabel and needs relinkin
     page.getByRole("region", { name: "In this recipe" }),
   ).toContainText("Layer takes 400 g of Sauce from Make the sauce");
   await enter(page, button(page, "Promote group"));
-  await expect(page.getByRole("status").first()).toHaveText(
-    "Group promoted into a linked recipe.",
-  );
+  await expect(
+    page.getByText("Group promoted into a linked recipe.", { exact: true }),
+  ).toBeVisible();
 
   await reopen(page, "Lasagna bake");
   await expect(links).toContainText("400 g of Sauce");

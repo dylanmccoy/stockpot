@@ -195,6 +195,8 @@ export function Addressed({
 
 beforeEach(() => {
   sessionStorage.setItem("platform-token", "alice");
+  // jsdom has none.
+  vi.stubGlobal("scrollTo", vi.fn());
   // One test's address must not open its page in the next.
   window.history.replaceState(null, "", "/");
 });

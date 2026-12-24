@@ -18,7 +18,7 @@ export function NewRecipe() {
           });
         }}
         onDone={(saved) => saved ?? go("/recipes")}
-        onPromoted={() => undefined}
+        onPromoted={() => Promise.resolve()}
       />
     </Old>
   );

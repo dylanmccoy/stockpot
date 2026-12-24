@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { expect, type Browser, type Page } from "@playwright/test";
-import { test, place } from "./fixtures";
+import { test, place, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const phone = { viewport: { width: 390, height: 844 }, hasTouch: true };
@@ -281,6 +281,8 @@ test("a one-off survives reload and leaves with sign-out", async ({
   await page.getByLabel("Add a dish").selectOption(recipes.Steak.id);
   await expect(headings(page)).toHaveText(["Steak"]);
   await page.reload();
+  await expect(headings(page)).toHaveText(["Steak"]);
+  await openLibrary(page);
   await openMeals(page);
   await expect(headings(page)).toHaveText(["Steak"]);
   await page.getByRole("button", { name: "All meals" }).click();
