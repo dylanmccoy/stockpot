@@ -3,7 +3,7 @@ import { FoodMerge } from "./FoodMerge";
 import { PastMerges, type Ending } from "./FoodMergeUndo";
 import { readable } from "./readableAmount";
 import { stockAction } from "./StockPanel";
-import { usePanelRequest } from "./usePanelRequest";
+import { errorText, usePanelRequest } from "./usePanelRequest";
 
 type Relation = {
   id: string;
@@ -181,8 +181,12 @@ export function FoodPicker({
 }) {
   const named = (control: string) =>
     subject ? control + " for " + subject : undefined;
-  const { read, write, run, busy, error } = usePanelRequest();
+  const { read, write, run, busy, error, setError } = usePanelRequest();
   const [query, setQuery] = useState(initial);
+  /** The text in the box now. A reply shows only if this is still what it answers. */
+  const text = useRef(initial);
+  const wanted = useRef("");
+  const failure = useRef("");
   const [results, setResults] = useState<Food[] | null>(null);
   const [truncated, setTruncated] = useState(false);
   const [draftName, setDraftName] = useState("");
@@ -201,14 +205,29 @@ export function FoodPicker({
       },
     });
   }
-  const search = () =>
-    run(async () => {
-      const found = await read<FoodSearch>(
-        "/catalog/search?q=" + encodeURIComponent(query),
-      );
-      setResults(found?.foods ?? null);
-      setTruncated(!!found?.foods_truncated);
+  function search() {
+    wanted.current = query;
+    return run(async () => {
+      let asked;
+      do {
+        asked = wanted.current;
+        try {
+          const found = await read<FoodSearch>(
+            "/catalog/search?q=" + encodeURIComponent(asked),
+          );
+          if (!found) return;
+          if (asked === text.current) {
+            setResults(found.foods);
+            setTruncated(found.foods_truncated);
+          }
+        } catch (e) {
+          failure.current = errorText(e);
+          if (asked === text.current) throw e;
+        }
+        // Another search was asked for while this one ran.
+      } while (asked !== text.current && wanted.current === text.current);
     });
+  }
   const create = () =>
     run(async () => {
       const food = await write<Food>("/catalog/foods", "POST", {
@@ -222,15 +241,29 @@ export function FoodPicker({
       setTruncated(false);
     });
   return (
-    <section aria-label="Find catalog food" className="catalog-picker">
+    <section
+      aria-label="Find catalog food"
+      className="catalog-picker"
+      onKeyDown={(e) => {
+        // The picker can sit in a form that Enter would save.
+        if (e.key === "Enter" && e.target instanceof HTMLInputElement)
+          e.preventDefault();
+      }}
+    >
       <label>
         Search foods
         <input
           aria-label={named("Search foods")}
           value={query}
           onChange={(e) => {
+            text.current = e.target.value;
             setQuery(e.target.value);
             setResults(null);
+            if (error === failure.current) setError("");
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing && query.trim())
+              void search();
           }}
         />
       </label>
