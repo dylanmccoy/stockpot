@@ -19,7 +19,7 @@ def read_first(engine, actor, key, action, data, documents):
     """Read the lines that a save may match, before it holds the lock that every other save waits for.
 
     `documents(connection)` returns the recipe to save and the one it replaces, or None. A repeated save reads
-    nothing. A save that will be refused reads nothing either, and the write says why.
+    nothing. One that `documents` refuses reads nothing either, and the write says why.
     """
     try:
         with read_transaction(engine) as connection:
@@ -48,7 +48,7 @@ def settle(connection, household, document, previous, read):
         result = sent
         if read is not None and _open(line, before, decided):
             if foods is None:
-                from platform_app.food_resolution import Foods
+                from platform_app.food_resolution import Foods  # It imports `recipes`, which imports this module.
                 foods = Foods(connection, household, drafts=False)
             result, missing = _match(foods, line["text"], read.get(line["text"]) or {})
             if result and line["id"] in totals and not _fits(totals[line["id"]], line, result, document):

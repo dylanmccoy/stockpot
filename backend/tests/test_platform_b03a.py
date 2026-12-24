@@ -52,6 +52,8 @@ def test_a_proven_amount_reads_as_before(line, value, unit):
     ("1 cup freshly grated Parmesan", ("1", "cup"), "Parmesan", "freshly grated"),
     ("2 thinly sliced green onions", ("2", None), "green onions", "thinly sliced"),
     ("1 can drained and rinsed chickpeas", ("1", "can"), "chickpeas", "drained and rinsed"),
+    ("3 finely chopped garlic cloves", ("3", "clove"), "garlic", "finely chopped"),
+    ("2 peeled and chopped garlic cloves", ("2", "clove"), "garlic", "peeled and chopped"),
 ])
 def test_a_preparation_of_several_words(line, amount, food, preparation):
     assert shown(line) == ([[(*amount, food, [preparation], preparation + " before measuring")]], [])
@@ -61,9 +63,25 @@ def test_a_preparation_of_several_words(line, amount, food, preparation):
     ("1 cup roasted and chopped peanuts", "roasted and chopped peanuts"),
     ("1 cup dried and chopped apricots", "dried and chopped apricots"),
     ("1 cup peeled carrots", "peeled carrots"),
-    ("1 cup finely ground coffee", "finely ground coffee")])
+    ("1 cup finely ground coffee", "finely ground coffee"),
+    ("1 cup and chopped onion", "and chopped onion")])
 def test_words_that_may_make_another_food_stay_in_its_name(line, food):
     assert shown(line) == ([[("1", "cup", food, [], "")]], [])
+
+
+@pytest.mark.parametrize("line,food,amount,left", [
+    ("2 celery stalks", "food:celery", None, ["2 celery stalks"]),
+    ("2 celery ribs, chopped", "food:celery", None, ["2 celery ribs"]),
+    ("2 rosemary sprigs", "food:fresh-rosemary", None, ["2 rosemary sprigs"]),
+    ("4 basil leaves", "food:fresh-basil", None, ["4 basil leaves"]),
+    ("2 salmon fillets", "food:salmon", None, ["2 salmon fillets"]),
+    ("2 stalks celery", "food:celery", "2", []), ("1 cup basil leaves", "food:fresh-basil", "1", []),
+    ("2 bay leaves", "food:bay-leaf", "2", []), ("2 cinnamon sticks", "food:cinnamon-sticks", "2", []),
+    ("3 whole cloves", "food:whole-cloves", "3", [])])
+def test_pieces_are_not_counted_as_whole_foods(platform, line, food, amount, left):
+    reading = create(platform.register(), line)["document"]["ingredients"][0]["interpretation"]
+    [[choice]] = [need["choices"] for need in reading["requirements"]]
+    assert (choice["food_id"], choice["amount"].get("value"), reading["unresolved"]) == (food, amount, left)
 
 
 @pytest.mark.parametrize("line,first,left", [

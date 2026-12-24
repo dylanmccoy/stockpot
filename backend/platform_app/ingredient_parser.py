@@ -158,6 +158,8 @@ def fraction(s):
 def _prepared_first(tokens):
     """How many words before the food say what to do with it: "chopped", "finely chopped" or "peeled and diced"."""
     words = [token.casefold() for token in tokens]
+    if words[:1] == ["and"]:
+        return 0
     end = next((n for n, word in enumerate(words) if word not in {*PREPS, *HOW, *ALSO_DONE, "and"}), len(words))
     while end and words[end - 1] not in {*PREPS, *ALSO_DONE}:
         end -= 1
@@ -389,7 +391,7 @@ def _choice(text) -> Choice | None:
                 tokens.pop(0)
     if (amount and amount.kind == "measured" and not amount.unit and len(tokens) > 1
             and [t.casefold() for t in tokens[-2:]] in (["garlic", "clove"], ["garlic", "cloves"])
-            and all(t.casefold() in DESCRIPTIONS for t in tokens[:-2])):
+            and all(t.casefold() in DESCRIPTIONS for t in tokens[_prepared_first(tokens):-2])):
         # The unit may follow the food. Without it, "4 garlic cloves" counts four whole garlics.
         # Any other word may be the real unit, as in "1 jar garlic cloves".
         amount.unit, amount.source_unit = "clove", tokens.pop()

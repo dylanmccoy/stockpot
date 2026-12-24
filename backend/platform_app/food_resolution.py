@@ -46,6 +46,9 @@ SECOND_AMOUNT = re.compile(
     rf"(?!\s*/).*?(?:\d|(?<!\w)(?:{NUMBER_WORDS}))[\s-]*(?:fl(?:uid)?\s+)?(?:{MEASURES})(?!\w)")
 # An amount for each person or piece, as in "1 cup rice per person". Nobody knows the whole amount.
 FOR_EACH = re.compile(r"(?<!\w)(?:per|apiece|each)(?!\w)")
+# A piece of a food. "2 celery stalks" are not 2 celery, though "celery stalk" is another name for celery.
+PIECE = re.compile("|".join(counted(piece) for piece in (
+    "clove", "fillet", "floret", "kernel", "leaf", "rib", "spear", "sprig", "stalk", "stick")))
 FORM_LIMIT = 80  # `Choice.form_constraint`
 
 UNREADABLE = "Review this ingredient’s wording first."
@@ -203,6 +206,13 @@ class Foods:
             if found:
                 return " ".join(word for word in rest.split() if word not in DESCRIPTIONS)
         return wanted  # No known food is named, so any of these words could be a unit.
+
+    def pieces(self, wanted):
+        """Whether the wording names pieces of a food, and no food is called that, as one is "Bay leaf"."""
+        wanted = key(wanted)
+        return bool(PIECE.search(wanted)) and not any(
+            PIECE.search(name) and re.search(counted(name.removesuffix("s")), wanted)
+            for name in (key(food["name"]) for food in self.foods.values()))
 
     def joined(self, wanted):
         """Whether "and" joins two foods in the wording, as in "carrots and celery"."""
@@ -436,6 +446,8 @@ def _unread_amount(foods, reading, position):
         # "Sprig thyme" states an amount. "Cinnamon sticks" names what the food is.
         return words if SAYS_AMOUNT.search(words) or words and first in HOLDERS else None
     has_unit = amount.get("unit") or amount.get("sum")
+    if not has_unit and foods.pieces(wanted):
+        return f"{_written(amount)} {wanted}"
     if not words or has_unit and not SECOND_AMOUNT.match(words) and not FOR_EACH.search(words):
         return None
     return f"{_written(amount)} {words}"
