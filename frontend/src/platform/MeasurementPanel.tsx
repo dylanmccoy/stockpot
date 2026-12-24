@@ -60,7 +60,7 @@ export function MeasurementPanel({
 }: {
   recipe: Recipe;
   onRefresh: () => void;
-  panelRef?: RefObject<MeasurementHandle>;
+  panelRef?: RefObject<MeasurementHandle | null>;
 }) {
   const [mode, setMode] = useState<Mode>("original");
   const touched = useRef(false);
