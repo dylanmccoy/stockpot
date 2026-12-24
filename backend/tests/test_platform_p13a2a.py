@@ -140,7 +140,7 @@ def test_without_redirects_an_id_is_its_own(kitchen, pair):
 
 def test_a_chain_reads_as_one_food(kitchen, pair):
     a, c = pair
-    b = kitchen.food("Plum tomatoes")
+    b = kitchen.food("Beefsteak tomatoes")
     kitchen.stock(a, "100")
     kitchen.stock(c, "150")
     kitchen.merge(a, b)
@@ -152,7 +152,7 @@ def test_a_chain_reads_as_one_food(kitchen, pair):
     assert not kitchen.listed(a) and not kitchen.listed(b)
     found = [food["id"] for food in kitchen.get("/catalog/search", q="tomatoes")["foods"]]
     assert found.count(c) == 1 and not {a, b} & set(found)
-    assert [food["id"] for food in kitchen.get("/stock", q="Roma", view="all")["foods"]] == [c]
+    assert [food["id"] for food in kitchen.get("/stock", q="Roma tomatoes", view="all")["foods"]] == [c]
 
 
 def test_every_reader_sees_one_balance(kitchen, pair):
@@ -224,7 +224,7 @@ def test_a_retry_across_a_redirect_returns_the_first_reply(kitchen, pair):
 
 def test_a_pinned_cook_takes_from_the_survivor(kitchen, pair):
     a, c = pair
-    b = kitchen.food("Plum tomatoes")
+    b = kitchen.food("Beefsteak tomatoes")
     kitchen.track(b, "quantity")
     kitchen.stock(b, "300")
     soup = kitchen.cook("Soup", (b, "100"))
@@ -242,11 +242,11 @@ def test_a_pinned_cook_takes_from_the_survivor(kitchen, pair):
     assert (kitchen.stored(c), kitchen.stored(b)) == ("400", None)
     snapshot = kitchen.get(url)["snapshot"]
     asked = only(only(snapshot["dishes"])["requirements"])
-    assert (asked["food"], asked["choice"]["food_id"], only(snapshot["rows"])["food_id"]) == ("Plum tomatoes", b, b)
-    assert asked["original"] == "100 g Plum tomatoes"
+    assert (asked["food"], asked["choice"]["food_id"], only(snapshot["rows"])["food_id"]) == ("Beefsteak tomatoes", b, b)
+    assert asked["original"] == "100 g Beefsteak tomatoes"
     # A review of one recipe keeps its food and label too, and can still be recorded.
     effect = only(kitchen.send("/cook-records", {"review_id": single["id"]})["effects"])
-    assert (effect["food_id"], effect["food"], effect["actual"]) == (b, "Plum tomatoes", "100")
+    assert (effect["food_id"], effect["food"], effect["actual"]) == (b, "Beefsteak tomatoes", "100")
     assert kitchen.stored(c) == "300"
 
 
@@ -309,7 +309,7 @@ def test_redirects_survive_restart_and_restore(tmp_path):
     path = tmp_path / "platform.sqlite"
     with installation(path) as instance:
         k = Kitchen(instance)
-        a, b, c = (k.food(name) for name in ("Roma tomatoes", "Plum tomatoes", "Tomatoes"))
+        a, b, c = (k.food(name) for name in ("Roma tomatoes", "Beefsteak tomatoes", "Tomatoes"))
         k.track(c, "quantity")
         k.stock(a, "100")
         k.merge(a, b, version=3)
@@ -559,7 +559,7 @@ def test_the_nearest_saved_value_applies(kitchen, pair):
     kitchen.default(a, "75")
     kitchen.count_in(a, "Roma tomatoes", "kg", basis="consumption")
     kitchen.units(a, "lb")
-    third = kitchen.food("Leek")
+    third = kitchen.food("Wild leek")
     kitchen.relate(a, third)
     kitchen.prefer("food.choice", third, a)
     kitchen.merge(a, c)
@@ -767,7 +767,7 @@ def test_details_of_a_retired_food_are_the_survivors(kitchen, pair):
 
 def test_relationships_follow_the_survivor(kitchen, pair):
     a, c = pair
-    leek, onion = kitchen.food("Leek"), kitchen.food("Onion")
+    leek, onion = kitchen.food("Wild leek"), kitchen.food("Onion")
     kitchen.relate(a, leek)
     kitchen.relate(onion, a)
     kitchen.relate(a, c)
@@ -789,12 +789,12 @@ def test_relationships_follow_the_survivor(kitchen, pair):
 
 def test_a_substitute_chosen_after_a_redirect_still_teaches(kitchen, pair):
     a, c = pair
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     relation = kitchen.relate(a, leek, "substitute", quantity_factor="2", requested_unit="g", substitute_unit="g")
     kitchen.merge(a, c)
     kitchen.recipe("Soup", {
         "food": "Tomatoes", "food_id": c, "amount": {"value": "200", "unit": "g"},
-        "substitution": {"requested_food": "Leek", "requested_amount": {"value": "100", "unit": "g"},
+        "substitution": {"requested_food": "Wild leek", "requested_amount": {"value": "100", "unit": "g"},
                          "quantity_factor": "2", "relation_id": relation}})
     assert only(kitchen.taught("food.substitution", leek))["result"] == c
 
@@ -853,10 +853,10 @@ def test_a_name_taught_between_two_merges_can_be_forgotten(kitchen):
 
 def test_an_old_recipe_saves_unchanged(kitchen, pair):
     a, c = pair
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     relation = kitchen.relate(a, leek)
     soup = kitchen.recipe("Soup", {"food": "Roma tomatoes", "food_id": a, "amount": {"value": "100", "unit": "g"},
-                                   "satisfaction": {"requested_food": "Leek", "relation_id": relation}})
+                                   "satisfaction": {"requested_food": "Wild leek", "relation_id": relation}})
     kitchen.merge(a, c)
     chosen = "SELECT COUNT(*) FROM observations WHERE json_extract(envelope,'$.action') LIKE 'food.%'"
     before = kitchen.query(chosen)
@@ -907,16 +907,16 @@ def test_approving_a_retired_food_links_the_survivor(kitchen, pair):
 def test_a_line_of_two_foods_follows_both(kitchen, pair):
     """One line can name two foods, and each is read as its survivor."""
     a, c = pair
-    leek, onion = kitchen.food("Leek"), kitchen.food("Onion")
+    leek, onion = kitchen.food("Wild leek"), kitchen.food("Onion")
     choices = [{"food": kitchen.name(food), "food_id": food, "amount": {"value": "100", "unit": "g"}} for food in (a, leek)]
     kitchen.track(onion, "quantity")
     soup = recipe(kitchen.client, "two", {"title": "Soup", "ingredients": [{
-        "text": "100 g Roma tomatoes and 100 g Leek",
+        "text": "100 g Roma tomatoes and 100 g Wild leek",
         "interpretation": {"requirements": [{"choices": [choice]} for choice in choices]}}]})
     kitchen.merge(a, c)
     kitchen.merge(leek, onion)
     assert [row["food_id"] for row in kitchen.checked(soup)["stock_check"]["rows"]] == [c, onion]
-    assert [req["food"] for req in kitchen.checked(soup)["requirements"]] == ["Roma tomatoes", "Leek"]
+    assert [req["food"] for req in kitchen.checked(soup)["requirements"]] == ["Roma tomatoes", "Wild leek"]
 
 
 # Plans, meals and shopping
@@ -937,7 +937,7 @@ def test_needs_of_both_foods_are_one_purchase(kitchen, pair):
 
 def test_a_saved_pick_opens_on_the_survivor(kitchen, pair):
     a, c = pair
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.relate(a, leek)
     kitchen.stock(a, "500")
     soup = kitchen.cook("Soup", (leek, "100"))
@@ -971,7 +971,7 @@ def test_a_saved_pick_opens_on_the_survivor(kitchen, pair):
 
 def sauce_dinner(kitchen, output, line=None, *, unit="g", amount="100", total="400"):
     """A dish that uses some of a linked sauce whose output is this food, beside its own line."""
-    pepper = kitchen.food("Pepper")
+    pepper = kitchen.food("Pink pepper")
     sauce = kitchen.cook("Sauce", (pepper, "10"), outputs=[
         {"label": "Sauce", "yield": {"amount": total, "unit": unit}, "food_id": output}])
     lines = [line] if line else []
@@ -1027,7 +1027,7 @@ def test_a_cook_started_before_the_redirect_promises_stock_once(kitchen, pair):
 
 def test_batch_and_line_ids_are_stable(kitchen, pair):
     a, c = pair
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.relate(a, leek)
     kitchen.stock(a, "5000")
     sauce = kitchen.cook("Sauce", (leek, "50"), outputs=[{"label": "Sauce", "yield": {"amount": "400", "unit": "g"},

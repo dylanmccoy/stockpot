@@ -226,12 +226,12 @@ def test_no_offered_decision_drops_a_balance(kitchen):
 
 def test_both_kinds_of_relationship_are_shown(kitchen):
     a, b = kitchen.pair()
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     ratio = {"quantity_factor": "1", "requested_unit": "g", "substitute_unit": "g"}
     satisfies, replaces = kitchen.relate(a, leek), kitchen.relate(b, leek, "substitute", **ratio)
     result = kitchen.preview(a, b)
     assert {row["id"]: (row["name"], row["treatment"]) for row in rows(result, "relationship")} == {
-        satisfies: ("Scallions A satisfies Leek", "move"), replaces: ("Scallions B can replace Leek", "keep")}
+        satisfies: ("Scallions A satisfies Wild leek", "move"), replaces: ("Scallions B can replace Wild leek", "keep")}
     assert result["conflicts"] == []
 
 
@@ -317,7 +317,7 @@ def everything(tmp_path_factory):
         patch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
         k = Kitchen(instance)
         a, b = k.food("Scallions A"), k.food("Scallions B", HERBS)
-        leek = k.food("Leek")
+        leek = k.food("Wild leek")
         k.send(f"/catalog/foods/{a}/aliases", {"name": "Salad onion"})
         relation = k.relate(a, leek)
         k.track(a, "quantity")
@@ -329,7 +329,7 @@ def everything(tmp_path_factory):
         k.prefer("food.choice", leek, a)
         k.forget("food.choice", a)
         lines = {"food": "Scallions A", "food_id": a, "amount": {"value": "100", "unit": "g"},
-                 "satisfaction": {"requested_food": "Leek", "relation_id": relation}}
+                 "satisfaction": {"requested_food": "Wild leek", "relation_id": relation}}
         soup = k.recipe("Soup", lines)
         plan = k.plan(soup, a, scale="100")
         k.shop(soup, plan)
@@ -594,9 +594,9 @@ def test_wording_is_never_an_id(kitchen):
 
 def test_a_recipe_naming_only_a_relationship_is_listed(kitchen):
     a, b = kitchen.pair()
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     relation = kitchen.relate(leek, a)
-    made = kitchen.recipe("Soup", {"food": "Leek", "food_id": leek, "amount": {"value": "100", "unit": "g"},
+    made = kitchen.recipe("Soup", {"food": "Wild leek", "food_id": leek, "amount": {"value": "100", "unit": "g"},
                                    "satisfaction": {"requested_food": "Scallions A", "relation_id": relation}})
     row = only(rows(kitchen.preview(a, b), "recipe_revision"))
     assert row["id"] == made["revision_id"]
@@ -646,7 +646,7 @@ def test_manual_and_learned_choices_are_apart(everything):
 
 def test_differing_manual_choices_need_a_decision(kitchen):
     a, b = kitchen.pair()
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.pack(a, "50")
     kitchen.pack(b, "75")
     for food, unit in ((a, "g"), (b, "kg")):
@@ -759,7 +759,7 @@ def without_marks(result):
 def test_a_private_value_changes_only_its_mark(pair):
     alice, mia = pair
     a, b = alice.pair()
-    leek = alice.food("Leek")
+    leek = alice.food("Wild leek")
     alice.relate(a, leek)
     for food, first, second in ((a, "g", "kg"), (b, "kg", "g")):
         mia.units(food, first)
@@ -792,7 +792,7 @@ def test_a_private_mark_cannot_be_guessed(platform, pair):
 def test_private_rows_cannot_be_joined_across_pairs(pair):
     alice, mia = pair
     a, b = alice.pair()
-    c = alice.food("Leek")
+    c = alice.food("Wild leek")
     soup = mia.recipe("Soup", a, c)
     shown = mia.client.get(f"/api/recipes/{soup['id']}/cooking-plan").json()["selections"]
     chosen = {line: {**each, "explicit": True, "stock_food_id": food} for (line, each), food in zip(shown.items(), (a, c))}
@@ -893,7 +893,7 @@ def test_an_unknown_decision_never_fails(kitchen):
 def test_a_surviving_row_that_changes_says_so(kitchen):
     """Its food stays the same, but its category or pick would not. The buckets say what its stock comes to."""
     a, b = kitchen.food("Scallions A", HERBS), kitchen.food("Scallions B")
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.stock(b, "150")
     for food in (b, leek):
         kitchen.relate(a, food)

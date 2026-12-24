@@ -201,7 +201,10 @@ def validate_choices(connection, document, household, redirects=None):
 
 
 def search(connection, household, query, limit=SEARCH_LIMIT):
-    """The closest foods to a name, best first. The name of a food merged into another finds that one."""
+    """The closest foods to a name, best first. The name of a food merged into another finds that one.
+
+    Among equal matches come the household's own foods, then those it has ever had in stock, then by name.
+    """
     q = key(query)
     if not q:
         return []
@@ -241,7 +244,16 @@ def search(connection, household, query, limit=SEARCH_LIMIT):
         entry["score"] = max(entry["score"], 0.9)
         target = by_id[relation["target_id"]]
         entry.setdefault("relationships", []).append({**relation, "target_name": target["name"], "target_form": target["form"]})
-    return sorted(ranked, key=lambda f: (-f["score"], f["name"].casefold(), f["id"]))[:limit]
+    held = _ever_held(connection, household, redirects)
+    return sorted(ranked, key=lambda f: (-f["score"], f["household_id"] is None, f["id"] not in held,
+                                         f["name"].casefold(), f["id"]))[:limit]
+
+
+def _ever_held(connection, household, redirects):
+    """The foods in use now that the household has ever had some of. An entry that was undone does not count."""
+    return {food_redirects.resolve(redirects, food) for food in execute(connection, """SELECT DISTINCT food_id
+        FROM stock_changes c WHERE household_id=:h AND action<>'mode' AND after_value NOT IN ('0','out','unknown')
+        AND NOT EXISTS (SELECT 1 FROM stock_changes u WHERE u.reverses_id=c.id)""", h=household).scalars()}
 
 
 def mutate(engine, actor, payload, action, perform, **target):

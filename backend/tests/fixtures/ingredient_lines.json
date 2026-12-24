@@ -92,7 +92,7 @@
     {"line": "6 slices bacon", "needs": [{"food": "bacon", "amount": "6 slice"}], "result": "read"},
     {"line": "2 scallions, thinly sliced", "needs": [{"food": "green onion", "amount": "2"}], "result": "read"},
     {"line": "½ tsp freshly ground black pepper", "needs": [{"food": "black pepper", "amount": "1/2 tsp"}], "result": "read"},
-    {"line": "2 russet potatoes, cubed", "needs": [{"food": "potato", "amount": "2"}], "result": "unclear"},
+    {"line": "2 russet potatoes, cubed", "needs": [{"food": "potato", "amount": "2"}], "result": "read"},
     {"line": "1 lb 2 oz pork shoulder", "needs": [{"food": "pork shoulder", "amount": "1 lb + 2 oz"}], "result": "unclear"},
     {"line": "a splash of milk", "needs": [{"food": "milk", "amount": "1 splash"}], "result": "unclear"},
     {"line": "1 quart vegetable broth", "needs": [{"food": "vegetable broth", "amount": "1 quart"}], "result": "read"},

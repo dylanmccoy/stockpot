@@ -245,7 +245,7 @@ def test_differing_words_need_a_check_after_a_merge(kitchen):
 
 
 def test_equal_words_stay_counted(kitchen):
-    a, c, d = (kitchen.food(name, HERBS) for name in ("Garden thyme", "Thyme sprigs", "Fresh thyme"))
+    a, c, d = (kitchen.food(name, HERBS) for name in ("Garden thyme", "Thyme sprigs", "Lemon thyme"))
     kitchen.present(a, "low")
     kitchen.present(c, "low")
     kitchen.merge(a, c)
@@ -322,7 +322,7 @@ def test_the_chosen_size_is_the_survivors(kitchen, pair):
 @pytest.mark.parametrize("choice", ["keep", "redirect"])
 def test_every_members_values_end_up_as_previewed(kitchen, mia, choice):
     """A and B are merged before, in an order that IDs alone would not give. Then both go into C."""
-    a, b, c, leek, onion = (kitchen.food(name) for name in ("Scallions A", "Scallions B", "Scallions C", "Leek", "Onion"))
+    a, b, c, leek, onion = (kitchen.food(name) for name in ("Scallions A", "Scallions B", "Scallions C", "Wild leek", "Onion"))
     for food in (a, b, c):
         kitchen.relate(food, leek)
         kitchen.relate(food, onion)
@@ -430,7 +430,7 @@ def test_a_changed_category_mode_needs_a_new_review(kitchen):
 
 
 def test_a_chosen_category_moves_only_the_survivor(kitchen):
-    a, c, other = kitchen.food("Garden thyme", HERBS), kitchen.food("Thyme sprigs", PANTRY), kitchen.food("Rice", PANTRY)
+    a, c, other = kitchen.food("Garden thyme", HERBS), kitchen.food("Thyme sprigs", PANTRY), kitchen.food("Wild rice", PANTRY)
     kitchen.track(HERBS, "always", "category")
     kitchen.track(PANTRY, "untracked", "category")
     settings = kitchen.query("SELECT * FROM stock_settings ORDER BY target")
@@ -451,9 +451,9 @@ def test_a_retired_relationship_stops_here_only(platform):
     alice, bob = Kitchen(platform), Kitchen(platform, "bob")
     shared = alice.query("SELECT id,source_id,target_id FROM food_relations WHERE household_id IS NULL AND kind='satisfies' ORDER BY id")
     relation, source, target = shared[0]
-    leek = alice.food("Leek")
+    leek = alice.food("Wild leek")
     alice.relate(leek, source)
-    # Leek stands in for the source, and the source for the target. With the target merged into leek, that leads back.
+    # Wild leek stands in for the source, and the source for the target. With the target merged into leek, that leads back.
     alice.merge(target, leek)
     assert alice.query("SELECT relation_id FROM retired_relations") == [(relation,)]
     for kitchen, food, counts in ((alice, leek, False), (bob, target, True)):
@@ -481,7 +481,7 @@ def test_a_recipe_with_a_retired_relationship_saves(kitchen, pair):
 
 def test_a_later_merge_asks_only_what_is_new(kitchen, pair):
     a, c = pair
-    leek, d = kitchen.food("Leek"), kitchen.food("Spring onions")
+    leek, d = kitchen.food("Wild leek"), kitchen.food("Spring onions")
     twice = [kitchen.relate(food, leek) for food in (a, c)]
     loop = kitchen.relate(a, c)
     kitchen.default(a, "50")
@@ -502,7 +502,7 @@ def test_a_later_merge_asks_only_what_is_new(kitchen, pair):
 @pytest.mark.parametrize("choice", ["keep", "redirect"])
 def test_the_chosen_duplicate_counts(kitchen, pair, choice):
     a, c = pair
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     ratio = {"requested_unit": "g", "substitute_unit": "g"}
     theirs = kitchen.relate(a, leek, "substitute", quantity_factor="2", **ratio)
     ours = kitchen.relate(c, leek, "substitute", quantity_factor="1", **ratio)
@@ -544,7 +544,7 @@ def test_history_reads_the_same_after_a_merge(kitchen, stocked):
 
 def test_saved_lists_plans_and_meals_are_not_rewritten(kitchen, stocked):
     a, c = stocked
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.relate(a, leek)
     soup = kitchen.cook("Soup", (leek, "1000"))
     kitchen.shop(soup, kitchen.plan(soup, a))

@@ -158,7 +158,7 @@ def test_an_undo_moves_each_amount_back(kitchen, stocked, merged):
 
 def test_an_unrelated_purchase_leaves_the_undo_open(kitchen, stocked, merged):
     a, b = stocked
-    rice, = kitchen.named("Rice")
+    rice, = kitchen.named("Wild rice")
     shown = kitchen.undoable(merged)
     kitchen.stock(rice, "500")
     kitchen.buy(rice)
@@ -293,7 +293,7 @@ def test_a_mode_that_returns_asks_for_a_count_of_what_stays(kitchen):
 
 
 def test_words_and_missing_balances_return(kitchen):
-    a, b, c = (kitchen.food(name, HERBS) for name in ("Garden thyme", "Thyme sprigs", "Fresh thyme"))
+    a, b, c = (kitchen.food(name, HERBS) for name in ("Garden thyme", "Thyme sprigs", "Lemon thyme"))
     kitchen.present(a, "low")
     kitchen.present(b, "available")
     first = kitchen.merge(a, b)
@@ -437,22 +437,22 @@ def test_retired_relationships_return_without_a_loop(kitchen):
 
 def test_later_knowledge_stays_with_the_food_it_names(kitchen, stocked):
     a, b = stocked
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.relate(a, leek)
     merged = kitchen.merge(a, b)
     alias = kitchen.send(f"/catalog/foods/{a}/aliases", {"name": "Spring greens"})
-    relation = kitchen.relate(leek, kitchen.food("Onion")) and kitchen.relate(b, kitchen.food("Chives"))
+    relation = kitchen.relate(leek, kitchen.food("Onion")) and kitchen.relate(b, kitchen.food("Wild chives"))
     entry = measurement(kitchen.client, {"id": b, "name": "Market scallions"}, "later", source="kitchen scale")
     listed = {row["kind"]: (row["ref"], row["name"], row["label"]) for row in kitchen.undoable(merged)["bindings"]
               if row["kind"] in ("alias", "relationship", "evidence")}
     assert listed == {"alias": (alias["id"], "Spring greens", "independent"),
-                      "relationship": (relation, "Market scallions satisfies Chives", "independent"),
+                      "relationship": (relation, "Market scallions satisfies Wild chives", "independent"),
                       "evidence": (entry["id"], "Market scallions · kitchen scale", "independent")}
     kitchen.part(merged)
     ours, theirs = (kitchen.get(f"/catalog/foods/{food}") for food in (b, a))
     assert [each["name"] for each in ours["aliases"]] == ["Spring greens"] and theirs["aliases"] == []
     assert [each["id"] for each in ours["relations"]] == [relation]
-    assert [each["target_name"] for each in theirs["relations"]] == ["Leek"]
+    assert [each["target_name"] for each in theirs["relations"]] == ["Wild leek"]
     assert only(ours["knowledge"]["evidence"])["id"] == entry["id"] and theirs["knowledge"]["evidence"] == []
 
 
@@ -461,7 +461,7 @@ def test_later_knowledge_stays_with_the_food_it_names(kitchen, stocked):
 
 def test_records_left_alone_read_their_own_food_again(kitchen, stocked):
     a, b = stocked
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.relate(a, leek)
     measurement(kitchen.client, {"id": a, "name": "Garden scallions"}, "early", source="kitchen scale")
     soup, stew = kitchen.cook("Soup", (leek, "1000")), kitchen.cook("Stew", (a, "40"))
@@ -532,7 +532,7 @@ def open_work(kitchen, record, a, leek):
 @pytest.mark.parametrize("record", ["new list", "meal list", "plan", "related plan", "meal", "review", "session"])
 def test_open_work_that_names_the_survivor_for_the_other_food_blocks(kitchen, stocked, record):
     a, b = stocked
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     kitchen.relate(a, leek)
     kitchen.merged_into = b
     merged = kitchen.merge(a, b)
@@ -612,14 +612,14 @@ def test_a_plan_that_keeps_the_extra_as_the_other_food_blocks(kitchen):
 
 def test_a_recipe_saved_with_the_other_foods_name_blocks(kitchen, stocked):
     a, b = stocked
-    leek = kitchen.food("Leek")
+    leek = kitchen.food("Wild leek")
     relation = kitchen.relate(a, leek)
     merged = kitchen.merge(a, b)
 
     def saved(title, **choice):
         return kitchen.recipe(title, {"food": "Garden scallions", "food_id": b, "amount": {"value": "10", "unit": "g"}, **choice})
     soup = saved("Soup")
-    saved("Stew", food="Market scallions", satisfaction={"requested_food": "Leek", "relation_id": relation})
+    saved("Stew", food="Market scallions", satisfaction={"requested_food": "Wild leek", "relation_id": relation})
     assert {row["name"].split(" · ")[0] for row in kitchen.blocked(merged, "recipe_revision", "recipe_revision")} == {"Soup", "Stew"}
     stew = only(kitchen.query("SELECT id,head_id FROM recipes WHERE id<>?", soup["id"]))
     for recipe, base in ((soup["id"], soup["revision_id"]), stew):
@@ -813,7 +813,7 @@ def test_a_food_lists_its_merges(kitchen, mia, stocked):
             second["id"], "mia", None, {"id": b, "name": "Market scallions"}, {"id": a, "name": "Garden scallions"})
         assert (oldest["id"], oldest["actor"], oldest["created_at"]) == (first["id"], "alice", first["created_at"])
         assert oldest["undone_at"] == kitchen.query("SELECT created_at FROM food_merge_undos")[0][0]
-    assert kitchen.get("/foods/merges", food_id=kitchen.food("Leek")) == {"merges": [], "merges_truncated": False}
+    assert kitchen.get("/foods/merges", food_id=kitchen.food("Wild leek")) == {"merges": [], "merges_truncated": False}
     kitchen.part(second)
     for _ in range(18):
         kitchen.part(kitchen.merge(a, b))

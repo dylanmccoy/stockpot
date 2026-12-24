@@ -11,12 +11,11 @@ import re
 
 import pytest
 
-from platform_app.catalog_seed import ALIASES, FOODS
 from tests import platform_fixtures as fixtures
 
 CASES = json.loads((Path(__file__).parent / "fixtures/ingredient_lines.json").read_text(encoding="utf-8"))["cases"]
-SEEDED = {name.casefold(): "food:" + slug for slug, name, _, _ in FOODS} | {
-    alias: "food:" + slug for alias, slug in ALIASES} | {"flour": "food:flour"}
+# The cases say "thyme" for "fresh thyme". The dried herb is another food.
+NAMED = {"thyme": "Fresh thyme"}
 # Written out so that the test does not trust the code it checks. US customary, in g, ml or a count.
 SIZES = {"tsp": ("ml", "4.92892159375"), "tbsp": ("ml", "14.78676478125"), "cup": ("ml", "236.5882365"),
          "quart": ("ml", "946.352946"), "ml": ("ml", "1"), "g": ("g", "1"), "kg": ("g", "1000"),
@@ -77,9 +76,14 @@ class Kitchen:
         assert response.status_code in status, response.text
         return response.json()
 
+    def starter(self, name):
+        """The starter food with this name, in the singular or the plural, or None."""
+        found = self.client.get("/api/catalog/search", params={"q": name}).json()["foods"]
+        return next((food["id"] for food in found if food["state"] == "curated" and food["score"] >= 0.95), None)
+
     def food(self, name):
         if name not in self.foods:
-            identity = SEEDED.get(name) or self.post("/api/catalog/foods", name=name, form="")["id"]
+            identity = self.starter(NAMED.get(name, name)) or self.post("/api/catalog/foods", name=name, form="")["id"]
             setting = {"scope": "food", "target": identity, "mode": "quantity"}
             token = self.post("/api/stock/settings/preview", **setting)["preview_digest"]
             self.post("/api/stock/settings", **setting, preview_digest=token)

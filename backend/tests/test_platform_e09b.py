@@ -65,14 +65,14 @@ class Kitchen:
     def __init__(self, client, *others, linked=True, extra="600", stored=None, unit="g", yield_="500", amount="400",
                  lines=(), convention=None, uses=None):
         self.client = client
-        self.flour = prepared_food(client, "Bread flour")
+        self.flour = prepared_food(client, "Pizza flour")
         count(client, self.flour, "1000")
         self.food = prepared_food(client, "Dough")
         if stored:
             count(client, self.food, stored)
         output = {"id": "temp:dough", "label": "Dough", "yield": {"amount": yield_, "unit": unit},
                   **({"food_id": self.food} if linked else {})}
-        self.dough = cook(client, "Dough", line("350 g flour", choice("bread flour", self.flour, "350")),
+        self.dough = cook(client, "Dough", line("350 g flour", choice("pizza flour", self.flour, "350")),
                           line("150 g water", choice("tap water", WATER, "150")), outputs=[output],
                           steps=[{"text": "Knead."}], **({"convention": convention} if convention else {}))
         components = uses or [use(self.dough, amount, unit)]
@@ -138,7 +138,7 @@ def test_the_review_shows_a_batch_as_made(pizza):
     client = pizza.client
     shown = review(client, pizza.session)
     dough = part(shown, pizza.batch)
-    assert told(shown, pizza.batch) == [("Bread flour", "700", "700"), ("tap water", "300", "0")]
+    assert told(shown, pizza.batch) == [("Pizza flour", "700", "700"), ("tap water", "300", "0")]
     water = dough["lines"][1]
     assert (water["unit"], water["original"], water["reason"]) == (
         "g", "150 g water", "Always on hand, so nothing is taken")
@@ -155,9 +155,9 @@ def test_the_review_shows_a_batch_as_made(pizza):
 
 def test_one_batch_with_two_uses_has_one_split(platform):
     client = platform.register()
-    flour = prepared_food(client, "Bread flour")
+    flour = prepared_food(client, "Pizza flour")
     count(client, flour, "1000")
-    dough = cook(client, "Dough", line("350 g flour", choice("bread flour", flour, "350")),
+    dough = cook(client, "Dough", line("350 g flour", choice("pizza flour", flour, "350")),
                  outputs=[{"id": "temp:dough", "label": "Dough", "yield": {"amount": "500", "unit": "g"}}])
     both = cook(client, "Two pies", components=[use(dough, "120", identity="temp:base", label="Base"),
                                                 use(dough, "80", identity="temp:lid", label="Lid")])
@@ -383,7 +383,7 @@ def test_a_credit_needs_a_counted_food(platform, pizza):
     client = pizza.client
     shown = review(client, pizza.session, pizza.batch)
     count(client, pizza.food, "50")
-    pepper = prepared_food(client, "Peppercorns")
+    pepper = prepared_food(client, "Pink peppercorns")
     presence(client, pepper, "available")
 
     def nothing(credit):

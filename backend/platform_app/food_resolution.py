@@ -31,7 +31,8 @@ from platform_app.stale import recipe_changed, stale_edit
 
 OWNER = "food_proposal"
 TASK = "food-rank"
-VERSIONS = {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1", "shortlist": "1",
+MISSPELLED = 0.55  # What `catalog.search` gives "brocoli" for Broccoli, and nothing that is another food.
+VERSIONS = {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1", "shortlist": "2",
             "parser": PARSER_VERSION}
 ELIGIBLE = ("exact", "satisfies", "similar")
 ANSWER_LIMIT = 100
@@ -119,7 +120,8 @@ def _whole(name):
 
 
 def _named(name, wording):
-    return re.search(_whole(name), wording) is not None
+    # Most names are nowhere in the wording, and a pattern for each is slow.
+    return name in wording and re.search(_whole(name), wording) is not None
 
 
 class Foods:
@@ -142,6 +144,7 @@ class Foods:
             if row["food_id"] in everything:
                 self.names[self.live(row["food_id"])].add(row["normalized"])
         self.relations = catalog.live_relations(connection, household, self.redirects)
+        self._understood = {}
 
     def live(self, identity):
         """The food that an ID, such as one a proposal froze, stands for now."""
@@ -195,15 +198,20 @@ class Foods:
                 or {food for food, names in self.names.items()
                     if any(same_but_for_number(name, wanted) for name in names)})
 
+    def understood(self, wanted):
+        """What `exact` and `meant` find, worked out once for a wording that many foods are held against."""
+        if wanted not in self._understood:
+            exact = self.exact(wanted)
+            self._understood[wanted] = exact, self.meant(wanted, exact)
+        return self._understood[wanted]
+
     def classify(self, wanted, required_form, identity):
         """How one visible food answers the wording, and the relation that says so.
 
         Eligible: `exact`, `satisfies` (a more specific food) and `similar` (no relationship claimed).
         Refused: `substitutes`, `form`, `broader` and `different`.
         """
-        wanted = key(wanted)
-        exact = self.exact(wanted)
-        meant = self.meant(wanted, exact)
+        exact, meant = self.understood(key(wanted))
         satisfied = self.relation("satisfies", identity, exact)
         substitute = self.relation("substitute", identity, exact)
         if substitute and identity not in exact and not satisfied:
@@ -245,8 +253,13 @@ class Foods:
 def _shortlist(connection, household, wanted, required_form):
     foods = Foods(connection, household)
     candidates, excluded, substitutes = [], [], []
+    words, unknown = set(key(wanted).split()), not any(foods.understood(key(wanted)))
     for found in catalog.search(connection, household, wanted):
         identity = found["id"]
+        # When the wording names no known food, only a shared word or a near-spelling makes one worth offering.
+        # Otherwise "dragon fruit" would offer Salmon.
+        if unknown and found["score"] < MISSPELLED and not any(words & set(name.split()) for name in foods.names[identity]):
+            continue
         kind, relation = foods.classify(wanted, required_form, identity)
         food = {"food_id": identity, "name": found["name"], "form": found["form"]}
         if kind in ELIGIBLE:
