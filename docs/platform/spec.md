@@ -20,7 +20,7 @@ A household member can paste a page, accept a faithful recipe, see what is missi
 
 Archiving a recipe hides it from ordinary browsing and new selections. Unarchiving returns the same identity. Preview affected meals, linked recipes and variants. Flag an archived dependency on reopening a plan and offer unarchiving, replacement or omission before starting. Existing sessions continue from pinned revisions. Past cooks, independent variants, source references and revision comparisons remain intact.
 
-Permanent removal is a separate advanced action. Preview dependencies and require explicit confirmation. Block removal while a plan, session, history or lineage still requires the record. Never cascade into another recipe or erase a shared source. Check references again on commit. Removing a recipe does not request deletion of evaluation evidence.
+Permanent removal is a separate advanced action. Preview dependencies and require explicit confirmation. Block removal while a cooking plan, session, history or lineage still requires the record. Planned meals go with their recipe, so the preview counts them. Never cascade into another recipe or erase a shared source. Check references again on commit. Removing a recipe does not request deletion of evaluation evidence.
 
 ### Household catalog
 
