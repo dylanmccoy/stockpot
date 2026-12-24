@@ -90,6 +90,9 @@ def test_reopen_link(platform):
   and waits up to ten seconds for both write transactions. The context manager
   `fail_after_write(engine)` aborts the insert of a saved reply and drops its
   trigger on exit. Keep assertions about effects in the [test](../../backend/tests/test_platform_f02.py).
+- The app reads [import links](tickets/B04.md#for-later-tickets) in threads of its own. To read one when the test says so, set
+  `app.state.import_links.threads.size = 0` and call `app.state.import_links.run_one()`, as in [B04](../../backend/tests/test_platform_b04.py).
+  The page comes from `platform_app.import_routes.fetch_public`, which tests replace.
 - Import `queue` and `clock` for worker tests. Use `Provider(queue.url)` and
   `clock.advance(seconds)` as in [P20](../../backend/tests/test_platform_p20.py).
   The loopback queue closes at teardown.
