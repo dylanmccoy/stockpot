@@ -311,7 +311,7 @@ def penalty(status, fraction):
 
 def allocation_order(items, group):
     def constraint(i):
-        options = items[i]["options"]
+        options = items[i].get("offered") or items[i]["options"]
         return (items[i]["optional"], len(options),
                 min((len(o.get("resources", [])) for o in options), default=0), i)
     return sorted(group, key=constraint)
@@ -451,6 +451,8 @@ class Part:
     scope: dict = field(default_factory=dict)
     # The foods were settled when cooking started. One that no longer fits its line is unresolved, not refused.
     settled: bool = False
+    # A food to stay with, by requirement, while its line accepts it. The line keeps its turn at the stock.
+    keeping: dict = field(default_factory=dict)
 
 
 def check(c, actor, document, plan, reserved=None, purchases=()):
@@ -599,7 +601,9 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
         # Omitted lines never compete for stock.
         if not options:
             options = [{"choice_id": selected["choice_id"], "food_id": None, "food": req["food"], "status": "unresolved"}]
-        yield {"req": req, "scope": part.scope, "optional": req["optional"], "options": options,
+        offered = options
+        options = [o for o in eligible if o["food_id"] == part.keeping.get(req["id"])] if req["id"] in part.keeping else options
+        yield {"req": req, "scope": part.scope, "optional": req["optional"], "options": options or offered, "offered": offered,
                "eligible": eligible, "all_options": all_options, "preference": preference}
 
 
@@ -633,12 +637,11 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
         status, short, used, fraction = evaluate(option, remaining)
         option_rows = {}
         for candidate in item["all_options"]:
-            candidate_status, candidate_short, candidate_used, _ = evaluate(candidate, remaining)
+            candidate_status, _, candidate_used, _ = evaluate(candidate, remaining)
             available = candidate_status in ("sufficient", "available", "low", "always") or bool(candidate_used)
             option_key = (candidate["choice_id"], candidate.get("food_id"))
             entry = {"choice_id": candidate["choice_id"], "food_id": candidate.get("food_id"),
-                     "food": candidate["food"], "status": candidate_status, "available": available,
-                     "unit": candidate.get("unit"), "shortfall": str(candidate_short) if candidate_short is not None else None}
+                     "food": candidate["food"], "status": candidate_status, "available": available}
             if option_key not in option_rows or available:
                 option_rows[option_key] = entry
         remaining = consume(option, remaining, resource_order)

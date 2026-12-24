@@ -409,6 +409,52 @@ def test_a_line_keeps_its_item_when_a_food_that_satisfies_it_is_picked(platform)
     assert add(alice, pie, key="again") == [{**item, "result": "kept"}]
 
 
+@pytest.mark.parametrize("together", [True, False])
+def test_lines_that_keep_their_food_share_its_stock_once(platform, together):
+    alice = platform.register()
+    quantity_mode(alice, OIL)
+    made = [cook(alice, "Both", either("100"), either("100"))] if together else [cook(alice, "Pie", either("100")), cook(alice, "Tart", either("100"))]
+
+    def asks(key):
+        return sum(int(item["amount"]) for item in add(alice, *made, key=key))
+    assert asks("first") == 200
+    count(alice, BUTTER, "50")
+    count(alice, OIL, "60")
+    assert {row["food_id"] for row in plan(alice, [{**dish_of(each), "id": f"temp:{n}"} for n, each in enumerate(made)])["rows"]} == {BUTTER, OIL}
+    assert asks("again") == 150 == asks("and again")
+    items = listed(alice)["items"]
+    assert [item["food"]["id"] for item in items] == [BUTTER] * (1 if together else 2)
+    count(alice, BUTTER, "200", version=1, operation="shopped")
+    assert add(alice, *made, key="enough") == []
+
+
+def test_one_line_of_an_item_moving_to_another_food_leaves_it_whole(platform):
+    alice = platform.register()
+    quantity_mode(alice, OIL)
+    pie = cook(alice, "Pie", butter("40"), either("100"))
+    [item] = add(alice, pie)
+    count(alice, OIL, "60")
+    assert add(alice, pie, key="again") == [{**item, "result": "kept"}] and item["amount"] == "140"
+    [more] = add(alice, asked(pie, "2"), key="twice")
+    assert (more["id"], more["amount"], more["result"]) == (item["id"], "280", "changed")
+    # Without an amount to compare, the butter is still one item.
+    presence(alice, BUTTER, "out")
+    [plain] = add(alice, pie, key="present or not")
+    assert (plain["id"], plain["amount"], plain["status"]) == (item["id"], None, "missing")
+
+
+def test_keeping_a_food_takes_no_stock_from_a_line_that_needs_it(platform):
+    """The line with a choice still comes last, as it did when its item was added."""
+    alice = platform.register()
+    quantity_mode(alice, OIL)
+    count(alice, BUTTER, "100")
+    pie, tart = cook(alice, "Pie", either("100")), cook(alice, "Tart", butter("100"))
+    [item] = add(alice, pie, tart)
+    assert (item["recipe"]["title"], item["food"]["id"], item["amount"]) == ("Pie", BUTTER, "100")
+    count(alice, OIL, "10")
+    assert add(alice, pie, tart, key="again") == [{**item, "result": "kept"}]
+
+
 def test_a_line_keeps_its_item_when_its_food_is_tracked_another_way(platform):
     alice = platform.register()
     pie = cook(alice, "Pie", butter("100"), butter("40"))
