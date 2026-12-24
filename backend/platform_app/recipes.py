@@ -14,7 +14,7 @@ from platform_app.observations import Choice, Observation, record
 from platform_app.ingredient_models import Interpretation, identify_interpretation
 from platform_app.units import Convention
 from platform_app.engineering import Engineering, normalize_graph
-from platform_app import automatic_foods, components as component_links, food_redirects, operations, recipe_facts
+from platform_app import automatic_foods, components as component_links, conversion_jobs, food_redirects, operations, recipe_facts
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
@@ -443,6 +443,8 @@ def _add_revision(connection, actor, recipe_id, current, document, operation_id,
         id=revision, recipe=recipe_id, number=number, parent=parent,
         actor=actor["id"], time=time.isoformat(), document=encode(document), reason=reason)
     execute(connection, "UPDATE recipes SET head_id = :head WHERE id = :id", head=revision, id=recipe_id)
+    if current:
+        conversion_jobs.close_suggestion(connection, actor, operation_id, recipe_id)  # It was made for the revision before.
     outcome = "imported" if action == "recipe.imported" else "created" if parent is None else "edited"
     record(connection, operation_id, action, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=time, action=action,

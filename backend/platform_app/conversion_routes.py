@@ -16,7 +16,9 @@ def install(app, authenticate, engine, provider, worker_status):
     @app.get("/api/recipes/{recipe_id}/engineering-conversions")
     def list_conversions(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return {"engineering_conversions": conversion.listing(connection, actor, recipe_id)}
+            return {"engineering_conversions": conversion.listing(connection, actor, recipe_id),
+                    "local": {**conversion_generate.for_recipe(connection, actor, recipe_id, provider),
+                              "worker": worker_status()}}
 
     @app.post("/api/recipes/{recipe_id}/engineering-conversions", status_code=201)
     def open_conversion(recipe_id: str, payload: conversion.Create, actor=Depends(authenticate)):
@@ -55,7 +57,7 @@ def install(app, authenticate, engine, provider, worker_status):
         return live(actor, conversion.transfer(engine, actor, engineering_conversion_id, payload))
 
     @app.post("/api/engineering-conversions/{engineering_conversion_id}/approve")
-    def approve_conversion(engineering_conversion_id: str, payload: conversion.Decision, actor=Depends(authenticate)):
+    def approve_conversion(engineering_conversion_id: str, payload: conversion.Acceptance, actor=Depends(authenticate)):
         return live(actor, conversion.decide(engine, actor, engineering_conversion_id, payload, "approve"))
 
     @app.post("/api/engineering-conversions/{engineering_conversion_id}/reject")

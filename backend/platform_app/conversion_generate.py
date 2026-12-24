@@ -106,6 +106,10 @@ def _messages(source, feedback=None):
     return messages
 
 
+def too_long(source):
+    return len(encode(_messages(source))) > MESSAGE_LIMIT
+
+
 # --- Requests -----------------------------------------------------------------
 
 def _blocked(connection, row, job):
@@ -136,13 +140,17 @@ def request(engine, actor, conversion_id, payload, provider):
         if refusal:
             raise HTTPException(409, {"message": refusal})
         source = conversion._source(connection, row["base_revision"])
-        if len(encode(_messages(source))) > MESSAGE_LIMIT:
+        if too_long(source):
             raise HTTPException(422, TOO_LONG)
         job = conversion_jobs.latest(connection, row["household_id"], row["id"])
-        refusal = _blocked(connection, row, job)
+        # What the app asked for by itself and has not sent yet becomes this request.
+        waiting = job and job["input_version"] == row["version"] and owned_jobs.waits_by_itself(job)
+        refusal = None if waiting else _blocked(connection, row, job)
         if refusal:
             raise HTTPException(409, {"message": refusal})
-        _enqueue(connection, actor, row, source, job)
+        conversion.take_over(connection, row)
+        if not waiting:
+            enqueue(connection, actor, row, source, job)
         conversion._observe(connection, actor, payload.operation_id, "generate_requested", row["id"],
                             row["base_revision"])
         return conversion.read(connection, actor, conversion_id)
@@ -152,7 +160,7 @@ def request(engine, actor, conversion_id, payload, provider):
                           about=lambda reply: [reply["recipe_id"]])
 
 
-def _enqueue(connection, actor, row, source, job):
+def enqueue(connection, actor, row, source, job, *, requested=None, now=None):
     """A first attempt for a new review version, else the same job resent or one attempt more."""
     attempt, frozen, digest = 1, None, None
     if job and job["input_version"] == row["version"]:
@@ -170,7 +178,7 @@ def _enqueue(connection, actor, row, source, job):
     try:
         owned_jobs.enqueue(connection, household_id=row["household_id"], owner_kind=OWNER, owner_id=row["id"],
                            input_version=row["version"], input_digest=digest, task=TASK, frozen_input=frozen,
-                           attempt=attempt, now=time.time())
+                           attempt=attempt, now=now or time.time(), requested=requested)
     except owned_jobs.RetryLimitReached:
         raise HTTPException(409, {"message": SPENT}) from None
 
@@ -211,6 +219,16 @@ def local(engine, actor, conversion_id, provider):
                 connection, row, conversion_jobs.latest(connection, row["household_id"], row["id"]))
     return {"configured": queue_client.turned_off(provider) is None, "destination": provider.url if provider else None,
             "reason": reason, "can_generate": reason is None}
+
+
+def for_recipe(connection, actor, recipe_id, provider):
+    """Whether a new draft of this recipe could be sent, from configuration and saved rows only."""
+    recipe = read_recipe(connection, actor, recipe_id)
+    if recipe.get("archived"):
+        reason = ARCHIVED
+    else:
+        reason = queue_client.turned_off(provider) or (TOO_LONG if too_long(recipe["document"]) else None)
+    return {"configured": queue_client.turned_off(provider) is None, "reason": reason}
 
 
 def availability(engine, actor, conversion_id, provider):
