@@ -203,6 +203,25 @@ def test_a_missing_line_follows_the_nearest_one_that_was_kept(platform):
     assert moved == {**doubt, "after_line_id": flour["id"]}
 
 
+def test_one_typed_line_settles_one_of_two_equal_missing_lines(platform):
+    alice = platform.register()
+    steps = ["Mix the flour, cheese and salt."]
+    draft = opened(alice, card(["2 cups flour", "1 tsp salt", "1 cup cheese", "1 tsp salt"], steps,
+                               data=(["2 cups flour", "1 cup cheese"], steps)))
+    first, second = draft["doubts"]
+    flour, cheese = draft["document"]["ingredients"]
+    document = {**draft["document"], "ingredients": [flour, cheese, {"text": "1 teaspoon salt"}]}
+    # The one at its own place is settled, and the other still comes back.
+    saved = recipe_of(alice, done(save(alice, draft, document=document)))["document"]["ingredients"]
+    assert [(each["text"], each["unresolved"]) for each in saved] == [
+        ("2 cups flour", False), ("1 tsp salt", True), ("1 cup cheese", False), ("1 teaspoon salt", False)]
+    other = opened(alice, card(["2 cups flour", "1 tsp salt", "1 cup cheese", "1 tsp salt"], steps, title="Rolls",
+                               data=(["2 cups flour", "1 cup cheese"], steps)), "other")
+    flour, cheese = other["document"]["ingredients"]
+    [left] = put(alice, other, {**other["document"], "ingredients": [flour, cheese, {"text": "1 teaspoon salt"}]})["doubts"]
+    assert left["after_line_id"] == flour["id"] and (first["after_line_id"], second["after_line_id"]) != (None, None)
+
+
 def test_the_lines_of_the_design_give_their_doubts(platform):
     alice = platform.register()
     draft = opened(alice, card(
@@ -341,6 +360,9 @@ TWICE = [["1 egg", "2 cups flour", "1 cup milk"], ["Mix the egg, flour and milk.
     # The first ingredient became the name.
     ("Ingredients\n2 cups flour\n1 egg\nMethod\nMix the egg and flour.", "text/plain", ["title_missing"]),
     ("Bread\n1 egg\nIngredients\n1 egg\nMethod\nBoil the egg.", "text/plain", ["lines_left_out"]),
+    # Two recipes in one paste would become one.
+    ("Egg\nIngredients\n1 egg\nMethod\nBoil the egg.\nRice\nIngredients\n1 cup rice\nMethod\nBoil the rice.", "text/plain",
+     ["several_recipes"]),
     ("Bread\nMethod\nBoil the egg.", "text/plain", ["ingredients_missing"]),
     (card(["1 egg"], []), "text/html", ["steps_missing"]),
     ("Untitled import\nIngredients\n1 egg\nMethod\nBoil the egg.", "text/plain", ["title_missing"]),
@@ -354,6 +376,28 @@ TWICE = [["1 egg", "2 cups flour", "1 cup milk"], ["Mix the egg, flour and milk.
 def test_each_reason_to_wait(platform, body, media, expected):
     draft = opened(platform.register(), body, media=media)
     assert draft["review_reasons"] == expected
+
+
+ICED = card(["2 cups flour", "1 tsp salt"], ["Mix the flour and salt.", "Bake for 30 minutes."], extra="{}")
+
+
+@pytest.mark.parametrize("behind,waits", [
+    (b"<h3>To finish</h3><ol><li>Cool on a rack, then brush with melted butter.</li></ol>", True),
+    (b"<ul><li>Cool on a rack, then brush with butter</li></ul>", True),
+    (b"<h3>Notes</h3><ul><li>Cool it on a rack before you slice it.</li></ul>", False),
+    (b"<ul><li>Share on Facebook</li></ul>", False),
+    (b"<ol><li>1. Mix the flour and salt.</li></ol>", False),
+    (b"<p>Did you make this recipe? Tag us in your pictures!</p>", False),
+])
+def test_a_list_that_the_page_has_beside_the_recipe(platform, behind, waits):
+    draft = opened(platform.register(), ICED.replace(b"{}", behind), save=True)
+    assert (draft["review_reasons"], draft["doubts"]) == (["lines_left_out"] if waits else [], [])
+    assert draft["state"] == ("review" if waits else "approved")
+
+
+def test_an_ingredient_in_a_second_list(platform):
+    body = CLEAR.replace(b"</ul>", b"</ul><ul><li>Sesame seeds</li></ul>", 1)
+    assert opened(platform.register(), body, save=True)["review_reasons"] == ["lines_left_out"]
 
 
 def test_equal_lines_of_two_sections_are_no_repeat():
@@ -609,6 +653,38 @@ def test_what_an_open_doubt_saves(platform):
     assert words(draft["document"], "steps") == ["Brown the beef.", longer, "Serve it hot."]
     kept = recipe_of(alice, done(save(alice, draft, key="longer-save")))
     assert words(kept["document"], "steps") == ["Brown the beef.", "Bake at 375 degrees until golden.", "Serve it hot."]
+
+
+def test_steps_that_the_cook_moved_lose_nothing(platform):
+    alice = platform.register()
+    ingredients = ["2 eggs", "1 cup sugar", "1 cup flour"]
+    whole = "Whisk the eggs with the sugar, and then fold in the flour and bake 20 minutes."
+    data = ["Whisk the eggs with the sugar.", "Fold in the flour and bake 20 minutes."]
+    draft = opened(alice, card(ingredients, [whole], data=(ingredients, data)))
+    document = {**draft["document"], "steps": draft["document"]["steps"][::-1]}
+    assert words(document, "steps") == data[::-1]
+    # An open step doubt saves the words of the page, wherever its lines stand now.
+    assert words(recipe_of(alice, done(save(alice, draft, document=document)))["document"], "steps") == [whole]
+    page = ["Whisk the eggs with the sugar until pale", "then fold in the sifted flour gently", "and bake it for 20 minutes."]
+    data = ["Whisk the eggs with the sugar until pale, then fold in the sifted flour gently and bake it for 25 minutes."]
+    draft = opened(alice, card(ingredients, page, data=(ingredients, data), title="Cake"), "cake")
+    first, second, third = draft["document"]["steps"]
+    document = {**draft["document"], "steps": [second, first, third]}
+    saved = recipe_of(alice, done(save(alice, draft, document=document, key="save cake")))
+    assert words(saved["document"], "steps") == [page[1], page[0], page[2]]
+
+
+def test_a_missing_step_keeps_its_place_after_a_removal(platform):
+    """The step before it went in an earlier save of the draft."""
+    alice = platform.register()
+    ingredients = ["2 eggs", "1 cup sugar"]
+    page = ["Whisk the eggs well.", "Preheat the oven now.", "Fold in all the sugar.", "Bake it for 20 minutes."]
+    draft = opened(alice, card(ingredients, page, data=(ingredients, page[:3])))
+    [doubt] = draft["doubts"]
+    assert (doubt["line_id"], doubt["page_text"], doubt["answers"]) == (None, page[3], ["add", "leave_out"])
+    kept = put(alice, draft, {**draft["document"], "steps": draft["document"]["steps"][:2]})
+    saved = recipe_of(alice, done(save(alice, kept)))
+    assert words(saved["document"], "steps") == [page[0], page[1], page[3]]
 
 
 def test_an_open_doubt_beside_an_answered_one_on_one_line(platform):

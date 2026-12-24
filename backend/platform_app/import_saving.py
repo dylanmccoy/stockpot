@@ -39,9 +39,9 @@ def answered(found, answers, shown, *, known=True):
     return [doubt for doubt, answer in asked if answer is None], [doubt for doubt, answer in asked if answer == "add"]
 
 
-def recipe_to_save(document, draft, found, answers, shown, *, known=True):
+def recipe_to_save(document, original, draft, found, answers, shown, *, known=True):
     """The document with what its open doubts add to it."""
-    recipe = import_doubts.with_open_doubts(document, draft, *answered(found, answers, shown, known=known))
+    recipe = import_doubts.with_open_doubts(document, original, draft, *answered(found, answers, shown, known=known))
     if any(len(recipe[field]) > LONGEST for field in import_doubts.FIELDS):
         raise HTTPException(422, f"With its open lines this recipe has more than {LONGEST} ingredients or steps")
     return recipe
@@ -110,11 +110,11 @@ def approve(engine, actor, import_id, payload):
 
 def _documents(view, checked, payload):
     """The document that a request leaves as the draft, and the recipe that it saves."""
-    draft = view["document"]
+    original, draft = view["original_document"], view["document"]
     document = normalize(payload.document, draft) if payload.document else with_empty_fields(draft)
     # The recipe of a saved import is only compared.
-    return document, recipe_to_save(document, draft, doubts_of(view, checked), payload.doubts,
-                                    lambda found: import_doubts.shown(found, view["original_document"], draft),
+    return document, recipe_to_save(document, original, draft, doubts_of(view, checked), payload.doubts,
+                                    lambda found: import_doubts.shown(found, original, draft),
                                     known=view["state"] == "review")
 
 

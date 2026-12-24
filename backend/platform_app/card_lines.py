@@ -216,6 +216,13 @@ def _extra(visible, lists, used, steps):
             yield n
 
 
+def may_belong(text, group, *, steps):
+    """Whether a line from a list on the page may be one of the recipe, and not a button, a link or a comment."""
+    if FURNITURE.fullmatch(_ascii(text).strip()) or group and OTHER_SECTION.search(group):
+        return False
+    return len(re.findall(r"[^\W\d_]{2,}", text)) >= (5 if steps else 1)
+
+
 def _with_groups(lines):
     """A line between two lines of one group belongs to it too."""
     for index, line in enumerate(lines):

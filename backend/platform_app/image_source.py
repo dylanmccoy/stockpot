@@ -219,7 +219,7 @@ def _with_answers(row, payload):
     """The recipe that a person made of the transcript. It is only compared once the transcript was saved."""
     draft = with_empty_fields(_named(reading(row["text"])["document"]))
     document = payload.document.model_dump() if payload.document else draft
-    return recipe_to_save(document, draft, _doubts(draft), payload.doubts,
+    return recipe_to_save(document, draft, draft, _doubts(draft), payload.doubts,
                           lambda found: import_doubts.shown(found, draft, draft), known=row["state"] == "review")
 
 
