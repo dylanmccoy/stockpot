@@ -309,12 +309,42 @@ def _check_cook(connection, actor, plan, cook_record_id, cook_session_id):
                          state=cooking["state"])
     if not fits:
         raise HTTPException(422, "This cook made something else than this planned meal")
+    other = taken(connection, plan, cook_session_id, cook_record_id)
+    if other:
+        raise refuse(409, "already_exists", "This cook already fulfils another planned meal of the same recipe or meal",
+                     planned_meal_id=other)
+
+
+def taken(connection, plan, cook_session_id, cook_record_id=None):
+    """The other plan of the same recipe or meal that a cook already fulfils, or None."""
     other = one(connection, """SELECT id FROM planned_meals WHERE id != :id AND (cook_record_id = :record
         OR (cook_session_id = :session AND COALESCE(recipe_id, meal_id) = :subject))""",
         id=plan["id"], record=cook_record_id, session=cook_session_id, subject=plan["recipe_id"] or plan["meal_id"])
-    if other:
-        raise refuse(409, "already_exists", "This cook already fulfils another planned meal of the same recipe or meal",
-                     planned_meal_id=other["id"])
+    return other and other["id"]
+
+
+def to_cook(connection, actor, identity, recipe_id, meal_id):
+    """The plan that a cook of this recipe or meal is for, and the cook session it already has, if that is still on."""
+    plan = _stored(connection, actor, identity)
+    if plan["kind"] != "cook" or (plan["recipe_id"], plan["meal_id"]) != (recipe_id, meal_id):
+        raise HTTPException(422, "Name a planned meal that cooks this recipe or meal")
+    status = read(connection, actor, identity)["status"]
+    if status == "cooked":
+        raise refuse(409, "wrong_state", "This planned meal is already cooked.", planned_meal_id=identity, status=status)
+    return plan, plan["cook_session_id"] if status == "cooking" else None
+
+
+def cooked_by(connection, actor, operation_id, plan, cook_session_id):
+    """Link the cook session that `Start` found or made for a plan from `to_cook`, inside that write."""
+    _set_cook(connection, actor, operation_id, plan, {"cook_record_id": None, "cook_session_id": cook_session_id})
+
+
+def _set_cook(connection, actor, operation_id, plan, linked):
+    if {name: plan[name] for name in linked} != linked:
+        execute(connection, """UPDATE planned_meals SET version = version + 1, cook_record_id = :cook_record_id,
+            cook_session_id = :cook_session_id WHERE id = :id""", id=plan["id"], **linked)
+        _observe(connection, actor, operation_id, "planned_meal.cook",
+                 _stored(connection, actor, plan["id"]), "linked" if any(linked.values()) else "cleared")
 
 
 def link(engine, actor, identity, payload):
@@ -324,11 +354,7 @@ def link(engine, actor, identity, payload):
         linked = {"cook_record_id": payload.cook_record_id, "cook_session_id": payload.cook_session_id}
         if any(linked.values()):
             _check_cook(connection, actor, plan, **linked)
-        if {name: plan[name] for name in linked} != linked:
-            execute(connection, """UPDATE planned_meals SET version = version + 1, cook_record_id = :cook_record_id,
-                cook_session_id = :cook_session_id WHERE id = :id""", id=identity, **linked)
-            _observe(connection, actor, payload.operation_id, "planned_meal.cook",
-                     _stored(connection, actor, identity), "linked" if any(linked.values()) else "cleared")
+        _set_cook(connection, actor, payload.operation_id, plan, linked)
         return read(connection, actor, identity)
     return _run(engine, actor, payload, "planned_meal.cook", change, planned_meal_id=identity)
 
