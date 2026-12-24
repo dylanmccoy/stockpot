@@ -96,6 +96,8 @@ STALE = {
     "POST /api/imports/{import_id}/reject": {"draft_id": "import_changed"},
     "POST /api/imports/{import_id}/candidate": {"draft_id": "import_changed"},
     "POST /api/imports/{import_id}/merge": {"draft_id": "import_changed", "base_revision": "recipe_changed"},
+    **{f"POST /api/imports/links/{{link_id}}/{action}": {"job_id": "import_link_changed"}
+       for action in ("answer", "retry", "cancel", "dismiss")},
     "POST /api/imports/{import_id}/check": {"job_id": "import_task_changed"},
     "POST /api/imports/{import_id}/regenerate": {
         "draft_id": "import_changed", "preview_digest": "preview_changed"},
@@ -273,6 +275,11 @@ class Kitchen:
     def capture(self):
         return self.send("POST", "/api/imports/url", {"url": URL})
 
+    def read_links(self):
+        """Read the pages of pasted links. The app does it by itself only outside these tests."""
+        while self.client.app.state.import_links.run_one():
+            pass
+
     def sourced(self):
         draft = self.capture()
         saved = self.send("POST", f"/api/imports/{draft['id']}/approve", {"draft_id": draft["draft_id"]})
@@ -405,6 +412,41 @@ def _(k):
 @sample("POST /api/imports/url")
 def _(k):
     return {}, {"url": URL}, {"url": URL + "-other"}
+
+
+@sample("POST /api/imports/links")
+def _(k):
+    return {}, {"url": URL}, {"url": URL + "-other"}
+
+
+@sample("POST /api/imports/links/{link_id}/answer")
+def _(k):
+    k.capture()
+    link = k.send("POST", "/api/imports/links", {"url": URL})
+    return {"link_id": link["link_id"]}, {"job_id": link["job_id"], "decision": "copy"}, {}
+
+
+@sample("POST /api/imports/links/{link_id}/retry")
+def _(k):
+    k.send("POST", "/api/imports/links", {"url": URL})
+    k.remote.error = "The page is blocked. Paste it instead."
+    k.read_links()
+    [link] = k.client.get("/api/imports/links").json()["links"]
+    return {"link_id": link["link_id"]}, {"job_id": link["job_id"]}, {}
+
+
+@sample("POST /api/imports/links/{link_id}/cancel")
+def _(k):
+    link = k.send("POST", "/api/imports/links", {"url": URL})
+    return {"link_id": link["link_id"]}, {"job_id": link["job_id"]}, {}
+
+
+@sample("POST /api/imports/links/{link_id}/dismiss")
+def _(k):
+    k.send("POST", "/api/imports/links", {"url": URL})
+    k.read_links()
+    [link] = k.client.get("/api/imports/links").json()["links"]
+    return {"link_id": link["link_id"]}, {"job_id": link["job_id"]}, {}
 
 
 @sample("PUT /api/imports/{import_id}")
@@ -1415,6 +1457,7 @@ def installed(tmp_path, signed_up, monkeypatch):
     path = tmp_path / "platform.sqlite"
     shutil.copy(template, path)
     app = create_app(path, "fixture-code", inference=PROVIDER)
+    app.state.import_links.threads.size = 0  # A page read meanwhile would look like an effect of a retry.
     with TestClient(app) as first, TestClient(app) as second, TestClient(app) as guest:
         first.headers["Authorization"], second.headers["Authorization"] = alice["authorization"], bob["authorization"]
         for member in (first, second):
@@ -1540,6 +1583,8 @@ def test_a_stale_edit_is_refused_with_its_code(installed, route, name):
         assert detail["current_revision"] == body[name]
     elif code == "import_changed":
         assert detail["current_draft_id"] == body[name]
+    elif code == "import_link_changed":
+        assert detail["current_job_id"] == body[name]
     elif code not in ("preview_changed", "import_task_changed", "proposal_changed"):
         assert detail["version"] == body.get("version")
     assert installed.dump() == start

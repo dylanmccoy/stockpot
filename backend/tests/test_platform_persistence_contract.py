@@ -61,6 +61,7 @@ def holders(path, table):
 def full(tmp_path_factory):
     path, tokens = tmp_path_factory.mktemp("full") / "platform.sqlite", []
     with pytest.MonkeyPatch.context() as patch, fixtures.installation(path, PROVIDER) as instance:
+        instance.app.state.import_links.threads.size = 0  # The file has to stay as the samples left it.
         for number, (route, build) in enumerate(SAMPLES.items()):
             remote = Remote()
             patch.setattr("platform_app.import_routes.fetch_public", remote.fetch)
