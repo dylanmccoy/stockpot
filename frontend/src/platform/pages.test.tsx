@@ -81,7 +81,7 @@ test("a fault in one page leaves the menu working", async () => {
 });
 
 const OFFLINE = /Connection interrupted/;
-test("Recipes says loading, empty, failed and offline", async () => {
+test("Recipes shows each of its states", async () => {
   const slow = held();
   visit("/recipes", {
     "GET /recipes": inTurn(
@@ -113,7 +113,7 @@ test("Recipes says loading, empty, failed and offline", async () => {
   expect(screen.getByRole("button", { name: "Soup" })).toBeVisible();
 });
 
-test("Shopping says loading, failed, offline and empty, and names each list", async () => {
+test("Shopping shows each of its states and names each list", async () => {
   const slow = held();
   visit("/shopping", {
     "GET /recipes?include_archived=true": { recipes: [listed(soup)] },
