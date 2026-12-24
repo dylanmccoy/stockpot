@@ -461,3 +461,194 @@ test("a food whose tracking changed elsewhere is shown as it is now", async () =
   expect(screen.getByText(/Tracking presence/)).toBeVisible();
   expect(screen.getByLabelText("Reason")).toHaveValue("Used some");
 });
+
+const SALT_HISTORY = "GET /stock/history/food%3Asalt";
+const salt = (value: string, version = 3, changes: object = {}) => ({
+  ...butter,
+  id: "food:salt",
+  name: "Salt",
+  mode: "presence",
+  balances: [
+    {
+      unit: "presence",
+      state: "",
+      basis: "",
+      value,
+      estimated: 0,
+      version,
+      stale: 0,
+      ...changes,
+    },
+  ],
+});
+const saltChange = {
+  id: "set",
+  action: "recalibrate",
+  unit: "presence",
+  state: "",
+  basis: "",
+  before_value: "low",
+  after_value: "available",
+  reason: "Set to Plenty",
+  actor: "alice",
+  created_at: "2026-12-23",
+  estimated: 0,
+  reversed_by: null,
+};
+async function openSalt(routes: Record<string, unknown>) {
+  const user = userEvent.setup();
+  const calls = serve({
+    [AVAILABLE]: { foods: [salt("half")] },
+    [SALT_HISTORY]: { changes: [saltChange] },
+    ...routes,
+  });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /^Salt/ }));
+  await screen.findByText(/Set to Plenty/);
+  return { user, calls };
+}
+const optionsOf = (label: string) =>
+  within(screen.getByLabelText(label))
+    .getAllByRole("option")
+    .map((option) => option.textContent);
+
+test("levels read as words", async () => {
+  await openSalt({ [AVAILABLE]: { foods: [salt("low", 3, { stale: 1 })] } });
+  const [listed, changed] = screen.getAllByRole("listitem");
+  expect(listed).toHaveTextContent(
+    /^Salt · presence · A little \(count required\)$/,
+  );
+  expect(changed).toHaveTextContent(
+    /^recalibrate · A little → Plenty · alice · 2026-12-23 · Set to Plenty/,
+  );
+  expect(
+    screen.getByRole("button", { name: "Edit A little (count required)" }),
+  ).toBeVisible();
+  expect(optionsOf("Level")).toEqual([
+    "Out",
+    "A little",
+    "Half",
+    "Plenty",
+    "Full",
+    "Unknown",
+  ]);
+  // The form starts at what is saved, so a stray Save says nothing new.
+  expect(screen.getByLabelText("Level")).toHaveDisplayValue("A little");
+});
+
+test("the filter has words", async () => {
+  const { user, calls } = await openSalt({
+    "GET /stock?q=&view=low": { foods: [] },
+  });
+  expect(optionsOf("Stock filter")).toEqual([
+    "On hand",
+    "A little",
+    "Out",
+    "Unknown",
+    "All",
+  ]);
+  await user.selectOptions(screen.getByLabelText("Stock filter"), "A little");
+  await user.click(screen.getByRole("button", { name: "Search stock" }));
+  await waitFor(() =>
+    expect(sent(calls, "GET /stock?q=&view=low")).toHaveLength(1),
+  );
+});
+
+test("saves and undoes without a reason", async () => {
+  const { user, calls } = await openSalt({ [CHANGE]: { id: "change" } });
+  await user.selectOptions(screen.getByLabelText("Level"), "Full");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  await screen.findByText("Stock change saved.");
+  const undo = () => screen.getByRole("button", { name: "Reverse change" });
+  await waitFor(() => expect(undo()).toBeEnabled());
+  await user.click(undo());
+  await waitFor(() => expect(sent(calls, CHANGE)).toHaveLength(2));
+  await waitFor(() => expect(undo()).toBeEnabled());
+  await user.type(screen.getByLabelText("Reason"), "Wrong jar");
+  await user.click(undo());
+  await waitFor(() => expect(sent(calls, CHANGE)).toHaveLength(3));
+  const [saved, undone, told] = sent(calls, CHANGE).map(({ body }) => body);
+  expect(saved).toMatchObject({
+    action: "recalibrate",
+    version: 3,
+    amount: null,
+    presence: "full",
+    reason: null,
+  });
+  expect(undone).toMatchObject({
+    action: "reverse",
+    reverse_id: "set",
+    presence: null,
+    reason: null,
+  });
+  expect(told.reason).toBe("Wrong jar");
+});
+
+test("a count saves without a reason", async () => {
+  const user = userEvent.setup();
+  const calls = serve({
+    [AVAILABLE]: { foods: [butter] },
+    [HISTORY]: { changes: [] },
+    [CHANGE]: { id: "change" },
+  });
+  renderPanel(<StockPanel onClose={vi.fn()} />);
+  await user.click(await screen.findByRole("button", { name: /^Butter/ }));
+  await user.type(screen.getByLabelText("Quantity"), "0");
+  await user.type(screen.getByLabelText("Reason"), "  ");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  await screen.findByText("Stock change saved.");
+  expect(sent(calls, CHANGE)[0].body).toMatchObject({
+    amount: "0",
+    presence: null,
+    reason: null,
+  });
+});
+
+test("a conflict keeps the level and reason", async () => {
+  const { user, calls } = await openSalt({
+    [AVAILABLE]: inTurn({ foods: [salt("half")] }, { foods: [salt("low", 4)] }),
+    [CHANGE]: inTurn(
+      refuse(409, {
+        code: "stock_changed",
+        message: "Stock changed. Reload the current balance.",
+        version: 4,
+      }),
+      { id: "change" },
+    ),
+  });
+  await user.selectOptions(screen.getByLabelText("Level"), "Full");
+  await user.type(screen.getByLabelText("Reason"), "Shelf check");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Stock changed.");
+  expect(screen.queryByText("Stock change saved.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Reverse change" })).toBeDisabled();
+  await user.click(
+    screen.getByRole("button", { name: "Refresh stock balance" }),
+  );
+  await screen.findByRole("button", { name: "Edit A little" });
+  expect(screen.getByLabelText("Level")).toHaveDisplayValue("Full");
+  expect(screen.getByLabelText("Reason")).toHaveValue("Shelf check");
+  await user.click(screen.getByRole("button", { name: "Save stock change" }));
+  await screen.findByText("Stock change saved.");
+  expect(sent(calls, CHANGE)[1].body).toMatchObject({
+    version: 4,
+    presence: "full",
+    reason: "Shelf check",
+  });
+});
+
+test("a lost reply is not shown as saved", async () => {
+  const { user, calls } = await openSalt({
+    [CHANGE]: inTurn(lost, { id: "change" }),
+  });
+  await user.selectOptions(screen.getByLabelText("Level"), "Full");
+  const save = screen.getByRole("button", { name: "Save stock change" });
+  await user.click(save);
+  expect(await screen.findByRole("alert")).toHaveTextContent("unconfirmed");
+  expect(screen.queryByText("Stock change saved.")).toBeNull();
+  expect(screen.getByRole("button", { name: "Edit Half" })).toBeVisible();
+  await user.click(save);
+  await screen.findByText("Stock change saved.");
+  const [first, again] = sent(calls, CHANGE);
+  expect(again.body).toEqual(first.body);
+});

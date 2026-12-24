@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { exact, readable } from "./readableAmount";
+import { LEVELS, recorded } from "./stockLevels";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 /** Each is half of moving stock between two foods. Its reason names the other food. */
@@ -11,7 +12,14 @@ const MOVES: Record<string, string> = {
 /** What a line of stock history did. */
 export const stockAction = (action: string) => MOVES[action] ?? action;
 
-type View = "available" | "low" | "out" | "unknown" | "all";
+const VIEWS = {
+  available: "On hand",
+  low: LEVELS.low,
+  out: LEVELS.out,
+  unknown: LEVELS.unknown,
+  all: "All",
+};
+type View = keyof typeof VIEWS;
 type Mode = "quantity" | "presence" | "always" | "untracked";
 type Balance = {
   unit: string;
@@ -66,7 +74,6 @@ type Preview = {
   }>;
 };
 const modes: Mode[] = ["quantity", "presence", "always", "untracked"];
-const states = ["available", "low", "out", "unknown"];
 
 function packagePart(size: string, quarters: number) {
   const [whole, decimal = ""] = size.split(".");
@@ -108,7 +115,8 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
   const [unit, setUnit] = useState("g");
   const [state, setState] = useState("");
   const [basis, setBasis] = useState("");
-  const [presence, setPresence] = useState("unknown");
+  /** The level the cook picked, or null while the form shows the saved one. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [estimated, setEstimated] = useState(false);
   const [reason, setReason] = useState("");
   const [categories, setCategories] = useState<Category[]>([]);
@@ -141,7 +149,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
     setUnit("g");
     setState("");
     setBasis("");
-    setPresence("unknown");
+    setPicked(null);
     setEstimated(false);
     setReason("");
   }
@@ -188,6 +196,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
       (v) => v.unit === u && v.state === s && v.basis === b,
     );
   }
+  const presence = picked ?? balanceFor("presence", "", "")?.value ?? "unknown";
   function balanceVersion(u: string, s: string, b: string) {
     return balanceFor(u, s, b)?.version ?? 0;
   }
@@ -272,7 +281,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             ? presence
             : null,
         estimated: reverse ? false : estimated,
-        reason,
+        reason: reason.trim() ? reason : null,
         reverse_id: reverse?.id ?? null,
       },
       "Stock change saved.",
@@ -329,11 +338,11 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             value={view}
             onChange={(e) => setView(e.target.value as View)}
           >
-            {(["available", "low", "out", "unknown", "all"] as View[]).map(
-              (v) => (
-                <option key={v}>{v}</option>
-              ),
-            )}
+            {Object.entries(VIEWS).map(([value, words]) => (
+              <option key={value} value={value}>
+                {words}
+              </option>
+            ))}
           </select>
         </label>
         <button>Search stock</button>
@@ -364,7 +373,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
             {f.balances.map((b) => (
               <span key={JSON.stringify([b.unit, b.state, b.basis])}>
                 {" "}
-                · {readable(b.value, b.unit)} {b.unit} {b.state} {b.basis}{" "}
+                · {recorded(b.value, b.unit)} {b.state} {b.basis}{" "}
                 {b.stale
                   ? "(count required)"
                   : b.estimated
@@ -391,7 +400,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                   key={JSON.stringify([b.unit, b.state, b.basis])}
                   onClick={() => selectBalance(b)}
                 >
-                  Edit {readable(b.value, b.unit)} {b.unit} {b.state} {b.basis}{" "}
+                  Edit {recorded(b.value, b.unit)} {b.state} {b.basis}{" "}
                   {b.stale ? "(count required)" : ""}
                 </button>
               ))}
@@ -533,13 +542,15 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                 ) : (
                   action === "recalibrate" && (
                     <label>
-                      Presence
+                      Level
                       <select
                         value={presence}
-                        onChange={(e) => setPresence(e.target.value)}
+                        onChange={(e) => setPicked(e.target.value)}
                       >
-                        {states.map((s) => (
-                          <option key={s}>{s}</option>
+                        {Object.entries(LEVELS).map(([value, words]) => (
+                          <option key={value} value={value}>
+                            {words}
+                          </option>
                         ))}
                       </select>
                     </label>
@@ -556,7 +567,7 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
                 <label>
                   Reason
                   <input
-                    required
+                    placeholder="Optional"
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                   />
@@ -588,15 +599,18 @@ export function StockPanel({ onClose }: { onClose: () => void }) {
           <ul>
             {history.map((h) => (
               <li key={h.id}>
-                {stockAction(h.action)} · {readable(h.before_value, h.unit)} →{" "}
-                {readable(h.after_value, h.unit)} {h.unit} {h.state} {h.basis} ·{" "}
+                {stockAction(h.action)} ·{" "}
+                {h.unit === "presence"
+                  ? recorded(h.before_value, h.unit)
+                  : readable(h.before_value, h.unit)}{" "}
+                → {recorded(h.after_value, h.unit)} {h.state} {h.basis} ·{" "}
                 {h.actor} · {h.created_at} · {h.reason}{" "}
                 {h.estimated ? "(estimated)" : ""}
                 {!h.reversed_by &&
                   ["add", "remove", "recalibrate"].includes(h.action) && (
                     <button
                       type="button"
-                      disabled={!reason.trim() || saving || stale}
+                      disabled={saving || stale}
                       onClick={() => change(h)}
                     >
                       Reverse change

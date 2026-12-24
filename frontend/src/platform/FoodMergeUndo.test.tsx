@@ -450,3 +450,43 @@ test("shows both foods after an undo, also when reading them fails first", async
     ).toBeVisible(),
   );
 });
+
+test("levels read as words", async () => {
+  show({
+    [PREVIEW]: reply({
+      balances: [
+        {
+          ...grams,
+          unit: "presence",
+          now: "full",
+          source: held("half"),
+          survivor: held("full"),
+        },
+        {
+          ...grams,
+          unit: "presence",
+          label: "independent",
+          now: "available",
+          source: null,
+          survivor: held("available"),
+          later: [
+            {
+              ref: "s",
+              action: "recalibrate",
+              amount: "available",
+              unit: "presence",
+              at,
+            },
+          ],
+          later_truncated: false,
+        },
+      ],
+    }),
+  });
+  const panel = await choose();
+  expect(panel).toHaveTextContent("Scallions: Half");
+  expect(panel).toHaveTextContent("Green onions: Full");
+  expect(panel).toHaveTextContent("Green onions: Plenty");
+  expect(panel).toHaveTextContent("counted as Plenty · " + time);
+  expect(panel).not.toHaveTextContent(/available|half/);
+});
