@@ -16,7 +16,7 @@ wording that nobody thought of is unclear and never harmless. When a harmless on
 An amount that is added ("plus 2 tbsp for dusting") is a further one. Anything else may be another food.
 """
 from fractions import Fraction as F
-from functools import cached_property
+from functools import cached_property, lru_cache
 import re
 
 from platform_app.catalog_values import key, plurals
@@ -106,6 +106,7 @@ NUMBERS = re.compile(rf"(?<![\w.])(?:{FIGURE}\s*(?:-|to)\s*)?(?P<last>{FIGURE})(
 LIMIT = 200  # Characters. A longer remark is no note about one food.
 
 
+@lru_cache(maxsize=8192)  # Every read of the recipe list asks for the same food names and remarks.
 def _plain(words):
     """The remark in small letters, with hyphens as spaces and "#" for every number, and those numbers. Of a range the last counts."""
     said = re.sub("[⁄∕]", "/", key(re.sub(r"(?<=\d)(?=[¼-¾⅐-⅞])", " ", words)))
@@ -122,7 +123,7 @@ def _plain(words):
         figures.append(_value(match["last"] or match["word"]))
         return " # "
     said = NUMBERS.sub(number, said)
-    return " ".join(re.sub(r"([,;()])", r" \1 ", said.replace("-", " ")).split()), figures
+    return " ".join(re.sub(r"([,;()])", r" \1 ", said.replace("-", " ")).split()), tuple(figures)
 
 
 def _value(written):
@@ -172,7 +173,7 @@ class Remarks:
         """The words of a remark, with a set of foods in the place of each name, and its numbers."""
         if remark not in self._named:
             words, figures = _plain(remark)
-            words, tokens, at, gone = words.split(), [], 0, 0
+            words, figures, tokens, at, gone = words.split(), [*figures], [], 0, 0
             while at < len(words):
                 name, foods = next(((name, foods) for name, foods in self._names.get(words[at], ())
                                     if tuple(words[at:at + len(name)]) == name), ((words[at],), None))
