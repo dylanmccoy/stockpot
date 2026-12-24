@@ -70,9 +70,13 @@ export function inTurn(...replies: unknown[]): Handler {
  * What the app asks on every page or for every person. A test about them gives its own answer.
  * Dev mode shows every tool, as `register` does in the browser tests.
  */
-const ALWAYS: Record<string, unknown> = {
+export const ALWAYS: Record<string, unknown> = {
   "GET /cook-sessions": { cook_sessions: [] },
   "GET /preferences/interface": { version: 1, mode: "dev" },
+  // Settings, where someone signs out.
+  "GET /account": { username: "alice" },
+  "GET /join-codes": { join_codes: [] },
+  "GET /preferences/household": { version: 0, dinner_at: "18:30" },
 };
 
 /** Lists that return summaries, with the route that reads one record. */
@@ -191,6 +195,12 @@ export async function openRecipes(user: UserEvent) {
   if (!["/", "/recipes"].includes(window.location.pathname))
     await user.click(await screen.findByRole("link", { name: "Recipes" }));
   await screen.findByRole("button", { name: "New recipe" });
+}
+
+/** Signs out as a cook does, in Settings. */
+export async function signOut(user: UserEvent) {
+  await user.click(screen.getByRole("link", { name: "Settings" }));
+  await user.click(await screen.findByRole("button", { name: "Sign out" }));
 }
 
 /** Stands in for the address of a panel that shows the record in it. */

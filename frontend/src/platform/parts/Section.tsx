@@ -22,7 +22,7 @@ export function Section({
       <h2
         id={id}
         ref={headingRef}
-        tabIndex={headingRef && -1}
+        tabIndex={headingRef ? -1 : undefined}
         className="text-xl leading-snug font-bold"
       >
         {title}

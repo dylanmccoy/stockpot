@@ -315,7 +315,7 @@ test("says without color what is assigned, open and proposed", async () => {
     expect(within(each).getByText("Open")).toBeVisible();
   expect(within(evidence).getByText("Open, can stay open")).toBeVisible();
   expect(
-    question("Learned preference Green onions · g · 75 · Purchase sizes"),
+    question("Learned preference Green onions · g · 75 · Pack sizes"),
   ).toHaveTextContent("Taught 3 times since.");
   // A proposal is marked, but nothing is chosen.
   expect(soup).toHaveTextContent("Scallions (proposed)");
@@ -334,7 +334,7 @@ test("says without color what is assigned, open and proposed", async () => {
     "Neither food for Measurement Green onions · 1 cup = 120 g",
     ...["Scallions", "Green onions", "Neither food"].map(
       (food) =>
-        food + " for Learned preference Green onions · g · 75 · Purchase sizes",
+        food + " for Learned preference Green onions · g · 75 · Pack sizes",
     ),
   ]);
   expect(

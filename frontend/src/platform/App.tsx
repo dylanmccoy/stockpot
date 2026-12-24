@@ -14,6 +14,9 @@ import { Frame } from "./pages/Frame";
 import { ModeProvider } from "./pages/mode";
 import { Pages } from "./pages/Pages";
 import { VisitProvider } from "./pages/visit";
+import { Band } from "./parts/Band";
+import { Problem } from "./parts/Section";
+import { useDeviceTheme } from "./parts/useDeviceTheme";
 import { SignIn, type SignInInput } from "./SignIn";
 import {
   endSignIn,
@@ -106,6 +109,7 @@ function SignedOut({
 }) {
   const [error, setError] = useState(opening.error);
   const [busy, setBusy] = useState(false);
+  useDeviceTheme();
   const running = useRef(false);
   useEffect(() => {
     window.document.title = "Sign in · Stockpot";
@@ -146,10 +150,12 @@ function SignedOut({
     }
   }
   return (
-    <main>
-      <h1>Stockpot</h1>
-      {error && <p role="alert">{error}</p>}
-      <SignIn busy={busy} onSignIn={(input) => void signIn(input)} />
+    <main data-ui>
+      <Band title="Stockpot" />
+      <div className="mx-auto grid max-w-text gap-4 px-4 py-5">
+        {error && <Problem>{error}</Problem>}
+        <SignIn busy={busy} onSignIn={(input) => void signIn(input)} />
+      </div>
     </main>
   );
 }

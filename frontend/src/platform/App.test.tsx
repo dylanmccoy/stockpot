@@ -6,7 +6,14 @@ import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
 import { listed } from "./recipes.fixture";
-import { inTurn, openRecipes, refuse, serve } from "./fakeServer";
+import {
+  ALWAYS,
+  inTurn,
+  openRecipes,
+  refuse,
+  serve,
+  signOut,
+} from "./fakeServer";
 import { forgetMealDrafts } from "./mealDrafts";
 import { startSignIn, tabToken } from "./signIn";
 import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
@@ -19,7 +26,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The editor loads the diagram layout, and the menu what cooks. Answers them apart from a test's queued replies. */
+/** The editor loads the diagram layout, and the app what it asks for everyone. Answers them apart from a test's queued replies. */
 function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
   const layout = {
     recipe_id: "r1",
@@ -29,14 +36,12 @@ function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
     widths: {},
     labels: {},
   };
-  const apart = (url: string) =>
+  const apart = (url: string, method = "GET") =>
     url.includes("/preferences/diagram-layout")
       ? layout
-      : url.endsWith("/cook-sessions")
-        ? { cook_sessions: [] }
-        : null;
+      : ALWAYS[method + " " + url.replace(/^\/api/, "")];
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
-    const body = apart(url);
+    const body = apart(url, init?.method);
     return body
       ? Promise.resolve({ ok: true, status: 200, json: async () => body })
       : answer(url, init);
@@ -63,7 +68,7 @@ test("sign out clears private library before another account signs in", async ()
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
   await screen.findByRole("button", { name: "Private soup" });
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   await screen.findByLabelText("Username");
   await user.type(screen.getByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
@@ -89,7 +94,7 @@ test("sign out clears private state when server revocation fails", async () => {
   render(<App />);
   await openRecipes(user);
   await screen.findByRole("button", { name: "Private soup" });
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   await screen.findByLabelText("Username");
   expect(sessionStorage.getItem("platform-token")).toBeNull();
   expect(screen.queryByText("Private soup")).toBeNull();
@@ -322,11 +327,13 @@ test("late interchange save cannot populate another household", async () => {
   );
   await user.click(screen.getByRole("button", { name: "Validate preview" }));
   await user.click(screen.getByRole("button", { name: "Approve import" }));
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   await user.type(screen.getByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
-  // The address stays, so the next person gets an import of their own.
+  // The next person gets an import of their own.
+  await user.click(await screen.findByText("⋯ Advanced import"));
+  await user.click(screen.getByRole("button", { name: "Import YAML / JSON" }));
   await screen.findByRole("button", { name: "Validate preview" });
   expect(screen.getByLabelText("Recipe YAML document")).toHaveValue("");
   await act(async () => {
@@ -802,7 +809,14 @@ test("late kitchen settings leave the next person’s theme", async () => {
         return Promise.resolve(json({ recipes: [listed(recipe)] }));
       if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
       if (!url.includes("kitchen-view"))
-        return Promise.resolve(json({ version: 0, format: "traditional" }));
+        return Promise.resolve(
+          json(
+            ALWAYS["GET " + url.slice(4)] ?? {
+              version: 0,
+              format: "traditional",
+            },
+          ),
+        );
       if (token === "Bearer bob")
         return Promise.resolve(json(settings("dark")));
       return new Promise((resolve) => {
@@ -818,10 +832,11 @@ test("late kitchen settings leave the next person’s theme", async () => {
   await openRecipes(user);
   await openSoup();
   await screen.findByText("⋯ More recipe actions");
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   await user.type(await screen.findByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await openSoup();
   await user.click(await screen.findByRole("button", { name: "Kitchen view" }));
   const theme = () => document.documentElement.dataset.kitchenTheme;
   await waitFor(() => expect(theme()).toBe("dark"));
@@ -1074,7 +1089,7 @@ test("signing out clears the transcript and the image", async () => {
     "Private soup",
   );
   expect(JSON.stringify({ ...sessionStorage })).toContain("Private soup");
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   await screen.findByLabelText("Username");
   expect(screen.queryByRole("img")).toBeNull();
   expect(revoke).toHaveBeenCalledWith("blob:private");
@@ -1101,6 +1116,7 @@ test("signing out clears the pasted response", async () => {
     prompt_sha256: "d",
   };
   const answers: Record<string, unknown> = {
+    "/api/preferences/interface": { version: 1, mode: "dev" },
     "/api/recipes": { recipes: [listed(recipe)] },
     "/api/recipes/r": recipe,
     "/api/recipes/r/engineering-conversions": { engineering_conversions: [] },
@@ -1131,7 +1147,7 @@ test("signing out clears the pasted response", async () => {
     "Private note",
   );
   expect(JSON.stringify({ ...sessionStorage })).toContain("Private answer");
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   await screen.findByLabelText("Username");
   expect(JSON.stringify({ ...sessionStorage })).toBe("{}");
 });
@@ -1157,10 +1173,11 @@ test("signing out from food stock signs the next person in to their own", async 
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Stock" }));
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   await user.type(await screen.findByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
   await user.click(screen.getByRole("button", { name: "Sign in" }));
+  await user.click(await screen.findByRole("link", { name: "Stock" }));
   expect(
     await screen.findByRole("region", { name: "Food stock" }),
   ).toBeVisible();
@@ -1210,24 +1227,22 @@ test("signing out discards an unsaved diagram arrangement", async () => {
   });
   const user = userEvent.setup();
   render(<App />);
-  async function open(first: boolean) {
+  async function open() {
     await user.type(screen.getByLabelText("Username"), "alice");
     await user.type(screen.getByLabelText("Password"), "password123");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    if (first)
-      await user.click(await screen.findByRole("button", { name: "Pancakes" }));
+    await user.click(await screen.findByRole("button", { name: "Pancakes" }));
     await user.click(
       await screen.findByRole("button", { name: "Adjust layout" }),
     );
   }
-  await open(true);
+  await open();
   await user.click(
     await screen.findByRole("button", { name: "Move branch Whisk dry up" }),
   );
   expect(screen.getByText(/Layout changes are not saved/)).toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
-  // The address stays, so the recipe opens again.
-  await open(false);
+  await signOut(user);
+  await open();
   await screen.findByRole("button", { name: "Move branch Whisk dry up" });
   expect(screen.queryByText(/Layout changes are not saved/)).toBeNull();
   expect(writes).toEqual([]);
@@ -1304,7 +1319,7 @@ test("a moved connection survives a conflict and is cleared by signing out", asy
     quantity: "150",
   });
   expect(JSON.stringify({ ...sessionStorage })).toContain("water");
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   expect(JSON.stringify({ ...sessionStorage })).not.toContain("water");
 });
 
@@ -2036,7 +2051,7 @@ test("signing out clears this browser before the server answers", async () => {
   const user = userEvent.setup();
   render(<App />);
   await draftSoup(user);
-  await user.click(screen.getByRole("button", { name: "Sign out" }));
+  await signOut(user);
   expect(sessionStorage).toHaveLength(0);
   expect(localStorage).toHaveLength(0);
   expect(fetchMock).toHaveBeenCalledWith(

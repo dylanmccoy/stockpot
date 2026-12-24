@@ -1,21 +1,40 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useMode } from "./mode";
+import { Button, buttonLook } from "./parts/Button";
+import { Checkbox } from "./parts/Checkbox";
+import { Close, Dialog } from "./parts/Dialog";
+import { Input, Select } from "./parts/Field";
+import { Problem, Section } from "./parts/Section";
+import { Loading } from "./parts/States";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
+/** What the app learns, by the server's name for it. */
 export const capabilities = [
-  ["food.choice", "Food choices"],
-  ["food.identity", "Food identities"],
-  ["food.substitution", "Substitution suggestions"],
+  ["food.choice", "Which food you use"],
+  ["food.identity", "What a name means"],
+  ["food.substitution", "Substitutes"],
   ["cook.optional", "Optional ingredients"],
-  ["display.personal_units", "Personal units"],
-  ["purchase.size", "Purchase sizes"],
-  ["stock.tracking", "Stock tracking"],
-  ["measurement.accounting", "Accounting units"],
-  ["measurement.estimate", "Measurement estimates"],
+  ["display.personal_units", "Units you read"],
+  ["purchase.size", "Pack sizes"],
+  ["stock.tracking", "How stock is counted"],
+  ["measurement.accounting", "Units in stock"],
+  ["measurement.estimate", "Weight and volume"],
 ] as const;
+type Capability = (typeof capabilities)[number][0];
+
+/** Whose choices these are. */
+const ABOUT: Record<string, string> = {
+  personal: "These are yours. Nobody else sees them.",
+  household: "Your household shares these.",
+};
 
 type Preference = {
   subject: string;
+  /** What a cook calls it, or null once it is gone. */
+  subject_name: string | null;
   value: string | null;
+  /** The name of the value, or of the candidate while that only waits to be offered. */
+  value_name: string | null;
   candidate: string | null;
   origin: string;
   reason: string;
@@ -44,21 +63,72 @@ type Replay = {
   };
   comparison: { active_version: number; score: { correct: number } };
 };
+type Option = [value: string, words: string];
 
-export function PreferencesPanel({ onClose }: { onClose: () => void }) {
-  const [capability, setCapability] = useState<string>("food.choice");
+const offers = ({ origin, candidate }: Preference) =>
+  origin === "curated" && !!candidate;
+const nameOf = ({ subject_name }: Preference) =>
+  subject_name ?? "Something that is no longer there";
+const setElsewhere = ({ origin }: Preference) => origin.startsWith("explicit_");
+
+/** What is chosen now, in words. */
+function choiceOf(preference: Preference) {
+  if (preference.value_name) return preference.value_name;
+  return preference.value || offers(preference)
+    ? "Something that is no longer there"
+    : "Nothing yet";
+}
+/** Where a choice comes from. */
+function sourceOf(preference: Preference) {
+  const { origin, value } = preference;
+  if (origin.startsWith("manual") || setElsewhere(preference))
+    return "You chose this";
+  if (origin.startsWith("learned") || offers(preference))
+    return "Learned from what you did";
+  if (origin === "suggested")
+    return "A suggestion, not used until you confirm it";
+  return value === null ? "" : "The usual value";
+}
+
+const UNIT_MODES: Option[] = [
+  ["original", "As the recipe says"],
+  ["metric", "Metric"],
+  ["us", "US"],
+  ["weight_first", "By weight first"],
+];
+const UNITS = ["g", "kg", "oz", "lb", "ml", "l", "tsp", "tbsp", "cup"];
+/** The values to choose from, for what is not typed. */
+const OPTIONS: Partial<Record<Capability, Option[]>> = {
+  "cook.optional": [
+    ["include", "Use it"],
+    ["omit", "Leave it out"],
+  ],
+  "stock.tracking": [
+    ["quantity", "How much there is"],
+    ["presence", "Only whether there is some"],
+    ["always", "Always there"],
+    ["untracked", "Not counted"],
+  ],
+};
+const TYPED: Partial<Record<Capability, string>> = {
+  "purchase.size": "Pack size",
+  "measurement.accounting": "Unit",
+};
+const changeable = (capability: Capability) =>
+  capability in OPTIONS ||
+  capability in TYPED ||
+  capability === "food.choice" ||
+  capability === "display.personal_units";
+
+export function PreferencesPanel() {
+  const { dev } = useMode();
+  const [capability, setCapability] = useState<Capability>("food.choice");
   const [data, setData] = useState<Preferences | null>(null);
-  const [version, setVersion] = useState(1);
-  const [replay, setReplay] = useState<Replay | null>(null);
-  const [confirmation, setConfirmation] = useState<{
-    action: "reset" | "delete";
-    subject: string;
-  } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const [value, setValue] = useState("");
-  const [download, setDownload] = useState("");
+  const [said, setSaid] = useState("");
   const { read, write, run, busy, error, setError } = usePanelRequest();
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const heading = useRef<HTMLHeadingElement>(null);
 
   const loadPreferences = useCallback(
     (selected: string) =>
@@ -71,16 +141,12 @@ export function PreferencesPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let active = true;
     setData(null);
-    setReplay(null);
-    setConfirmation(null);
     setEditing(null);
-    setDownload("");
+    setSaid("");
     setError("");
     loadPreferences(capability).then(
       (result) => {
-        if (!active || !result) return;
-        setData(result);
-        setVersion(result.active_version);
+        if (active && result) setData(result);
       },
       (e) => {
         if (active) setError(errorText(e));
@@ -91,284 +157,478 @@ export function PreferencesPanel({ onClose }: { onClose: () => void }) {
     };
   }, [capability, loadPreferences, loadAttempt, setError]);
 
-  const post = <T,>(path: string, body: object) =>
-    write<T>("/learning/" + path, "POST", body);
+  /** One change that is saved, then the list as it is now. */
+  const change = (path: string, body: object, done: string) =>
+    run(async () => {
+      setSaid("");
+      if (!(await write("/learning/" + path, "POST", { capability, ...body })))
+        return;
+      setEditing(null);
+      setSaid(done);
+      // The control that was pressed can be gone from the new list.
+      heading.current?.focus();
+      const result = await loadPreferences(capability);
+      if (result) setData(result);
+    });
 
-  async function refresh() {
-    const result = await loadPreferences(capability);
-    if (!result) return;
-    setData(result);
-    setVersion(result.active_version);
-    setReplay(null);
-    setDownload("");
-  }
-
+  const kind = capabilities.find(([id]) => id === capability)![1];
   return (
-    <section aria-label="Learning preferences">
-      <h2>Learning preferences</h2>
-      <button type="button" onClick={onClose}>
-        Back to library
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">Updating learning…</p>}
-      <label>
-        Capability{" "}
-        <select
-          value={capability}
-          disabled={busy}
-          onChange={(e) => setCapability(e.target.value)}
-        >
-          {capabilities.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
+    <div className="grid gap-4">
+      <Select
+        label="Kind of choice"
+        value={capability}
+        disabled={busy}
+        onChange={(e) => setCapability(e.target.value as Capability)}
+      >
+        {capabilities.map(([id, name]) => (
+          <option key={id} value={id}>
+            {name}
+          </option>
+        ))}
+      </Select>
+      <Section title={kind} headingRef={heading}>
+        {error && <Problem>{error}</Problem>}
+        <p role="status" className="empty:hidden">
+          {busy ? "Saving…" : said}
+        </p>
+        {!data &&
+          (error ? (
+            <Button onClick={() => setLoadAttempt((attempt) => attempt + 1)}>
+              Try again
+            </Button>
+          ) : (
+            <Loading words="Loading what the app learned…" />
           ))}
-        </select>
-      </label>
-      {!data ? (
-        error ? (
-          <button
-            type="button"
-            onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-          >
-            Retry preferences
-          </button>
-        ) : (
-          <p>Loading preferences…</p>
-        )
-      ) : (
-        <fieldset disabled={busy}>
-          <legend>
-            {data.scope === "personal" ? "Personal" : "Household"} learning
-          </legend>
-          <label>
-            <input
-              type="checkbox"
+        {data && (
+          <>
+            <p>{ABOUT[data.scope]}</p>
+            <Checkbox
               checked={data.enabled}
+              aria-disabled={busy}
               onChange={(e) => {
                 const enabled = e.target.checked;
-                const previous = data;
-                setData({ ...data, enabled });
                 void run(async () => {
-                  try {
-                    await post("control", { capability, enabled });
-                  } catch (e) {
-                    setData(previous);
-                    throw e;
-                  }
-                  await refresh();
+                  setSaid("");
+                  const body = { capability, enabled };
+                  if (!(await write("/learning/control", "POST", body))) return;
+                  setData({ ...data, enabled });
+                  setSaid("Saved.");
+                  const result = await loadPreferences(capability);
+                  if (result) setData(result);
                 });
               }}
-            />{" "}
-            Enable learning
-          </label>
-          <p>Active rule version {data.active_version}</p>
-          <label>
-            Rule version{" "}
-            <select
-              value={version}
-              onChange={(e) => {
-                setVersion(Number(e.target.value));
-                setReplay(null);
-              }}
             >
-              {data.versions.map((v) => (
-                <option key={v.version} value={v.version}>
-                  {v.version}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={!data.enabled}
-            onClick={() =>
-              void run(async () => {
-                setReplay(
-                  await post<Replay>("replay", { capability, version }),
-                );
-              })
-            }
-          >
-            Replay rule
-          </button>
-          {replay && (
-            <section aria-label="Replay comparison">
-              <p>
-                Candidate {replay.version} · {replay.score.correct} correct of{" "}
-                {replay.score.scored} scored, {replay.score.abstained}{" "}
-                abstained. Active {replay.comparison.active_version} ·{" "}
-                {replay.comparison.score.correct} correct. Curated baseline{" "}
-                {replay.score.baseline_correct} correct of{" "}
-                {replay.score.baseline_scored} scored.
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  void run(async () => {
-                    await post("activate", { run_id: replay.id });
-                    await refresh();
-                  })
-                }
-              >
-                Activate version {replay.version}
-              </button>
-            </section>
-          )}
-          <h3>Preferences</h3>
-          {data.preferences.length === 0 && <p>No preferences recorded.</p>}
-          <ul>
-            {data.preferences.map((pref) => (
-              <li key={pref.subject}>
-                <strong>{pref.subject}</strong>
-                <p>
-                  {pref.origin === "curated" && pref.candidate
-                    ? "Candidate: " + pref.candidate
-                    : (pref.value ?? "No preference")}{" "}
-                  · <span>{pref.reason}</span>
-                  {pref.requires_confirmation && " · Confirmation required"}
-                  {pref.estimated && " · Estimate"}
-                </p>
-                <p>
-                  {pref.counts.deliberate} deliberate, {pref.counts.passive}{" "}
-                  passive · {Math.round(pref.confidence * 100)}% confidence
-                </p>
-                {[
-                  "food.choice",
-                  "cook.optional",
-                  "display.personal_units",
-                  "purchase.size",
-                  "stock.tracking",
-                  "measurement.accounting",
-                ].includes(capability) &&
-                  !pref.origin.startsWith("explicit_") && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditing(pref.subject);
-                          setValue(pref.value ?? "");
-                        }}
-                      >
-                        Change {pref.subject}
-                      </button>
-                      {editing === pref.subject && (
-                        <div>
-                          <label>
-                            Preference value{" "}
-                            <input
-                              value={value}
-                              onChange={(e) => setValue(e.target.value)}
-                            />
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void run(async () => {
-                                await post("override", {
-                                  capability,
-                                  subject: pref.subject,
-                                  value,
-                                });
-                                setEditing(null);
-                                await refresh();
-                              })
-                            }
-                          >
-                            Save preference
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void run(async () => {
-                                await post("override", {
-                                  capability,
-                                  subject: pref.subject,
-                                  value: null,
-                                });
-                                setEditing(null);
-                                await refresh();
-                              })
-                            }
-                          >
-                            Forget manual choice
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                <button
-                  type="button"
-                  onClick={() =>
-                    setConfirmation({ action: "reset", subject: pref.subject })
-                  }
-                >
-                  Reset {pref.subject}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setConfirmation({ action: "delete", subject: pref.subject })
-                  }
-                >
-                  Delete {pref.subject}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {confirmation && (
-            <section aria-label="Confirm learning action">
-              <p>
-                {confirmation.action === "reset"
-                  ? "Exclude earlier evidence for "
-                  : "Delete learning evidence for "}
-                {confirmation.subject}?
-              </p>
-              <button
-                type="button"
-                onClick={() =>
-                  void run(async () => {
-                    await post(confirmation.action, {
-                      capability,
-                      subject: confirmation.subject,
-                    });
-                    setConfirmation(null);
-                    await refresh();
-                  })
-                }
-              >
-                Confirm {confirmation.action}
-              </button>
-              <button type="button" onClick={() => setConfirmation(null)}>
-                Cancel
-              </button>
-            </section>
-          )}
-          <button
-            type="button"
-            onClick={() =>
-              void run(async () => {
-                const result = await read<unknown>(
-                  "/learning/export?capability=" +
-                    encodeURIComponent(capability),
-                );
-                if (!result) return;
-                setDownload(
-                  "data:application/json;charset=utf-8," +
-                    encodeURIComponent(JSON.stringify(result, null, 2)),
-                );
-              })
-            }
-          >
-            Export learning
-          </button>
-          {download && (
-            <a href={download} download="stockpot-learning.json">
-              Download JSON
-            </a>
-          )}
-        </fieldset>
+              Learn from what we do
+            </Checkbox>
+            {!data.preferences.length && (
+              <p className="text-quiet">Nothing learned yet.</p>
+            )}
+            {!!data.preferences.length && (
+              <ul className="grid w-full gap-4">
+                {data.preferences.map((preference) => (
+                  <li
+                    key={preference.subject}
+                    className="grid justify-items-start gap-2 border-t border-line pt-4"
+                  >
+                    <Choice
+                      preference={preference}
+                      capability={capability}
+                      busy={busy}
+                      editing={editing === preference.subject}
+                      onEdit={(on) => {
+                        setError("");
+                        setSaid("");
+                        setEditing(on ? preference.subject : null);
+                      }}
+                      onChange={change}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </Section>
+      {dev && data && (
+        <Rules
+          key={capability + " " + data.active_version}
+          capability={capability}
+          data={data}
+          onActivated={() => setLoadAttempt((attempt) => attempt + 1)}
+        />
       )}
-    </section>
+    </div>
+  );
+}
+
+function Choice({
+  preference,
+  capability,
+  busy,
+  editing,
+  onEdit,
+  onChange,
+}: {
+  preference: Preference;
+  capability: Capability;
+  busy: boolean;
+  editing: boolean;
+  onEdit: (on: boolean) => void;
+  onChange: (path: string, body: object, done: string) => Promise<void>;
+}) {
+  const { dev } = useMode();
+  const { subject, reason, counts, confidence } = preference;
+  const name = nameOf(preference);
+  const source = sourceOf(preference);
+  return (
+    <>
+      <h3 className="font-bold">{name}</h3>
+      <p>
+        {choiceOf(preference)}
+        {source && (
+          <span className="block text-sm text-quiet">
+            {source}
+            {setElsewhere(preference) &&
+              ". Change it where you set it, or reset it"}
+            .
+          </span>
+        )}
+      </p>
+      {dev && (
+        <p className="text-sm wrap-anywhere text-quiet">
+          {subject} = {preference.value ?? "nothing"}
+          {preference.candidate && ", candidate " + preference.candidate} ·{" "}
+          {reason} · {counts.deliberate} deliberate, {counts.passive} passive ·{" "}
+          {Math.round(confidence * 100)}% confidence
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        {changeable(capability) && !setElsewhere(preference) && (
+          <Button
+            aria-expanded={editing}
+            aria-label={"Change " + name}
+            disabled={busy}
+            onClick={() => onEdit(!editing)}
+          >
+            Change
+          </Button>
+        )}
+        <Forget
+          title={`Reset ${name}?`}
+          description="The app forgets the choice and learns it again from what you do next."
+          button="Reset"
+          name={name}
+          busy={busy}
+          onConfirm={() =>
+            void onChange("reset", { subject }, `${name} was reset.`)
+          }
+        />
+        <Forget
+          title={`Delete ${name}?`}
+          description="The app forgets the choice and deletes everything it noted about it. You cannot get that back."
+          button="Delete"
+          name={name}
+          busy={busy}
+          onConfirm={() =>
+            void onChange("delete", { subject }, `${name} was deleted.`)
+          }
+        />
+      </div>
+      {editing && (
+        <Change
+          preference={preference}
+          capability={capability}
+          busy={busy}
+          onSave={(value) =>
+            void onChange("override", { subject, value }, "Saved.")
+          }
+        />
+      )}
+    </>
+  );
+}
+
+function Forget({
+  title,
+  description,
+  button,
+  name,
+  busy,
+  onConfirm,
+}: {
+  title: string;
+  description: string;
+  button: string;
+  name: string;
+  busy: boolean;
+  onConfirm: () => void;
+}) {
+  return (
+    <Dialog
+      title={title}
+      description={description}
+      trigger={
+        <Button aria-label={button + " " + name} disabled={busy}>
+          {button}
+        </Button>
+      }
+      actions={
+        <>
+          <Close>
+            <Button>Cancel</Button>
+          </Close>
+          <Close>
+            <Button look="danger" onClick={onConfirm}>
+              {button}
+            </Button>
+          </Close>
+        </>
+      }
+    />
+  );
+}
+
+type Food = {
+  id: string;
+  name: string;
+  form: string;
+  relations: Array<{
+    kind: string;
+    source_id: string;
+    target_id: string;
+    source_name: string;
+  }>;
+};
+
+/** The foods that may stand in for one, itself first. */
+function useFoods(food: string | null) {
+  const { read } = usePanelRequest();
+  const [options, setOptions] = useState<Option[] | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!food) return;
+    read<Food>("/catalog/foods/" + encodeURIComponent(food)).then(
+      (found) =>
+        found &&
+        setOptions([
+          [found.id, found.name],
+          ...found.relations
+            .filter(
+              ({ kind, target_id }) =>
+                kind === "satisfies" && target_id === found.id,
+            )
+            .map(({ source_id, source_name }): Option => [
+              source_id,
+              source_name,
+            ]),
+        ]),
+      (e) => setError(errorText(e)),
+    );
+  }, [read, food]);
+  return { options, error };
+}
+
+function Change({
+  preference,
+  capability,
+  busy,
+  onSave,
+}: {
+  preference: Preference;
+  capability: Capability;
+  busy: boolean;
+  onSave: (value: string | null) => void;
+}) {
+  const { subject, origin } = preference;
+  const now = preference.value ?? preference.candidate ?? "";
+  const [value, setValue] = useState(now);
+  const [empty, setEmpty] = useState(false);
+  const foods = useFoods(capability === "food.choice" ? subject : null);
+  const options =
+    capability === "food.choice"
+      ? foods.options
+      : capability === "display.personal_units"
+        ? [
+            ...UNIT_MODES,
+            // One food or category can also have a unit of its own.
+            ...(subject.startsWith("display:")
+              ? UNITS.map((unit): Option => [unit, unit])
+              : []),
+          ]
+        : OPTIONS[capability];
+  const typed = TYPED[capability];
+  if (foods.error) return <Problem>{foods.error}</Problem>;
+  if (!options && !typed) return <Loading words="Loading the choices…" />;
+  const listed = options?.some(([id]) => id === value);
+  return (
+    <form
+      noValidate
+      aria-label={"Change " + nameOf(preference)}
+      className="grid w-full justify-items-start gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const next = value.trim();
+        if (!next || (options && !listed)) setEmpty(true);
+        else onSave(next);
+      }}
+    >
+      {options ? (
+        <Select
+          label="Use this"
+          className="w-full"
+          value={listed ? value : ""}
+          error={empty && "Choose one"}
+          onChange={(e) => {
+            setEmpty(false);
+            setValue(e.target.value);
+          }}
+        >
+          {!listed && <option value="">Choose…</option>}
+          {options.map(([id, words]) => (
+            <option key={id} value={id}>
+              {words}
+            </option>
+          ))}
+        </Select>
+      ) : (
+        <Input
+          label={typed!}
+          className="w-full"
+          inputMode={capability === "purchase.size" ? "decimal" : undefined}
+          hint={
+            capability === "purchase.size" && preference.value_name
+              ? "Now " + preference.value_name
+              : undefined
+          }
+          value={value}
+          error={
+            empty &&
+            (capability === "purchase.size" ? "Enter a number" : "Enter a unit")
+          }
+          onChange={(e) => {
+            setEmpty(false);
+            setValue(e.target.value);
+          }}
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" look="main" busy={busy && "Saving…"}>
+          Save choice
+        </Button>
+        {origin.startsWith("manual") && (
+          <Button disabled={busy} onClick={() => onSave(null)}>
+            Forget my choice
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+/** How the app works this kind of choice out. */
+function Rules({
+  capability,
+  data,
+  onActivated,
+}: {
+  capability: Capability;
+  data: Preferences;
+  onActivated: () => void;
+}) {
+  const { read, write, run, busy, error } = usePanelRequest();
+  const [version, setVersion] = useState(data.active_version);
+  const [replay, setReplay] = useState<Replay | null>(null);
+  const [download, setDownload] = useState("");
+  // Either was made from what was learned until then.
+  useEffect(() => {
+    setReplay(null);
+    setDownload("");
+  }, [data]);
+  const post = <T,>(path: string, body: object) =>
+    write<T>("/learning/" + path, "POST", body);
+  return (
+    <Section title="Learning rules">
+      <p>Active rule version {data.active_version}</p>
+      {error && <Problem>{error}</Problem>}
+      <Select
+        label="Rule version"
+        className="w-full"
+        value={version}
+        disabled={busy}
+        onChange={(e) => {
+          setVersion(Number(e.target.value));
+          setReplay(null);
+        }}
+      >
+        {data.versions.map((v) => (
+          <option key={v.version} value={v.version}>
+            {v.version}
+          </option>
+        ))}
+      </Select>
+      <Button
+        disabled={busy || !data.enabled}
+        onClick={() =>
+          void run(async () => {
+            setReplay(await post<Replay>("replay", { capability, version }));
+          })
+        }
+      >
+        Replay rule
+      </Button>
+      {replay && (
+        <div
+          role="region"
+          aria-label="Replay comparison"
+          className="grid justify-items-start gap-3"
+        >
+          <p>
+            Candidate {replay.version} · {replay.score.correct} correct of{" "}
+            {replay.score.scored} scored, {replay.score.abstained} abstained.
+            Active {replay.comparison.active_version} ·{" "}
+            {replay.comparison.score.correct} correct. Curated baseline{" "}
+            {replay.score.baseline_correct} correct of{" "}
+            {replay.score.baseline_scored} scored.
+          </p>
+          <Button
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                if (await post("activate", { run_id: replay.id }))
+                  onActivated();
+              })
+            }
+          >
+            Activate version {replay.version}
+          </Button>
+        </div>
+      )}
+      <Button
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            const result = await read<unknown>(
+              "/learning/export?capability=" + encodeURIComponent(capability),
+            );
+            if (!result) return;
+            setDownload(
+              "data:application/json;charset=utf-8," +
+                encodeURIComponent(JSON.stringify(result, null, 2)),
+            );
+          })
+        }
+      >
+        Export learning
+      </Button>
+      {download && (
+        <a
+          href={download}
+          download="stockpot-learning.json"
+          className={buttonLook()}
+        >
+          Download JSON
+        </a>
+      )}
+    </Section>
   );
 }

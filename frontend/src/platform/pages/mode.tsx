@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -13,7 +14,7 @@ import { buttonLook } from "../parts/Button";
 import { Failed, Loading } from "../parts/States";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { usePastLimit, useSteadyPage } from "../steadyPage";
-import { usePanelRequest, whyRefused } from "../usePanelRequest";
+import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { usePageTitle } from "./address";
 import { useLoad } from "./useLoad";
 
@@ -53,6 +54,7 @@ export function ModeProvider({ children }: { children: ReactNode }) {
   if (state !== "loading" && !answered) setAnswered(true);
   const late = usePastLimit(!answered);
   const version = data?.version;
+  const unanswered = useRef(false);
 
   const save = useCallback(
     async (mode: Mode) => {
@@ -62,8 +64,12 @@ export function ModeProvider({ children }: { children: ReactNode }) {
         const saved = await write<Saved>(PATH, "PUT", { version, mode });
         if (!saved) return null;
         set(saved);
+        // The answer to a repeated save can be older than what the server has now.
+        if (unanswered.current) void again();
+        unanswered.current = false;
         return "saved";
       } catch (e) {
+        unanswered.current = !isFinal(e);
         if (!whyRefused(e)?.stale) throw e;
         const latest = await read<Saved>(PATH);
         if (!latest) return null;
@@ -73,7 +79,7 @@ export function ModeProvider({ children }: { children: ReactNode }) {
         setSaving(false);
       }
     },
-    [read, write, set, version],
+    [read, write, set, again, version],
   );
 
   const mode = data?.mode ?? null;

@@ -532,14 +532,17 @@ export function LocalCheckPanel({
               Cancel supplemental notes
             </button>
           )}
-          {notes && !notesOwed && open && regenerable(check?.notes_guards, notes) && (
-            <RegenerateStage
-              importId={importId}
-              draftId={draftId}
-              stage="supplemental-notes"
-              onRegenerated={() => setTick((value) => value + 1)}
-            />
-          )}
+          {notes &&
+            !notesOwed &&
+            open &&
+            regenerable(check?.notes_guards, notes) && (
+              <RegenerateStage
+                importId={importId}
+                draftId={draftId}
+                stage="supplemental-notes"
+                onRegenerated={() => setTick((value) => value + 1)}
+              />
+            )}
         </section>
       )}
     </section>

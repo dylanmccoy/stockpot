@@ -1,4 +1,7 @@
 import { useState } from "react";
+import { Button } from "./parts/Button";
+import { Input } from "./parts/Field";
+import { Section } from "./parts/Section";
 
 export type SignInInput = {
   username: string;
@@ -26,34 +29,36 @@ export function SignIn({
     });
   return (
     <form
+      className="grid gap-4"
       onSubmit={(e) => {
         e.preventDefault();
         onSignIn({ username, password });
       }}
     >
-      <h2>Sign in</h2>
-      <label>
-        Username
-        <input
+      <Section title="Sign in">
+        <Input
+          label="Username"
+          className="w-full"
           required
           autoComplete="username"
           autoCapitalize="none"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
         />
-      </label>
-      <label>
-        Password
-        <input
+        <Input
+          label="Password"
+          className="w-full"
           required
           type="password"
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
-      </label>
-      <button disabled={busy}>Sign in</button>
-      <fieldset
+        <Button type="submit" look="main" disabled={busy} focusableWhenDisabled>
+          Sign in
+        </Button>
+      </Section>
+      <div
         // Enter in a code would otherwise sign in.
         onKeyDown={(e) => {
           if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement))
@@ -62,34 +67,34 @@ export function SignIn({
           if (!busy) register();
         }}
       >
-        <legend>New here</legend>
-        <p>
-          Someone in the household can make a join code under Account. Without
-          one, the registration code starts a household of your own.
-        </p>
-        <label>
-          Join code
-          <input
+        <Section title="New here">
+          <p>
+            Type the username and password you want above. Someone in the
+            household can make a join code under Settings. Without one, the
+            registration code starts a household of your own.
+          </p>
+          <Input
+            label="Join code"
+            className="w-full"
             autoComplete="off"
             autoCapitalize="characters"
             spellCheck={false}
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value)}
           />
-        </label>
-        <label>
-          Registration code
-          <input
+          <Input
+            label="Registration code"
+            className="w-full"
             type="password"
             autoComplete="off"
             value={registrationCode}
             onChange={(e) => setRegistrationCode(e.target.value)}
           />
-        </label>
-        <button type="button" disabled={busy} onClick={register}>
-          Register
-        </button>
-      </fieldset>
+          <Button disabled={busy} focusableWhenDisabled onClick={register}>
+            Register
+          </Button>
+        </Section>
+      </div>
     </form>
   );
 }
