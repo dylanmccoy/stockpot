@@ -128,21 +128,30 @@ def resolve(connection, actor, payload, keeping=None):
     return work_out(component_batches.Household(connection, actor), _open(connection, actor, payload), keeping)
 
 
-def work_out(household, dishes, keeping=None, done=None):
+@dataclass(frozen=True)
+class Recorded:
+    """What a cook has recorded already of the dishes it makes."""
+
+    # The IDs of its dishes and batches.
+    scopes: frozenset = frozenset()
+    # By dish: its linked recipes that were made, and what their uses still take from stock with the dish itself.
+    made: dict = field(default_factory=dict)
+    waiting: dict = field(default_factory=dict)
+
+
+def work_out(household, dishes, keeping=None, done=Recorded()):
     """The plan for these dishes. It queries nothing for a household whose `read_all` has run.
 
-    `done` has the dishes and batches that a cook has already recorded, as `cook_sessions.recorded_parts` gives
-    them. Their lines ask for nothing.
+    What is `done` asks for nothing.
     """
-    done = done or {}
     expansions, shelf = component_batches.expand_together(household, [
         component_batches.Root(dish.asked.recipe_id, dish.document, Fraction(dish.scale), dish.asked.linked_choices(),
-                               dish.asked.id) for dish in dishes], made=done)
+                               dish.asked.id, done.made.get(dish.asked.id, component_batches.Made())) for dish in dishes])
     groups, purchases = [], []
     for dish, expansion in zip(dishes, expansions):
         dish.expansion = expansion
-        groups.append(_Lines(dish, None, dish.initial, done=dish.asked.id in done))
-        groups += [_Lines(dish, batch, batch.planned, done=batch.view["batch_id"] in done) for batch in expansion.batches if batch.planned]
+        groups.append(_Lines(dish, None, dish.initial, done=dish.asked.id in done.scopes))
+        groups += [_Lines(dish, batch, batch.planned) for batch in expansion.batches if batch.planned]
         purchases += [{"dish_id": dish.asked.id, "batch_id": None, **row} for row in expansion.purchases]
     for (dish_id, batch_id, requirement_id), food in (keeping or {}).items():
         for group in groups:

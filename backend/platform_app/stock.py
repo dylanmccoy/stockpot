@@ -579,7 +579,23 @@ def later_changes(c, household, foods, sequence, undone):
 
 def standing_changes(c, household):
     """Every change of the household's stock that still counts, oldest first, with each change of how a food is tracked."""
-    return _standing(_brought(execute(c, "SELECT * FROM stock_changes WHERE household_id=:h ORDER BY sequence", h=household).mappings().all()))
+    rows = execute(c, "SELECT * FROM stock_changes WHERE household_id=:h ORDER BY sequence", h=household).mappings().all()
+    return _without_undone_merges(_standing(_brought(rows)))
+
+
+def _without_undone_merges(changes):
+    """These changes without each merge that was undone, or split so that both foods got back what they had."""
+    moved, undone = {}, set()
+    for entry in (entry for change in changes for entry in change if entry["merge_id"] and entry["unit"] != "mode"):
+        if entry["action"] == "transfer_back":
+            undone.add(entry["merge_id"])
+        if entry["unit"] != "presence":
+            sums = moved.setdefault(entry["merge_id"], {})
+            place = entry["food_id"], entry["unit"], entry["state"], entry["basis"]
+            sums[place] = sums.get(place, Fraction()) + _difference(entry)
+    for merge, sums in moved.items():
+        (undone.discard if any(sums.values()) else undone.add)(merge)
+    return [change for change in changes if change[0]["merge_id"] not in undone]
 
 
 def _standing(entries):

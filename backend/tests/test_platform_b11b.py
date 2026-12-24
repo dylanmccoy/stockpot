@@ -7,10 +7,11 @@ from itertools import count as numbers
 import json
 import time
 
+from hypothesis import given, settings, strategies as st
 import pytest
 
 from platform_app import food_merge_undo, shopping, stock, stock_settings
-from tests.platform_fixtures import dish_of, fail_after_write, meal, measurement, platform, race_writes
+from tests.platform_fixtures import dish_of, fail_after_write, meal, measurement, platform, race_writes, temporary_platform
 from tests.test_platform_b09 import EGG, eggs, fill, queries, summary, unmatched
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, track
@@ -25,7 +26,7 @@ from tests.test_platform_h09 import buy as put_in_stock, undo as undo_purchase
 URL = "/api/shopping-offers"
 WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY = (f"2026-12-{day}" for day in range(23, 28))
 RICE, LEMON, SALT = "food:jasmine-rice", "food:lemon", "food:salt"
-NOTHING = {"buy_soon": [], "usual": [], "buy_too": [], "week": []}
+NOTHING = {"buy_soon": [], "usual": [], "buy_too": [], "buy_too_truncated": False, "week": []}
 keys = numbers()
 
 
@@ -132,6 +133,27 @@ def test_two_dinners_share_the_stock_once(platform):
     assert [(each["amount"], each["unit"]) for each in entry["left"]] == [("4", "unit")]
     assert entry["needed"] == [{"amount": "6", "unit": "unit", "estimated": False}]
     assert [each["id"] for each in entry["planned_meals"]] == [first["id"], second["id"]]
+
+
+# Each case has a household of its own and several saves, so it tries fewer than usual.
+@settings(max_examples=40)
+@given(asked=st.lists(st.integers(1, 6), min_size=2, max_size=4), spare=st.integers(-6, 2))
+def test_plans_never_take_more_than_there_is(tmp_path_factory, asked, spare):
+    """Eggs are short on the first day that needs more than there are, and used up when the plans need them all."""
+    held, days = max(sum(asked) + spare, 1), (THURSDAY, FRIDAY, SATURDAY, SUNDAY)
+    with temporary_platform(tmp_path_factory.getbasetemp()) as platform:
+        alice = platform.register()
+        count(alice, EGG, str(held), "unit")
+        for day, amount in zip(days, asked):
+            planned(alice, cook(alice, f"{amount} eggs", eggs(f"{amount} eggs", str(amount))), day)
+        found = read(alice)["buy_soon"]
+    late = next((day for at, day in enumerate(days[:len(asked)], 1) if sum(asked[:at]) > held), None)
+    if late:
+        [entry] = found
+        assert (entry["status"], entry["runs_out_on"]) == ("short", late)
+        assert entry["needed"] == [{"amount": str(sum(asked)), "unit": "unit", "estimated": False}]
+    else:
+        assert [each["status"] for each in found] == (["used_up"] if held == sum(asked) else [])
 
 
 def test_later_plans_take_what_is_left(platform):
@@ -649,7 +671,8 @@ def test_buy_too_needs_two_recipes(platform):
     for name, food in others:
         for number in range(3 if food == RICE else 2):
             cook(alice, f"{name} {number}", line(f"1 {name}", choice(name, food, "1", "unit")))
-    assert [each["food"]["name"] for each in read(alice)["buy_too"]] == ["Jasmine rice", "Butter", "Egg"]
+    found = read(alice)
+    assert ([each["food"]["name"] for each in found["buy_too"]], found["buy_too_truncated"]) == (["Jasmine rice", "Butter", "Egg"], True)
 
 
 # Days, time and households
@@ -846,6 +869,17 @@ def test_a_repeated_add_is_stored_once(platform):
     assert as_added(add(alice, "2 dragon fruit", key="later")[0])[:2] == ("Dragon fruit", "2")
 
 
+def test_a_retry_reads_no_line_again(platform, monkeypatch):
+    alice = platform.register()
+    first = add(alice, "2 lemons")
+
+    def broken(text):
+        raise AssertionError(text)
+
+    monkeypatch.setattr(shopping, "read_line", broken)
+    assert add(alice, "2 lemons") == first
+
+
 def test_two_devices_add_a_typed_item_once(platform):
     alice = platform.register()
     left, right = race_writes(platform.app.state.engine, lambda: post(alice, "2 lemons"), lambda: post(alice, "2 lemons"))
@@ -1010,3 +1044,47 @@ def test_the_rest_of_a_meal_is_judged_like_any_other(platform):
     assert week(alice) == [("Dinner", "unsure", [], ["Water"])], "The pasta was made from its sauce"
     record(alice, session, dinner["dishes"][1]["id"], key="last", version=3)
     assert week(alice) == [("Dinner", "nothing_needed", [], [])]
+
+
+@pytest.mark.parametrize("as_meal", [False, True])
+def test_a_recorded_linked_recipe_can_be_edited(platform, as_meal):
+    alice = platform.register()
+    count(alice, BUTTER, "100")
+    sauce = cook(alice, "Sauce", butter("100"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}}])
+    pasta = cook(alice, "Pasta", eggs(), components=[use(sauce, "100")])
+    dinner = meal(alice, [(pasta, "1")], name="Pasta", multiplier="1")
+    session = from_meal(alice, dinner) if as_meal else cooking(alice, pasta)
+    link(alice, planned(alice, dinner if as_meal else pasta), session=session["id"])
+    [dish, batch] = scopes(alice, session)
+    record(alice, session, batch)
+
+    def only_the_egg():
+        assert week(alice) == [("Pasta", "missing", ["Egg"], [])] and soon(alice) == [("Egg", "short", FRIDAY)]
+
+    only_the_egg()
+    better = edit(alice, sauce, "retitle", title="Better sauce")
+    only_the_egg()
+    better = edit(alice, better, "more", ingredients=[butter("110")])
+    only_the_egg()
+    pinned = {**pasta["document"]["components"][0], "revision_id": better["revision_id"]}
+    pasta = edit(alice, pasta, "pin", components=[pinned])
+    only_the_egg()
+    edit(alice, pasta, "replace", components=[use(better, "100", identity="temp:other")])
+    only_the_egg()
+
+
+def test_a_recorded_linked_recipe_still_takes_its_stock(platform):
+    """40 g of sauce was there, so the cook made only the other 60 g."""
+    alice = platform.register()
+    food = prepared_food(alice)
+    count(alice, food, "40")
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{"label": "Sauce", "yield": {"amount": "100", "unit": "g"}, "food_id": food}])
+    pasta = cook(alice, "Pasta", components=[use(sauce, "100")])
+    session = cooking(alice, pasta)
+    link(alice, planned(alice, pasta, THURSDAY), session=session["id"])
+    record(alice, session, scopes(alice, session)[1])
+    planned(alice, cook(alice, "Dip", components=[use(sauce, "40")]), FRIDAY)
+    found = {each["food"]["id"]: each for each in read(alice)["buy_soon"]}
+    assert (found[food]["status"], found[food]["runs_out_on"]) == ("used_up", THURSDAY)
+    assert found[food]["needed"] == [{"amount": "40", "unit": "g", "estimated": False}]
+    assert (found[BUTTER]["status"], found[BUTTER]["needed"]) == ("short", [{"amount": "20", "unit": "g", "estimated": False}])

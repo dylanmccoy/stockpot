@@ -25,7 +25,8 @@ from typing import Annotated, Literal
 from fastapi import HTTPException
 from pydantic import Field, StringConstraints, field_validator, model_validator
 
-from platform_app import cook_steps, equipment, meal_deductions, meal_plan, meals, operations, session_schedule, task_reports
+from platform_app import (component_batches, cook_steps, draw_down, equipment, meal_deductions, meal_plan, meals, operations,
+                          session_schedule, task_reports)
 from platform_app.database import one
 from platform_app.engineering import normalize_quantity
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
@@ -328,20 +329,23 @@ def progress_of(connection, actor, identities):
 
 
 def recorded_parts(connection, actor, identities):
-    """The dishes and batches that these cook sessions have recorded, by session and scope ID, in one query.
-
-    Each has how much stock the linked uses that share it were planned to take, by path, in the unit of the use.
-    """
+    """What each of these cook sessions has recorded, as `meal_plan.Recorded` by ID, in one query."""
     found = {}
-    for row in execute(connection, """SELECT s.id, p.scope_id, (
-                SELECT json_group_array(json_array(json_extract(use.value, '$.path'), json_extract(use.value, '$.supply.stored')))
-                FROM json_each(s.snapshot, '$.dishes') dish, json_each(dish.value, '$.uses') use
-                WHERE json_extract(use.value, '$.batch_id') = p.scope_id) AS uses
-            FROM cook_sessions s JOIN meal_cook_scopes p ON p.cook_session_id = s.id
+    for row in execute(connection, """SELECT s.id, json_extract(dish.value, '$.dish_id') AS dish_id, json_extract(dish.value, '$.uses') AS uses,
+            (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
+            FROM cook_sessions s, json_each(s.snapshot, '$.dishes') dish
             WHERE s.household_id = :household AND s.id IN (SELECT value FROM json_each(:ids))""",
             household=actor["household_id"], ids=encode(sorted(identities))).mappings():
-        found.setdefault(row["id"], {})[row["scope_id"]] = {
-            tuple(json.loads(path) if isinstance(path, str) else path): Fraction(stored) for path, stored in json.loads(row["uses"])}
+        session = found.setdefault(row["id"], meal_plan.Recorded(frozenset(json.loads(row["recorded"]))))
+        uses = {tuple(use["path"]): use for use in json.loads(row["uses"])}
+        made = {path: use for path, use in uses.items() if use["batch_id"] in session.scopes}
+        session.made[row["dish_id"]] = component_batches.Made(
+            frozenset(made), frozenset(use["recipe_id"] for use in made.values()), frozenset(uses))
+        # A use inside a recorded batch took its stock with that batch.
+        session.waiting[row["dish_id"]] = [
+            (draw_down.BalanceKey(use["supply"]["food"]["id"], *(share[name] for name in ("unit", "state", "basis"))), Fraction(share["amount"]))
+            for path, use in made.items() for share in use["supply"]["shares"]
+            if (uses[path[:-1]]["batch_id"] if path[1:] else row["dish_id"]) not in session.scopes]
     return found
 
 

@@ -219,6 +219,10 @@ def recipes_of(items):
 
 
 def add_sent(engine, actor, payload):
+    data = operations.sent(payload)
+    with read_transaction(engine) as c:
+        if (saved := operations.prior(c, actor, payload.operation_id, "shopping.add", data)) is not None:
+            return saved
     # Reading takes a while, so it is done before the write holds the lock that every other save waits for.
     readings = {item.name: read_line(item.name).model_dump() for item in payload.items if "food_id" not in item.model_fields_set}
 
@@ -228,7 +232,7 @@ def add_sent(engine, actor, payload):
                   if find and "food_id" not in item.model_fields_set else None} for item in payload.items]
         return {"items": add(c, actor, items, payload.operation_id)}
 
-    return operations.run(engine, actor, payload.operation_id, "shopping.add", operations.sent(payload), change,
+    return operations.run(engine, actor, payload.operation_id, "shopping.add", data, change,
                           about=lambda reply: recipes_of(reply["items"]))
 
 

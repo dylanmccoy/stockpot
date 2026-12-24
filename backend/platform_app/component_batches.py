@@ -37,6 +37,19 @@ class _TooManyPaths(Exception):
 
 
 @dataclass(frozen=True)
+class Made:
+    """The linked recipes that a cook of one dish has recorded. Nothing below them is needed anymore."""
+
+    paths: frozenset = frozenset()
+    # What a link leads to and where the cook planned one, for a link that somebody replaced since.
+    recipes: frozenset = frozenset()
+    planned: frozenset = frozenset()
+
+    def covers(self, path, recipe_id):
+        return path in self.paths or path not in self.planned and recipe_id in self.recipes
+
+
+@dataclass(frozen=True)
 class Root:
     """A recipe to expand at one scale: a cooking plan's own, or one dish of a meal."""
 
@@ -46,6 +59,8 @@ class Root:
     choices: list
     # The dish this is. It joins every batch ID, so two dishes of one recipe never share one.
     dish_id: str | None = None
+    # Links that are left out, because their recipe was cooked already.
+    made: Made = Made()
 
 
 @dataclass(eq=False)
@@ -267,11 +282,13 @@ def _selections(document, chosen):
     return planned, pending, sorted(key)
 
 
-def _walk(household, ancestors, document, prefix, choices, found, above=()):
-    """Every use under this revision. A blocked use is listed and not followed."""
+def _walk(household, ancestors, document, prefix, choices, found, made, above=()):
+    """Every use under this revision, without those `made` already. A blocked use is listed and not followed."""
     uses = []
     for entry in document.get("components", []):
         path = (*prefix, entry["id"])
+        if made.covers(path, entry.get("recipe_id")):
+            continue
         found.append(path)
         if len(found) > MAX_PATHS or len(path) > MAX_DEPTH:
             raise _TooManyPaths
@@ -290,7 +307,7 @@ def _walk(household, ancestors, document, prefix, choices, found, above=()):
         if use.blocked:
             use.key = _digest([path[-1], child, use.revision_id, use.output_id, separate])
             continue
-        use.children = _walk(household, [*ancestors, child], use.document, path, choices, found,
+        use.children = _walk(household, [*ancestors, child], use.document, path, choices, found, made,
                              (*above, entry["label"]))
         use.selections, use.pending, selected = _selections(use.document, choice.get("selections") or {})
         use.height = 1 + max((below.height for below in use.children), default=0)
@@ -368,18 +385,14 @@ def batch_inputs(batch, planned):
     return result
 
 
-def _batch_id(root, members):
-    return _digest(["batch-1", *([root.dish_id] if root.dish_id else []), root.recipe_id, members[0].key,
-                    sorted(list(use.path) for use in members)])
-
-
 def _batch(root, members, shelf):
     """One batch of one child, for every live use that shares it, in the recipe's own order.
 
     Returns None when stock and purchases leave nothing to make.
     """
     first = members[0]
-    batch_id = _batch_id(root, members)
+    batch_id = _digest(["batch-1", *([root.dish_id] if root.dish_id else []), root.recipe_id, first.key,
+                        sorted(list(use.path) for use in members)])
     measure = first.output["yield"]
     amount = Fraction(measure["amount"])
     needed = extra = total = scale = problem = planned = None
@@ -470,21 +483,18 @@ def expand(connection, actor, recipe_id, document, scale, choices):
             shelf.reserved() if shelf else {}, only.purchases)
 
 
-def expand_together(household, roots, made=None):
+def expand_together(household, roots):
     """Every root's linked uses and batches, all supplied from one shelf.
 
     Returns one expansion per root and the shelf, or None for the shelf when nothing is linked.
     The path limit covers the roots together, so over it none of them is expanded.
-
-    `made` has the batches that a cook made already, by ID, each with how much stock its uses were planned to
-    take, by path. What was kept of such a batch is for others, so its uses take no more than that.
     """
     ordered = [sorted(root.choices, key=lambda choice: choice["path"]) for root in roots]
     results = [Expansion({"component_choices": choices, "uses": [], "batches": [],
                           "expansion": {"complete": True, "problem": None}}) for choices in ordered]
     found = []
     try:
-        linked = [_walk(household, [root.recipe_id], root.document, (), {tuple(c["path"]): c for c in choices}, found)
+        linked = [_walk(household, [root.recipe_id], root.document, (), {tuple(c["path"]): c for c in choices}, found, root.made)
                   for root, choices in zip(roots, ordered)]
     except _TooManyPaths:
         for expansion in results:
@@ -506,12 +516,6 @@ def expand_together(household, roots, made=None):
         if not use.blocked:
             alone = list(use.path) if use.choice.get("separate") else None
             groups.setdefault(encode([use.root, use.key, alone]), []).append(use)
-    if made:
-        for uses in groups.values():
-            planned = made.get(_batch_id(roots[uses[0].root], uses))
-            if planned is not None:
-                for use in uses:
-                    use.supply.stock_amount = planned.get(use.path, Fraction())
     for use in sorted(everything, key=_rank):
         shelf.hold(use.supply)
     for root, uses in zip(roots, linked):

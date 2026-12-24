@@ -20,6 +20,7 @@ from pydantic import AfterValidator
 from platform_app import (component_batches, cook_plan, cook_sessions, cook_start, draw_down, food_redirects, meal_plan, meals,
                           planned_meals, recipe_summaries, session_schedule, shopping, stock, stock_check)
 from platform_app.database import read_transaction
+from platform_app.lists import capped
 from platform_app.persistence import execute
 from platform_app.plan_lines import factor
 from platform_app.shortages import MISSING, UNSURE, needs
@@ -66,11 +67,12 @@ def read(connection, actor, today, time_zone):
         if plan["kind"] != "cook" or plan["status"] == "cooked":
             week.append({**shown, **_nothing(NOTHING_NEEDED)})
             continue
-        done = recorded.get(plan["cook_session_id"], {})
+        done = recorded.get(plan["cook_session_id"], meal_plan.Recorded())
         try:
             dishes = _to_cook(household, inclusion, plan, saved.get(plan["meal_id"]), cooking.get(plan["cook_session_id"]), done)
-            alone = meal_plan.work_out(household, dishes, done=done)
-            needed.add(plan, dishes, done)
+            waiting = _waiting(household, dishes, done)
+            alone = meal_plan.work_out(household.with_stock(household.stocked.less(waiting)), dishes, done=done)
+            needed.add(plan, dishes, done, waiting)
         except HTTPException as exc:
             code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
             problem = code if code in PROBLEMS else "cannot_calculate"
@@ -82,9 +84,9 @@ def read(connection, actor, today, time_zone):
     return {"buy_soon": [foods.entry(food_id, needed, *why) for food_id, why in _soon(foods, needed, offered)],
             "usual": [{"food": foods.shown(food_id), "purchase_day_count": len(foods.lately(food_id))} for food_id in sorted(
                 offered(filter(foods.usual, foods.bought)), key=lambda food_id: (-len(foods.lately(food_id)), *foods.by_name(food_id)))],
-            "buy_too": [{"food": foods.shown(food_id), "recipes": sorted(one_short[food_id], key=lambda each: (each["title"].casefold(), each["id"]))}
+            **capped("buy_too", [{"food": foods.shown(food_id), "recipes": sorted(one_short[food_id], key=lambda each: (each["title"].casefold(), each["id"]))}
                         for food_id in sorted(offered(each for each, recipes in one_short.items() if len(recipes) > 1),
-                                              key=lambda food_id: (-len(one_short[food_id]), *foods.by_name(food_id)))[:TOO_LIMIT]],
+                                              key=lambda food_id: (-len(one_short[food_id]), *foods.by_name(food_id)))], TOO_LIMIT),
             "week": week}
 
 
@@ -116,16 +118,16 @@ def _to_cook(household, inclusion, plan, meal, cooking, done):
     if meal:
         multiplier = str(factor(plan["scale"]) * factor(meal["multiplier"]))
         # A recorded dish must not take stock from the others. It stays while something it links is still to be made.
-        open_dishes = {scope["dish_id"] for scope in cooking["scopes"] if scope["scope_id"] not in done} if cooking else ()
+        open_dishes = {scope["dish_id"] for scope in cooking["scopes"] if scope["scope_id"] not in done.scopes} if cooking else ()
         asked = [cook_start.as_it_is(household, meals.Dish.model_validate(dish)) for dish in meal["dishes"]
-                 if dish["included"] and (dish["id"] not in done or dish["id"] in open_dishes)]
+                 if dish["included"] and (dish["id"] not in done.scopes or dish["id"] in open_dishes)]
     else:
         multiplier, recipe = plan["scale"], household.recipe(plan["recipe_id"])
         if recipe["archived"]:
             raise HTTPException(409, {"code": "recipe_archived"})
         # Its batches are named after the dish that the cook has.
         dish_id = next((scope["scope_id"] for scope in cooking["scopes"] if not scope["batch_id"]
-                        and scope["recipe_id"] == plan["recipe_id"] and scope["scope_id"] not in done), None) if cooking else None
+                        and scope["recipe_id"] == plan["recipe_id"] and scope["scope_id"] not in done.scopes), None) if cooking else None
         asked = [meals.Dish(id=dish_id or plan["id"], recipe_id=plan["recipe_id"], revision_id=recipe["head_id"])]
     dishes = []
     for dish in asked:
@@ -133,6 +135,15 @@ def _to_cook(household, inclusion, plan, meal, cooking, done):
         dishes.append(meal_plan.OpenDish(dish, document, scale, *cook_plan.plan_lines_for(
             inclusion, document, scale, dish.selections, recipe_id=dish.recipe_id)))
     return dishes
+
+
+def _waiting(household, dishes, done):
+    """What these dishes still take from stock of linked recipes that were recorded, by balance of a food in use."""
+    found = {}
+    for place, amount in (each for dish in dishes for each in done.waiting.get(dish.asked.id, ())):
+        place = place._replace(food_id=food_redirects.resolve(household.redirects, place.food_id))
+        found[place] = found.get(place, F()) + amount
+    return found
 
 
 def _nothing(status):
@@ -147,11 +158,11 @@ def _lacks(plan, remarks, names, done, single):
     for dish in plan["dishes"]:
         own = {name: [each for each in plan[name] if each["dish_id"] == dish["dish_id"]] for name in ("rows", "warnings")}
         checked = recipe_summaries.judge({**plan, **own, "dishes": [dish]}, remarks)
-        begun = not done.keys().isdisjoint([dish["dish_id"], *(batch["batch_id"] for batch in dish["batches"])])
+        begun = dish["dish_id"] in done.scopes or dish["dish_id"] in done.made and done.made[dish["dish_id"]].paths
         if not checked and not single and not begun:
             checked.doubt((dish["dish_id"],), dish["title"], [])
         found.join(checked)
-    if done and not found:
+    if done.scopes and not found:
         return _nothing(NOTHING_NEEDED)
     shown = found.shown(names)
     return {**shown, "missing": [{name: each[name] for name in ("food_id", "name")} for each in shown["missing"]],
@@ -187,7 +198,10 @@ class _Needed:
     def __init__(self, household):
         self.household, self.taken, self.foods = household, {}, {}
 
-    def add(self, plan, dishes, done):
+    def add(self, plan, dishes, done, waiting):
+        for place, amount in waiting.items():
+            self._of(place.food_id).ask(plan, place.unit, amount)
+            self._take(plan, place, amount)
         left = self.household.stocked.less(self.taken)
         worked_out = meal_plan.work_out(self.household.with_stock(left), dishes, done=done)
         self._prepared(plan, worked_out, done)
@@ -207,7 +221,8 @@ class _Needed:
 
     def _take(self, plan, place, amount):
         """Take up to this much of a balance. Returns what it gave."""
-        held = next(F(row["value"]) for row in self.household.stocked.balances[place.food_id] if stock_check.balance_key(row) == place)
+        held = next((F(row["value"]) for row in self.household.stocked.balances.get(place.food_id, ())
+                     if stock_check.balance_key(row) == place), F())
         amount = min(amount, held - self.taken.get(place, F()))
         if amount > 0:
             self.taken[place] = self.taken.get(place, F()) + amount
@@ -226,12 +241,11 @@ class _Needed:
             wanted -= self._take(plan, draw_down.BalanceKey(*source["key"]), wanted / covers) * covers
 
     def _prepared(self, plan, worked_out, done):
-        """What linked uses take from prepared stock, apart from uses of a part that is recorded."""
+        """What linked uses take from prepared stock, apart from those of a dish that is recorded."""
         for dish in worked_out["dishes"]:
-            batch_of = {tuple(use["path"]): use["batch_id"] for use in dish["uses"]}
             for use in dish["uses"]:
-                supply, parent = use["supply"], batch_of.get(tuple(use["path"][:-1]), dish["dish_id"])
-                if parent in done or not supply["food"]:
+                supply = use["supply"]
+                if not supply["food"] or len(use["path"]) == 1 and dish["dish_id"] in done.scopes:
                     continue
                 for share in supply["shares"]:
                     place = draw_down.BalanceKey(supply["food"]["id"], *(share[name] for name in ("unit", "state", "basis")))
@@ -258,21 +272,6 @@ def purchases(connection, actor, redirects, changes):
         else:
             bought.setdefault(food_id, []).append(entry["created_at"])
     return bought, home_made - bought.keys()
-
-
-def _without_undone_merges(changes):
-    """These changes without each merge that was undone, or split so that both foods got back what they had."""
-    moved, undone = {}, set()
-    for entry in (entry for change in changes for entry in change if entry["merge_id"] and entry["unit"] != "mode"):
-        if entry["action"] == "transfer_back":
-            undone.add(entry["merge_id"])
-        if entry["unit"] != "presence":
-            sums = moved.setdefault(entry["merge_id"], {})
-            place = entry["food_id"], entry["unit"], entry["state"], entry["basis"]
-            sums[place] = sums.get(place, F()) + F(entry["after_value"]) - F(entry["before_value"])
-    undone |= {merge for merge, sums in moved.items() if not any(sums.values())}
-    undone -= {merge for merge, sums in moved.items() if any(sums.values())}
-    return [change for change in changes if change[0]["merge_id"] not in undone]
 
 
 class _Foods:
@@ -304,7 +303,7 @@ class _Foods:
         A food that changed since, or that never had a change that still counts, says nothing.
         """
         state, since, last = {}, {}, {}
-        for change in _without_undone_merges(changes):
+        for change in changes:
             touched = set()
             for entry in change:
                 food_id = food_redirects.resolve(self.redirects, entry["food_id"])
@@ -315,7 +314,7 @@ class _Foods:
                     continue
                 by_level = entry["unit"] == "presence"
                 own = state.setdefault((food_id, by_level), {})
-                place = entry["food_id"], entry["unit"], entry["state"], entry["basis"]
+                place = stock_check.balance_key(entry)
                 if not by_level:
                     own[place] = own.get(place, F()) + F(entry["after_value"]) - F(entry["before_value"])
                 elif entry["action"] == "transfer" and entry["id"] == change[0]["id"]:
@@ -349,7 +348,7 @@ class _Foods:
         return max((level for row in rows if (level := self._level(row)) is not None), default=None)
 
     def _level(self, row):
-        return self.levels.get((row["food_id"], row["unit"], row["state"], row["basis"]))
+        return self.levels.get(stock_check.balance_key(row))
 
     def certain(self, food_id):
         """Whether every balance of the food is known."""
