@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { EngineeringEditor, EngineeringSummary } from "./EngineeringEditor";
 import type { Document } from "./api";
@@ -92,6 +92,54 @@ test("renaming an inline reference updates its prose and linked inputs", async (
   expect(screen.getByTestId("prose")).toHaveTextContent(
     "Reserve [B]. Use [B]. See literal [A].",
   );
+});
+
+test("Enter commits a reference once and leaves the recipe form open", async () => {
+  const submitted = vi.fn((e: FormEvent) => e.preventDefault());
+  const changes: Document[] = [];
+  function Editor() {
+    const [value, setValue] = useState(carbonara());
+    return (
+      <form onSubmit={submitted}>
+        <EngineeringEditor
+          document={value}
+          onChange={(next) => {
+            changes.push(next);
+            setValue(next);
+          }}
+        />
+        <button>Save recipe</button>
+      </form>
+    );
+  }
+  const user = userEvent.setup();
+  render(<Editor />);
+  const reference = screen.getAllByLabelText("reference")[1];
+  const linked = screen.getAllByLabelText("Inline reference")[2];
+  const prose = () => changes[changes.length - 1].steps.map((s) => s.text);
+  await user.type(reference, "{Enter}");
+  expect(changes).toHaveLength(0);
+
+  await user.clear(reference);
+  await user.type(reference, "water{Enter}{Enter}");
+  expect(changes).toHaveLength(1);
+  expect(reference).toHaveFocus();
+  await user.tab();
+  expect(changes).toHaveLength(1);
+  expect(prose().slice(0, 2)).toEqual([
+    "Boil the spaghetti. Reserve pasta water [water].",
+    "Loosen the yolks with [water].",
+  ]);
+  expect(linked).toHaveValue("water");
+
+  // The use names the same reference, and leaving the box still commits.
+  await user.clear(linked);
+  await user.type(linked, "W{Enter}2");
+  await user.tab();
+  expect(changes).toHaveLength(3);
+  expect(prose()[0]).toBe("Boil the spaghetti. Reserve pasta water [W2].");
+  expect(reference).toHaveValue("W2");
+  expect(submitted).not.toHaveBeenCalled();
 });
 
 /** Relinks the marked pasta water that Loosen yolks uses. Returns the link it leaves. */

@@ -1,7 +1,8 @@
 import { screen, fireEvent, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { refuse, renderPanel, serve } from "./fakeServer";
-import { IngredientReview } from "./IngredientReview";
+import { IngredientReview, type Interpretation } from "./IngredientReview";
 
 vi.mock("./Catalog", () => ({
   FoodPicker: ({
@@ -334,4 +335,161 @@ it("shows a refusal and signs out when the session has ended", async () => {
   serve({ [INTERPRET]: refuse(401, "Sign in again") });
   fireEvent.click(review);
   await waitFor(() => expect(view.signOut).toHaveBeenCalledOnce());
+});
+
+describe("typed preparation and unresolved evidence", () => {
+  const PREPARATION = "Preparation, comma separated";
+  const UNRESOLVED = "Unresolved evidence (one item per line)";
+
+  function reading(preparations: string[][], unresolved: string[] = []) {
+    return {
+      requirements: preparations.map((preparation, i) => ({
+        id: "r" + i,
+        optional: false,
+        divided: false,
+        choices: [
+          {
+            id: "c" + i,
+            food: "onion",
+            amount: {
+              kind: "measured",
+              value: "2",
+              min: null,
+              max: null,
+              unit: "cup",
+              approximate: false,
+            },
+            package: null,
+            size: null,
+            preparation,
+            form_constraint: null,
+            purpose: null,
+            notes: null,
+          },
+        ],
+      })),
+      unresolved,
+    } as Interpretation;
+  }
+  async function open(interpretation = reading([[]])) {
+    const onApply = vi.fn<(value: Interpretation) => void>();
+    const line = { id: "l1", text: "2 cups onions", interpretation };
+    const view = renderPanel(
+      <IngredientReview line={line} onApply={onApply} />,
+    );
+    const user = userEvent.setup();
+    const press = (name: string) =>
+      user.click(screen.getByRole("button", { name }));
+    await press("Review interpretation");
+    await screen.findAllByLabelText(PREPARATION);
+    async function apply() {
+      await press("Apply interpretation");
+      const applied = onApply.mock.lastCall![0];
+      return {
+        preparation: applied.requirements.map((r) =>
+          r.choices.map((c) => c.preparation),
+        ),
+        unresolved: applied.unresolved,
+      };
+    }
+    return { ...view, user, press, apply, onApply };
+  }
+
+  it("keeps the spaces inside a typed preparation", async () => {
+    const { user, apply } = await open();
+    const box = screen.getByLabelText(PREPARATION);
+    await user.type(box, " finely chopped, rinsed well , ,");
+    expect(box).toHaveValue(" finely chopped, rinsed well , ,");
+    expect((await apply()).preparation).toEqual([
+      [["finely chopped", "rinsed well"]],
+    ]);
+  });
+
+  it("applies text whose box never lost focus", async () => {
+    const { user, onApply } = await open();
+    const box = screen.getByLabelText(PREPARATION);
+    await user.type(box, "finely chopped");
+    expect(box).toHaveFocus();
+    // Sends the click alone, so the box is never left.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Apply interpretation" }),
+    );
+    expect(onApply.mock.lastCall![0].requirements[0].choices[0]).toMatchObject({
+      preparation: ["finely chopped"],
+    });
+  });
+
+  it("saves no preparation once the box is cleared", async () => {
+    const { user, apply } = await open(reading([["diced"]]));
+    await user.clear(screen.getByLabelText(PREPARATION));
+    expect((await apply()).preparation).toEqual([[[]]]);
+  });
+
+  it("drops a blank preparation saved before", async () => {
+    const { apply } = await open(reading([[""]]));
+    expect(screen.getByLabelText(PREPARATION)).toHaveValue("");
+    expect((await apply()).preparation).toEqual([[[]]]);
+  });
+
+  it("types several unresolved items, one per line", async () => {
+    const { user, apply } = await open();
+    const box = screen.getByLabelText(UNRESOLVED);
+    await user.type(box, "plus some{Enter}{Enter} for greasing{Enter}");
+    expect(box).toHaveValue("plus some\n\n for greasing\n");
+    expect((await apply()).unresolved).toEqual(["plus some", "for greasing"]);
+  });
+
+  it("applies untouched evidence as it was", async () => {
+    // An entry with its own comma or line break is one entry until someone edits it.
+    const { apply } = await open(
+      reading([["peeled, cored", "diced"], []], ["one\ntwo", "three"]),
+    );
+    expect(await apply()).toEqual({
+      preparation: [[["peeled, cored", "diced"]], [[]]],
+      unresolved: ["one\ntwo", "three"],
+    });
+  });
+
+  it("follows requirements, choices and foods that change around the box", async () => {
+    const { user, press, apply } = await open(
+      reading([["peeled"], ["sliced"]]),
+    );
+    const values = () =>
+      screen
+        .getAllByLabelText<HTMLInputElement>(PREPARATION)
+        .map((box) => box.value);
+    const boxes = () => screen.getAllByLabelText(PREPARATION);
+    await user.type(boxes()[0], ", ");
+    await user.type(boxes()[1], " thin, ");
+    await user.click(
+      screen.getAllByRole("button", { name: "Add alternative" })[1],
+    );
+    expect(values()).toEqual(["peeled, ", "sliced thin, ", ""]);
+    await user.type(boxes()[2], "torn up");
+    await user.click(
+      screen.getAllByRole("button", { name: "Remove requirement" })[0],
+    );
+    expect(values()).toEqual(["sliced thin, ", "torn up"]);
+    await user.click(
+      screen.getAllByRole("button", { name: "Remove choice" })[0],
+    );
+    expect(values()).toEqual(["torn up"]);
+    await press("Add requirement");
+    expect(values()).toEqual(["torn up", ""]);
+    await user.type(boxes()[1], "very cold");
+    // Another food clears what was typed for the last one.
+    await user.click(screen.getAllByText("Select fixture flour")[0]);
+    expect(values()).toEqual(["", "very cold"]);
+    expect((await apply()).preparation).toEqual([[[]], [["very cold"]]]);
+  });
+
+  it("forgets typed text when the review is cancelled", async () => {
+    const { user, press } = await open(reading([["peeled"]], ["for serving"]));
+    await user.type(screen.getByLabelText(PREPARATION), ", finely ");
+    await user.type(screen.getByLabelText(UNRESOLVED), "{Enter}more ");
+    await press("Cancel review");
+    await press("Review interpretation");
+    expect(screen.getByLabelText(PREPARATION)).toHaveValue("peeled");
+    expect(screen.getByLabelText(UNRESOLVED)).toHaveValue("for serving");
+  });
 });

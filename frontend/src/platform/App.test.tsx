@@ -1599,6 +1599,143 @@ test("a meal's kitchen view explains missing fullscreen and wake lock", async ()
   ).toBeVisible();
 });
 
+const REFUSED = "Insert or cancel the pasted lines before saving.";
+/** Opens the editor on a saved carbonara, or on a new recipe. Returns the documents sent. */
+async function editing(
+  user: ReturnType<typeof userEvent.setup>,
+  saved?: Document,
+) {
+  startSignIn("alice");
+  const recipe = { id: "r1", revision_id: "v1", number: 1, document: saved };
+  const writes: Document[] = [];
+  const write = (body: Record<string, unknown>) => {
+    const document = body.document as Document;
+    writes.push(document);
+    return { ...recipe, revision_id: "v2", number: 2, document };
+  };
+  serve({
+    "GET /recipes": {
+      recipes: saved ? [listed({ ...recipe, document: saved })] : [],
+    },
+    "GET /recipes/r1": recipe,
+    "PUT /recipes/r1": write,
+    "POST /recipes": write,
+  });
+  render(<App />);
+  await user.click(screen.getByRole("button", { name: "Load library" }));
+  if (!saved)
+    await user.click(await screen.findByRole("button", { name: "New recipe" }));
+  else {
+    await user.click(await screen.findByRole("button", { name: saved.title }));
+    await user.click(
+      await screen.findByRole("button", { name: "Edit recipe" }),
+    );
+  }
+  return writes;
+}
+
+test.each([
+  ["ingredients", "2 lemons\n1 cup sugar", ["2 lemons", "1 cup sugar"]],
+  ["steps", "Squeeze\n\nServe", ["Squeeze", "Serve"]],
+] as const)("saving waits for pasted %s", async (field, text, expected) => {
+  const user = userEvent.setup();
+  const writes = await editing(user);
+  const press = (name: string) =>
+    user.click(screen.getByRole("button", { name }));
+  await user.type(screen.getByLabelText("Title"), "Lemonade");
+  await press("Paste " + field);
+  await user.click(screen.getByLabelText("One item per line"));
+  await user.paste(text);
+
+  await press("Save recipe");
+  expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+  await user.type(screen.getByLabelText("Title"), "{Enter}");
+  expect(await screen.findByRole("alert")).toHaveTextContent(REFUSED);
+  expect(writes).toEqual([]);
+  expect(screen.getByLabelText("One item per line")).toHaveValue(text);
+
+  await press("Insert lines");
+  await press("Save recipe");
+  await screen.findByRole("heading", { name: "Lemonade" });
+  expect(screen.queryByText(REFUSED)).toBeNull();
+  expect(writes).toHaveLength(1);
+  expect(writes[0][field].map((line) => line.text)).toEqual(expected);
+});
+
+test.each([
+  ["a blank paste box", " {Enter} ", null],
+  ["a cancelled paste", "2 lemons", "Cancel paste"],
+])("%s does not hold up saving", async (_, text, then) => {
+  const user = userEvent.setup();
+  const writes = await editing(user);
+  await user.type(screen.getByLabelText("Title"), "Lemonade");
+  await user.click(screen.getByRole("button", { name: "Paste ingredients" }));
+  await user.type(screen.getByLabelText("One item per line"), text);
+  if (then) await user.click(screen.getByRole("button", { name: then }));
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  await screen.findByRole("heading", { name: "Lemonade" });
+  expect(writes.map((document) => document.ingredients)).toEqual([[]]);
+});
+
+test("cancelling the editor leaves with text in the paste box", async () => {
+  const user = userEvent.setup();
+  const writes = await editing(user, carbonara());
+  await user.click(screen.getByRole("button", { name: "Paste ingredients" }));
+  await user.type(screen.getByLabelText("One item per line"), "2 lemons");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await user.click(await screen.findByRole("button", { name: "Edit recipe" }));
+  expect(screen.queryByLabelText("One item per line")).toBeNull();
+  expect(screen.queryByText("2 lemons")).toBeNull();
+  expect(writes).toEqual([]);
+});
+
+test("saving to preview a promotion waits for pasted lines", async () => {
+  const user = userEvent.setup();
+  const writes = await editing(user, {
+    version: 1,
+    title: "Lasagna",
+    ingredients: [],
+    instruction_groups: [{ id: "g", title: "Make the sauce" }],
+    steps: [{ id: "step", text: "Simmer.", group: "g" }],
+  });
+  await user.type(screen.getByLabelText("Title"), " bake");
+  await user.click(screen.getByRole("button", { name: "Promote a group" }));
+  await user.click(screen.getByLabelText("Steps: Make the sauce"));
+  await user.type(screen.getByLabelText("Amount this recipe takes"), "400");
+  await user.type(screen.getByLabelText("Unit this recipe takes"), "g");
+  await user.click(screen.getByRole("button", { name: "Paste steps" }));
+  await user.type(screen.getByLabelText("One item per line"), "Serve");
+  await user.click(
+    screen.getByRole("button", { name: "Save changes and preview" }),
+  );
+  expect(await screen.findByText(REFUSED)).toBeVisible();
+  expect(writes).toEqual([]);
+  expect(screen.getByLabelText("One item per line")).toHaveValue("Serve");
+  expect(screen.getByLabelText("Steps: Make the sauce")).toBeChecked();
+});
+
+test("a reference typed with Enter stays in the editor until it is saved", async () => {
+  const user = userEvent.setup();
+  const writes = await editing(user, carbonara());
+  const reference = screen.getAllByLabelText("reference")[1];
+  await user.clear(reference);
+  await user.type(reference, "ZZ{Enter}");
+  expect(screen.getByRole("heading", { name: "Edit recipe" })).toBeVisible();
+  expect(writes).toEqual([]);
+  expect(screen.getByLabelText("Step 2")).toHaveValue(
+    "Loosen the yolks with [ZZ].",
+  );
+  await user.click(screen.getByRole("button", { name: "Save recipe" }));
+  await screen.findByRole("button", { name: "Edit recipe" });
+  expect(writes).toHaveLength(1);
+  const [boil, loosen] = writes[0].engineering!.actions;
+  expect(boil.outputs[1].reference).toBe("ZZ");
+  expect(loosen.inputs[1].reference).toBe("ZZ");
+  expect(writes[0].steps[0].text).toBe(
+    "Boil the spaghetti. Reserve pasta water [ZZ].",
+  );
+});
+
 const SHARED = "stockpot.sign-in";
 const inTab = () => ({ ...sessionStorage });
 /** Types into a new recipe, which leaves a private draft in this tab. */
