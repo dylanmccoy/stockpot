@@ -256,6 +256,9 @@ def test_marks_around_an_ingredient_do_not_hide_its_recipe():
     ranged = page({**PANCAKES, "recipeIngredient": ["1/2 cup flour"], "recipeYield": 4},
                   visible=card_html("Pancakes", "1-2 cup flour"))
     assert facts(cards(ranged)[0]) == (None, None)
+    decimal = page({**PANCAKES, "recipeIngredient": ["5 cups flour"], "recipeYield": 4},
+                   visible=card_html("Pancakes", ".5 cups flour"))
+    assert facts(cards(decimal)[0]) == (None, None)
 
 
 def test_a_visible_card_without_steps_shows_the_ones_in_repeated_data():
@@ -274,10 +277,14 @@ def test_an_incomplete_copy_gives_no_number_to_two_recipes_of_its_name():
         ([], 4, None), (["Bake"], None, None), (["Fry"], None, None)]
 
 
-def test_microdata_recipes_with_one_name_are_not_mixed():
+@pytest.mark.parametrize("name", [
+    "Bread", "Banana\nBread", "Banana <b>Bread</b>", "Banana&nbsp;Bread", "1<sup>1</sup>/<sub>2</sub> Loaf"])
+def test_microdata_recipes_with_one_name_are_not_mixed(name):
+    def named(raw):
+        return raw.replace(b">Bread<", f">{name}<".encode())
     first = microdata().replace(b'<span itemprop="recipeYield">4-6 servings</span>', b"")
     second = microdata("8 servings").replace(b"flour", b"soy")
-    assert facts(cards(first + second)[0]) == (None, None)
+    assert facts(cards(named(first + second))[0]) == (None, None)
     assert facts(cards(microdata() + second.replace(b"Bread", b"Sauce"))[0]) == (4, None)
 
 

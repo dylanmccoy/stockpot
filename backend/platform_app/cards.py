@@ -169,7 +169,7 @@ def match_data(visible, metadata):
 
     def bare(ingredients):
         """Without the checkboxes and punctuation around the words. What can be part of an amount stays."""
-        return {" ".join(re.sub(r"[^\w/.–-]+", " ", text).split()).strip(" .–-") for _, text in ingredients}
+        return {" ".join(re.sub(r"[^\w/.–-]+", " ", text).split()).strip(" –-").rstrip(".") for _, text in ingredients}
 
     data = [(name_of(item), *lines(item)) for item in metadata]
     pairs = {}
@@ -212,8 +212,12 @@ def match_data(visible, metadata):
 
 def same_name_recipes(soup, title):
     """How many recipes in the page's microdata have this name."""
+    def joined(text):
+        return "".join(text.split())  # Line breaks and markup in a name change only its spaces.
+
     def named(recipe):
-        return any(plain(tag.get("content") or tag.get_text(" ")) == title for tag in recipe.find_all(itemprop="name"))
+        return any(joined(plain(tag.get("content") or tag.get_text(" "))) == joined(title)
+                   for tag in recipe.find_all(itemprop="name"))
     return sum(named(recipe) for recipe in soup.find_all(itemtype=re.compile(r"/Recipe\b", re.I)))
 
 
