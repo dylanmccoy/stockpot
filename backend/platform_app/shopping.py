@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from platform_app import food_redirects, groceries, operations
 from platform_app.catalog import visible
+from platform_app.catalog_values import key
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import EDITABLE, PINNED, Pick, Use
 from platform_app.lists import capped
@@ -147,6 +148,18 @@ def add(c, actor, wanted, operation_id, *, added_from):
         stored = _settled({**each, "food_id": _food_in_use(c, household, redirects, each["food_id"])})
         added.append(_insert(c, actor, stored, operation_id, added_from, now))
     return items(c, actor, added)
+
+
+def add_ran_out(c, actor, foods, operation_id):
+    """Put foods that ran out on the list, given as IDs in use and names. Returns the new item of each, or None if it was listed."""
+    household, now = actor["household_id"], datetime.now(timezone.utc).isoformat()
+    still = execute(c, "SELECT name,food_id FROM shopping_items WHERE household_id=:h AND received_at IS NULL", h=household).mappings().all()
+    redirects = food_redirects.saved(c, household)
+    listed = {food_redirects.resolve(redirects, row["food_id"]) for row in still if row["food_id"]}
+    # An item that nobody matched to a food can still say the same.
+    named = {key(row["name"]) for row in still if not row["food_id"]}
+    return [None if food in listed or key(name) in named else _insert(
+        c, actor, {**dict.fromkeys(WANTED), "food_id": food, "name": name}, operation_id, "ran_out", now) for food, name in foods]
 
 
 def _insert(c, actor, stored, operation_id, added_from, now):

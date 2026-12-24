@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `376ebc6`, **108 of 150 tickets merged**. None is in progress, 35 tickets are planned and seven are deferred. **[B14](B14.md), [B10A](B10A.md), [B11B](B11B.md), [U03B](U03B.md), [B05](B05.md) and [T01](T01.md) are ready.**
+At `origin/main` `80fb8a5`, **110 of 150 tickets merged**. None is in progress, 33 tickets are planned and seven are deferred. **[B14](B14.md), [B11B](B11B.md), [U03B](U03B.md), [B05](B05.md), [B10B](B10B.md) and [B11A](B11A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -206,7 +206,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U04A — Dish drawings](U04A.md) | U02, H05 | Merged · #396 · `0e1f9c4` |
 | [B14 — Fix what the real pages show](B14.md) | B03B | Planned |
 | [B04 — Import a link in the background](B04.md) | B03B | Merged · #412 · `e0f8786` |
-| [B10A — Finish dinner in one request](B10A.md) | H06, H07, B01, B07, B08, B09 | Planned |
+| [B10A — Finish dinner in one request](B10A.md) | H06, H07, B01, B07, B08, B09 | Merged · #414 · `80fb8a5` |
 | [B11B — What to buy soon, and usual items](B11B.md) | B08, B09, H06, H07, H09 | Planned |
 | [U03B — Settings and dev mode](U03B.md) | U03A, B01 | Planned |
 | [U16 — Foods](U16.md) | U03A | Merged · #410 · `376ebc6` |
@@ -244,7 +244,7 @@ Dylan asked for these on 2026-12-23. They change how we build and test, not what
 | [T04 — Measure imports on 1,155 real pages](T04.md) | None | Merged · #398 · `fb3b37b` |
 | [T05 — Measure ingredient reading on 75,000 labelled lines](T05.md) | None | Merged · #408 · `29825bc` |
 | [T06 — Check cup weights against USDA figures](T06.md) | B12 | Merged · #399 · `ed41347` |
-| [T01 — Generate the client's API types from the server](T01.md) | None | Planned |
+| [T01 — Generate the client's API types from the server](T01.md) | None | Merged · #413 · `f1a72bc` |
 | [T02 — Let a tool search for wrong amounts](T02.md) | None | Merged · #400 · `f8d4c63` |
 | [T03 — Try TanStack Query on the shopping list](T03.md) | U14 | Planned |
 

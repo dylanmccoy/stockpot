@@ -277,6 +277,8 @@ build produces `dist-platform/platform.html`. Platform Playwright builds
 and serves its own unminified development bundle, which polls every 50 ms.
 A successful browser run alone cannot verify the production build.
 
+A test marked `alone` checks a time limit. If it fails beside others, run `uv run pytest -m alone`, as CI does.
+
 Include the [roadmap and evidence checks](#check-the-roadmap-and-evidence).
 In the assigned ticket, fill in one `## Verification` section with the tested
 commit, commands and outcomes, one [proof table](#record-a-result) and changed
@@ -331,8 +333,9 @@ Run from `backend/`: `uv run python -m scripts.ticket_workflow <command>`. They 
 | `start <ID>` | Checks the row, prerequisites, trigger and open PRs on `origin/main`. Then creates `.claude/worktrees/stockpot-<id>`, or resumes the ticket's branch. Prints where to keep `progress.md`. Add `--agent codex` or `--agent pi` to name the branch, and `--trigger-met` once Dylan confirms a deferred trigger |
 | `draft <ID>` | Checks that the criteria commit holds only docs, pushes it and opens the draft PR |
 | `criteria <ID>` | Fails on a criterion reworded, removed or cut since the criteria commit or `origin/main`, and on a shared criterion with neither a box nor a reason. Lists each [amendment](implementation.md#amend-a-criterion) and other changed text for the reviewer |
-| `preflight <ID>` | Before each review round. Checks for a clean tree, no committed file that `.gitignore` lists, the criteria, the [record](#record-checks) and the roadmap. Then runs Ruff, Python and frontend types, ESLint, Prettier and the test files the branch changes. Needs no PR |
+| `preflight <ID>` | Before each review round. Checks for a clean tree, no committed file that `.gitignore` lists, the criteria, the [record](#record-checks) and the roadmap. Then runs Ruff, Python and frontend types, ESLint, Prettier, the test files the branch changes and whether the [API types](implementation.md#types-of-the-api) are current. Needs no PR |
 | `ready <ID> --reviewed <sha>` | Checks commits, PR title and body, CI, criteria, [record](#record-checks) and roadmap, and that nothing outside `docs/` changed since the reviewed commit. Add `--mark` to mark the PR ready. Add `--wait` to wait up to 45 minutes for CI once every other gate holds. It stops at the first failed check |
+| `merges <PR> [<PR>...]` | For the coordinator, before merging a PR that changes routes or models after another one did, or that uses types which main has changed. Merges them in that order onto `origin/main` in a temporary folder, then checks the API types and the type check after each. Stops at the first PR that fails. About 20 s for each |
 | `cleanup` | Lists merged worktrees that can go and why others stay. Add `--apply`, with names for only some, to remove them |
 
 | Exit | Meaning |

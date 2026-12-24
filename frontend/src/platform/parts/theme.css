@@ -9,6 +9,7 @@
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 @source "../";
 @source not "../**/*.test.tsx";
+@source not "../apiSchema.d.ts";
 
 @layer theme {
   /* light-dark(light, dark). Light until a page asks to follow the device, see the end. */

@@ -81,12 +81,12 @@ request, as parallel jobs. `.github/actions/setup` installs the locked
 dependencies and caches them:
 
 - **backend** — `uv run pytest -n auto --dist worksteal`, split in five with
-  `--shard 1/5` to `--shard 5/5`.
-- **backend-checks** — `uv run ruff check`, `uv run basedpyright` and the
-  ticket check.
+  `--shard 1/5` to `--shard 5/5`. Leaves out the tests marked `alone`.
+- **backend-checks** — `uv run ruff check`, `uv run basedpyright`, the ticket
+  check and `uv run pytest -m alone`, the time limits that need a quiet machine.
 - **frontend** — `npm run test:run`.
 - **frontend-checks** — `npm run lint`, `npm run format:check`,
-  `npm run build` and the platform build.
+  `npm run api:check`, `npm run build` and the platform build.
 - **platform-browser** — the platform Playwright suite in five shards.
 - **integration** — `npm run test:integration`, in two shards.
   - The real-backend Playwright suite: real SPA + real FastAPI process through

@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { startedAt, type CookReview, type ReviewLine } from "./cookSessionApi";
+import {
+  startedAt,
+  type CookEdit,
+  type CookReview,
+  type ReviewLine,
+} from "./cookSessionApi";
 import {
   FreshPortions,
   NEW,
@@ -264,17 +269,20 @@ export function MealCompletion({
     const refused = await cook.complete(parts, {
       review_id: review!.id,
       deduct,
+      // Recording accepts every estimate it is not told to leave, and this screen says which ones it leaves.
       edits: listed(review!)
-        .filter(({ key }) => edits[key])
-        .map(({ key, scope, line }) => ({
-          scope_id: scope,
-          line_id: line.line_id,
-          amount:
-            edits[key].amount === undefined ? null : amountOf(line, edits[key]),
-          skip: !!edits[key].skip,
-          accept_estimate: !!edits[key].accept,
-          note: edits[key].note?.trim() ?? "",
-        })),
+        .filter(({ key, line }) => edits[key] || line.needs_approval)
+        .map(({ key, scope, line }): CookEdit => {
+          const edit = edits[key] ?? NONE;
+          return {
+            scope_id: scope,
+            line_id: line.line_id,
+            amount: edit.amount === undefined ? null : amountOf(line, edit),
+            skip: !!edit.skip,
+            ...(line.needs_approval && { accept_estimate: !!edit.accept }),
+            note: edit.note?.trim() ?? "",
+          };
+        }),
       outputs: review!.scopes.flatMap(({ scope_id, output }) =>
         output && splits[scope_id]
           ? sentOutput(scope_id, splits[scope_id], output)

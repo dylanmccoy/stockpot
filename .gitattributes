@@ -1,2 +1,4 @@
 # Tickets add rows at the same spot. Keep both sides instead of conflicting.
 docs/platform/followups.md merge=union
+# `npm run api:types` writes it. GitHub folds it in a review.
+frontend/src/platform/apiSchema.d.ts linguist-generated

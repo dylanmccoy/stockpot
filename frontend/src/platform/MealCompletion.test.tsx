@@ -174,7 +174,6 @@ test("a review is edited, recorded once and shown as its record", async () => {
           line_id: "butter",
           amount: "80",
           skip: false,
-          accept_estimate: false,
           note: "Cold",
         },
       ],
@@ -184,6 +183,37 @@ test("a review is edited, recorded once and shown as its record", async () => {
   expect(screen.getByRole("region", { name: "Cook record" })).toBeVisible();
   expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
   expect(screen.queryByRole("button", { name: /Abandon|Record/ })).toBeNull();
+});
+
+test("declines an estimate that is not accepted", async () => {
+  const guess = (line_id: string) =>
+    line({ line_id, estimated: true, needs_approval: true, actual: "0" });
+  const { calls, user } = await reviewed({
+    [REVIEW]: review(
+      "r",
+      [guess("butter"), line({ line_id: "exact" })],
+      [guess("butter")],
+    ),
+    [COMPLETE]: done,
+  });
+  await user.click(
+    screen.getByRole("checkbox", { name: /^Accept the estimate .*Dish 2/ }),
+  );
+  await user.click(button("Record this meal"));
+  await screen.findByText(/^The meal is recorded/);
+  expect(sent(calls, COMPLETE)[0].body.edits).toEqual(
+    [
+      ["one", false],
+      ["two", true],
+    ].map(([scope_id, accept_estimate]) => ({
+      scope_id,
+      line_id: "butter",
+      amount: null,
+      skip: false,
+      accept_estimate,
+      note: "",
+    })),
+  );
 });
 
 test("a rounded amount left alone is not an edit", async () => {
@@ -315,7 +345,6 @@ test("a review discarded elsewhere is replaced, with the edits kept", async () =
       line_id: "butter",
       amount: null,
       skip: false,
-      accept_estimate: false,
       note: "Cold",
     },
   ]);

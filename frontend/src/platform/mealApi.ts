@@ -1,4 +1,4 @@
-import type { Document } from "./api";
+import type { Body, Document } from "./api";
 import type { ScaledInput } from "./EngineeringTable";
 import type { ComponentChoice, PlanBatch, PlanExpansion } from "./PlanBatches";
 import type { PreparedBalance } from "./PreparedStock";
@@ -188,12 +188,7 @@ export type Totals = {
   warnings: MealWarning[];
 };
 /** The plan `/meals/preview` works out. Starting a cook session sends it again. */
-export type PreviewBody = {
-  multiplier: string;
-  dishes: MealDish[];
-  meal_id?: string;
-  version?: number;
-};
+export type PreviewBody = Body<"platform_app__meal_plan__Preview">;
 export type MealPreview = Review & {
   /** Null until the plan is ready. */
   plan: Totals | null;

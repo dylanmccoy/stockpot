@@ -1,6 +1,17 @@
+import type { components } from "./apiSchema";
 import { sameValue } from "./draftMerge";
 import type { Amount, Interpretation } from "./IngredientReview";
 import { followSoon, outOfDate, rememberSignIn, tabToken } from "./signIn";
+
+type Schemas = components["schemas"];
+/** What a route takes, by the name of its model on the server. Without the key, which `write` adds. */
+export type Body<Name extends keyof Schemas> = Omit<
+  Schemas[Name],
+  "operation_id"
+>;
+/** What a route replies, by the name of its model on the server. */
+export type Reply<Name extends keyof Schemas> = Schemas[Name];
+
 export type Group = { id: string | null; title: string };
 export type Line = {
   id: string | null;
