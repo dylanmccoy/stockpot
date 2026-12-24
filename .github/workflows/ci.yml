@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Slow suites are split into shards. Each test runs in exactly one of them.
+  # Slow suites are split into shards. Each test runs in exactly one of them,
+  # or by itself in `backend-checks` if it is marked `alone`.
   backend:
     runs-on: ubuntu-latest
     strategy:
