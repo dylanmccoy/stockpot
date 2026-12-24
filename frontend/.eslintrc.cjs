@@ -146,6 +146,7 @@ module.exports = {
     "dist/",
     "node_modules/",
     "coverage/",
+    "src/platform/apiSchema.d.ts", // npm run api:types writes it.
     "*.cjs",
   ],
 };

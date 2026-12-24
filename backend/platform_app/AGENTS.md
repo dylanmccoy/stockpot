@@ -117,6 +117,7 @@ Each module holds one feature's tables, indexes, triggers and seeds.
 
 - Derive user and household from the authenticated actor. Check nested IDs. Use `read_transaction` for a consistent snapshot. Make every new write through [operations.run](operations.py), which checks for a saved reply before the feature checks stale versions and stores it with the effects and observations.
 - Give each new write route a sample in the [write contract](../tests/test_platform_write_contract.py). Refuse a stale edit through [stale.py](stale.py), and list its code there. Every other refusal code is in [refusals.py](refusals.py).
+- After a change to a route or model run `npm run api:types` in `frontend/`. Describe a reply with `responses`, never `response_model`. See the [types of the API](../../docs/platform/implementation.md#types-of-the-api) and [T01](../tests/test_platform_t01.py).
 - Cut a long list short through [lists.py](lists.py).
 - Some tables have one owner. Only the modules listed in the [boundary test](../tests/test_platform_boundaries.py) may name them in SQL.
 - Start every action on a cooking plan with [cook_plan.open_plan](cook_plan.py), and deduct a cook only through [draw_down.take](draw_down.py). See the [rules](../../.scratch/cooking-plan/spec.md#rules).
