@@ -19,6 +19,7 @@ from platform_app import (
     evaluation_namespaces_schema,
     planned_meals_schema,
     training_export_schema,
+    shopping_schema,
 )
 from platform_app.persistence import uid
 
@@ -33,6 +34,7 @@ FEATURES = tuple(module.SCHEMA for module in (
     evaluation_namespaces_schema,
     planned_meals_schema,
     training_export_schema,
+    shopping_schema,
 ))
 
 

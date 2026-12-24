@@ -1,0 +1,309 @@
+"""The household's one shopping list. Anyone in the household can change any item on it.
+
+Each item has its own version, so two people working on different items never meet. An item keeps the
+food ID it was stored with. After a merge it is shown with the food in use, and undoing the merge gives
+its own food back.
+
+`requirement_ids` holds one object for each thing the item covers in its recipe's revision. `path` lists
+the linked uses that lead there, and is empty for the recipe's own lines:
+
+    {"path": [], "requirement_id": "r"}   one need of an ingredient
+    {"path": [], "ingredient_id": "i"}    an ingredient line that nobody could read
+    {"path": ["use"]}                     what a linked recipe makes
+
+A bought item is a record of the past. It cannot change, and no food merge asks about it.
+"""
+from datetime import datetime, timezone
+import json
+from typing import Annotated, Literal, get_args
+
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+from platform_app import food_redirects, groceries, operations
+from platform_app.catalog import visible
+from platform_app.database import one, read_transaction
+from platform_app.food_uses import EDITABLE, PINNED, Pick, Use
+from platform_app.lists import capped
+from platform_app.observations import Observation, record
+from platform_app.persistence import encode, execute, uid
+from platform_app.refusals import refuse
+from platform_app.stale import stale_edit
+
+# Why an item is on the list. Saved items keep these words, so only add to them.
+Reason = Literal["typed", "recipe", "ran_out", "buy_soon", "usual", "buy_too"]
+BOUGHT_LIMIT = 100
+# What to buy, apart from its name. Changing any of it by hand marks the item as edited.
+WANTED = ("food_id", "amount", "unit", "package_size", "packages")
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+Unit = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+
+
+class Model(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class Operation(Model):
+    operation_id: str = Field(min_length=1, max_length=128)
+
+
+class Buy(Model):
+    """What to buy. The amounts are checked by `_settled`."""
+    food_id: str | None = Field(default=None, min_length=1, max_length=128)
+    amount: str | None = Field(default=None, max_length=200)
+    unit: Unit | None = None
+    package_size: str | None = Field(default=None, max_length=200)
+    packages: int | None = Field(default=None, ge=1, le=1000000)
+
+
+class Item(Buy):
+    name: Name
+
+
+class Add(Operation):
+    items: list[Item] = Field(min_length=1, max_length=100)
+
+
+class Versioned(Operation):
+    version: int = Field(ge=1)
+
+
+class Change(Versioned, Buy):
+    """Only the fields that are sent change. A null clears one, but an item always has a name."""
+    name: Name = ""
+
+
+def _settled(wanted, shown=None):
+    """What to buy as it is stored, or a refusal of values that do not fit together. The exact amounts `shown` can be sent back."""
+    if wanted["packages"] is not None and wanted["package_size"] is None:
+        raise HTTPException(422, "A package count requires a package size")
+    if wanted["package_size"] is not None and not wanted["unit"]:
+        raise HTTPException(422, "A package size requires a unit")
+    return {**wanted, **{name: str(groceries.positive(wanted[name], shown and shown[name])) for name in ("amount", "package_size")
+                         if wanted[name] is not None}}
+
+
+def _food_in_use(c, household, redirects, food):
+    """The food that a sent ID stands for now. Another household's food does not exist here."""
+    if food is None:
+        return None
+    visible(c, "foods", food, household)
+    return food_redirects.resolve(redirects, food)
+
+
+def _show(c, household, rows):
+    """Items as every route shows them, each with the food in use now."""
+    redirects = food_redirects.saved(c, household)
+    live = {row["food_id"]: food_redirects.resolve(redirects, row["food_id"]) for row in rows if row["food_id"]}
+    foods = {row["id"]: {"id": row["id"], "name": row["name"], "category": {
+        "id": row["category_id"], "name": row["category"]} if row["category_id"] else None} for row in execute(
+        c, """SELECT f.id,f.name,f.category_id,k.name AS category FROM foods f LEFT JOIN food_categories k ON k.id=f.category_id
+            WHERE f.id IN (SELECT value FROM json_each(:ids))""", ids=encode(sorted({*live.values()}))).mappings()}
+    return [{
+        "id": row["id"], "version": row["version"], "name": row["name"], "food": foods[live[row["food_id"]]] if row["food_id"] else None,
+        **{name: row[name] for name in ("amount", "unit", "state", "basis", "package_size", "packages")},
+        **{name: bool(row[name]) for name in ("amount_edited", "food_edited", "uncertain", "optional")},
+        "recipe": {"id": row["recipe_id"], "revision_id": row["revision_id"], "title": row["title"]} if row["recipe_id"] else None,
+        **{name: row[name] for name in ("added_from", "added_by", "added_at", "ticked_by", "ticked_at", "received_purchase_id",
+                                        "received_by", "received_at", "received_amount", "received_unit")}} for row in rows]
+
+
+def _rows(c, household, narrowed, **values):
+    """Stored items with the names of people and recipes. `narrowed` is always a constant from this module."""
+    return execute(c, """SELECT i.*, a.username AS added_by, t.username AS ticked_by, b.username AS received_by,
+            json_extract(v.document,'$.title') AS title FROM shopping_items i JOIN users a ON a.id=i.added_by
+        LEFT JOIN users t ON t.id=i.ticked_by LEFT JOIN users b ON b.id=i.received_by LEFT JOIN revisions v ON v.id=i.revision_id
+        WHERE i.household_id=:h AND """ + narrowed, h=household, **values).mappings().all()
+
+
+def read(c, actor):
+    """Everything still to buy in the order it was added, and what was bought last."""
+    household = actor["household_id"]
+    # Items added together share a time, and the row number keeps the order they were sent in.
+    still = _rows(c, household, "i.received_at IS NULL ORDER BY i.added_at,i.rowid")
+    bought = _rows(c, household, "i.received_at IS NOT NULL ORDER BY i.received_at DESC,i.rowid DESC LIMIT :limit", limit=BOUGHT_LIMIT + 1)
+    return {"items": _show(c, household, still), **capped("bought_items", _show(c, household, bought), BOUGHT_LIMIT)}
+
+
+def _items(c, actor, identities):
+    """These items as shown, in the order they were added."""
+    household = actor["household_id"]
+    return _show(c, household, _rows(c, household, "i.id IN (SELECT value FROM json_each(:ids)) ORDER BY i.rowid", ids=encode(identities)))
+
+
+def add(c, actor, wanted, operation_id, *, added_from):
+    """Put items on the list, in this order, and return them as shown."""
+    if added_from not in get_args(Reason):
+        raise HTTPException(422, "Unknown reason for adding an item")
+    household, now, added = actor["household_id"], datetime.now(timezone.utc).isoformat(), []
+    redirects = food_redirects.saved(c, household)
+    for each in wanted:
+        stored = _settled({**each, "food_id": _food_in_use(c, household, redirects, each["food_id"])})
+        identity = uid()
+        execute(c, """INSERT INTO shopping_items(id,household_id,version,added_by,added_at,added_from,name,food_id,amount,unit,
+                package_size,packages) VALUES (:id,:h,1,:actor,:now,:added_from,:name,:food_id,:amount,:unit,:package_size,:packages)""",
+            id=identity, h=household, actor=actor["id"], now=now, added_from=added_from, **stored)
+        _observe(c, actor, operation_id, "added", identity, {**stored, "added_from": added_from})
+        added.append(identity)
+    return _items(c, actor, added)
+
+
+def _observe(c, actor, operation_id, what, identity, item, changed=None):
+    """One event for each item, without its name. An observation outlives a recipe, so it holds none of its words."""
+    action = "shopping.item_" + what
+    kept = {name: item[name] for name in (*WANTED, "added_from")}
+    record(c, operation_id, f"{action}.{identity}", Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc), action=action, source=identity,
+        revision=None, result=encode(kept), context={"changed": encode(changed)} if changed else None, choice="deliberate"))
+
+
+def _open(c, actor, identity, version):
+    """One stored item that can still change, or a refusal."""
+    row = one(c, "SELECT * FROM shopping_items WHERE id=:id AND household_id=:h", id=identity, h=actor["household_id"])
+    if not row:
+        raise HTTPException(404, "Shopping item not found")
+    if row["version"] != version:
+        raise stale_edit("shopping_item_changed", "This item changed. Reload the list before you change it.", version=row["version"])
+    if row["received_at"] is not None:
+        raise refuse(409, "already_bought", "This item was bought. Undo the purchase before you change it.")
+    return row
+
+
+def _recipes(items):
+    """The recipes these items name, whose removal must erase the saved reply."""
+    return list(dict.fromkeys(item["recipe"]["id"] for item in items if item["recipe"]))
+
+
+def add_typed(engine, actor, payload):
+    def change(c):
+        items = [item.model_dump() for item in payload.items]
+        return {"items": add(c, actor, items, payload.operation_id, added_from="typed")}
+
+    return operations.run(engine, actor, payload.operation_id, "shopping.add", operations.sent(payload), change,
+                          about=lambda reply: _recipes(reply["items"]))
+
+
+def _write(engine, actor, identity, payload, action, change):
+    """Change one item that is still open and as the client read it."""
+    def checked(c):
+        return change(c, _open(c, actor, identity, payload.version))
+
+    return operations.run(engine, actor, payload.operation_id, "shopping." + action, operations.sent(payload, item_id=identity),
+                          checked, about=lambda reply: _recipes([reply]) if "recipe" in reply else [])
+
+
+def update(engine, actor, identity, payload):
+    def change(c, row):
+        household, sent = actor["household_id"], payload.model_dump(exclude_unset=True, include={"name", *WANTED})
+        if "food_id" in sent:
+            redirects = food_redirects.saved(c, household)
+            food = _food_in_use(c, household, redirects, sent["food_id"])
+            # The client sends the food it was shown. When that is still this item's food, the item keeps its own ID.
+            sent["food_id"] = row["food_id"] if food and food == _food_in_use(c, household, redirects, row["food_id"]) else food
+        stored = _settled({name: sent.get(name, row[name]) for name in ("name", *WANTED)}, shown=row)
+        changed = [name for name in ("name", *WANTED) if stored[name] != row[name]]
+        if changed:
+            # What was said of the state and package belongs to the food that was there.
+            kept = {name: "" if "food_id" in changed else row[name] for name in ("state", "basis")}
+            execute(c, """UPDATE shopping_items SET name=:name,food_id=:food_id,amount=:amount,unit=:unit,package_size=:package_size,
+                    packages=:packages,state=:state,basis=:basis,amount_edited=:amount_edited,food_edited=:food_edited,version=version+1 WHERE id=:id""",
+                id=identity, **stored, **kept, amount_edited=int(row["amount_edited"] or changed != ["name"]),
+                food_edited=int(row["food_edited"] or "food_id" in changed))
+            _observe(c, actor, payload.operation_id, "changed", identity, {**row, **stored}, changed)
+        return _items(c, actor, [identity])[0]
+
+    return _write(engine, actor, identity, payload, "change", change)
+
+
+def tick(engine, actor, identity, payload, ticked):
+    def change(c, row):
+        if ticked != (row["ticked_at"] is not None):
+            execute(c, "UPDATE shopping_items SET ticked_by=:by,ticked_at=:at,version=version+1 WHERE id=:id", id=identity,
+                    by=actor["id"] if ticked else None, at=datetime.now(timezone.utc).isoformat() if ticked else None)
+            _observe(c, actor, payload.operation_id, "ticked" if ticked else "unticked", identity, row)
+        return _items(c, actor, [identity])[0]
+
+    return _write(engine, actor, identity, payload, "tick" if ticked else "untick", change)
+
+
+def remove(engine, actor, identity, payload):
+    def change(c, row):
+        execute(c, "DELETE FROM shopping_items WHERE id=:id", id=identity)
+        _observe(c, actor, payload.operation_id, "removed", identity, row)
+        return {"id": identity, "deleted": True}
+
+    return _write(engine, actor, identity, payload, "remove", change)
+
+
+# The recipes and foods that items name
+
+
+def of_recipe(c, recipe_id):
+    """The items, also bought ones, that were added for this recipe."""
+    return execute(c, "SELECT id FROM shopping_items WHERE recipe_id=:id ORDER BY id", id=recipe_id).scalars().all()
+
+
+def forget_recipe(c, recipe_id):
+    """Keep the items of a recipe that is being removed, with their words, but not what they were for."""
+    execute(c, """UPDATE shopping_items SET recipe_id=NULL,revision_id=NULL,requirement_ids=NULL,version=version+1
+        WHERE recipe_id=:id""", id=recipe_id)
+
+
+def naming(c, household, wanted):
+    """Every item with a wanted food. A bought one will not be bought again, so it picks nothing."""
+    for row in execute(c, "SELECT * FROM shopping_items WHERE household_id=:h ORDER BY added_at DESC,id", h=household).mappings():
+        if row["food_id"] in wanted:
+            still = row["received_at"] is None
+            yield Use("shopping_item", EDITABLE if still else PINNED, row["id"], row["name"], version=row["version"],
+                      uses=[{"field": "food_id", "wording": row["name"], "id": row["food_id"]}], picks=_picks(row) if still else [])
+
+
+def _picks(row):
+    """What an item's recipe asked for. Nobody asked for a typed item, and an unread line names no food.
+
+    A food chosen by hand need not fit the recipe, so it is not measured against it.
+    """
+    if row["food_edited"]:
+        return []
+    return [Pick(row["food_id"], row["revision_id"], each.get("requirement_id"), path=tuple(each["path"]))
+            for each in json.loads(row["requirement_ids"] or "[]") if "ingredient_id" not in each]
+
+
+def assign(c, household, identity, food):
+    """Make one item about the other food of a split."""
+    execute(c, "UPDATE shopping_items SET food_id=:food,version=version+1 WHERE id=:id AND household_id=:h",
+            food=food, id=identity, h=household)
+
+
+def parted(c, household, foods):
+    """These foods are their own again, so an open item with one shows another food than it did. Older reads are out of date."""
+    execute(c, """UPDATE shopping_items SET version=version+1 WHERE household_id=:h AND received_at IS NULL
+        AND food_id IN (SELECT value FROM json_each(:foods))""", h=household, foods=encode(foods))
+
+
+def install(app, authenticate, engine):
+    @app.get("/api/shopping-list")
+    def shopping_list(actor=Depends(authenticate)):
+        with read_transaction(engine) as c:
+            return read(c, actor)
+
+    @app.post("/api/shopping-list/items", status_code=201)
+    def add_items(payload: Add, actor=Depends(authenticate)):
+        return add_typed(engine, actor, payload)
+
+    @app.patch("/api/shopping-list/items/{item_id}")
+    def change_item(item_id: str, payload: Change, actor=Depends(authenticate)):
+        return update(engine, actor, item_id, payload)
+
+    @app.post("/api/shopping-list/items/{item_id}/tick")
+    def tick_item(item_id: str, payload: Versioned, actor=Depends(authenticate)):
+        return tick(engine, actor, item_id, payload, True)
+
+    @app.post("/api/shopping-list/items/{item_id}/untick")
+    def untick_item(item_id: str, payload: Versioned, actor=Depends(authenticate)):
+        return tick(engine, actor, item_id, payload, False)
+
+    @app.delete("/api/shopping-list/items/{item_id}")
+    def remove_item(item_id: str, payload: Versioned, actor=Depends(authenticate)):
+        return remove(engine, actor, item_id, payload)

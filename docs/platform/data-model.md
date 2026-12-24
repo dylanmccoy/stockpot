@@ -61,6 +61,7 @@ The table below adds eight later ones. The owner map covers the rest.
 | `stock_changes` | — | `stock_schema.py` | Ordered before/after ledger with reversal links |
 | `grocery_lists` | — | `grocery_schema.py` | Household list and decisions, owned by a recipe revision with its plan version, or by one `grocery_meals` row |
 | `grocery_meals`, `grocery_meal_revisions` | `grocery_meal_revisions_revision` | `grocery_schema.py` | The dinner a meal list was made for, frozen, and every recipe revision it uses |
+| `shopping_items` | `shopping_items_household`, `shopping_items_recipe` | `shopping_schema.py` | One thing on the household’s shopping list, with its own version, why it is there, who ticked it and what was bought ([H07](tickets/H07.md#the-table)) |
 | `purchase_defaults` | — | `grocery_schema.py` | Versioned package size by food and bucket |
 | `cook_plans` | — | `cook_plan.py` | Personal recipe revision, version and working choices |
 | `cook_reviews` | — | `cook_records.py` | Actor's frozen plan and stock review |

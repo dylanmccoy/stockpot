@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException as AnyHTTPException
 from platform_app.database import CountCommits, is_busy, request_committed
 
 Code = Literal[
+    "already_bought",
     "already_closed",
     "already_exists",
     "busy",
