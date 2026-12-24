@@ -306,8 +306,8 @@ function Visit({
     draft.discard();
     clearDraft();
   }
-  /** Resolves to the saved recipe only when `stay` kept the editor open on it. */
-  async function save(stay = false) {
+  /** Refuses while the editor holds text that is not in the draft and would be lost. */
+  function checkOpenText() {
     if (window.document.querySelector("[data-ingredient-review-open]")) {
       throw new Error(
         "Apply or cancel the open ingredient review before saving.",
@@ -316,6 +316,10 @@ function Visit({
     if (window.document.querySelector("[data-pasted-lines]")) {
       throw new Error("Insert or cancel the pasted lines before saving.");
     }
+  }
+  /** Resolves to the saved recipe only when `stay` kept the editor open on it. */
+  async function save(stay = false) {
+    checkOpenText();
     let outcome: Awaited<ReturnType<typeof draft.save>>;
     try {
       outcome = await draft.save();
@@ -543,7 +547,12 @@ function Visit({
                     dirty={!!current && draft.changed}
                     awaitingReview={!!draft.latest}
                     onSave={saveAndStay}
-                    onRun={run}
+                    onRun={(action) =>
+                      run(async () => {
+                        checkOpenText();
+                        await action();
+                      })
+                    }
                     onPromoted={promoted}
                     onReload={() => void run(reloadParent)}
                   />
