@@ -139,7 +139,7 @@ say that it cannot read a line. It may never show another amount or drop one sil
 
 [Hypothesis](https://hypothesis.readthedocs.io) tries a rule on 200 cases and reduces a failure to the smallest one. Copy a property from [T02](../../backend/tests/test_platform_t02.py), or the flour balance in [exact amounts](../../backend/tests/test_platform_exact_amounts.py) for actions in a row.
 
-- **Use it** when one sentence is true for every input, such as “scaling twice is scaling once”. Use plain examples when each input has an answer of its own, and when all inputs fit in a loop.
+- **Use it** when one sentence is true for every input, such as “scaling twice is scaling once”. Use plain examples when each input has an answer of its own, and a loop when all inputs fit in one, because 200 cases miss some of a long list.
 - **Check it** · Break the rule in the code on purpose and see the property fail. Then restore the code.
 - **Same cases every time** · [conftest.py](../../backend/tests/conftest.py) sets that up, so a failure in CI repeats on your machine. Editing a property gives it other cases. A new version of Hypothesis may too, so its version is pinned.
 - **Search by hand** after you change the code under a rule. This tries 5,000 new cases of each property on every run. Name the file, because a property with a count of its own, such as the flour balance, keeps it.
@@ -149,7 +149,7 @@ say that it cannot read a line. It may never show another amount or drop one sil
   ```
 
 - **When a case fails** · Write the case after `Failing test case` as an ordinary test with a name and the right answer, beside the property. Do it before the fix, because later cases may never hit it again. For an ingredient line, use the [everyday lines](#ingredient-lines) instead if every stage should follow it.
-- **When you cannot fix it now** · Log a gap with that case. Mark the test `xfail(strict=True)` with the gap's ID and keep the case out of the property with `assume`. The fix then fails the test until both are gone.
+- **When you cannot fix it now** · Log a gap with that case. Mark the test `xfail(strict=True)` with the gap's ID and keep the case out of the property with `assume`. Once it is fixed the marked test fails, which says to take both away.
 
 ### Reference weights
 
