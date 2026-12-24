@@ -23,7 +23,14 @@ def install(app, authenticate, engine):
             foods = execute(c, """SELECT * FROM foods WHERE id IN (SELECT value FROM json_each(:ids)) ORDER BY name,id""",
                             ids=encode([food_redirects.resolve(tracking.redirects, food) for food in named])).mappings()
             held, sizes = {}, {}
-            for row in stock.balances(c, h, redirects=tracking.redirects):
+            balances = stock.balances(c, h, redirects=tracking.redirects)
+            levels = stock.levels(c, h, [row for row in balances if row["unit"] != "presence"], tracking.redirects)
+
+            def level_of(row):
+                level = levels.get((row["food_id"], row["unit"], row["state"], row["basis"]))
+                return None if level is None else float(level)
+
+            for row in balances:
                 held.setdefault(row["food_id"], []).append(row)
             for (food, *_), row in sorted(groceries.defaults(c, h).items()):
                 sizes.setdefault(food, []).append({name: row[name] for name in ("unit", "state", "basis", "size", "version")})
@@ -31,7 +38,7 @@ def install(app, authenticate, engine):
             for food in foods:
                 mode, origin, _ = stock.setting(c, h, food["id"], tracking)
                 rows = held.get(food["id"], [])
-                active = [r for r in rows if (r["unit"] == "presence") == (mode == "presence")]
+                active = [{**r, "level": level_of(r)} for r in rows if (r["unit"] == "presence") == (mode == "presence")]
                 if mode not in ("quantity", "presence"):
                     active = []
                 current = [r for r in active if not r["stale"]]
@@ -43,7 +50,7 @@ def install(app, authenticate, engine):
                     states = set()
                 if mode in ("quantity", "presence") and (not current or any(r["stale"] for r in active)):
                     states.add("unknown")
-                visible = view == "all" or (view == "available" and bool(states & {"available", "low"})) or view in states
+                visible = view == "all" or (view == "available" and bool(states & {*stock.ON_HAND, "low"})) or view in states
                 if visible:
                     result.append(dict(id=food["id"], name=food["name"], form=food["form"], category_id=food["category_id"],
                                        mode=mode, origin=origin, balances=active, states=sorted(states),
