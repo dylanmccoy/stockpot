@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `4838cc9`, **94 of 149 tickets merged**. None is in progress, 48 tickets are planned and seven are deferred. **[H02](H02.md), [B03A](B03A.md), [B07](B07.md), [U03A](U03A.md), [U04A](U04A.md), [T04](T04.md), [T05](T05.md), [T06](T06.md), [T01](T01.md) and [T02](T02.md) are ready.**
+At `origin/main` `0903976`, **95 of 149 tickets merged**. None is in progress, 47 tickets are planned and seven are deferred. **[H03](H03.md), [B03A](B03A.md), [B07](B07.md), [U03A](U03A.md), [U04A](U04A.md), [T04](T04.md), [T05](T05.md), [T06](T06.md), [T01](T01.md) and [T02](T02.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -178,7 +178,7 @@ Dylan will use only the platform, as soon as it is ready. These tickets cover wh
 | [H05 — Keep a picture with each recipe](H05.md) | E03B1, P05, P06 | Merged · #360 · `d8c6cba` |
 | [H06 — Plan a meal for a day](H06.md) | E05B, E07A, E09A, P06 | Merged · #368 · `0c1eeae` |
 | [H07 — Keep one household shopping list](H07.md) | E05C, P13B2, P06 | Merged · #370 · `1299e4f` |
-| [H02 — Protect real records](H02.md) | H01, P13B2, P23A3, H05, H06, H07, B01, B12 | Planned |
+| [H02 — Protect real records](H02.md) | H01, P13B2, P23A3, H05, H06, H07, B01, B12 | Merged · #393 · `0903976` |
 | [H03 — Prepare the household deployment](H03.md) | H02, R01A | Planned |
 | [H08 — Add missing food from a recipe](H08.md) | H07 | Merged · #383 · `34664e4` |
 | [H09 — Put bought items in stock](H09.md) | H07 | Merged · #384 · `626d384` |
