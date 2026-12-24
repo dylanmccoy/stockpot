@@ -91,6 +91,11 @@ _Avoid_: restore for bringing back an archived recipe
 To return an archived recipe to the library.
 _Avoid_: restore
 
+**Picture**:
+What stands for a recipe on screen: one uploaded photo or one chosen drawing. It
+belongs to the recipe, not to a revision. With neither, the app draws the dish itself.
+_Avoid_: image (that is an uploaded page of recipe text)
+
 **Variant**:
 An independently editable recipe descended from a particular revision.
 _Avoid_: fork

@@ -69,6 +69,10 @@ def full(tmp_path_factory):
             method, url = route.split(" ")
             response = client.request(method, url.format(**values), json={"operation_id": "key", **body})
             assert response.is_success, (route, response.text)
+        # A drawing leaves the columns of a photo empty, and an upload is no sample.
+        client = instance.register("photographer")
+        tokens.append(client.headers["Authorization"])
+        Kitchen(client, None).photo(fixtures.recipe(client))
     return path, tokens
 
 

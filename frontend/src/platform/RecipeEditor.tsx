@@ -223,7 +223,7 @@ export function RecipeEditor({
             </div>
           ))}
           {paste === field ? (
-            <div>
+            <div data-pasted-lines={lines.trim() ? "true" : undefined}>
               <label>
                 One item per line
                 <textarea

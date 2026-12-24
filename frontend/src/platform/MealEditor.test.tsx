@@ -1610,6 +1610,100 @@ test("two dishes of one recipe share no control name", async () => {
   }
 });
 
+const stockedMash = () => {
+  const supply = {
+    unit: "ml",
+    needed: "200",
+    stored: "0",
+    bought: "0",
+    made: "200",
+    unresolved: "0",
+    held: "0",
+    sourcing: "make",
+    stock_amount: null,
+    coverage: "short",
+    review: [],
+    food: { id: "f", name: "Broth" },
+    recorded: [],
+  };
+  return worked({ dishes: [linkedMash({ supply })] });
+};
+const brothBox = (name: string) =>
+  screen.findByRole("textbox", {
+    name: name + " Broth in dish 2: Mash (ml)",
+  });
+const brothChoice = {
+  path: ["u"],
+  revision_id: "broth-1",
+  output_id: "o",
+  separate: false,
+  selections: {},
+  measurement_context: "",
+};
+
+test.each([
+  ["From stock for", "stock_amount"],
+  ["Extra to make for", "extra_amount"],
+])("%s takes an amount exactly as it is typed", async (label, field) => {
+  totals = stockedMash;
+  const view = await openDinner();
+  await click(view, "Show totals");
+  const box = await brothBox(label);
+  for (const text of ["80", "2.5", "1/2", "12/5", "100/3", "1/16", "3/10"]) {
+    await view.user.clear(box);
+    for (let i = 0; i < text.length; i++) {
+      await view.user.type(box, text[i]);
+      expect(box).toHaveValue(text.slice(0, i + 1));
+    }
+  }
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  expect(writes()[0].body.dishes[1].component_choices).toEqual([
+    { ...brothChoice, [field]: "3/10" },
+  ]);
+});
+
+test("a cleared stock amount goes back to automatic", async () => {
+  totals = stockedMash;
+  meals[0].dishes[1].component_choices = [
+    { ...brothChoice, stock_amount: "80" },
+  ];
+  const view = await openDinner();
+  await click(view, "Show totals");
+  const box = await brothBox("From stock for");
+  expect(box).toHaveValue("80");
+  await view.user.clear(box);
+  expect(box).toHaveValue("");
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  const [choice] = writes()[0].body.dishes[1].component_choices;
+  expect(choice.stock_amount).toBeUndefined();
+});
+
+test("a saved stock fraction shows as a decimal and stays exact until it is edited", async () => {
+  totals = stockedMash;
+  const saved = {
+    ...brothChoice,
+    stock_amount: "59147/250",
+    extra_amount: "5/2",
+  };
+  meals[0].dishes[1].component_choices = [saved];
+  const view = await openDinner();
+  await click(view, "Show totals");
+  const stock = await brothBox("From stock for");
+  const extra = await brothBox("Extra to make for");
+  expect(stock).toHaveValue("236.588");
+  expect(extra).toHaveValue("2.5");
+  await view.user.type(extra, "5");
+  expect(extra).toHaveValue("2.55");
+  expect(stock).toHaveValue("236.588");
+  await click(view, "Save meal");
+  await screen.findByText("Meal saved.");
+  expect(writes()[0].body.dishes[1].component_choices).toEqual([
+    { ...saved, extra_amount: "2.55" },
+  ]);
+});
+
 const linkedChoice = (path: string) => ({
   path: [path],
   revision_id: "broth-1",

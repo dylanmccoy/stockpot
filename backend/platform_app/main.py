@@ -32,6 +32,7 @@ from platform_app import (
     prompt_exchange_routes,
     qualification,
     queue_client,
+    recipe_pictures,
     recipe_routes,
     recognition_routes,
     refusals,
@@ -53,6 +54,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     authenticate = account_routes.install(app, engine, registration_code, clock)
     # Each feature module registers its own routes. Add a feature with one line here.
     recipe_routes.install(app, authenticate, engine)
+    recipe_pictures.install(app, authenticate, engine)
     preference_routes.install(app, authenticate, engine)
     measurement_routes.install(app, authenticate, engine)
     promotion.install(app, authenticate, engine)
