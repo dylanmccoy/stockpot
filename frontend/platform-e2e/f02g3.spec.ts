@@ -14,6 +14,8 @@ type Probe = {
   hold: string;
   fail: boolean;
   held: number;
+  /** Requests the server has not answered yet. */
+  asking: number;
   let_go: () => void;
   /** Ends every wait for a first reply that is still running. */
   expire: () => void;
@@ -48,6 +50,7 @@ function install([controls, limit]: [string, number]) {
     hold: "",
     fail: false,
     held: 0,
+    asking: 0,
     places: {},
     clicked: [],
     read: { press: "", click: "" },
@@ -78,7 +81,8 @@ function install([controls, limit]: [string, number]) {
   }) as typeof window.clearTimeout;
   window.fetch = async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
-    const reply = await real(input, init);
+    probe.asking++;
+    const reply = await real(input, init).finally(() => probe.asking--);
     if (probe.hold && new RegExp(probe.hold).test(url)) {
       probe.held++;
       await new Promise<void>((go) => waiting.push(go));
@@ -291,6 +295,14 @@ const frames = (page: Page) =>
         next();
       }),
   );
+/** Until every reply that nothing holds is on the page, so that only the held one can move it. */
+const settled = (page: Page) =>
+  expect
+    .poll(async () => {
+      await frames(page);
+      return page.evaluate(() => window.probe.asking);
+    })
+    .toBe(0);
 /** Every control that was ever in more than one place. */
 const moved = (page: Page) =>
   page.evaluate(() =>
@@ -357,6 +369,7 @@ for (const width of WIDTHS)
             await expect(history(page)).toBeHidden();
             await page.evaluate(() => window.probe.expire());
             await expect(history(page)).toBeVisible();
+            await settled(page);
             await plan.evaluate((node) =>
               node.scrollIntoView({ block: "center", behavior: "instant" }),
             );

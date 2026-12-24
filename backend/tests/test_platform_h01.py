@@ -738,6 +738,7 @@ def test_every_write_answers_busy_and_saves_nothing(installed, route):
 
     def send():
         return installed.alice.request(method, path.format(**values), json={"operation_id": "key", **body})
+    installed.alice.get("/api/account")  # The first use on a new UTC day renews the sign-in, which is a commit of its own.
     start = installed.dump()
     home = fixtures.Platform(engine.url.database, installed.app, None)
     with impatient(engine), locked(home):
