@@ -161,10 +161,14 @@ def _checked(edits, reviewed):
         line = reviewed[key]
         if edit.amount is not None:
             draw_down.quantity(edit.amount, *([Fraction(line["requested"])] if line["requested"] else []))
-        approves = edit.accept_estimate and "accept_estimate" in edit.model_fields_set
-        if line["available"] is None and (edit.amount is not None or edit.skip or approves):
+        if line["available"] is None and (edit.amount is not None or edit.skip or _accepts(edit)):
             raise HTTPException(422, "Nothing can be taken from stock for this line")
     return found
+
+
+def _accepts(edit):
+    """Whether the cook accepted the estimate of this very line, and not only pressed Done."""
+    return edit.accept_estimate and "accept_estimate" in edit.model_fields_set
 
 
 def complete(engine, actor, identity, payload, clock):
@@ -258,9 +262,12 @@ def _recorded(line, edit, deducted):
 
 
 def _decided(edits, reviewed):
-    """The lines the cook changed or answered an estimate of, not only sent back or accepted with Done."""
+    """The lines the cook changed or accepted an estimate of, not only sent back or accepted with Done.
+
+    Leaving an estimate out is weak evidence. A screen can send that for each one nobody touched.
+    """
     return {key for key, edit in edits.items() if edit.skip or edit.note
-            or reviewed[key]["needs_approval"] and "accept_estimate" in edit.model_fields_set
+            or reviewed[key]["needs_approval"] and _accepts(edit)
             or edit.amount is not None and Fraction(edit.amount) != Fraction(reviewed[key]["requested"])}
 
 

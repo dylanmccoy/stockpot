@@ -174,7 +174,6 @@ test("a review is edited, recorded once and shown as its record", async () => {
           line_id: "butter",
           amount: "80",
           skip: false,
-          accept_estimate: false,
           note: "Cold",
         },
       ],
@@ -346,7 +345,6 @@ test("a review discarded elsewhere is replaced, with the edits kept", async () =
       line_id: "butter",
       amount: null,
       skip: false,
-      accept_estimate: false,
       note: "Cold",
     },
   ]);

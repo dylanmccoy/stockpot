@@ -424,7 +424,8 @@ export type CookEdit = {
   line_id: string;
   amount: string | null;
   skip: boolean;
-  accept_estimate: boolean;
+  /** Only for a line that needs approval. Left out, an estimate is taken. */
+  accept_estimate?: boolean;
   note: string;
 };
 

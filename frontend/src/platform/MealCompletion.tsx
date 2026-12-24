@@ -274,7 +274,7 @@ export function MealCompletion({
             line_id: line.line_id,
             amount: edit.amount === undefined ? null : amountOf(line, edit),
             skip: !!edit.skip,
-            accept_estimate: !!edit.accept,
+            ...(line.needs_approval && { accept_estimate: !!edit.accept }),
             note: edit.note?.trim() ?? "",
           };
         }),

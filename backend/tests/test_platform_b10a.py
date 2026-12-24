@@ -596,7 +596,22 @@ def test_done_accepts_the_listed_estimates(platform):
     assert taken(finish_with("skipped", (0, {"skip": True})))[:2] == ("0", False)
     assert balance(client) == [("700", True)]
     told_apart = [event["choice"] for key, event in events(platform, "cook.consume") if key.endswith(lines(declined)[0]["line_id"] + '"]')]
-    assert told_apart == ["passive", "deliberate", "deliberate", "deliberate", "deliberate"]
+    assert told_apart == ["passive", "passive", "deliberate", "deliberate", "deliberate"]
+
+
+def test_a_trusted_estimate_can_be_declined(platform):
+    client = platform.register()
+    count(client, BUTTER, "100")
+    assert client.post("/api/preferences/trusted-estimates", json={"operation_id": "trust", "enabled": True}).is_success
+    first, second = cook(client, "Range", ranged()), cook(client, "Exact", butter("30"))
+    session = cook_session(client, [dish_of(first, id="range"), dish_of(second, id="exact")])
+    shown = review(client, session)
+    assert [(lines(shown, scope)[0]["taken"], lines(shown, scope)[0]["needs_approval"]) for scope in ("range", "exact")] == [
+        ("60", False), ("30", False)]
+    record = finished(client, session, shown, edits=[change(shown, 0, scope, accept_estimate=False) for scope in ("range", "exact")])
+    assert [(lines(record, scope)[0]["actual"], lines(record, scope)[0]["reason"]) for scope in ("range", "exact")] == [
+        ("0", "Estimate not approved"), ("30", "Deducted")]
+    assert balance(client) == [("70", False)]
 
 
 def test_a_review_shows_what_done_takes(platform):

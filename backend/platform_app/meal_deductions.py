@@ -371,8 +371,8 @@ def propose(connection, actor, found):
 def deduct(connection, actor, found, reviewed, edits, *, operation_id, reason):
     """Take every line from stock as the cook edited it, and return the effect of each by line.
 
-    `reviewed` is what `propose` showed, and stock has not changed since. Its estimates are approved, unless an edit
-    declines one. So a line that needed no approval then can only meet an estimate of a line before it.
+    `reviewed` is what `propose` showed, and stock has not changed since. Every estimate is approved, also one that a line
+    before it left, unless an edit declines it. That holds for a household that trusts estimates too.
     """
     return _take(connection, actor, found, edits, operation_id, reason, reviewed)
 
@@ -403,9 +403,12 @@ def _taken(connection, actor, line, edit, operation_id, reason, needs_approval=N
     estimated = view["estimated"] or any(balance["estimated"] for balance, _ in held)
     if needs_approval is None:
         needs_approval = estimated and not trusted_estimates(connection, actor["household_id"])["enabled"]
+    declined = approving and bool(edit) and not edit.accept_estimate and estimated
+    # A trusted estimate needs no approval, so declining one leaves the line out.
+    skip = bool(edit and edit.skip) or declined and not needs_approval
     effect = _effect(connection, actor, line.row, draw_down.Edit(
-        requirement_id=line.row["requirement_id"], amount=edit.amount if edit else None, skip=bool(edit and edit.skip),
-        accept_estimate=not needs_approval or approving and (not edit or edit.accept_estimate)), operation_id, reason)
+        requirement_id=line.row["requirement_id"], amount=edit.amount if edit else None, skip=skip,
+        accept_estimate=not needs_approval or approving and not declined), operation_id, reason)
     available = sum((Fraction(balance["value"]) * factor for balance, factor in held), Fraction())
     unused = _unused(connection, actor, line.row) if available < Fraction(effect["requested"]) else []
     if unused and effect["reason"] == draw_down.LIMITED:
@@ -414,7 +417,7 @@ def _taken(connection, actor, line, edit, operation_id, reason, needs_approval=N
             "available": str(available),
             "on_hand": [balance for balance, _ in held], "unused": unused, "needs_approval": needs_approval,
             "actual": effect["actual"], "changes": [_change(connection, actor, change) for change in effect["changes"]],
-            "reason": "Skipped by the cook" if edit and edit.skip else effect["reason"]}
+            "reason": "Skipped by the cook" if edit and edit.skip else "Estimate not approved" if skip else effect["reason"]}
 
 
 def _on_hand(connection, actor, row):
