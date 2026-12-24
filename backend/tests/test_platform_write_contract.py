@@ -75,6 +75,8 @@ UNKEYED = {
 # Their replies name a recipe by id only, and still replay after it is removed.
 ID_ONLY = ("/api/imports", "/api/meals", "/api/meals/{meal_id}")
 SAMPLES = {}
+# Other bodies of a route that takes more than one kind, as {(route, kind): sample}.
+MORE_SAMPLES = {}
 # Fields that say what an edit started from.
 STARTING_POINTS = {"base_revision", "default_version", "draft_id", "job_id", "preview_digest",
                    "response_digest", "revision_id", "target_revision", "version"}
@@ -114,6 +116,7 @@ STALE = {
     "PATCH /api/cook-sessions/{cook_session_id}": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/abandon": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/pause": {"version": "cook_session_changed"},
+    "POST /api/cook-sessions/{cook_session_id}/move": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/resume": {"version": "cook_session_changed"},
     "PUT /api/cook-sessions/{cook_session_id}/schedule": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/start": {"version": "cook_session_changed"},
@@ -122,11 +125,6 @@ STALE = {
     "POST /api/cook-sessions/{cook_session_id}/tasks/{task_id}/undo": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/cook-reviews": {"version": "cook_session_changed"},
     "POST /api/cook-sessions/{cook_session_id}/complete": {"version": "cook_session_changed"},
-    "POST /api/cook-sessions/{cook_session_id}/timers": {"version": "cook_session_changed"},
-    "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/pause": {"version": "cook_session_changed"},
-    "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/resume": {"version": "cook_session_changed"},
-    "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/cancel": {"version": "cook_session_changed"},
-    "POST /api/cook-sessions/{cook_session_id}/timers/{timer_id}/acknowledge": {"version": "cook_session_changed"},
     "PUT /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed", "base_revision": "recipe_changed"},
     "DELETE /api/recipes/{recipe_id}/cooking-plan": {"version": "cooking_plan_changed"},
     "POST /api/recipes/{recipe_id}/cooking-plan/groceries": {"version": "cooking_plan_changed"},
@@ -186,20 +184,23 @@ NOT_STALE = {
     ("POST /api/engineering-conversions/{engineering_conversion_id}/transfer", "target_revision"): "404 unless it was a revision, "
                                                                           "covered by E03A2",
     ("POST /api/stock/recalibrate-package", "default_version"): "optional, covered by P29",
+    **{(f"POST /api/cook-sessions/{{cook_session_id}}/timers{path}", "version"): "the timer's own state decides, covered by B07"
+       for path in ("", *(f"/{{timer_id}}/{action}" for action in ("pause", "resume", "cancel", "acknowledge")))},
 }
 # Imports queue a check only with a provider. The worker calls it, so nothing listens here.
 PROVIDER = Provider("http://127.0.0.1:9", images=True)
 
 
-def sample(route):
-    """Register `kitchen -> (path values, body, other values)` for one route.
+def sample(route, kind=None):
+    """Register `kitchen -> (path values, body, other values)` for one route, or for another kind of its body.
 
     The test invents another value for each plain field. Give one in the third item where
     it cannot.
     """
     def register(build):
-        assert route not in SAMPLES, route
-        SAMPLES[route] = build
+        found, name = (MORE_SAMPLES, (route, kind)) if kind else (SAMPLES, route)
+        assert name not in found, name
+        found[name] = build
         return build
     return register
 
@@ -608,7 +609,40 @@ def _(k):
 def _(k):
     saved = fixtures.meal(k.client, [linked_dish(k)], "setup-meal")
     body = fixtures.previewed(k.client, saved["dishes"], saved["multiplier"], meal_id=saved["id"], version=1)
-    return {}, body, {"multiplier": "3", "dishes": [{**saved["dishes"][0], "component_choices": []}], "meal_id": "other"}
+    return {}, body, {"multiplier": "3", "dishes": [{**saved["dishes"][0], "component_choices": []}], "meal_id": "other",
+                      "timer": {"label": "Boil", "duration_seconds": 600, "step": {"step_id": "step"}}}
+
+
+@sample("POST /api/cook-sessions", "recipe")
+def _(k):
+    plan = k.planned()
+    recipe = k.client.get(f"/api/recipes/{plan['recipe_id']}").json()
+    timer = {"label": "Simmer", "duration_seconds": 600, "step": {"step_id": recipe["document"]["steps"][0]["id"]}}
+    return {}, {"recipe_id": recipe["id"], "scale": "2", "planned_meal_id": plan["id"], "timer": timer}, {
+        "scale": "3", "timer": {**timer, "duration_seconds": 601}, "dishes": []}
+
+
+@sample("POST /api/cook-sessions", "meal")
+def _(k):
+    recipe = k.recipe()
+    saved = fixtures.meal(k.client, [fixtures.dish_of(recipe)], "setup-meal")
+    timer = {"label": "Simmer", "duration_seconds": 600, "step": {
+        "scope_id": saved["dishes"][0]["id"], "step_id": recipe["document"]["steps"][0]["id"]}}
+    return {}, {"meal_id": saved["id"], "multiplier": "2", "timer": timer}, {
+        "multiplier": "3", "timer": {**timer, "label": "Boil"}, "dishes": []}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/move")
+def _(k):
+    recipe = k.recipe()
+    started = fixtures.cook_session(k.client, [fixtures.dish_of(recipe, id="dish")])
+    step = {"scope_id": "dish", "step_id": recipe["document"]["steps"][0]["id"]}
+    return {"cook_session_id": started["id"]}, {"version": 1, "step": step}, {"step": {**step, "step_id": "other"}}
+
+
+@sample("POST /api/cook-sessions/{cook_session_id}/still-cooking")
+def _(k):
+    return {"cook_session_id": fixtures.cook_session(k.client, [fixtures.dish_of(k.recipe(), id="dish")])["id"]}, {}, {}
 
 
 @sample("PATCH /api/cook-sessions/{cook_session_id}")
@@ -1383,6 +1417,8 @@ def installed(tmp_path, signed_up, monkeypatch):
     app = create_app(path, "fixture-code", inference=PROVIDER)
     with TestClient(app) as first, TestClient(app) as second, TestClient(app) as guest:
         first.headers["Authorization"], second.headers["Authorization"] = alice["authorization"], bob["authorization"]
+        for member in (first, second):
+            member.get("/api/account")  # The first use on a new UTC day renews the sign-in, which is a write of its own.
         result = Installed(app, first, second, guest)
         result.remote = remote
         yield result
@@ -1439,9 +1475,10 @@ def test_every_write_route_has_a_sample_or_a_reason(spec):
     assert routes - SAMPLES.keys() == UNKEYED.keys()
 
 
-@pytest.mark.parametrize("route", SAMPLES)
-def test_retryable_write_contract(installed, spec, route):
-    values, body, others = SAMPLES[route](Kitchen(installed.alice, installed.remote))
+@pytest.mark.parametrize("route, kind", [*((route, None) for route in SAMPLES), *MORE_SAMPLES])
+def test_retryable_write_contract(installed, spec, route, kind):
+    build = MORE_SAMPLES[route, kind] if kind else SAMPLES[route]
+    values, body, others = build(Kitchen(installed.alice, installed.remote))
     method, path = route.split(" ")
     url, body = path.format(**values), {"operation_id": "key", **body}
     start = installed.dump()
