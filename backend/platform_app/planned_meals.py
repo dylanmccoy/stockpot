@@ -134,11 +134,11 @@ def read(connection, actor, identity):
     return found[0]
 
 
-def _stored(connection, actor, identity):
+def _stored(connection, actor, identity, missing="Planned meal not found"):
     row = one(connection, "SELECT * FROM planned_meals WHERE id = :id AND household_id = :household",
               id=identity, household=actor["household_id"])
     if not row:
-        raise HTTPException(404, "Planned meal not found")
+        raise HTTPException(404, missing)
     return dict(row)
 
 
@@ -173,7 +173,7 @@ def _check_source(connection, actor, plan):
     """Leftovers come from a plan to cook the same thing, so no two plans can come from each other."""
     if plan["leftover_of_id"] is None:
         return
-    source = _stored(connection, actor, plan["leftover_of_id"])
+    source = _stored(connection, actor, plan["leftover_of_id"], "The plan that these leftovers come from was not found")
     if source["kind"] != "cook" or any(source[name] != plan[name] for name in ("recipe_id", "meal_id")):
         raise HTTPException(422, "Leftovers come from a plan to cook the same recipe or meal")
 

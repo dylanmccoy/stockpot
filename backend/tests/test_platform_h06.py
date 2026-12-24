@@ -374,7 +374,9 @@ def test_leftovers_come_from_a_cook_plan_of_the_same_food(platform):
         refused(ask(client, f"add-{number}", kind="leftovers", portions=1, recipe_id=soup["id"], leftover_of_id=source["id"]),
                 422, "invalid_request")
         refused(change(client, rest, f"set-{number}", leftover_of_id=source["id"]), 422, "invalid_request")
-    refused(change(client, rest, "unknown", leftover_of_id="unknown"), 404, "not_found")
+    # The leftovers are still there. Only their source is not.
+    gone = refused(change(client, rest, "unknown", leftover_of_id="unknown"), 404, "not_found")
+    assert "come from" in gone["message"]
     assert everything(platform) == before
 
 
