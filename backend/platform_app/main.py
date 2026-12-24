@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from platform_app import (
     account_routes,
+    buy_soon,
     catalog_routes,
     challenges,
     conversion_routes,
@@ -85,6 +86,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     shopping.install(app, authenticate, engine)
     shopping_purchases.install(app, authenticate, engine)
     shopping_recipes.install(app, authenticate, engine)
+    buy_soon.install(app, authenticate, engine)
     learning.install(app, authenticate, engine)
     evaluation_runs.install(app, authenticate, engine, inference, lambda: worker_status(path))
     evaluation_bundle.install(app, authenticate, engine)

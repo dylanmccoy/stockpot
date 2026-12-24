@@ -300,18 +300,31 @@ def snapshot(connection, actor, identity):
 
 
 def dishes_recorded(connection, actor, identity):
-    """What a planned meal asks of a cook session: its state, its saved meal and, for the recipe of each dish,
-    whether every dish of it is recorded. A batch of a linked recipe is no dish."""
-    row = one(connection, """SELECT state, json_extract(snapshot, '$.meal.id') AS meal_id,
-            json_extract(snapshot, '$.scopes') AS scopes
-        FROM cook_sessions WHERE id=:id AND household_id=:household""", id=identity, household=actor["household_id"])
-    if not row:
+    """What a planned meal asks of one cook session, as `progress_of` says it, or a refusal."""
+    found = progress_of(connection, actor, [identity]).get(identity)
+    if not found:
         raise HTTPException(404, "Cook session not found")
-    made, dishes = recorded(connection, identity), {}
-    for scope in json.loads(row["scopes"]):
-        if not scope["batch_id"]:
-            dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in made
-    return {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes}
+    return found
+
+
+def progress_of(connection, actor, identities):
+    """What a planned meal asks of these cook sessions, by ID, in one query.
+
+    Each has its state, its saved meal, its `scopes`, the IDs of the `recorded` ones and, in `dishes`, for the recipe
+    of each dish whether every dish of it is recorded. A batch of a linked recipe is no dish.
+    """
+    found = {}
+    for row in execute(connection, """SELECT s.id, s.state, json_extract(s.snapshot, '$.meal.id') AS meal_id,
+            json_extract(s.snapshot, '$.scopes') AS scopes,
+            (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
+        FROM cook_sessions s WHERE s.household_id=:household AND s.id IN (SELECT value FROM json_each(:ids))""",
+            household=actor["household_id"], ids=encode(sorted(identities))).mappings():
+        scopes, made, dishes = json.loads(row["scopes"]), set(json.loads(row["recorded"])), {}
+        for scope in scopes:
+            if not scope["batch_id"]:
+                dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in made
+        found[row["id"]] = {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes, "scopes": scopes, "recorded": made}
+    return found
 
 
 def _planned(connection, identity):

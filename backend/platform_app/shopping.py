@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from platform_app import food_redirects, groceries, operations
 from platform_app.catalog import visible
+from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import EDITABLE, PINNED, Pick, Use
 from platform_app.lists import capped
@@ -129,6 +130,14 @@ def read(c, actor):
     still = _rows(c, household, "i.received_at IS NULL ORDER BY i.added_at,i.rowid")
     bought = _rows(c, household, "i.received_at IS NOT NULL ORDER BY i.received_at DESC,i.rowid DESC LIMIT :limit", limit=BOUGHT_LIMIT + 1)
     return {"items": _show(c, household, still), **capped("bought_items", _show(c, household, bought), BOUGHT_LIMIT)}
+
+
+def listed(c, actor, redirects):
+    """A check whether a food, by its name and ID in use, is still to be bought. An item without a food counts by its name."""
+    rows = execute(c, "SELECT name,food_id FROM shopping_items WHERE household_id=:h AND received_at IS NULL", h=actor["household_id"]).mappings().all()
+    foods = {food_redirects.resolve(redirects, row["food_id"]) for row in rows if row["food_id"]}
+    names = {key(row["name"]) for row in rows if not row["food_id"]}
+    return lambda name, food_id: food_id in foods or any(same_but_for_number(key(name), typed) for typed in names)
 
 
 def items(c, actor, identities):

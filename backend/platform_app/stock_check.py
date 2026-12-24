@@ -1,6 +1,6 @@
 """Resolve plans against one household stock snapshot without changing balances."""
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from fractions import Fraction as F
 import math
 from itertools import permutations
@@ -162,6 +162,19 @@ class Stocked:
         if food_id not in self._modes:
             self._modes[food_id] = self.tracking.choose(food_id)["value"]
         return self._modes[food_id]
+
+    def less(self, taken):
+        """The same stock without these amounts, by balance."""
+        balances = {**self.balances}
+        for food_id in {place.food_id for place in taken}:
+            balances[food_id] = [{**row, "value": str(F(row["value"]) - taken.get(balance_key(row), 0))}
+                                 if balance_key(row) in taken else row for row in balances.get(food_id, [])]
+        return replace(self, balances=balances)
+
+
+def balance_key(row):
+    """Which balance a row of stock is."""
+    return draw_down.BalanceKey(*(row[name] for name in ("food_id", "unit", "state", "basis")))
 
 
 def load(c, actor):

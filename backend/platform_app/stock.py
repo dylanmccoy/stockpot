@@ -577,6 +577,11 @@ def later_changes(c, household, foods, sequence, undone):
         if row["merge_id"] is None or row["merge_id"] not in undone)
 
 
+def standing_changes(c, household):
+    """Every change of the household's stock that still counts, oldest first, with each change of how a food is tracked."""
+    return _standing(_brought(execute(c, "SELECT * FROM stock_changes WHERE household_id=:h ORDER BY sequence", h=household).mappings().all()))
+
+
 def _standing(entries):
     """These entries as changes, in order, without each one that was undone and its undo."""
     found = {}
@@ -674,7 +679,7 @@ def _brought(entries):
     for entry in entries:
         yield entry
         came_from = owner.get(entry["reverses_id"], entry["food_id"])
-        if came_from != entry["food_id"]:
+        if came_from != entry["food_id"] and entry["unit"] != "presence":  # A word has no amount to move.
             back = str(_difference(entry))
             move = {**entry, "action": "transfer", "reverses_id": None, "first_id": entry["id"] + " moved"}
             yield {**move, "id": move["first_id"], "food_id": came_from, "before_value": back, "after_value": "0"}

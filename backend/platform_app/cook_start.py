@@ -4,7 +4,6 @@ A recipe or saved meal starts whatever its stock and foods are, and needs no pre
 Then Start goes on with that cook and its snapshot, so two people who press Cook get one. That is looked up inside the
 write, so it holds when they press at the same time. Nothing here changes stock.
 """
-import json
 
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -206,8 +205,9 @@ class _Meal:
             multiplier = str(factor(plan["scale"]) * factor(multiplier))
         found = self._plan(multiplier)
         meals.check_shape(found)
+        household = component_batches.Household(self.connection, self.actor)
         return found.model_copy(update={"dishes": [
-            _as_it_is(self.connection, self.actor, dish) if dish.included else dish for dish in found.dishes]})
+            as_it_is(household, dish) if dish.included else dish for dish in found.dishes]})
 
     def step(self, connection, snapshot, recorded, asked):
         # What is recorded is over. The time then counts for something else, such as a second pot.
@@ -219,26 +219,25 @@ class _Meal:
             asked.step_id)
 
 
-def _as_it_is(connection, actor, dish):
+def as_it_is(household, dish):
     """A dish of a saved meal at the current revision of its recipe, or a refusal when its choices no longer fit."""
-    link = meals.linked(connection, actor, dish)
-    if not link:
+    recipe, document = household.recipe(dish.recipe_id), household.document(dish.recipe_id, dish.revision_id)
+    if not recipe or not document:
         raise HTTPException(404, "Recipe or revision not found")
-    if link["archived"]:
+    if recipe["archived"]:
         raise refuse(409, "recipe_archived", "Unarchive the recipe before cooking this meal", dish_id=dish.id)
-    document = json.loads(link["document"])
 
     def misfits(document, choices):
-        return component_batches.misfits(connection, actor, document, [choice.data() for choice in choices])
+        return component_batches.misfits(household, document, [choice.data() for choice in choices])
     # What a linked recipe did to a choice for it never stops a cook. The plan's warnings name that recipe.
     lost = misfits(document, dish.component_choices)
     choices = [choice for choice in dish.component_choices if choice.path not in lost]
-    if link["head_id"] != dish.revision_id:
-        document = json.loads(link["head_document"])
+    if recipe["head_id"] != dish.revision_id:
+        document = household.document(dish.recipe_id, recipe["head_id"])
         if misfits(document, choices) or not _resolves(document, dish.selections):
             raise stale_edit("recipe_changed", "A recipe in this meal changed, and your choices for it no longer fit. "
-                             "Review the meal before cooking.", dish_id=dish.id, current_revision=link["head_id"])
-    return dish.model_copy(update={"revision_id": link["head_id"], "component_choices": choices})
+                             "Review the meal before cooking.", dish_id=dish.id, current_revision=recipe["head_id"])
+    return dish.model_copy(update={"revision_id": recipe["head_id"], "component_choices": choices})
 
 
 def _resolves(document, selections):
