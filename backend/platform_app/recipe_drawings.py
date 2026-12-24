@@ -179,8 +179,7 @@ SIDE = re.compile(r"\s(?:with|in|on|for|from|over)\s|[,(:–—]|\s-\s")  # What
 AND = re.compile(r"\s(?:and|&)\s")
 FOODS_TOO = {"eggs", "rice", "bread", "noodles", "pasta"}  # Dish types that are a part of other dishes as well.
 # "Egg-free pancakes" have no egg. "Free-range chicken" has chicken.
-WITHOUT = re.compile(r"(?<!\w)(?:\w+-free|(?:egg|dairy|milk|gluten|wheat|grain|nut|peanut|sugar|meat|soy|lactose|fat|oil|flour|butter|yeast|corn"
-                     r"|cheese) free)(?![\w-])(?! range)")
+WITHOUT = re.compile(r"(?<!\w)\w+[- ]free(?![\w-])(?! range)")
 NO_MEAT = re.compile(r"(?<!\w)(?:vegan|vegetarian|veggie|meatless|mock)(?!\w)")
 ROASTED = re.compile(r"(?<!\w)roast(?:ed)?(?!\w)")
 

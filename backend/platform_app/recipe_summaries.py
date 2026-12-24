@@ -192,8 +192,8 @@ def _judge(plan, remarks):
             own = {row["food_id"]: row["mode"] for row in plan["rows"] if row["food_id"] and row["batch_id"] == warning["batch_id"]
                    and row["ingredient_id"] == warning["ingredient_id"]}
             line = lines[warning["batch_id"]][warning["ingredient_id"]]
-            asked = remarks.read(warning["fragments"], own.keys(), _amount(line, own))
-            if asked == line_remarks.UNKNOWN or asked == line_remarks.FURTHER and "quantity" in own.values():
+            wanted = remarks.read(warning["fragments"], own.keys(), _amount(line, own))
+            if wanted == line_remarks.UNKNOWN or wanted == line_remarks.FURTHER and "quantity" in own.values():
                 doubt_line(warning["batch_id"], warning["ingredient_id"])
     for use in dish["uses"]:
         if F(use["supply"]["stored"]):

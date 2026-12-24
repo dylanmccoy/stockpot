@@ -29,22 +29,21 @@ NOTHING, FURTHER, UNKNOWN = "nothing", "further", "unknown"
 def _one(words):
     """A pattern for one of these words or phrases, the longest first."""
     listed = sorted({*(words.split("|") if "|" in words else words.split())}, key=lambda word: (-len(word), word))
-    return "(?:" + "|".join(map(re.escape, listed)) + r")(?!\w)"
+    # Atomic, so a word that matches is never tried a second way. A long remark would take minutes otherwise.
+    return "(?>" + "|".join(map(re.escape, listed)) + r")(?!\w)"
 
 
 # --- Words, by the only place where they may stand ---
-# These leave it the same food. "Dried", "canned" and "pickled" make another one, and so does "fresh" beside dried thyme.
+# These leave it the same food. A word that can make another product is not here: dried, ground, frozen, smoked, sweetened, a color.
 CUT = " ".join([*PREPS, *HOW, *ALSO_DONE, "melted softened crumbled shredded crushed torn julienned snipped shaved sifted"])
-_LISTED_STATES = _one(CUT + """ mashed pureed smashed whisked squeezed cold warm fresh chilled cooled warmed hot unpeeled scrubbed cleaned husked hulled deveined patted thawed defrosted separated cut broken
-    pounded butterflied scored tied untied zested juiced soaked packed removed discarded reserved picked split shaken stirred spooned leveled levelled
-    skinned boned deboned pressed wiped rolled flattened shaped ground cooked uncooked toasted roasted blanched steamed boiled frozen dried
-    trimmed undrained unsalted salted sweetened unsweetened unrefined filtered refrigerated blended strained sieved
-    loosely tightly firmly well gently slightly partially evenly diagonally lengthwise crosswise overnight rough fine thin thick small medium large
-    big short long soft firm ripe unripe tender dry whole raw lean mild hot sharp golden smooth clean natural plain organic
-    light dark white green red yellow brown black boneless skinless seedless quality good best very just still again apart open only
-    sweet spicy fruity not too preferred preferably granulated left mixed half halves""")
-# Any word in "-ed" says what was done, but "seed" and "seaweed". Only here, where nothing is added and no noun may follow.
-STATE_WORDS = rf"(?:{_LISTED_STATES}|\w+(?<!e)ed(?!\w))"
+STATE_WORDS = _one("|".join([*CUT.split(), "patted dry", "patted very dry", "freshly ground", "coarsely ground", "finely ground"]) + "|" + "|".join("""
+    mashed pureed smashed whisked squeezed cold warm fresh chilled cooled warmed hot unpeeled scrubbed cleaned husked hulled deveined thawed defrosted
+    separated cut broken pounded butterflied scored tied untied zested juiced soaked packed removed discarded reserved picked split shaken stirred
+    spooned leveled levelled skinned boned deboned pressed wiped flattened shaped cooked uncooked toasted blanched steamed boiled undrained unsalted
+    salted unsweetened unrefined filtered refrigerated blended strained sieved loosely tightly firmly well gently slightly partially evenly diagonally
+    lengthwise crosswise overnight rough fine thin thick small medium large big short long soft firm ripe unripe tender whole raw lean mild sharp
+    smooth clean natural plain organic boneless skinless seedless quality good best very just still again apart open only spicy not too preferred
+    preferably left""".split()))
 ADJECTIVES = _one("the their its a any light dark pale white green red yellow inner outer pin tender thick thin tough woody small large excess own")
 PARTS = _one("bones bone core cores end ends fat head heads juice juices leaf leaves liquid peel pit pits root roots rind ribs seed seeds "
             "shell shells skin skins stalk stalks stem stems tail tails top tops zest part parts pith membrane membranes gills sprigs")
@@ -78,16 +77,16 @@ MORE = (rf"(?:(?:or|and|with|then) )?(?:plus )?(?:(?:slightly |a )?{SOME})(?: {_
         rf"|(?:plus|with) (?:(?:more|extra|some|additional) )?(?:{_one(CUT)} )*(?:@ )?(?P<cut>{_one(' '.join(CUT_FROM))})(?: {ENOUGH})?")
 NOTE = (r"(?:please )?see (?:the )?(?:recipe )?(?:notes?|above|below)(?: (?:above|below))?|(?:divided|optional)(?: topping| garnish)?|or so"
         r"|(?:any|or another) (?:kind|variety|color|colour|type|brand|size)(?: will do| works)?")
-INTO = rf"(?:(?:in|into|to) (?:(?:about|a|{LENGTH}|#|{STATE_WORDS}|bite size|bite sized|size|sized|{CUTS}) )*{CUTS}(?: {LENGTH})?(?: (?:thick|long|wide)(?!\w))?)"
+INTO = rf"(?:(?:in|into|to) (?:(?>about|a|{LENGTH}|#|{STATE_WORDS}|bite size|bite sized|size|sized|{CUTS}) )*{CUTS}(?: {LENGTH})?(?: (?:thick|long|wide)(?!\w))?)"
 FACT = (rf"(?:(?:at )?room temp(?:erature)?|{LENGTH}(?: (?:thickness|thick|long|wide|diameter)(?!\w))?|on (?:the|a) (?:bias|diagonal)|with a (?:\w+ )?{TOOL}"
         rf"|(?:for |about )?{TIME}|(?:straight )?(?:from|in) the (?:fridge|freezer|refrigerator)|to (?:a |about )?{LENGTH}(?: (?:thickness|thick)(?!\w))?|until {STATE_WORDS}"
         rf"|(?:skin|bone|tails?|shells?|rind|fat|stems?) (?:on|in|off|free)(?!\w)|full fat|low fat|fat free|(?:from|if) (?:frozen|fresh|large|small|thick|whole|dry|cold)(?!\w)|(?:into|in) (?:a |the )?measuring cups?|leveled off|{INTO}|{STATE_WORDS})")
 FACTS = rf"(?:{FACT}(?: {FACT})*+)"
-PART = rf"(?:(?:with|without|in) (?:{LENGTH} (?:of )?)?(?:{ADJECTIVES} )*+{WITH_IT}|(?:{ADJECTIVES} )*+{PARTS})(?: (?:left )?(?:(?:on|in|off|intact)(?!\w)|{FACTS}))?"
+PART = rf"(?:(?:with|without|in) (?:{LENGTH} (?:of )?)?(?:{ADJECTIVES} )*+{WITH_IT}|(?:{ADJECTIVES} (?:and (?={ADJECTIVES}))?)*+{PARTS})(?: (?:left )?(?:(?:on|in|off|intact)(?!\w)|{FACTS}))?"
 JOIN = "(?:and then|and|or|but|then)"
 STATE = rf"(?:(?:and|but|then) {FACTS}|{PART}|{FACTS})(?: {JOIN} (?:{PART}|{FACTS}))*+"
 HEDGE = "(?:about|approximately|approx|roughly|around|from|or about)"
-AGAIN = rf"# ?(?:(?:{STATE_WORDS}|to) )*(?:{MEASURE}|{CUTS}|@)?(?: (?:{FACTS}|each|total|in total))?"
+AGAIN = rf"# ?(?:(?>{STATE_WORDS}|to) )*(?:{MEASURE}|{CUTS}|@)?(?: (?:{FACTS}|each|total|in total))?"
 SAME = re.compile(rf"{HEDGE} {AGAIN}(?: (?:\(|or) ?{AGAIN})?")
 SAME_INSIDE = re.compile(AGAIN)
 EACH = re.compile(rf"# {MEASURE} (?:each|total|in total|(?:is|equals|=) # {MEASURE})")
@@ -104,14 +103,14 @@ ADDS = re.compile(rf"(?:(?:plus|and|with|then|or) )?(?:(?:another|an extra|an ad
 FIGURE = r"\d+(?:[.,/]\d+)?(?: \d+/\d+)?"
 NUMBERS = re.compile(rf"(?<![\w.])(?:{FIGURE}\s*(?:-|to)\s*)?(?P<last>{FIGURE})(?![\d/])"
                      rf"|(?<!\w)(?:a )?(?P<word>{'|'.join(WORDS)}|half an?|couple|several|few|dozen|quarter|third)(?: of)?(?: an?)?(?!\w)")
-LIMIT = 400  # Characters. A longer remark is no note about one food.
+LIMIT = 200  # Characters. A longer remark is no note about one food.
 
 
 def _plain(words):
     """The remark in small letters, with hyphens as spaces and "#" for every number, and those numbers. Of a range the last counts."""
-    # "@" and "$" stand for foods later, so a remark may not bring its own.
-    words = re.sub("[@$#]", " ? ", words)
     said = re.sub("[⁄∕]", "/", key(re.sub(r"(?<=\d)(?=[¼-¾⅐-⅞])", " ", words)))
+    # "@", "$" and "#" get a meaning below, so a remark may not bring its own.
+    said = re.sub("[@$#]", " ? ", said)
     said = re.sub("[‐-―−]", "-", said).replace("~", " about ").replace("*", " ").replace("&", " and ").replace("+", " plus ")
     said = re.sub(r"(?<=\d)\s*(?:\"|”|″)", " inch ", said).replace("’", "'")
     said = re.sub(r"(?<=[a-z])\.(?=\s|$|[),;])", " ", said).replace("as well as", " plus ").replace("along with", " plus ")
@@ -144,6 +143,15 @@ class Remarks:
         self._named = {}
 
     @cached_property
+    def _exact(self):
+        """The foods of each name as it is written."""
+        found = {}
+        for food, names in self._foods.names.items():
+            for name in names:
+                found.setdefault(name, set()).add(food)
+        return found
+
+    @cached_property
     def _names(self):
         """The foods of each name, by its first word and then by all its words, in the singular and the plural."""
         found = {}
@@ -153,6 +161,8 @@ class Remarks:
                 for known in (name, *(["pepper"] if name in ("black pepper", "white pepper") else [])):
                     for form in {known, *plurals(known)}:
                         words = tuple(_plain(form)[0].split())
+                        if not words:
+                            continue  # A food that is called "-".
                         found.setdefault(words[0], {}).setdefault(words, set()).add(food)
         # The longest first, so "chicken broth" is not read as "chicken".
         return {first: sorted(named.items(), key=lambda pair: -len(pair[0])) for first, named in found.items()}
@@ -161,11 +171,16 @@ class Remarks:
         """The words of a remark, with a set of foods in the place of each name, and its numbers."""
         if remark not in self._named:
             words, figures = _plain(remark)
-            words, tokens, at = words.split(), [], 0
+            words, tokens, at, gone = words.split(), [], 0, 0
             while at < len(words):
                 name, foods = next(((name, foods) for name, foods in self._names.get(words[at], ())
                                     if tuple(words[at:at + len(name)]) == name), ((words[at],), None))
                 tokens.append(foods or words[at])
+                if foods:
+                    # The number in "7 up" is no amount.
+                    first = words[:at].count("#") - gone
+                    gone += name.count("#")
+                    del figures[first:first + name.count("#")]
                 at += len(name)
             self._named[remark] = tokens, figures
         return self._named[remark]
@@ -182,6 +197,11 @@ class Remarks:
         def mine(foods):
             return not foods.isdisjoint(own) or any(self._foods.relation("satisfies", food, foods) for food in own)
         tokens, figures = self._tokens(remark)
+        if any((other := self._exact.get(f"{word} {name}")) and not mine(other)
+               for word in tokens if isinstance(word, str) for food in own for name in self._foods.names.get(food, ())):
+            return UNKNOWN  # "1 onion, red" is a red onion, if the food list has one.
+        if "food:garlic" not in own and not {"clove", "cloves"}.isdisjoint(word for word in tokens if isinstance(word, str)):
+            return UNKNOWN
         said = " ".join(word if isinstance(word, str) else "@" if mine(word) else "$" for word in tokens)
         return _together(said, iter(figures), own, amount)
 

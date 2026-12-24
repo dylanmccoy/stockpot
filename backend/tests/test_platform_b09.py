@@ -414,7 +414,8 @@ DESCRIBING = {
     "pork-chop": ["with 1 inch of fat", "bone-in", "fat trimmed", "about 1 inch thick"],
     "flour": ["spooned and leveled"],
     "coconut-milk": ["shaken well", "full-fat", "well-shaken"],
-    "fresh-ginger": ["ground", "peeled and grated"],
+    "fresh-ginger": ["peeled and grated"],
+    "pepper": ["freshly ground"],
     "garlic": ["minced or pressed", "smashed"],
     "chicken-breast": ["pounded to 1/2-inch thickness", "excess fat trimmed", "boneless, skinless", "patted dry"],
     "greek-yogurt": ["full-fat"],
@@ -447,10 +448,14 @@ NAMING = {
     "rice": ["plus 8 rice paper wrappers", "plus garnish such as nori"],
     "lime": ["plus lime leaves", "with leaves"],
     "lime-juice": ["plus wedges for serving"],
-    "lemon": ["plus preserved lemon"],
+    "lemon": ["plus preserved lemon", "preserved"],
+    "fresh-ginger": ["ground", "crystallized"],
+    "fresh-thyme": ["dried"],
+    "salmon": ["smoked"],
     "banana": ["plus banana leaves", "plus leaves"],
-    "onion": ["plus onion rings"],
+    "onion": ["plus onion rings", "red", "large, red, chopped"],
     "greek-yogurt": ["such as Fage and nori", "such as Fage"],
+    "olive-oil": ["plus 1 clove"],
     "bell-pepper": ["plus freshly cracked pepper"],
     "butter": ["plus 1 cup butter beans", "plus another 2 cups dashi", "plus 1 (14 oz) can dashi", "plus 2 pieces of kombu",
         "plus a few sprigs of shiso", "plus an extra 2 cups dashi", "plus dashi", "plus kombu to taste", "plus 2 tbsp butter chicken paste",
@@ -492,6 +497,32 @@ def test_nothing_hides_inside_a_harmless_remark(platform, added):
     assert hidden == []
 
 
+def test_odd_signs_and_names_break_nothing(platform):
+    """One recipe that fails would take the whole list with it."""
+    alice = platform.register()
+    for name in ("-", "*", "--", "7 up"):
+        food = {"operation_id": "food " + name, "name": name, "form": "whole"}
+        assert alice.post("/api/catalog/foods", json=food).status_code == 201, name
+    count(alice, BUTTER, "1000")
+    texts = [f"100 g butter, {words}" for words in ("about \uff03 g", "plus more \uff20", "plus more @", "about # g", "$", "plus 7 up, about 90 g", "(((", "1/0")]
+    made = [written(alice, text, text) for text in texts]
+    assert {recipe["title"]: recipe["status"] for recipe in listed(alice)} == {**dict.fromkeys(texts, "unsure")}
+    assert [of(alice, each)["status"] for each in made] == ["unsure"] * len(made)
+
+
+@pytest.mark.parametrize("start, again, end", [
+    ("about 2 ", "chopped ", "x"), ("cut into ", "half ", "x"), ("into ", "1 inch ", "x"), ("", "leaves and ", "x"), ("1 whole", " and 1 whole", " x"),
+    ("plus more ", "chopped ", "x"), ("plus 2 ", "cut into cubes ", "x"), ("cut into ", "1 inch thick ", "x")])
+def test_a_long_remark_takes_no_time(platform, start, again, end):
+    """Each of these words could be read in two ways, and every one more doubled the time."""
+    read, _ = remarks_of(platform)
+    read.read([""], {BUTTER})
+    remark = start + again * ((line_remarks.LIMIT - len(start + end)) // len(again)) + end
+    began = time.perf_counter()
+    assert read.read([remark], {BUTTER}, ("2", None)) == line_remarks.UNKNOWN
+    assert time.perf_counter() - began < 1
+
+
 @pytest.mark.parametrize("amount, remark, expected", [
     (("2", None), "1 beaten and 1 whole", line_remarks.NOTHING), (("1", None), "1 beaten and 1 whole", line_remarks.FURTHER),
     (None, "1 beaten and 1 whole", line_remarks.FURTHER), (("1", "cup"), "about 16 tbsp", line_remarks.NOTHING),
@@ -523,7 +554,7 @@ def test_a_further_amount_is_unsure(platform, text, food, unit, stocked, expecte
 
 
 def test_the_shared_lines_name_no_other_food(platform):
-    """The remarks in `ingredient_lines.json`. A line that needs one food names no other."""
+    """The remarks in `ingredient_lines.json`. A line that needs one food names no other, unless the remark makes another product of it."""
     read, foods = remarks_of(platform)
     seen, wrong = 0, []
     for case in CASES:
@@ -533,7 +564,7 @@ def test_the_shared_lines_name_no_other_food(platform):
         if len(case["needs"]) == 1 and remarks and own and case["result"] == "read" and "[unreadable]" not in case["line"]:
             seen += 1
             wrong += [case["line"]] if read.read(remarks, own) == line_remarks.UNKNOWN else []
-    assert not wrong, wrong
+    assert wrong == ["2 tbsp ginger, ground", "1 cup basil, dried", "1 tsp pepper, white", "1 tsp oregano, dried", "1 tsp oregano (1 g), dried"]
     assert seen > 20
 
 
@@ -886,6 +917,7 @@ def test_the_most_visible_ingredients_come_first():
 def test_a_title_that_leaves_something_out():
     assert words(drawn("Egg-free pancakes", "2 cups flour")) == ("pancakes", "golden", [])
     assert drawn("Meatless meatballs", "1 lb mushrooms")["ingredients"] == ["mushroom"]
+    assert "garlic" not in drawn("Garlic free hummus", "1 can chickpeas")["ingredients"]
     assert "chicken" not in drawn("Vegan chicken curry", "1 block tofu")["ingredients"]
 
 
