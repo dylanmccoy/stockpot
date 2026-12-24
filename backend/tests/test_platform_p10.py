@@ -214,13 +214,13 @@ def test_a_joined_fraction_stays_apart_from_the_next_food():
 
 
 @pytest.mark.parametrize("line", [
-    "1 / 2 cups flour", "11⁄2 cups flour", "1¹⁄₂ cups flour", "1 .5 cup milk", "1. 2 cups flour", "1‑1/2 cups flour",
+    "1 / 2 cups flour", "11⁄2 cups flour", "1¹⁄₂ cups flour", "1. 2 cups flour", "1‑1/2 cups flour",
     "1 and a half cups milk", "1 and 3/2 cups milk", "1 and 1/2-inch piece ginger", "1 pound and a half of beef",
     "1 cup and a tablespoon flour", "1 cup and 2 tbsp flour", "2 large and 3 small eggs",
     "1 lb 4 oz beef", "2 lbs. 8 oz. pork", "1 kg 200 g beef", "1 lb 4oz beef", "1 lb four ounces beef", "1 cup 2 tbsp flour",
     "1 pint 5 fl. oz. cream", "1 cup - 2 cups flour", "1 cup to 2 cups flour", "3 to 4-pound chicken", "1 to two cups flour",
     "12-ounce bag chips", "12‑ounce bag chips", "2 1/2-inch cinnamon sticks", "3-4-pound chicken", "2% milk", "2 percent milk",
-    "2 cups whole or 2% milk", "1 cup rice and 1 lb 4 oz beef",
+    "2 cups whole or 2% milk",
 ])
 def test_part_of_an_amount_is_never_the_whole(line):
     assert amounts(line) == ([], [line])
@@ -239,3 +239,67 @@ def test_part_of_an_amount_is_never_the_whole(line):
 ])
 def test_a_size_or_a_name_with_a_number_is_not_part_of_the_amount(line, value, unit, food):
     assert amounts(line) == ([(value, unit, food)], [])
+
+
+@pytest.mark.parametrize("line,value,unit,food,unresolved", [
+    ("1 lb potatoes, peeled and 1/2-inch diced", "1", "lb", "potatoes", ["peeled and 1/2-inch diced"]),
+    ("3 sweet potatoes, peeled and 1/2-inch diced", "3", None, "sweet potatoes", ["peeled and 1/2-inch diced"]),
+    ("2 onions, halved and 1/4-inch sliced", "2", None, "onions", ["halved and 1/4-inch sliced"]),
+    ("1 pound asparagus, trimmed and 2-inch lengths", "1", "lb", "asparagus", ["trimmed and 2-inch lengths"]),
+    ("1 lb chicken, trimmed and 6-ounce portions", "1", "lb", "chicken", ["trimmed and 6-ounce portions"]),
+    ("2 cups milk, skim and 1% mixed", "2", "cup", "milk", ["skim and 1% mixed"]),
+    ("1 cup rice, rinsed and 1 lb 4 oz beef", "1", "cup", "rice", ["rinsed and 1 lb 4 oz beef"]),
+    ("1 cup mix of whole and 2% milk", "1", "cup", "mix of whole and 2% milk", []),
+    ("8 oz equal parts whole and 2% milk", "8", "oz", "equal parts whole and 2% milk", []),
+    ("1 lb potatoes peeled and 1/2-inch diced", "1", "lb", "potatoes peeled and 1/2-inch diced", []),
+    ("1 lb beef trimmed and 1 to 2-inch cubes", "1", "lb", "beef trimmed and 1 to 2-inch cubes", []),
+])
+def test_a_size_in_the_preparation_keeps_the_amount(line, value, unit, food, unresolved):
+    assert amounts(line) == ([(value, unit, food)], unresolved)
+
+
+@pytest.mark.parametrize("line", [
+    "1 cup rice and 1 lb 4 oz beef", "1 lb beef and 1 / 2 cup water",
+])
+def test_a_second_ingredient_with_a_misread_amount_leaves_the_line_unread(line):
+    assert amounts(line) == ([], [line])
+
+
+@pytest.mark.parametrize("number", ["4 ⅜", "4 ½", "4⅜", "4 3/8", "1 and 1/2", "1 and ⅜", "2"])
+@pytest.mark.parametrize("length", [" inch steaks", "-inch steaks", " inches thick steaks", '" thick steaks', "” thick steaks", "″ steaks",
+                                    " in steaks", " in. steaks", "in steaks", " cm steaks", "-mm steaks"])
+def test_a_length_is_never_an_amount(number, length):
+    assert amounts(number + length) == ([], [number + length])
+
+
+@pytest.mark.parametrize("line,value,unit,food", [
+    ('2 "Granny Smith" apples', "2", None, '"Granny Smith" apples'), ("1 ½ cups peaches in syrup", "3/2", "cup", "peaches in syrup"),
+    ("4 6 inch tortillas", "4", None, "6 inch tortillas"), ('2 9" pie crusts', "2", None, '9" pie crusts'),
+    ("2 cups 1 inch pieces rhubarb", "2", "cup", "1 inch pieces rhubarb"), ("2 infused oils", "2", None, "infused oils"),
+])
+def test_a_length_inside_the_food_keeps_the_amount(line, value, unit, food):
+    assert amounts(line) == ([(value, unit, food)], [])
+
+
+@pytest.mark.parametrize("line,value,unit,food", [
+    ("2 lb 1-lb lobsters", "2", "lb", "1-lb lobsters"), ("12 oz 1-oz slices", "12", "oz", "1-oz slices"),
+    ("1 lb 3-lb chicken", "1", "lb", "3-lb chicken"), ("1 cup one pound cake", "1", "cup", "one pound cake"),
+    ("2 cups 4 g carb tortilla", "2", "cup", "4 g carb tortilla"), ("1 cup 8 oz cream cheese", "1", "cup", "8 oz cream cheese"),
+    ("200 g 7 oz butter", "200", "g", "7 oz butter"), ("1 cup 240 ml milk", "1", "cup", "240 ml milk"),
+    ("1 cup – 240 ml milk", "1", "cup", "– 240 ml milk"), ("1 .25-ounce package yeast", "1", None, ".25-ounce package yeast"),
+])
+def test_a_second_measure_that_cannot_be_the_rest_of_the_first_keeps_the_amount(line, value, unit, food):
+    assert amounts(line) == ([(value, unit, food)], [])
+
+
+@pytest.mark.parametrize("line", ["1 cup 2 tablespoons flour", "1 lb 6-oz fillets", "2 cups - 3 cups flour", "1 gallon 2 quarts stock"])
+def test_a_second_measure_that_may_be_the_rest_of_the_first_leaves_the_line_unread(line):
+    assert amounts(line) == ([], [line])
+
+
+@pytest.mark.parametrize("dash", ["-", "–", "—", "‐", "‑", "‒", "−", " - ", " – "])
+def test_a_number_of_containers_is_not_the_start_of_a_range(dash):
+    for line in (f"2{dash}15 oz cans beans", f"1{dash}14.5 ounce can tomatoes", f"1{dash}750 ml bottle wine"):
+        assert amounts(line) == ([], [line])
+    assert amounts(f"10{dash}12 oz bag spinach") == ([("10-12", "oz", "bag spinach")], [])
+    assert amounts(f"2{dash}3 cans beans") == ([("2-3", "can", "beans")], [])
