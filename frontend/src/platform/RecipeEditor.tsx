@@ -352,7 +352,7 @@ export function RecipeEditor({
       <EngineeringEditor document={document} onChange={onChange} />
       {recipe && (
         <LayoutDiscards
-          key={recipe.id}
+          key={"layouts:" + recipe.id}
           recipeId={recipe.id}
           document={document}
         />
