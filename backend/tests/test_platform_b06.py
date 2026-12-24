@@ -8,6 +8,7 @@ import time
 import pytest
 
 from platform_app import step_details
+from platform_app.ingredient_backup import read_line
 from platform_app.plan_lines import resolve_plan
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import platform
@@ -537,6 +538,13 @@ def test_a_written_amount_follows_the_diagram():
 ])
 def test_a_diagram_does_not_prove_that_an_amount_is_used_once(steps, drawn):
     assert in_a_diagram(steps, drawn) == [None]
+
+
+def test_only_a_saved_reading_comes_from_the_backup():
+    """The library takes too long to read a whole recipe on each visit, and the cooking plan reads by the rules too."""
+    line = "2 cups water (about 480 ml)"
+    assert own([line], ["Boil the water"], "2") == [{}]
+    assert own([{"text": line, "interpretation": read_line(line).model_dump()}], ["Boil the water"], "2") == [{"i0": "4 cup"}]
 
 
 def test_a_written_amount_that_differs_wins():
