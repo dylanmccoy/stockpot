@@ -246,7 +246,7 @@ def test_part_of_an_amount_is_never_the_whole(line):
     ("2 lb 1-lb lobsters", "2", "lb", "1-lb lobsters"), ("1 lb 1/4-lb burgers", "1", "lb", "1/4-lb burgers"), ("6 slices 1 oz cheddar", "6", "slice", "1 oz cheddar"),
     ("1 cup 2% milk", "1", "cup", "2% milk"), ("1 2-inch piece ginger", "1", None, "2-inch piece ginger"), ("4 6-oz salmon fillets", "4", None, "6-oz salmon fillets"),
     ("1 14-ounce can beans", "1", "can", "beans"), ("2 (15-ounce) cans beans", "2", "can", "beans"), ("2 cans 7-up", "2", "can", "7-up"),
-    ("1 .25-ounce package yeast", "1", None, ".25-ounce package yeast"), ("100 g / 3.5 oz chocolate", "100", "g", "/ 3.5 oz chocolate"),
+    ("1 .25-ounce package yeast", "1", None, ".25-ounce package yeast"), ("2 .5 oz cookies", "2", None, ".5 oz cookies"), ("100 g / 3.5 oz chocolate", "100", "g", "/ 3.5 oz chocolate"),
     ("1 cup all‑purpose flour", "1", "cup", "all‑purpose flour"), ("1 cup mix of whole and 2% milk", "1", "cup", "mix of whole and 2% milk"),
 ])
 def test_other_numbers_beside_an_amount_do_not_change_it(line, value, unit, food):

@@ -92,7 +92,7 @@ NUMBER_FORMS = [
     (_before(r"(?<![\w.,/⁄∕])(?<![\d\s]\s)\.(?=\d)"), "0."), (_before(r"(?<=\d)\s*[‐‑‒−](?=\s*\d)"), "-"),
     (_before(r"(^|\b(?:about|approximately|or|and|plus)\s+|[+&]\s*)(\d+)\s+(?:and|&)\s+(\d+/\d+)"), r"\1\2 \3")]
 # What is left when only part of a number was read, as in "2% milk", "12-ounce bag chips", "1 / 2 cups" or "1 and a half cups".
-REST = [re.compile(rf"%|{DASH}{_MEASURE}(?!\w)", re.I), _before(rf"(?:[/⁄∕¹²³⁰-⁹]|(?:{DASH}|\.)(?=\s*\d))"),
+REST = [re.compile(rf"%|{DASH}{_MEASURE}(?!\w)", re.I), _before(rf"(?:[/⁄∕¹²³⁰-⁹]|{DASH}(?=\s*\d)|\.\s+(?=\d))"),
         _before(rf"(?:and|&|to)\s+(?:(?:an?|half|third|quarter|{'|'.join(WORDS)})\s+)*")]
 SECOND_MEASURE = re.compile(rf"({NUMBER})[\s-]*(fl(?:uid)?\.?\s*)?({'|'.join(UNITS)})(?!\w|-)", re.I)
 # Units that a cook adds together, as in "1 lb 4 oz".
