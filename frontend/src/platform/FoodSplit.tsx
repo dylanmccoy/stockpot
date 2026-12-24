@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { AmountBox } from "./AmountBox";
 import { oneOf, sum } from "./FoodMerge";
 import {
   between,
@@ -11,7 +10,13 @@ import {
   type Side,
   type UndoPreview,
 } from "./foodMergeEffects";
+import { Button } from "./parts/Button";
+import { AmountInput, Select } from "./parts/Field";
+import { Radio } from "./parts/Radio";
+import { Problem } from "./parts/Section";
+import { Tag } from "./parts/Tag";
 import { capabilities } from "./PreferencesPanel";
+import { readable } from "./readableAmount";
 import { LEVELS } from "./stockLevels";
 import {
   errorText,
@@ -19,7 +24,6 @@ import {
   usePanelRequest,
   whyRefused,
 } from "./usePanelRequest";
-import "./FoodSplit.css";
 
 /** What each food had when they were merged, by its ID. */
 type Had = Record<string, string | null>;
@@ -71,11 +75,13 @@ export type SplitPreview = UndoPreview & {
 /** A share as it was typed, or the food that is meant. Null is neither food. */
 type Answer = Record<string, string> | string | null;
 type Answers = Record<string, Answer>;
+/** What was left of a balance when someone gave it to a food, by question. The app worked it out. */
+type Rests = Record<string, string>;
 type Parted = { source_id: string; survivor_id: string };
 
 const VALUES = ["default", "accounting_unit", "setting"];
 const NUMBER = /^(\d+(\.\d+)?|\d+\/0*[1-9]\d*)$/;
-/** What the server can keep. */
+/** What the server takes from someone who types. The rest of a balance can be longer. */
 const LIMIT = 1e12;
 const within = (share: string) => {
   const [top, bottom = 1] = share.split("/").map(Number);
@@ -90,10 +96,10 @@ const isShares = (
   answer: Answer | undefined,
 ): answer is Record<string, string> =>
   typeof answer === "object" && answer !== null;
-const fits = (share: string, unit: string) =>
+const fits = (share: string, unit: string, rest?: string) =>
   unit === "presence"
     ? share in LEVELS
-    : NUMBER.test(share.trim()) && within(share.trim());
+    : NUMBER.test(share.trim()) && (within(share.trim()) || share === rest);
 
 const titleOf = (question: SplitQuestion) =>
   isBalance(question)
@@ -111,7 +117,7 @@ type Assignment = { id: string } & (
 );
 
 /** The answers that can be sent: shares that are amounts, and foods the question still offers. */
-function sendable(questions: SplitQuestion[], answers: Answers) {
+function sendable(questions: SplitQuestion[], answers: Answers, rests: Rests) {
   return questions.flatMap((question): Assignment[] => {
     const answer = answers[question.id];
     if (answer === undefined) return [];
@@ -119,7 +125,7 @@ function sendable(questions: SplitQuestion[], answers: Answers) {
       if (!isShares(answer)) return [];
       const shares = Object.entries(answer)
         .map(([food, share]) => [food, share.trim()])
-        .filter(([, share]) => fits(share, question.unit));
+        .filter(([, share]) => fits(share, question.unit, rests[question.id]));
       return shares.length
         ? [{ id: question.id, shares: Object.fromEntries(shares) }]
         : [];
@@ -159,6 +165,7 @@ export function FoodSplit({
     answers: {},
     shown: null,
   });
+  const rests = useRef<Rests>({});
   /** The answers that `shown` includes. */
   const checked = useRef<Assignment[]>([]);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -167,7 +174,11 @@ export function FoodSplit({
   const nameOf = (id: string) => foods.find((food) => food.id === id)!.name;
 
   const waiting = () =>
-    sendable(latest.current.shown?.questions ?? [], latest.current.answers);
+    sendable(
+      latest.current.shown?.questions ?? [],
+      latest.current.answers,
+      rests.current,
+    );
   const isChecked = () =>
     JSON.stringify(waiting()) === JSON.stringify(checked.current);
 
@@ -197,7 +208,14 @@ export function FoodSplit({
   /** Reads the questions again and keeps every answer that still fits one. */
   async function askAgain() {
     const given = Object.keys(latest.current.answers);
+    const before = latest.current.shown?.questions ?? [];
     if (!(await ask([]))) return "";
+    // A rest that is too long to type is no rest of another balance.
+    for (const question of latest.current.shown!.questions) {
+      const old = before.find(({ id }) => id === question.id);
+      if (isBalance(question) && old && aboutOf(old) !== aboutOf(question))
+        dropRest(question);
+    }
     const open = new Set(latest.current.shown!.questions.map((q) => q.id));
     const kept = new Set(waiting().map(({ id }) => id));
     const dropped = given.filter((id) => {
@@ -258,7 +276,28 @@ export function FoodSplit({
     check();
   }
 
-  const share = (question: SplitQuestion, food: string, value: string) =>
+  /** Empties the box that holds a rest nobody could type. It is offered again. */
+  function dropRest({ id }: SplitQuestion) {
+    const rest = rests.current[id];
+    delete rests.current[id];
+    if (rest === undefined || within(rest)) return;
+    give((all) => {
+      const shares = all[id];
+      if (!isShares(shares)) return all;
+      const kept = Object.entries(shares).filter(([, share]) => share !== rest);
+      return { ...all, [id]: Object.fromEntries(kept) };
+    });
+  }
+
+  function share(
+    question: SplitQuestion,
+    food: string,
+    value: string,
+    rest = false,
+  ) {
+    // It was the rest beside the other share as that was.
+    dropRest(question);
+    if (rest) rests.current[question.id] = value;
     give((all) => {
       const before = all[question.id];
       return {
@@ -266,6 +305,14 @@ export function FoodSplit({
         [question.id]: { ...(isShares(before) ? before : {}), [food]: value },
       };
     });
+  }
+
+  /** Whether what is left of a balance takes these shares into account. */
+  const isCurrent = (question: BalanceQuestion) => {
+    const [now] = sendable([question], answers, rests.current);
+    const then = checked.current.find(({ id }) => id === question.id);
+    return JSON.stringify(now) === JSON.stringify(then);
+  };
 
   const ready = !!shown?.confirmable && isChecked();
 
@@ -338,20 +385,22 @@ export function FoodSplit({
     const some = questions.filter((question) => question.required === required);
     if (!some.length) return null;
     return (
-      <section aria-label={title}>
-        <h5>{title}</h5>
+      <section aria-label={title} className="grid gap-2">
+        <h5 className="font-bold">{title}</h5>
         <p>{about}</p>
-        <ul className="merge-effects">
+        <ul className="grid gap-4">
           {some.map((question) => (
-            <li key={question.id} data-state={stateOf(question)}>
-              <fieldset className="split-question">
-                <legend>{titleOf(question)}</legend>
-                <span className="merge-tags">
-                  <span className="merge-tag">{stateOf(question)}</span>
+            <li key={question.id}>
+              <fieldset className="grid gap-2 border-t border-line pt-3">
+                <legend className="float-left font-semibold">
+                  {titleOf(question)}
+                </legend>
+                <span className="flex flex-wrap gap-1">
+                  <Tag strong={stateOf(question) === "Open"}>
+                    {stateOf(question)}
+                  </Tag>
                   {changed.has(question.id) && (
-                    <strong className="merge-tag">
-                      Changed since you opened it
-                    </strong>
+                    <Tag strong>Changed since you opened it</Tag>
                   )}
                 </span>
                 {isBalance(question) ? (
@@ -359,7 +408,10 @@ export function FoodSplit({
                     question={question}
                     nameOf={nameOf}
                     given={answers[question.id]}
+                    rest={rests.current[question.id]}
+                    current={isCurrent(question)}
                     onType={(food, value) => share(question, food, value)}
+                    onRest={(food, value) => share(question, food, value, true)}
                     onCheck={check}
                   />
                 ) : (
@@ -379,18 +431,17 @@ export function FoodSplit({
   };
 
   return (
-    <section aria-label={"Split " + between(merge)} className="food-split">
-      <h4 ref={heading} tabIndex={-1}>
+    <section aria-label={"Split " + between(merge)} className="grid gap-4">
+      <h4 ref={heading} tabIndex={-1} className="text-lg font-bold">
         What belongs to which food?
       </h4>
       {shown && (
         <>
           {/* Only while it is saved. A check must not take the focus away. */}
-          <fieldset className="merge-picker" disabled={saving}>
+          <fieldset className="grid gap-5" disabled={saving}>
             {proposals.length > 0 && (
-              <p>
-                <button
-                  type="button"
+              <div className="grid justify-items-start gap-2">
+                <Button
                   onClick={() => {
                     give((all) => ({
                       ...all,
@@ -403,9 +454,9 @@ export function FoodSplit({
                   }}
                 >
                   Use all proposed foods ({proposals.length})
-                </button>{" "}
-                Until you choose, a proposal is no answer.
-              </p>
+                </Button>
+                <p>Until you choose, a proposal is no answer.</p>
+              </div>
             )}
             {list(
               true,
@@ -423,39 +474,36 @@ export function FoodSplit({
             neither food.
           </p>
           <Effects result={shown} asked />
-          <button
-            type="button"
-            // A disabled button would lose the focus and could not say why.
-            aria-disabled={busy || !ready}
+          <Button
+            look="main"
+            className="justify-self-start"
+            disabled={busy || !ready}
+            // Otherwise it would lose the focus and could not say why.
+            focusableWhenDisabled
+            busy={saving && "Splitting the foods…"}
             aria-describedby="food-split-reason"
             onClick={split}
           >
             Split into two foods
-          </button>
+          </Button>
           <p id="food-split-reason">{why()}</p>
         </>
       )}
       <p role="status">
-        {busy
-          ? saving
-            ? "Splitting the foods…"
-            : "Checking your answers…"
-          : error
-            ? ""
-            : note}
+        {busy ? (saving ? "" : "Checking your answers…") : error ? "" : note}
       </p>
       {error && (
-        <p role="alert">
+        <Problem>
           {error}
           {unanswered
             ? " It is not known whether the foods were split. Split them again to find out. It cannot happen twice."
             : shown && " Your answers are still here."}
-        </p>
+        </Problem>
       )}
       {!busy && (!shown || (error && !isChecked())) && (
-        <button type="button" onClick={check}>
+        <Button className="justify-self-start" onClick={check}>
           Try again
-        </button>
+        </Button>
       )}
     </section>
   );
@@ -465,16 +513,24 @@ function Shares({
   question,
   nameOf,
   given,
+  rest,
+  current,
   onType,
+  onRest,
   onCheck,
 }: {
   question: BalanceQuestion;
   nameOf: (id: string) => string;
   given: Answer | undefined;
+  /** The rest that was given to a food. It may be longer than anyone could type. */
+  rest?: string;
+  /** Whether `question.left` takes these shares into account. */
+  current: boolean;
   onType: (food: string, share: string) => void;
+  onRest: (food: string, share: string) => void;
   onCheck: () => void;
 }) {
-  const boxes = useRef<Record<string, HTMLLabelElement | null>>({});
+  const boxes = useRef<Record<string, HTMLDivElement | null>>({});
   const { unit, now, left, foods, had } = question;
   const shares = isShares(given) ? given : {};
   const words = unit === "presence";
@@ -497,22 +553,24 @@ function Shares({
         .
       </span>
       {later && <span>{later}</span>}
-      <div className="split-shares">
+      <div className="flex flex-wrap gap-3">
         {foods.map((food) => {
           const share = shares[food] ?? "";
-          const wrong = !!share.trim() && !fits(share, unit);
-          const label = `${nameOf(food)}, share of ${place}`;
+          const name = {
+            label: nameOf(food),
+            "aria-label": `${nameOf(food)}, share of ${place}`,
+          };
           return (
-            <label
+            <div
               key={food}
+              className="min-w-40 flex-1"
               ref={(box) => {
                 boxes.current[food] = box;
               }}
             >
-              {nameOf(food)}
               {words ? (
-                <select
-                  aria-label={label}
+                <Select
+                  {...name}
                   value={share}
                   onChange={(e) => {
                     onType(food, e.target.value);
@@ -525,16 +583,22 @@ function Shares({
                       {word}
                     </option>
                   ))}
-                </select>
+                </Select>
               ) : (
-                <AmountBox
-                  aria-label={label}
-                  aria-invalid={wrong}
-                  aria-describedby={
-                    wrong ? `${question.id}-${food}` : undefined
+                <AmountInput
+                  {...name}
+                  error={
+                    !!share.trim() &&
+                    !fits(share, unit, rest) &&
+                    "Give an amount from 0 up to a trillion, such as 12.5 or 1/3."
                   }
                   autoComplete="off"
-                  value={share}
+                  // Nobody could check a rest of 30 digits. What is sent stays exact.
+                  value={
+                    share === rest && !within(share)
+                      ? readable(share, unit)
+                      : share
+                  }
                   unit={unit}
                   onEdit={(value) => onType(food, value)}
                   onBlur={onCheck}
@@ -543,35 +607,36 @@ function Shares({
                   }}
                 />
               )}
-              {wrong && (
-                <span id={`${question.id}-${food}`}>
-                  Give an amount from 0 up to a trillion, such as 12.5 or 1/3.
-                </span>
-              )}
-            </label>
+            </div>
           );
         })}
       </div>
       {left !== null && (
         <span>
-          {over
-            ? `${sum(left.slice(1), unit)} too much`
-            : left === "0"
-              ? "Nothing left to assign"
-              : `${sum(left, unit)} left to assign`}
+          {!current
+            ? "What is left is not worked out yet"
+            : over
+              ? `${sum(left.slice(1), unit)} too much`
+              : left === "0"
+                ? "Nothing left to assign"
+                : `${sum(left, unit)} left to assign`}
         </span>
       )}
-      {left !== null && !over && empty.length === 1 && (
-        <button
-          type="button"
+      {left !== null && (!over || !current) && empty.length === 1 && (
+        <Button
+          className="justify-self-start"
           onClick={() => {
-            onType(empty[0], left);
+            // Leaving the box asks for it already, unless that failed.
+            if (!current) return onCheck();
+            onRest(empty[0], left);
             boxes.current[empty[0]]?.querySelector("input")?.focus();
             onCheck();
           }}
         >
-          Give {nameOf(empty[0])} the {sum(left, unit)} left
-        </button>
+          {current
+            ? `Give ${nameOf(empty[0])} the ${sum(left, unit)} left`
+            : "Work out what is left"}
+        </Button>
       )}
     </>
   );
@@ -613,21 +678,20 @@ function Choice({
         </span>
       )}
       {question.replaced && <span>A later measurement replaced it.</span>}
-      <div className="split-foods">
+      <div className="grid gap-1">
         {options.map((food) => {
           const name = food === NEITHER ? "Neither food" : nameOf(food);
           return (
-            <label key={food}>
-              <input
-                type="radio"
-                name={question.id}
-                aria-label={`${name}${food === proposed ? " (proposed)" : ""} for ${title}`}
-                checked={given !== undefined && (given ?? NEITHER) === food}
-                onChange={() => onChoose(food === NEITHER ? null : food)}
-              />
+            <Radio
+              key={food}
+              name={question.id}
+              aria-label={`${name}${food === proposed ? " (proposed)" : ""} for ${title}`}
+              checked={given !== undefined && (given ?? NEITHER) === food}
+              onChange={() => onChoose(food === NEITHER ? null : food)}
+            >
               {name}
               {food === proposed && " (proposed)"}
-            </label>
+            </Radio>
           );
         })}
       </div>

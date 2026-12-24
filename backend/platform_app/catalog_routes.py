@@ -1,7 +1,7 @@
 """Authenticated catalog HTTP boundary."""
 from fastapi import Depends, Query
 
-from platform_app import catalog, food_merge_commit, food_merge_undo, food_redirects, food_split, merge_preview, preferences, stock
+from platform_app import catalog, food_merge_commit, food_merge_undo, food_redirects, food_split, merge_preview, open_lines, preferences, stock
 from platform_app.database import read_transaction
 from platform_app.groceries import defaults
 from platform_app.lists import capped
@@ -100,17 +100,5 @@ def install(app, authenticate, engine):
     def attention(actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             rows = execute(c, """SELECT r.id,v.document FROM recipes r JOIN revisions v ON v.id=r.head_id
-                WHERE r.household_id=:h AND r.archived=0 ORDER BY r.id""", h=actor["household_id"]).mappings()
-            result = []
-            for row in rows:
-                doc = json.loads(row["document"])
-                lines = []
-                for line in doc.get("ingredients", []):
-                    interpretation = line.get("interpretation") or {}
-                    choices = [ch for req in interpretation.get("requirements", []) for ch in req["choices"]]
-                    if (not choices or any(not ch.get("food_id") for ch in choices)
-                            or interpretation.get("needs_review") or interpretation.get("unresolved") or line.get("unresolved")):
-                        lines.append({"id": line["id"], "text": line["text"]})
-                if lines:
-                    result.append({"id": row["id"], "title": doc["title"], "lines": lines})
-            return {"recipes": result}
+                WHERE r.household_id=:h AND r.archived=0 ORDER BY r.id""", h=actor["household_id"]).all()
+        return {"recipes": open_lines.of_recipes((identity, json.loads(document)) for identity, document in rows)}

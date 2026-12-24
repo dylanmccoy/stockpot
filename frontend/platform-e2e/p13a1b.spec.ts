@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { more, openFood } from "./scallions";
 
 /** Sends one request as the signed-in cook. */
 async function send(page: Page, path: string, data: object) {
@@ -73,13 +74,7 @@ test("preview scallions by keyboard, then again after a purchase", async ({
   signedInPage: page,
 }) => {
   const [scallions] = await seed(page);
-  await pressEnter(button(page, "Food catalog"));
-  await page.getByLabel("Food name").focus();
-  await page.keyboard.type("garden scallions");
-  await page.keyboard.press("Tab");
-  await focused(button(page, "Search catalog"));
-  await page.keyboard.press("Enter");
-  await pressEnter(button(page, "Garden scallions"));
+  await openFood(page, "Garden scallions");
   await pressEnter(button(page, "Merge into another food"));
   const merge = page.getByRole("region", { name: "Merge this food" });
   await expect(merge).toContainText("Garden scallions would be retired.");
@@ -92,6 +87,7 @@ test("preview scallions by keyboard, then again after a purchase", async ({
   await page.keyboard.press("Enter");
   await pressEnter(button(merge, "Select Market scallions"));
 
+  await pressEnter(more(merge, "Everything this merge changes"));
   const stock = merge.getByRole("region", { name: "Stock after the merge" });
   await expect(stock).toContainText("Garden scallions (retired) · 100 g now");
   await expect(stock).toContainText("Market scallions (kept) · 150 g now");
@@ -124,12 +120,12 @@ test("preview scallions by keyboard, then again after a purchase", async ({
   await focused(button(merge, "Preview again"));
   await expect(stock).toContainText("Proposed total · 300 g");
   await expect(size.getByLabel(/^Use the retired food’s: 50 g/)).toBeChecked();
-  const amounts = merge.getByText("Stock amounts · 2 · changed");
-  await pressEnter(amounts);
+  await expect(merge.getByText("Stock amounts · 2 · changed")).toBeVisible();
   await expect(
     merge
       .getByRole("listitem")
-      .filter({ hasText: "Changed since the last preview" }),
+      .filter({ hasText: "Changed since the last preview" })
+      .first(),
   ).toContainText("Garden scallions · g · 150 g");
   await merge.screenshot({ path: "shots/p13a1b-desktop.png" });
 });
@@ -139,10 +135,7 @@ test.describe("on a phone", () => {
 
   test("decide by touch at 390 px", async ({ signedInPage: page }) => {
     const [scallions] = await seed(page);
-    await button(page, "Food catalog").tap();
-    await page.getByLabel("Food name").fill("garden scallions");
-    await button(page, "Search catalog").tap();
-    await button(page, "Garden scallions").tap();
+    await openFood(page, "Garden scallions", true);
     await button(page, "Merge into another food").tap();
     const merge = page.getByRole("region", { name: "Merge this food" });
     await merge
@@ -164,7 +157,7 @@ test.describe("on a phone", () => {
       merge.getByRole("region", { name: "Changed since the last preview" }),
     ).toContainText("Stock amount Garden scallions · g changed.");
     await expect(merge).toContainText("Proposed total · 300 g");
-    await merge.getByText("Stock amounts · 2 · changed").tap();
+    await more(merge, "Everything this merge changes").tap();
     await noSidewaysScroll(page);
     await merge.screenshot({ path: "shots/p13a1b-phone.png" });
   });
