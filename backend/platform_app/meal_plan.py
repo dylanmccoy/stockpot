@@ -16,8 +16,8 @@ from pydantic import Field, model_validator
 
 from platform_app import component_batches, cook_plan, food_redirects, meals, preferences, stock, stock_check
 from platform_app.catalog_values import key
-from platform_app.measurement_evidence import choice_conversion, food_scope, usable_evidence
-from platform_app.persistence import encode, execute
+from platform_app.measurement_evidence import choice_conversion, food_scope
+from platform_app.persistence import encode
 from platform_app.plan_lines import resolve_plan
 from platform_app.units import unit_info
 
@@ -114,8 +114,12 @@ def preview(connection, actor, payload, keeping=None):
 
 def resolve(connection, actor, payload, keeping=None):
     """Every included dish of a ready plan, resolved together."""
-    dishes = _open(connection, actor, payload)
-    expansions, shelf = component_batches.expand_together(connection, actor, [
+    return work_out(component_batches.Household(connection, actor), _open(connection, actor, payload), keeping)
+
+
+def work_out(household, dishes, keeping=None):
+    """The plan for these dishes. It queries nothing for a household whose `read_all` has run."""
+    expansions, shelf = component_batches.expand_together(household, [
         component_batches.Root(dish.asked.recipe_id, dish.document, Fraction(dish.scale), dish.asked.linked_choices(),
                                dish.asked.id) for dish in dishes])
     groups, purchases = [], []
@@ -129,15 +133,15 @@ def resolve(connection, actor, payload, keeping=None):
             if group.scope == {"dish_id": dish_id, "batch_id": batch_id}:
                 group.keeping[requirement_id] = food
     _check_precision(groups)
-    choices, checked = stock_check.check_parts(connection, actor, [group.part for group in groups],
-                                               shelf.reserved() if shelf else {}, purchases)
+    choices, checked = stock_check.allocate_parts(household.stocked, [group.part for group in groups],
+                                                  shelf.reserved() if shelf else {}, purchases)
     by_scope = {tuple(group.scope.values()): group for group in groups}
     for row in checked["rows"]:
         by_scope[row["dish_id"], row["batch_id"]].rows.append(row)
     for group, chosen in zip(groups, choices):
         with _naming(group.dish.asked.id):
             group.plan = _with_stock(group, chosen)
-    counted = _Counted(connection, actor)
+    counted = _Counted(household)
     for group in groups:
         counted.add_lines(group)
     for dish in dishes:
@@ -281,12 +285,8 @@ class _Share:
 class _Counted:
     """The dinner's needs, added up by food in canonical units before any household unit is shown."""
 
-    def __init__(self, connection, actor):
-        self.evidence = usable_evidence(connection, actor)
-        self.units = {(entry["food_key"], key(entry["state"])): entry["unit"]
-                      for entry in preferences.accounting_units(connection, actor) if entry["basis"] == "consumption"}
-        self.names = dict(execute(connection, "SELECT id,name FROM foods WHERE household_id IS NULL OR household_id=:h",
-                                  h=actor["household_id"]).all())
+    def __init__(self, household):
+        self.evidence, self.units, self.foods = household.stocked.evidence, household.counted_in, household.stocked.foods
         self.shares = []
 
     def add_lines(self, group):
@@ -353,7 +353,7 @@ class _Counted:
         least = sum((share.least for share in shares), Fraction())
         taken = [share.allocated for share in shares if share.allocated is not None]
         states = {share.status for share in shares}
-        need = {"food_id": first.food_id, "food": self.names.get(first.food_id, first.food), "unit": first.unit,
+        need = {"food_id": first.food_id, "food": self.foods[first.food_id]["name"] if first.food_id in self.foods else first.food, "unit": first.unit,
                 "state": first.state, "basis": first.basis, "usable": first.usable,
                 "needed": None if needed is None else [str(value) for value in needed],
                 "allocated": str(sum(taken, Fraction())) if taken else None,

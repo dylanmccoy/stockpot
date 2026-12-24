@@ -7,18 +7,19 @@ Reads only: cook_plan and meals own the requests, the stored choices and every w
 """
 from dataclasses import dataclass, field
 from fractions import Fraction
+from functools import cached_property
 import hashlib
 import json
 
 from fastapi import HTTPException
 
-from platform_app import components, food_redirects, prepared_stock
+from platform_app import components, food_redirects, preferences, prepared_stock, stock_check
 from platform_app.catalog import visible
-from platform_app.database import one
+from platform_app.catalog_values import key as catalog_key
 from platform_app.ingredient_models import requirements
 from platform_app.measurement_evidence import choice_conversion, usable_evidence
 from platform_app.measurements import unit_info
-from platform_app.persistence import encode
+from platform_app.persistence import encode, execute
 from platform_app.plan_lines import Selection, factor, held_by_steps, held_scale, recipe_inputs, resolve_plan
 from platform_app.stale import stale_edit
 
@@ -108,36 +109,75 @@ class _Use:
         return bool(set(self.flags) - {"incompatible"})
 
 
-class _Household:
-    """Cached, household-scoped reads for one expansion. Recipes come with the foods they stand for now.
+class Household:
+    """Cached, household-scoped reads for one or many plans. Recipes come with the foods they stand for now.
 
-    A batch's ID is hashed from the cook's picks, so those keep the food IDs they were sent with.
+    A batch's ID is hashed from the cook's picks, so those keep the food IDs they were sent with. After `read_all`
+    no plan queries for a link, a food or stock.
     """
 
     def __init__(self, connection, actor):
         self.connection, self.actor = connection, actor
         self.redirects = food_redirects.saved(connection, actor["household_id"])
-        self._documents, self._states, self._records = {}, {}, None
+        self._documents, self._states = {}, {}
+        # Every recipe and the revisions that a link can reach, once `read_all` has loaded them.
+        self._recipes, self._revisions = None, {}
+
+    @cached_property
+    def stocked(self):
+        return stock_check.load(self.connection, self.actor)
+
+    @cached_property
+    def counted_in(self):
+        """The unit this household counts each food in, by the food and its state."""
+        return {(entry["food_key"], catalog_key(entry["state"])): entry["unit"]
+                for entry in preferences.accounting_units(self.connection, self.actor) if entry["basis"] == "consumption"}
+
+    @cached_property
+    def records(self):
+        return usable_evidence(self.connection, self.actor)
+
+    def read_all(self):
+        """Load every recipe, its current revision and each revision that a current one links. Always the same queries."""
+        owner = {"household": self.actor["household_id"]}
+        self._recipes = {row["id"]: row for row in execute(
+            self.connection, "SELECT id, head_id, archived FROM recipes WHERE household_id = :household", **owner).mappings()}
+        self._revisions = {(row["recipe_id"], row["id"]): row for row in execute(self.connection, """
+            SELECT v.id, v.recipe_id, v.number, v.document FROM revisions v JOIN recipes r ON r.id = v.recipe_id
+            WHERE r.household_id = :household AND (v.id = r.head_id OR v.id IN (
+                SELECT json_extract(use.value, '$.revision_id') FROM recipes p JOIN revisions h ON h.id = p.head_id,
+                    json_each(h.document, '$.components') use WHERE p.household_id = :household))""", **owner).mappings()}
+        self.records = self.stocked.evidence
+        self.counted_in  # Read before the first plan, like the rest.
+        for food in self.stocked.foods.values():
+            self.stocked.mode(food["id"])
+
+    def _recipe(self, recipe_id):
+        if self._recipes is not None:
+            return self._recipes.get(recipe_id)
+        return components.find_recipe(self.connection, self.actor["household_id"], recipe_id)
+
+    def _revision(self, recipe_id, revision_id):
+        if self._recipes is not None:
+            return self._revisions.get((recipe_id, revision_id))
+        return components.find_revision(self.connection, self.actor["household_id"], recipe_id, revision_id)
 
     def document(self, recipe_id, revision_id):
         if (recipe_id, revision_id) not in self._documents:
-            row = one(self.connection, """SELECT v.document FROM revisions v JOIN recipes r ON r.id = v.recipe_id
-                WHERE v.id = :revision AND r.id = :recipe AND r.household_id = :household""",
-                revision=revision_id, recipe=recipe_id, household=self.actor["household_id"])
+            row = self._revision(recipe_id, revision_id)
             self._documents[(recipe_id, revision_id)] = food_redirects.live_document(
                 self.redirects, json.loads(row["document"])) if row else None
         return self._documents[(recipe_id, revision_id)]
 
     def head(self, recipe_id):
-        return one(self.connection, "SELECT head_id FROM recipes WHERE id = :id AND household_id = :household",
-                   id=recipe_id, household=self.actor["household_id"])["head_id"]
+        return self._recipe(recipe_id)["head_id"]
 
     def state(self, recipe_id, revision_id, output_id):
         """E04A1's flags and snapshots for one reviewed pin."""
         key = (recipe_id, revision_id, output_id)
         if key not in self._states:
             question = components.LinkQuestion(recipe_id=recipe_id, revision_id=revision_id, output_id=output_id)
-            state = components.review(self.connection, self.actor["household_id"], [question])[0]
+            state = components.link_state(self.redirects, question, self._recipe, self._revision)
             for side in ("reviewed", "current"):
                 if state[side]:
                     state[side] = {name: state[side][name] for name in ("revision_id", "number", "title", "output")}
@@ -149,6 +189,11 @@ class _Household:
         return self.convert(Fraction(entry["amount"]), entry["unit"], parent.get("convention") or "us_customary",
                             output["yield"]["unit"], child.get("convention") or "us_customary",
                             output.get("food_id"), context)
+
+    def _food(self, food_id):
+        if self._recipes is not None:
+            return self.stocked.foods[food_id]
+        return visible(self.connection, "foods", food_id, self.actor["household_id"])
 
     def convert(self, amount, unit, convention, target_unit, target_convention, food_id, context):
         """`amount` of `unit` in `target_unit`, or None without exact evidence."""
@@ -162,13 +207,11 @@ class _Household:
         if not food_id:
             return None
         # The measurements are listed for the food that stands for each now.
-        food = visible(self.connection, "foods", food_redirects.resolve(self.redirects, food_id), self.actor["household_id"])
-        if self._records is None:
-            self._records = usable_evidence(self.connection, self.actor)
+        food = self._food(food_redirects.resolve(self.redirects, food_id))
         measured = ({"value": str(amount * source[2]), "unit": BASE_UNITS[source[1]]} if source
                     else {"value": str(amount), "unit": unit})
         result = choice_conversion({"food": food["name"], "food_id": food["id"], "form_constraint": food["form"],
-                                    "amount": measured}, target_unit, target_convention, self._records,
+                                    "amount": measured}, target_unit, target_convention, self.records,
                                    context=context)
         if result["status"] != "exact" or not result["amount"].get("value"):
             return None
@@ -177,7 +220,7 @@ class _Household:
 
 def converter(connection, household):
     """How a food converts between units by exact evidence, as every plan does it."""
-    return _Household(connection, {"household_id": household}).convert
+    return Household(connection, {"household_id": household}).convert
 
 
 def _digest(value):
@@ -399,12 +442,12 @@ def expand(connection, actor, recipe_id, document, scale, choices):
     `choices` are stored or checked component choices. `scale` is the plan's scale.
     Returns a response fragment, the balance amounts the uses take and their shopping rows.
     """
-    (only,), shelf = expand_together(connection, actor, [Root(recipe_id, document, scale, choices)])
+    (only,), shelf = expand_together(Household(connection, actor), [Root(recipe_id, document, scale, choices)])
     return ({**only.result, "prepared_stock": shelf.balances() if shelf else []},
             shelf.reserved() if shelf else {}, only.purchases)
 
 
-def expand_together(connection, actor, roots):
+def expand_together(household, roots):
     """Every root's linked uses and batches, all supplied from one shelf.
 
     Returns one expansion per root and the shelf, or None for the shelf when nothing is linked.
@@ -413,7 +456,6 @@ def expand_together(connection, actor, roots):
     ordered = [sorted(root.choices, key=lambda choice: choice["path"]) for root in roots]
     results = [Expansion({"component_choices": choices, "uses": [], "batches": [],
                           "expansion": {"complete": True, "problem": None}}) for choices in ordered]
-    household = _Household(connection, actor)
     found = []
     try:
         linked = [_walk(household, [root.recipe_id], root.document, (), {tuple(c["path"]): c for c in choices}, found)
@@ -429,7 +471,7 @@ def expand_together(connection, actor, roots):
             everything.append(use)
     if not everything:
         return results, None
-    shelf = prepared_stock.Shelf(connection, actor["household_id"], household.convert, _writable)
+    shelf = prepared_stock.Shelf(household.stocked, household.convert, _writable)
     groups = {}
     for use in everything:
         output = use.reviewed["output"] if use.reviewed else None
@@ -532,7 +574,7 @@ def _check_choice(household, document, path, by_path):
 
 def misfits(connection, actor, document, choices):
     """The paths whose choice no longer fits the recipe, including those below one that fails."""
-    household = _Household(connection, actor)
+    household = Household(connection, actor)
     by_path = {tuple(choice["path"]): choice for choice in choices}
     failed = []
 
@@ -557,7 +599,7 @@ def check_choices(connection, actor, document, choices, confirmed=None):
     Pass the stored choices as `confirmed` when saving. A revision that is
     neither already pinned nor the child's current one then returns 409.
     """
-    household = _Household(connection, actor)
+    household = Household(connection, actor)
     by_path = {tuple(choice["path"]): choice for choice in choices}
     if len(by_path) != len(choices):
         raise HTTPException(422, "Choose each component path once")
@@ -579,7 +621,7 @@ def check_choices(connection, actor, document, choices, confirmed=None):
 
 def deliberate_choices(connection, actor, document, choices):
     """The choices that differ from the recipe's own links, by path."""
-    household = _Household(connection, actor)
+    household = Household(connection, actor)
     by_path = {tuple(choice["path"]): choice for choice in choices}
     changed = {}
     for path, choice in by_path.items():

@@ -143,6 +143,35 @@ def snapshot(c, household, redirects):
     return foods, relations, balances
 
 
+@dataclass(eq=False)
+class Stocked:
+    """What one household has, and what decides which of it a plan takes. Loaded once, for any number of plans."""
+
+    foods: dict
+    relations: dict
+    balances: dict
+    tracking: preferences.Preferences
+    # The foods this cook prefers, the package sizes to shop by and the measurements to convert with.
+    favourites: dict
+    purchase_sizes: dict
+    evidence: list
+    _modes: dict = field(default_factory=dict)
+
+    def mode(self, food_id):
+        """How a food in use is tracked."""
+        if food_id not in self._modes:
+            self._modes[food_id] = self.tracking.choose(food_id)["value"]
+        return self._modes[food_id]
+
+
+def load(c, actor):
+    """Everything about the household's stock that a check reads."""
+    tracking = stock.tracking_preferences(c, actor["household_id"])
+    foods, relations, balances = snapshot(c, actor["household_id"], tracking.redirects)
+    return Stocked(foods, relations, balances, tracking, preferences.read(c, actor, "food.choice").known(),
+                   preferences.purchase_sizes(c, actor), usable_evidence(c, actor))
+
+
 def matches_form(requested, actual):
     return not requested or set(key(requested).split()) <= set(key(actual or "").split())
 
@@ -171,7 +200,8 @@ def balance_measure(row, choice):
     return unit, F(1)
 
 
-def candidates(choice, food_id, foods, relations, balances, modes, convention, evidence, connection, household, context="", tracking=None):
+def candidates(choice, food_id, stocked, convention, context=""):
+    foods = stocked.foods
     if not food_id or food_id not in foods:
         return [{"food_id": None, "food": choice["food"], "status": "unresolved", "estimated": False}]
     food_id = foods[food_id]["id"]
@@ -179,16 +209,14 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
     # Only direct, approved satisfaction is automatic. Substitutions require a plan choice.
     if not (choice.get("satisfaction") or choice.get("substitution") or choice.get("package")
             or choice.get("per_item") or choice.get("equivalents") or choice.get("yield")):
-        ids += [identity for identity in relations.get(food_id, [])
+        ids += [identity for identity in stocked.relations.get(food_id, [])
                 if matches_form(choice.get("state"), foods[identity]["form"])
                 and matches_form(choice.get("form_constraint"), foods[identity]["form"])]
     result = []
     for actual in dict.fromkeys(ids):
         food = foods[actual]
-        if actual not in modes:
-            modes[actual] = stock.setting(connection, household, actual, tracking)[0]
-        mode = modes[actual]
-        rows = [r for r in balances.get(actual, []) if (r["unit"] == "presence") == (mode == "presence")]
+        mode = stocked.mode(actual)
+        rows = [r for r in stocked.balances.get(actual, []) if (r["unit"] == "presence") == (mode == "presence")]
         base = {"food_id": actual, "food": food["name"], "mode": mode, "estimated": False}
         if mode in ("always", "untracked"):
             result.append({**base, "status": "always" if mode == "always" else "unknown"})
@@ -216,7 +244,7 @@ def candidates(choice, food_id, foods, relations, balances, modes, convention, e
             if not state and recorded:
                 return False
             return not form or matches_form(form, food["form"])
-        facts = evidence if actual == food_id else []
+        facts = stocked.evidence if actual == food_id else []
         compatible = []
         for row in rows:
             measure = balance_measure(row, choice) if state_matches(row) else None
@@ -456,7 +484,7 @@ class Part:
 
 
 def check(c, actor, document, plan, reserved=None, purchases=()):
-    """Allocate stock to one plan's lines. See `check_parts`."""
+    """Allocate stock to one plan's lines. See `allocate_parts`."""
     (choices,), checked = check_parts(c, actor, [Part(document, plan)], reserved, purchases)
     return choices, checked
 
@@ -553,11 +581,11 @@ def certainly_missing(items):
     return missing
 
 
-def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tracking, food_preferences, reserved):
+def _part_items(stocked, part, reserved):
     """What each line of one part could use, for `allocate`."""
-    # These are read-only request-local dependencies, passed explicitly to the resolver.
+    redirects = stocked.tracking.redirects
     convention = part.document.get("convention") or "us_customary"
-    document = food_redirects.live_document(tracking.redirects, part.document)
+    document = food_redirects.live_document(redirects, part.document)
     requirements = {r["id"]: r for line in document.get("ingredients", [])
                     for r in (line.get("interpretation") or {}).get("requirements", [])}
     for req in part.plan["requirements"]:
@@ -568,17 +596,16 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
             allowed = [ch for ch in allowed if ch["id"] == selected["choice_id"]]
         preference = None
         if not selected["explicit"] and len(choices) == 1 and not choices[0].get("substitution"):
-            preference = food_preferences.get(choices[0].get("food_id"))
-        pinned = selected.get("stock_food_id") and food_redirects.resolve(tracking.redirects, selected["stock_food_id"])
+            preference = stocked.favourites.get(choices[0].get("food_id"))
+        pinned = selected.get("stock_food_id") and food_redirects.resolve(redirects, selected["stock_food_id"])
         favourite = preference["value"] if preference else None
         all_options, eligible, options = [], [], []
         for ch in choices:
             scaled = in_stock_units(scale_choice(ch, F(req["scale_factor"])))
             if selected.get("substitute") and ch["id"] == selected["choice_id"]:
                 scaled = normalize_units({"food": selected["substitute"], "amount": req["amount"]})
-            options_for_choice = candidates(scaled, scaled.get("food_id"), foods, relations, balances, modes,
-                                            convention, evidence, c, actor["household_id"],
-                                            selected.get("measurement_context", ""), tracking)
+            options_for_choice = candidates(scaled, scaled.get("food_id"), stocked, convention,
+                                            selected.get("measurement_context", ""))
             unread = unread_package(scaled, convention)
             for option in options_for_choice:
                 for resource in option.get("resources", []):
@@ -608,21 +635,19 @@ def _part_items(c, actor, part, foods, relations, balances, modes, evidence, tra
 
 
 def check_parts(c, actor, parts, reserved=None, purchases=()):
-    """Allocate one stock snapshot to the lines of every part together.
+    """Allocate the household's stock as it is now. See `allocate_parts`."""
+    return allocate_parts(load(c, actor), parts, reserved, purchases)
+
+
+def allocate_parts(stocked, parts, reserved=None, purchases=()):
+    """Allocate one stock snapshot to the lines of every part together. Reads no database.
 
     `reserved` is what linked uses already take from each balance, and `purchases`
     are the prepared portions the plan buys. Returns each part's chosen alternatives and one check.
     """
-    tracking = stock.tracking_preferences(c, actor["household_id"])
-    foods, relations, balances = snapshot(c, actor["household_id"], tracking.redirects)
-    modes = {}
-    food_preferences = preferences.read(c, actor, "food.choice").known()
-    purchase_defaults = preferences.purchase_sizes(c, actor)
-    evidence = usable_evidence(c, actor)
     choices, items = [{} for _ in parts], []
     for position, part in enumerate(parts):
-        items += [{**item, "part": position} for item in _part_items(
-            c, actor, part, foods, relations, balances, modes, evidence, tracking, food_preferences, reserved or {})]
+        items += [{**item, "part": position} for item in _part_items(stocked, part, reserved or {})]
     chosen, limited = allocate(items)
     # Evaluate in the same constrained order used by the search.
     order = allocation_order(items, range(len(items)))
@@ -688,7 +713,7 @@ def check_parts(c, actor, parts, reserved=None, purchases=()):
         rows[i] = row
     ordered_rows = [rows[i] for i in range(len(items))]
     unresolved = [{**line, **part.scope} for part in parts for line in unsettled(part.plan)]
-    suggestions = grocery_suggestions([*ordered_rows, *purchases], unresolved, purchase_defaults)
+    suggestions = grocery_suggestions([*ordered_rows, *purchases], unresolved, stocked.purchase_sizes)
     def readiness_status(row):
         if row.get("quantity_unverified") or (row["approximate"] and row["status"] == "sufficient"):
             return "unknown"
