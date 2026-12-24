@@ -1604,6 +1604,7 @@ const REFUSED = "Insert or cancel the pasted lines before saving.";
 async function editing(
   user: ReturnType<typeof userEvent.setup>,
   saved?: Document,
+  routes: Record<string, unknown> = {},
 ) {
   startSignIn("alice");
   const recipe = { id: "r1", revision_id: "v1", number: 1, document: saved };
@@ -1620,6 +1621,7 @@ async function editing(
     "GET /recipes/r1": recipe,
     "PUT /recipes/r1": write,
     "POST /recipes": write,
+    ...routes,
   });
   render(<App />);
   await user.click(screen.getByRole("button", { name: "Load library" }));
@@ -1712,6 +1714,121 @@ test("saving to preview a promotion waits for pasted lines", async () => {
   expect(writes).toEqual([]);
   expect(screen.getByLabelText("One item per line")).toHaveValue("Serve");
   expect(screen.getByLabelText("Steps: Make the sauce")).toBeChecked();
+});
+
+const EVIDENCE = "Unresolved evidence (one item per line)";
+/** Opens a saved lasagna with its sauce chosen for promotion and nothing else changed. */
+async function promoting(user: ReturnType<typeof userEvent.setup>) {
+  const document: Document = {
+    version: 1,
+    title: "Lasagna",
+    ingredients: [
+      {
+        id: "salt",
+        text: "Salt",
+        interpretation: { requirements: [], unresolved: ["Salt"] },
+      },
+    ],
+    instruction_groups: [{ id: "g", title: "Make the sauce" }],
+    steps: [{ id: "step", text: "Simmer.", group: "g" }],
+  };
+  const preview = vi.fn(() => ({
+    child_document: { ...document, title: "Make the sauce" },
+    parent_document: { ...document, steps: [] },
+    crossings: [],
+    preview_digest: "digest",
+  }));
+  const promote = vi.fn(() => ({ id: "r1" }));
+  const writes = await editing(user, document, {
+    "POST /recipes/r1/promote-group/preview": preview,
+    "POST /recipes/r1/promote-group": promote,
+  });
+  const press = (name: string) =>
+    user.click(screen.getByRole("button", { name }));
+  await press("Promote a group");
+  await user.click(screen.getByLabelText("Steps: Make the sauce"));
+  await user.type(screen.getByLabelText("Amount this recipe takes"), "400");
+  await user.type(screen.getByLabelText("Unit this recipe takes"), "g");
+  return {
+    press,
+    writes,
+    promote,
+    async preview() {
+      await press("Preview promotion");
+      await screen.findByRole("region", { name: "Proposed recipe" });
+    },
+    async paste(text: string) {
+      await press("Paste ingredients");
+      await user.type(screen.getByLabelText("One item per line"), text);
+    },
+    async review() {
+      await press("Review interpretation");
+      await user.type(await screen.findByLabelText(EVIDENCE), " to taste");
+    },
+  };
+}
+
+test.each([
+  ["pasted lines", "before"],
+  ["pasted lines", "after"],
+  ["an open ingredient review", "before"],
+  ["an open ingredient review", "after"],
+])("promoting waits for %s typed %s the preview", async (what, when) => {
+  const user = userEvent.setup();
+  const pasting = what === "pasted lines";
+  const page = await promoting(user);
+  const type = () => (pasting ? page.paste("2 lemons") : page.review());
+  if (when === "before") await type();
+  await page.preview();
+  if (when === "after") await type();
+
+  await page.press("Promote group");
+  const refused = pasting
+    ? REFUSED
+    : "Apply or cancel the open ingredient review before saving.";
+  expect(await screen.findByText(refused)).toBeVisible();
+  expect(page.promote).not.toHaveBeenCalled();
+  expect(page.writes).toEqual([]);
+  if (pasting)
+    expect(screen.getByLabelText("One item per line")).toHaveValue("2 lemons");
+  else expect(screen.getByLabelText(EVIDENCE)).toHaveValue("Salt to taste");
+  expect(screen.getByLabelText("Steps: Make the sauce")).toBeChecked();
+
+  // Once cancelled, the promotion on screen can go ahead.
+  await page.press(pasting ? "Cancel paste" : "Cancel review");
+  await page.press("Promote group");
+  await screen.findByText("Group promoted into a linked recipe.");
+  expect(screen.queryByText(refused)).toBeNull();
+  expect(page.promote).toHaveBeenCalledOnce();
+});
+
+test("inserting the pasted lines lets a promotion save and go ahead", async () => {
+  const user = userEvent.setup();
+  const page = await promoting(user);
+  await page.preview();
+  await page.paste("2 lemons");
+  await page.press("Promote group");
+  await screen.findByText(REFUSED);
+  await page.press("Insert lines");
+  await page.press("Save changes and preview");
+  await screen.findByRole("region", { name: "Proposed recipe" });
+  expect(page.writes[0].ingredients.map((line) => line.text)).toEqual([
+    "Salt",
+    "2 lemons",
+  ]);
+  await page.press("Promote group");
+  await screen.findByText("Group promoted into a linked recipe.");
+  expect(page.promote).toHaveBeenCalledOnce();
+});
+
+test("a blank paste box does not hold up a promotion", async () => {
+  const user = userEvent.setup();
+  const page = await promoting(user);
+  await page.paste(" {Enter} ");
+  await page.preview();
+  await page.press("Promote group");
+  await screen.findByText("Group promoted into a linked recipe.");
+  expect(page.promote).toHaveBeenCalledOnce();
 });
 
 test("a reference typed with Enter stays in the editor until it is saved", async () => {
