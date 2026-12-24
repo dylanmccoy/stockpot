@@ -995,3 +995,18 @@ def test_linked_recipes_count_at_every_depth(platform):
     assert soon(alice) == [("Butter", "used_up", FRIDAY)]
     planned(alice, feast, SATURDAY)
     assert soon(alice) == [("Butter", "short", SATURDAY)]
+
+
+def test_the_rest_of_a_meal_is_judged_like_any_other(platform):
+    alice = platform.register()
+    soup, sauce = cook(alice, "Soup", butter("100")), cook(alice, "Sauce", eggs(), outputs=[{"label": "Sauce", "yield": {"amount": "1", "unit": "unit"}}])
+    water, pasta = cook(alice, "Water"), cook(alice, "Pasta", components=[use(sauce, "1", "unit")])
+    dinner = meal(alice, [(soup, "1"), (water, "1"), (pasta, "1")], name="Dinner", multiplier="1")
+    session = from_meal(alice, dinner)
+    link(alice, planned(alice, dinner), session=session["id"])
+    record(alice, session, dinner["dishes"][0]["id"])
+    assert week(alice) == [("Dinner", "missing", ["Egg"], ["Water"])]
+    record(alice, session, next(scope for scope in scopes(alice, session) if scope not in [dish["id"] for dish in dinner["dishes"]]), key="more", version=2)
+    assert week(alice) == [("Dinner", "unsure", [], ["Water"])], "The pasta was made from its sauce"
+    record(alice, session, dinner["dishes"][1]["id"], key="last", version=3)
+    assert week(alice) == [("Dinner", "nothing_needed", [], [])]

@@ -147,9 +147,12 @@ def _lacks(plan, remarks, names, done, single):
     for dish in plan["dishes"]:
         own = {name: [each for each in plan[name] if each["dish_id"] == dish["dish_id"]] for name in ("rows", "warnings")}
         checked = recipe_summaries.judge({**plan, **own, "dishes": [dish]}, remarks)
-        if not checked and not single and not done:
+        begun = not done.keys().isdisjoint([dish["dish_id"], *(batch["batch_id"] for batch in dish["batches"])])
+        if not checked and not single and not begun:
             checked.doubt((dish["dish_id"],), dish["title"], [])
         found.join(checked)
+    if done and not found:
+        return _nothing(NOTHING_NEEDED)
     shown = found.shown(names)
     return {**shown, "missing": [{name: each[name] for name in ("food_id", "name")} for each in shown["missing"]],
             "unsure": [{"text": each["text"]} for each in shown["unsure"]], "problem": None, "reason": None}
