@@ -157,6 +157,14 @@ def plan_lines_for(inclusion, document, scale, selections=None, *, recipe_id=Non
     return resolve_plan(document, scale, supplied, allow_inherited=True), explanations
 
 
+def copied(plan):
+    """A plan whose lines `with_stock` can change. Resolving the same selections again gives the same."""
+    return {**plan, "selections": {identity: {**value} for identity, value in plan["selections"].items()},
+            "requirements": [{**line, "selection": {**line["selection"]}} for line in plan["requirements"]],
+            "steps": [{**step, "adjustments": [*step["adjustments"]]} for step in plan["steps"]],
+            "adjustments": [*plan["adjustments"]]}
+
+
 def with_stock(initial, choices, rows, explanations, plan_again):
     """The plan again with the alternatives and foods the stock check chose.
 
