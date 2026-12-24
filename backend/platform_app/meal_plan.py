@@ -39,7 +39,7 @@ class Preview(meals.Plan):
 
 
 @dataclass(eq=False)
-class _Dish:
+class OpenDish:
     """One included dish while the meal is worked out."""
 
     asked: meals.Dish
@@ -54,7 +54,7 @@ class _Dish:
 class _Lines:
     """The planned lines of one dish or one of its batches, and where they come from."""
 
-    dish: _Dish
+    dish: OpenDish
     batch: component_batches.Batch | None
     plan: dict
     # A food to stay with, by requirement.
@@ -175,7 +175,7 @@ def _open(connection, actor, payload):
         with _naming(asked.id):
             initial, explanations = cook_plan.plan_lines_for(inclusion, document, scale, asked.selections,
                                                              recipe_id=asked.recipe_id)
-        dishes.append(_Dish(asked, document, scale, initial, explanations))
+        dishes.append(OpenDish(asked, document, scale, initial, explanations))
     return dishes
 
 
@@ -197,7 +197,16 @@ def _with_stock(group, chosen):
         return cook_plan.with_stock(group.plan, chosen, group.rows, {}, batch.plan_again)
     return cook_plan.with_stock(
         group.plan, chosen, group.rows, dish.explanations,
-        lambda selections: resolve_plan(dish.document, dish.scale, selections, allow_inherited=True))
+        lambda selections: _copied(group.plan) if selections == group.plan["selections"] else
+        resolve_plan(dish.document, dish.scale, selections, allow_inherited=True))
+
+
+def _copied(plan):
+    """A plan whose lines `cook_plan.with_stock` can change. Resolving the same selections again gives the same."""
+    return {**plan, "selections": {identity: {**value} for identity, value in plan["selections"].items()},
+            "requirements": [{**line, "selection": {**line["selection"]}} for line in plan["requirements"]],
+            "steps": [{**step, "adjustments": [*step["adjustments"]]} for step in plan["steps"]],
+            "adjustments": [*plan["adjustments"]]}
 
 
 def _shown(plan):

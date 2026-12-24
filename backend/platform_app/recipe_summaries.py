@@ -1,0 +1,218 @@
+"""What the recipe list shows of each recipe: its facts, its cooks, its drawing and what it lacks.
+
+Every recipe is worked out alone at its own scale, against stock that is loaded once, so recipes never compete
+and 300 of them take as many queries as three. `shortages` judges each line as shopping does. Reads only.
+"""
+from dataclasses import dataclass, field
+from fractions import Fraction as F
+import json
+
+from fastapi import HTTPException
+
+from platform_app import (component_batches, cook_plan, food_redirects, line_remarks, meal_plan, meals, preferences,
+                          recipe_drawings, recipe_facts, recipe_pictures)
+from platform_app.food_resolution import Foods
+from platform_app.persistence import execute
+from platform_app.plan_lines import factor
+from platform_app.shortages import HAD, LOW, MISSING, needs
+
+READY, UNSURE = "ready", "unsure"
+CLEAN_PLATES = 5  # The rating a cook gives when everything was eaten.
+
+
+def read_all(connection, actor):
+    """A summary of every recipe that is not archived, in the order of the recipe list."""
+    household = component_batches.Household(connection, actor)
+    household.read_all()
+    return _summaries(household, _recipes(connection, actor, archived=False), "1")
+
+
+def read_one(connection, actor, recipe_id, scale):
+    """The summary of one recipe at a cooking scale, also when it is archived."""
+    scale = str(factor(scale))
+    rows = _recipes(connection, actor, archived=True, recipe_id=recipe_id)
+    if not rows:
+        raise HTTPException(404, "Recipe not found")
+    return _summaries(component_batches.Household(connection, actor), rows, scale)[0]
+
+
+def _recipes(connection, actor, *, archived, recipe_id=None):
+    return execute(connection, """SELECT r.id, v.id AS revision_id, v.document FROM recipes r JOIN revisions v ON v.id = r.head_id
+        WHERE r.household_id = :household AND (:recipe IS NULL OR r.id = :recipe) AND (:archived OR NOT r.archived) ORDER BY r.id""",
+        household=actor["household_id"], recipe=recipe_id, archived=archived).mappings().all()
+
+
+def _summaries(household, rows, scale):
+    connection, actor = household.connection, household.actor
+    only = rows[0]["id"] if len(rows) == 1 else None
+    pictures = recipe_pictures.pictures(connection, actor["household_id"], [row["id"] for row in rows])
+    cooks = _cooks(connection, actor["household_id"], only)
+    inclusion = preferences.read(connection, actor, "cook.optional")
+    inclusion.known()  # Reads its tables now, whether or not a recipe has an optional line.
+    remarks = line_remarks.Remarks(Foods(connection, actor["household_id"]))
+    names = {food_id: food["name"] for food_id, food in household.stocked.foods.items()}
+    summaries = []
+    for row in rows:
+        document = food_redirects.live_document(household.redirects, json.loads(row["document"]))
+        picture = pictures[row["id"]]
+        summaries.append({
+            "id": row["id"], "revision_id": row["revision_id"], "title": document["title"],
+            **{name: document.get(name) for name in recipe_facts.FIELDS}, "picture": picture,
+            "drawing": picture["drawing"] or recipe_drawings.draw(document, names),
+            **_cooked(cooks.get(row["id"], ())),
+            **_check(household, inclusion, remarks, row, document, scale).shown(names)})
+    return summaries
+
+
+# How often it was cooked
+
+
+def _cooks(connection, household, recipe_id=None):
+    """When each recipe was cooked and what it was rated, oldest first. A cook session counts once for a recipe."""
+    found = {}
+    for row in execute(connection, """
+            SELECT recipe_id, created_at, json_extract(result, '$.rating') AS rating, rowid AS place FROM cook_records
+            WHERE household_id = :household AND (:recipe IS NULL OR recipe_id = :recipe)
+        UNION ALL
+            SELECT json_extract(scope.value, '$.recipe_id') AS recipe_id, MAX(r.created_at), NULL, 0
+            FROM meal_cook_scopes p JOIN meal_cook_records r ON r.id = p.record_id
+            JOIN cook_sessions s ON s.id = p.cook_session_id, json_each(s.snapshot, '$.scopes') scope
+            WHERE s.household_id = :household AND json_extract(scope.value, '$.scope_id') = p.scope_id
+                AND json_extract(scope.value, '$.batch_id') IS NULL
+                AND (:recipe IS NULL OR json_extract(scope.value, '$.recipe_id') = :recipe)
+                AND r.id NOT IN (SELECT record_id FROM meal_cook_undos)
+            GROUP BY s.id, json_extract(scope.value, '$.recipe_id')
+            ORDER BY created_at, place""", household=household, recipe=recipe_id).mappings():
+        found.setdefault(row["recipe_id"], []).append(row)
+    return found
+
+
+def _cooked(cooks):
+    ratings = [cook["rating"] for cook in cooks if cook["rating"] is not None]
+    return {"cooked_count": len(cooks), "last_cooked_at": cooks[-1]["created_at"] if cooks else None,
+            "last_rating": ratings[-1] if ratings else None, "clean_plates_count": ratings.count(CLEAN_PLATES)}
+
+
+# What it lacks
+
+
+@dataclass(eq=False)
+class _Checked:
+    """What one recipe has, lacks and cannot tell.
+
+    A place is a path of linked uses and an ingredient, or no ingredient for a whole linked recipe.
+    """
+
+    had: set = field(default_factory=set)
+    missing: dict = field(default_factory=dict)  # The places of each food.
+    # The foods that lines with a missing one asked for. Another line can have some of the same food.
+    asked: set = field(default_factory=set)
+    unsure: dict = field(default_factory=dict)  # The text and places of each line or link.
+
+    def lack(self, food_id, asked, places):
+        self.missing.setdefault(food_id, []).extend(place for place in places if place not in self.missing.get(food_id, ()))
+        self.asked |= {food_id, asked}
+
+    def doubt(self, thing, text, places):
+        entry = self.unsure.setdefault(thing, {"text": text, "lines": []})
+        entry["lines"] += [place for place in places if place not in entry["lines"]]
+
+    def shown(self, names):
+        had = self.had - self.asked
+        # Nothing asked for is not the same as everything on hand.
+        status = MISSING if self.missing else UNSURE if self.unsure or not had else READY
+        return {"status": status, "food_count": len(had) + len(self.missing), "missing_count": len(self.missing),
+                "unsure_count": len(self.unsure),
+                "missing": [{"food_id": food_id, "name": names[food_id], "lines": places} for food_id, places in self.missing.items()],
+                "unsure": [*self.unsure.values()]}
+
+
+def _place(path, ingredient_id=None):
+    return {"path": [*path], "ingredient_id": ingredient_id}
+
+
+def _check(household, inclusion, remarks, row, document, scale):
+    dish = meals.Dish(id=row["id"], recipe_id=row["id"], revision_id=row["revision_id"], factor=scale)
+    try:
+        initial, explanations = cook_plan.plan_lines_for(inclusion, document, scale, recipe_id=row["id"])
+        plan = meal_plan.work_out(household, [meal_plan.OpenDish(dish, document, scale, initial, explanations)])
+    except HTTPException:
+        # Its amounts cannot be worked out at this scale. That is one recipe's problem and never the list's.
+        found = _Checked()
+        for line in document["ingredients"]:
+            found.doubt((row["id"], line["id"]), line["text"], [_place((), line["id"])])
+        _doubt_links(found, document)
+        return found
+    return _judge(plan, remarks)
+
+
+def _doubt_links(found, document):
+    for link in document.get("components") or []:
+        found.doubt(link["id"], link["label"], [_place((link["id"],))])
+
+
+def _judge(plan, remarks):
+    """Sort one recipe's plan into what is had, missing and unsure. An optional line counts only without a food."""
+    [dish] = plan["dishes"]
+    found = _Checked()
+    sources = {None: dish, **{batch["batch_id"]: batch for batch in dish["batches"]}}
+    batch_at = {tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}
+    lines = {name: {line["id"]: line for line in source["document"]["ingredients"]} for name, source in sources.items()}
+
+    def doubt_line(batch_id, ingredient_id):
+        source = sources[batch_id]
+        found.doubt((source["recipe_id"], ingredient_id), lines[batch_id][ingredient_id]["text"],
+                    [_place(path, ingredient_id) for path in source.get("paths", [[]])])
+
+    if plan["expansion"]["problem"]:
+        _doubt_links(found, dish["document"])
+    for need in needs(plan):
+        path = tuple(need.covers[0]["path"])
+        if not need.ingredient_id:
+            found.doubt(path[-1], need.name, [_place(path)])
+        elif need.optional and need.accepts:
+            continue
+        elif need.sort in (HAD, LOW, MISSING):
+            source = sources[batch_at.get(path)]
+            line = next(each for each in source["requirements"] if each["id"] == need.checked_as[2])
+            asked = line["source_choice"].get("food_id") or need.food_id
+            if need.sort == MISSING:
+                found.lack(need.food_id, asked, [_place(cover["path"], need.ingredient_id) for cover in need.covers])
+            else:
+                found.had.add(asked)
+        else:
+            doubt_line(batch_at.get(path), need.ingredient_id)
+    for line in plan["rows"]:
+        # This cook usually leaves it out, so nothing above judged it.
+        if not line["included"] and not any(option["food_id"] for option in line["options"]):
+            doubt_line(line["batch_id"], line["ingredient_id"])
+    for warning in plan["warnings"]:
+        if warning["code"] == "unread_part" and not warning["optional"]:
+            line = lines[warning["batch_id"]][warning["ingredient_id"]]
+            own = {choice.get("food_id") for need in line["interpretation"]["requirements"] for choice in need["choices"]}
+            if remarks.name_another(warning["fragments"], own - {None}):
+                doubt_line(warning["batch_id"], warning["ingredient_id"])
+    for use in dish["uses"]:
+        if F(use["supply"]["stored"]):
+            found.had.add(use["supply"]["food"]["id"])
+        elif use["batch_id"] and _says_nothing(sources[use["batch_id"]]):
+            found.doubt(use["path"][-1], use["label"], [_place(use["path"])])
+    _in_order(found, dish["document"])
+    return found
+
+
+def _in_order(found, document):
+    """Put what is missing or unsure in the order of the recipe, with linked recipes after its own lines."""
+    order = {line["id"]: place for place, line in enumerate([*document["ingredients"], *(document.get("components") or [])])}
+
+    def first(places):
+        return min(order[place["path"][0] if place["path"] else place["ingredient_id"]] for place in places)
+    found.missing = dict(sorted(found.missing.items(), key=lambda entry: first(entry[1])))
+    found.unsure = dict(sorted(found.unsure.items(), key=lambda entry: first(entry[1]["lines"])))
+
+
+def _says_nothing(batch):
+    """Whether a linked recipe asks for nothing at all, so nobody knows what making it takes."""
+    return not batch["document"].get("components") and all(
+        line.get("optional") or all(need.get("optional") for need in (line.get("interpretation") or {}).get("requirements") or [{}])
+        for line in batch["document"]["ingredients"])
