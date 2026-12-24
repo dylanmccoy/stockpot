@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { registrationIsOpen } from "./api";
 import { Button } from "./parts/Button";
 import { Input } from "./parts/Field";
 import { Section } from "./parts/Section";
@@ -21,6 +22,11 @@ export function SignIn({
   const [password, setPassword] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [registrationCode, setRegistrationCode] = useState("");
+  const [registrationOpen, setRegistrationOpen] = useState(false);
+  useEffect(() => {
+    void registrationIsOpen().then(setRegistrationOpen);
+  }, []);
+  const canRegister = registrationOpen || joinCode.trim() !== "";
   const register = () =>
     onSignIn({
       username,
@@ -64,14 +70,15 @@ export function SignIn({
           if (e.key !== "Enter" || !(e.target instanceof HTMLInputElement))
             return;
           e.preventDefault();
-          if (!busy) register();
+          if (!busy && canRegister) register();
         }}
       >
         <Section title="New here">
           <p>
             Type the username and password you want above. Someone in the
-            household can make a join code under Settings. Without one, the
-            registration code starts a household of your own.
+            household can make a join code under Settings.
+            {registrationOpen &&
+              " Without one, the registration code starts a household of your own."}
           </p>
           <Input
             label="Join code"
@@ -82,16 +89,22 @@ export function SignIn({
             value={joinCode}
             onChange={(e) => setJoinCode(e.target.value)}
           />
-          <Input
-            label="Registration code"
-            className="w-full"
-            type="password"
-            autoComplete="off"
-            value={registrationCode}
-            onChange={(e) => setRegistrationCode(e.target.value)}
-          />
-          <Button disabled={busy} focusableWhenDisabled onClick={register}>
-            Register
+          {registrationOpen && (
+            <Input
+              label="Registration code"
+              className="w-full"
+              type="password"
+              autoComplete="off"
+              value={registrationCode}
+              onChange={(e) => setRegistrationCode(e.target.value)}
+            />
+          )}
+          <Button
+            disabled={busy || !canRegister}
+            focusableWhenDisabled={busy}
+            onClick={register}
+          >
+            {registrationOpen ? "Register" : "Join"}
           </Button>
         </Section>
       </div>

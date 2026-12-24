@@ -4,6 +4,7 @@ Start with the assigned [ticket or slice](tickets/README.md) and the
 [shared requirements](README.md#shared-requirements-for-every-ticket).
 Use this guide for code locations and [testing](testing.md) for proof.
 Use [install](install.md) only for a manual, isolated installation.
+[Household operation](operations.md) is for the household PC.
 
 ## Criteria and Ready check
 
