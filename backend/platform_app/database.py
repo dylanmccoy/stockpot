@@ -13,7 +13,8 @@ from platform_app import (
     accounts_schema, catalog_schema, conversion_schema, cook_plan_schema, meals_schema, cook_records_schema,
     cook_sessions_schema, evaluation_runs_schema, food_resolution_schema, grocery_schema, history_schema, image_source_schema, imports_schema,
     learning_schema, meal_completion_schema, measurement_evidence_schema, measurements_schema,
-    observations_schema, operations_schema, owned_jobs_schema, prompt_exchange_schema, qualification_schema, recipes_schema,
+    observations_schema, operations_schema, owned_jobs_schema, prompt_exchange_schema, qualification_schema, recipe_pictures_schema,
+    recipes_schema,
     recognition_schema, schema, span_resolution_schema, stage_schema, stock_schema, view_schema,
     evaluation_namespaces_schema,
     training_export_schema,
@@ -23,7 +24,7 @@ from platform_app.persistence import uid
 # The only registration. Order matters where a trigger or seed needs an earlier table.
 FEATURES = tuple(module.SCHEMA for module in (
     accounts_schema, recipes_schema, operations_schema, observations_schema, history_schema, imports_schema, image_source_schema,
-    stage_schema, prompt_exchange_schema, owned_jobs_schema, recognition_schema, conversion_schema, food_resolution_schema,
+    recipe_pictures_schema, stage_schema, prompt_exchange_schema, owned_jobs_schema, recognition_schema, conversion_schema, food_resolution_schema,
     span_resolution_schema, measurements_schema,
     measurement_evidence_schema, view_schema, catalog_schema, stock_schema, grocery_schema,
     cook_plan_schema, meals_schema, cook_sessions_schema, meal_completion_schema, cook_records_schema, learning_schema, evaluation_runs_schema,

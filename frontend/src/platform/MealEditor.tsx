@@ -25,7 +25,6 @@ import { MealGroceries, MealGroceryLists } from "./MealGroceries";
 import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
-import { typedChoices } from "./PreparedStock";
 import { tabToken } from "./signIn";
 import { StartCooking, type ReviewedPlan } from "./StartCooking";
 import {
@@ -862,7 +861,7 @@ export function MealEditor({
                             ...planned,
                             prepared_stock: totals?.result.plan?.prepared_stock,
                           }}
-                          choices={typedChoices(dish.component_choices)}
+                          choices={dish.component_choices}
                           onChange={(component_choices) =>
                             updateDish(dish.id, { component_choices })
                           }

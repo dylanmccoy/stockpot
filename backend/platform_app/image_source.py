@@ -9,14 +9,15 @@ import unicodedata
 from urllib.parse import unquote
 import zlib
 
-from fastapi import Depends, Header, HTTPException, Request, Response
+from fastapi import Depends, Header, HTTPException, Request
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
 from platform_app import operations, recognition_jobs
 from platform_app.capture import check_secrets, extract
 from platform_app.database import one, read_transaction
-from platform_app.image_copy import MAX_UPLOAD_BYTES, ImageRefused, check_type, sanitize
+from platform_app.image_copy import ImageRefused, sanitize
+from platform_app.image_http import image_response, image_type, receive_image
 from platform_app.imports import keep_bytes, origin_url, release_bytes, stored_bytes
 from platform_app.observations import Observation, record
 from platform_app.recipes import Document, Save, StrictModel, execute, uid, write_recipe
@@ -244,20 +245,18 @@ def install(app, authenticate, engine, provider, worker_status):
     async def upload_image(request: Request, x_operation_key: str = Header(default=""),
                            x_source_attribution: str | None = Header(default=None),
                            x_source_origin: str | None = Header(default=None), actor=Depends(authenticate)):
-        media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
         try:
-            check_type(media_type)
+            media_type = image_type(request)
         except ImageRefused as exc:
             raise refused(exc.status, str(exc)) from exc
         if not 1 <= len(x_operation_key) <= 128 or x_operation_key.startswith("internal:"):
             raise refused(422, "A valid idempotency key is required.")
         attribution, origin = _attribution(x_source_attribution), _origin(x_source_origin)
-        data = bytearray()
-        async for chunk in request.stream():
-            if len(data) + len(chunk) > MAX_UPLOAD_BYTES:
-                raise refused(413, "Use an image of up to 10 MB.")
-            data.extend(chunk)
-        return await run_in_threadpool(capture, engine, actor, x_operation_key, bytes(data), media_type,
+        try:
+            data = await receive_image(request)
+        except ImageRefused as exc:
+            raise refused(exc.status, str(exc)) from exc
+        return await run_in_threadpool(capture, engine, actor, x_operation_key, data, media_type,
                                        attribution, origin)
 
     @app.get("/api/image-sources")
@@ -275,9 +274,7 @@ def install(app, authenticate, engine, provider, worker_status):
     def read_image(source_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             data, media_type = picture(connection, actor, source_id)
-        return Response(data, media_type=media_type, headers={
-            "Content-Disposition": f'attachment; filename="source.{media_type[6:]}"',
-            "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+        return image_response(data, media_type, "source")
 
     @app.get("/api/image-sources/{source_id}/transcript")
     def read_transcript(source_id: str, actor=Depends(authenticate)):

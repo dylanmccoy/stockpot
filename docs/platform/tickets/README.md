@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `7c55f7b`, **81 of 96 tickets merged**. None is in progress, eight tickets are planned and seven are deferred. **[H05](H05.md) is ready.**
+At `origin/main` `d8c6cba`, **82 of 100 tickets merged**. None is in progress, 11 tickets are planned and seven are deferred. **[H06](H06.md) and [H07](H07.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -162,7 +162,7 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 | [P13B1 — Undo a separable merge](P13B1.md) | P13A2b | Merged · #340 · `279bd8a` |
 | [P13B2 — Reconcile a manual food split](P13B2.md) | P13B1 | Merged · #345 · `80adee9` |
 | [R01A — Rehearse supervised worker recovery](R01A.md) | P20, P21B, F04, F05 | Merged · #215 · `18b2d61` |
-| [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b, H03 | Planned |
+| [R01B1 — Verify fresh installation and restart](R01B1.md) | R01A, P07B, P13B2, P23B2, P23B3, E02B2, E03A2, E03B2, E06B, E08B, P23B4, E04A2, P23B1b, H03, H08, H09 | Planned |
 | [R01B2 — Verify recovery and household isolation](R01B2.md) | R01B1 | Planned |
 | [R01C1 — Verify import, shopping and evaluation](R01C1.md) | R01B2 | Planned |
 | [R01C2 — Verify cooking and device coverage](R01C2.md) | R01C1 | Planned |
@@ -170,14 +170,18 @@ Original IDs remain acceptance indexes. [P22A1b](P22A1b.md) owns the worker exte
 
 ## Household use
 
-Dylan will use only the platform, as soon as it is ready. These tickets cover what the feature tickets leave out: a second person in the household, keeping real records, and a deployment. H01, H05, H02 and H03 change product code, so they land before [R01B1](R01B1.md) pins the candidate. After R01D an agent makes the switch once Dylan says go. Agents run every rehearsal. H04 waits for that.
+Dylan will use only the platform, as soon as it is ready. These tickets cover what the feature tickets leave out: a second person in the household, planning and shopping together, keeping real records, and a deployment. H01 to H03 and H05 to H09 change product code, so they land before [R01B1](R01B1.md) pins the candidate. After R01D an agent makes the switch once Dylan says go. Agents run every rehearsal. H04 waits for that.
 
 | Ticket | Direct prerequisites | Status |
 | --- | --- | --- |
 | [H01 — Share one household and stay signed in](H01.md) | F05 | Merged · #350 · `8d03757` |
-| [H05 — Keep a picture with each recipe](H05.md) | E03B1, P05, P06 | Planned |
-| [H02 — Protect real records](H02.md) | H01, P13B2, P23A3, H05 | Planned |
+| [H05 — Keep a picture with each recipe](H05.md) | E03B1, P05, P06 | Merged · #360 · `d8c6cba` |
+| [H06 — Plan a meal for a day](H06.md) | E05B, E07A, E09A, P06 | Planned |
+| [H07 — Keep one household shopping list](H07.md) | E05C, P13B2, P06 | Planned |
+| [H02 — Protect real records](H02.md) | H01, P13B2, P23A3, H05, H06, H07 | Planned |
 | [H03 — Prepare the household deployment](H03.md) | H02, R01A | Planned |
+| [H08 — Add missing food from a recipe](H08.md) | H07 | Planned |
+| [H09 — Put bought items in stock](H09.md) | H07 | Planned |
 | [H04 — Retire v1](H04.md) | R01D | Deferred |
 
 ## Deferred within this backlog

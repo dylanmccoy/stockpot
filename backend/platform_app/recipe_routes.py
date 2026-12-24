@@ -4,7 +4,7 @@ import json
 from fastapi import Depends
 from pydantic import Field
 
-from platform_app import components
+from platform_app import components, recipe_pictures
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
 from platform_app.ingredient_parser import interpret
@@ -31,9 +31,10 @@ def install(app, authenticate, engine):
                 json_extract(v.document, '$.title') AS title, json_extract(v.document, '$.outputs') AS outputs
                 FROM recipes r JOIN revisions v ON v.id = r.head_id JOIN family f ON f.id = r.id
                 ORDER BY r.id""", household=actor["household_id"]).mappings().all()
+            pictures = recipe_pictures.pictures(connection, actor["household_id"], [row["id"] for row in rows])
         titles = {row["id"]: row["title"] for row in rows}
         return {"recipes": [{**row, "archived": bool(row["archived"]), "outputs": json.loads(row["outputs"] or "[]"),
-                             "family_title": titles[row["family_id"]]}
+                             "family_title": titles[row["family_id"]], "picture": pictures[row["id"]]}
                             for row in rows if include_archived or not row["archived"]]}
 
     @app.get("/api/recipes/{recipe_id}")
