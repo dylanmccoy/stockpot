@@ -61,7 +61,7 @@ def _prepared(recipe_id, plan):
         reason = line.reason
         if line.row:
             source, = line.row["deduction_resources"]
-            if draw_down.recordable(line.row["requested"], str(Fraction(line.row["requested"]) / Fraction(source["factor"]))):
+            if line.row["remainder"] or draw_down.recordable(line.row["requested"], str(Fraction(line.row["requested"]) / Fraction(source["factor"]))):
                 rows.append({**line.row, **named(line.path), "prepared": True, "explicit": line.explicit,
                              "deduction_priority": -1,
                              "estimated_stock": draw_down.BalanceKey(*source["key"]) in estimated})

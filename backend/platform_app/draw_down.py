@@ -34,7 +34,7 @@ class Edit(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     requirement_id: str = Field(min_length=1, max_length=128)
-    amount: str | None = Field(default=None, max_length=60)
+    amount: str | None = Field(default=None, max_length=200)
     accept_estimate: bool = False
     skip: bool = False
     note: str = Field(default="", max_length=1000)
@@ -65,15 +65,15 @@ def edited(row, edit):
                               Fraction(edit.amount) != Fraction(row["requested"])))))
 
 
-def quantity(value):
-    """An amount the cook typed, or a refusal."""
+def quantity(value, *shown):
+    """An amount the cook typed, or a refusal. One of the exact amounts `shown` to them can be sent back."""
     if not value or not re.fullmatch(r"\d+(?:\.\d+|/\d+)?", value):
         raise HTTPException(422, stock.UNBOUNDED)
     try:
         n = Fraction(value)
     except (ValueError, ZeroDivisionError):
         raise HTTPException(422, stock.UNBOUNDED)
-    if n > 10**12 or n.denominator > 10**12:
+    if n not in shown and (n > 10**12 or n.denominator > 10**12):
         raise HTTPException(422, stock.UNBOUNDED)
     return n
 
@@ -103,7 +103,8 @@ def take(connection, actor, rows, edits, *, operation_id, reason, deduct=True, h
     for row in sorted(rows, key=lambda r: r.get("deduction_priority", 0)):
         edit = by_requirement.get(row["requirement_id"])
         raw = edit.amount if edit and edit.amount is not None else row["requested"]
-        requested = quantity(raw) if raw is not None else None
+        rest = [Fraction(row["requested"])] if row.get("remainder") else []
+        requested = quantity(raw, *rest) if raw is not None else None
         effect = {"requirement_id": row["requirement_id"], "food_id": row["food_id"],
                   "food": row["food"], "unit": row["unit"], "requested": str(requested) if requested is not None else None,
                   "actual": "0", "changes": [], "reason": "", "note": edit.note if edit else "",
@@ -166,8 +167,8 @@ def _deduct(connection, actor, row, effect, requested, approved, operation_id, r
             continue
         changed, entries = stock.write(connection, actor, stock.Change(
             operation_id=operation_id, food_id=key.food_id, action="remove", version=balance["version"],
-            amount=str(amount), unit=key.unit, state=key.state, basis=key.basis,
-            estimated=bool(row["estimated"] or source.get("estimated")), reason=reason))
+            unit=key.unit, state=key.state, basis=key.basis,
+            estimated=bool(row["estimated"] or source.get("estimated")), reason=reason), amount)
         # One for each ledger entry. The numbers are those of the whole balance, which the cook sees.
         effect["changes"] += [{**entry, "unit": key.unit, "amount": str(Fraction(entry["before"]) - Fraction(entry["after"])),
                                "estimated": changed["estimated"], "conversion": source.get("conversion"),
