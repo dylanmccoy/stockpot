@@ -12,12 +12,12 @@ from tests.platform_fixtures import race_writes
 from tests.test_platform_e02a1 import create_recipe, register
 
 URL = "/api/preferences/kitchen-view"
-DEFAULTS = {"version": 0, "density": "comfortable", "text_size": 100, "theme": "light", "monochrome": False}
+DEFAULTS = {"version": 0, "density": "comfortable", "text_size": 100, "theme": "device", "monochrome": False}
 
 
 def body(operation="k1", version=0, **changes):
     return {"operation_id": operation, "version": version, "density": "comfortable", "text_size": 100,
-            "theme": "light", "monochrome": False, **changes}
+            "theme": "device", "monochrome": False, **changes}
 
 
 @pytest.fixture

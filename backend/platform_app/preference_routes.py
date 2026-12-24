@@ -1,4 +1,4 @@
-"""Personal view, unit and estimate preference routes."""
+"""Personal view, mode, unit and estimate preference routes, and the settings a household shares."""
 from fastapi import Depends, Query
 
 from platform_app import preferences, view_preferences
@@ -35,6 +35,24 @@ def install(app, authenticate, engine):
     @app.put("/api/preferences/diagram-layout")
     def save_diagram_layout_preference(payload: view_preferences.DiagramLayoutWrite, actor=Depends(authenticate)):
         return view_preferences.save_diagram_layout(engine, actor, payload)
+
+    @app.get("/api/preferences/interface")
+    def interface_preference(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return view_preferences.read_interface(connection, actor)
+
+    @app.put("/api/preferences/interface")
+    def save_interface_preference(payload: view_preferences.InterfaceWrite, actor=Depends(authenticate)):
+        return view_preferences.save_interface(engine, actor, payload)
+
+    @app.get("/api/preferences/household")
+    def household_settings(actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return view_preferences.read_household(connection, actor)
+
+    @app.put("/api/preferences/household")
+    def save_household_settings(payload: view_preferences.HouseholdWrite, actor=Depends(authenticate)):
+        return view_preferences.save_household(engine, actor, payload)
 
     @app.get("/api/preferences/display")
     def personal_display(actor=Depends(authenticate)):

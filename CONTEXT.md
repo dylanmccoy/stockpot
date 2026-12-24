@@ -193,8 +193,13 @@ as food on hand.
 ### Shopping
 
 **Grocery list**:
-Foods to buy, with what has been bought and what is still outstanding.
-_Avoid_: grocery draft
+Foods to buy for one recipe or one meal, with what has been bought and what is still outstanding.
+_Avoid_: grocery draft, shopping list
+
+**Shopping list**:
+The household's one running list of things to buy, whatever they are for. Anyone in the
+household can add an item, change it, tick it or remove it.
+_Avoid_: grocery list (that belongs to one recipe or meal)
 
 **Received purchase**:
 Groceries marked as bought and added to stock.
@@ -221,6 +226,16 @@ _Avoid_: Explicit choice (that is made for one cook)
 A value worked out from comparable past choices. It applies only while learning is on for that
 setting. Some learned values are only suggested and wait for a person to confirm them.
 _Avoid_: Prediction, automatic setting
+
+**Chef mode**:
+How the screens look for someone who only wants to cook: the app's inner workings are left out.
+Everyone starts in it.
+_Avoid_: Basic mode, simple mode
+
+**Dev mode**:
+How the screens look for someone who also wants to see the app's inner workings, such as
+evaluation and model details. It is a personal display choice and gives no extra rights.
+_Avoid_: Admin mode, developer permission
 
 ### Evaluation
 

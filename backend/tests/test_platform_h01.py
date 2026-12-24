@@ -168,8 +168,10 @@ SHARED = {
     "PUT /api/recipes/{recipe_id}": ["/api/recipes", "/api/recipes/{recipe_id}", "/api/recipes/{recipe_id}/history"],
     "POST /api/catalog/foods": ["/api/catalog/foods/{id}"],
     "POST /api/stock/change": ["/api/stock", "/api/stock/history/food:butter"],
+    "PUT /api/preferences/household": ["/api/preferences/household"],
     "POST /api/meals": ["/api/meals", "/api/meals/{id}"],
     "POST /api/meals/groceries": ["/api/groceries?kind=meal", "/api/groceries/{id}"],
+    "POST /api/shopping-list/items": ["/api/shopping-list"],
     "POST /api/cook-sessions": ["/api/cook-sessions", "/api/cook-sessions/{id}"],
     "POST /api/cook-sessions/{cook_session_id}/cook-reviews": ["/api/cook-sessions/{cook_session_id}/cook-reviews"],
     "POST /api/cook-records": ["/api/recipes/{recipe_id}/cook-records"],
@@ -184,6 +186,7 @@ PRIVATE = {
     "POST /api/preferences/display": "/api/preferences/display",
     "PATCH /api/preferences/recipe-view": "/api/preferences/recipe-view?recipe_id={recipe_id}",
     "PUT /api/preferences/kitchen-view": "/api/preferences/kitchen-view",
+    "PUT /api/preferences/interface": "/api/preferences/interface",
     "PUT /api/preferences/diagram-layout":
         "/api/preferences/diagram-layout?recipe_id={recipe_id}&revision_id={base_revision}",
     "POST /api/learning/control": "/api/learning",
