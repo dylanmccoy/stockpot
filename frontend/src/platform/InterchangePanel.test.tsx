@@ -316,6 +316,47 @@ test("edit mode guards missing recipe identity before issuing PUT", async () => 
   expect(request).toHaveBeenCalledTimes(1);
 });
 
+test("edit preview names a number the edit leaves out or changes", async () => {
+  const none = { added: 0, removed: 0, kept: 0 };
+  request.mockResolvedValueOnce({
+    valid: true,
+    errors: [],
+    mode: "edit",
+    conflict: false,
+    summary: {
+      title: "Soup",
+      unchanged: false,
+      ingredient_groups: none,
+      ingredients: none,
+      instruction_groups: none,
+      steps: none,
+      number_changes: [
+        { kind: "removed", field: "servings", before: 4 },
+        { kind: "replaced", field: "total_minutes", before: 90, after: 60 },
+      ],
+      unresolved_count: 0,
+    },
+  });
+  renderPanel(
+    <InterchangePanel
+      mode="edit"
+      initialFormat="yaml"
+      initialContent="version: 1"
+      recipeId="r"
+      baseRevision="v"
+      onSaved={vi.fn()}
+      onCancel={vi.fn()}
+    />,
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Validate preview" }),
+  );
+  expect(await screen.findByText("removed Servings 4")).toBeVisible();
+  expect(
+    screen.getByText("replaced Total time 90 min to 60 min"),
+  ).toBeVisible();
+});
+
 test("edit preview names the actions and allocations an edit would disconnect", async () => {
   request.mockResolvedValueOnce({
     valid: false,

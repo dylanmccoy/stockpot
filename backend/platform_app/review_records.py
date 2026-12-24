@@ -8,12 +8,13 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, model_validator
 
+from platform_app import recipe_facts
 from platform_app.conversion_transfer import placed
 from platform_app.ingredient_models import Interpretation
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode
 
-PARTS = ("title", "ingredient", "step", "group", "amount", "link")
+PARTS = ("title", *recipe_facts.FIELDS, "ingredient", "step", "group", "amount", "link")
 RejectReason = Literal["wrong_recipe", "missing_content", "wrong_content", "not_wanted", "other"]
 # What a reading says about how much, and about which food. The rest describes the ingredient.
 _AMOUNTS = ("amount", "package", "per_item", "additional", "equivalents", "yield", "basis", "unit_kind")
@@ -42,6 +43,7 @@ def corrected_import(before, after):
     changed, tokens = _graph_parts(before, after), _tokens(before) | _tokens(after)
     if before["title"] != after["title"]:
         changed.add("title")
+    changed |= {field for field in recipe_facts.FIELDS if before.get(field) != after.get(field)}
     for field, groups, part in (("ingredients", "ingredient_groups", "ingredient"),
                                 ("steps", "instruction_groups", "step")):
         old, new = ({line["id"]: line for line in document.get(field, [])} for document in (before, after))
