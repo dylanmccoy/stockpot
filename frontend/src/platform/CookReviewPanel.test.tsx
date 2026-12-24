@@ -639,3 +639,32 @@ test("cook history names the batch a record holds", async () => {
   );
   expect(screen.getAllByRole("button", { name: /^Old, / })).toHaveLength(9);
 });
+
+test.each([
+  ["available", "On hand"],
+  ["low", "Running low"],
+  ["out", "Out"],
+])("a status is not a level (%s)", async (status, words) => {
+  const row = { ...review.rows[0], requested: null, status };
+  request
+    .mockResolvedValueOnce({ cook_records: [] })
+    .mockResolvedValueOnce({ cook_reviews: [{ ...review, rows: [row] }] });
+  const user = userEvent.setup();
+  renderPanel(
+    <CookReviewPanel
+      recipeId="recipe"
+      revision="revision"
+      currentRevision="revision"
+      version={0}
+      choices={{ flour: ["choice", "food:flour"] }}
+      disabled={false}
+      onPropose={vi.fn()}
+    />,
+  );
+  await user.click(
+    await screen.findByRole("button", { name: "Resume cook review 1" }),
+  );
+  expect(
+    screen.getByRole("group", { name: "Wheat flour · " + words }),
+  ).toBeVisible();
+});

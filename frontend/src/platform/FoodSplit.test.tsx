@@ -568,3 +568,50 @@ test("reads the list again when someone else ended the merge", async () => {
   );
   expect(screen.queryByRole("button", { name: /split/i })).toBeNull();
 });
+
+test("levels read as words", async () => {
+  const { user, calls } = await show({
+    [PREVIEW]: (body: Record<string, unknown>) => {
+      const shown = answering([
+        {
+          ...grams,
+          unit: "presence",
+          now: "low",
+          had: { a: "half", b: "available" },
+          later: [
+            {
+              ref: "s",
+              action: "recalibrate",
+              amount: "low",
+              unit: "presence",
+              at,
+            },
+          ],
+        },
+      ])(body) as SplitPreview;
+      return {
+        ...shown,
+        questions: shown.questions.map((each) => ({ ...each, left: null })),
+      };
+    },
+  });
+  const stock = question("Stock without an amount");
+  expect(stock).toHaveTextContent(
+    "A little now. When they were merged, Scallions had Half and Green onions had Plenty.",
+  );
+  expect(stock).toHaveTextContent("Changed since: counted as A little");
+  const share = screen.getByRole("combobox", {
+    name: "Scallions, share of stock without an amount",
+  });
+  expect(
+    within(share)
+      .getAllByRole("option")
+      .map((option) => option.textContent),
+  ).toEqual(["Choose", "Out", "A little", "Half", "Plenty", "Full", "Unknown"]);
+  await user.selectOptions(share, "Half");
+  await waitFor(() =>
+    expect(sent(calls, PREVIEW).pop()!.body.assignments).toEqual([
+      { id: "grams", shares: { a: "half" } },
+    ]),
+  );
+});
