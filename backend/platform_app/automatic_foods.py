@@ -125,17 +125,20 @@ def _match(foods, text, reading):
     places = [(r, c) for r, need in enumerate(reading.get("requirements", [])) for c in range(len(need["choices"]))]
     if not places:
         return None, 1
-    result, missing = deepcopy(reading), 0
+    result, matched = deepcopy(reading), []
     for r, c in places:
         found = foods.on_line(asks_for(reading, r, c))
         if len(found) == 1:
             put_food(foods, result["requirements"][r]["choices"][c], *found)
-        else:
-            missing += 1
-    if missing == len(places):
+            matched.append((r, c))
+    missing = len(places) - len(matched)
+    if not matched:
         return None, missing
-    for place in places:  # Last, because the words it moves would change what the other choices ask for.
-        leave_unread_amount(foods, reading, place, result)
+    # Last, because the words it moves would change what the other choices ask for.
+    for r, c in places:
+        # Without a match, only two foods in one name, as in "carrots and celery", put the amount in doubt.
+        if (r, c) in matched or foods.joined(reading["requirements"][r]["choices"][c]["food"]):
+            leave_unread_amount(foods, reading, (r, c), result)
     return identify_interpretation({**result, "automatic": True, "source_text": text}, text=text), missing
 
 

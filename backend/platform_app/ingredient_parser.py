@@ -97,7 +97,8 @@ SYSTEMS = ({"lb", "oz"}, {"kg", "g"}, {"l", "ml"}, {"gallon", "quart", "pint", "
 # Many countries write "1.000 g" for a thousand.
 THOUSANDS = re.compile(r"(?<![\d.,])[1-9]\d{0,2}\.\d{3}\s*(?:g|grams?|ml|millilit(?:er|re)s?|mg|milligrams?)(?!\w)", re.I)
 # "Or to taste" and "or enough to cover" say how much, and name no second food.
-SO_MUCH = re.compile(r"(?:to|as|enough|more|less)\b", re.I)
+SO_MUCH = re.compile(r"to\b|as\s+(?:needed|required|desired|necessary|much|many|you)\b|enough\s+(?:to|for)\b"
+                     r"|(?:more|less|enough)(?=\s*(?:$|[,;(]|(?:to|if|as|for|depending)\b))", re.I)
 # "2-15 oz cans" is two cans, or 2 to 15 oz. "2 percent milk" states no amount.
 UNCLEAR = re.compile(rf"{NUMBER}\s*per\s?cent\b|(?![01]\b)\d+\s*[–—-]\s*\d+\s*{_MEASURE}\.?\s+{_PACKAGE}e?s\b", re.I)
 # The size of one container, as in "2 (15-ounce) cans", "2 x 400 g cans" or "1 14-ounce can".

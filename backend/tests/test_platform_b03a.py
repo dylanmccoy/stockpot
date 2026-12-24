@@ -74,6 +74,14 @@ def test_words_after_or_that_name_no_food(line, first, left):
     assert shown(line) == ([[first]], left)
 
 
+@pytest.mark.parametrize("line", [
+    "2 tbsp soy sauce or less-sodium tamari", "1 cup milk or less fat cream", "1 cup butter or as substitute margarine",
+    "1 cup water or enough milk to cover", "2 cups basil or more ripe tomatoes"])
+def test_a_second_food_after_or_stays_a_choice(line):
+    [need] = interpret(line).requirements
+    assert len(need.choices) == 2
+
+
 # --- A new recipe -------------------------------------------------------------
 
 EGG = {"food": "Egg", "food_id": "food:egg"}
@@ -167,6 +175,8 @@ def test_each_choice_is_matched_by_itself(alice):
     made = create(alice, "1 cup milk or cream", "2 eggs or 1 dragon fruit")
     assert foods(made) == [[["food:milk", "food:cream"]], [["food:egg", None]]]
     assert made["unmatched_foods"] == 1
+    fruit = reading(made, 1)["requirements"][0]["choices"][1]
+    assert (fruit["food"], fruit["amount"]["value"], reading(made, 1)["unresolved"]) == ("dragon fruit", "1", [])
 
 
 def test_only_foods_in_use_match(platform, alice):
