@@ -457,6 +457,31 @@ test("a utility wins over an old rule", async ({ signedInPage: page }) => {
   });
 });
 
+test("a part drops the old look, and an old panel inside it keeps it", async ({
+  signedInPage: page,
+}) => {
+  const [old, part, inside] = await page.evaluate(() => {
+    document.body.insertAdjacentHTML(
+      "beforeend",
+      `<button class="probe">a</button>
+       <div data-ui><button class="probe">a</button>
+       <div data-old><button class="probe">a</button></div></div>`,
+    );
+    return [...document.querySelectorAll(".probe")].map((probe) => {
+      const style = getComputedStyle(probe);
+      return [style.margin, style.padding, style.fontFamily, style.minHeight];
+    });
+  });
+  expect(old).toEqual(["4px", "7.2px 12px", "system-ui, sans-serif", "44px"]);
+  expect(inside).toEqual(old);
+  expect(part).toEqual([
+    "0px",
+    "0px",
+    '"Bricolage Grotesque", system-ui, sans-serif',
+    "0px",
+  ]);
+});
+
 test("the palette of Tailwind is off", async ({ page }) => {
   await open(page);
   const color = await page.evaluate(() => {

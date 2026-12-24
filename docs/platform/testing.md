@@ -98,6 +98,8 @@ After opening a recipe, call `recipeLoaded(page)` from [./loaded](../../frontend
 before the first tap or click. The buttons come when the first replies are in, and a slower reply
 can still change what the page says.
 
+A new or finished screen checks its looks with [./looks](../../frontend/platform-e2e/looks.ts): `expectReadable(page)` runs axe in light and in dark, `expectTouchable(page)` measures the controls and `expectNoSideways(page)` the width. Open a dialog or a menu first to check that too.
+
 To run one journey at the release sizes, loop over `SCREENS` from
 [./fixtures](../../frontend/platform-e2e/fixtures.ts), as in [P06](../../frontend/platform-e2e/p06.spec.ts).
 A cooking journey needs a tablet too, so wrap it in `onEachDevice` from the same file, as in [R01C2](../../frontend/platform-e2e/r01c2.spec.ts).
