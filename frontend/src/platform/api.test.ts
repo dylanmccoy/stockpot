@@ -6,6 +6,7 @@ import {
   request,
   requestImage,
   sessionFetch,
+  type Body,
   type Document,
 } from "./api";
 import {
@@ -255,4 +256,22 @@ test("an unchanged value follows the latest revision when a draft is kept", () =
   expect(
     reconcileDraftWithLatest({ ...base, servings: null }, latest, base),
   ).toMatchObject({ servings: null });
+});
+
+test("a body needs only what the server needs", () => {
+  const amount = { value: "1", unit: "cup" };
+  const body: Body<"ObservationInput"> = {
+    food: "Flour",
+    convention: "metric",
+    context: "level",
+    source: "kitchen scale",
+    from_amount: amount,
+    to_amount: amount,
+    certainty: "exact",
+    provenance: "measured",
+  };
+  // Has a default on the server, and `write` adds the key. The type check refuses the last line.
+  expect(body.state).toBeUndefined();
+  // @ts-expect-error No such field.
+  expect(body.operation_id).toBeUndefined();
 });

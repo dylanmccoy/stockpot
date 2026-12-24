@@ -14,6 +14,7 @@ import {
   type MealSelection,
   type MealSummary,
   type PlannedDish,
+  type PreviewBody,
   type Requirement,
   type Review,
   type ReviewedDish,
@@ -283,7 +284,7 @@ export function MealEditor({
     setWorking(true);
     setTotalsError("");
     try {
-      const body = {
+      const body: PreviewBody = {
         multiplier,
         dishes,
         ...(sent.base && {

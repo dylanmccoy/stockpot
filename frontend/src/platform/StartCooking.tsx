@@ -223,7 +223,7 @@ export function StartFromPlan({
   const reviewed = !blocked && review?.plan === at ? review : null;
   const work = () =>
     run(async () => {
-      const body = {
+      const body: PreviewBody = {
         multiplier: "1",
         dishes: [planAsDish(dishId.current, recipe.id, plan)],
       };
