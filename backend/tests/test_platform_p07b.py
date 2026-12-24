@@ -101,8 +101,8 @@ def newer_extractor(monkeypatch, old="20 g sugar", new="30 g sugar"):
     """A later code version that reads one retained line differently."""
     current = imports.extract_cards
 
-    def extract(raw, media_type, origin=None):
-        document, evidence = current(raw, media_type, origin)
+    def extract(raw, media_type, origin=None, **options):
+        document, evidence = current(raw, media_type, origin, **options)
         for candidate in evidence["candidates"]:
             for line in candidate["document"]["ingredients"]:
                 if line["text"] == old:
@@ -263,8 +263,8 @@ def test_ambiguous_card_creates_nothing(app, client, auth, monkeypatch):
     glaze = approve(client, auth, card(client, auth))
     current = imports.extract_cards
 
-    def doubled(raw, media_type, origin=None):
-        document, evidence = current(raw, media_type, origin)
+    def doubled(raw, media_type, origin=None, **options):
+        document, evidence = current(raw, media_type, origin, **options)
         return document, {**evidence, "candidates": [*evidence["candidates"], evidence["candidates"][1]]}
 
     view = preview(client, auth, glaze)
@@ -1281,8 +1281,8 @@ def test_card_match_follows_wording_before_title(monkeypatch, client, auth, queu
     saved = approve(client, auth, card(client, auth, 0, body=TWO_SAUCES))
     current = imports.extract_cards
 
-    def newer(raw, media_type, origin=None):
-        document, evidence = current(raw, media_type, origin)
+    def newer(raw, media_type, origin=None, **options):
+        document, evidence = current(raw, media_type, origin, **options)
         first = evidence["candidates"][0]
         first["title"] = first["document"]["title"] = "Tomato sauce"
         return document, evidence

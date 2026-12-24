@@ -43,7 +43,7 @@ def _document(draft):
 
 def prepare(workflow, case, raw):
     """What one case sends and is judged against. `blocked` says why it cannot be sent at all."""
-    draft, evidence = cards.extract_cards(raw, case.get("media_type", "text/html"), case.get("origin"))
+    draft, evidence = cards.extract_cards(raw, case.get("media_type", "text/html"), case.get("origin"), check=False)
     spans = evidence["spans"]
     prepared = {"workflow": workflow, "versions": _versions(workflow), "messages": [], "candidates": spans,
                 "expected": case["expected"], "blocked": None}

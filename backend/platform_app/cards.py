@@ -270,8 +270,8 @@ def visible_cards(spans):
     return cards
 
 
-def extract_cards(raw, media_type, origin=None):
-    fallback, evidence = extract(raw, media_type)
+def extract_cards(raw, media_type, origin=None, *, check=True):
+    fallback, evidence = extract(raw, media_type, check=check)
     if media_type != "text/html":
         return fallback, {**evidence, "version": VERSION,
                           "candidates": [{"title": fallback["title"], "document": fallback}], "selected": 0}
