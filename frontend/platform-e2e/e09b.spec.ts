@@ -13,24 +13,28 @@ import { historyLine, openFood, openPart } from "./pantry";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
-const panel = (page: Page) =>
-  page.getByRole("region", { name: "Record this meal" });
-const record = (page: Page, title = "Cook record") =>
-  page.getByRole("region", { name: title, exact: true });
-const PIZZA = "Dish 1: Pizza";
-const DOUGH = `Dough batch for Dough in ${PIZZA}`;
+const PIZZA = "Pizza";
+const DOUGH = "Dough for Pizza";
+const done = (page: Page) =>
+  page.getByRole("button", { name: "Done", exact: true });
+/** The line just above Done. It opens the list. */
+const stock = (page: Page) =>
+  page.locator("summary").filter({ hasText: /leaves? stock/ });
+/** What the page shows about the stock of one dish or batch. */
+const lines = (page: Page, name: string) =>
+  page.getByRole("region", { name: "Stock for " + name });
+const record = (page: Page, name: string) =>
+  page.getByRole("region", { name, exact: true });
 const part = (page: Page, name: string) =>
   page.getByRole("checkbox", { name, exact: true });
 const telling = (page: Page) =>
   page.getByRole("checkbox", {
-    name: `Record how much it made and what you kept for ${DOUGH}`,
+    name: `Add what you kept to stock of ${DOUGH}`,
   });
 const entry = (page: Page, name: string) =>
-  page.getByRole("textbox", { name: `${name} (g) for ${DOUGH}` });
+  page.getByRole("textbox", { name: `${name} (g) of ${DOUGH}` });
 const credit = (page: Page) =>
-  page.getByRole("combobox", {
-    name: `Add what you kept to stock for ${DOUGH}`,
-  });
+  page.getByRole("combobox", { name: `Keep it as of ${DOUGH}` });
 
 type Food = { id: string; name: string; balances: Array<{ value: string }> };
 /** What is counted of a food, or nothing. */
@@ -152,115 +156,90 @@ async function cook(page: Page) {
 async function open(page: Page) {
   await openCooks(page);
   await button(page, /^Resume Pizza/).click();
-  await expect(panel(page)).toBeVisible();
+  await page.getByRole("link", { name: "Finish", exact: true }).click();
+  await expect(done(page)).toBeEnabled();
 }
 
 const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await register(page);
   await cook(page);
   await open(page);
-  const toggle = async (box: ReturnType<typeof part>) => {
+  const reach = async (box: ReturnType<typeof part>) => {
     for (let i = 0; i < 300; i++) {
       if (await box.evaluate((node) => node === document.activeElement)) break;
       await page.keyboard.press("Tab");
     }
     await expect(box).toBeFocused();
+  };
+  const toggle = async (box: ReturnType<typeof part>) => {
+    await reach(box);
     await page.keyboard.press("Space");
   };
+  await press(page, stock(page));
   await expect(part(page, PIZZA)).toBeChecked();
+  await expect(lines(page, PIZZA)).toContainText(
+    "Base 400 g comes from Dough for Pizza",
+  );
   await toggle(part(page, PIZZA));
   await expect(part(page, PIZZA)).not.toBeChecked();
-  await press(page, button(page, "Review and record what is selected"));
-  await expect(panel(page)).toContainText(
-    `Only ${DOUGH} will be recorded. Left for later: ${PIZZA}.`,
-  );
-  await expect(panel(page)).toContainText("Takes 700 g.");
-  await expect(panel(page)).toContainText("Nothing it made is added to stock.");
+  await expect(
+    page.getByText(`Done saves ${DOUGH}. Pizza stays open, with your answers.`),
+  ).toBeVisible();
+  await expect(lines(page, DOUGH)).toContainText("700 g");
   await toggle(telling(page));
-  await expect(entry(page, "Kept")).toHaveValue("600");
+  await expect(entry(page, "Made")).toHaveValue("1000");
+  await expect(page.getByText("600 g left to keep")).toBeVisible();
 
   // A split that does not add up says why and records nothing.
-  await press(page, entry(page, "Kept"));
+  await press(page, entry(page, "Thrown away"));
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("601");
-  await expect(panel(page)).toContainText(
-    "is 1001 g, which is more than the 1000 g made.",
+  await expect(lines(page, DOUGH)).toContainText(
+    "400 g used and 601 g thrown away is more than the 1000 g made.",
   );
-  await page.screenshot({
-    path: `shots/e09b/split-wrong-${page.viewportSize()!.width}.png`,
-    fullPage: true,
-  });
-  await press(page, button(page, /^Keep the other 600 g/));
-  await expect(entry(page, "Kept")).toHaveValue("600");
-  await page.keyboard.press("Tab");
-  for (let i = 0; i < 20; i++) {
-    if (await credit(page).evaluate((node) => node === document.activeElement))
-      break;
-    await page.keyboard.press("Tab");
-  }
-  await expect(credit(page)).toBeFocused();
+  await expect(done(page)).toHaveAttribute("aria-disabled", "true");
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.type("0");
+  await reach(credit(page));
   await page.keyboard.type("Pizza dough");
-  await expect(panel(page)).toContainText(
-    "Adds 600 g to Pizza dough in stock.",
-  );
-  await page.screenshot({
-    path: `shots/e09b/split-${page.viewportSize()!.width}.png`,
-    fullPage: true,
-  });
+  await expect(done(page)).toBeEnabled();
 
   // The reply is lost, and the page is reloaded before anyone tries again.
-  let sent: { url: string; data: string | null; key: string } | undefined;
+  const sent: unknown[] = [];
   await page.route("**/complete", async (route) => {
-    const request = route.request();
-    sent = {
-      url: request.url(),
-      data: request.postData(),
-      key: (await request.allHeaders()).authorization,
-    };
+    sent.push(route.request().postDataJSON());
+    if (sent.length > 1) return route.continue();
     await route.fetch();
     await route.abort();
   });
-  await press(page, button(page, "Record what was reviewed"));
-  await expect(panel(page)).toContainText(
-    "No answer came, so it may or may not have been done.",
-  );
-  await expect(page.locator("body")).not.toContainText("Nothing was recorded");
-  await page.unroute("**/complete");
+  await press(page, done(page));
+  await expect.poll(() => held(page, "Pizza dough")).toBe("600");
   await page.reload();
-  await open(page);
-  await expect(record(page)).toContainText(
-    "Added to stock: Pizza dough 0 g → 600 g",
-  );
-  await expect(panel(page)).toContainText(`${DOUGH} · Already recorded`);
+  // The page finds out by itself that it had arrived, and only the pizza is left.
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[1]).toEqual(sent[0]);
+  await openCooks(page);
+  await button(page, /^Resume Pizza/).click();
+  await expect(
+    page.getByText(/Pizza dough in stock went from 0 to 600 g/),
+  ).toBeVisible();
+  expect(await held(page, "Wheat flour")).toBe("300");
+  await press(page, page.getByRole("link", { name: "Finish", exact: true }));
+  await press(page, stock(page));
+  await expect(page.getByText(`${DOUGH} is finished already`)).toBeVisible();
   await expect(part(page, DOUGH)).toHaveCount(0);
-  const repeated = await page.request.post(sent!.url, {
-    data: JSON.parse(sent!.data!),
-    headers: { Authorization: sent!.key },
-  });
-  expect(repeated.status()).toBe(200);
-  expect(await held(page, "Wheat flour")).toBe("300");
-  expect(await held(page, "Pizza dough")).toBe("600");
-  await page.screenshot({
-    path: `shots/e09b/dough-recorded-${page.viewportSize()!.width}.png`,
-    fullPage: true,
-  });
 
-  // Only the pizza is left. Its 400 g came fresh from the batch.
-  await press(page, button(page, "Review and record the rest of this meal"));
-  await expect(panel(page)).toContainText(`Planned to use 400 g from ${DOUGH}`);
-  await press(page, button(page, "Record this meal"));
-  await expect(record(page, "Cook record 2 of 2")).toBeVisible();
-  await expect(record(page, "Cook record 1 of 2")).toContainText("Kept 600 g");
+  // The 400 g of the pizza came fresh from the batch.
+  await expect(lines(page, PIZZA)).toContainText("Base 400 g comes from");
+  const at = page.url();
+  await press(page, done(page));
+  await expect(page).toHaveURL("/meals");
+  await page.goto(at);
+  await expect(record(page, DOUGH)).toContainText("600 g kept");
   expect(await held(page, "Wheat flour")).toBe("300");
   expect(await held(page, "Pizza dough")).toBe("600");
-  await page.screenshot({
-    path: `shots/e09b/finished-${page.viewportSize()!.width}.png`,
-    fullPage: true,
-  });
 
   // The Stock screen shows the same balance and what added it.
-  await press(page, button(page, "All cook sessions"));
-  await press(page, button(page, "Back to library"));
   await openFood(page, "Pizza dough");
   await openPart(page, "History");
   await expect(historyLine(page, "Kept from cook")).toHaveText(
@@ -272,69 +251,54 @@ test("signing out leaves no split behind", async ({ browser, page }) => {
   const other = await twoDevices(browser, page);
   await cook(page);
   await open(page);
+  await stock(page).click();
   await part(page, PIZZA).uncheck();
-  await button(page, "Review and record what is selected").click();
   await telling(page).check();
-  await entry(page, "Kept").fill("543");
+  await entry(page, "Made").fill("943");
   await credit(page).selectOption({ label: "A new food…" });
   await page.getByRole("textbox", { name: /^Name of the new food/ }).fill("Q7");
-  expect(await storedText(page)).not.toMatch(/543|Q7/);
   await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
-  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).toBe("{}");
-  await expect(panel(page)).toHaveCount(0);
+  expect(await storedText(page)).toBe("{}{}");
+  await expect(stock(page)).toHaveCount(0);
 
   // Nothing of it was saved, so another device starts from the plan.
   expect(await held(other, "Wheat flour")).toBe("1000");
   await open(other);
+  await stock(other).click();
   await expect(part(other, PIZZA)).toBeChecked();
-  await button(other, /^Open the review by /).click();
   await expect(telling(other)).not.toBeChecked();
   await other.context().close();
 });
 
 onEachDevice(() => {
-  test("record dough, reload and finish by keyboard", byKeyboard);
+  test("finish dough, reload and finish the rest by keyboard", byKeyboard);
 
-  test("record a batch by touch", async ({ page }) => {
+  test("finish a batch by touch", async ({ page }) => {
     await register(page);
     await cook(page);
     await openCooks(page, tap);
     await button(page, /^Resume Pizza/).tap();
+    await page.getByRole("link", { name: "Finish", exact: true }).tap();
+    await stock(page).tap();
     await part(page, PIZZA).tap();
-    await fits(page);
-    await page.screenshot({
-      path: `shots/e09b/select-touch-${page.viewportSize()!.width}.png`,
-      fullPage: true,
-    });
-    await button(page, "Review and record what is selected").tap();
     await telling(page).tap();
     await entry(page, "Thrown away").fill("50");
-    await button(page, /^Keep the other 550 g/).tap();
+    await expect(page.getByText("550 g left to keep")).toBeVisible();
     await credit(page).selectOption({ label: "A new food…" });
     await page
       .getByRole("textbox", { name: /^Name of the new food/ })
       .fill("Spare dough");
-    await page
-      .getByRole("checkbox", { name: /^Track the new food by quantity/ })
-      .tap();
-    await expect(panel(page)).toContainText(
-      "Adds 550 g to Spare dough in stock.",
-    );
     await fits(page);
-    await page.screenshot({
-      path: `shots/e09b/split-touch-${page.viewportSize()!.width}.png`,
-      fullPage: true,
-    });
-    await button(page, "Record what was reviewed").tap();
-    await expect(record(page)).toContainText(
-      "Added to stock: Spare dough (new food) 0 g → 550 g",
-    );
+    await expect(done(page)).toBeEnabled();
+    await done(page).tap();
+    await expect(
+      page.getByText(
+        /Spare dough \(a new food\) in stock went from 0 to 550 g/,
+      ),
+    ).toBeVisible();
     expect(await held(page, "Wheat flour")).toBe("300");
+    expect(await held(page, "Spare dough")).toBe("550");
     await fits(page);
-    await page.screenshot({
-      path: `shots/e09b/dough-recorded-touch-${page.viewportSize()!.width}.png`,
-      fullPage: true,
-    });
   });
 });

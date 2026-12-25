@@ -11,6 +11,7 @@ import {
 } from "./pantry";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
+import { expectNoSideways } from "./looks";
 
 const linkTo = (child: Seeded, label: string, amount: string) => ({
   label,
@@ -90,35 +91,18 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
 
-  await pressEnter(page.getByRole("button", { name: "Mark as cooked" }));
-  const review = page.getByRole("group", { name: "Review cooking effects" });
-  const sauce = review.getByRole("group", {
-    name: "Red sauce · Prepared portion of Sauce",
-  });
-  await expect(sauce.getByLabel("Actual requested amount (g)")).toHaveValue(
-    "120",
+  await pressEnter(page.getByRole("button", { name: "Review before cooking" }));
+  await pressEnter(page.getByRole("button", { name: "Start cooking" }));
+  await pressEnter(page.getByRole("link", { name: "Finish", exact: true }));
+  await pressEnter(
+    page.locator("summary").filter({ hasText: "1 amount leaves stock" }),
   );
-  await expect(
-    review
-      .getByRole("region", { name: "Portions that take nothing from stock" })
-      .getByRole("listitem"),
-  ).toHaveText(
-    "Broth · 200 g · Not taken from stock. Planned to use it from the Broth batch, whose ingredients are not taken either.",
-  );
-  expect(
-    await page.evaluate(() => document.documentElement.scrollWidth),
-  ).toBeLessThanOrEqual(390);
-  await review.screenshot({ path: "shots/cook-prepared-phone.png" });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await review.screenshot({ path: "shots/cook-prepared-desktop.png" });
-  await page.setViewportSize({ width: 390, height: 844 });
-
-  await pressEnter(page.getByRole("button", { name: "Save cook record" }));
-  await expect(
-    page.getByText(
-      /^Red sauce · Prepared portion of Sauce · Requested 120 · Actual 120 g · Deducted/,
-    ),
-  ).toContainText("250 → 130 g");
+  const stock = page.getByRole("region", { name: "Stock for Dinner" });
+  await expect(stock).toContainText("Red sauce 120 g");
+  await expect(stock).toContainText(/Broth 200 g comes from .*Broth/);
+  await expectNoSideways(page);
+  await pressEnter(page.getByRole("button", { name: "Done", exact: true }));
+  await expect(page).toHaveURL("/meals");
 
   await openSauce(page);
   await expect(page.getByText(/130 g/).first()).toBeVisible();

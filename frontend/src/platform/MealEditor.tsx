@@ -88,6 +88,7 @@ export function MealEditor({
   onMissing,
   onOpenRecipe,
   onCook,
+  onPastCooks,
   kitchen = false,
   onReading,
   onKitchen,
@@ -101,6 +102,8 @@ export function MealEditor({
   onOpenRecipe: (id: string) => void;
   /** Opens the cook session that was just started. */
   onCook: (id: string) => void;
+  /** Opens the past cooks of this saved meal. */
+  onPastCooks?: (id: string) => void;
   /** Kitchen view hides every control but those for reading. They stay mounted with their work. */
   kitchen?: boolean;
   /** Names the meal that is open to read, or null once none is. */
@@ -1176,6 +1179,11 @@ export function MealEditor({
                 {work?.base && (
                   <Button onClick={() => void save(true)}>
                     Save as new meal
+                  </Button>
+                )}
+                {work?.base && onPastCooks && (
+                  <Button onClick={() => onPastCooks(work.base!.id)}>
+                    Past cooks
                   </Button>
                 )}
                 {dirty && <Button onClick={discard}>Discard changes</Button>}

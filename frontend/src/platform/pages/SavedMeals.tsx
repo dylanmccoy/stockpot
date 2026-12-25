@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { MealEditor } from "../MealEditor";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
-import { useGo, usePageTitle } from "./address";
+import { useGo, useInside, usePageTitle } from "./address";
 import { NotFound } from "./NotFound";
 import { useReading } from "./useReading";
 
@@ -11,6 +11,7 @@ export function SavedMeals() {
   useDeviceTheme();
   usePageTitle("Saved meals");
   const go = useGo();
+  const inside = useInside();
   const { id = null } = useParams();
   const [missing, setMissing] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -33,6 +34,7 @@ export function SavedMeals() {
         onMissing={() => setMissing(id)}
         onOpenRecipe={(recipe) => go("/recipes/" + recipe)}
         onCook={(session) => go("/cooking/" + session)}
+        onPastCooks={(meal) => inside.enter("/meals/" + meal + "/cooks")}
         kitchen={kitchen}
         onReading={setOpen}
         onKitchen={enter}

@@ -205,9 +205,7 @@ const OLD_COLORS = [
   "CookTimers.css 3",
   "ImageReview.css 2",
   "KitchenControls.css 6",
-  "MealCompletion.css 2",
   "MealPrintSheet.css 1",
-  "MealRecord.css 1",
   "RecipePrintSheet.css 6",
   "StoredPicture.css 4",
   "TaskActions.css 1",
@@ -262,7 +260,7 @@ const NEW_PANELS = [
 ];
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking|meals|stock)\/.*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking|finish|meals|stock)\/.*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );

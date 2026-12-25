@@ -13,14 +13,21 @@ import { historyLine, openFood, openPart } from "./pantry";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
-const panel = (page: Page) =>
-  page.getByRole("region", { name: "Record this meal" });
-const record = (page: Page) =>
-  page.getByRole("region", { name: "Cook record", exact: true });
+const FIRST = "Mash, 1 of 2";
+const SECOND = "Mash, 2 of 2";
+const done = (page: Page) =>
+  page.getByRole("button", { name: "Done", exact: true });
+/** The line just above Done. It opens the list. */
+const stock = (page: Page) =>
+  page.locator("summary").filter({ hasText: /leaves? stock/ });
+const lines = (page: Page, dish: string) =>
+  page.getByRole("region", { name: "Stock for " + dish });
+/** The title of the butter of one dish. It says what it takes and opens what can be changed. */
+const line = (page: Page, dish: string) => lines(page, dish).locator("summary");
 const amount = (page: Page, dish: string) =>
-  page.getByRole("textbox", {
-    name: new RegExp(`^Amount used .*for Butter, .* in ${dish}: Mash$`),
-  });
+  page.getByLabel(`Amount used (g) of Butter for ${dish}`);
+const record = (page: Page, dish: string) =>
+  page.getByRole("region", { name: dish, exact: true });
 
 /** Counts butter, so the food holds this many grams. */
 const count = (page: Page, grams: string, version = 0) =>
@@ -61,7 +68,8 @@ async function cook(page: Page) {
 async function open(page: Page) {
   await openCooks(page);
   await button(page, /^Resume Mash, Mash/).click();
-  await expect(button(page, "Review and record this meal")).toBeVisible();
+  await page.getByRole("link", { name: "Finish", exact: true }).click();
+  await expect(done(page)).toBeEnabled();
 }
 
 const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
@@ -69,58 +77,45 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await count(page, "80");
   await cook(page);
   await open(page);
-  await press(page, button(page, "Review and record this meal"));
-  await expect(
-    page.getByRole("heading", { name: "Review what this meal takes" }),
-  ).toBeFocused();
-  await expect(panel(page)).toContainText(
-    "Takes 30 g. Current stock limited deduction.",
-  );
-  await press(page, button(page, "Discard this review"));
-  await expect(button(page, "Review and record this meal")).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(amount(page, "Dish 1")).toBeVisible();
+  await expect(stock(page)).toContainText("2 amounts leave stock");
+  await press(page, stock(page));
+  await expect(line(page, FIRST)).toContainText("Butter 50 g");
+  await expect(line(page, SECOND)).toContainText("Butter 30 g");
+  await expect(line(page, SECOND)).toContainText("all there was");
 
-  // The review is offered again after a reload.
-  await page.reload();
-  await open(page);
-  await press(page, button(page, /^Open the review by /));
-  await press(page, amount(page, "Dish 1"));
+  // The answers are there again after a reload.
+  await press(page, line(page, FIRST));
+  await press(page, amount(page, FIRST));
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.type("40");
-  await expect(panel(page)).toContainText("Takes 40 g.");
-  await press(
-    page,
-    page.getByRole("textbox", { name: /^Note for Butter, .* in Dish 2/ }),
-  );
+  await expect(line(page, FIRST)).toContainText("Butter 40 g");
+  await expect(line(page, SECOND)).toContainText("Butter 40 g");
+  await page.reload();
+  await expect(done(page)).toBeEnabled();
+  await press(page, stock(page));
+  await expect(line(page, FIRST)).toContainText("Butter 40 g");
+  await press(page, line(page, SECOND));
+  await press(page, page.getByLabel(`Note of Butter for ${SECOND}`));
   await page.keyboard.type("Less than usual");
   await count(page, "70", 1);
-  await press(page, button(page, "Record this meal"));
-  await expect(panel(page)).toContainText(
-    "Nothing was recorded, and nothing was taken from stock.",
+  await press(page, done(page));
+  await expect(page.getByRole("alert")).toContainText("Nothing is saved yet");
+  await expect(page.getByRole("alert")).toContainText(
+    `Butter for ${SECOND}: 30 g, was 40 g`,
   );
-  await expect(panel(page)).toContainText("Changed since your last review.");
-  await expect(amount(page, "Dish 1")).toHaveValue("40");
+  await expect(line(page, FIRST)).toContainText("Butter 40 g");
   expect(await butter(page)).toBe("70");
-  await page.screenshot({
-    path: `shots/e09a/changed-${page.viewportSize()!.width}.png`,
-    fullPage: true,
-  });
 
-  await press(page, button(page, "Record this meal"));
-  await expect(record(page)).toContainText("Stock 70 g → 30 g");
-  await expect(record(page)).toContainText("Stock 30 g → 0 g");
-  await expect(record(page)).toContainText("Note: Less than usual");
+  await press(page, done(page));
+  await expect(page).toHaveURL("/meals");
   expect(await butter(page)).toBe("0");
-  await page.screenshot({
-    path: `shots/e09a/recorded-${page.viewportSize()!.width}.png`,
-    fullPage: true,
-  });
+  await page.goBack();
+  // Back leads past the form, which has no address of its own any more.
+  await expect(done(page)).toHaveCount(0);
 
   // It left the list of what can be resumed, and the Stock screen shows what it took.
-  await press(page, button(page, "All cook sessions"));
+  await openCooks(page);
   await expect(button(page, /^Resume Mash/)).toHaveCount(0);
-  await press(page, button(page, "Back to library"));
   await openFood(page, "Butter");
   await openPart(page, "History");
   await expect(historyLine(page, "· Cook ")).toHaveText([
@@ -129,58 +124,54 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   ]);
 };
 
-test("signing out leaves no review behind", async ({ browser, page }) => {
+test("signing out leaves no answers behind", async ({ browser, page }) => {
   const other = await twoDevices(browser, page);
   await count(page, "80");
   await cook(page);
   await open(page);
-  await button(page, "Review and record this meal").click();
-  await amount(page, "Dish 1").fill("41");
-  expect(await storedText(page)).not.toContain("41");
+  await stock(page).click();
+  await line(page, FIRST).click();
+  await amount(page, FIRST).fill("41");
   await signOut(page);
   await expect(page.getByLabel("Username")).toBeVisible();
   expect(await storedText(page)).toBe("{}{}");
-  await expect(page.getByText(/Review what this meal takes/)).toHaveCount(0);
+  await expect(stock(page)).toHaveCount(0);
   expect(await butter(other)).toBe("80");
 
-  // Recording it on the other device is shown here as recorded.
+  // Another device of the same cook starts from the plan.
   await open(other);
-  await button(other, /^Open the review by /).click();
-  await expect(amount(other, "Dish 1")).toHaveValue("50");
-  await button(other, "Record this meal").click();
-  await expect(record(other)).toContainText("Stock 80 g → 30 g");
+  await stock(other).click();
+  await expect(line(other, FIRST)).toContainText("Butter 50 g");
+  await done(other).click();
+  await expect(other).toHaveURL("/meals");
+  expect(await butter(other)).toBe("0");
   await other.context().close();
 });
 
 onEachDevice(() => {
-  test("review, edit and record a dinner by keyboard", byKeyboard);
+  test("edit and finish a dinner by keyboard", byKeyboard);
 
-  test("record by touch", async ({ page }) => {
+  test("finish by touch", async ({ page }) => {
     await register(page);
     await count(page, "80");
     await cook(page);
     await openCooks(page, tap);
     await button(page, /^Resume Mash, Mash/).tap();
-    await button(page, "Review and record this meal").tap();
-    await button(page, "Discard this review").tap();
-    await button(page, "Review and record this meal").tap();
-    await page
-      .getByRole("checkbox", { name: /^Skip for Butter.*Dish 1/ })
-      .tap();
-    await expect(panel(page)).toContainText("because you skip it");
-    await expect(panel(page)).toContainText("Takes up to 50 g");
+    await page.getByRole("link", { name: "Finish", exact: true }).tap();
+    await stock(page).tap();
+    await line(page, FIRST).tap();
+    await page.getByLabel(`Leave this out of Butter for ${FIRST}`).tap();
+    await expect(line(page, FIRST)).toContainText("You left it out");
+    await expect(line(page, SECOND)).toContainText("Butter 50 g");
     await fits(page);
-    await page.screenshot({
-      path: `shots/e09a/review-${page.viewportSize()!.width}.png`,
-      fullPage: true,
-    });
-    await button(page, "Record this meal").tap();
-    await expect(record(page)).toContainText("Skipped by the cook");
-    await expect(record(page)).toContainText("Stock 80 g → 30 g");
+    const at = page.url();
+    await done(page).tap();
+    await expect(page).toHaveURL("/meals");
+    await page.goto(at);
+    await expect(record(page, FIRST)).toContainText("Skipped by the cook");
+    await expect(record(page, SECOND)).toContainText(
+      "Stock went from 80 g to 30 g",
+    );
     await fits(page);
-    await page.screenshot({
-      path: `shots/e09a/record-${page.viewportSize()!.width}.png`,
-      fullPage: true,
-    });
   });
 });

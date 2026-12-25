@@ -970,7 +970,7 @@ def test_the_first_scaling_choice_says_what_it_does(platform, shares, recipes, c
 
 
 def test_what_the_panel_says_about_a_line_is_not_part_of_a_dinners_fingerprint(platform):
-    """E05C-D2. A list made before these fields existed is still found by its fingerprint."""
+    """A list made before these fields existed is still found by its fingerprint."""
     client = platform.register()
     red, meal, _ = custom_dinner(client, "3", None, True)
     dish = {**fixtures.dish_of(meal), "id": "temp:0"}
