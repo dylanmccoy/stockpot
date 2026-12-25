@@ -41,6 +41,16 @@ def test_a_reason_names_its_lines(platform, body, code, named):
     assert read(alice, draft)["reason_lines"] == draft["reason_lines"]
 
 
+def test_lines_with_other_amounts_are_no_repeats(platform):
+    """“1.5” and “15” have the same digits. The page removes what is named, so a wrong name would cost an ingredient."""
+    alice = platform.register()
+    amounts = ["1.5 cups flour", "1 tsp salt", "15 cups flour", "1-2 tsp salt", "12 tsp salt"]
+    draft = opened(alice, card(amounts, FULL))
+    assert "repeated_lines" not in draft["review_reasons"]
+    same = ["½ cup flour", "1 teaspoon salt", "1/2 cup flour", "1 tsp. salt", "100g flour", "100 g flour"]
+    assert texts(opened(alice, card(same, FULL), "same"), "repeated_lines") == ["1/2 cup flour", "1 tsp. salt", "100 g flour"]
+
+
 def test_only_reasons_about_lines_name_some(platform):
     """The page has "Equipment" between its ingredients, so those below it can be tools."""
     alice = platform.register()

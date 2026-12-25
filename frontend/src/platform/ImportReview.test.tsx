@@ -1239,3 +1239,168 @@ test("the next person reads nothing of a refused Undo", async () => {
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   expect(screen.queryByText(/still be there|is saved/)).toBeNull();
 });
+
+/** An import with a reason that the server named these lines for, and its answer after an edit. */
+const reasoned = (
+  code: string,
+  ids: string[],
+  document: Partial<Import["document"]>,
+) => {
+  const item = imported({
+    document: { ...dal, ...document },
+    review_reasons: [code],
+    reason_lines: { [code]: ids },
+  });
+  const names = (now: string[]) => ({
+    ...STILL(item),
+    review_reasons: now.length ? [code] : [],
+    reason_lines: now.length ? { [code]: now } : {},
+  });
+  return { item, names };
+};
+const TWICE = {
+  ingredients: lines(
+    "i",
+    "1 tsp salt",
+    "2 cups flour",
+    "1 teaspoon salt",
+    "2 cups  flour",
+  ),
+};
+const REPEATS = /^Remove the repeats/;
+const ALL = ["1 tsp salt", "2 cups flour", "1 teaspoon salt", "2 cups flour"];
+const spaces = (all: string[]) => all.map((text) => text.replace(/ +/g, " "));
+
+test("the repeats are those that the server names", async () => {
+  const { item } = reasoned("repeated_lines", ["i3", "i4"], TWICE);
+  const { calls } = visit(item);
+  await ready();
+  await press(REPEATS);
+  expect(await screen.findByText("Removed the repeats")).toBeVisible();
+  expect(shown("Ingredients")).toEqual(["1 tsp salt", "2 cups flour"]);
+  await press("Undo");
+  expect(spaces(shown("Ingredients"))).toEqual(ALL);
+  await press(REPEATS);
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(textsOf(documentOf(calls).ingredients)).toEqual([
+    "1 tsp salt",
+    "2 cups flour",
+  ]);
+});
+
+test("a press waits for what the server says of the recipe as it is now", async () => {
+  const { item, names } = reasoned("repeated_lines", ["i3", "i4"], TWICE);
+  const late = held();
+  visit(item, { [REASONS]: late.route });
+  await ready();
+  // The first salt goes, so the other one is no repeat.
+  await press(/^Edit 1 tsp salt/);
+  await press("Remove");
+  await press(REPEATS);
+  await press(REPEATS);
+  expect(shown("Ingredients")).toHaveLength(3);
+  await late.answer(names([]));
+  expect(await screen.findByText(/^Nothing was changed\. This/)).toBeVisible();
+  expect(spaces(shown("Ingredients"))).toEqual(ALL.slice(1));
+});
+
+test("a press with an open box asks about what stands in it", async () => {
+  const { item, names } = reasoned("repeated_lines", ["i3", "i4"], TWICE);
+  const late = held();
+  const { calls } = visit(item, { [REASONS]: late.route });
+  await ready();
+  await press(/^Edit 1 teaspoon salt/);
+  const field = () => screen.getByLabelText("Ingredient");
+  fireEvent.change(field(), { target: { value: "1 tsp pepper" } });
+  await press(REPEATS);
+  const [asked] = sent(calls, REASONS).slice(-1);
+  expect(textsOf((asked.body.document as typeof dal).ingredients)[2]).toBe(
+    "1 tsp pepper",
+  );
+  // Nothing goes halfway, and the box stays as it is.
+  await late.answer(refuse(503, "The database is busy."));
+  expect(await screen.findByRole("alert")).toHaveTextContent("busy");
+  expect(field()).toHaveValue("1 tsp pepper");
+  await press(REPEATS);
+  fireEvent.change(field(), { target: { value: "1 tsp paprika" } });
+  await late.answer(names(["i4"]));
+  expect(
+    await screen.findByText(/because you made another change meanwhile/),
+  ).toBeVisible();
+  expect(field()).toHaveValue("1 tsp paprika");
+  await press(REPEATS);
+  await late.answer(names(["i4"]));
+  await waitFor(() =>
+    expect(shown("Ingredients")).toEqual([
+      "1 tsp salt",
+      "2 cups flour",
+      "1 tsp paprika",
+    ]),
+  );
+});
+
+test("a line that was corrected becomes no section name", async () => {
+  const { item, names } = reasoned("heading_as_line", ["i1"], {
+    ingredients: lines("i", "For the dough:", "2 cups flour"),
+  });
+  const late = held();
+  visit(item, { [REASONS]: late.route });
+  await ready();
+  const type = (value: string) =>
+    fireEvent.change(screen.getByLabelText("Ingredient"), {
+      target: { value },
+    });
+  await press(/^Edit For the dough/);
+  type("1 cup milk");
+  await press(/^Make it a section name/);
+  await late.answer(names([]));
+  await press("Done");
+  expect(shown("Ingredients")).toEqual(["1 cup milk", "2 cups flour"]);
+  await press(/^Edit 1 cup milk/);
+  type("For the pizza dough:");
+  await late.answer(names([]));
+  await press("Done");
+  await late.answer(names(["i1"]));
+  await press(/^Make it a section name/);
+  expect(
+    await screen.findByRole("heading", { name: "For the pizza dough" }),
+  ).toBeVisible();
+  expect(
+    screen.getByText("Now the name of a section: For the pizza dough:"),
+  ).toBeVisible();
+  expect(shown("Ingredients")).toEqual(["2 cups flour"]);
+});
+
+test("a press that asks as the session ends changes nothing", async () => {
+  const { item } = reasoned("repeated_lines", ["i3", "i4"], TWICE);
+  const late = held();
+  const { calls } = visit(item, { [REASONS]: late.route });
+  await ready();
+  await press(/^Edit 1 tsp salt/);
+  await press("Remove");
+  await press(REPEATS);
+  await late.answer(refuse(401, "Sign in required"));
+  expect(await screen.findByLabelText("Username")).toBeVisible();
+  expect(screen.queryByText(/Removed the repeats|Nothing was/)).toBeNull();
+  expect(sent(calls, SAVE)).toHaveLength(0);
+});
+
+test("a number that may be an amount is named", async () => {
+  const { item, names } = reasoned("numbers_before_steps", ["s1", "s2"], {
+    steps: lines("s", "1 Mix it", "2 Bake it"),
+  });
+  visit(item, { [REASONS]: names(["s1", "s2"]) });
+  await ready();
+  await press(/^Edit step 1/);
+  fireEvent.change(screen.getByLabelText("Step"), {
+    target: { value: "1 cup milk goes in" },
+  });
+  await press(/^Remove the numbers/);
+  expect(
+    await screen.findByText(
+      "These may be amounts, so look at them: 1 cup milk goes in",
+    ),
+  ).toBeVisible();
+  expect(shown("Steps")).toEqual(["1 cup milk goes in", "Bake it"]);
+});

@@ -8,6 +8,7 @@ import {
   closeBox,
   divided,
   fromOriginal,
+  inStep,
   EFFECTS,
   moved,
   movedOnto,
@@ -248,46 +249,127 @@ test("what a reason offers changes only its lines", () => {
     "Icing",
   ]);
   expect(
-    texts(EFFECTS.unnumbered(doc, ["s1", "s2", "s3"], doc), "steps"),
+    texts(
+      EFFECTS.unnumbered(doc, ["s1", "s2", "s3"], imported({ document: doc })),
+      "steps",
+    ),
   ).toEqual(["Mix it", "Bake it", "Serve it", "2 eggs go in"]);
   expect(divided("Add the salt.Bake the bun. Wait 1.5 hours.")).toBe(
     "Add the salt.\nBake the bun. Wait 1.5 hours.",
   );
 });
 
-test("what a reason offers looks at the lines as they are now", () => {
-  const saved = {
+test("only a number that counts a step goes", () => {
+  const document = {
     ...dal,
-    steps: lines("s", "Mix it.", "Bake it.", "Mix it.", "Bake it.", "Eat it."),
+    ingredients: lines("i", "4 cups milk"),
+    steps: lines("s", "1 Mix it", "2 Bake it", "3 Serve it", "Eat it"),
   };
-  const again = ["s3", "s4"];
-  const left = (doc: Document) =>
-    texts(EFFECTS.unrepeated(doc, again), "steps");
-  expect(left(saved)).toEqual(["Mix it.", "Bake it.", "Eat it."]);
-  // The cook took the first one out, so the other is the only one.
-  expect(left(without(saved, ["s1"]))).toEqual([
-    "Bake it.",
-    "Mix it.",
-    "Eat it.",
+  const page = { page_text: "4) Eat it", data_text: "Eat it" };
+  const from = imported({
+    document,
+    doubts: [{ ...HEAT, line_id: "s4", ...page }],
+  });
+  const after = (draft: Draft) => {
+    const { document: doc } = draft;
+    const ids = doc.steps.map(({ id }) => id!);
+    return texts(EFFECTS.unnumbered(doc, ids, from), "steps");
+  };
+  const first = untouched(from);
+  // An edit further on in the step leaves its number one that was read.
+  expect(after(box(first, "s2", "2 Bake it well"))).toEqual([
+    "Mix it",
+    "Bake it well",
+    "Serve it",
+    "Eat it",
   ]);
-  const start = untouched(imported({ document: saved }));
-  const corrected = box(start, "s3", "Mix the icing.").document;
-  expect(left(corrected)).toEqual([
-    "Mix it.",
-    "Bake it.",
-    "Mix the icing.",
-    "Eat it.",
-  ]);
+  expect(after(box(first, "s1", "1 cup milk goes in"))[0]).toBe(
+    "1 cup milk goes in",
+  );
+  expect(after(box(first, "s1", "2 ½ cups milk go in"))[0]).toBe(
+    "2 ½ cups milk go in",
+  );
+  expect(after(box(first, "s1", "Mix it"))[0]).toBe("Mix it");
+  expect(after(answered(first, from.doubts[0], "page", from))[3]).toBe(
+    "Eat it",
+  );
+  // It was read as an amount.
+  expect(after(toOtherList(first, "i1"))[4]).toBe("4 cups milk");
+});
 
-  const counted = {
+test("an answer closes the box of its own line only", () => {
+  const openAt = (at: string, text: string, section = ""): Draft => ({
+    ...start,
+    box: { at, text, section },
+  });
+  for (const other of [
+    openAt("title", "Coc"),
+    openAt("s1", "Rinse"),
+    openAt("new:steps", "Eat"),
+  ])
+    for (const [doubt, answer] of [
+      [FLOUR, "keep"],
+      [SALT, "split"],
+      [FLOUR, "remove"],
+      [MILK, "add"],
+    ] as const) {
+      const after = answered(other, doubt, answer, view);
+      expect(after.box).toEqual(other.box);
+      expect(after.document.title).toBe(dal.title);
+    }
+  // The section that was typed there stays with the line.
+  const split = answered(
+    openAt("i2", "Salt and pepper, to taste", "Icing"),
+    SALT,
+    "split",
+    view,
+  );
+  expect(texts(split.document).slice(1)).toEqual(
+    view.split_lines.salt!.map((text) => "Icing: " + text),
+  );
+  const page = answered(openAt("s2", "Bake it", "Icing"), HEAT, "page", view);
+  expect(texts(page.document, "steps")[1]).toBe("Icing: Bake at 350 degrees.");
+});
+
+test("closing a box undoes nothing that was done while it was open", () => {
+  const document = {
     ...dal,
-    steps: lines("s", "1 Mix it", "2 Bake it", "3 Serve it"),
+    ingredient_groups: [{ id: "g", title: "Icing" }],
+    ingredients: lines("i", "1 egg", ["1 cup sugar", "g"]),
   };
-  const from = untouched(imported({ document: counted }));
-  const typed = box(from, "s1", "1 cup milk goes in").document;
-  expect(
-    texts(EFFECTS.unnumbered(typed, ["s1", "s2", "s3"], counted), "steps"),
-  ).toEqual(["1 cup milk goes in", "Bake it", "Serve it"]);
+  const from = untouched(imported({ document }));
+  const open = { at: "i1", text: "1 egg", section: "" };
+  const move = (draft: Draft) =>
+    inStep(draft, { ...draft, document: moved(draft.document, "i1", 1) });
+  const inIcing = move({ ...from, box: open });
+  expect(texts(closeBox(inIcing).document)[0]).toBe("Icing: 1 egg");
+  // What was typed stays.
+  const typed = move({ ...from, box: { ...open, text: "2 eggs" } });
+  expect(texts(closeBox(typed).document)[0]).toBe("Icing: 2 eggs");
+  const named = move({ ...from, box: { ...open, section: "Dough" } });
+  expect(texts(closeBox(named).document)).toContain("Dough: 1 egg");
+
+  const headed = {
+    ...dal,
+    ingredients: lines("i", "For the dough:", "2 cups flour"),
+  };
+  const before = untouched(imported({ document: headed }));
+  const after = {
+    ...before,
+    document: EFFECTS.section(before.document, ["i1"]),
+  };
+  const back = takenBack(
+    {
+      ...after,
+      box: { at: "i2", text: "3 cups flour", section: "For the dough" },
+    },
+    before,
+    after,
+  );
+  expect(texts(closeBox(back).document)).toEqual([
+    "For the dough:",
+    "3 cups flour",
+  ]);
 });
 
 test("“Keep it” keeps what was typed in the open line", () => {

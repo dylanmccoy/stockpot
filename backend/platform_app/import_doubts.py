@@ -125,26 +125,27 @@ def _typed_in(found, original, before, now):
     typed = set()
     for field in FIELDS:
         kept = {line["id"] for line in before[field]}
-        texts = Counter(_missing_key(line["text"]) for line in before[field])
-        new = Counter(_missing_key(line["text"]) for line in now[field]) - texts
+        texts = Counter(_said_key(line["text"]) for line in before[field])
+        new = Counter(_said_key(line["text"]) for line in now[field]) - texts
         behind, last = set(), None
         for line in now[field]:
             if line["id"] in kept:
                 last = line["id"]
             else:
-                behind.add((_missing_key(line["text"]), last))
+                behind.add((_said_key(line["text"]), last))
         here = {line["id"] for line in now[field]} & kept
         missing = [n for n, doubt in enumerate(found) if doubt.field == field and not doubt.lines]
-        for n in sorted(missing, key=lambda n: (_missing_key(_missing_words(found[n])),
+        for n in sorted(missing, key=lambda n: (_said_key(_missing_words(found[n])),
                                                 _still_there(found[n], original, here)) not in behind):
-            words = _missing_key(_missing_words(found[n]))
+            words = _said_key(_missing_words(found[n]))
             if new[words] > 0:
                 new[words] -= 1
                 typed.add(n)
     return typed
 
 
-def _missing_key(text):
+def _said_key(text):
+    """What a line says. “1.5 cups” and “15 cups” have the same letters and digits, and other numbers."""
     return card_lines.key(text), tuple(card_lines.numbers(text))
 
 
@@ -365,7 +366,7 @@ def _repeats(lines):
     """The lines that say what a line before them in their section says."""
     seen, again = set(), []
     for line in lines:
-        said = line.get("group"), card_lines.key(line["text"])
+        said = line.get("group"), _said_key(line["text"])
         if said in seen:
             again.append(line)
         seen.add(said)

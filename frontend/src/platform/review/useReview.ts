@@ -22,6 +22,7 @@ import {
   answersToSend,
   canTakeBack,
   closeBox,
+  inStep,
   movedOnto,
   stillOpen,
   takenBack,
@@ -139,7 +140,7 @@ export function useReview(first: Import) {
     (next: Change) => {
       const before = latest.current;
       if (!before) return null;
-      const after = { ...next(before), sent: null };
+      const after = inStep(before, { ...next(before), sent: null });
       latest.current = after;
       put(after);
       closeUndos(after);
@@ -155,18 +156,12 @@ export function useReview(first: Import) {
   }, [setError]);
   /** A change with a message that takes it back. The words can depend on what it did. */
   const changeWithUndo = useCallback(
-    (
-      words: string | ((after: Document, before: Document) => string),
-      next: Change,
-    ) => {
+    (words: string | ((after: Document) => string), next: Change) => {
       if (unread()) return;
       const made = change(next);
       if (!made) return;
-      const { before, after } = made;
       const told =
-        typeof words === "string"
-          ? words
-          : words(after.document, before.document);
+        typeof words === "string" ? words : words(made.after.document);
       const away = say(told, () =>
         change((now) => takenBack(now, made.before, made.after)),
       );
@@ -221,6 +216,38 @@ export function useReview(first: Import) {
         : { doubts: [], reasons: [] },
     [edit.value, edit.latest, closed, view, changed, now],
   );
+
+  /**
+   * Changes the lines that the server names for a reason: all of them or none. It named those on the
+   * page in an earlier reading, so it is asked about the recipe as it is now, open box included.
+   */
+  const changeNamed = (
+    code: string,
+    line: string | undefined,
+    effect: (doc: Document, ids: string[]) => Document,
+    words: (before: Document) => string,
+  ) =>
+    run(async () => {
+      const draft = latest.current;
+      if (!draft || unread()) return;
+      const settled = closeBox(draft);
+      const same = sameValue(settled.document, withFacts(view.document));
+      const heard = same ? null : await ask(view, settled.document);
+      // The page was left.
+      if (!same && !heard) return;
+      const { reasons } = stillOpen(settled, view, heard);
+      const named = reasons.find((each) => each.code === code)?.lines ?? [];
+      const ids = line ? named.filter((id) => id === line) : named;
+      if (latest.current !== draft)
+        say("Nothing was changed, because you made another change meanwhile.");
+      else if (!ids.length)
+        say("Nothing was changed. This is not true of these lines any more.");
+      else
+        changeWithUndo(words(settled.document), () => ({
+          ...settled,
+          document: effect(settled.document, ids),
+        }));
+    });
 
   /** Reads the import again. The edits stay, whatever became of it. */
   const look = useCallback(async () => {
@@ -302,8 +329,8 @@ export function useReview(first: Import) {
   const save = (onSaved: (saved: Import) => void) =>
     run(async () => {
       if (unread()) throw new Error(UNREAD);
-      // The same save is repeated as it is. Any edit takes the answers sent away.
       setSaving(true);
+      // The same save is repeated as it is. Any edit takes the answers sent away.
       if (!latest.current?.sent) await dropUnsent();
       const ready = await complete();
       if (!ready) return;
@@ -387,6 +414,7 @@ export function useReview(first: Import) {
     found,
     change,
     changeWithUndo,
+    changeNamed,
     unread,
     look,
     setFresh,

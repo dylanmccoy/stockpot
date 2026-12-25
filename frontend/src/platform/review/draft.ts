@@ -271,6 +271,17 @@ export function placeOf(
   return { at, group: (after && lineOf(doc, after)?.group) || null };
 }
 
+/** The doubts that a line has or had, also one that was added for it. */
+export function doubtsOf({ doubts }: Import, id: string) {
+  const source = sourceOf(id);
+  return doubts.filter(
+    (doubt) =>
+      doubt.line_id === source ||
+      doubt.more_line_ids.includes(source) ||
+      addedFor(doubt) === source,
+  );
+}
+
 /** Whether other words were typed in the open box of this line. */
 export const typedOver = ({ box, document }: Draft, id: string | null) =>
   !!box &&
@@ -279,7 +290,7 @@ export const typedOver = ({ box, document }: Draft, id: string | null) =>
 
 /**
  * What an answer changes. The server applies none, so the recipe has only what this puts in it.
- * “Keep it” keeps the line with what was typed in it.
+ * Of what was typed in the line's own box, “Keep it” takes everything and another answer the section.
  */
 export function answered(
   open: Draft,
@@ -287,19 +298,24 @@ export function answered(
   answer: Answer,
   view: Import,
 ): Draft {
-  const draft =
-    answer === "keep" && open.box?.text.trim() ? closeBox(open) : open;
-  const { document: doc } = draft;
   const { field } = doubt;
   const ids = [doubt.line_id, ...doubt.more_line_ids].filter((id) => id) as [
     string,
     ...string[],
   ];
+  const box = open.box && ids.includes(open.box.at) ? open.box : null;
+  const typed = answer === "keep" && box?.text.trim();
+  const draft = box
+    ? closeBox({
+        ...open,
+        box: { ...box, text: typed || lineOf(open.document, box.at)!.text },
+      })
+    : open;
+  const { document: doc } = draft;
   const done = (document: Document): Draft => ({
     ...draft,
     document,
     answers: { ...draft.answers, [doubt.id]: answer },
-    box: draft.box && ids.includes(draft.box.at) ? null : draft.box,
   });
   switch (answer) {
     case "keep":
@@ -355,22 +371,27 @@ export function below(doc: Document, id: string): string[] {
   return (end < 0 ? rest : rest.slice(0, end)).map((line) => line.id!);
 }
 
-/** The lines that say what a line before them in their section says. */
-function repeats(doc: Document) {
-  const seen = new Set<string>();
-  return FIELDS.flatMap((field) =>
-    doc[field].flatMap(({ id, group, text }) => {
-      const said = JSON.stringify([field, group ?? null, plain(text)]);
-      if (seen.has(said)) return [id!];
-      seen.add(said);
-      return [];
-    }),
+/** The number and the first word of a step, if the number may count it. */
+const counted = (text: string) =>
+  NUMBER.test(text) ? /^.*?\p{L}+/su.exec(text)![0] : null;
+/** Whether the number of a step was read there. Someone who types “1 cup milk” means an amount. */
+const readNumber = (view: Import, { id, text }: Line) => {
+  const read = view.document.steps.find((line) => line.id === sourceOf(id!));
+  const doubts = doubtsOf(view, id!).filter(({ field }) => field === "steps");
+  return [
+    read?.text,
+    ...doubts.flatMap(({ page_text, data_text }) => [page_text, data_text]),
+  ].some((words) => words && counted(words) === counted(text));
+};
+/** The steps of these that still start with a number. */
+export const numbered = (doc: Document, ids: string[]) =>
+  doc.steps.filter(
+    ({ id, text }) => ids.includes(id!) && /^[^\p{L}\p{N}]*\d/u.test(text),
   );
-}
 
 /**
- * What a reason offers beside “It is fine”, for the lines that the server named. It named them in
- * an earlier reading, so each looks at the lines as they are now. `saved` is the import's document.
+ * What a reason offers beside “It is fine”, for the lines that the server named. `section` and
+ * `unrepeated` are right only for the document that it named them in: see `changeNamed`.
  */
 export const EFFECTS = {
   /** The first line names the section of those below it. */
@@ -385,19 +406,11 @@ export const EFFECTS = {
       ? intoSection(cut, field, mine, title.slice(0, 300))
       : cut;
   },
-  unrepeated(doc: Document, ids: string[]) {
-    const again = repeats(doc);
-    return without(
-      doc,
-      ids.filter((id) => again.includes(id)),
-    );
-  },
-  /** A number that someone typed themselves stays. */
-  unnumbered: (doc: Document, ids: string[], saved: Document) => ({
+  unrepeated: (doc: Document, ids: string[]) => without(doc, ids),
+  unnumbered: (doc: Document, ids: string[], view: Import) => ({
     ...doc,
     steps: doc.steps.map((line) =>
-      ids.includes(line.id!) &&
-      line.text === (lineOf(saved, line.id) ?? line).text
+      ids.includes(line.id!) && readNumber(view, line)
         ? reworded(line, line.text.replace(NUMBER, ""))
         : line,
     ),
@@ -473,23 +486,34 @@ export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
   const same = Object.entries(now.answers).filter(
     ([id]) => id in before.answers || !(id in after.answers),
   );
-  return {
+  return inStep(now, {
     ...now,
     document: doc,
     answers: Object.fromEntries(same),
     fine: now.fine.filter(
       (code) => before.fine.includes(code) || !after.fine.includes(code),
     ),
-    box: refreshed(now, doc) ?? (after.box ? null : held(before.box, doc)),
-  };
+    box: held(now.box, doc) ?? (after.box ? null : held(before.box, doc)),
+  });
 }
-/** The open box. One in which nothing was typed shows its line as it is in `doc`. */
-function refreshed({ box, document }: Draft, doc: Document) {
-  const line = box && lineOf(document, box.at);
-  const now = box && lineOf(doc, box.at);
-  return line && now && sameValue(box, openLine(document, line))
-    ? openLine(doc, now)
-    : held(box, doc);
+/**
+ * After a change of the recipe, the open box shows its line as it is now, except for what was typed.
+ * Closing it would undo that change otherwise.
+ */
+export function inStep(before: Draft, after: Draft): Draft {
+  const { box: old } = before;
+  const { box } = after;
+  const was = old && lineOf(before.document, old.at);
+  const now = box && lineOf(after.document, box.at);
+  if (!old || !was || !now || old.at !== box.at) return after;
+  const from = openLine(before.document, was);
+  const to = openLine(after.document, now);
+  const kept = (name: "text" | "section") =>
+    old[name] === from[name] && box[name] === old[name] ? to[name] : box[name];
+  return {
+    ...after,
+    box: { ...box, text: kept("text"), section: kept("section") },
+  };
 }
 const held = (box: Box | null, doc: Document) =>
   box &&

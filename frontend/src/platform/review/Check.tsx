@@ -3,6 +3,7 @@ import { Button } from "../parts/Button";
 import {
   answered,
   below,
+  numbered,
   closeBox,
   fineAt,
   lineOf,
@@ -12,9 +13,7 @@ import {
   EFFECTS,
   divided,
   type Answer,
-  type Change,
   type Doubt,
-  type Import,
   type OpenReason,
 } from "./draft";
 import type { Review } from "./useReview";
@@ -67,16 +66,20 @@ export function Check({
 function Way({
   words,
   about,
+  off,
   onPress,
 }: {
   words: string;
   about: string;
+  off?: boolean;
   onPress: () => void;
 }) {
   return (
     <Button
       look="link"
       aria-label={about ? `${words}: ${about}` : undefined}
+      disabled={off}
+      focusableWhenDisabled
       onClick={onPress}
     >
       {words}
@@ -145,8 +148,8 @@ export function DoubtCheck({ doubt, ways }: { doubt: Doubt; ways: Ways }) {
 const TOGETHER = ["repeated_lines", "numbers_before_steps"];
 export const isTogether = (code: string) => TOGETHER.includes(code);
 
-const count = ({ ingredients, steps }: Import["document"]) =>
-  ingredients.length + steps.length;
+/** What asks the server first. */
+const ASKS: Offer[] = ["section", "unrepeated"];
 
 /** A reason to look, with what helps against it. `line` is the one that it stands under. */
 export function ReasonCheck({
@@ -158,21 +161,12 @@ export function ReasonCheck({
   line?: string;
   ways: Ways;
 }) {
-  const { view, draft, change, changeWithUndo } = ways.review;
+  const { view, draft, busy } = ways.review;
+  const { change, changeWithUndo, changeNamed } = ways.review;
   const { words, offers } = reasonOf(code, view);
   const text = line ? (lineOf(draft!.document, line)?.text ?? "") : "";
   const mine = line && !isTogether(code) ? [line] : lines;
   const name = shortened(text);
-  /** Takes what stands in the open box first, or closing that would undo the change. */
-  const effect =
-    (of: (typeof EFFECTS)[keyof typeof EFFECTS]): Change =>
-    (now) => {
-      const settled = closeBox(now);
-      return {
-        ...settled,
-        document: of(settled.document, mine, view.document),
-      };
-    };
   const offer: Record<Offer, [words: string, press: () => void]> = {
     original: ["Show original", ways.showOriginal],
     recipe: ["Open the recipe", ways.openRecipe],
@@ -197,28 +191,46 @@ export function ReasonCheck({
     section: [
       "Make it a section name",
       () =>
-        changeWithUndo(
-          (_after, before) =>
-            below(before, line!).length
-              ? "Now the name of a section: " + name
-              : "Removed: " + name,
-          effect(EFFECTS.section),
+        void changeNamed(
+          code,
+          line,
+          EFFECTS.section,
+          (before) =>
+            (below(before, line!).length
+              ? "Now the name of a section: "
+              : "Removed: ") + shortened(lineOf(before, line!)!.text),
         ),
     ],
     unrepeated: [
       "Remove the repeats",
       () =>
-        changeWithUndo(
-          (after, before) =>
-            count(after) < count(before)
-              ? "Removed the repeats"
-              : "These lines are not the same any more",
-          effect(EFFECTS.unrepeated),
+        void changeNamed(
+          code,
+          undefined,
+          EFFECTS.unrepeated,
+          () => "Removed the repeats",
         ),
     ],
     unnumbered: [
       "Remove the numbers",
-      () => changeWithUndo("Removed the numbers", effect(EFFECTS.unnumbered)),
+      () =>
+        changeWithUndo(
+          (after) => {
+            const left = numbered(after, mine).map(({ text }) => text);
+            return left.length
+              ? "These may be amounts, so look at them: " +
+                  shortened(left.join(", "))
+              : "Removed the numbers";
+          },
+          (now) => {
+            const settled = closeBox(now);
+            const { document } = settled;
+            return {
+              ...settled,
+              document: EFFECTS.unnumbered(document, mine, view),
+            };
+          },
+        ),
     ],
     divide: ["Divide it", () => ways.openBox(line!, divided)],
   };
@@ -234,6 +246,7 @@ export function ReasonCheck({
           key={each}
           words={offer[each][0]}
           about={text}
+          off={busy && ASKS.includes(each)}
           onPress={offer[each][1]}
         />
       ))}
