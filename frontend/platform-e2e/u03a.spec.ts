@@ -181,7 +181,7 @@ async function addresses(page: Page) {
       ["/imports", (on) => on.getByLabel("Public recipe URL")],
       ["/imports/" + source.id, (on) => button(on, "Edit Salt")],
       ["/images", (on) => heading(on, "Saved images")],
-      ["/images/" + card.id, (on) => on.getByLabel("Transcription")],
+      ["/images/" + card.id, (on) => on.getByLabel("The text of the image")],
     ],
     "meals and shopping": [
       ["/meals", (on) => button(on, "New meal")],
@@ -454,7 +454,7 @@ test("leaving keeps the draft of each page that has one", async ({
     ["/meals/" + meal.id, "Meal name", "Private Sunday"],
     ["/shopping", "Add something", "Private tea"],
     ["/imports/" + source.id, /^Ingredient$/, "Private salt"],
-    ["/images/" + card.id, "Transcription", "Private card"],
+    ["/images/" + card.id, "The text of the image", "Private card"],
   ] as const) {
     await page.goto(address);
     if (address.startsWith("/imports/"))

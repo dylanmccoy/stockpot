@@ -9,6 +9,7 @@ import {
   divided,
   fromOriginal,
   inStep,
+  marked,
   EFFECTS,
   moved,
   movedOnto,
@@ -16,6 +17,7 @@ import {
   takenBack,
   toOtherList,
   untouched,
+  withCarried,
   without,
   type Draft,
   type Field,
@@ -45,6 +47,13 @@ const view = imported({
   split_lines: { salt: ["Salt, to taste", "Pepper, to taste"] },
 });
 const start = untouched(view);
+/** The server found nothing to look at. */
+const nothing = {
+  review_reasons: [],
+  reason_lines: {},
+  doubt_ids: [],
+  doubt_lines: {},
+};
 
 test("each answer changes the document as it says", () => {
   const after = (asked: typeof FLOUR, answer: Parameters<typeof answered>[2]) =>
@@ -506,7 +515,6 @@ test("an open line in which nothing was typed follows an Undo", () => {
   expect(texts(closeBox(back).document)).toEqual(texts(dal));
 });
 
-const nothing = { review_reasons: [], reason_lines: {}, doubt_ids: [] };
 const knew = view.doubts.map(({ id }) => id);
 
 test("an edit settles a doubt by hand or by what the server says", () => {
@@ -559,9 +567,77 @@ test("edits moved onto a newer version keep the answers that still count", () =>
       at === 1 ? { ...line, id: null } : line,
     ),
   };
-  const next = movedOnto(added, latest, doc);
+  const next = movedOnto(added, latest, doc, start.document);
   expect(next.answers).toEqual({ milk: "add" });
   expect(next.document.ingredients[1].id).toBe(addedFor(MILK));
+});
+
+test("an open doubt goes along with a line that the newer version lacks", () => {
+  const from = untouched(view);
+  const at = from.document.ingredients.findIndex(
+    ({ id }) => id === FLOUR.line_id,
+  );
+  const without = from.document.ingredients.filter((_, i) => i !== at);
+  const latest = imported({
+    document: { ...from.document, ingredients: without },
+    doubts: [MILK],
+  });
+  const lacking = {
+    ...from.document,
+    ingredients: from.document.ingredients.map((line, i) =>
+      i === at ? { ...line, id: null } : line,
+    ),
+  };
+  const next = movedOnto(from, latest, lacking, from.document);
+  const all = withCarried(latest, next);
+  const mine = all.doubts.find(({ id }) => id === FLOUR.id)!;
+  expect(next.document.ingredients[at].id).toBe(mine.line_id);
+  expect(stillOpen(next, all, null).doubts).toEqual([MILK, mine]);
+  // The server is not told of a doubt that it does not have.
+  expect(answersToSend(next, latest, [MILK])).toHaveLength(1);
+  const unsure = (draft: Draft, now: Parameters<typeof stillOpen>[2] = null) =>
+    marked(draft, stillOpen(draft, all, now).doubts).ingredients[at].unresolved;
+  expect(unsure(next)).toBe(true);
+  const kept = answered(next, mine, "keep", all);
+  expect(unsure(kept)).toBe(false);
+  expect(stillOpen(kept, all, null).doubts).toEqual([MILK]);
+
+  // The server says of every line whether a step uses it.
+  const says = (lines: string[]) => ({
+    ...nothing,
+    knew: [MILK.id],
+    doubt_ids: [MILK.id],
+    doubt_lines: { no_step_uses: lines },
+  });
+  expect(unsure(next, says([mine.line_id!]))).toBe(true);
+  expect(unsure(next, says([]))).toBe(false);
+  // A save that failed left its marks.
+  const failed = { ...next, document: marked(next, [mine]) };
+  expect(unsure(failed, says([]))).toBe(false);
+
+  // Moved once more, onto a version that still lacks it and one that has it again.
+  const again = movedOnto(next, latest, lacking, from.document);
+  expect(withCarried(latest, again).doubts).toHaveLength(2);
+  const back = imported({
+    document: { ...from.document, ingredients: next.document.ingredients },
+    doubts: [MILK],
+  });
+  const home = movedOnto(next, back, next.document, from.document);
+  expect(withCarried(back, home).doubts).toEqual([MILK]);
+  const returned = movedOnto(failed, back, failed.document, from.document);
+  expect(returned.document.ingredients[at].unresolved).toBe(false);
+
+  // An answer or other words settled it before.
+  for (const settled of [
+    answered(from, FLOUR, "keep", view),
+    { ...from, document: { ...dal, ingredients: without } },
+  ]) {
+    const { doubts } = withCarried(
+      latest,
+      movedOnto(settled, latest, settled.document, from.document),
+    );
+    expect(doubts).toEqual([MILK]);
+  }
 });
 
 test("an open box goes along to a newer version", () => {
@@ -581,7 +657,12 @@ test("an open box goes along to a newer version", () => {
   };
   const latest = imported({ draft_id: "two", document: newer });
   const after = (at: string, text: string, section = "") =>
-    movedOnto({ ...from, box: { at, text, section } }, latest, newer);
+    movedOnto(
+      { ...from, box: { at, text, section } },
+      latest,
+      newer,
+      from.document,
+    );
   // Only opened, so it shows what is there now.
   expect(after("title", "Coconut dal").box?.text).toBe("Red dal");
   expect(after("title", "Dal").box?.text).toBe("Dal");

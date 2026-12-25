@@ -1,15 +1,9 @@
 /** What the local model read on a page, and the text a person's decisions make of it. `page_reading.py` is the authority. */
-import type { Region } from "./StoredPicture";
+import type { Reply } from "./api";
 
-export type Span = {
-  id: string;
-  line: number;
-  region: Region;
-  kind: "text" | "amount" | "time" | "allocation";
-  reading: string | null;
-  uncertain: boolean;
-  needs_decision: boolean;
-};
+/** A box on the picture, as fractions of its width and height. */
+export type Region = Reply<"PageRegion">;
+export type Span = Reply<"PagePart">;
 export type Action = "keep" | "correct" | "unreadable" | "leave_out";
 /** `text` is what was typed. Only a correction uses it. */
 export type Decision = { action: Action; text?: string | null };

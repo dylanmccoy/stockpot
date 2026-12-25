@@ -381,6 +381,12 @@ def held(found, original, draft, document):
         doubt.identity in from_lines if doubt.rule in ("no_step_uses", "two_foods") else _unchanged(doubt, draft, document))]
 
 
+def doubt_lines(document):
+    """The lines behind each kind of doubt that depends only on the recipe itself, by their IDs."""
+    found = {"no_step_uses": _unused(document), "two_foods": _several_foods(document)}
+    return {rule: [line for doubt in doubts for line in doubt.lines] for rule, doubts in found.items()}
+
+
 def split_lines(found, draft):
     """The lines that each line with several foods can be split into, by the ID of its doubt, or None."""
     texts = {line["id"]: line["text"] for line in draft["ingredients"]}
