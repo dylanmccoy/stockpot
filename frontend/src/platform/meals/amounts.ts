@@ -83,12 +83,10 @@ export function changesOf(choice: Choice): Partial<NewPlan> {
  */
 export function onto(choice: Choice, problem: Problem): Choice {
   const { plan, mode, pick } = choice;
-  if (problem.code === NO_DISH)
-    return {
-      ...{ ...choice, problem, pick: null },
-      // The plan that was changed is gone too, or this would not have been an add.
-      ...(mode === "edit" && { mode: "add", plan: null }),
-    };
+  if (problem.code === NO_DISH) return { ...choice, problem, pick: null };
+  // Its plan is gone, so what was picked can only be planned anew.
+  if (problem.code === "gone" && mode === "edit")
+    return { ...choice, problem, mode: "add", plan: null };
   const now = problem.now;
   if (mode !== "edit" || !plan || !now) return { ...choice, problem };
   const servings = pick?.servings ?? null;

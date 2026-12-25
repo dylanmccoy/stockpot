@@ -1,7 +1,9 @@
 import { screen } from "@testing-library/react";
 import { expect, test } from "vitest";
+import { refuse } from "../fakeServer";
 import {
   choose,
+  day,
   follow,
   kitchen,
   lacksOf,
@@ -12,6 +14,7 @@ import {
   planOf,
   press,
   recipeOf,
+  visibility,
 } from "./household.fixture";
 
 const WEEK = "Add what these days need to the shopping list";
@@ -209,4 +212,38 @@ test("Meals is left before the dishes are read", async () => {
   expect(
     screen.getAllByText(/^Nothing was added to the shopping list, because/),
   ).not.toEqual([]);
+});
+
+test("what nobody can work out stays left out without new offers", async () => {
+  const plans = [
+    planOf(),
+    planOf({ title: "Odd", recipe_id: "odd", planned_on: on(24) }),
+  ];
+  const { world, hold, asked } = kitchen({
+    ...{ plans, recipes: [recipeOf("Soup"), recipeOf("Odd")] },
+    lacks: [
+      lacksOf(plans[0]),
+      lacksOf(plans[1], { status: "not_worked_out", reason: "No steps" }),
+    ],
+  });
+  const added = () =>
+    (asked(ADD).at(-1)!.body.recipes as Array<{ recipe_id: string }>).map(
+      ({ recipe_id }) => recipe_id,
+    );
+  await open();
+  world.routes["GET /shopping-offers"] = () => refuse(500, "Down");
+  await visibility("hidden");
+  await visibility("visible");
+  expect(day("Today")).not.toHaveTextContent("You have everything");
+  expect(screen.getByText(/^Left out/)).toHaveTextContent(/: Odd$/);
+  await press(WEEK);
+  expect(added()).toEqual(["soup"]);
+  // Someone moves it, and the new offers are on their way.
+  world.routes = {};
+  hold("GET /shopping-offers");
+  world.plans = [plans[0], { ...plans[1], version: 2, slot: "lunch" }];
+  await pass(4);
+  expect(day("Thursday")).toHaveTextContent("lunch");
+  await press(WEEK);
+  expect(added()).toEqual(["soup"]);
 });

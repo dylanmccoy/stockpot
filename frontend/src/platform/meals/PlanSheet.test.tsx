@@ -244,8 +244,47 @@ test("leftovers say when what was planned could not load", async () => {
   await press("Add to today");
   world.routes["GET /planned-meals"] = () => refuse(500, "Down");
   await pick("Leftovers");
-  expect(sheet()).toHaveTextContent("The dishes could not load.");
+  expect(sheet()).toHaveTextContent("What was planned before could not load.");
+  // Any other dish can still be left over.
+  expect(dishes()).toContain("Curry");
   world.routes = {};
   await pick("Try again");
   expect(dishes()[0]).toMatch(/^Old soup/);
+});
+
+test("one that was planned and removed before its answer came", async () => {
+  const { world, loseReply } = kitchen({ recipes: RECIPES });
+  await open();
+  await press("Add to today");
+  await pick("Curry");
+  loseReply("POST /planned-meals");
+  await pick("Plan it");
+  // Sam removes it. The server has erased its reply with it.
+  world.plans = [];
+  world.routes["POST /planned-meals"] = () => refuse(410, "It was removed");
+  await press("Try again");
+  expect(day("Today")).toHaveTextContent("Curry was removed meanwhile.");
+  await press("Open it again");
+  expect(sheet()).toHaveTextContent("You can plan it anew");
+  world.routes = {};
+  await pick("Plan it");
+  expect(world.plans).toMatchObject([{ title: "Curry" }]);
+});
+
+test("a plan that is gone stays gone after another refusal", async () => {
+  const { world, writes } = kitchen({ plans: [planOf()] });
+  await open();
+  await choose(/^More for Soup/, "Change day, meal or amount");
+  await pick("Lunch");
+  world.plans = [];
+  await pick("Save");
+  world.routes["POST /planned-meals"] = () => refuse(409, "Full");
+  await pick("Plan it");
+  world.routes = {};
+  type("Day", on(25));
+  await pick("Plan it");
+  expect(writes().map(({ method }) => method)).toEqual([
+    ...["PATCH", "POST", "POST"],
+  ]);
+  expect(world.plans).toMatchObject([{ planned_on: on(25), slot: "lunch" }]);
 });

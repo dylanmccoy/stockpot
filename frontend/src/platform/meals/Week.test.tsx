@@ -396,13 +396,16 @@ test("no answer for a day that is not on screen", async () => {
 
 test("a dish of the week that could not load is read again", async () => {
   const feast = { title: "Feast", recipe_id: null, meal_id: "feast" };
+  const brunch = { title: "Brunch", recipe_id: null, meal_id: "brunch" };
   const { world } = kitchen({
-    plans: [planOf(feast)],
-    meals: [mealOf("Feast", [{}, {}])],
+    plans: [planOf(feast), planOf(brunch)],
+    meals: [mealOf("Feast", [{}, {}]), mealOf("Brunch", [{}, {}, {}])],
     routes: { "GET /meals/feast": () => refuse(500, "Down") },
   });
   await open();
   expect(day("Today")).not.toHaveTextContent("2 dishes");
+  // It hides nothing of the other one.
+  expect(day("Today")).toHaveTextContent("3 dishes");
   expect(screen.getByText(/^Some dishes could not load/)).toBeVisible();
   world.routes = {};
   await press("Try again");

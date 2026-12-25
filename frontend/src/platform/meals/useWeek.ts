@@ -105,17 +105,27 @@ export function useWeek(
 /** Where one recipe is, also an archived one, which is in no list. The ID is encoded already. */
 export const oneSummary = (id: string) => `/recipe-summaries/${id}?scale=1`;
 
-/** Reads each of these. One that was deleted meanwhile leaves with its plans. */
-async function readAll<T>(ids: string[], one: (id: string) => Promise<T>) {
+type Some<T> = { all: T[]; problem: string };
+/**
+ * Reads each of these. One that was deleted meanwhile leaves with its plans. One that fails hides no
+ * other, and what was known of it stays.
+ */
+async function readAll<T extends { id: string }>(
+  ids: string[],
+  one: (id: string) => Promise<T | null>,
+  before: Some<T> | null,
+): Promise<Some<T>> {
+  let problem = "";
   const found = await Promise.all(
     ids.map((id) =>
       one(encodeURIComponent(id)).catch((e) => {
         if (e instanceof RequestError && e.status === 404) return null;
-        throw e;
+        problem = errorText(e);
+        return before?.all.find((each) => each.id === id) ?? null;
       }),
     ),
   );
-  return found.flatMap((each) => each ?? []);
+  return { all: found.flatMap((each) => each ?? []), problem };
 }
 
 /**
@@ -139,10 +149,14 @@ export function useDishes(
   const mealIds = [
     ...new Set(plans?.flatMap(({ meal_id }) => meal_id ?? [])),
   ].sort();
-  const meals = useSteadyLoad<Array<Reply<"OpenedMeal">>>(
-    async (read) =>
+  const meals = useSteadyLoad<Some<Reply<"OpenedMeal">>>(
+    async (read, shown) =>
       here
-        ? readAll(mealIds, (id) => read<Reply<"OpenedMeal">>("/meals/" + id))
+        ? readAll(
+            mealIds,
+            (id) => read<Reply<"OpenedMeal">>("/meals/" + id),
+            shown,
+          )
         : null,
     { key: [here, ...mealIds].join(" "), room },
   );
@@ -160,17 +174,21 @@ export function useDishes(
         ),
       ].sort()
     : [];
-  const others = useSteadyLoad<ShownRecipe[]>(
-    async (read) =>
-      here ? readAll(missing, (id) => read<ShownRecipe>(oneSummary(id))) : null,
+  const others = useSteadyLoad<Some<ShownRecipe>>(
+    async (read, shown) =>
+      here
+        ? readAll(missing, (id) => read<ShownRecipe>(oneSummary(id)), shown)
+        : null,
     { key: [here, ...missing].join(" "), room },
   );
-  const { problem: mealProblem, retry: retryMeals } = meals;
-  const { problem: otherProblem, retry: retryOthers } = others;
+  const mealProblem = meals.data?.problem;
+  const otherProblem = others.data?.problem;
+  const { retry: retryMeals } = meals;
+  const { retry: retryOthers } = others;
   return useMemo(
     () => ({
       /** Why something that a plan shows could not be read. */
-      problem: mealProblem || otherProblem,
+      problem: mealProblem || otherProblem || "",
       retry: () => {
         if (mealProblem) void retryMeals();
         if (otherProblem) void retryOthers();
@@ -182,8 +200,9 @@ export function useDishes(
       recipe: (id: string | null) =>
         id === null
           ? undefined
-          : (listed.get(id) ?? others.data?.find((each) => each.id === id)),
-      meal: (id: string | null) => meals.data?.find((each) => each.id === id),
+          : (listed.get(id) ?? others.data?.all.find((each) => each.id === id)),
+      meal: (id: string | null) =>
+        meals.data?.all.find((each) => each.id === id),
     }),
     [
       recipes,

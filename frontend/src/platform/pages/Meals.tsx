@@ -66,9 +66,15 @@ export function Meals() {
         .map((each) => [each.planned_meal_id, each]),
     );
   }, [offered, offersError, of, soon]);
-  const { plans: buying, out } = toBuy(soon ?? [], lacks);
+  // What the list leaves out goes by the last answer, also while no words about food can show. One
+  // plan that nobody can work out would have the whole week refused.
+  const answered = useMemo(
+    () => new Map(offered?.week.map((each) => [each.planned_meal_id, each])),
+    [offered],
+  );
+  const { plans: buying, out } = toBuy(soon ?? [], answered);
   const seen = shown?.filter(({ planned_on }) => planned_on >= today) ?? [];
-  const shopping = useWeekShopping(buying, toBuy(seen, lacks).plans);
+  const shopping = useWeekShopping(buying, toBuy(seen, answered).plans);
   const everyPlan = useMemo(() => {
     const plans = [...(shown ?? []), ...(ahead ?? [])];
     return [...new Map(plans.map((plan) => [plan.id, plan])).values()];

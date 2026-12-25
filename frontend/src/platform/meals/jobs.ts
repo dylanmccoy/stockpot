@@ -205,7 +205,10 @@ export function mixedText({ act, done }: Job, today: string) {
     : stays;
 }
 
-/** The dish itself was deleted, so only another one can be planned. */
+/**
+ * The dish itself was deleted, so only another one can be planned. A reply that was erased with its
+ * plan is a `gone` instead, and that dish can be planned anew.
+ */
 export const NO_DISH = "no_dish";
 /** Why the server refused a request, in the words of this page. */
 export function problemOf(
@@ -223,10 +226,9 @@ export function problemOf(
           ? `${name} was changed meanwhile. Look at it, and remove it again if you still want to.`
           : `${name} was changed meanwhile.`,
     };
-  const isGone = code === "not_found" || code === "removed";
-  if (isGone && step.kind === "add")
+  if (code === "not_found" && step.kind === "add")
     return { code: NO_DISH, words: `${name} is no longer there.` };
-  if (isGone)
+  if (code === "not_found" || code === "removed")
     return {
       ...{ code: "gone", now: null },
       words: `${name} was removed meanwhile.`,

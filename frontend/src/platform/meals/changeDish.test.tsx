@@ -140,6 +140,27 @@ test("another dish that was deleted meanwhile", async () => {
   ]);
 });
 
+test("the new dish or the old one was removed before its answer came", async () => {
+  const { world, loseReply } = setUp();
+  const lose = async (press: () => Promise<void>, title: string) => {
+    loseReply("POST /planned-meals");
+    await press();
+    world.plans = world.plans.filter((plan) => plan.title !== title);
+    world.routes["POST /planned-meals"] = () => refuse(410, "It was removed");
+    await pressAgain();
+    world.routes = {};
+  };
+  const pressAgain = () => press("Try again");
+  await open();
+  await lose(swap, "Curry");
+  await press("Open it again");
+  expect(sheet()).toHaveTextContent("Curry was removed meanwhile.");
+  await press("Change dish", sheet());
+  expect(titles()).toEqual(["Curry", "Pasta"]);
+  await lose(undo, "Soup");
+  expect(day("Today")).toHaveTextContent("Soup × 2 was removed meanwhile.");
+});
+
 test("a saved meal with an archived dish comes back", async () => {
   const feast = { title: "Feast", recipe_id: null, meal_id: "feast" };
   const { world } = kitchen({

@@ -115,9 +115,9 @@ function Form({
     (job) => job.choice?.id === choice.id && job.state === "sending",
   );
   const counted = countedIn(choice);
+  // It only chooses the words. `mode` and `plan` say what is sent.
   const gone = problem?.code === "gone";
-  // What was removed meanwhile can only be planned anew.
-  const editing = mode === "edit" && !gone;
+  const editing = mode === "edit";
 
   function save() {
     const wrong = {
@@ -148,7 +148,7 @@ function Form({
         }),
       );
     }
-    const swaps = mode === "swap" && !gone;
+    const swaps = mode === "swap";
     const name = titled({
       title,
       scale: isLeft || swaps ? null : sentAmount(choice).scale!,
@@ -237,7 +237,7 @@ function Form({
             }
           />
         )}
-        {(mode !== "swap" || gone) && (
+        {mode !== "swap" && (
           <>
             <Input
               label="Day"
@@ -292,11 +292,7 @@ function Form({
           aria-describedby={offline ? why : undefined}
           busy={saving && "Saving…"}
         >
-          {editing
-            ? "Save"
-            : mode === "swap" && !gone
-              ? "Change dish"
-              : "Plan it"}
+          {editing ? "Save" : mode === "swap" ? "Change dish" : "Plan it"}
         </Button>
       </div>
     </form>
@@ -390,13 +386,12 @@ function Finder({
   const found = [...sources, ...all].filter(({ pick }) => matches(pick.title));
   const failed =
     (kind !== "meal" && !list && listProblem) ||
-    (kind !== "recipe" && meals.state === "failed" && meals.error) ||
-    (isOld && cooked.error);
+    (kind !== "recipe" && meals.state === "failed" && meals.error);
   const loading =
     !failed &&
     ((kind !== "meal" && !list) ||
       (kind !== "recipe" && meals.state === "loading") ||
-      isOld);
+      (isOld && !cooked.error));
   return (
     <div className="grid gap-3">
       <Chips label="What to plan" className="flex-wrap">
@@ -425,7 +420,6 @@ function Finder({
           onRetry={() => {
             void retryList();
             void meals.again();
-            void cooked.again();
           }}
         >
           <p>{failed}</p>
@@ -434,6 +428,16 @@ function Finder({
         <Loading words="Loading your dishes…" />
       ) : (
         <>
+          {isOld && cooked.error && (
+            <div className="flex flex-wrap items-center gap-x-3">
+              <Problem>
+                What was planned before could not load. {cooked.error}
+              </Problem>
+              <Button look="link" onClick={() => void cooked.again()}>
+                Try again
+              </Button>
+            </div>
+          )}
           <ul aria-label="Dishes" className="grid">
             {found.slice(0, FIRST).map(({ key, pick, line, drawing }) => (
               <li key={key} className="border-b border-line">
