@@ -16,9 +16,6 @@ import {
   requestedModel,
   workflowNames,
 } from "./QueuedRun";
-import { BundleImport } from "./BundleImport";
-import { BundlePanel } from "./BundlePanel";
-import { ChallengePanel } from "./ChallengePanel";
 import { datasetName, namespaceName, useNamespaces } from "./namespaces";
 import { Button } from "./parts/Button";
 import { Card, CardButton } from "./parts/Card";
@@ -26,7 +23,6 @@ import { Select } from "./parts/Field";
 import { More } from "./parts/More";
 import { Problem, Section } from "./parts/Section";
 import { Empty, Failed, Loading } from "./parts/States";
-import { TrainingExport } from "./TrainingExport";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 
@@ -363,9 +359,12 @@ type Place = "offline" | "live" | "runs" | (string & {});
  */
 export function EvaluationPanel({
   onClose,
+  tools,
   comparing = false,
 }: {
   onClose?: () => void;
+  /** The buttons that open the tools for cases. They need no runs. */
+  tools?: ReactNode;
   comparing?: boolean;
 }) {
   const [listing, setListing] = useState<Listing | null>(null);
@@ -625,9 +624,11 @@ export function EvaluationPanel({
             Offline replay of synthetic fixtures or imported cases. The results
             measure those cases, not household accuracy.
           </p>
-          <Button className="justify-self-start" onClick={onClose}>
-            Back to library
-          </Button>
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={onClose}>Back to library</Button>
+            {tools}
+          </div>
+          {imported.error && <Problem>{imported.error}</Problem>}
         </>
       )}
       {!listing && problem("runs")}
@@ -847,15 +848,6 @@ export function EvaluationPanel({
             </RunDetails>
           </Card>
         </section>
-      )}
-      {!comparing && (
-        // U17B gives each of these an address of its own.
-        <div data-old className="min-w-0 p-3">
-          <BundlePanel />
-          <BundleImport imported={imported} />
-          <TrainingExport />
-          <ChallengePanel />
-        </div>
       )}
     </section>
   );
