@@ -6,6 +6,7 @@ edited by hand. `shortages` says what is short, and `shopping` owns the items.
 """
 from fractions import Fraction as F
 import json
+from typing import Annotated, Literal, TypedDict
 
 from fastapi import Depends, HTTPException
 from pydantic import Field, model_validator
@@ -335,11 +336,27 @@ def undo(engine, actor, payload):
                           about=lambda reply: shopping.recipes_of(reply["items"]))
 
 
+# What the routes reply. These only document, as in measurement_evidence.py.
+class AddedItem(shopping.ListedItem):
+    result: Literal["added", "changed", "kept"]
+    status: Literal["missing", "low", "unsure"]
+    earlier_amount: Annotated[str | None, Field(description="What the item said before, where `result` is `changed`.")]
+
+
+class AddedToList(TypedDict):
+    items: list[AddedItem]
+
+
+class TakenOffList(TypedDict):
+    items: list[shopping.ListedItem]
+    removed_item_ids: list[str]
+
+
 def install(app, authenticate, engine):
-    @app.post("/api/shopping-list/recipes")
+    @app.post("/api/shopping-list/recipes", responses={200: {"model": AddedToList}})
     def add_recipes(payload: AddRecipes, actor=Depends(authenticate)):
         return add(engine, actor, payload)
 
-    @app.post("/api/shopping-list/recipes/undo")
+    @app.post("/api/shopping-list/recipes/undo", responses={200: {"model": TakenOffList}})
     def undo_recipes(payload: Undo, actor=Depends(authenticate)):
         return undo(engine, actor, payload)

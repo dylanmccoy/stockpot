@@ -12,11 +12,11 @@ from fractions import Fraction as F
 from functools import partial
 from itertools import filterfalse
 from statistics import median
-from typing import Annotated
+from typing import Annotated, Literal, TypedDict
 from zoneinfo import ZoneInfo
 
 from fastapi import Depends, HTTPException
-from pydantic import AfterValidator
+from pydantic import AfterValidator, Field
 
 from platform_app import (component_batches, cook_plan, cook_remainder, cook_start, draw_down, food_redirects, meal_plan, meals,
                           planned_meals, recipe_summaries, session_schedule, shopping, stock, stock_check)
@@ -468,8 +468,89 @@ def _soon(foods, needed, offered):
     return [(food_id, found[food_id]) for food_id in sorted(offered(found), key=place)]
 
 
+# What the route replies. These only document, as in measurement_evidence.py.
+class Left(TypedDict):
+    amount: Annotated[str | None, Field(description="Null when it has to be counted first.")]
+    unit: str
+    state: str
+    basis: str
+    estimated: bool
+    level: Annotated[float | None, Field(description="How full it is, from 0 to 1. Null when nobody can tell.")]
+
+
+class Needed(TypedDict):
+    amount: str
+    unit: str
+    estimated: bool
+
+
+class NamedPlan(TypedDict):
+    id: str
+    title: str
+    planned_on: str
+
+
+class BuySoon(TypedDict):
+    food: shopping.ListedFood
+    status: Literal["short", "used_up", "out", "low", "due"]
+    reason: str
+    runs_out_on: str | None
+    presence: Annotated[Literal["available", "full", "half", "low", "out", "unknown"] | None, Field(
+        description="For a food that is tracked by level. It then has no `left`.")]
+    left: list[Left]
+    needed: list[Needed]
+    planned_meals: list[NamedPlan]
+
+
+class Usual(TypedDict):
+    food: shopping.ListedFood
+    purchase_day_count: int
+
+
+class Opened(TypedDict):
+    id: str
+    title: str
+
+
+class BuyToo(TypedDict):
+    food: shopping.ListedFood
+    recipes: Annotated[list[Opened], Field(description="What the household could cook if it had this food.")]
+
+
+class LackedFood(TypedDict):
+    food_id: str | None
+    name: str
+
+
+class Doubt(TypedDict):
+    text: str
+
+
+class PlanLacks(TypedDict):
+    planned_meal_id: str
+    planned_on: str
+    title: str
+    status: Literal["ready", "missing", "unsure", "nothing_needed", "not_worked_out"]
+    food_count: int | None
+    missing_count: int | None
+    unsure_count: int | None
+    missing: list[LackedFood]
+    unsure: list[Doubt]
+    problem: str | None
+    reason: str | None
+
+
+class ShoppingOffers(TypedDict):
+    """An item on the list, ticked or not, is in none but `week`."""
+    buy_soon: list[BuySoon]
+    usual: list[Usual]
+    buy_too: list[BuyToo]
+    buy_too_truncated: bool
+    week: list[PlanLacks]
+
+
 def install(app, authenticate, engine):
-    @app.get("/api/shopping-offers")
+    @app.get("/api/shopping-offers", responses={200: {"model": ShoppingOffers}})
     def shopping_offers(today: planned_meals.Day, time_zone: Zone, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return read(connection, actor, today, time_zone)

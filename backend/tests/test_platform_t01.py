@@ -76,10 +76,10 @@ def test_a_saved_reply_keeps_its_text(platform):
 SOMETIMES = {"source_unit", "unassigned"}
 
 
-def model_of(app, method, path):
+def model_of(app, method, path, status=200):
     """What the route itself says that it replies."""
     route = next(route for route in app.routes if route.path == path and method in route.methods)
-    return TypeAdapter(route.responses[200]["model"])
+    return TypeAdapter(route.responses[status]["model"])
 
 
 def fits(model, reply):
