@@ -190,7 +190,7 @@ export function Recipes() {
     const lookNow = () => {
       refreshDrafts();
       showPastes();
-      again();
+      void again();
       void look();
     };
     visit.look = lookNow;
@@ -216,7 +216,7 @@ export function Recipes() {
     if (!more) closePanel();
     showPastes();
     if (made.state !== "approved") return go("/imports/" + made.id);
-    again();
+    void again();
   }
 
   const link = typedLink(search);

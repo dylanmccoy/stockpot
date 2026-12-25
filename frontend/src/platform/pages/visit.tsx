@@ -11,6 +11,7 @@ import {
 import type { Recipe } from "../api";
 import type { CookPlanView } from "../RecipeFormat";
 import type { ShownRecipe } from "../recipes/words";
+import type { Change } from "../stock/useCorrections";
 
 type Shown = {
   /** Whether Recipes lists the archived ones too. */
@@ -40,6 +41,9 @@ type Library = {
   look: (() => void) | null;
 };
 
+/** The Stock page while it is open, for an Undo or a save that ends after its own visit. */
+type StockPage = { send: (change: Change) => Promise<void>; look: () => void };
+
 type Visit = Shown & {
   update: (change: Partial<Shown>) => void;
   /** Reads again what failed, and what the household cooks. */
@@ -47,6 +51,7 @@ type Visit = Shown & {
   /** A recipe that was just saved, for the page about to open it. */
   saved: RefObject<Recipe | null>;
   library: RefObject<Library>;
+  stockPage: RefObject<StockPage | null>;
   signOut: () => void;
 };
 
@@ -83,6 +88,7 @@ export function VisitProvider({
     place: null,
     look: null,
   });
+  const stockPage = useRef<StockPage | null>(null);
   const update = useCallback(
     (change: Partial<Shown>) =>
       setShown((before) => ({ ...before, ...change })),
@@ -93,7 +99,7 @@ export function VisitProvider({
     [],
   );
   const visit = useMemo(
-    () => ({ ...shown, update, lookAgain, saved, library, signOut }),
+    () => ({ ...shown, update, lookAgain, saved, library, stockPage, signOut }),
     [shown, update, lookAgain, signOut],
   );
   return (

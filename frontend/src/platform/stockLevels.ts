@@ -24,3 +24,12 @@ export const recorded = (value: string, unit: string) =>
   unit === "presence"
     ? (LEVELS[value] ?? value)
     : readable(value, unit) + " " + unit;
+
+/** Each is half of moving stock between two foods. Its reason names the other food. */
+const MOVES: Record<string, string> = {
+  transfer: "moved by a food merge",
+  transfer_back: "moved back by undoing a food merge",
+  split: "moved by splitting a food merge",
+};
+/** What a line of stock history did. */
+export const stockAction = (action: string) => MOVES[action] ?? action;

@@ -9,7 +9,6 @@ import {
   readPrivateDraft,
   writePrivateDraft,
 } from "./draftStorage";
-import { StockPanel } from "./StockPanel";
 import { RequestError, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
 
@@ -115,62 +114,6 @@ test("quick conversion is a separate keyboard control and retains original evide
     ),
   );
   expect(screen.getByText(/Measurement evidence/)).toBeVisible();
-});
-
-test("failed stock writes never appear confirmed and stale entries require review", async () => {
-  sessionStorage.setItem("platform-token", "alice");
-  const food = {
-    id: "food:butter",
-    name: "Butter",
-    form: "",
-    mode: "quantity",
-    origin: "curated",
-    balances: [
-      {
-        unit: "g",
-        state: "",
-        basis: "",
-        value: "100",
-        estimated: 0,
-        version: 1,
-        stale: 0,
-      },
-    ],
-  };
-  let writes = 0;
-  request.mockImplementation(async (path) => {
-    if (path.startsWith("/stock?")) return { foods: [food] };
-    if (path.includes("/history/")) return { changes: [] };
-    if (path === "/stock/change") {
-      writes++;
-      if (writes === 1) throw new Error("Connection lost");
-      if (writes === 2)
-        throw new RequestError("Changed", 409, { code: "stock_changed" });
-      return {};
-    }
-    throw new Error(path);
-  });
-  const user = userEvent.setup();
-  renderPanel(<StockPanel onClose={vi.fn()} />);
-  await user.click(
-    await screen.findByRole("button", { name: /Butter.*quantity/ }),
-  );
-  await user.type(screen.getByLabelText("Quantity", { exact: true }), "120");
-  await user.type(screen.getByLabelText("Reason"), "Count");
-  await user.click(screen.getByRole("button", { name: "Save stock change" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Connection lost");
-  expect(screen.queryByText("Stock change saved.")).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "Save stock change" }));
-  await screen.findByRole("button", { name: "Refresh stock balance" });
-  expect(screen.getByLabelText("Quantity", { exact: true })).toHaveValue("120");
-  expect(
-    screen.getByRole("button", { name: "Save stock change" }),
-  ).toBeDisabled();
-  await user.click(
-    screen.getByRole("button", { name: "Refresh stock balance" }),
-  );
-  await user.click(screen.getByRole("button", { name: "Save stock change" }));
-  expect(await screen.findByText("Stock change saved.")).toBeVisible();
 });
 
 test("stale cooking progress is kept until the user compares and retries", async () => {

@@ -1,0 +1,95 @@
+import type { Page } from "@playwright/test";
+import { call, seed } from "./dinners";
+
+type Balance = { unit: string; version: number; value: string };
+export type Kept = { id: string; name: string; balances: Balance[] };
+
+/** A food as the server has it. */
+export const kept = async (page: Page, food: string) =>
+  (await call<{ foods: Kept[] }>(page, "GET", "/stock?view=all")).foods.find(
+    ({ id }) => id === food,
+  )!;
+
+async function track(page: Page, food: string, mode: string) {
+  const asked = { scope: "food", target: food, mode };
+  const { preview_digest } = await call<{ preview_digest: string }>(
+    page,
+    "POST",
+    "/stock/settings/preview",
+    asked,
+  );
+  await call(page, "POST", "/stock/settings", { ...asked, preview_digest });
+}
+
+/** Changes a balance as someone else would, from what it is now. */
+export async function change(
+  page: Page,
+  food: string,
+  body: { action: string; unit?: string; [field: string]: unknown },
+) {
+  const unit = "presence" in body ? "presence" : (body.unit ?? "g");
+  const held = (await kept(page, food)).balances.find(
+    (each) => each.unit === unit,
+  );
+  return call<{ id: string; version: number }>(page, "POST", "/stock/change", {
+    food_id: food,
+    version: held?.version ?? 0,
+    ...body,
+  });
+}
+
+/** Tracks a food by level and says how much there is. */
+export async function level(page: Page, food: string, presence: string) {
+  await track(page, food, "presence");
+  await change(page, food, { action: "recalibrate", presence });
+}
+
+/** Tracks a food by amount and counts it. */
+export async function counted(
+  page: Page,
+  food: string,
+  amount: string,
+  unit = "g",
+) {
+  await track(page, food, "quantity");
+  await change(page, food, { action: "recalibrate", amount, unit });
+}
+
+/** The day this many days from now, as the browser on this device says it. */
+export function dayFromNow(days: number) {
+  const day = new Date();
+  day.setDate(day.getDate() + days);
+  return [
+    day.getFullYear(),
+    String(day.getMonth() + 1).padStart(2, "0"),
+    String(day.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+/** A recipe that needs these amounts, planned for dinner. */
+export async function dinner(
+  page: Page,
+  title: string,
+  days: number,
+  ...needs: Array<[food: string, name: string, value: string, unit: string]>
+) {
+  const { id } = await seed(page, {
+    title,
+    ingredients: needs.map(([food_id, food, value, unit], i) => ({
+      id: "temp:" + i,
+      text: `${value} ${unit === "unit" ? "" : unit + " "}${food}`,
+      interpretation: {
+        requirements: [
+          { choices: [{ food, food_id, amount: { value, unit } }] },
+        ],
+      },
+    })),
+    steps: [{ id: "temp:step", text: "Cook it." }],
+  });
+  return call(page, "POST", "/planned-meals", {
+    kind: "cook",
+    recipe_id: id,
+    planned_on: dayFromNow(days),
+    slot: "dinner",
+  });
+}

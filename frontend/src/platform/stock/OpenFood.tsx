@@ -1,0 +1,468 @@
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import { Button } from "../parts/Button";
+import { Tick } from "../parts/Checkbox";
+import { AmountInput, Select } from "../parts/Field";
+import { More } from "../parts/More";
+import { Problem } from "../parts/Section";
+import { measured } from "../readableAmount";
+import { LEVELS } from "../stockLevels";
+import { ExactChange, exactWords } from "./ExactChange";
+import { FoodHistory } from "./FoodHistory";
+import { StartTracking, Tracking, type Tracked } from "./Tracking";
+import {
+  newChange,
+  seenAs,
+  type Change,
+  type Corrections,
+  type Typed,
+} from "./useCorrections";
+import { balanceAt, baseUnit, levelBalance, unitName, UNITS } from "./units";
+import {
+  balanceWords,
+  isTracked,
+  lookOf,
+  placeOf,
+  SET_LEVELS,
+  type Balance,
+  type Place,
+  type StockedFood,
+} from "./words";
+
+export type Fix = {
+  food: StockedFood;
+  corrections: Corrections;
+  /** Reads the stock again. */
+  onLook: () => void;
+};
+
+/** What corrects one food, below its row. */
+export function OpenFood({ onTracked, ...fix }: Fix & { onTracked: Tracked }) {
+  const { food, corrections } = fix;
+  const [shown, setShown] = useState({ history: false, tracking: false });
+  const entry = corrections.entries[food.id];
+  const problem = corrections.problems[food.id];
+  return (
+    <div className="grid gap-3">
+      <Unsettled {...fix} />
+      {problem && <Problem>{problem}</Problem>}
+      <OtherWay {...fix} />
+      {food.mode === "presence" && <Levels {...fix} />}
+      {food.mode === "quantity" && <Amounts {...fix} />}
+      {!isTracked(food) && <StartTracking food={food} onTracked={onTracked} />}
+      <div>
+        {isTracked(food) && (
+          <More title="Exact change" open={entry?.exact && true}>
+            <ExactChange {...fix} />
+          </More>
+        )}
+        <More
+          title="History"
+          onToggle={(e) => {
+            const { open } = e.currentTarget;
+            setShown((now) => ({ ...now, history: open }));
+          }}
+        >
+          {shown.history && <FoodHistory {...fix} />}
+        </More>
+        {isTracked(food) && (
+          <More
+            title="How it is tracked"
+            onToggle={(e) => {
+              const { open } = e.currentTarget;
+              setShown((now) => ({ ...now, tracking: open }));
+            }}
+          >
+            {shown.tracking && (
+              <Tracking
+                scope="food"
+                target={food.id}
+                mode={food.mode}
+                origin={food.origin}
+                onTracked={onTracked}
+              />
+            )}
+          </More>
+        )}
+      </div>
+      <Link
+        to={"/foods/" + encodeURIComponent(food.id)}
+        className="inline-flex min-h-11 items-center justify-self-start font-semibold underline underline-offset-4"
+      >
+        More about {food.name}
+      </Link>
+    </div>
+  );
+}
+
+/** What a change that has no answer yet would do. */
+function changeWords({ body, saves }: Change) {
+  if (saves.kind === "undo") return "taken back";
+  if ("fraction" in body) return "set to a part of its package";
+  if ("presence" in body && body.presence)
+    return "set to " + LEVELS[String(body.presence)];
+  if (body.action === "add" && !body.amount) return "marked as bought";
+  if (body.action === "remove" && !body.amount) return "marked as used up";
+  const amount = measured(String(body.amount), String(body.unit));
+  return body.action === "add"
+    ? `raised by ${amount}`
+    : body.action === "remove"
+      ? `lowered by ${amount}`
+      : `set to ${amount}`;
+}
+
+/** A change that was sent and has no answer. The food takes no other one before that. */
+function Unsettled({ food, corrections }: Fix) {
+  const change = corrections.entries[food.id]?.change;
+  if (!change || corrections.sending.has(food.id)) return null;
+  return (
+    <div role="status" className="grid justify-items-start gap-2">
+      <p className="font-semibold">
+        It is not certain that {food.name} was {changeWords(change)}. No answer
+        came.
+      </p>
+      <Button look="main" onClick={() => void corrections.send(change)}>
+        Try again
+      </Button>
+    </div>
+  );
+}
+
+/** Whether something of this food is on its way or waits for an answer. */
+export const isHeld = ({ food, corrections }: Fix) =>
+  !!corrections.entries[food.id]?.change;
+
+const WAYS: Record<StockedFood["mode"], string> = {
+  presence: "tracked by level",
+  quantity: "tracked by amount",
+  always: "always on hand",
+  untracked: "not tracked",
+};
+
+/** What was chosen for the way in which the food was tracked before. */
+function OtherWay(fix: Fix) {
+  const { food, corrections } = fix;
+  const { level, typed, exact } = corrections.entries[food.id] ?? {};
+  if (isHeld(fix)) return null;
+  const exactFor = exact?.fields.unit === "presence" ? "presence" : "quantity";
+  const lost = {
+    level: !!level && food.mode !== "presence",
+    typed: !!typed && food.mode !== "quantity",
+    exact: !!exact && food.mode !== exactFor,
+  };
+  const chosen = [
+    lost.level && LEVELS[level!.value],
+    ...(lost.typed
+      ? Object.values(typed!).map(({ value, unit }) =>
+          [value, unit && unitName(unit)].filter(Boolean).join(" "),
+        )
+      : []),
+    lost.exact && exactWords(exact!.fields),
+  ].filter(Boolean);
+  if (!chosen.length) return null;
+  return (
+    <div role="status" className="grid justify-items-start gap-2">
+      <p>
+        {food.name} is {WAYS[food.mode]} now, so{" "}
+        <b className="font-semibold">{chosen.join(", ")}</b> was not saved.
+      </p>
+      <Button
+        onClick={() =>
+          corrections.edit(food.id, food.name, {
+            ...(lost.level && { level: undefined }),
+            ...(lost.typed && { typed: undefined }),
+            ...(lost.exact && { exact: undefined }),
+          })
+        }
+      >
+        Discard
+      </Button>
+    </div>
+  );
+}
+
+/** Says that the stock is another than what an entry was made for. */
+export function Moved({
+  now,
+  unread,
+  onLook,
+  children,
+}: {
+  /** What there is now, such as “Soy sauce is Out now.” */
+  now: string;
+  /** It is not known yet what there is now. */
+  unread: boolean;
+  onLook: () => void;
+  children?: ReactNode;
+}) {
+  return (
+    <div role="status" className="grid justify-items-start gap-2">
+      <p>
+        Its stock was changed meanwhile, so nothing was saved.{" "}
+        {unread ? "What there is now could not be read yet." : now}
+      </p>
+      {unread ? <Button onClick={onLook}>Look again</Button> : children}
+    </div>
+  );
+}
+
+const PRESENCE: Place = { unit: "presence", state: "", basis: "" };
+
+function Levels({ food, corrections, onLook }: Fix) {
+  const entry = corrections.entries[food.id];
+  const held = isHeld({ food, corrections, onLook });
+  const { words } = lookOf(food);
+  const balance = levelBalance(food);
+  const version = balance?.version ?? 0;
+  const chosen = entry?.level;
+  const going =
+    entry?.change?.saves.kind === "level" ? entry.change.saves.value : null;
+  const marked =
+    going ?? chosen?.value ?? (balance?.stale ? null : balance?.value);
+  const busy = corrections.sending.has(food.id);
+  const set = (value: string) =>
+    void corrections.send(
+      newChange(
+        food,
+        { action: "recalibrate", presence: value, version },
+        { kind: "level", value },
+      ),
+    );
+  return (
+    <>
+      {chosen && !held && (
+        <Moved
+          now={`${food.name} is ${words} now.`}
+          unread={entry.refused === seenAs(PRESENCE, version)}
+          onLook={onLook}
+        >
+          <div className="flex flex-wrap gap-2">
+            <Button look="main" onClick={() => set(chosen.value)}>
+              Set to {LEVELS[chosen.value]}
+            </Button>
+            <Button
+              onClick={() =>
+                corrections.edit(food.id, food.name, { level: undefined })
+              }
+            >
+              Discard
+            </Button>
+          </div>
+        </Moved>
+      )}
+      <div
+        role="group"
+        aria-label={"How much there is: " + food.name}
+        className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,3.5rem),1fr))] gap-1 md:gap-2"
+      >
+        {SET_LEVELS.map((value) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={marked === value}
+            aria-disabled={held || undefined}
+            onClick={() => !held && set(value)}
+            className={
+              "grid min-h-12 place-content-center justify-items-center rounded-lg border px-1 text-center text-xs font-semibold aria-disabled:cursor-not-allowed aria-disabled:border-dashed " +
+              (marked === value
+                ? "border-ink bg-ink text-page"
+                : "border-edge bg-card not-aria-disabled:hover:bg-hover")
+            }
+          >
+            {marked === value && <Tick className="size-4" />}
+            {busy && going === value ? "Saving…" : LEVELS[value]}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** The key of an amount for a food that had no balance to count. */
+const NEW = "new";
+
+function Amounts(fix: Fix) {
+  const { food, corrections } = fix;
+  const typed = corrections.entries[food.id]?.typed ?? {};
+  const first = typed[NEW];
+  // Someone else counted it since.
+  const now = first?.unit ? balanceAt(food, first) : undefined;
+  return (
+    <>
+      {food.balances.map((balance) => {
+        const place = placeOf(balance);
+        return (
+          <Amount
+            key={place}
+            {...fix}
+            balance={balance}
+            entry={typed[place]}
+            name={place}
+          />
+        );
+      })}
+      {(!food.balances.length || first) && (
+        <Amount {...fix} balance={now} entry={first} name={NEW} choosesUnit />
+      )}
+    </>
+  );
+}
+
+/** One balance to count: a new amount, or none left. */
+function Amount({
+  food,
+  corrections,
+  onLook,
+  balance,
+  entry,
+  name,
+  choosesUnit = false,
+}: Fix & {
+  balance: Balance | undefined;
+  entry: Typed | undefined;
+  /** Of the entry, among those of this food. */
+  name: string;
+  choosesUnit?: boolean;
+}) {
+  const [remembered] = food.package_sizes;
+  const start: Typed = balance
+    ? { ...pick(balance), value: "", version: balance.version }
+    : {
+        ...(remembered ? pick(remembered) : { unit: "", state: "", basis: "" }),
+        value: "",
+        version: 0,
+      };
+  const { value, unit, state, basis, version } = entry ?? start;
+  const place = { unit, state, basis };
+  const current = balance?.version ?? 0;
+  const kept = corrections.entries[food.id];
+  const held = isHeld({ food, corrections, onLook });
+  const going = kept?.change?.saves;
+  const busy =
+    corrections.sending.has(food.id) &&
+    going?.kind === "typed" &&
+    going.key === name;
+  const [none, setNone] = useState(false);
+  const moved = !!entry && version !== current;
+  const unread = !!entry && !!unit && kept?.refused === seenAs(place, current);
+  const others = food.balances.length > 1 || (choosesUnit && !!balance);
+  // Two balances of one food would have the same names.
+  const which = [state, basis].filter(Boolean).join(", ");
+  const about = others ? which || unitName(unit) : "";
+  const edit = (next: Partial<Typed>) =>
+    corrections.edit(food.id, food.name, {
+      typed: { ...kept?.typed, [name]: { ...start, ...entry, ...next } },
+    });
+  const save = (amount: string) => {
+    setNone(amount === "0");
+    void corrections.send(
+      newChange(
+        food,
+        { action: "recalibrate", amount, ...place, version: current },
+        { kind: "typed", key: name },
+      ),
+    );
+  };
+  const lacks = !unit
+    ? "Choose a unit and type how much there is."
+    : !value.trim()
+      ? "Type how much there is."
+      : "";
+  const wanted = value.trim() + (unit === "unit" ? "" : " " + unit);
+  const nowWords = !balance
+    ? ""
+    : balance.stale
+      ? "Needs a count"
+      : balanceWords(balance);
+  return (
+    <form
+      aria-label={["Count " + food.name, about].filter(Boolean).join(", ")}
+      className="grid gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!lacks && !held && !unread) save(value.trim());
+      }}
+    >
+      {nowWords && !moved && <p>{nowWords}</p>}
+      {(moved || unread) && !held && (
+        <Moved
+          now={
+            nowWords
+              ? `There is ${nowWords} now.`
+              : `Nobody has counted it in ${unitName(baseUnit(unit))}.`
+          }
+          unread={unread}
+          onLook={onLook}
+        />
+      )}
+      <div className="flex flex-wrap items-end gap-2">
+        <AmountInput
+          label={["How much", about && "of " + about].filter(Boolean).join(" ")}
+          className="min-w-28 flex-1 basis-28"
+          autoComplete="off"
+          disabled={held}
+          value={value}
+          unit={unit}
+          onEdit={(next) => edit({ value: next })}
+        />
+        {choosesUnit ? (
+          <Select
+            label="Unit"
+            className="min-w-28 flex-1 basis-28"
+            disabled={held}
+            value={unit}
+            onChange={(e) => {
+              const next = { ...place, unit: e.target.value };
+              edit({ ...next, version: balanceAt(food, next)?.version ?? 0 });
+            }}
+          >
+            <option value="">Choose a unit</option>
+            {UNITS.map((each) => (
+              <option key={each} value={each}>
+                {unitName(each)}
+              </option>
+            ))}
+          </Select>
+        ) : (
+          <span className="flex min-h-12 items-center">{unitName(unit)}</span>
+        )}
+      </div>
+      {lacks && <p className="text-sm text-quiet">{lacks}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="submit"
+          look="main"
+          disabled={!!lacks || held || unread}
+          busy={busy && !none && "Saving…"}
+        >
+          {moved && !lacks ? "Set to " + wanted : "Save"}
+        </Button>
+        {(balance || unit) && (
+          <Button
+            disabled={held}
+            busy={busy && none && "Saving…"}
+            onClick={() => save("0")}
+          >
+            None left{about && <span className="sr-only">, {about}</span>}
+          </Button>
+        )}
+        {entry && !held && (
+          <Button
+            onClick={() => {
+              const { [name]: _, ...typed } = kept?.typed ?? {};
+              corrections.edit(food.id, food.name, { typed });
+            }}
+          >
+            Discard
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}
+
+const pick = ({ unit, state, basis }: Place): Place => ({
+  unit,
+  state,
+  basis,
+});
