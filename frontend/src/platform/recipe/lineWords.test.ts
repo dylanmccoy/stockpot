@@ -201,6 +201,66 @@ test("the size of a crust is no amount", () => {
   expect(sized("2 9-inch pie crusts", "2")).toBe("*4* 9-inch pie crusts");
 });
 
+test("a length never scales", () => {
+  const cut = (text: string, length: string, unit: string | null = null) =>
+    read(
+      line(text, [[{ amount: amount("1", unit) }]], [length]),
+      [at("2")],
+      "2",
+    );
+  expect(cut("1-inch piece ginger", "1-inch", "piece")).toBe(
+    "1-inch piece ginger + 2 pieces",
+  );
+  expect(cut("1 inch piece of ginger", "1 inch", "piece")).toBe(
+    "1 inch piece of ginger + 2 pieces",
+  );
+  expect(cut("9-inch pie crust", "9-inch")).toBe("9-inch pie crust + 2");
+  // Nothing is added at the recipe's own size.
+  const own = line(
+    "1-inch piece ginger",
+    [[{ amount: amount("1", "piece") }]],
+    ["1-inch"],
+  );
+  expect(read(own, [at("1")], "1")).toBe("1-inch piece ginger");
+});
+
+test("every amount of a line scales once", () => {
+  const sum = line("100 g butter, plus 200 g butter", [
+    [
+      {
+        amount: {
+          ...amount("0"),
+          value: null,
+          sum: [amount("100", "g"), amount("200", "g")],
+        },
+      },
+    ],
+  ]);
+  expect(read(sum, [at("2")], "2")).toBe("*200 g* butter, plus *400 g* butter");
+  const two = line("1 lb chicken breast, plus 2 cups chicken broth", [
+    [{ amount: amount("1", "lb") }],
+    [{ amount: amount("2", "cup", { source_unit: "cups" }) }],
+  ]);
+  expect(read(two, [at("2"), at("2", "r1")], "2")).toBe(
+    "*2 lb* chicken breast, plus *4 cups* chicken broth",
+  );
+});
+
+test.each([
+  ["2 c flour", amount("2", "cup", { source_unit: "c" }), "*4 c* flour"],
+  ["2 doz eggs", amount("2", "dozen", { source_unit: "doz" }), "*4 doz* eggs"],
+  ["1 leaf basil", amount("1", "leaf"), "*2 leaves* basil"],
+  ["1 loaf bread", amount("1", "loaf"), "*2 loaves* bread"],
+  [
+    "2 rosemary sprigs",
+    amount("2", "sprig", { source_unit: "sprigs" }),
+    "*4* rosemary sprigs",
+  ],
+  ["Dash of hot sauce", amount("1", "dash"), "Dash of hot sauce + 2 dashes"],
+])("%s at twice the size", (text, each, shown) => {
+  expect(read(line(text, [[{ amount: each }]]), [at("2")], "2")).toBe(shown);
+});
+
 test.each([
   ["1 cup (8 fl oz) water", "*2 cups* [(8 fl oz)] water"],
   ["1 cup (8 fluid ounces) water", "*2 cups* [(8 fluid ounces)] water"],
@@ -279,6 +339,8 @@ test.each([
   [amount("3/8", "lb"), "⅜ lb"],
   [amount("2", "clove"), "2 cloves"],
   [amount("4", "pinch"), "4 pinches"],
+  [amount("2", "leaf"), "2 leaves"],
+  [amount("2", "rasher"), "2 rashers"],
   [amount("3", "unit"), "3"],
   [amount("37/96", "cup"), "0.385 cup"],
   [amount("2", "cup", { approximate: true }), "about 2 cups"],

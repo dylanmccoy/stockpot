@@ -15,6 +15,7 @@ from platform_app.ingredient_models import Interpretation
 from platform_app.ingredient_parser import VERSION, interpret
 from tests.platform_fixtures import food, platform, recipe
 from tests.test_platform_b03a import alice, create, diagram, envelopes, foods, now, put, reading, saved
+from tests.test_platform_b03b import card, done, opened, recipe_of, save
 from tests.test_platform_b06 import shown, written as written_in
 from tests.test_platform_b09 import BUTTER, count, judged, of, quantity_mode, written
 from tests.test_platform_ingredient_lines import CASES
@@ -425,3 +426,19 @@ def test_the_route_reads_both_foods(alice):
 def test_the_backup_decides_nothing_here(line):
     """These read the same on a server without the library."""
     assert said(line, read_line) == said(line)
+
+
+def test_an_import_with_a_second_food_can_be_finished(alice):
+    """It waits for a cook, who splits the line or keeps it as one (B03B). No doubt is left either way."""
+    page = card([TWO, "2 carrots"], ["Brown the chicken breast, then add the chicken broth and the carrots."])
+    for key, answer in (("keep", "keep"), ("split", "split")):
+        draft = opened(alice, page, key=key)
+        assert [doubt["rule"] for doubt in draft["doubts"]] == ["two_foods"]
+        document = deepcopy(draft["document"])
+        if answer == "split":
+            document["ingredients"][:1] = [{"text": "1 lb chicken breast"}, {"text": "2 cups chicken broth"}]
+        reply = done(save(alice, draft, answers={"two_foods": answer}, document=document, key="save " + key))
+        assert (reply["state"], reply["doubts"], reply["unmatched_food_count"]) == ("approved", [], 0)
+        made = recipe_of(alice, reply)
+        assert [identity for line in foods(made) for need in line for identity in need] == [CHICKEN, BROTH, "food:carrot"]
+        assert not any(line["unresolved"] for line in made["document"]["ingredients"])
