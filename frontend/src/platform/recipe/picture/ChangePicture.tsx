@@ -246,7 +246,7 @@ function ThePhoto({
           retry();
           onRetry();
         }}
-      ></Failed>
+      />
     );
   return (
     <figure className="grid gap-2">
