@@ -113,7 +113,7 @@ test("the steak dinner is shopped by keyboard on desktop", async ({
   await press(page, button(page, "Steak dinner (3 dishes)"));
   await press(page, button(page, "Add to shopping list"));
   await expect(
-    said(page, "Added 1 thing for Steak, Mash and Sauce."),
+    said(page, "Added 1 thing for Steak, Mash and Sauce"),
   ).toBeVisible();
   await openShopping(page, (link) => press(page, link));
   // The three dishes need 130 g and share the 100 g in stock, so one lacks 30 g.
@@ -143,7 +143,7 @@ test("the steak dinner is shopped by keyboard on desktop", async ({
   await press(page, place(page, "Meals"));
   await press(page, button(page, "Steak dinner (3 dishes)"));
   await press(page, button(page, "Add to shopping list"));
-  await expect(said(page, "Nothing to add.")).toBeVisible();
+  await expect(said(page, "Nothing to add")).toBeVisible();
   await press(page, button(page, "Show totals"));
   await expect(page.getByRole("region", { name: "Meal totals" })).toContainText(
     "Everything the dinner needs is on hand.",
@@ -176,7 +176,7 @@ test.describe("on a touch phone", () => {
     for (const { id } of [pie, buns])
       await page.getByLabel("Add a dish").selectOption(id);
     await button(page, "Add to shopping list").tap();
-    await expect(said(page, "Added 1 thing for Pie and Buns.")).toBeVisible();
+    await expect(said(page, "Added 1 thing for Pie and Buns")).toBeVisible();
     await openShopping(page, tap);
     await tick(page, "50 g butter").tap();
     await expect(inStock(page)).toBeVisible();

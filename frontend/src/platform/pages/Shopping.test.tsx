@@ -736,13 +736,17 @@ describe("scales and messages", () => {
           added("Butter", "added"),
           added("Salt", "added", "low"),
           added("Oil", "added", "unsure"),
-          added("Potato", "changed"),
+          {
+            ...added("Potato", "changed"),
+            ...{ amount: "200", unit: "g" },
+            ...{ earlier_amount: "100", earlier_unit: "g" },
+          },
           added("Pepper", "kept"),
         ],
       ),
     ).toBe(
-      "Added 3 things for Steak × 2 and Mash. Running low: salt. Check if you have: oil. Changed: potato. Already on the list: pepper.",
+      "Added 3 things for Steak × 2 and Mash. Not sure about oil. Running low: salt. Potato: now 200 g, was 100 g. Already on the list: pepper",
     );
-    expect(addedText([dish("Mash", "1")], [])).toBe("Nothing to add.");
+    expect(addedText([dish("Mash", "1")], [])).toBe("Nothing to add");
   });
 });

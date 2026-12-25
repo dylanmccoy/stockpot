@@ -1,5 +1,6 @@
 import type { Body, Reply } from "../api";
 import { exact, mixed, same } from "../recipe/exact";
+import { changed, type Added } from "../recipe/shoppingWords";
 import {
   capital,
   linesOf,
@@ -210,35 +211,37 @@ export function takenOffText(said: TakenOff[]) {
     .join(" ");
 }
 
-type Added = Reply<"AddedToList">["items"][number];
-
-/** What adding recipes did, in one message. */
+/** What adding recipes did, in one message, in the words of the recipe page. */
 export function addedText(dishes: Dish[], items: Added[]) {
   const names = (which: (item: Added) => boolean) =>
     listed([
       ...new Set(items.filter(which).map((item) => nameOf(item.food, item))),
     ]);
-  const fresh = items.filter(({ result }) => result === "added");
-  const low = names((item) => item.result === "added" && item.status === "low");
-  const unsure = names(
-    (item) => item.result === "added" && item.status === "unsure",
+  const isFresh = (item: Added) => item.result === "added";
+  const fresh = items.filter(isFresh);
+  const low = names((item) => isFresh(item) && item.status === "low");
+  const optional = names(
+    (item) => isFresh(item) && item.optional && item.status !== "low",
   );
-  const changed = names(({ result }) => result === "changed");
+  const unsure = names(
+    (item) => isFresh(item) && !item.optional && item.status === "unsure",
+  );
   const kept = names(({ result }) => result === "kept");
   const of = listed(
     dishes.map(({ title, sent }) => title + timesText(sent.scale)),
   );
   return [
     fresh.length
-      ? `Added ${things(linesOf(fresh.map((item) => ({ ...item, ticked: false }))).length)} for ${of}.`
-      : "Nothing to add.",
-    low && `Running low: ${low}.`,
-    unsure && `Check if you have: ${unsure}.`,
-    changed && `Changed: ${changed}.`,
-    kept && `Already on the list: ${kept}.`,
+      ? `Added ${things(linesOf(fresh.map((item) => ({ ...item, ticked: false }))).length)} for ${of}`
+      : "Nothing to add",
+    unsure && "Not sure about " + unsure,
+    low && "Running low: " + low,
+    optional && "Optional: " + optional,
+    ...items.filter(({ result }) => result === "changed").map(changed),
+    kept && "Already on the list: " + kept,
   ]
     .filter(Boolean)
-    .join(" ");
+    .join(". ");
 }
 
 /** “ × 2”, or nothing for a recipe as it is written. */

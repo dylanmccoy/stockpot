@@ -1852,7 +1852,7 @@ test("the included dishes go on the shopping list at their amounts, without tota
   await view.user.type(screen.getByLabelText("Meal multiplier"), "0");
   await waitFor(() =>
     expect(button()).toHaveAccessibleDescription(
-      /^Cannot be added yet: dish 1: Steak needs its changes reviewed/,
+      "This meal is not ready yet. The reasons are listed above.",
     ),
   );
   expect(button()).toBeDisabled();

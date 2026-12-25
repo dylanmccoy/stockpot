@@ -71,8 +71,12 @@ const shot = async (page: Page, name: string) => {
   mkdirSync("shots/u14/after", { recursive: true });
   await page.screenshot({ path: `shots/u14/after/${name}.png` });
 };
-/** Loses the replies to this many writes there. The server still does what they ask. */
-async function loseReplies(page: Page, path: RegExp, times = 1) {
+/** Loses the reply to each write there that `lost` names, else to the first. The server still does it. */
+async function loseReplies(
+  page: Page,
+  path: RegExp,
+  lost = (sent: number) => sent === 1,
+) {
   const keys: string[] = [];
   await page.route(path, async (route) => {
     if (route.request().method() === "GET") return route.fallback();
@@ -80,9 +84,9 @@ async function loseReplies(page: Page, path: RegExp, times = 1) {
       (route.request().postDataJSON() as { operation_id: string }).operation_id,
     );
     // A reload can end the request first.
-    if (keys.length > times) return route.continue().catch(() => undefined);
+    if (!lost(keys.length)) return route.continue().catch(() => undefined);
     await route.fetch();
-    await route.abort("failed");
+    await route.abort("failed").catch(() => undefined);
   });
   return keys;
 }
@@ -320,9 +324,7 @@ test("a meal is added at its amounts", async ({ page }) => {
     .getByLabel(/^Choice for 100 g butter or olive oil/)
     .selectOption({ label: "Olive oil" });
   await button(page, "Add to shopping list").click();
-  await expect(
-    said(page, "Added 2 things for Pie × 3 and Mash."),
-  ).toBeVisible();
+  await expect(said(page, "Added 2 things for Pie × 3 and Mash")).toBeVisible();
   // Neither the choice nor the meal was saved.
   await expect(page.getByText(/unsaved changes/)).toBeVisible();
   await openShopping(page);
@@ -473,7 +475,12 @@ test("lost replies and a reload", async ({ page }) => {
   expect((await listed(page)).items).toHaveLength(2);
 
   // The purchase is counted before the tab asks again.
-  const buying = await loseReplies(page, /shopping-list\/receive$/, 1000);
+  let reloaded = false;
+  const buying = await loseReplies(
+    page,
+    /shopping-list\/receive$/,
+    () => !reloaded,
+  );
   await inStock(page).click();
   await expect(
     page.getByText("This is not saved yet. It is sent again by itself."),
@@ -482,11 +489,14 @@ test("lost replies and a reload", async ({ page }) => {
     ...{ food_id: "food:rice", action: "recalibrate", version: 1 },
     ...{ amount: "90", unit: "g", reason: "Count" },
   });
-  await page.unrouteAll({ behavior: "wait" });
-  const later = await loseReplies(page, /shopping-list\/receive$/, 0);
+  // The tab asks by itself every few seconds, so no answer may get through before it is loaded again.
+  const before = buying.length;
+  page.once("framenavigated", () => (reloaded = true));
   await page.reload();
   await expect(said(page, "Bought 1 thing")).toBeVisible();
-  expect(new Set([...buying, ...later]).size).toBe(1);
+  expect(buying.length).toBeGreaterThan(before);
+  expect(new Set(buying).size).toBe(1);
+  await page.unrouteAll({ behavior: "wait" });
   expect(await inStockNow(page, "food:rice")).toBe("90");
   expect((await listed(page)).bought_items).toHaveLength(1);
 
