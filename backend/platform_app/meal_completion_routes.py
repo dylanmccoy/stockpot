@@ -1,7 +1,7 @@
-"""Review and record a meal, or some of its dishes and batches, from its cook session, and read the records."""
+"""Review and record a meal, or some of its dishes and batches, from its cook session, read the records and take one back."""
 from fastapi import Depends
 
-from platform_app import meal_completion
+from platform_app import cook_undo, meal_completion
 from platform_app.database import read_transaction
 
 
@@ -31,4 +31,13 @@ def install(app, authenticate, engine, clock):
     @app.get("/api/cook-records/meals/{record_id}")
     def get_meal_cook_record(record_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return meal_completion.read(connection, actor, record_id)
+            return cook_undo.read_record(connection, actor, record_id)
+
+    @app.post("/api/cook-records/meals/{record_id}/undo/preview")
+    def preview_undo_meal_cook(record_id: str, payload: cook_undo.CookUndoPreview, actor=Depends(authenticate)):
+        with read_transaction(engine) as connection:
+            return cook_undo.preview(connection, actor, record_id)
+
+    @app.post("/api/cook-records/meals/{record_id}/undo")
+    def undo_meal_cook(record_id: str, payload: cook_undo.CookUndo, actor=Depends(authenticate)):
+        return cook_undo.undo(engine, actor, record_id, payload, clock)
