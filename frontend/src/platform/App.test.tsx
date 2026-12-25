@@ -1174,7 +1174,11 @@ test("signing out from food stock signs the next person in to their own", async 
             ? { ok: true }
             : url.startsWith("/api/stock")
               ? { foods: [] }
-              : { recipes: [] },
+              : url.startsWith("/api/shopping-offers")
+                ? { buy_soon: [] }
+                : url === "/api/catalog/categories"
+                  ? { categories: [] }
+                  : { recipes: [] },
     })),
   );
   const user = userEvent.setup();
