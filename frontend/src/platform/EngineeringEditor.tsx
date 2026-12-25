@@ -834,10 +834,12 @@ export function EngineeringEditor({
 
 export function EngineeringSummary({
   document: doc,
+  title = "Engineering actions",
   planNote,
   stepText = (step) => step.text,
 }: {
   document: Document;
+  title?: string;
   /** A step for the servings on the page. */
   stepText?: (step: Line) => string;
   /** What the cook's plan makes of one input's amount. */
@@ -855,8 +857,8 @@ export function EngineeringSummary({
       : (graph.actions.flatMap((a) => a.outputs).find((o) => o.id === id)
           ?.label ?? "Missing result");
   return (
-    <section aria-label="Engineering actions" id="engineering-actions">
-      <h3>Engineering actions</h3>
+    <section aria-label={title} id="engineering-actions">
+      <h3>{title}</h3>
       {!graph.complete && <p>Draft graph</p>}
       <ol>
         {graph.actions.map((a) => (

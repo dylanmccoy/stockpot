@@ -84,19 +84,18 @@ it("finds a class from another component's stylesheet", () => {
 const KNOWN = [
   "CookingPart cook-flag",
   "CookingPart cook-lines",
-  "EngineeringTable engineering-table-section",
+  "DiagramSummary repair-link",
   "Equipment cook-flag",
   "LocalConversionPanel local-request",
   "MealReference meal-flag",
   "MealTotals meal-flag",
+  "PaperTable engineering-table-scroll",
+  "PaperTable engineering-table-section",
   "PlanBatches meal-flag",
-  "RecipeDiagram repair-link",
   "RecipeProse as-written",
   "RecognitionPanel local-request",
   "TaskActions cook-flag",
   "Timeline cook-flag",
-  "VerticalStages vertical-stage",
-  "VerticalStages vertical-stages",
 ];
 
 it("keeps shared classes in platform.css", () => {
@@ -207,10 +206,8 @@ const OLD_COLORS = [
   "ConversionTransfer.css 1",
   "CookSession.css 2",
   "CookTimers.css 3",
-  "DiagramLayout.css 1",
-  "EngineeringTable.css 21",
   "ImageReview.css 2",
-  "KitchenControls.css 7",
+  "KitchenControls.css 6",
   "MealCompletion.css 2",
   "MealEditor.css 2",
   "MealPrintSheet.css 1",
@@ -241,7 +238,10 @@ const NEW_PANELS = [
   "ChallengePanel",
   "ChoicePicker",
   "ComponentLinks",
+  "DiagramLayout",
+  "DiagramStep",
   "DinnerTime",
+  "EngineeringTable",
   "EstimatePolicy",
   "EvaluationPanel",
   "FoodMerge",
@@ -258,12 +258,13 @@ const NEW_PANELS = [
   "SignIn",
   "SpanReviewPanel",
   "TrainingExport",
+  "VerticalStages",
+  "diagramReading",
   "foodMergeEffects",
 ];
-// U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking)\/(?!RecipeDiagram).*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking)\/.*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );

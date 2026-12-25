@@ -572,16 +572,21 @@ test("a changed dish keeps its results as written while it cooks", async () => {
   const { user } = await open({ [READ]: session({}, { dishes }) });
   await user.click(screen.getByRole("button", { name: "Engineering" }));
   expect(
-    screen.getAllByText(/^Melted butter/).map((line) => line.textContent),
+    screen.getAllByText(/^(Makes: )?Melted butter/).map((l) => l.textContent),
   ).toEqual(
-    ["Melted butter · 50 g", "Melted butter from Melt · 50 g"].map(
-      (text) =>
-        text +
+    [
+      ["Makes: Melted butter · 50 g", ""],
+      ["Melted butter from Melt · 50 g", " (step 1)"],
+    ].map(([text, step]) =>
+      [
+        text,
         "Plan: Not worked out, because the plan does not simply scale the whole recipe",
+        step,
+      ].join(""),
     ),
   );
   await user.click(screen.getByRole("button", { name: /^Dish 2/ }));
-  expect(screen.getAllByText(/^Melted butter · 100 g$/)).toHaveLength(1);
+  expect(screen.getAllByText(/^Makes: Melted butter · 100 g$/)).toHaveLength(1);
 });
 
 test("one dish shows at a time, and a trace stays inside it", async () => {
@@ -601,6 +606,10 @@ test("one dish shows at a time, and a trace stays inside it", async () => {
   await user.click(screen.getByRole("button", { name: "Engineering" }));
   expect(screen.getAllByText(/Small pan/).length).toBeGreaterThan(0);
   expect(box(melt)).toBeChecked();
+  // The diagram is made of parts, which lose their look inside an old panel. The checks are old.
+  for (const each of screen.getAllByRole("article"))
+    expect(each.closest("[data-old]")).toBeNull();
+  expect(box(melt).closest("[data-old]")).not.toBeNull();
   const diagram = document.querySelectorAll("[data-ingredient-control]");
   expect(diagram).toHaveLength(1);
   await user.click(diagram[0]);

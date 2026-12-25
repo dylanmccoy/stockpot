@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `d4cd43f`, **125 of 151 tickets merged**. None is in progress, 19 tickets are planned and seven are deferred. **[U15](U15.md), [U05B](U05B.md), [B15](B15.md), [U06B](U06B.md), [U09A](U09A.md), [U08B](U08B.md), [U11B](U11B.md), [U12](U12.md), [U13](U13.md) and [T03](T03.md) are ready.**
+At `origin/main` `0373589`, **126 of 151 tickets merged**. None is in progress, 18 tickets are planned and seven are deferred. **[U15](U15.md), [U05B](U05B.md), [B15](B15.md), [U06B](U06B.md), [U08B](U08B.md), [U09B](U09B.md), [U11B](U11B.md), [U12](U12.md), [U13](U13.md) and [T03](T03.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -224,7 +224,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U06B — Kitchen view, print and history](U06B.md) | U05A | Planned |
 | [U07 — Editing a recipe](U07.md) | U05A, B02, B03A | Merged · #436 · `1b48fbc` |
 | [U08A — Checking an import from a link or text](U08A.md) | U04B, B03B | Merged · #426 · `5fe363d` |
-| [U09A — Reading the diagram](U09A.md) | U05A | Planned |
+| [U09A — Reading the diagram](U09A.md) | U05A | Merged · #434 · `0373589` |
 | [U10 — Cooking](U10.md) | U05A, B07 | Merged · #433 · `9837b5b` |
 | [U17B — Dev mode: cases, training and challenges](U17B.md) | U17A | Merged · #430 · `89a7de1` |
 | [U08B — Checking an import from a picture](U08B.md) | U08A | Planned |

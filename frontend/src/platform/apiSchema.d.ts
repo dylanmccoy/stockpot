@@ -4193,6 +4193,60 @@ export interface components {
              */
             state: "queued" | "sending" | "submitted" | "uncertain" | "needs_attention" | "complete" | "failed" | "cancelled" | "superseded";
         };
+        /**
+         * BatchAmount
+         * @description What a line of a batch comes to. In the line itself nothing is known while it is pending.
+         */
+        BatchAmount: {
+            /** Amount */
+            amount: {
+                [key: string]: unknown;
+            };
+            /** Display */
+            display: string;
+            /** Estimated */
+            estimated: boolean;
+            /** Scale Factor */
+            scale_factor: string;
+        };
+        /**
+         * BatchInput
+         * @description An ingredient line of a linked recipe, as the cook reviews it.
+         */
+        BatchInput: {
+            /** Amount */
+            amount: {
+                [key: string]: unknown;
+            } | null;
+            /** Display */
+            display: string | null;
+            /** Estimated */
+            estimated: boolean | null;
+            /** Food */
+            food: string;
+            /** Food Id */
+            food_id: string | null;
+            /** Included */
+            included: boolean;
+            /** Ingredient Id */
+            ingredient_id: string;
+            /** Optional */
+            optional: boolean;
+            /** Original */
+            original: string;
+            /** Pending */
+            pending: "custom_scale" | null;
+            proposed: components["schemas"]["BatchAmount"] | null;
+            /** Recipe Scaling */
+            recipe_scaling: boolean;
+            /** Requirement Id */
+            requirement_id: string;
+            /** Scale Factor */
+            scale_factor: string | null;
+            selection: components["schemas"]["PlannedSelection"];
+            /** Set By Recipe */
+            set_by_recipe: boolean;
+        };
         /** Bought */
         Bought: {
             /** Amount */
@@ -5157,10 +5211,7 @@ export interface components {
             current_revision: string;
             /** Engineering Inputs */
             engineering_inputs?: components["schemas"]["PlannedInput"][];
-            /** Expansion */
-            expansion: {
-                [key: string]: unknown;
-            };
+            expansion: components["schemas"]["PlanExpansion"];
             /** Id */
             id?: string;
             /** Prepared Stock */
@@ -5205,9 +5256,7 @@ export interface components {
             /** Extra */
             extra: string | null;
             /** Inputs */
-            inputs: {
-                [key: string]: unknown;
-            }[];
+            inputs: components["schemas"]["BatchInput"][];
             /** Needed */
             needed: string | null;
             /** Output Id */
@@ -5414,6 +5463,28 @@ export interface components {
             id: string;
             /** Title */
             title: string;
+        };
+        /**
+         * DiagramLayout
+         * @description One person's arrangement. `labels` has the names of its lines and actions at `source_revision`.
+         */
+        DiagramLayout: {
+            /** Labels */
+            labels: {
+                [key: string]: string;
+            };
+            /** Recipe Id */
+            recipe_id: string;
+            /** Rows */
+            rows: string[];
+            /** Source Revision */
+            source_revision: string | null;
+            /** Version */
+            version: number;
+            /** Widths */
+            widths: {
+                [key: string]: number;
+            };
         };
         /** DiagramLayoutWrite */
         DiagramLayoutWrite: {
@@ -7735,6 +7806,16 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * PlanExpansion
+         * @description Whether every linked recipe is worked out, and why none of them is.
+         */
+        PlanExpansion: {
+            /** Complete */
+            complete: boolean;
+            /** Problem */
+            problem: "too_many_paths" | null;
+        };
         /** PlanLacks */
         PlanLacks: {
             /** Food Count */
@@ -8125,9 +8206,7 @@ export interface components {
             /** Extra */
             extra: string | null;
             /** Inputs */
-            inputs: {
-                [key: string]: unknown;
-            }[];
+            inputs: components["schemas"]["BatchInput"][];
             /** Needed */
             needed: string | null;
             /** Output Id */
@@ -8195,10 +8274,7 @@ export interface components {
             };
             /** Engineering Inputs */
             engineering_inputs?: components["schemas"]["PlannedInput"][];
-            /** Expansion */
-            expansion: {
-                [key: string]: unknown;
-            };
+            expansion: components["schemas"]["PlanExpansion"];
             /** Recipe Id */
             recipe_id: string;
             /** Requirements */
@@ -8230,10 +8306,7 @@ export interface components {
         PreviewedPlan: {
             /** Dishes */
             dishes: components["schemas"]["PreviewedDish"][];
-            /** Expansion */
-            expansion: {
-                [key: string]: unknown;
-            };
+            expansion: components["schemas"]["PlanExpansion"];
             /** Needs */
             needs: {
                 [key: string]: unknown;
@@ -17828,7 +17901,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DiagramLayout"];
                 };
             };
             /** @description Validation Error */
@@ -17863,7 +17936,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["DiagramLayout"];
                 };
             };
             /** @description Validation Error */

@@ -3,7 +3,7 @@
  * unsaved arrangement, and the writes that move one into the other.
  */
 import { useEffect, useRef, useState } from "react";
-import { RequestError, type Recipe } from "./api";
+import { RequestError, type Recipe, type Reply } from "./api";
 import {
   automaticRows,
   fitLayout,
@@ -16,12 +16,7 @@ import {
 } from "./placements";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 
-export type StoredLayout = SavedLayout & {
-  recipe_id: string;
-  version: number;
-  source_revision: string | null;
-  labels: Record<string, string>;
-};
+export type StoredLayout = Reply<"DiagramLayout">;
 type Write = {
   operation_id: string;
   body: Record<string, unknown>;
