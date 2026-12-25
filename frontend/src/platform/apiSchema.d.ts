@@ -773,6 +773,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dinner-ideas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dinner Ideas */
+        get: operations["dinner_ideas_api_dinner_ideas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/engineering-conversions/{engineering_conversion_id}": {
         parameters: {
             query?: never;
@@ -4364,6 +4381,24 @@ export interface components {
             widths: {
                 [key: string]: number;
             };
+        };
+        /** DinnerIdea */
+        DinnerIdea: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "use_it_up" | "everything_here" | "quick" | "liked" | "never_cooked" | "not_lately" | "one_missing";
+            /** Label */
+            label: string;
+            /** Reasons */
+            reasons: string[];
+            recipe: components["schemas"]["SummarizedRecipe"];
+        };
+        /** DinnerIdeas */
+        DinnerIdeas: {
+            /** Ideas */
+            ideas: components["schemas"]["DinnerIdea"][];
         };
         /** Dish */
         Dish: {
@@ -9252,6 +9287,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dinner_ideas_api_dinner_ideas_get: {
+        parameters: {
+            query: {
+                planned_on: string;
+                time_zone: string;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DinnerIdeas"];
                 };
             };
             /** @description Validation Error */

@@ -64,7 +64,7 @@ When files disagree, the one named for that screen wins.
 
 - The jars, the "I want this" buttons, "Eat at" in `6-cooking`'s Meals page, and the header colour taken from a photo. The band stays peach (`#ffd3ae`).
 - "Fridge", "Pantry", "Spices" and "Freezer" in `9-stock`. The app has categories: Produce, Pantry, Dairy, Herbs and spices, Protein.
-- Sample recipes, amounts and reasons. They are made up.
+- Sample recipes, amounts and reasons, and the labels of the ideas in `1-tonight`. The server sends its own ([B11A](tickets/B11A.md#labels-and-reasons)).
 - The markup and code. They are a prototype. The app uses its own components.
 - The photos. They stand in for uploads and come from Wikimedia Commons, CC BY-SA 4.0 (curry by Gaurav Dhwaj Khadka). Do not commit them or the files that hold them.
 
