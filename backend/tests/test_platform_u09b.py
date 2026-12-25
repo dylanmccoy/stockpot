@@ -132,3 +132,40 @@ def test_a_diagram_is_accepted_without_a_provider(tmp_path, queue, clock):
         by_hand = {"complete": False, **graph(draft)["engineering"]}
         draft = bench.edit(draft, {**draft["document"], "engineering": by_hand})
         assert bench.accept(draft).json()["state"] == "approved"
+
+
+def test_the_sentences_that_the_check_page_explains(bench):
+    """`frontend/src/platform/diagramCheck/doubts.ts` finds the reason and place of a blocker by these words."""
+    never = "Tick Complete graph when every link is reviewed."
+    draft = bench.answered(bench.imported())
+    assert draft["blockers"] == [never]
+
+    def blocked(change):
+        document = json.loads(json.dumps(draft["document"]))
+        change(document["engineering"]["actions"])
+        found = bench.edit(bench.view(draft), document)
+        return found["blockers"], [(each["field"], each["message"]) for each in found["warnings"]]
+
+    def share(actions):
+        actions[0]["outputs"] = [{"id": "made", "label": "Base"}]
+        actions[1]["inputs"] += [{"source": "output", "source_id": "made"}] * 2
+
+    def swap(actions):
+        actions[0]["prerequisites"], actions[1]["prerequisites"] = [actions[1]["id"]], []
+
+    def amount(actions):
+        actions[0]["inputs"][0]["quantity"] = "70"
+
+    def forget(actions):
+        for action in actions:
+            action["inputs"] = []
+
+    assert blocked(share)[0] == [never, "Shared allocations require quantities or an explicit remainder"]
+    assert blocked(swap)[0] == [never, "Prose order violates an action dependency"]
+    sentences, warnings = blocked(amount)
+    assert any(" is not stated in the source step. Use the source's amounts" in each for each in sentences)
+    assert any(field.startswith("actions.") and field.endswith(".inputs.0")
+               and message.endswith(" is not stated in the source step.") for field, message in warnings)
+    sentences, warnings = blocked(forget)
+    assert any(each.startswith("The total for ") and each.endswith(" is not used by any action.") for each in sentences)
+    assert any(field.startswith("ingredients.") and message == "No action uses this ingredient." for field, message in warnings)
