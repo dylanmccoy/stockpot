@@ -159,7 +159,10 @@ export function RecipeEditor({
         else onSave();
       }}
     >
-      <div className="sticky top-0 z-10 max-h-[60dvh] overflow-y-auto border-b border-line bg-page">
+      <div
+        data-top-bar
+        className="sticky top-0 z-10 max-h-[60dvh] overflow-y-auto border-b border-line bg-page"
+      >
         <div className="mx-auto grid max-w-page gap-2 px-4 py-2 md:px-6">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <Button

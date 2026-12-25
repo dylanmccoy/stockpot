@@ -89,7 +89,7 @@ const UNCHANGED: Record<string, boolean> = {};
 /** What a write is told once the cook session, or a recipe in it, was removed. */
 const GONE: string[] = ["not_found", "removed"];
 const closedText = (state?: string) =>
-  `This cook session was already ${state === "completed" ? "recorded" : "abandoned"}.`;
+  `This cook was already ${state === "completed" ? "recorded" : "dropped"}.`;
 const notSaved = (state?: string) =>
   closedText(state) + " Your last change was not saved.";
 /** Why this request recorded nothing. */
@@ -457,28 +457,12 @@ export function useCookSession(id: string, onMissing: () => void) {
   const startTimer = async (timer: NewTimer) =>
     started(timer, await change("/timers", timer, () => null, ""));
   /**
-   * Finds out whether an unanswered start was made, once a timer like it is on screen.
-   * Repeating the request gets its first reply, or a refusal when another change was saved
-   * instead. It never starts a second one.
+   * A timer like the one of an unanswered start is on screen, so nothing is asked about it any more,
+   * and the next one is a new one. It is never sent again by itself: the first request may not have
+   * arrived, and then there would be two.
    */
-  async function confirmStart(timer: NewTimer): Promise<boolean> {
-    const key = requestKey("/timers", timer);
-    const { version } = unanswered.current.get(key)!;
-    try {
-      const body = { ...timer, version };
-      const progress = await main.write<Made>(url + "/timers", "POST", body);
-      if (!progress) return false;
-      unanswered.current.delete(key);
-      learn(progress);
-      return started(timer, progress);
-    } catch (e) {
-      if (!isFinal(e)) throw new NoAnswer(e);
-      unanswered.current.delete(key);
-      throw new Error(
-        "It did not start. The timer like it was started elsewhere. Start yours again if you still want it.",
-      );
-    }
-  }
+  const forgetStart = (timer: NewTimer) =>
+    void unanswered.current.delete(requestKey("/timers", timer));
   const changeTimer = async (timer: Timer, action: TimerAction) =>
     void (await change(
       `/timers/${encodeURIComponent(timer.id)}/${action}`,
@@ -596,8 +580,8 @@ export function useCookSession(id: string, onMissing: () => void) {
           learn(progress);
           setMessage(
             progress.cook_records.length
-              ? "Cook session abandoned. What was recorded stays recorded, and nothing else was taken from stock."
-              : "Cook session abandoned. Nothing was taken from stock.",
+              ? "Dropped. What was recorded stays recorded, and nothing else was taken from stock."
+              : "Dropped. Nothing was taken from stock.",
           );
         }
       } catch (e) {
@@ -610,7 +594,7 @@ export function useCookSession(id: string, onMissing: () => void) {
       }
       if (known.current!.state === "active")
         setMessage(
-          `The ${moved().join(" and ") || "progress"} changed, so it was not abandoned. Abandon it again if you still want to.`,
+          `The ${moved().join(" and ") || "progress"} changed, so it was not dropped. Drop it again if you still want to.`,
         );
       done();
     });
@@ -774,6 +758,7 @@ export function useCookSession(id: string, onMissing: () => void) {
     behind,
     load,
     refresh,
+    look,
     abandon,
     records,
     readReviews,
@@ -799,7 +784,7 @@ export function useCookSession(id: string, onMissing: () => void) {
       drop: () => draft.start(known.current!),
     },
     startTimer,
-    confirmStart,
+    forgetStart,
     changeTimer,
     setPaused,
     setGuidance,

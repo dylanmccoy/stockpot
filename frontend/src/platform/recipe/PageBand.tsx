@@ -4,8 +4,11 @@ import { DishDrawing } from "../dish/DishDrawing";
 import { Band } from "../parts/Band";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Section";
+import { planChanges } from "../planNotes";
 import { usePictureUrl } from "../StoredPicture";
 import { usePanelRequest } from "../usePanelRequest";
+import { useTurned } from "../useTurned";
+import type { CookPlanView } from "./planView";
 import { nextScale, sameScale, servingsText } from "./servings";
 import { STALE_PLAN, type AmountsOnPage, type Summary } from "./useAmounts";
 
@@ -78,9 +81,11 @@ function Servings({
 function About({
   recipe,
   amounts,
+  cook,
 }: {
   recipe: Recipe;
   amounts: AmountsOnPage;
+  cook: CookState;
 }) {
   const { shown, waiting, failed, plan, asked, change, retry } = amounts;
   const servings = recipe.document.servings ?? null;
@@ -116,6 +121,15 @@ function About({
     >
       {waiting ? (
         `Amounts are still for ${say(shown.scale)}`
+      ) : cook.scale !== null ? (
+        !sameScale(cook.scale, asked) && (
+          <>
+            You are cooking for {say(cook.scale)}.{" "}
+            <Button look="inline" onClick={() => change(cook.scale!)}>
+              Back to {say(cook.scale)}
+            </Button>
+          </>
+        )
       ) : plan.stale ? (
         STALE_PLAN
       ) : plan.failed ? (
@@ -132,6 +146,11 @@ function About({
         !sameScale(plan.scale, asked) &&
         `Your cooking plan is for ${say(plan.scale)}`
       )}
+      {!waiting && !cook.cooking && changesFoods(plan.cook) && (
+        <span className="block">
+          Cook follows the recipe, without your plan’s changes
+        </span>
+      )}
       {!waiting && limit && (
         <span className="block text-quiet">
           {say(asked)} {limit}
@@ -140,6 +159,29 @@ function About({
     </p>
   );
 }
+
+/** Whether a plan swaps, leaves out or separately scales a food, here or in a linked recipe. */
+function changesFoods(plan: CookPlanView | null) {
+  if (!plan?.version) return false;
+  const inLinks = (plan.component_choices ?? []).some(({ selections }) =>
+    Object.values(selections ?? {}).some(
+      (each) =>
+        !each.included ||
+        !!each.substitute ||
+        (each.scale_mode ?? "normal") !== "normal",
+    ),
+  );
+  return inLinks || planChanges(plan).size > 0;
+}
+
+/** What the household cooks of this recipe. */
+export type CookState = {
+  cooking: boolean;
+  /** The size it is cooked at. Null while nothing cooks, or when that follows an earlier recipe. */
+  scale: string | null;
+  /** The press on Cook is on its way. */
+  starting: boolean;
+};
 
 /** The top of the recipe page: what it is, Cook, the servings, the menu and the two views. */
 export function PageBand({
@@ -150,10 +192,13 @@ export function PageBand({
   titleRef,
   menu,
   views,
+  cook,
   onCook,
+  onFinish,
 }: {
   recipe: Recipe;
   amounts: AmountsOnPage;
+  cook: CookState;
   /** Nothing can be pressed yet, so what comes in may still move the page. */
   opening: boolean;
   /** Kitchen view keeps the title, the servings and the views. */
@@ -163,8 +208,13 @@ export function PageBand({
   /** The tabs. */
   views: ReactNode;
   onCook: () => void;
+  /** Opens the form that records the cook. */
+  onFinish: () => void;
 }) {
   const { summary } = amounts.shown;
+  const { cooking } = cook;
+  // While the page opens nobody can press it, so then it only finds out what it is.
+  const justTurned = useTurned(cooking ? "finish" : "cook", opening);
   // A photo is taller than a drawing. One that is known late gets the room of a drawing.
   const [drawn, setDrawn] = useState(true);
   const now = summary?.picture.kind !== "photo";
@@ -185,8 +235,17 @@ export function PageBand({
       <div className="grid gap-3">
         <div className="flex flex-wrap items-center gap-3">
           {!kitchen && (
-            <Button look="main" disabled={!!recipe.archived} onClick={onCook}>
-              Cook
+            <Button
+              look="main"
+              disabled={!!recipe.archived && !cooking}
+              busy={!cooking && cook.starting && "Starting…"}
+              onClick={() => {
+                if (justTurned()) return;
+                if (cooking) onFinish();
+                else onCook();
+              }}
+            >
+              {cooking ? "Finish" : "Cook"}
             </Button>
           )}
           <Servings recipe={recipe} amounts={amounts} />
@@ -194,7 +253,7 @@ export function PageBand({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {views}
-          <About recipe={recipe} amounts={amounts} />
+          <About recipe={recipe} amounts={amounts} cook={cook} />
         </div>
       </div>
     </Band>

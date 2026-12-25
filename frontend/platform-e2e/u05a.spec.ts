@@ -250,15 +250,7 @@ test("cook at the shown servings", async ({ page }) => {
     await button(page, "More servings").click();
   await servings(page, "6 servings");
   await button(page, "Cook").click();
-  const tool = page.getByRole("group", { name: "Cooking plan" });
-  await expect(tool).toBeFocused();
-  await expect(tool.getByLabel("Cooking scale", { exact: true })).toHaveValue(
-    "3/2",
-  );
-  await button(page, "Save cooking plan").click();
-  await button(page, "Review before cooking").click();
-  await button(page, "Start cooking").click();
-  await expect(page).toHaveURL(/\/cook/);
+  await expect(page.getByRole("region", { name: "Now cooking" })).toBeVisible();
   const { cook_sessions } = await call<{
     cook_sessions: Array<{ id: string }>;
   }>(page, "GET", "/cook-sessions");
