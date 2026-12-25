@@ -61,7 +61,7 @@ export function Moved({
   return (
     <div role="status" className="grid justify-items-start gap-2">
       <p>
-        Its stock was changed meanwhile, so nothing was saved.{" "}
+        Its stock was changed meanwhile, so this was not saved.{" "}
         {unread ? "What there is now could not be read yet." : now}
       </p>
       {unread ? <Button onClick={onLook}>Look again</Button> : children}

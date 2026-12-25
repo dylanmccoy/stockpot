@@ -66,7 +66,7 @@ test.each([
   ],
   [
     // What needs a count can be there, and what is used up is not.
-    "500 g +1 more",
+    "500 g, 1 needs a count",
     0.4,
     food(
       "a",
@@ -148,53 +148,16 @@ test("lowest first, then by name", () => {
   ]);
 });
 
-const none = {
-  value: "0",
-  unit: "g",
-  state: "cooked",
-  basis: "",
-  estimated: false,
-};
-test.each<[string, Parameters<typeof changedWords>]>([
-  ["Beans is Out now.", ["Beans", none, []]],
+const said = { unit: "g", state: "", basis: "", estimated: false };
+test.each([
+  ["Full", { ...said, unit: "presence", value: "full" }],
+  ["600 g", { ...said, value: "600" }],
+  // It names the balance and never says that the food is out.
+  ["0 g cooked", { ...said, value: "0", state: "cooked" }],
   [
-    "Beans is Out now.",
-    ["Beans", none, [balance("0", { state: "dry", level: 0 })]],
+    "about 2 can (400 g)",
+    { ...said, value: "2", unit: "can", basis: "400 g", estimated: true },
   ],
-  ["Beans: none left cooked.", ["Beans", none, [balance("500")]]],
-  [
-    "Beans: none left cooked.",
-    ["Beans", none, [balance("0", { state: "dry", stale: 1 })]],
-  ],
-  [
-    "Beans: none left in g.",
-    ["Beans", { ...none, state: "" }, [balance("2", { unit: "unit" })]],
-  ],
-  [
-    "Beans: none left (400 g can).",
-    ["Beans", { ...none, state: "", basis: "400 g can" }, [balance("500")]],
-  ],
-  [
-    "Beans is About 200 g cooked now.",
-    ["Beans", { ...none, value: "200", estimated: true }, [balance("500")]],
-  ],
-  ["Beans is back to Out.", ["Beans", none, [], { undo: true }]],
-  [
-    "Beans is back to none left cooked.",
-    ["Beans", none, [balance("500")], { undo: true }],
-  ],
-  [
-    "Beans needs a count again.",
-    ["Beans", { ...none, needs_count: true }, [], { undo: true }],
-  ],
-  [
-    "Beans needs a count again, cooked.",
-    ["Beans", { ...none, needs_count: true }, [balance("5")], { undo: true }],
-  ],
-  [
-    "The change to Beans was taken back.",
-    ["Beans", none, [], { undo: true, first: true }],
-  ],
-])("a message says “%s”", (words, change) => {
-  expect(changedWords(...change)).toBe(words);
+])("a message says that Beans was set to %s", (words, now) => {
+  expect(changedWords("Beans", now)).toBe(`Beans was set to ${words}.`);
 });

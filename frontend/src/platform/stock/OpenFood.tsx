@@ -5,7 +5,6 @@ import { Tick } from "../parts/Checkbox";
 import { AmountInput, Select } from "../parts/Field";
 import { More } from "../parts/More";
 import { Problem } from "../parts/Section";
-import { measured } from "../readableAmount";
 import { LEVELS } from "../stockLevels";
 import { ExactChange } from "./ExactChange";
 import { chosenWords, isHeld, Moved, type Fix } from "./Fix";
@@ -150,7 +149,14 @@ function changeWords({ body, saves }: Change) {
     return "set to " + LEVELS[String(body.presence)];
   if (body.action === "add" && !body.amount) return "marked as bought";
   if (body.action === "remove" && !body.amount) return "marked as used up";
-  const amount = measured(String(body.amount), String(body.unit));
+  // With its state and package, because a food can have several.
+  const amount = balanceWords({
+    value: body.amount ?? "",
+    unit: body.unit ?? "",
+    state: body.state ?? "",
+    basis: body.basis ?? "",
+    estimated: false,
+  });
   return body.action === "add"
     ? `raised by ${amount}`
     : body.action === "remove"
@@ -398,7 +404,7 @@ function Amount({
         <Moved
           now={
             nowWords
-              ? `There is ${nowWords} now.`
+              ? `There is ${balance?.stale ? "stock that needs a count" : nowWords} now.`
               : `Nobody has counted it in ${unitName(baseUnit(unit))}.`
           }
           unread={unread}

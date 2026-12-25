@@ -34,6 +34,10 @@ const valueWords = (entry: Entry, value: string, estimated: number) =>
     ? ((MODES as Record<string, string>)[value] ?? value)
     : balanceWords({ ...entry, value, estimated });
 
+/** What was there before it is not known. The server says 0. */
+const isFirstCount = ({ action, unit, version }: Entry) =>
+  action === "recalibrate" && unit !== "presence" && version === 1;
+
 /** The server ends the reason of a cook or a purchase with its ID. */
 const withoutId = (reason: string) =>
   reason.replace(/ [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, "");
@@ -103,12 +107,13 @@ export function FoodHistory(fix: Fix) {
                 <div className="grow basis-40">
                   <p>
                     <b className="font-semibold">{did}</b>{" "}
-                    {valueWords(
-                      entry,
-                      entry.before_value,
-                      entry.before_estimated,
-                    )}{" "}
-                    → {valueWords(entry, entry.after_value, entry.estimated)}
+                    {!isFirstCount(entry) &&
+                      valueWords(
+                        entry,
+                        entry.before_value,
+                        entry.before_estimated,
+                      ) + " → "}
+                    {valueWords(entry, entry.after_value, entry.estimated)}
                   </p>
                   <p className="text-sm text-quiet">
                     {entry.actor}, {when.format(new Date(entry.created_at))}

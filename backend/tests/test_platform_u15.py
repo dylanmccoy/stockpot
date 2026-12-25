@@ -4,7 +4,7 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 from pydantic import TypeAdapter
 
-from tests.platform_fixtures import platform
+from tests.platform_fixtures import fail_after_write, platform
 from tests.test_platform_b08 import Kitchen
 from tests.test_platform_b10b import adjust, butter_gone, pressed, undo, undone
 from tests.test_platform_e04c import count, presence, recount, track
@@ -200,6 +200,20 @@ def test_undoing_a_count_of_old_stock_asks_for_a_count_again(platform, checked):
     assert waits_for_a_count(client) == ("500", 1, None)
 
 
+def test_what_an_undo_has_to_know_is_written_once_and_with_the_count(platform):
+    client = platform.register()
+    count(client, BUTTER, "500")
+    recount(client, BUTTER)
+    body = {"operation_id": "count", "food_id": BUTTER, "action": "recalibrate", "version": held(client)["version"], "amount": "40", "unit": "g"}
+    before = everything(platform)
+    with fail_after_write(platform.app.state.engine), pytest.raises(Exception, match="fixture failure"):
+        client.post("/api/stock/change", json=body)
+    assert everything(platform) == before
+    first, second = (client.post("/api/stock/change", json=body) for _ in range(2))
+    assert first.json() == second.json()
+    assert len([row for row in everything(platform)["observations"] if '"stock.first_count"' in row]) == 1
+
+
 def test_undoing_a_level_of_old_stock_asks_for_a_count_again(platform):
     client = platform.register()
     presence(client, BUTTER, "full")
@@ -228,6 +242,42 @@ def test_what_was_added_since_waits_for_a_count_too(platform):
     adjust(client, BUTTER, "add", "50", key="bought")
     assert undo_by_hand(client, checked).status_code == 200
     assert waits_for_a_count(client)[:2] == ("550", 1)
+
+
+def of_butter(client):
+    """What each balance reads: its state, value and whether it needs a count."""
+    return [(each["state"], each["value"], each["stale"]) for each in inventory(client, BUTTER)]
+
+
+def counted(client, amount, key, **place):
+    return adjust(client, BUTTER, "recalibrate", amount, key=key, **place)
+
+
+def test_nothing_is_out_that_nobody_counted_the_present_way(platform):
+    """A balance of 0 that an undo leaves is a sum. The level that was set before is no count of an amount."""
+    client = platform.register()
+    presence(client, BUTTER, "half")
+    track(client, BUTTER, "quantity")
+    response = undo_by_hand(client, counted(client, "500", "count"))
+    assert response.json()["needs_count"] is True
+    assert of_butter(client) == [("", "0", 1)]
+    assert inventory(client, BUTTER)[0]["level"] is None
+    assert recorded(client, BUTTER) == (True, "quantity", ["unknown"])
+    # It is no older amount to check first, so what is bought can be added.
+    assert adjust(client, BUTTER, "add", "50", key="bought")["value"] == "50"
+    assert of_butter(client) == [("", "50", 0)]
+
+
+@pytest.mark.parametrize("dry", ["500", "0"])
+def test_an_undone_count_says_nothing_of_a_food_that_was_counted(platform, dry):
+    client = platform.register()
+    count(client, BUTTER, dry, state="dry")
+    response = client.post("/api/stock/change", json={"operation_id": "cooked", "food_id": BUTTER, "action": "recalibrate",
+                           "version": 0, "amount": "200", "unit": "g", "state": "cooked"}).json()
+    undone_count = client.post("/api/stock/change", json={"operation_id": "undo", "food_id": BUTTER, "action": "reverse",
+                               "reverse_id": response["id"], "version": 1, "unit": "g", "state": "cooked"})
+    assert "needs_count" not in undone_count.json()
+    assert sorted(of_butter(client)) == [("cooked", "0", 0), ("dry", dry, 0)]
 
 
 def counted_again(client):
@@ -304,7 +354,7 @@ def test_a_food_is_recorded_while_a_change_of_its_stock_counts(platform):
     added = adjust(client, BUTTER, "add", "3")
     assert recorded(client, BUTTER)[0]
     undo_by_hand(client, added)
-    assert recorded(client, BUTTER) == (False, "quantity", ["out"])
+    assert recorded(client, BUTTER) == (False, "quantity", ["unknown"])
     recount(client, BUTTER)
     assert not recorded(client, BUTTER)[0]
     adjust(client, BUTTER, "recalibrate", "0", key="nothing left")

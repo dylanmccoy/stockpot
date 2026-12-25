@@ -18,7 +18,6 @@ import { entryNote, Unsaved } from "../stock/Unsaved";
 import { useCorrections } from "../stock/useCorrections";
 import { useStock, type Kind } from "../stock/useStock";
 import { isListed, type StockedFood } from "../stock/words";
-import { foodTitle } from "../Catalog";
 import { drawInPlace } from "../steadyPage";
 import { usePageTitle } from "./address";
 import { useVisit } from "./visit";
@@ -142,8 +141,6 @@ export function Stock() {
   const shownOthers = others
     .filter((id, i) => moreOthers || i < FIRST_OTHERS || id === open)
     .flatMap((id) => byId.get(id) ?? []);
-  // One that gets its first stock here keeps its place below, so nothing moves under a finger.
-  const stockedBelow = shownOthers.filter(isListed);
   const exactly =
     !!search &&
     [...matches].some(
@@ -292,9 +289,10 @@ export function Stock() {
           )}
           {search && foods && !shown.size && (
             <p role="status">
-              {stockedBelow.length
-                ? `Now in stock, below: ${stockedBelow.map(foodTitle).join(", ")}.`
-                : "Nothing in your stock has a name like that."}
+              {/* A food keeps its place below when it gets its first stock, so this claims no more. */}
+              {matches.size
+                ? "The foods with a name like that are below."
+                : "No food is listed under that name."}
             </p>
           )}
           {!!listed.length && (

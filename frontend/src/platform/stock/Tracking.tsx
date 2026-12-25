@@ -83,10 +83,11 @@ function useTracking(onTracked: Tracked) {
   return { preview, notice, busy, error, look, save, act, reset };
 }
 
-function Changes({ preview }: { preview: Preview }) {
+function Changes({ of, is: preview }: { of: Asked; is: Preview }) {
   const moved = preview.affected.filter((f) => f.mode !== f.next_mode);
   const stay = preview.affected.filter(
-    (f) => f.overridden && f.mode === f.next_mode,
+    // The one that was asked about is no exception to itself.
+    (f) => of.scope === "category" && f.overridden && f.mode === f.next_mode,
   );
   return (
     <>
@@ -179,7 +180,7 @@ export function Tracking({
           {notice}
         </p>
       )}
-      {preview && <Changes preview={preview.is} />}
+      {preview && <Changes {...preview} />}
       {!choice && (
         <p className="text-sm text-quiet">Choose how to track it first.</p>
       )}
@@ -269,7 +270,7 @@ export function StartTracking({
       )}
       {asksFirst && preview && (
         <>
-          <Changes preview={preview.is} />
+          <Changes {...preview} />
           <div className="flex flex-wrap gap-2">
             <Button
               look="main"

@@ -14,7 +14,7 @@ import {
 } from "../usePanelRequest";
 import type { Stock } from "./useStock";
 import { baseUnit } from "./units";
-import { changedWords, placeOf, type Place } from "./words";
+import { changedWords, placeOf, undoneWords, type Place } from "./words";
 
 type StockBody = Body<"platform_app__stock__Change">;
 type PartBody = Body<"Recalibrate">;
@@ -40,8 +40,7 @@ export type Change = {
     | { kind: "level"; value: LevelWord }
     | { kind: "typed"; key: string }
     | { kind: "exact" }
-    /** `first` when nobody had counted it before the change that this takes back. */
-    | { kind: "undo"; of: string; first?: boolean };
+    | { kind: "undo"; of: string };
 } & (
   | { path: "/stock/change"; body: StockBody & Keyed }
   | { path: "/stock/recalibrate-package"; body: PartBody & Keyed }
@@ -243,26 +242,25 @@ export function useCorrections(
               state: found.state,
               basis: found.basis,
             },
-            { kind: "undo", of: found.id, first: body.version === 0 },
+            { kind: "undo", of: found.id },
           );
-          const others = foods.current
-            ?.find(({ id }) => id === food)
-            ?.balances.filter((each) => placeOf(each) !== placeOf(found));
-          const words = changedWords(name, found, others ?? [], {
-            undo: saves.kind === "undo",
-            first: saves.kind === "undo" && saves.first,
-          });
           // Said here, and not after `write`, because this runs also once the page was left. It
           // stands above the page, so it moves nothing there.
-          if (saves.kind === "undo") say(words);
-          else say(words, () => void (stockPage.current?.send ?? send)(undo));
+          if (saves.kind === "undo") say(undoneWords(name));
+          else
+            say(
+              changedWords(name, found),
+              () => void (stockPage.current?.send ?? send)(undo),
+            );
         });
         const found = reply as Reply<"StockChanged"> | null;
         if (!found) {
           // The page was left before the answer, or the server refused it after that.
           if (owner !== tabToken()) return;
           if (saves.kind === "undo" && !stockPage.current)
-            say(`${name} could not be undone yet. Stock says more.`);
+            say(
+              `It is not certain that the change to ${name} was taken back. Stock says more.`,
+            );
           return;
         }
         refresh();

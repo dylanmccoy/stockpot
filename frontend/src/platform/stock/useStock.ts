@@ -25,6 +25,9 @@ function patched(food: StockedFood, patches: Patch[]): StockedFood {
   let { balances, recorded } = food;
   for (const patch of patches) {
     if (patch.food !== food.id) continue;
+    // It is tracked another way by now.
+    if ((patch.balance.unit === "presence") !== (food.mode === "presence"))
+      continue;
     const place = placeOf(patch.balance);
     const old = balances.find((balance) => placeOf(balance) === place);
     if (old && old.version >= patch.balance.version) continue;

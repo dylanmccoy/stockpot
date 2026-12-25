@@ -142,7 +142,9 @@ test("the search looks at every known food, and typing sends nothing", async () 
   expect(screen.queryByRole("group", { name: "Kinds of food" })).toBeNull();
   await user.clear(box);
   await user.type(box, "bean");
-  expect(screen.getByText(/^Nothing in your stock/)).toBeVisible();
+  expect(
+    screen.getByText("The foods with a name like that are below."),
+  ).toBeVisible();
   expect(await rows("Other foods")).toHaveLength(20);
   await user.click(button("Show 11 more"));
   expect(await rows("Other foods")).toHaveLength(31);
@@ -165,7 +167,7 @@ test("two presses set a level, and Undo takes it back", async () => {
   await user.click(await row("Soy sauce"));
   expect(level("Half")).toHaveAttribute("aria-pressed", "true");
   await user.click(level("Full"));
-  expect(await screen.findByText("Soy sauce is Full now.")).toBeVisible();
+  expect(await screen.findByText("Soy sauce was set to Full.")).toBeVisible();
   expect(level("Full")).toHaveAttribute("aria-pressed", "true");
   expect(await row("Soy sauce")).toHaveTextContent("Soy sauce Full");
   expect(sent(calls, CHANGE)[0].body).toEqual({
@@ -176,7 +178,9 @@ test("two presses set a level, and Undo takes it back", async () => {
     version: 3,
   });
   await user.click(button("Undo"));
-  expect(await screen.findByText("Soy sauce is back to Half.")).toBeVisible();
+  expect(
+    await screen.findByText("The change to Soy sauce was taken back."),
+  ).toBeVisible();
   expect(await row("Soy sauce")).toHaveTextContent("Soy sauce Half");
   expect(sent(calls, CHANGE)[1].body).toMatchObject({
     action: "reverse",
@@ -185,7 +189,7 @@ test("two presses set a level, and Undo takes it back", async () => {
   });
 });
 
-test("Undo of a count of old stock says that it needs a count again", async () => {
+test("Undo of a count of old stock leaves it waiting for a count", async () => {
   const stocked = kitchen(
     food("Flour", [balance("500", { version: 3, stale: 1, level: null })]),
   );
@@ -193,29 +197,153 @@ test("Undo of a count of old stock says that it needs a count again", async () =
   await user.click(await row("Flour"));
   await user.type(screen.getByLabelText("How much"), "200");
   await user.click(button("Save"));
-  await screen.findByText("Flour is 200 g now.");
+  await screen.findByText("Flour was set to 200 g.");
   await user.click(button("Undo"));
-  expect(await screen.findByText("Flour needs a count again.")).toBeVisible();
+  expect(
+    await screen.findByText("The change to Flour was taken back."),
+  ).toBeVisible();
   expect(await row("Flour")).toHaveTextContent("Flour Needs a count");
 });
 
-test("Undo of a first count does not say that nothing is left", async () => {
-  const { user } = openStock(
-    kitchen(food("Lemon", [], { recorded: true }), butter()),
-  );
+test("no Undo of a first count says that the food is out", async () => {
+  const stocked = kitchen(food("Lemon"), butter());
+  const waiting = held();
+  const read = stocked.routes[STOCK];
+  const { user } = openStock(stocked, {
+    // What the last Undo leaves shows before the next read has it.
+    [STOCK]: inTurn(read, read, read, read, waiting.route),
+  });
+  await user.type(await screen.findByRole("searchbox"), "lemon");
   await user.click(await row("Lemon"));
-  await user.type(screen.getByLabelText("How much"), "3");
-  await user.selectOptions(
-    within(screen.getByRole("form", { name: "Count Lemon" })).getByLabelText(
-      "Unit",
-    ),
-    "pieces",
+  const count = within(screen.getByRole("form", { name: "Count Lemon" }));
+  for (const amount of ["3", "4"]) {
+    await user.type(await screen.findByLabelText("How much"), amount);
+    if (amount === "3")
+      await user.selectOptions(count.getByLabelText("Unit"), "pieces");
+    await user.click(button("Save"));
+    await screen.findByText(`Lemon was set to ${amount}.`);
+    await user.click(screen.getAllByRole("button", { name: "Undo" })[0]);
+    await waitFor(async () =>
+      expect(await row("Lemon")).not.toHaveTextContent(`Lemon ${amount}`),
+    );
+    expect(await row("Lemon")).not.toHaveTextContent("Out");
+    expect(screen.queryByText(/back to|is Out/)).toBeNull();
+  }
+});
+
+/** Beans in two states, whose “None left” for the cooked ones got no answer. */
+async function twoBeans(later: (stocked: Kitchen) => Record<string, unknown>) {
+  const stocked = kitchen(
+    food("Beans", [
+      balance("500", { state: "dry" }),
+      balance("200", { state: "cooked", version: 5, level: 0.1 }),
+    ]),
   );
-  await user.click(button("Save"));
-  await screen.findByText("Lemon is 3 now.");
-  await user.click(button("Undo"));
+  const first = openStock(stocked, {
+    [CHANGE]: (body: Record<string, unknown>) => {
+      stocked.change(body);
+      return lost();
+    },
+  });
+  await first.user.click(await row("Beans"));
+  await first.user.click(button(/^None left.*cooked$/));
+  expect(await screen.findByText(/^It is not certain/)).toHaveTextContent(
+    "Beans was set to 0 g cooked",
+  );
+  first.unmount();
+  openStock(stocked, later(stocked));
+  await screen.findByText("Beans was set to 0 g cooked.");
+  expect(screen.queryByText(/\bOut\b/)).toBeNull();
+}
+
+test("a repeated change says nothing of stock that is not read yet", async () => {
+  const waiting = held();
+  await twoBeans(() => ({ [STOCK]: waiting.route }));
+  expect(screen.getByText("Loading your stock…")).toBeVisible();
+});
+
+test("nor of stock that cannot be read", async () => {
+  await twoBeans(() => ({ [STOCK]: refuse(503, "Busy") }));
+  expect(await screen.findByText("Your stock could not load.")).toBeVisible();
+});
+
+test("a message says nothing of a balance that somebody added since", async () => {
+  const stocked = kitchen(
+    food("Beans", [balance("200", { state: "cooked", version: 5 })]),
+  );
+  const { user } = openStock(stocked);
+  await user.click(await row("Beans"));
+  const { balances } = stocked.now("beans");
+  stocked.set("beans", {
+    balances: [...balances, balance("500", { state: "dry" })],
+  });
+  await user.click(button("None left"));
+  expect(await screen.findByText("Beans was set to 0 g cooked.")).toBeVisible();
+  await waitFor(async () =>
+    expect(await row("Beans")).toHaveTextContent("Beans 500 g dry"),
+  );
+});
+
+test("a reply that comes once more is not what there is now", async () => {
+  const stocked = kitchen(soy());
+  const first = openStock(stocked, {
+    [CHANGE]: (body: Record<string, unknown>) => {
+      stocked.change(body);
+      return lost();
+    },
+  });
+  await first.user.click(await row("Soy sauce"));
+  await first.user.click(level("Full"));
+  await screen.findByText(/^It is not certain/);
+  first.unmount();
+  stocked.set("soy-sauce", { balances: [presence("out", { version: 9 })] });
+  openStock(stocked);
+  expect(await screen.findByText("Soy sauce was set to Full.")).toBeVisible();
+  expect(await row("Soy sauce")).toHaveTextContent("Soy sauce Out");
+});
+
+test("a level that needs a count is not filled in", async () => {
+  const { user } = openStock(
+    kitchen(food("Soy sauce", [presence("half", { stale: 1 })])),
+  );
+  await user.click(await row("Soy sauce"));
+  await user.click(screen.getByText("Exact change"));
+  expect(screen.getByLabelText("Level")).toHaveValue("");
+  expect(button("Save change")).toBeDisabled();
+});
+
+test("an entry for stock that needs a count by now says so", async () => {
+  const stocked = kitchen(butter());
+  const first = openStock(stocked);
+  await first.user.click(await row("Butter"));
+  await first.user.type(screen.getByLabelText("How much"), "250");
+  first.unmount();
+  stocked.set("butter", {
+    balances: [balance("600", { version: 4, stale: 1, level: null })],
+  });
+  const { user } = openStock(stocked);
+  await user.click(await row("Butter"));
   expect(
-    await screen.findByText("The change to Lemon was taken back."),
+    screen.getByText(/was changed meanwhile, so this was not saved/),
+  ).toHaveTextContent("There is stock that needs a count now.");
+});
+
+test("an Undo that was left before its answer is not certain", async () => {
+  const stocked = kitchen(soy());
+  const waiting = held();
+  const { user } = openStock(stocked, {
+    [CHANGE]: inTurn(stocked.change, waiting.route),
+  });
+  await user.click(await row("Soy sauce"));
+  await user.click(level("Full"));
+  await screen.findByText("Soy sauce was set to Full.");
+  await user.click(button("Undo"));
+  await user.click(screen.getByRole("link", { name: "Shopping" }));
+  await waiting.answer(lost);
+  expect(
+    await screen.findByText(
+      "It is not certain that the change to Soy sauce was taken back. Stock says more.",
+    ),
   ).toBeVisible();
 });
 
@@ -232,7 +360,7 @@ test("nothing reads as saved before the reply", async () => {
   await user.click(await row("Butter"));
   expect(screen.getByLabelText("How much")).toBeEnabled();
   await waiting.answer(stocked.change);
-  expect(await screen.findByText("Soy sauce is Full now.")).toBeVisible();
+  expect(await screen.findByText("Soy sauce was set to Full.")).toBeVisible();
   expect(await row("Butter")).toHaveTextContent("Butter 600 g");
 });
 
@@ -241,7 +369,7 @@ test("a refused Undo", async () => {
   const { user } = openStock(stocked);
   await user.click(await row("Soy sauce"));
   await user.click(level("Full"));
-  await screen.findByText("Soy sauce is Full now.");
+  await screen.findByText("Soy sauce was set to Full.");
   stocked.set("soy-sauce", { balances: [presence("out", { version: 5 })] });
   await user.click(button("Undo"));
   expect(await screen.findByText(/^Soy sauce was not undone/)).toBeVisible();
@@ -261,7 +389,7 @@ test("a conflict keeps the choice", async () => {
   expect(level("Full")).toHaveAttribute("aria-pressed", "true");
   expect(await row("Soy sauce")).toHaveTextContent("Soy sauce Out");
   await user.click(button("Set to Full"));
-  expect(await screen.findByText("Soy sauce is Full now.")).toBeVisible();
+  expect(await screen.findByText("Soy sauce was set to Full.")).toBeVisible();
   expect(sent(calls, CHANGE).map(({ body }) => body.version)).toEqual([3, 4]);
   expect(screen.queryByRole("button", { name: "Set to Full" })).toBeNull();
   // “Buy soon” can be as old as the level that was pressed on.
@@ -282,7 +410,7 @@ test("a typed amount stays in a conflict too", async () => {
   expect(await screen.findByText(/There is 200 g now\./)).toBeVisible();
   expect(screen.getByLabelText("How much")).toHaveValue("500");
   await user.click(button("Set to 500 g"));
-  expect(await screen.findByText("Butter is 500 g now.")).toBeVisible();
+  expect(await screen.findByText("Butter was set to 500 g.")).toBeVisible();
   expect(screen.getByLabelText("How much")).toHaveValue("");
   expect(sent(calls, CHANGE).map(({ body }) => body.version)).toEqual([3, 7]);
 });
@@ -337,7 +465,7 @@ test("a lost reply is sent again unchanged", async () => {
     expect(await row("Butter")).toHaveTextContent("1100 g"),
   );
   await user.click(await screen.findByRole("button", { name: "Try again" }));
-  expect(await screen.findByText("Butter is 1100 g now.")).toBeVisible();
+  expect(await screen.findByText("Butter was set to 1100 g.")).toBeVisible();
   expect(stocked.now("butter").balances[0].value).toBe("1100");
   expect(stocked.history).toHaveLength(1);
   const bodies = sent(calls, CHANGE).map(({ body }) => body);
@@ -359,7 +487,7 @@ test("a lost reply survives leaving the page and a reload", async () => {
   const sentFirst = sent(first.calls, CHANGE)[0].body;
   first.unmount();
   const { calls } = openStock(stocked);
-  expect(await screen.findByText("Soy sauce is Out now.")).toBeVisible();
+  expect(await screen.findByText("Soy sauce was set to Out.")).toBeVisible();
   expect(sent(calls, CHANGE).map(({ body }) => body)).toEqual([sentFirst]);
   expect(stocked.history).toHaveLength(1);
   expect(screen.queryByText("Not saved yet")).toBeNull();
@@ -400,7 +528,7 @@ test("a kept entry on stock that changed", async () => {
   expect(screen.getByText(/There is 90 g now\./)).toBeVisible();
   expect(sent(calls, CHANGE)).toEqual([]);
   await user.click(button("Set to 250 g"));
-  expect(await screen.findByText("Butter is 250 g now.")).toBeVisible();
+  expect(await screen.findByText("Butter was set to 250 g.")).toBeVisible();
 });
 
 test("signing out removes what this tab kept", async () => {
@@ -460,7 +588,7 @@ test("none, one and several balances", async () => {
   await user.type(screen.getByLabelText("How much"), "6");
   await user.selectOptions(count("Egg").getByLabelText("Unit"), "pieces");
   await user.click(button("Save"));
-  expect(await screen.findByText("Egg is 6 now.")).toBeVisible();
+  expect(await screen.findByText("Egg was set to 6.")).toBeVisible();
   await user.click(await row("Oats"));
   expect(count("Oats").getByLabelText("Unit")).toHaveValue("g");
   await user.click(await row("Milk"));
@@ -473,7 +601,7 @@ test("none, one and several balances", async () => {
     screen.getByRole("form", { name: "Count Beans, dry" }),
   ).toHaveTextContent("500 g dry");
   await user.click(within(cooked).getByRole("button", { name: /^None left/ }));
-  expect(await screen.findByText("Beans: none left cooked.")).toBeVisible();
+  expect(await screen.findByText("Beans was set to 0 g cooked.")).toBeVisible();
   expect(sent(calls, CHANGE)[1].body).toMatchObject({
     action: "recalibrate",
     amount: "0",
@@ -535,7 +663,7 @@ test("an exact change, with every field of the old form", async () => {
   await user.type(screen.getByLabelText("Food state"), "soft");
   await user.type(screen.getByLabelText("Package"), "400 g tub");
   await user.click(button("Save change"));
-  await screen.findByText("Butter is About 400 g soft (400 g tub) now.");
+  await screen.findByText("Butter was set to about 400 g soft (400 g tub).");
   expect(sent(calls, CHANGE)[0].body).toMatchObject({
     action: "recalibrate",
     amount: "400",
@@ -600,7 +728,7 @@ test("parts of a package that is remembered", async () => {
     "Remembered package size changed.",
   );
   await user.click(button("Three quarters package"));
-  expect(await screen.findByText("Oats is 375 g now.")).toBeVisible();
+  expect(await screen.findByText("Oats was set to 375 g.")).toBeVisible();
   expect(sent(calls, "POST /stock/recalibrate-package")[1].body).toEqual({
     operation_id: expect.any(String),
     food_id: "oats",
@@ -632,14 +760,14 @@ test("a part of a package keeps what was filled in", async () => {
   await user.type(screen.getByLabelText("Reason"), "Spilled");
   await user.click(screen.getByLabelText("This is an estimate"));
   await user.click(button("Half package"));
-  expect(await screen.findByText("Oats is 250 g now.")).toBeVisible();
+  expect(await screen.findByText("Oats was set to 250 g.")).toBeVisible();
   expect(screen.getByLabelText("Reason")).toHaveValue("Spilled");
   expect(screen.getByLabelText("This is an estimate")).toBeChecked();
   // It fits the stock that the press made, so nothing was changed meanwhile.
   expect(screen.queryByText(/was changed meanwhile/)).toBeNull();
   await user.type(screen.getByLabelText("Amount"), "240");
   await user.click(button("Save change"));
-  await screen.findByText("Oats is About 240 g now.");
+  await screen.findByText("Oats was set to about 240 g.");
   expect(sent(calls, CHANGE)[0].body).toMatchObject({
     reason: "Spilled",
     estimated: true,
@@ -654,7 +782,7 @@ test("Exact change stays open after a save and after Discard", async () => {
   const part = screen.getByText("Exact change").closest("details")!;
   await user.type(screen.getByLabelText("Amount"), "400");
   await user.click(button("Save change"));
-  await screen.findByText("Butter is 400 g now.");
+  await screen.findByText("Butter was set to 400 g.");
   expect(part).toHaveAttribute("open");
   await user.type(screen.getByLabelText("Amount"), "300");
   await user.click(button("Discard"));
@@ -682,6 +810,26 @@ test("tracking waits for a change that has no answer", async () => {
   expect(
     screen.getByText("Another change of it has no answer yet."),
   ).toBeVisible();
+});
+
+test("a food whose own setting goes is no exception to itself", async () => {
+  const { user } = openStock(kitchen(butter()), {
+    [PREVIEW]: {
+      preview_digest: "one",
+      current: "quantity",
+      affected: [
+        affected("Butter", { next_mode: "quantity", overridden: true }),
+      ],
+    },
+  });
+  await user.click(await row("Butter"));
+  await user.click(screen.getByText("How it is tracked"));
+  await user.click(await screen.findByLabelText("As its kind of food"));
+  await user.click(button("Show what changes"));
+  expect(
+    await screen.findByText("No food is tracked another way after this."),
+  ).toBeVisible();
+  expect(screen.queryByText(/a setting of their own/)).toBeNull();
 });
 
 test("a food that has an amount shows what is lost before it is tracked", async () => {
@@ -764,6 +912,16 @@ test("history and its Undo", async () => {
           id: "six",
           reason: "Ran out in cook 2cbd6812-adc2-47e0-a253-8c66c23c5ea4",
         }),
+        // The server says 0 before a first count, and nobody knew that.
+        entry({
+          id: "seven",
+          action: "recalibrate",
+          before_value: "0",
+          after_value: "9",
+          estimated: 0,
+          version: 1,
+          reason: "",
+        }),
       ],
     },
     [CHANGE]: refuse(409, "A later check protects this balance"),
@@ -784,7 +942,9 @@ test("history and its Undo", async () => {
   );
   expect(
     lines.map((each) => within(each).queryAllByRole("button").length),
-  ).toEqual([1, 0, 0, 0, 0, 1]);
+  ).toEqual([1, 0, 0, 0, 0, 1, 1]);
+  expect(lines[6]).toHaveTextContent(/9 g/);
+  expect(lines[6]).not.toHaveTextContent("→");
   // The ID of a cook is only for dev mode.
   expect(lines[5]).toHaveTextContent(/ · Ran out in cookUndo/);
   await user.click(within(lines[0]).getByRole("button", { name: /^Undo/ }));
@@ -975,7 +1135,7 @@ test("a new food goes on where it stopped", async () => {
   // One press saves how to track it, because there is nothing to lose.
   await user.click(button("By level"));
   await user.click(await screen.findByRole("button", { name: "Plenty" }));
-  expect(await screen.findByText("scallions is Plenty now.")).toBeVisible();
+  expect(await screen.findByText("scallions was set to Plenty.")).toBeVisible();
   expect(sent(calls, SETTINGS)).toHaveLength(1);
 });
 
@@ -1010,7 +1170,7 @@ test("a food keeps its place until the page, the chip or the search is another",
   const { user } = openStock(stocked);
   await user.click(await row("Basil"));
   await user.click(level("Full"));
-  await screen.findByText("Basil is Full now.");
+  await screen.findByText("Basil was set to Full.");
   stocked.set("truffle", { recorded: true, balances: [balance("1")] });
   stocked.set("salt", { balances: [presence("out", { version: 2 })] });
   await user.click(await row("Basil"));
@@ -1065,21 +1225,51 @@ test("foods with plenty left keep their place too", async () => {
   expect(await rows()).toEqual(order);
 });
 
-test("a food that gets its first stock is not said to have none", async () => {
-  const stocked = kitchen(
-    food("Dragon fruit", [], { mode: "presence" }),
-    food("Dragon roll"),
+test.each([
+  ["Plenty", "Dragon fruit Plenty"],
+  ["Out", "Dragon fruit Out"],
+])(
+  "a food that gets its first level, %s, is said to have no more than that",
+  async (chosen, shows) => {
+    const stocked = kitchen(
+      food("Dragon fruit", [], { mode: "presence" }),
+      food("Dragon roll"),
+    );
+    const { user } = openStock(stocked);
+    await user.type(await screen.findByRole("searchbox"), "dragon");
+    const where = await screen.findByText(
+      "The foods with a name like that are below.",
+    );
+    await user.click(await row("Dragon fruit"));
+    await user.click(level(chosen));
+    await screen.findByText(`Dragon fruit was set to ${chosen}.`);
+    expect(where).toBeVisible();
+    expect(await row("Dragon fruit")).toHaveTextContent(shows);
+    expect(await rows("Other foods")).toEqual(["Dragon fruit", "Dragon roll"]);
+    expect(screen.queryByText(/in stock, below|Nothing in your/)).toBeNull();
+  },
+);
+
+test("a search says where the names are, and nothing of their stock", async () => {
+  const many = Array.from({ length: 25 }, (_, i) =>
+    food(`Kiwi ${String(i).padStart(2, "0")}`),
   );
+  const stocked = kitchen(...many, food("Water", [], { mode: "always" }));
   const { user } = openStock(stocked);
-  await user.type(await screen.findByRole("searchbox"), "dragon");
-  await screen.findByText("Nothing in your stock has a name like that.");
-  await user.click(await row("Dragon fruit"));
-  await user.click(level("Plenty"));
-  await screen.findByText("Dragon fruit is Plenty now.");
-  expect(screen.getByText("Now in stock, below: Dragon fruit.")).toBeVisible();
-  expect(screen.queryByText(/^Nothing in your stock/)).toBeNull();
-  expect(await rows("Other foods")).toEqual(["Dragon fruit", "Dragon roll"]);
-  expect(screen.queryByText("Not in stock")).toBeNull();
+  const box = await screen.findByRole("searchbox");
+  const below = "The foods with a name like that are below.";
+  await user.type(box, "water");
+  expect(await screen.findByText(below)).toBeVisible();
+  expect(await row("Water")).toHaveTextContent("Water Always on hand");
+  await user.clear(box);
+  await user.type(box, "kiwi");
+  // Behind “Show 5 more”.
+  stocked.set("kiwi-24", { recorded: true, balances: [balance("3")] });
+  await comesBackAfterAWhile(stocked);
+  expect(screen.getByText(below)).toBeVisible();
+  await user.clear(box);
+  await user.type(box, "scallions");
+  expect(screen.getByText("No food is listed under that name.")).toBeVisible();
 });
 
 test("a food whose only count is taken back shows once", async () => {
@@ -1091,7 +1281,7 @@ test("a food whose only count is taken back shows once", async () => {
   await user.type(await screen.findByRole("searchbox"), "dragon");
   await user.click(await row("Dragon fruit"));
   await user.click(level("Out"));
-  await screen.findByText("Dragon fruit is Out now.");
+  await screen.findByText("Dragon fruit was set to Out.");
   stocked.set("dragon-fruit", { recorded: false, balances: [] });
   await comesBackAfterAWhile(stocked);
   await waitFor(async () =>
@@ -1111,7 +1301,7 @@ test("“Look” finds a food that the search or a chip hides", async () => {
   await user.type(box, "egg");
   await look();
   expect(await row("Butter")).toHaveAttribute("aria-expanded", "true");
-  expect(await row("Butter")).toHaveFocus();
+  await waitFor(async () => expect(await row("Butter")).toHaveFocus());
   expect(screen.getByLabelText("How much")).toHaveValue("250");
   await user.click(await row("Butter"));
   await user.click(button(/^Dairy/));
@@ -1411,6 +1601,9 @@ test("an Undo without an answer is not certain, and is repeated unchanged", asyn
     await screen.findByText(/not certain that Egg was taken off the list/),
   ).toBeVisible();
   expect(button("Add Egg")).toBeDisabled();
+  // Nothing is on its way, and it is not on the list either.
+  expect(button("Add all to Shopping")).toBeDisabled();
+  expect(screen.queryByText("Saving…")).toBeNull();
   await user.click(button("Try again"));
   await waitFor(() => expect(button("Add Egg")).toBeEnabled());
   const [one, two] = calls.filter(({ method }) => method === "DELETE");
@@ -1508,7 +1701,7 @@ test("a food on the list stays, but its old reason goes with a correction", asyn
     within(await list()).getByRole("button", { name: /^Rice / }),
   );
   await user.type(screen.getByLabelText("How much"), "900{Enter}");
-  await screen.findByText("Rice is 900 g now.");
+  await screen.findByText("Rice was set to 900 g.");
   await waitFor(async () =>
     expect(await soonRow("Rice")).not.toHaveTextContent("Checking"),
   );
@@ -1553,7 +1746,7 @@ test("offers are not read while an Undo is on its way", async () => {
   expect(await screen.findByText("Taking off…")).toBeVisible();
   await user.click(await row("Soy sauce"));
   await user.click(level("Full"));
-  await screen.findByText("Soy sauce is Full now.");
+  await screen.findByText("Soy sauce was set to Full.");
   expect(reads()).toBe(1);
   await taken.answer(() => {
     shop.take("egg-0-0");
@@ -1596,7 +1789,7 @@ test("a late reply from an earlier visit takes nothing that was typed since", as
   await user.click(screen.getByRole("link", { name: "Settings" }));
   await user.click(screen.getByRole("link", { name: "Stock" }));
   // This visit sends the same again, and that is answered first.
-  await screen.findByText("Butter is 20 g now.");
+  await screen.findByText("Butter was set to 20 g.");
   await user.click(screen.getByRole("button", { name: /^Show 1 more/ }));
   await user.click(await row("Butter"));
   await user.type(screen.getByLabelText("How much"), "77");
@@ -1614,13 +1807,13 @@ test("“None left” and an untouched exact change stay in a conflict", async (
   await user.click(button("None left"));
   expect(await screen.findByText(/There is 200 g now\./)).toBeVisible();
   await user.click(button("Set to 0 g"));
-  expect(await screen.findByText("Butter is Out now.")).toBeVisible();
+  expect(await screen.findByText("Butter was set to 0 g.")).toBeVisible();
   await user.click(await row("Soy sauce"));
   await user.click(screen.getByText("Exact change"));
   stocked.set("soy-sauce", { balances: [presence("low", { version: 9 })] });
   await user.click(button("Save change"));
   await user.click(await screen.findByRole("button", { name: "Set to Half" }));
-  expect(await screen.findByText("Soy sauce is Half now.")).toBeVisible();
+  expect(await screen.findByText("Soy sauce was set to Half.")).toBeVisible();
 });
 
 test("one balance needs no words about itself", async () => {
@@ -1688,14 +1881,14 @@ test("an Undo that has to wait says so and can be pressed again", async () => {
   });
   await user.click(await row("Soy sauce"));
   await user.click(level("Full"));
-  await screen.findByText("Soy sauce is Full now.");
+  await screen.findByText("Soy sauce was set to Full.");
   await user.click(level("Out"));
   await user.click(button("Undo"));
   expect(
     await screen.findByText(/^Soy sauce was not undone yet/),
   ).toBeVisible();
   await waiting.answer(stocked.change);
-  expect(await screen.findByText("Soy sauce is Out now.")).toBeVisible();
+  expect(await screen.findByText("Soy sauce was set to Out.")).toBeVisible();
 });
 
 test("a confirmed level stays on screen whatever read is dropped", async () => {
@@ -1711,7 +1904,7 @@ test("a confirmed level stays on screen whatever read is dropped", async () => {
   for (const name of names) {
     await user.click(await row(name));
     await user.click(level("Out"));
-    await screen.findByText(name + " is Out now.");
+    await screen.findByText(name + " was set to Out.");
   }
   await second.answer(read);
   for (const name of names)
@@ -1822,7 +2015,7 @@ test("an Undo while a refused change is read again is sent", async () => {
   });
   await user.click(await row("Soy sauce"));
   await user.click(level("Full"));
-  await screen.findByText("Soy sauce is Full now.");
+  await screen.findByText("Soy sauce was set to Full.");
   await waitFor(() => expect(sent(calls, STOCK)).toHaveLength(2));
   stocked.set("soy-sauce", { balances: [presence("low", { version: 9 })] });
   await user.click(level("Out"));

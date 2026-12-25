@@ -6925,7 +6925,7 @@ export interface components {
             id: string;
             /**
              * Needs Count
-             * @description Sent when an undo gave back stock that nobody counted.
+             * @description Sent when nobody counted what an undo left.
              */
             needs_count?: boolean;
             /** State */
@@ -9129,7 +9129,7 @@ export interface components {
             id: string;
             /**
              * Needs Count
-             * @description Sent when an undo gave back stock that nobody counted.
+             * @description Sent when nobody counted what an undo left.
              */
             needs_count?: boolean;
             /** State */

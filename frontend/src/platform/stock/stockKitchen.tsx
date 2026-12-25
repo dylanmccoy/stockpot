@@ -101,14 +101,27 @@ export function kitchen(...start: StockedFood[]) {
         : body.action === "add"
           ? String(Number(held?.value ?? 0) + Number(body.amount))
           : String(body.amount);
+    // Whether nothing that was said of the food still counts once this is undone.
+    const nothing =
+      !!undone &&
+      !start.find((each) => each.id === id)?.recorded &&
+      !history.some(
+        (each) =>
+          each.food_id === id &&
+          each !== undone &&
+          !each.reverse_id &&
+          !history.some(({ reverse_id }) => reverse_id === each.id),
+      );
+    const unsure = undone?.was?.stale || (nothing && value === "0");
     const next = put(id, {
       ...balance(value, { level: mode === "presence" ? null : 1 }),
       ...place,
       food_id: id,
       estimated: Number(!!body.estimated),
       version: (held?.version ?? 0) + 1,
-      ...(undone?.was?.stale && { stale: 1, level: null }),
+      ...(unsure && { stale: 1, level: null }),
     });
+    if (nothing) foods.set(id, { ...now(id), recorded: false });
     const reply = {
       id: "change-" + (history.length + 1),
       value,

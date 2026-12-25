@@ -99,8 +99,8 @@ def install(app, authenticate, engine):
                 level = fullness.get((row["food_id"], row["unit"], row["state"], row["basis"]))
                 return None if level is None else float(level)
 
-            recorded = {food_redirects.resolve(tracking.redirects, entry["food_id"])
-                        for change in stock.standing_changes(c, h) for entry in change if entry["action"] != "mode"}
+            counted = stock.counted_foods(c, h, tracking.redirects)
+            recorded = {food for food, _ in counted}
             for row in balances:
                 held.setdefault(row["food_id"], []).append(row)
             for (food, *_), row in sorted(groceries.defaults(c, h).items()):
@@ -112,6 +112,8 @@ def install(app, authenticate, engine):
                 active = [{**r, "level": level_of(r)} for r in rows if (r["unit"] == "presence") == (mode == "presence")]
                 if mode not in ("quantity", "presence"):
                     active = []
+                if mode == "quantity" and (food["id"], mode) not in counted:
+                    active = [{**r, "level": None, "stale": 1} if r["value"] == "0" else r for r in active]
                 current = [r for r in active if not r["stale"]]
                 if mode == "quantity":
                     states = {"available" if Fraction(r["value"]) > 0 else "out" for r in current}

@@ -89,39 +89,30 @@ export function lookOf({
     return known.length < balances.length
       ? { words: NEEDS_COUNT, part: null }
       : { words: LEVELS.out, part: 0 };
-  const others = balances.length - (known.length - held.length) - 1;
+  const more = held.length - 1;
+  const unsure = balances.length - known.length;
   return {
-    words: balanceWords(held[0]) + (others ? ` +${others} more` : ""),
+    words:
+      balanceWords(held[0]) +
+      (more ? ` +${more} more` : "") +
+      (unsure ? `, ${unsure} ${unsure > 1 ? "need" : "needs"} a count` : ""),
     part: held[0].level,
   };
 }
 
 /**
- * What a message says once a balance is confirmed. A food is only out if none of its `others` can
- * have something. `first` is for an undo after which nothing is recorded.
+ * What a message says that a change did. The reply knows one balance as the change left it, also
+ * when it is the first reply once more. So only the row says what there is now.
  */
-export function changedWords(
+export const changedWords = (
   name: string,
   now: Pick<
     Reply<"StockChanged">,
-    "value" | "unit" | "state" | "basis" | "estimated" | "needs_count"
+    "value" | "unit" | "state" | "basis" | "estimated"
   >,
-  others: Balance[],
-  { undo = false, first = false } = {},
-) {
-  if (undo && first) return `The change to ${name} was taken back.`;
-  const onlyThis = others.every(({ value, stale }) => value === "0" && !stale);
-  const which =
-    [now.state, now.basis && `(${now.basis})`].filter(Boolean).join(" ") ||
-    "in " + unitName(now.unit);
-  if (undo && now.needs_count)
-    return `${name} needs a count again${onlyThis ? "" : ", " + which}.`;
-  const says = (words: string) =>
-    undo ? `${name} is back to ${words}.` : `${name} is ${words} now.`;
-  if (now.value !== "0") return says(balanceWords(now));
-  if (onlyThis) return says(LEVELS.out);
-  return undo ? says("none left " + which) : `${name}: none left ${which}.`;
-}
+) => `${name} was set to ${balanceWords(now).replace(/^About/, "about")}.`;
+export const undoneWords = (name: string) =>
+  `The change to ${name} was taken back.`;
 
 /** What is left out until someone asks for it. Half by level still shows. */
 export const hasPlenty = (food: StockedFood) =>

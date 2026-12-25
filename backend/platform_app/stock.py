@@ -64,7 +64,7 @@ class StockChanged(TypedDict):
     estimated: bool
     version: int
     alternatives: NotRequired[list[Presence]]
-    needs_count: NotRequired[Annotated[bool, Field(description="Sent when an undo gave back stock that nobody counted.")]]
+    needs_count: NotRequired[Annotated[bool, Field(description="Sent when nobody counted what an undo left.")]]
 
 
 def mutate(engine, actor, payload, action, perform):
@@ -313,7 +313,7 @@ def write(c, actor, p, exact=None, tracking=None, checked=False):
                   estimated=bool(now["estimated"]), version=now["version"])
     if mode == "presence" and p.action == "recalibrate":
         result["alternatives"] = list(get_args(Presence))
-    if waits:
+    if waits or targets and not checked and result["value"] == "0" and (foods[0], mode) not in counted_foods(c, h, redirects):
         result["needs_count"] = True
     return result, entries
 
@@ -757,6 +757,15 @@ def standing_changes(c, household):
     """Every change of the household's stock that still counts, oldest first, with each change of how a food is tracked."""
     rows = execute(c, "SELECT * FROM stock_changes WHERE household_id=:h ORDER BY sequence", h=household).mappings().all()
     return _without_undone_merges(_standing(_brought(rows)))
+
+
+def counted_foods(c, household, redirects):
+    """Each food with a way of tracking in which a change to its stock still counts.
+
+    Without one, a balance of 0 is only what an undo left. Nobody said that the food is out.
+    """
+    return {(food_redirects.resolve(redirects, entry["food_id"]), entry["mode"])
+            for change in standing_changes(c, household) for entry in change if entry["action"] != "mode"}
 
 
 def _without_undone_merges(changes):

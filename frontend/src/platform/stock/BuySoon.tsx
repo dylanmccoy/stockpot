@@ -217,6 +217,9 @@ export function BuySoon({
   const free = rows.filter(({ food }) => stateOf(food.id) === "free");
   const unsure = rows.some(({ food }) => stateOf(food.id) === "unsure");
   const listing = rows.some(({ food }) => stateOf(food.id) !== "listed");
+  const moving = rows.some(({ food }) =>
+    ["adding", "taking off"].includes(stateOf(food.id)),
+  );
   const off = rows.filter(({ food }) => stateOf(food.id) === "unsure off");
   const lined = rows.some(
     (row) =>
@@ -243,13 +246,13 @@ export function BuySoon({
         {rows.length > 0 && (
           <Button
             disabled={!free.length && !unsure}
-            busy={!free.length && !unsure && listing && "Saving…"}
+            busy={!free.length && !unsure && moving && "Saving…"}
             onClick={() => {
               if (free.length) add(free.map(({ food }) => food));
               else repeat();
             }}
           >
-            {free.length || unsure ? "Add all to Shopping" : "All on the list"}
+            {listing ? "Add all to Shopping" : "All on the list"}
           </Button>
         )}
       </div>

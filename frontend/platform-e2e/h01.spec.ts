@@ -366,18 +366,18 @@ test("a busy save keeps the edits and is sent again", async ({ page }) => {
     await saveChange(page).click();
   };
   await count("600");
-  await expect(page.getByText("Butter is 600 g now.")).toBeVisible();
+  await expect(page.getByText("Butter was set to 600 g.")).toBeVisible();
   await expect(historyLine(page, "Counted 600")).toBeVisible();
   await busyOnce("/stock/change");
   await count("450");
   await expect(page.getByRole("alert")).toHaveText(message);
-  await expect(page.getByText("Butter is 450 g now.")).toHaveCount(0);
+  await expect(page.getByText("Butter was set to 450 g.")).toHaveCount(0);
   await expect(butter).toContainText("600 g");
   await expect(historyLine(page, "Counted 450")).toHaveCount(0);
   await expect(page.getByLabel("Amount", { exact: true })).toHaveValue("450");
   await page.screenshot({ path: shots + "busy.png", fullPage: true });
   await button(page, "Try again").click();
-  await expect(page.getByText("Butter is 450 g now.")).toBeVisible();
+  await expect(page.getByText("Butter was set to 450 g.")).toBeVisible();
   await expect(butter).toContainText("450 g");
 });
 

@@ -276,7 +276,7 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   );
   await fillExact(page, "Removed", "454", "Used the bag", pressEnter);
   await pressEnter(saveChange(page));
-  await expect(page.getByText("Wheat flour is Out now.")).toBeVisible();
+  await expect(page.getByText("Wheat flour was set to Out.")).toBeVisible();
   const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();

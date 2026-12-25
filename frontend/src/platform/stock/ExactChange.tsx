@@ -42,6 +42,7 @@ export function ExactChange(fix: Fix) {
   const place: Place = byLevel
     ? { unit: "presence", state: "", basis: "" }
     : (balance ?? remembered ?? { unit: "", state: "", basis: "" });
+  const levelled = levelBalance(food);
   const start: Exact = {
     action: "recalibrate",
     amount: "",
@@ -49,7 +50,7 @@ export function ExactChange(fix: Fix) {
     unit: place.unit,
     state: place.state,
     basis: place.basis,
-    level: (levelBalance(food)?.value ?? "") as Exact["level"],
+    level: (levelled?.stale ? "" : (levelled?.value ?? "")) as Exact["level"],
     estimated: false,
     reason: "",
   };
