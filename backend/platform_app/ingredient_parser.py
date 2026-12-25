@@ -350,7 +350,7 @@ def _or_so(parts):
 
 
 def _measured_food(choice: Choice | None, length=None) -> TypeGuard[Choice]:
-    """Whether this part of a line states an amount and a whole food of its own. "2 slices" and "2 tbsp juice" do not."""
+    """Whether this part of a line states an amount and a whole food of its own. "2 slices" does not."""
     return bool(choice and (length or choice.amount.kind == "measured") and choice.food[0].isalpha() and names_food(choice.food)
                 and not re.search(r"\d|\b(?:per|apiece|reserved)\b", choice.food, re.I))
 
@@ -372,6 +372,9 @@ def _each_measured(text):
         try:
             choice = _choice(named)
         except PartRead:
+            return None
+        # "And a small piece for garnishing" is more of the first food.
+        if choice and choice.purpose and choice.food.casefold() in NOT_BY_ITSELF and not re.match(r"\W*\d", named):
             return None
         if not _measured_food(choice, length) or length and re.fullmatch(_CUTS, choice.food, re.I) or any(ANOTHER.search(segment) for segment in rest):
             return None

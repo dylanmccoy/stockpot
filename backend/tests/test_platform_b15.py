@@ -205,13 +205,14 @@ def test_what_a_remark_becomes():
 @pytest.mark.parametrize("line,food,left", [
     ("1 cup pasta, plus 1 cup cooking water", ("pasta", "1", "cup"), "plus 1 cup cooking water"),
     ("1 cup oat milk, plus 2 tbsp lukewarm", ("oat milk", "1", "cup"), "plus 2 tbsp lukewarm"),
+    ("1 cup moonroot, and a small piece for garnishing", ("moonroot", "1", "cup"), "and a small piece for garnishing"),
     ("1 lemon, plus 1 tbsp zest", ("lemon", "1", None), "plus 1 tbsp zest")])
 def test_what_is_no_food_of_its_own_stays_unread(line, food, left):
     assert said(line) == ([[food]], [left])
 
 
 @pytest.mark.parametrize("line,first,second", [
-    ("3 eggs and 2 yolks", ("eggs", "3", None), ("yolks", "2", None)), ("1 lemon and 1 tbsp zest", ("lemon", "1", None), ("zest", "1", "tbsp"))])
+    ("3 eggs and 2 yolks", ("eggs", "3", None), ("yolks", "2", None)), ("3 eggs and 2 yolks for brushing", ("eggs", "3", None), ("yolks", "2", None)), ("1 lemon and 1 tbsp zest", ("lemon", "1", None), ("zest", "1", "tbsp"))])
 def test_a_part_after_and_is_still_a_second_food(line, first, second):
     assert said(line) == ([[first], [second]], [])
 
@@ -237,9 +238,12 @@ def test_a_remark_counts_once_at_twice_the_size(alice):
     made = written(alice, "Dish", SUM)
     planned = plan(alice, made, "2")
     assert [(term["value"], term["unit"]) for term in planned["requirements"][0]["choice"]["amount"]["sum"]] == [("200", "g"), ("400", "g")]
+    assert planned["requirements"][0]["display"] == "200 g + 400 g"  # As the print has it.
     assert items(alice, made, "2") == [("Butter", "500", "g", "missing")]
     other = recipe(alice, "Two foods", {"title": "Two foods", "ingredients": [{"text": TWO}]})
-    chosen = [each["choice"]["amount"] for each in plan(alice, other, "2")["requirements"]]
+    needs = plan(alice, other, "2")["requirements"]
+    chosen = [each["choice"]["amount"] for each in needs]
+    assert [each["display"] for each in needs] == ["2 lb", "4 cups"]
     assert [(each["value"], each["unit"]) for each in chosen] == [("2", "lb"), ("4", "cup")]
     assert len(plan(alice, other, "2")["stock_check"]["rows"]) == 2
 
