@@ -147,6 +147,10 @@ test("a size, a package and “to taste” say nothing", () => {
   expect(read(line("salt, to taste", [[taste]]), [at("3")], "3")).toBe(
     "salt, to taste",
   );
+  const tins = line("2 x 400g tins tomatoes", [
+    [{ food: "x 400g tins tomatoes", amount: amount("2") }],
+  ]);
+  expect(read(tins, [at("2")], "2")).toBe("*4* x 400g tins tomatoes");
   const onion = line("1 onion, cut into 1 inch pieces", [
     [{ amount: amount("1"), preparation: ["cut into 1 inch pieces"] }],
   ]);
@@ -162,6 +166,37 @@ test("a size, a package and “to taste” say nothing", () => {
   expect(read(line("2 steaks, 200 g each", [[each]]), [at("2")], "2")).toBe(
     "*4* steaks, 200 g each",
   );
+});
+
+test("the size of a crust is no amount", () => {
+  // The server reads each of these as that many pieces.
+  const sized = (text: string, value: string) =>
+    read(line(text, [[{ amount: amount(value) }]]), [at("2")], "2");
+  expect(sized("9-inch pie crust", "9")).toBe("[9-inch pie crust]");
+  expect(sized("8 inch flour tortillas", "8")).toBe("[8 inch flour tortillas]");
+  expect(sized("1/2-inch piece ginger", "1/2")).toBe("[1/2-inch piece ginger]");
+  expect(sized('9" pie crust', "9")).toBe('[9" pie crust]');
+  expect(sized("2 9-inch pie crusts", "2")).toBe("*4* 9-inch pie crusts");
+});
+
+test.each([
+  ["1 cup (8 fl oz) water", "*2 cups* [(8 fl oz)] water"],
+  ["1 cup (8 fluid ounces) water", "*2 cups* [(8 fluid ounces)] water"],
+  ["1 cup cream (2.4 dl)", "*2 cups* cream [(2.4 dl)]"],
+  ["1 cup sugar/200g", "*2 cups* sugar/[200g]"],
+  [
+    "1 cup milk mixed with 1 tbsp vinegar",
+    "*2 cups* milk mixed with [1 tbsp] vinegar",
+  ],
+  [
+    "1 cup stock dissolved in 1 cup water",
+    "*2 cups* stock dissolved in [1 cup] water",
+  ],
+])("a second amount that nobody read: %s", (text, words) => {
+  // The server takes the rest of the line for a part of the food.
+  const food = text.replace(/^1 cup (\(.*?\) )?/, "");
+  const one = line(text, [[{ food, amount: amount("1", "cup") }]]);
+  expect(read(one, [at("2")], "2")).toBe(words);
 });
 
 test("the same amount in other units scales with it", () => {

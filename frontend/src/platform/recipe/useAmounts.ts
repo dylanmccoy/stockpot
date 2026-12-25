@@ -173,22 +173,26 @@ export function useAmounts({
       const why = (answer: PromiseSettledResult<unknown>) =>
         answer.status === "rejected" ? errorText(answer.reason) : "";
       const got = value(details);
+      const lacks = value(summary);
       const dish = value(previewed)?.plan?.dishes[0] ?? null;
-      const stale = !!got && got.revision_id !== recipe.revision_id;
+      const stale = [got, lacks].some(
+        (each) => !!each && each.revision_id !== recipe.revision_id,
+      );
+      // A recipe at its own servings needs no plan. An archived one gets none.
+      const drawn =
+        planned || !!dish || (!!recipe.archived && sameScale(scale, "1"));
       // The same servings are on screen already, so only the part that failed is missing.
       const again = sameScale(before.scale, scale);
-      if (
-        stale ||
-        (!again && (!got || !value(summary) || (!planned && !dish)))
-      ) {
+      if (stale || (!again && (!got || !lacks || !drawn))) {
         setFailed({ scale, stale });
+        if (stale && again) setShown({ ...before, recipe, cook, attempt });
         ask({ scale: before.scale, by: "cook" });
         return;
       }
       setShown({
         scale,
         steps: got?.step_details ?? before.steps,
-        summary: value(summary),
+        summary: lacks,
         summaryError: why(summary),
         plan: planned ? cook : (dish as CookPlanView | null),
         linked: links ? (value(previewed)?.plan ?? null) : null,

@@ -52,8 +52,12 @@ const UNITS = new Map([
 const plain = (word: string) => word.toLowerCase().replace(/\.$/, "");
 /** What the server calls the unit that a word names, or null when it names none. */
 export const unitNamed = (word: string) => UNITS.get(plain(word)) ?? null;
+/** More words for a weight or a volume that the server does not count in. */
+const OTHER_MEASURE =
+  /^(?:fl(?:uid)?\.?\s*(?:oz|ounces?)|dl|cl|deci\w+|centilit\w+|pts?|qts?|gals?|kilos?|cc)$/;
 /** A weight or a volume, which is an amount wherever it stands. */
-export const isMeasure = (word: string) => MEASURES.has(plain(word));
+export const isMeasure = (word: string) =>
+  MEASURES.has(plain(word)) || OTHER_MEASURE.test(plain(word));
 
 /** “cup” or “cups”, for this many. A word that is no unit stays. */
 export function unitFor(word: string, count: Exact): string {

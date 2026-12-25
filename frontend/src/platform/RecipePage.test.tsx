@@ -399,6 +399,44 @@ test("opens at the plan, and one press goes back", async () => {
   ]);
 });
 
+test("an archived recipe goes back from its plan too", async () => {
+  world.recipe = toast({ archived: true });
+  world.plan = planned("2");
+  const { user } = await open();
+  expect(words("Ingredients")).toEqual(["200 g butter", "400 g bread"]);
+  await user.click(button("Back to 4 servings"));
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("100 g butter"));
+  expect(screen.queryByText(/could not be worked out/)).toBeNull();
+  expect(calls.some(({ path }) => path === "/meals/preview")).toBe(false);
+});
+
+test("a save by someone else never mixes two revisions", async () => {
+  const onReload = vi.fn();
+  const { user } = await open({ onReload });
+  await user.click(button("More servings"));
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("125 g butter"));
+  // The other revision needs saffron, which the lines on this page do not have.
+  world.summary = () => ({ ...lacksButter, revision_id: "rev2" });
+  await user.click(button("Fewer servings"));
+  expect(
+    await screen.findByText(
+      "Someone changed this recipe. This page still shows the earlier one, for 5 servings.",
+    ),
+  ).toBeVisible();
+  expect(strip()).toHaveTextContent("You have everything");
+  await user.click(button("Load the latest recipe"));
+  expect(onReload).toHaveBeenCalled();
+});
+
+test("a recipe that changed while it opened", async () => {
+  const onReload = vi.fn();
+  world.summary = () => ({ ...lacksButter, revision_id: "rev2" });
+  await open({ onReload });
+  expect(screen.queryByRole("region", { name: "What is missing" })).toBeNull();
+  expect(screen.getByText(/^Someone changed this recipe/)).toBeVisible();
+  expect(screen.queryByText(/could not be worked out/)).toBeNull();
+});
+
 test("a late plan", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
@@ -649,6 +687,31 @@ test("a lost reply", async () => {
     .map(({ body }) => body.operation_id);
   expect(ids).toHaveLength(2);
   expect(ids[0]).toBe(ids[1]);
+});
+
+test("kitchen view keeps what a press did", async () => {
+  world.summary = () => lacksButter;
+  let lost = true;
+  adds([item("Butter")]);
+  const answers = world.answer;
+  world.answer = (asked) => {
+    if (lost && asked.path === "/shopping-list/recipes")
+      throw new TypeError("Failed to fetch");
+    return answers(asked);
+  };
+  const { user, again } = await open();
+  await user.click(add());
+  expect(await screen.findByText(/adds nothing twice/)).toBeVisible();
+  lost = false;
+  again({ kitchen: true });
+  expect(screen.queryByRole("region", { name: "What is missing" })).toBeNull();
+  again({ kitchen: false });
+  await user.click(button("Try again"));
+  expect(await screen.findByText("Added Butter")).toBeVisible();
+  const ids = calls
+    .filter(({ path }) => path === "/shopping-list/recipes")
+    .map(({ body }) => body.operation_id);
+  expect(ids).toEqual([ids[0], ids[0]]);
 });
 
 test("a refused Undo", async () => {

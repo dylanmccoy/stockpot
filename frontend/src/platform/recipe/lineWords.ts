@@ -132,18 +132,35 @@ function around(text: string, { start, unitEnd }: Found): [number, number] {
     : [start, unitEnd];
 }
 
-/** The numbers in a choice that are the same at every size: of a package, a piece or how to cut it. */
-function fixedIn(choice: Choice) {
+const LENGTH =
+  /^\s*-?\s*(?:["″”]|(?:inch(?:es)?|[cm]m|centimet(?:er|re)s?)\b)/i;
+/** The server read the size of one piece as how many there are, as in “9-inch pie crust”. */
+function readsSize(text: string, { amount }: Choice) {
+  if (amount.unit && amount.unit !== "unit") return false;
+  const end = amount.value ?? amount.max;
+  if (isNone(end)) return false;
+  const spots = numbersIn(text).filter((each) => same(each.value, exact(end)));
+  return (
+    spots.length > 0 && spots.every((each) => LENGTH.test(text.slice(each.end)))
+  );
+}
+
+/** Whether a number in the words is the size of a package or a piece, which stays at any scale. */
+function sizesOf(text: string, choice: Choice) {
   const sizes: Exact[] = [];
   for (let each = choice.package; each; each = each.package ?? null)
     if (each.value) sizes.push(exact(each.value));
   if (choice.per_item?.value) sizes.push(exact(choice.per_item.value));
-  const words = [
-    ...[choice.food, choice.size, choice.form_constraint, choice.notes],
-    ...(choice.preparation ?? []),
-  ].join(" ");
-  return ({ text, value }: Found) =>
-    sizes.some((size) => same(size, value)) || words.includes(text);
+  return ({ value, end, unit, unitEnd }: Found) => {
+    const [, next = ""] = /^\)?\s*([a-z]+)/i.exec(text.slice(unitEnd)) ?? [];
+    return (
+      sizes.some((size) => same(size, value)) ||
+      // “14-ounce can”, “400g tins”, “200 g each”
+      text.slice(end, unitEnd - unit.length).includes("-") ||
+      next.toLowerCase() === "each" ||
+      (!!unitNamed(next) && !isMeasure(next))
+    );
+  };
 }
 
 /**
@@ -188,6 +205,14 @@ export function lineWords(
             : [amountWords({ ...amount, value: total.scaled })],
         };
   }
+  const size = foods.some(({ choices }) =>
+    choices.some((choice) => readsSize(text, choice)),
+  );
+  if (size)
+    return {
+      parts: [{ text, ...(!ownSize && { kind: "unscaled" }) }],
+      added: [],
+    };
   if (!foods.length) {
     const [said, thing] = NUMBER_WORD.exec(text) ?? [];
     const counts =
@@ -212,7 +237,9 @@ export function lineWords(
       if (at < 0) lost.push(words);
       else unscaled.push([at, at + words.length]);
     }
-    const fixed = foods.flatMap(({ choices }) => choices.map(fixedIn));
+    const sizes = foods.flatMap(({ choices }) =>
+      choices.map((choice) => sizesOf(text, choice)),
+    );
     if (found)
       for (const number of numbersIn(text)) {
         const within = (from: number, to: number) =>
@@ -221,7 +248,7 @@ export function lineWords(
           isMeasure(number.unit) &&
           !found.some(({ from, to }) => within(from, to)) &&
           !unscaled.some(([from, to]) => within(from, to)) &&
-          !fixed.some((holds) => holds(number))
+          !sizes.some((holds) => holds(number))
         )
           unscaled.push(around(text, number));
       }

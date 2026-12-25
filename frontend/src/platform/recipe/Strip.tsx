@@ -59,6 +59,8 @@ export function Strip({
   // Its room is kept from the start, because the answer comes after the page.
   const place =
     "flex min-h-36 flex-wrap items-center gap-3 px-4 py-3 md:min-h-20";
+  // Someone changed the recipe while it opened. The band says so.
+  if (!summary && !loading && !summaryError) return null;
   if (!summary)
     return (
       <Card tone="notice" className={place}>

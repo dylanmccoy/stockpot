@@ -2,9 +2,11 @@ import { exact, FRACTION_GLYPHS, mixed, plus, type Exact } from "./exact";
 
 const GLYPH = `[${Object.keys(FRACTION_GLYPHS).join("")}]`;
 export const FRACTION_SIGN = new RegExp(GLYPH);
+// Not the second half of “80/20”. After a word, as in “1 cup/240 ml”, it is an amount.
+const FREE = `(?<![\\w.,]|[\\d${GLYPH.slice(1)}\\s*/)`;
 const NUMBER = new RegExp(
-  `(?<![\\w.,/])(?:(\\d+)(?:\\s+|\\s*(?=${GLYPH})))?(\\d+/[1-9]\\d*|${GLYPH})(?![\\w/])` +
-    `|(?<![\\w.,/])(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)(?![\\d/]|[.,]\\d)`,
+  `${FREE}(?:(\\d+)(?:\\s+|\\s*(?=${GLYPH})))?(\\d+/[1-9]\\d*|${GLYPH})(?![\\w/])` +
+    `|${FREE}(\\d{1,3}(?:,\\d{3})+|\\d+(?:\\.\\d+)?)(?![\\d/]|[.,]\\d)`,
   "g",
 );
 export type Found = {
@@ -13,7 +15,7 @@ export type Found = {
   end: number;
   text: string;
   value: Exact;
-  /** The word that follows, and where it ends. */
+  /** The word that follows, or “fl oz”, and where it ends. */
   unit: string;
   unitEnd: number;
 };
@@ -23,7 +25,9 @@ export function numbersIn(text: string): Found[] {
     const [all, whole, part, plain] = match;
     const end = match.index + all.length;
     const [, gap = "", unit = ""] =
-      /^(\s*-?\s*)([a-z]+\b\.?)/i.exec(text.slice(end)) ?? [];
+      /^(\s*-?\s*)(fl(?:uid)?\b\.?\s*(?:oz|ounces?)\b\.?|[a-z]+\b\.?)/i.exec(
+        text.slice(end),
+      ) ?? [];
     return {
       start: match.index,
       end,

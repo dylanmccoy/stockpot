@@ -67,7 +67,13 @@ const hideCropped = (page: Page) =>
           box.bottom > top &&
           !shielded(element, picture),
       );
-      if (!behind) picture.dataset.unmeasured = "";
+      if (behind) continue;
+      // With the boxes that hold only the picture, as they are as large as it is.
+      let box: HTMLElement | null = picture;
+      do {
+        box.dataset.unmeasured = "";
+        box = box.parentElement;
+      } while (box?.childElementCount === 1 && !box.textContent);
     }
     const sheet = document.createElement("style");
     sheet.id = "unmeasured";
@@ -106,12 +112,12 @@ const covered = (page: Page, selector: string) =>
       const across = [0.02, 0.25, 0.5, 0.75, 0.98];
       return across.some((x) =>
         across.some((y) => {
-          let box = document.elementFromPoint(
+          // From the top down, through a shade that only dims what is under it.
+          for (const box of document.elementsFromPoint(
             left + (right - left) * x,
             top + (bottom - top) * y,
-          );
-          for (; box && !box.contains(element); box = box.parentElement) {
-            if (element.contains(box)) return false;
+          )) {
+            if (box.contains(element) || element.contains(box)) return false;
             if (getComputedStyle(box).backgroundColor.startsWith("rgb("))
               return true;
           }

@@ -97,10 +97,13 @@ function About({
     return (
       <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1">
         <Problem>
-          The amounts for {say(failed.scale)} could not be worked out. They are
-          still for {say(shown.scale)}.
+          {failed.stale
+            ? `Someone changed this recipe. This page still shows the earlier one, for ${say(shown.scale)}.`
+            : `The amounts for ${say(failed.scale)} could not be worked out. They are still for ${say(shown.scale)}.`}
         </Problem>
-        <Button onClick={retry}>Try again</Button>
+        <Button onClick={retry}>
+          {failed.stale ? "Load the latest recipe" : "Try again"}
+        </Button>
       </div>
     );
   return (

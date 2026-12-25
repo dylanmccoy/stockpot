@@ -493,6 +493,8 @@ export function CookPlanPanel({
       () => draft.start(draft.record!),
     );
     if (!done) return;
+    // Cook could not fill in its scale while the plan was for an earlier revision.
+    if (cook && plan!.revision_id !== plan!.current_revision) setFitting(true);
     await load();
     setMessage("Saved plan discarded. Current recipe defaults loaded.");
   }

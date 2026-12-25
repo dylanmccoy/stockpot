@@ -211,7 +211,10 @@ function Page({
               <b className="font-bold">Last time</b> “{shown.note}”
             </p>
           )}
-          {!kitchen && <Strip recipe={recipe} amounts={amounts} />}
+          {/* It stays, because it knows what the last press put on the list. */}
+          <div hidden={kitchen}>
+            <Strip recipe={recipe} amounts={amounts} />
+          </div>
           {/* Both hold controls, so Tab does not stop at the panel itself. */}
           <TabPanel value="recipe" tabIndex={-1}>
             <div className="grid gap-8">
