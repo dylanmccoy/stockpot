@@ -107,6 +107,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await resume(page);
   await expect(box(page, rest)).not.toBeChecked();
   await press(page, button(page, "Engineering"));
+  await press(page, page.getByRole("article").first().locator("summary"));
   await expect(page.getByText("Small pan").first()).toBeVisible();
   await expect(box(page, melt)).toBeChecked();
   await expect(page.getByText("Plan: 100 g butter").last()).toBeVisible();
@@ -191,7 +192,7 @@ onEachDevice(() => {
       fullPage: true,
     });
     await button(page, "Engineering").tap();
-    await expect(page.getByText("Phase 1")).toBeVisible();
+    await expect(page.getByRole("article", { name: /^Melt/ })).toBeVisible();
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(page.viewportSize()!.width);

@@ -14,6 +14,7 @@ import {
   type CombinedMeal,
   type Part,
 } from "./mealGraph";
+import { Chip } from "./parts/Chip";
 import { MealPrint } from "./MealPrintSheet";
 import { Amounts, PartProse, remarksOf } from "./MealProse";
 import { shareText } from "./MealTotals";
@@ -155,6 +156,7 @@ export function MealView({
   reading,
   serve,
   format,
+  tools = true,
 }: {
   plan: Totals;
   names: Record<string, string>;
@@ -162,6 +164,8 @@ export function MealView({
   /** Whether the dishes end at one serving point. A recipe read alone just ends. */
   serve: boolean;
   format: RecipeFormatName;
+  /** Whether the controls of the diagram show. */
+  tools?: boolean;
 }) {
   const meal = useMemo(
     () =>
@@ -184,6 +188,7 @@ export function MealView({
     reading.selection && known(reading.selection.id) ? reading.selection : null;
   const props = {
     document,
+    tools,
     scaled: meal.scaled,
     notes: meal.notes,
     scope: {
@@ -209,34 +214,40 @@ export function MealView({
           recipe is {traditional ? "shown" : "drawn"}.
         </p>
       )}
-      <Amounts parts={meal.parts} />
-      {drawn && <LayoutSwitch reading={reading} />}
-      <div role="group" aria-label="View" className="layout-switch">
-        {drawn && groups.length > 1 && (
-          <button
-            type="button"
-            aria-pressed={grouped}
-            onClick={() => reading.setGrouped(!grouped)}
-          >
-            {plan.dishes.length > 1 ? "Group dishes" : "Group linked recipes"}
-          </button>
-        )}
-        <button
-          type="button"
-          aria-pressed={reading.availability}
-          onClick={() => reading.setAvailability(!reading.availability)}
-        >
-          Show availability
-        </button>
+      <div data-old>
+        <Amounts parts={meal.parts} />
       </div>
+      {drawn && tools && <LayoutSwitch reading={reading} />}
+      {tools && (
+        <div
+          data-ui
+          role="group"
+          aria-label="View"
+          className="flex flex-wrap gap-2"
+        >
+          {drawn && groups.length > 1 && (
+            <Chip chosen={grouped} onClick={() => reading.setGrouped(!grouped)}>
+              {plan.dishes.length > 1 ? "Group dishes" : "Group linked recipes"}
+            </Chip>
+          )}
+          <Chip
+            chosen={reading.availability}
+            onClick={() => reading.setAvailability(!reading.availability)}
+          >
+            Show availability
+          </Chip>
+        </div>
+      )}
       {stock && <Availability stock={stock} meal={meal} />}
       {drawn && (
         <>
-          <GroupSwitch
-            document={document}
-            reading={reading}
-            label={plan.dishes.length > 1 ? "Dishes" : "Linked recipes"}
-          />
+          {tools && (
+            <GroupSwitch
+              document={document}
+              reading={reading}
+              label={plan.dishes.length > 1 ? "Dishes" : "Linked recipes"}
+            />
+          )}
           <TraceStatus
             document={document}
             reading={{ selection, clearTrace: reading.clearTrace }}
@@ -272,7 +283,7 @@ function Availability({
         dish.dish_id === dish_id && (batch?.batch_id ?? null) === batch_id,
     )?.owner;
   return (
-    <section aria-label="Availability" className="meal-availability">
+    <section data-old aria-label="Availability" className="meal-availability">
       <h4>Availability</h4>
       {stock.overall.map((text) => (
         <p key={text}>{text}</p>
@@ -309,6 +320,7 @@ function WrittenRecipe({
 }) {
   return (
     <article
+      data-old
       className="written-recipe"
       aria-label={"Written recipe: " + part.owner}
     >

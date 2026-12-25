@@ -598,6 +598,11 @@ for (const [device, viewport] of Object.entries(SCREENS))
         await shot(page, `after-${name}-${viewport.width}-${colorScheme}`);
       }
     };
+    await page.goto("/cooking/" + cook.id);
+    await expect(
+      page.getByRole("link", { name: "Finish", exact: true }),
+    ).toBeVisible();
+    await shots("cook-open");
     await open(page, cook.id);
     await shots("finish-unanswered");
     await face(page, "Clean plates").click();
