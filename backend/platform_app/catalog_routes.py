@@ -1,17 +1,71 @@
 """Authenticated catalog HTTP boundary."""
+import json
+from typing import TypedDict
+
 from fastapi import Depends, Query
 
 from platform_app import catalog, food_merge_commit, food_merge_undo, food_redirects, food_split, merge_preview, open_lines, preferences, stock
 from platform_app.database import read_transaction
 from platform_app.groceries import defaults
 from platform_app.lists import capped
-from platform_app.measurement_evidence import list_evidence
+from platform_app.measurement_evidence import AccountingUnit, SavedEvidence, list_evidence
 from platform_app.recipes import execute
-import json
+
+
+# What one food replies. It only documents, as in measurement_evidence.py.
+class HeldFood(TypedDict):
+    unit: str
+    state: str
+    basis: str
+    value: str | None
+    estimated: int
+    stale: int
+
+
+class RecentChange(TypedDict):
+    id: str
+    action: str
+    unit: str
+    after_value: str | None
+    created_at: str
+
+
+class PackageSize(TypedDict):
+    household_id: str
+    food_id: str
+    unit: str
+    state: str
+    basis: str
+    size: str
+    version: int
+
+
+class FoodKnowledge(TypedDict):
+    stock: list[HeldFood]
+    history: list[RecentChange]
+    history_truncated: bool
+    evidence: list[SavedEvidence]
+    accounting: list[AccountingUnit]
+    purchase_defaults: list[PackageSize]
+
+
+class ShownFood(TypedDict):
+    id: str
+    household_id: str | None
+    name: str
+    normalized: str
+    form: str
+    category_id: str | None
+    state: str
+    aliases: list[catalog.FoodName]
+    relations: list[catalog.NamedRelation]
+    recipes: list[catalog.FoodRecipe]
+    merged_from: catalog.FoodName | None
+    knowledge: FoodKnowledge
 
 
 def install(app, authenticate, engine):
-    @app.get("/api/catalog/search")
+    @app.get("/api/catalog/search", responses={200: {"model": catalog.FoodResults}})
     def search(q: str = Query(min_length=1, max_length=300), actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             found = catalog.search(c, actor["household_id"], q, catalog.SEARCH_LIMIT + 1)
@@ -34,7 +88,7 @@ def install(app, authenticate, engine):
         return catalog.mutate(engine, actor, payload, "catalog.food.drafted",
                               lambda c: catalog.create_food(c, actor, payload))
 
-    @app.get("/api/catalog/foods/{identity}")
+    @app.get("/api/catalog/foods/{identity}", responses={200: {"model": ShownFood}})
     def food_detail(identity: str, actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             food = catalog.detail(c, actor["household_id"], identity)

@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from difflib import SequenceMatcher
 import json
 from fractions import Fraction
-from typing import Literal
+from typing import Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -54,6 +54,58 @@ class RelationCreate(Mutation):
     quantity_factor: str | None = Field(default=None, max_length=40)
     requested_unit: str | None = Field(default=None, max_length=80)
     substitute_unit: str | None = Field(default=None, max_length=80)
+
+
+# What the food routes reply. They only document, as in measurement_evidence.py.
+class FoodRelation(TypedDict):
+    id: str
+    household_id: str | None
+    source_id: str
+    target_id: str
+    kind: str
+    note: str
+    quantity_factor: str | None
+    requested_unit: str | None
+    substitute_unit: str | None
+
+
+class OfferedRelation(FoodRelation):
+    target_name: str
+    target_form: str
+
+
+class FoundFood(TypedDict):
+    """`basis` says what matched: its `name`, an `alias`, or how it relates to the food that did."""
+    id: str
+    household_id: str | None
+    name: str
+    normalized: str
+    form: str
+    category_id: str | None
+    state: str
+    score: float
+    basis: str
+    relationships: NotRequired[list[OfferedRelation]]
+
+
+class FoodResults(TypedDict):
+    foods: list[FoundFood]
+    foods_truncated: bool
+
+
+class NamedRelation(FoodRelation):
+    source_name: str
+    target_name: str
+
+
+class FoodName(TypedDict):
+    id: str
+    name: str
+
+
+class FoodRecipe(TypedDict):
+    id: str
+    title: str
 
 
 def visible(connection, table, identity, household):
