@@ -292,6 +292,8 @@ async function readMeal(page: Page, hold: string, fail: boolean) {
 const loading = (page: Page) => page.getByText("The buttons appear when");
 const history = (page: Page) =>
   page.getByRole("button", { name: "History and lifecycle" });
+/** Its text, which holds both of its signs. */
+const PRESSED = "+−⋯ More recipe actions";
 /** The last thing to press on the page, so all that comes late could push it. A press opens it. */
 const rarer = (page: Page) =>
   page.locator("summary").filter({ hasText: "More recipe actions" });
@@ -406,7 +408,7 @@ for (const width of WIDTHS)
             await expect(opened(page).first()).toBeVisible();
             await frames(page);
             expect(await page.evaluate(() => window.probe.clicked)).toEqual([
-              "⋯ More recipe actions",
+              PRESSED,
             ]);
             // The reply was there, but it was drawn after the click.
             const read = await page.evaluate(() => window.probe.read);
@@ -468,7 +470,7 @@ for (const width of WIDTHS)
       await page.mouse.up();
       await expect(opened(page).first()).toBeVisible();
       expect(await page.evaluate(() => window.probe.clicked)).toEqual([
-        "⋯ More recipe actions",
+        PRESSED,
       ]);
       await expect(panel).toHaveCount(1);
       await frames(page);
