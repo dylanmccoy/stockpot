@@ -616,6 +616,9 @@ for (const [device, viewport] of Object.entries(SCREENS))
     await page.goto(finishAt(cook.id));
     await expect(page.getByText(/finished this cook on/)).toBeVisible();
     await shots("finished");
+    await page.goto("/cooking/" + cook.id);
+    await expect(page.getByText(/finished this cook on/)).toBeVisible();
+    await shots("cook");
   });
 
 test("contrast, focus, names and target sizes", async ({ page }) => {

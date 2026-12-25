@@ -213,7 +213,7 @@ test("the past cooks of a saved meal", async () => {
   expect(shown("Sunday dinner: only Curry")).toBeVisible();
 });
 
-test("a failed list can be loaded again", async () => {
+test("a second try loads the list", async () => {
   let fails = true;
   past({
     routes: {

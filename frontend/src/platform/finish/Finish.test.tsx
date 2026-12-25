@@ -90,7 +90,7 @@ test("a face pressed twice", async () => {
   expect(dones()[0]).toMatchObject({ dishes: [], ran_out: [], leftovers: [] });
 });
 
-test("an unsaved check does not block Done", async () => {
+test("Done beside an unsaved check", async () => {
   const { dones } = finishing({ cook: curry({ timers: [timerOf()] }) });
   await open();
   await press("Done");
