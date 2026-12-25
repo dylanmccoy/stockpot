@@ -519,7 +519,8 @@ export function QualificationReport({
   onOpenRun,
 }: {
   title?: string;
-  runs: RunChoice[];
+  /** Undefined until they are known. The saved qualifications do not wait for them. */
+  runs: RunChoice[] | undefined;
   onOpenRun: OpenRun;
 }) {
   const [chosen, setChosen] = useState<
@@ -582,9 +583,9 @@ export function QualificationReport({
   }, [opened]);
 
   // A chosen run stays listed when newer runs push it off the panel's list.
-  const listed = new Set(runs.map((run) => run.run_id));
+  const listed = new Set(runs?.map((run) => run.run_id));
   const choices = [
-    ...runs,
+    ...(runs ?? []),
     ...Object.values(chosen)
       .map(({ run }) => run)
       .filter((run) => !listed.has(run.run_id)),
@@ -702,118 +703,126 @@ export function QualificationReport({
         saved answers.
       </p>
       {error && <Problem>{error}</Problem>}
-      <fieldset disabled={saving.busy} className="grid w-full gap-3">
-        <legend className="mb-2 text-lg font-bold">Runs</legend>
-        {choices.length === 0 && <p>There is no live run to choose.</p>}
-        {choices.map((run) => (
-          <Select
-            key={run.run_id}
-            label={`${run.name} · ${run.state}`}
-            aria-label={"Use of run " + run.name}
-            value={chosen[run.run_id]?.side ?? ""}
-            onChange={(e) => {
-              const side = e.target.value as SideName | "";
-              setChosen(({ [run.run_id]: _, ...rest }) =>
-                side ? { ...rest, [run.run_id]: { side, run } } : rest,
-              );
-              changed();
-            }}
-          >
-            <option value="">Not used</option>
-            {sides.map((side) => (
-              <option key={side} value={side}>
-                {sideNames[side]}
-              </option>
-            ))}
-          </Select>
-        ))}
-      </fieldset>
-      <fieldset disabled={saving.busy} className="grid w-full gap-3">
-        <legend className="mb-2 text-lg font-bold">
-          What you saw in the candidate’s answers
-        </legend>
-        <p>
-          Runs do not measure these. With any one recorded, the candidate is
-          never eligible.
-        </p>
-        {findings.map((finding, index) => {
-          const change = (values: Partial<Finding>) => {
-            setFindings((all) =>
-              all.map((item) =>
-                item.key === finding.key ? { ...item, ...values } : item,
-              ),
-            );
-            changed();
-          };
-          return (
-            <fieldset
-              key={finding.key}
-              className="grid gap-3 rounded-lg border border-line p-3"
-            >
-              <legend className="px-2 font-semibold">
-                Finding {index + 1}
-              </legend>
+      {runs && (
+        <>
+          <fieldset disabled={saving.busy} className="grid w-full gap-3">
+            <legend className="mb-2 text-lg font-bold">Runs</legend>
+            {choices.length === 0 && <p>There is no live run to choose.</p>}
+            {choices.map((run) => (
               <Select
-                label={`Kind of finding ${index + 1}`}
-                value={finding.kind}
-                onChange={(e) => change({ kind: e.target.value })}
-              >
-                {findingKinds.map(([kind, label]) => (
-                  <option key={kind} value={kind}>
-                    {label}
-                  </option>
-                ))}
-              </Select>
-              <TextArea
-                label={`What was seen for finding ${index + 1}`}
-                value={finding.reason}
-                maxLength={2000}
-                onChange={(e) => change({ reason: e.target.value })}
-              />
-              <Button
-                className="justify-self-start"
-                disabled={saving.busy}
-                onClick={() => {
-                  setFindings((all) =>
-                    all.filter((item) => item.key !== finding.key),
+                key={run.run_id}
+                label={`${run.name} · ${run.state}`}
+                aria-label={"Use of run " + run.name}
+                value={chosen[run.run_id]?.side ?? ""}
+                onChange={(e) => {
+                  const side = e.target.value as SideName | "";
+                  setChosen(({ [run.run_id]: _, ...rest }) =>
+                    side ? { ...rest, [run.run_id]: { side, run } } : rest,
                   );
                   changed();
                 }}
               >
-                Remove finding {index + 1}
-              </Button>
-            </fieldset>
-          );
-        })}
-        <Button
-          className="justify-self-start"
-          disabled={saving.busy || findings.length >= MOST_FINDINGS}
-          onClick={() => {
-            setFindings((all) => [
-              ...all,
-              { key: nextKey.current++, kind: findingKinds[0][0], reason: "" },
-            ]);
-            changed();
-          }}
-        >
-          Add a finding
-        </Button>
-        {findings.length >= MOST_FINDINGS && (
-          <p>{MOST_FINDINGS} findings is the most one comparison takes.</p>
-        )}
-      </fieldset>
-      <Button
-        look="main"
-        disabled={saving.busy || comparing || blocked.length > 0}
-        onClick={() => void compare()}
-      >
-        Compare the two sets
-      </Button>
-      {blocked.map((reason) => (
-        <p role="status" key={reason}>
-          {reason}
-        </p>
-      ))}
+                <option value="">Not used</option>
+                {sides.map((side) => (
+                  <option key={side} value={side}>
+                    {sideNames[side]}
+                  </option>
+                ))}
+              </Select>
+            ))}
+          </fieldset>
+          <fieldset disabled={saving.busy} className="grid w-full gap-3">
+            <legend className="mb-2 text-lg font-bold">
+              What you saw in the candidate’s answers
+            </legend>
+            <p>
+              Runs do not measure these. With any one recorded, the candidate is
+              never eligible.
+            </p>
+            {findings.map((finding, index) => {
+              const change = (values: Partial<Finding>) => {
+                setFindings((all) =>
+                  all.map((item) =>
+                    item.key === finding.key ? { ...item, ...values } : item,
+                  ),
+                );
+                changed();
+              };
+              return (
+                <fieldset
+                  key={finding.key}
+                  className="grid gap-3 rounded-lg border border-line p-3"
+                >
+                  <legend className="px-2 font-semibold">
+                    Finding {index + 1}
+                  </legend>
+                  <Select
+                    label={`Kind of finding ${index + 1}`}
+                    value={finding.kind}
+                    onChange={(e) => change({ kind: e.target.value })}
+                  >
+                    {findingKinds.map(([kind, label]) => (
+                      <option key={kind} value={kind}>
+                        {label}
+                      </option>
+                    ))}
+                  </Select>
+                  <TextArea
+                    label={`What was seen for finding ${index + 1}`}
+                    value={finding.reason}
+                    maxLength={2000}
+                    onChange={(e) => change({ reason: e.target.value })}
+                  />
+                  <Button
+                    className="justify-self-start"
+                    disabled={saving.busy}
+                    onClick={() => {
+                      setFindings((all) =>
+                        all.filter((item) => item.key !== finding.key),
+                      );
+                      changed();
+                    }}
+                  >
+                    Remove finding {index + 1}
+                  </Button>
+                </fieldset>
+              );
+            })}
+            <Button
+              className="justify-self-start"
+              disabled={saving.busy || findings.length >= MOST_FINDINGS}
+              onClick={() => {
+                setFindings((all) => [
+                  ...all,
+                  {
+                    key: nextKey.current++,
+                    kind: findingKinds[0][0],
+                    reason: "",
+                  },
+                ]);
+                changed();
+              }}
+            >
+              Add a finding
+            </Button>
+            {findings.length >= MOST_FINDINGS && (
+              <p>{MOST_FINDINGS} findings is the most one comparison takes.</p>
+            )}
+          </fieldset>
+          <Button
+            look="main"
+            disabled={saving.busy || comparing || blocked.length > 0}
+            onClick={() => void compare()}
+          >
+            Compare the two sets
+          </Button>
+          {blocked.map((reason) => (
+            <p role="status" key={reason}>
+              {reason}
+            </p>
+          ))}
+        </>
+      )}
       {comparing && <p role="status">Comparing the two sets.</p>}
       {report && (
         <section

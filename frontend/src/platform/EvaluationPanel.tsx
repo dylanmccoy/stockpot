@@ -429,8 +429,8 @@ function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
 const MAY_HAVE_STARTED =
   " If it started anyway, “Refresh runs” shows it. Starting it again makes no second run.";
 
-/** What a message is about. It shows there. */
-type Place = "offline" | "live" | "runs" | "run";
+/** What a message is about: a form, the list, or one run by its ID. */
+type Place = "offline" | "live" | "runs" | (string & {});
 
 /**
  * The saved runs, with the forms that start one. With `comparing` it holds only the comparison of
@@ -449,6 +449,9 @@ export function EvaluationPanel({
   const [run, setRun] = useState<Run | null>(null);
   const [prior, setPrior] = useState("");
   const { read, error, setError } = usePanelRequest();
+  // Until the list is there, its own failure stays apart from every other message.
+  const [listError, setListError] = useState("");
+  const listed = useRef(false);
   const [place, setPlace] = useState<Place>("runs");
   const imported = useNamespaces();
   // These may overlap, so each has its own lock. They share the one message above.
@@ -473,9 +476,9 @@ export function EvaluationPanel({
   const latestList = useRef(0);
 
   const fail = useCallback(
-    (e: unknown, context: string, about: Place, more = "") => {
+    (e: unknown, context: string, about: Place) => {
       setPlace(about);
-      setError(`${context} ${errorText(e)}${more}`);
+      setError(`${context} ${errorText(e)}`);
     },
     [setError],
   );
@@ -487,12 +490,16 @@ export function EvaluationPanel({
       const result = await read<Listing>("/evaluation-runs");
       if (!result) return false;
       if (ticket !== latestList.current) return true;
+      listed.current = true;
       setListing(result);
+      setListError("");
       setManifest((chosen) => chosen || result.manifest_ids[0] || "");
       setBaseline((chosen) => chosen || result.baselines[0] || "");
     } catch (e) {
-      if (ticket === latestList.current)
-        fail(e, "The saved runs could not be loaded.", "runs");
+      const context = "The saved runs could not be loaded.";
+      if (ticket !== latestList.current) return true;
+      if (listed.current) fail(e, context, "runs");
+      else setListError(`${context} ${errorText(e)}`);
     }
     return true;
   }, [fail, read]);
@@ -522,7 +529,7 @@ export function EvaluationPanel({
           compareTo
             ? "The runs could not be compared."
             : "The run could not be opened.",
-          compareTo ? "run" : "runs",
+          compareTo ? runId : "runs",
         );
       }
     }
@@ -575,7 +582,11 @@ export function EvaluationPanel({
         const started = await write<{ run_id: string }>(path, "POST", body);
         if (started) await openStarted(started.run_id, chosen);
       } catch (e) {
-        fail(e, context, about, isFinal(e) ? "" : MAY_HAVE_STARTED);
+        const said = `${context} ${errorText(e)}`;
+        setPlace(about);
+        setError(
+          isFinal(e) ? said : said.replace(/\.?$/, ".") + MAY_HAVE_STARTED,
+        );
       }
     });
 
@@ -586,7 +597,7 @@ export function EvaluationPanel({
   ) =>
     decision.run(async () => {
       setError("");
-      const sent = await send().catch((e) => fail(e, context, "run"));
+      const sent = await send().catch((e) => fail(e, context, runId));
       // Also after a refusal, because the run may have moved on.
       if (sent === null || !(await load())) return;
       const last = requested.current;
@@ -623,8 +634,13 @@ export function EvaluationPanel({
             ? "Choose an earlier run."
             : "";
 
+  // A late message about a run that is no longer open shows at the list, never on another run.
+  const shownAt =
+    ["offline", "live"].includes(place) || place === run?.run_id
+      ? place
+      : "runs";
   const problem = (about: Place) =>
-    error && place === about && <Problem>{error}</Problem>;
+    error && shownAt === about && <Problem>{error}</Problem>;
 
   const refresh = (
     <>
@@ -666,12 +682,13 @@ export function EvaluationPanel({
           </Button>
         </>
       )}
+      {!listing && problem("runs")}
       {!listing ? (
-        error ? (
-          <Failed title={error}>
+        listError ? (
+          <Failed title={listError}>
             <Button
               onClick={() => {
-                setError("");
+                setListError("");
                 void load();
               }}
             >
@@ -787,106 +804,106 @@ export function EvaluationPanel({
               Compare two models
             </Button>
           )}
-          {comparingModels && (
-            <QualificationReport
-              title={comparing ? "Two sets of runs" : "Compare two models"}
-              runs={listing.runs
-                .filter((item) => item.kind === "queued")
-                .map((item) => ({
-                  run_id: item.run_id,
-                  name: `${runName(item)}, ${item.model ?? "no exact model"}`,
-                  state: stateWords[item.state],
-                }))}
-              onOpenRun={(runId) => {
-                choose(runId);
-                followed.current = runId;
-              }}
-            />
-          )}
-          {run && (
-            <section aria-label="Opened run">
-              <Card className="grid gap-4 p-4 md:p-5">
-                <h3
-                  ref={stateLine}
-                  tabIndex={-1}
-                  className="text-xl leading-snug font-bold"
-                >
-                  {runName(run)}
-                </h3>
-                {problem("run")}
-                <Select
-                  label="Compare with"
-                  aria-label={"Compare with, for " + runName(run)}
-                  value={prior}
-                  disabled={run.state !== "complete" || earlier.length === 0}
-                  onChange={(e) => setPrior(e.target.value)}
-                >
-                  <option value="">Choose an earlier run</option>
-                  {earlier.map((item) => (
-                    <option key={item.run_id} value={item.run_id}>
-                      {runName(item)}
-                    </option>
-                  ))}
-                </Select>
-                <Button
-                  className="justify-self-start"
-                  aria-label={"Compare runs for " + runName(run)}
-                  disabled={compareBlocked !== ""}
-                  onClick={() => choose(run.run_id, prior)}
-                >
-                  Compare runs
-                </Button>
-                {compareBlocked && <p>{compareBlocked}</p>}
-                {run.comparison && (
-                  <section
-                    aria-label="Comparison"
-                    className="grid gap-3 rounded-lg border border-line p-3"
-                  >
-                    <h4 className="text-lg font-bold">
-                      Changes from {run.comparison.prior_run_id.slice(0, 8)}
-                    </h4>
-                    <ComparisonView comparison={run.comparison} />
-                  </section>
-                )}
-                <RunDetails run={run}>
-                  {run.queued && (
-                    <QueuedRunDetails
-                      runId={run.run_id}
-                      name={runName(run)}
-                      state={run.state}
-                      queued={run.queued}
-                      workerAlive={listing.worker.alive}
-                      busy={decision.busy}
-                      onCancel={() =>
-                        void decide(
-                          run.run_id,
-                          () =>
-                            decision.write(
-                              `/evaluation-runs/${encodeURIComponent(run.run_id)}/cancel`,
-                              "POST",
-                              {},
-                            ),
-                          "The run could not be cancelled.",
-                        )
-                      }
-                      onResolve={(send) =>
-                        void decide(
-                          run.run_id,
-                          send,
-                          "The request could not be resolved.",
-                        )
-                      }
-                    />
-                  )}
-                </RunDetails>
-              </Card>
-            </section>
-          )}
         </>
+      )}
+      {comparingModels && (
+        <QualificationReport
+          title={comparing ? "Two sets of runs" : "Compare two models"}
+          runs={listing?.runs
+            .filter((item) => item.kind === "queued")
+            .map((item) => ({
+              run_id: item.run_id,
+              name: `${runName(item)}, ${item.model ?? "no exact model"}`,
+              state: stateWords[item.state],
+            }))}
+          onOpenRun={(runId) => {
+            choose(runId);
+            followed.current = runId;
+          }}
+        />
+      )}
+      {run && (
+        <section aria-label="Opened run">
+          <Card className="grid gap-4 p-4 md:p-5">
+            <h3
+              ref={stateLine}
+              tabIndex={-1}
+              className="text-xl leading-snug font-bold"
+            >
+              {runName(run)}
+            </h3>
+            {problem(run.run_id)}
+            <Select
+              label="Compare with"
+              aria-label={"Compare with, for " + runName(run)}
+              value={prior}
+              disabled={run.state !== "complete" || earlier.length === 0}
+              onChange={(e) => setPrior(e.target.value)}
+            >
+              <option value="">Choose an earlier run</option>
+              {earlier.map((item) => (
+                <option key={item.run_id} value={item.run_id}>
+                  {runName(item)}
+                </option>
+              ))}
+            </Select>
+            <Button
+              className="justify-self-start"
+              aria-label={"Compare runs for " + runName(run)}
+              disabled={compareBlocked !== ""}
+              onClick={() => choose(run.run_id, prior)}
+            >
+              Compare runs
+            </Button>
+            {compareBlocked && <p>{compareBlocked}</p>}
+            {run.comparison && (
+              <section
+                aria-label="Comparison"
+                className="grid gap-3 rounded-lg border border-line p-3"
+              >
+                <h4 className="text-lg font-bold">
+                  Changes from {run.comparison.prior_run_id.slice(0, 8)}
+                </h4>
+                <ComparisonView comparison={run.comparison} />
+              </section>
+            )}
+            <RunDetails run={run}>
+              {run.queued && (
+                <QueuedRunDetails
+                  runId={run.run_id}
+                  name={runName(run)}
+                  state={run.state}
+                  queued={run.queued}
+                  workerAlive={listing?.worker.alive ?? true}
+                  busy={decision.busy}
+                  onCancel={() =>
+                    void decide(
+                      run.run_id,
+                      () =>
+                        decision.write(
+                          `/evaluation-runs/${encodeURIComponent(run.run_id)}/cancel`,
+                          "POST",
+                          {},
+                        ),
+                      "The run could not be cancelled.",
+                    )
+                  }
+                  onResolve={(send) =>
+                    void decide(
+                      run.run_id,
+                      send,
+                      "The request could not be resolved.",
+                    )
+                  }
+                />
+              )}
+            </RunDetails>
+          </Card>
+        </section>
       )}
       {!comparing && (
         // U17B gives each of these an address of its own.
-        <div data-old className="p-3">
+        <div data-old className="min-w-0 p-3">
           <BundlePanel />
           <BundleImport imported={imported} />
           <TrainingExport />
