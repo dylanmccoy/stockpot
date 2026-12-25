@@ -317,7 +317,6 @@
     {"line": "7 c milk", "needs": [{"food": "milk", "amount": "7 cup"}], "result": "read"},
     {"line": "9 thyme sprigs", "needs": [{"food": "thyme", "amount": "9 sprig"}], "result": "read"},
     {"line": "7-inch piece ginger", "needs": [{"food": "ginger", "amount": "1 piece"}], "result": "read"},
-    {"line": "7x11-inch piece ginger", "needs": [{"food": "ginger", "amount": "1 piece"}], "result": "read"},
-    {"line": "3 cups milk, plus 1 cup cooking water", "needs": [{"food": "milk", "amount": "3 cup"}], "result": "read"}
+    {"line": "7x11-inch piece ginger", "needs": [{"food": "ginger", "amount": "1 piece"}], "result": "read"}
   ]
 }

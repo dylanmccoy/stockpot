@@ -43,7 +43,7 @@ MEANT = {
     "five spice powder": "five-spice-powder", "ginger": "fresh-ginger", "mushrooms": "mushroom", "potatoes": "potato",
     "pumpkin": "canned-pumpkin", "salmon fillet": "salmon", "thyme": "fresh-thyme", "two percent milk": "milk",
     "water": "tap-water", "chicken": None, "pound cake": None, "pretzel": None, "seven grain crackers": None,
-    "squash": None,
+    "squash": None, "strawberries": "strawberry",
 }
 # Lines that find no food, though a cook would name one. The first eight keep words the reader could not take off.
 MISSED = {

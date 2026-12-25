@@ -1,11 +1,12 @@
 import { expect, test } from "vitest";
 import type { Line } from "../api";
 import { amountWords } from "./amountWords";
+import type { Amount } from "../IngredientReview";
 import { lineWords, type PlannedAmount } from "./lineWords";
 
 type Reading = NonNullable<Line["interpretation"]>;
 const amount = (value: string, unit: string | null = null, more = {}) => ({
-  ...{ kind: "measured", value, unit, min: null, max: null },
+  ...{ kind: "measured" as const, value, unit, min: null, max: null },
   ...{ approximate: false, sum: null, ...more },
 });
 const range = (min: string, max: string, unit: string | null = null) => ({
