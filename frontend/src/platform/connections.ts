@@ -105,6 +105,39 @@ export function amountText(doc: Document, input: EngineeringInput): string {
   return unit ? quantity + " " + unit : quantity;
 }
 
+/**
+ * Words that count or measure, also vaguely, as in "dozen eggs" and "a pinch of salt". They are those
+ * of `measure_words` in `engineering.py`, and a test there compares them.
+ */
+const MEASURES =
+  "bag block both bottle bowlful box branch bulb bunch c can capful carton cc centiliter centilitre cl clove container couple cube cup cupful dab dash deciliter decilitre dessertspoon dessertspoonful dl dollop doz dozen drizzle drop ear eight eighteen eighty eleven envelope few fifteen fifty fillet fistful five forty four fourteen g gal gallon glassful glug gm gr gram grm half handful head hundred inch jar kg kilo kilogram knob l ladle lb liter litre loaf loaves lt ltr mg milligram milliliter millilitre ml mugful nine nineteen ninety of one ounce oz pack package packet pair part pat piece pinch pint pkg pkt pod pouch pound pt punnet qt quart quarter rasher rib sachet scoop seven seventeen seventy several sheet single six sixteen sixty slice smidgen splash spoon spoonful sprig sprinkle squeeze stalk stem stick strip t tablespoon tablespoonful tb tbl tblsp tbsp tbspn teasp teaspoon teaspoonful ten thirteen thirty three thumb tin trio tsp tub tube twelve twenty two unit wedge wineglass";
+const STATES_AMOUNT = new RegExp(
+  String.raw`\p{N}|^an?\b|(?<![\w'’])(?!t-)(?:${MEASURES.split(" ").join("|")})(?:e?s)?(?!\w)|\[unreadable\]`,
+  "iu",
+);
+
+/**
+ * Whether steps can share this without saying how much each takes: a food that the recipe gives no
+ * amount of, such as "salt". The server decides on a save. In doubt this asks for an amount.
+ */
+function hasNoAmount(doc: Document, source: Source): boolean {
+  const line =
+    source.source === "ingredient" &&
+    doc.ingredients.find((each) => each.id === source.source_id);
+  if (!line || line.unresolved || STATES_AMOUNT.test(line.text)) return false;
+  if (doc.engineering?.totals.some((t) => t.ingredient_id === line.id))
+    return false;
+  const reading = line.interpretation;
+  if (!reading || reading.automatic) return true;
+  return (
+    !reading.needs_review &&
+    (!reading.source_text || reading.source_text === line.text) &&
+    reading.requirements.every(({ choices }) =>
+      choices.every(({ amount }) => amount.kind !== "measured"),
+    )
+  );
+}
+
 const uses = (doc: Document, source: Source) =>
   actionsOf(doc).flatMap((a) =>
     a.inputs
@@ -112,17 +145,23 @@ const uses = (doc: Document, source: Source) =>
       .map((input) => ({ action: a, input })),
   );
 
-function excess(doc: Document, source: Source): string | null {
-  const total = totalOf(doc, source);
-  if (!total) return null;
+/** What the uses of this source state that they take. */
+function assigned(doc: Document, source: Source, total: Exact): Exact {
   let sum: Exact = [0n, 1n];
   for (const { input } of uses(doc, source)) {
     const part = read(input.fraction);
     const amount = part
-      ? ([part[0] * total.amount[0], part[1] * total.amount[1]] as Exact)
+      ? ([part[0] * total[0], part[1] * total[1]] as Exact)
       : read(input.quantity);
     if (amount) sum = add(sum, amount);
   }
+  return sum;
+}
+
+function excess(doc: Document, source: Source): string | null {
+  const total = totalOf(doc, source);
+  if (!total) return null;
+  const sum = assigned(doc, source, total.amount);
   if (!more(sum, total.amount)) return null;
   const text = ([n, d]: Exact) =>
     formatAmount(n + "/" + d, total.unit || undefined);
@@ -131,6 +170,16 @@ function excess(doc: Document, source: Source): string | null {
       ? sourceName(doc, source)
       : text(total.amount) + " " + sourceName(doc, source);
   return `This assigns ${text(sum)} of ${name}. That is ${text(add(sum, [-total.amount[0], total.amount[1]]))} too much.`;
+}
+
+/** Whether the uses of this source state all they take, and that is less than there is. */
+export function leavesOver(doc: Document, source: Source): boolean {
+  const total = totalOf(doc, source);
+  const parts = uses(doc, source).map(({ input }) => input);
+  if (!total || parts.some((input) => !input.quantity && !input.fraction))
+    return false;
+  const sum = assigned(doc, source, total.amount);
+  return more(total.amount, sum);
 }
 
 /** Direct producers and prerequisites of each action. */
@@ -248,12 +297,13 @@ function allocationProblems(doc: Document, edit: ConnectionEdit): string[] {
   const found: string[] = [];
   const over = excess(after, input);
   if (over) found.push(over);
-  if (others.length && !measured(input))
+  const unstated = hasNoAmount(doc, input);
+  if (others.length && !measured(input) && !unstated)
     found.push(
       `${name} is already used by ${names(others)}. Give this connection an amount or make it the remainder.`,
     );
   const open = others.filter((u) => !measured(u.input));
-  if (open.length && measured(input))
+  if (open.length && measured(input) && !unstated)
     found.push(
       `${names(open)} uses ${name} without an amount. Give that connection an amount first.`,
     );

@@ -404,6 +404,7 @@ export function RecipeDraft({
           recipe={edited}
           dirty={!!edited && draft.changed}
           awaitingReview={!!draft.latest}
+          busy={busy}
           onSave={saveAndStay}
           onRun={run}
           onPromoted={promoted}

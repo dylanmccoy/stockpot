@@ -1,11 +1,9 @@
 import type { ReactNode } from "react";
 import type { Recipe } from "../api";
 import { ImageOrigin } from "../images/ImageOrigin";
-import type { InterchangeFormat } from "../InterchangePanel";
 import { MeasurementPanel } from "../MeasurementPanel";
 import { useMode } from "../mode";
 import { Button } from "../parts/Button";
-import { More } from "../parts/More";
 import { RecipePrint } from "../RecipePrintSheet";
 import { RefreshPanel } from "../RefreshPanel";
 import { HowItOpens } from "./HowItOpens";
@@ -47,8 +45,6 @@ export function RecipeTools({
   onImage,
   onHistory,
   onEdit,
-  onConvert,
-  onInterchange,
   onLibrary,
 }: {
   recipe: Recipe;
@@ -71,8 +67,6 @@ export function RecipeTools({
   onImage: (imageId: string) => void;
   onHistory: () => void;
   onEdit: () => void;
-  onConvert: () => void;
-  onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
   onLibrary: () => void;
 }) {
   const { dev } = useMode();
@@ -191,31 +185,12 @@ export function RecipeTools({
         <div className="grid min-w-0 justify-items-start gap-2">
           <p>Revision {recipe.number}</p>
           <div className="flex flex-wrap gap-2">
-            <Button disabled={archived} onClick={onConvert}>
-              Convert to engineering
-            </Button>
             <Button onClick={onHistory}>History and lifecycle</Button>
             <Button disabled={archived} onClick={onEdit}>
               <span aria-hidden="true">✎ </span>Edit recipe
             </Button>
             <Button onClick={onLibrary}>Library</Button>
           </div>
-          <More title="⋯ More recipe actions">
-            <div className="flex flex-wrap gap-2">
-              <Button
-                disabled={archived}
-                onClick={() => onInterchange("edit", "yaml")}
-              >
-                Edit YAML / JSON
-              </Button>
-              <Button onClick={() => onInterchange("export", "yaml")}>
-                Export YAML
-              </Button>
-              <Button onClick={() => onInterchange("export", "json")}>
-                Export JSON
-              </Button>
-            </div>
-          </More>
         </div>
       )}
     </div>

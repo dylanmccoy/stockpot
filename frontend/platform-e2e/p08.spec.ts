@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openLibrary, devMode } from "./fixtures";
 import { saveImport } from "./imports";
+import { fromMenu } from "./loaded";
 
 const CORE_YAML = `version: 1
 title: Herb omelet fixture
@@ -93,21 +94,18 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   ).toHaveCount(2);
 
   // Export YAML and JSON views
-  await page.getByText("⋯ More recipe actions").click();
-  await page.getByRole("button", { name: "Export YAML" }).click();
+  await fromMenu(page, "Export YAML");
   await expect(page.getByLabel("Exported YAML")).toContainText(
     "Herb omelet fixture",
   );
   await page.getByRole("button", { name: "Close" }).click();
 
-  await page.getByText("⋯ More recipe actions").click();
-  await page.getByRole("button", { name: "Export JSON" }).click();
+  await fromMenu(page, "Export JSON");
   await expect(page.getByLabel("Exported JSON")).toContainText('"version": 1');
   await page.getByRole("button", { name: "Close" }).click();
 
   // Unchanged YAML save creates NO revision
-  await page.getByText("⋯ More recipe actions").click();
-  await page.getByRole("button", { name: "Edit YAML / JSON" }).click();
+  await fromMenu(page, "Edit YAML / JSON");
   await page.getByRole("button", { name: "Validate preview" }).click();
   await expect(page.getByRole("status")).toContainText(
     "will not create a new revision",
@@ -116,8 +114,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   await expect(page.getByText("Revision 1")).toBeVisible();
 
   // Cancel editor creates NO revision
-  await page.getByText("⋯ More recipe actions").click();
-  await page.getByRole("button", { name: "Edit YAML / JSON" }).click();
+  await fromMenu(page, "Edit YAML / JSON");
   const editor = page.getByLabel("Recipe YAML document");
   const currentText = await editor.inputValue();
   await editor.fill(currentText.replace("Herb omelet fixture", "Discarded"));
@@ -129,8 +126,7 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
 
   // Keyboard & mobile viewport check
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByText("⋯ More recipe actions").click();
-  await pressEnter(page.getByRole("button", { name: "Edit YAML / JSON" }));
+  await fromMenu(page, "Edit YAML / JSON", pressEnter);
   await expect(page.getByLabel("Recipe YAML document")).toBeVisible();
   const box = await page.getByLabel("Recipe YAML document").boundingBox();
   expect(box && box.width <= 390).toBeTruthy();
@@ -165,8 +161,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   ).toBeVisible();
 
   // Verify malformed explicit YAML scalar tag preserves input in preview
-  await page.getByText("⋯ More recipe actions").click();
-  await page.getByRole("button", { name: "Edit YAML / JSON" }).click();
+  await fromMenu(page, "Edit YAML / JSON");
   const yamlEditor = page.getByLabel("Recipe YAML document");
   const badScalarYaml = "version: 1\ntitle: !!int abc\n";
   await yamlEditor.fill(badScalarYaml);

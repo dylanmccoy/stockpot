@@ -54,6 +54,8 @@ An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so 
 | Whether someone can see the page, or is online | `useVisible()` and `useOnline()` from [useOnline.ts](useOnline.ts) |
 | A recipe that was just saved | `useVisit().saved`, so its page need not read it again |
 | Kitchen view and a steady page | [useReading.tsx](useReading.tsx) |
+| A page that is one technical tool: band, title and theme | [ToolPage.tsx](ToolPage.tsx), inside `DevPage` |
+| A page that is loading, missing or failed as a whole | [PageState.tsx](PageState.tsx) |
 | The recipe editor and its draft | [RecipeDraft.tsx](RecipeDraft.tsx) |
 
 - **Drafts** · A page closes its draft when it goes, and the copy in this tab stays. The next visit sends an unanswered save again with the same key.

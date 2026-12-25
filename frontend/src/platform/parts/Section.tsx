@@ -37,8 +37,20 @@ export function Section({
 }
 
 /** Why something did not work, beside the control that did it. */
-export const Problem = ({ children }: { children: ReactNode }) => (
-  <p role="alert" className="font-semibold text-bad">
+export const Problem = ({
+  ref,
+  children,
+}: {
+  /** To move the focus here once the control that had it is gone. */
+  ref?: Ref<HTMLParagraphElement>;
+  children: ReactNode;
+}) => (
+  <p
+    ref={ref}
+    tabIndex={ref ? -1 : undefined}
+    role="alert"
+    className="font-semibold text-bad"
+  >
     {children}
   </p>
 );

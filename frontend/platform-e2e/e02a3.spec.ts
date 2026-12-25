@@ -212,7 +212,7 @@ const hiddenControls = [
   "More actions",
   "History and lifecycle",
   "Edit recipe",
-  "Convert to engineering",
+  "More actions",
 ];
 const diagram = (page: Page) => page.getByRole("tab", { name: "Diagram" });
 const noOverflow = (page: Page) =>
@@ -268,8 +268,12 @@ for (const [name, document] of kinds) {
       await expect(page.getByRole("link", { name: "Stockpot" })).toBeHidden();
       await expect(place(page, "Recipes")).toBeHidden();
       await expect(settings(page)).toBeHidden();
-      await expect(page.locator("a.repair-link")).toHaveCount(repairs);
-      await expect(page.locator("a.repair-link")).toBeHidden();
+      const repair = page.getByRole("link", {
+        name: /^Repair the links/,
+        includeHidden: true,
+      });
+      await expect(repair).toHaveCount(repairs);
+      await expect(repair).toBeHidden();
       // Tabbing through the whole page never lands on a hidden control.
       for (let i = 0; i < 25; i++) {
         await page.keyboard.press("Tab");

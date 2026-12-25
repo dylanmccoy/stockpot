@@ -18,7 +18,7 @@ import { actionWords } from "./actionWords";
 import { doubtsOf, type Doubt, type Place } from "./doubts";
 import { DoubtWords } from "./DoubtWords";
 import { afterWords, HappensAfter } from "./HappensAfter";
-import { openConflicts, withoutGone } from "./leftOut";
+import { withoutGone } from "./leftOut";
 import { stepNumber, endedText, WHY, type Reason, type Review } from "./review";
 import { ARCHIVED, type Check } from "./useCheck";
 
@@ -325,7 +325,7 @@ export function DiagramCheck({
           doubts={doubts}
           // While something is left out, that can be the reason for the others too.
           hopeless={
-            !openConflicts(seen).length &&
+            !doubts.some((doubt) => doubt.conflict) &&
             holding.some((doubt) => !doubt.fixable)
           }
           doc={doc}

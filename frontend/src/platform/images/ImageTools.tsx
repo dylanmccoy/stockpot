@@ -42,55 +42,56 @@ export function ImageTools({
             Convert to engineering
           </Link>
         )}
-        <div data-old>
-          <section aria-label="Local reading">
-            <h2>Local reading</h2>
-            <QueueConnection
-              path={pathOf(source.id) + "/availability"}
-              local={local}
-            >
-              <p>
-                Sent: the stored picture, fixed instructions and why an earlier
-                answer was rejected. Everything visible in the picture is sent
-                as it is.
-              </p>
-              <p>Not sent: your text, the attribution and the origin URL.</p>
-              <p>
-                The queue runs on this computer and may keep its own copy.
-                Rejecting the image here does not remove that copy.
-              </p>
-              <p>
-                Stockpot cannot check that the model reads pictures. It may
-                answer without seeing the page.
-              </p>
-            </QueueConnection>
-            {local.reason && <p>Request unavailable: {local.reason}</p>}
-            {job && (
-              <>
-                <LatestRequest
-                  job={job}
-                  outcomes={{
-                    complete:
-                      job.outcome === "abstained"
-                        ? "No reading. The local model could not read this page, so it changed nothing."
-                        : "The page was read.",
-                    superseded:
-                      "The answer was not used because the text changed or the image was approved.",
-                  }}
-                  // The page itself has the button to stop it.
-                  open={false}
-                  warning=""
-                  workerAlive={local.worker.alive}
-                  onCancel={() => undefined}
-                />
-                <AnswerSource
-                  digest={["Image digest", job.image_digest, "Text version"]}
-                  job={job}
-                />
-              </>
-            )}
-          </section>
-        </div>
+        <section
+          aria-label="Local reading"
+          className="grid justify-items-start gap-3 border-t border-line pt-3"
+        >
+          <h2 className="text-lg font-bold">Local reading</h2>
+          <QueueConnection
+            path={pathOf(source.id) + "/availability"}
+            local={local}
+          >
+            <p>
+              Sent: the stored picture, fixed instructions and why an earlier
+              answer was rejected. Everything visible in the picture is sent as
+              it is.
+            </p>
+            <p>Not sent: your text, the attribution and the origin URL.</p>
+            <p>
+              The queue runs on this computer and may keep its own copy.
+              Rejecting the image here does not remove that copy.
+            </p>
+            <p>
+              Stockpot cannot check that the model reads pictures. It may answer
+              without seeing the page.
+            </p>
+          </QueueConnection>
+          {local.reason && <p>Request unavailable: {local.reason}</p>}
+          {job && (
+            <>
+              <LatestRequest
+                job={job}
+                outcomes={{
+                  complete:
+                    job.outcome === "abstained"
+                      ? "No reading. The local model could not read this page, so it changed nothing."
+                      : "The page was read.",
+                  superseded:
+                    "The answer was not used because the text changed or the image was approved.",
+                }}
+                // The page itself has the button to stop it.
+                open={false}
+                warning=""
+                workerAlive={local.worker.alive}
+                onCancel={() => undefined}
+              />
+              <AnswerSource
+                digest={["Image digest", job.image_digest, "Text version"]}
+                job={job}
+              />
+            </>
+          )}
+        </section>
         {job?.reading && (
           <More title="Where each part stands">
             <p>

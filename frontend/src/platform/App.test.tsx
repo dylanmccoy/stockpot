@@ -854,7 +854,7 @@ test("late kitchen settings leave the next person’s theme", async () => {
     user.click(await screen.findByRole("link", { name: "Soup" }));
   await openRecipes(user);
   await openSoup();
-  await screen.findByText("⋯ More recipe actions");
+  await screen.findByRole("button", { name: "History and lifecycle" });
   await signOut(user);
   await user.type(await screen.findByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
@@ -1092,8 +1092,9 @@ test("signing out clears the pasted response", async () => {
   render(<App />);
   await openRecipes(user);
   await user.click(await screen.findByRole("link", { name: "Private soup" }));
+  await user.click(await screen.findByRole("button", { name: "More actions" }));
   await user.click(
-    await screen.findByRole("button", { name: "Convert to engineering" }),
+    await screen.findByRole("menuitem", { name: "Convert to engineering" }),
   );
   await user.type(
     await screen.findByLabelText("Pasted response"),

@@ -11,7 +11,11 @@ import {
   type ConnectionEdit,
 } from "./connections";
 import { layoutGraph } from "./diagram";
-import "./DiagramConnections.css";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Checkbox } from "./parts/Checkbox";
+import { Input, Select } from "./parts/Field";
+import { Problem } from "./parts/Section";
 
 const DRAG_TYPE = "application/x-stockpot-connection";
 
@@ -216,9 +220,10 @@ export function DiagramConnections({
   }
 
   return (
-    <section
+    <Card
+      role="region"
       aria-label="Edit connections"
-      className="diagram-connections"
+      className="grid gap-4 p-4 md:p-5"
       onKeyDown={(event) => {
         if (event.key !== "Escape" || (!choice.source && !choice.target))
           return;
@@ -227,7 +232,7 @@ export function DiagramConnections({
         cancel();
       }}
     >
-      <h3>Edit connections</h3>
+      <h2 className="text-xl font-bold">Edit connections</h2>
       <p>
         Choose a source and a target, or drag a source onto an action. Nothing
         changes until you apply it.
@@ -239,51 +244,53 @@ export function DiagramConnections({
         </p>
       )}
       {problems.length > 0 && (
-        <ul aria-label="Connection problems">
+        <ul
+          aria-label="Connection problems"
+          className="grid list-disc gap-1 rounded-lg bg-notice py-3 pr-4 pl-8"
+        >
           {problems.map((p) => (
             <li key={p}>{p}</li>
           ))}
         </ul>
       )}
-      <label htmlFor="connection-source">Connection source</label>
-      <select
-        id="connection-source"
-        ref={sourceSelect}
-        value={source?.key ?? ""}
-        onChange={(e) =>
-          choose({
-            source: e.target.value,
-            replace: undefined,
-            amount: "",
-            rest: false,
-          })
-        }
-      >
-        <option value="">Select source</option>
-        {sources.map((s) => (
-          <option key={s.key} value={s.key}>
-            {s.label}
-          </option>
-        ))}
-      </select>
-      <label htmlFor="connection-target">Connection target</label>
-      <select
-        id="connection-target"
-        value={target?.id ?? ""}
-        onChange={(e) => choose({ target: e.target.value, replace: undefined })}
-      >
-        <option value="">Select action</option>
-        {graph.actions.map((a) => (
-          <option key={a.id} value={a.id}>
-            {actionName(doc, a.id)}
-          </option>
-        ))}
-      </select>
-      {open && !moving && open.missing.length > 0 && (
-        <>
-          <label htmlFor="connection-replace">Missing input</label>
-          <select
-            id="connection-replace"
+      <div className="grid items-start gap-3 md:grid-cols-2">
+        <Select
+          label="Connection source"
+          ref={sourceSelect}
+          value={source?.key ?? ""}
+          onChange={(e) =>
+            choose({
+              source: e.target.value,
+              replace: undefined,
+              amount: "",
+              rest: false,
+            })
+          }
+        >
+          <option value="">Select source</option>
+          {sources.map((s) => (
+            <option key={s.key} value={s.key}>
+              {s.label}
+            </option>
+          ))}
+        </Select>
+        <Select
+          label="Connection target"
+          value={target?.id ?? ""}
+          onChange={(e) =>
+            choose({ target: e.target.value, replace: undefined })
+          }
+        >
+          <option value="">Select action</option>
+          {graph.actions.map((a) => (
+            <option key={a.id} value={a.id}>
+              {actionName(doc, a.id)}
+            </option>
+          ))}
+        </Select>
+        {open && !moving && open.missing.length > 0 && (
+          <Select
+            label="Missing input"
             value={open.edit.replace?.position ?? -1}
             onChange={(e) => choose({ replace: Number(e.target.value) })}
           >
@@ -293,57 +300,57 @@ export function DiagramConnections({
               </option>
             ))}
             <option value={-1}>Add as a new link</option>
-          </select>
-        </>
-      )}
-      {open && !open.edit.replace && (
-        <>
-          <label htmlFor="connection-amount">
-            Connection amount (optional)
-          </label>
-          <input
-            id="connection-amount"
-            value={choice.amount}
-            disabled={choice.rest}
-            onChange={(e) => choose({ amount: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.preventDefault();
-            }}
-          />
-          <label>
-            <input
-              type="checkbox"
+          </Select>
+        )}
+        {open && !open.edit.replace && (
+          <>
+            <Input
+              label="Connection amount (optional)"
+              value={choice.amount}
+              disabled={choice.rest}
+              onChange={(e) => choose({ amount: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.preventDefault();
+              }}
+            />
+            <Checkbox
+              className="md:mt-7"
               checked={choice.rest}
               onChange={(e) => choose({ rest: e.target.checked })}
-            />{" "}
-            Connect the rest
-          </label>
-        </>
-      )}
+            >
+              Connect the rest
+            </Checkbox>
+          </>
+        )}
+      </div>
       {open && (
         <div
-          className="connection-preview"
+          className="grid gap-3 rounded-lg border border-edge bg-soft p-4"
           ref={preview}
           tabIndex={-1}
           role="group"
           aria-label="Proposed connection"
         >
           {check!.refusal ? (
-            <p role="alert">{check!.refusal}</p>
+            <Problem>{check!.refusal}</Problem>
           ) : (
             <>
               {previewLines()}
               {check!.warnings.map((w) => (
-                <p key={w}>Warning: {w}</p>
+                <p key={w} className="font-semibold">
+                  Warning: {w}
+                </p>
               ))}
-              <button type="button" onClick={apply}>
-                Apply connection
-              </button>
             </>
           )}
-          <button type="button" onClick={cancel}>
-            Cancel connection
-          </button>
+          <div className="flex flex-wrap gap-2">
+            {!check!.refusal && (
+              <Button look="main" onClick={apply}>
+                Apply connection
+              </Button>
+            )}
+            <Button onClick={cancel}>Cancel connection</Button>
+          </div>
         </div>
       )}
       <p role="status">
@@ -351,18 +358,22 @@ export function DiagramConnections({
           ? "Connection applied to the draft. Save the recipe to keep it."
           : ""}
       </p>
-      <ul className="connection-sources" aria-label="Draggable sources">
+      <ul className="flex flex-wrap gap-2" aria-label="Draggable sources">
         {sources
           .filter((s) => !s.edit.replace)
           .map((s) => (
-            <li key={s.key} {...drag(s.key)}>
+            <li
+              key={s.key}
+              className="cursor-grab rounded-md border border-dashed border-edge px-2"
+              {...drag(s.key)}
+            >
               {s.label}
             </li>
           ))}
       </ul>
-      <div className="connection-columns">
+      <div className="flex flex-wrap items-start gap-3 max-md:flex-col max-md:items-stretch">
         {columns.map((ids, column) => (
-          <div className="connection-column" key={column}>
+          <div className="grid min-w-0 flex-1 basis-40 gap-3" key={column}>
             {ids.map((id) => {
               const action = graph.actions.find((a) => a.id === id)!;
               const name = actionName(doc, id);
@@ -396,18 +407,25 @@ export function DiagramConnections({
                     setDropped(true);
                   }}
                   className={
-                    "connection-card" +
-                    (verdict?.refusal ? " refused" : "") +
-                    (target?.id === id ? " chosen" : "")
+                    "grid gap-1 rounded-lg p-3 " +
+                    (target?.id === id ? "border-2 " : "border ") +
+                    (verdict?.refusal
+                      ? "border-dashed border-edge"
+                      : target?.id === id
+                        ? "border-ink"
+                        : "border-edge")
                   }
                 >
-                  <strong>{name}</strong>
-                  <ul>
+                  <strong className="font-bold">{name}</strong>
+                  <ul className="grid list-disc gap-1 pl-5">
                     {action.inputs.map((input, position) => (
                       <li
                         key={position}
                         {...(exists(doc, input)
-                          ? drag(`move:${id}:${position}`)
+                          ? {
+                              className: "cursor-grab",
+                              ...drag(`move:${id}:${position}`),
+                            }
                           : {})}
                       >
                         {inputName(input)}
@@ -415,7 +433,7 @@ export function DiagramConnections({
                     ))}
                   </ul>
                   {verdict && (
-                    <p>
+                    <p className={verdict.refusal ? "" : "font-semibold"}>
                       {verdict.refusal
                         ? "Cannot connect: " + verdict.refusal
                         : "Can connect"}
@@ -427,6 +445,6 @@ export function DiagramConnections({
           </div>
         ))}
       </div>
-    </section>
+    </Card>
   );
 }

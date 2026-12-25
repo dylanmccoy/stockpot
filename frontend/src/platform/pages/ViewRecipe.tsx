@@ -5,6 +5,7 @@ import { Problem } from "../parts/Section";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { RecipePage } from "../RecipePage";
 import { useGo, useInside, usePageTitle } from "./address";
+import type { ConvertState } from "./ConvertRecipe";
 import { useRecipe } from "./Recipe";
 import { useReading } from "./useReading";
 import { useVisit } from "./visit";
@@ -43,7 +44,9 @@ export function ViewRecipe() {
           setRequest(request ?? null);
           enter(address + "/edit");
         }}
-        onConvert={() => enter(address + "/convert")}
+        onConvert={(prompt) =>
+          enter(address + "/convert", { prompt } satisfies ConvertState)
+        }
         onCheckDiagram={(draft) => enter(address + "/diagram/" + draft)}
         onDiagram={onDiagram}
         onPastCooks={() => enter(address + "/cooks")}

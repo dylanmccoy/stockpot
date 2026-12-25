@@ -292,13 +292,18 @@ async function readMeal(page: Page, hold: string, fail: boolean) {
 const loading = (page: Page) => page.getByText("The buttons appear when");
 const history = (page: Page) =>
   page.getByRole("button", { name: "History and lifecycle" });
-/** Its text, which holds both of its signs. */
-const PRESSED = "+−⋯ More recipe actions";
-/** The last thing to press on the page, so all that comes late could push it. A press opens it. */
-const rarer = (page: Page) =>
-  page.locator("summary").filter({ hasText: "More recipe actions" });
-const opened = (page: Page) =>
-  page.locator("details", { has: rarer(page) }).getByRole("button");
+/** The last thing to press on the page, so all that comes late could push it. */
+const lowest = (page: Page) =>
+  page.getByRole("button", { name: "Library", exact: true });
+/** A click still lands, and is noted, but opens nothing. So the page stays to be looked at. */
+const stay = (page: Page) =>
+  page.evaluate(() =>
+    document.addEventListener("click", (event) => event.stopPropagation(), {
+      capture: true,
+    }),
+  );
+const clicked = (page: Page) =>
+  expect.poll(() => page.evaluate(() => window.probe.clicked));
 const frames = (page: Page) =>
   page.evaluate(
     () =>
@@ -378,8 +383,8 @@ for (const width of WIDTHS)
     }) => {
       test.slow(); // It opens the page twelve times, which takes over 20 s on a busy machine.
       await start(page, width);
-      const more = rarer(page);
-      const place = async () => Math.round((await more.boundingBox())!.y);
+      const last = lowest(page);
+      const place = async () => Math.round((await last.boundingBox())!.y);
       for (const [reply, pattern] of Object.entries(HELD))
         for (const during of ["pointerdown", "pointerup"])
           await test.step(`${reply}, ${during}`, async () => {
@@ -388,28 +393,26 @@ for (const width of WIDTHS)
             await page.evaluate(() => window.probe.expire());
             await expect(history(page)).toBeVisible();
             await settled(page);
-            await more.evaluate((node) =>
+            await last.evaluate((node) =>
               node.scrollIntoView({ block: "center", behavior: "instant" }),
             );
             await frames(page);
+            await stay(page);
             const before = await place();
             await page.evaluate((type) => {
               window.probe.clicked = [];
               window.probe.on = type;
             }, during);
-            if (during === "pointerup") await more.tap();
+            if (during === "pointerup") await last.tap();
             else {
-              await more.hover();
+              await last.hover();
               await page.mouse.down();
               await frames(page);
               await page.mouse.up();
             }
             await page.evaluate(() => (window.probe.on = ""));
-            await expect(opened(page).first()).toBeVisible();
+            await clicked(page).toEqual(["Library"]);
             await frames(page);
-            expect(await page.evaluate(() => window.probe.clicked)).toEqual([
-              PRESSED,
-            ]);
             // The reply was there, but it was drawn after the click.
             const read = await page.evaluate(() => window.probe.read);
             expect(read.click).toBe(read.press);
@@ -429,8 +432,8 @@ for (const width of WIDTHS)
         scale: "1",
       });
       const panel = page.getByRole("region", { name: "Now cooking" });
-      const more = rarer(page);
-      const place = async () => Math.round((await more.boundingBox())!.y);
+      const last = lowest(page);
+      const place = async () => Math.round((await last.boundingBox())!.y);
       // Runs after `install`, so the first list of cooks is held too.
       await page.addInitScript(() => (window.probe.hold = "/cook-sessions$"));
 
@@ -454,12 +457,13 @@ for (const width of WIDTHS)
       await expect(history(page)).toBeVisible();
       await expect(panel).toHaveCount(0);
       await settled(page);
-      await more.evaluate((node) =>
+      await last.evaluate((node) =>
         node.scrollIntoView({ block: "center", behavior: "instant" }),
       );
       await frames(page);
+      await stay(page);
       const before = await place();
-      await more.hover();
+      await last.hover();
       await page.mouse.down();
       await page.evaluate(() => {
         window.probe.clicked = [];
@@ -468,10 +472,7 @@ for (const width of WIDTHS)
       await frames(page);
       expect(await place()).toBe(before);
       await page.mouse.up();
-      await expect(opened(page).first()).toBeVisible();
-      expect(await page.evaluate(() => window.probe.clicked)).toEqual([
-        PRESSED,
-      ]);
+      await clicked(page).toEqual(["Library"]);
       await expect(panel).toHaveCount(1);
       await frames(page);
       expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
