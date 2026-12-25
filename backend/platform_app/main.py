@@ -29,6 +29,7 @@ from platform_app import (
     ingredient_backup,
     interchange_routes,
     learning,
+    line_food,
     meal_completion_routes,
     meals_routes,
     measurement_routes,
@@ -70,6 +71,7 @@ def create_app(path: Path, registration_code: str | None = None, frontend_dist: 
     measurement_routes.install(app, authenticate, engine)
     promotion.install(app, authenticate, engine)
     food_resolution.install(app, authenticate, engine, inference, lambda: worker_status(path))
+    line_food.install(app, authenticate, engine, inference, lambda: worker_status(path))
     cook_routes.install(app, authenticate, engine)
     meals_routes.install(app, authenticate, engine)
     planned_meals.install(app, authenticate, engine)
