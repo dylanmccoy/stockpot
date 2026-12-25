@@ -925,9 +925,7 @@ test("a meal opens in the default format, or as the recipe without one", async (
 
   serve({ "GET /preferences/recipe-view": () => refuse(503) });
   user = await read(dinner());
-  expect(
-    await screen.findByText(/default could not load/),
-  ).toBeVisible();
+  expect(await screen.findByText(/default could not load/)).toBeVisible();
   expect(pressed("Recipe")).toBe("true");
   await user.click(button("Diagram"));
   expect(screen.getByRole("table")).toBeVisible();
