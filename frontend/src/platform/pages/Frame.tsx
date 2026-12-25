@@ -162,8 +162,7 @@ export function Frame({ children }: { children: ReactNode }) {
         ref={bottom}
         data-stays
         // With large text the timers give way first, because they scroll. The menu always stays.
-        // A page with a bar at its top too, such as the editor, needs the room between for its fields.
-        className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col justify-end max-md:in-[body:has([data-top-bar])]:max-h-[35dvh] print:hidden"
+        className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col justify-end print:hidden"
       >
         <div id={BELOW} className="shrink-0" />
         <CookBar />

@@ -602,32 +602,58 @@ test.describe("on a phone", () => {
       await inOrder(message, page.locator("[data-cook-bar]"));
     });
 
-  test("beside the editor with 200% text", async ({ page }) => {
-    const [, , newest] = await busyStove(page);
-    await open(page, newest);
-    await fromMenu(page, "Edit recipe", tap);
-    const save = page.locator("[data-top-bar]");
-    await expect(save).toBeVisible();
-    await expect(rows(page)).toHaveCount(3);
-    await page.evaluate(() =>
-      document.documentElement.style.setProperty("font-size", "200%"),
-    );
-    // The field in use shows between what stays at the top and at the bottom.
-    const field = page.getByRole("textbox", { name: "Step 1", exact: true });
-    await field.focus();
-    await expect(async () => {
-      const [top, at, below] = await Promise.all(
-        [save, field, bar(page)].map((part) => part.boundingBox()),
+  // With ten things to buy the menu takes one more row.
+  for (const [things, room] of [
+    [0, 100],
+    [10, 60],
+  ])
+    test(`beside the editor with 200% text and ${things} things to buy`, async ({
+      page,
+    }) => {
+      const [, , newest] = await busyStove(page);
+      if (things)
+        await typed(
+          page,
+          ...Array.from({ length: things }, (_, i) => "thing " + i),
+        );
+      await open(page, newest);
+      await fromMenu(page, "Edit recipe", tap);
+      const save = page.locator("[data-top-bar]");
+      await expect(save).toBeVisible();
+      await expect(rows(page)).toHaveCount(3);
+      await expect(place(page, "Shopping")).toHaveAccessibleName(
+        things ? `Shopping, ${things} to buy` : "Shopping",
       );
-      const ends = (box: typeof top) => box!.y + box!.height;
-      expect(below!.y - ends(top)).toBeGreaterThan(100);
-      expect(ends(at)).toBeGreaterThan(ends(top) + 40);
-      expect(at!.y).toBeLessThan(below!.y - 40);
-    }).toPass({ timeout: 10_000 });
-    await expect(
-      page.getByRole("navigation", { name: "Pages" }),
-    ).toBeInViewport({ ratio: 1 });
-  });
+      await page.evaluate(() =>
+        document.documentElement.style.setProperty("font-size", "200%"),
+      );
+      const box = async (part: Locator) => {
+        const { y, height } = (await part.boundingBox())!;
+        return { top: y, end: y + height };
+      };
+      // The field in use shows between what stays at the top and at the bottom.
+      const field = page.getByRole("textbox", { name: "Step 1", exact: true });
+      await field.focus();
+      await expect(async () => {
+        const above = await box(save);
+        const below = await box(bar(page));
+        const at = await box(field);
+        expect(below.top - above.end).toBeGreaterThan(room);
+        expect(at.end).toBeGreaterThan(above.end + 40);
+        expect(at.top).toBeLessThan(below.top - 40);
+      }).toPass({ timeout: 10_000 });
+      await expect(
+        page.getByRole("navigation", { name: "Pages" }),
+      ).toBeInViewport({ ratio: 1 });
+      // The end of the page comes out above the bar.
+      const last = page.locator("summary").last();
+      await expect(async () => {
+        await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+        expect((await box(last)).end).toBeLessThanOrEqual(
+          (await box(bar(page))).top + 1,
+        );
+      }).toPass({ timeout: 10_000 });
+    });
 
   test("by touch", async ({ page }) => journey(page, tap));
 });

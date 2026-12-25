@@ -58,6 +58,6 @@ An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so 
 | The recipe editor and its draft | [RecipeDraft.tsx](RecipeDraft.tsx) |
 
 - **Drafts** · A page closes its draft when it goes, and the copy in this tab stays. The next visit sends an unanswered save again with the same key.
-- **Bottom of the screen** · Put what a page keeps in view there in `Below` from [Frame.tsx](Frame.tsx), as [PutInStock.tsx](../shopping/PutInStock.tsx) does. The page and the messages then leave room for it.
+- **Bottom of the screen** · Put what a page keeps in view there in `Below` from [Frame.tsx](Frame.tsx), as [PutInStock.tsx](../shopping/PutInStock.tsx) does. The page and the messages then leave room for it. Mark a bar that stays at the top with `data-top-bar`, as the editor does, so that the timers take less room on a phone.
 - **A save that ends after its page was left** · A page inside a recipe needs nothing: [Recipe.tsx](Recipe.tsx) reads the recipe again. A panel that keeps content sends the revision that came with that content, as [RecipeText.tsx](RecipeText.tsx) does, and never the one of the recipe on screen. Provide `LateSaveContext` for any other record that several pages share.
 - **The server** · It answers every address outside `/api` and `/assets` with the app, so a wrong address shows [NotFound](NotFound.tsx).
