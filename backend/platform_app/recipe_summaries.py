@@ -96,9 +96,7 @@ def _summaries(household, rows, scale):
     only = rows[0]["id"] if len(rows) == 1 else None
     pictures = recipe_pictures.pictures(connection, actor["household_id"], [row["id"] for row in rows])
     cooks = _cooks(connection, actor["household_id"], only)
-    inclusion = preferences.read(connection, actor, "cook.optional")
-    inclusion.known()  # Reads its tables now, whether or not a recipe has an optional line.
-    remarks = line_remarks.Remarks(Foods(connection, actor["household_id"]))
+    inclusion, remarks = to_judge_with(household)
     names = {food_id: food["name"] for food_id, food in household.stocked.foods.items()}
     summaries = []
     for row in rows:
@@ -109,7 +107,7 @@ def _summaries(household, rows, scale):
             **{name: document.get(name) for name in recipe_facts.FIELDS}, "picture": picture,
             "drawing": picture["drawing"] or recipe_drawings.draw(document, names),
             **{name: value for name, value in cooks.get(row["id"], NEVER).items() if name != "last_note"},
-            **_check(household, inclusion, remarks, row, document, scale).shown(names)})
+            **check(household, inclusion, remarks, row, document, scale).shown(names)})
     return summaries
 
 
@@ -152,12 +150,31 @@ def last_said(connection, household, recipe_id):
     return {name: cooks[name] for name in ("last_rating", "last_note")}
 
 
+def to_judge_with(household):
+    """What this cook usually includes and a reader of remarks. `check` and `judge` take both, for any number of recipes."""
+    inclusion = preferences.read(household.connection, household.actor, "cook.optional")
+    inclusion.known()  # Reads its tables now, whether or not a recipe has an optional line.
+    return inclusion, line_remarks.Remarks(Foods(household.connection, household.actor["household_id"]))
+
+
+def missing_one_food(household, inclusion, remarks):
+    """Each food that is all a recipe lacks, with those recipes. The household has run `read_all`."""
+    found = {}
+    for row in _recipes(household.connection, household.actor, archived=False):
+        document = food_redirects.live_document(household.redirects, json.loads(row["document"]))
+        checked = check(household, inclusion, remarks, row, document, "1")
+        if len(checked.missing) == 1 and not checked.unsure:
+            [food_id] = checked.missing
+            found.setdefault(food_id, []).append({"id": row["id"], "title": document["title"]})
+    return found
+
+
 # What it lacks
 
 
 @dataclass(eq=False)
-class _Checked:
-    """What one recipe has, lacks and cannot tell.
+class Checked:
+    """What one recipe, or the dishes of one meal, have, lack and cannot tell.
 
     A place is a path of linked uses and an ingredient, or no ingredient for a whole linked recipe.
     """
@@ -178,6 +195,18 @@ class _Checked:
         entry["remarks"] += [words for words in remarks if words not in entry["remarks"]]
         entry["lines"] += [place for place in places if place not in entry["lines"]]
 
+    def __bool__(self):
+        return bool(self.had or self.missing or self.unsure)
+
+    def join(self, other):
+        """Count what another dish of the same meal has, lacks and cannot tell as well."""
+        self.had |= other.had
+        for food_id, places in other.missing.items():
+            self.lack(food_id, food_id, places)
+        self.asked |= other.asked
+        for thing, entry in other.unsure.items():
+            self.doubt(thing, entry["text"], entry["lines"])
+
     def shown(self, names):
         had = self.had - self.asked
         # Nothing asked for is not the same as everything on hand.
@@ -192,19 +221,20 @@ def _place(path, ingredient_id=None) -> dict:
     return {"path": [*path], "ingredient_id": ingredient_id}
 
 
-def _check(household, inclusion, remarks, row, document, scale):
+def check(household, inclusion, remarks, row, document, scale):
+    """What one recipe has, lacks and cannot tell at a scale, against the stock of this household."""
     dish = meals.Dish(id=row["id"], recipe_id=row["id"], revision_id=row["revision_id"])
     try:
         initial, explanations = cook_plan.plan_lines_for(inclusion, document, scale, recipe_id=row["id"])
         plan = meal_plan.work_out(household, [meal_plan.OpenDish(dish, document, scale, initial, explanations)])
     except HTTPException:
         # Its amounts cannot be worked out at this scale. That is one recipe's problem and never the list's.
-        found = _Checked()
+        found = Checked()
         for line in document["ingredients"]:
             found.doubt((row["id"], line["id"]), line["text"], [_place((), line["id"])])
         _doubt_links(found, document)
         return found
-    return _judge(plan, remarks)
+    return judge(plan, remarks)
 
 
 def _doubt_links(found, document):
@@ -212,10 +242,10 @@ def _doubt_links(found, document):
         found.doubt(link["id"], link["label"], [_place((link["id"],))])
 
 
-def _judge(plan, remarks):
-    """Sort one recipe's plan into what is had, missing and unsure. An optional line counts only without a food."""
+def judge(plan, remarks):
+    """Sort a plan of one dish into what is had, missing and unsure. An optional line counts only without a food."""
     [dish] = plan["dishes"]
-    found = _Checked()
+    found = Checked()
     sources = {None: dish, **{batch["batch_id"]: batch for batch in dish["batches"]}}
     batch_at = {tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}
     lines = {name: {line["id"]: line for line in source["document"]["ingredients"]} for name, source in sources.items()}

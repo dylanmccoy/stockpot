@@ -20,16 +20,18 @@ about it. `shopping_purchases` buys items and undoes that.
 """
 from datetime import datetime, timezone
 import json
-from typing import Annotated, Any, Literal, TypedDict, get_args
+from typing import Annotated, Any, Literal, Self, TypedDict, get_args
 
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from platform_app import food_redirects, groceries, operations
+from platform_app import food_redirects, groceries, line_remarks, operations
 from platform_app.catalog import visible
-from platform_app.catalog_values import key
+from platform_app.catalog_values import key, same_but_for_number
 from platform_app.database import one, read_transaction
 from platform_app.food_uses import EDITABLE, PINNED, Pick, Use
+from platform_app.ingredient_backup import read_line
+from platform_app.line_foods import asks_for
 from platform_app.lists import capped
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute, uid
@@ -40,7 +42,8 @@ from platform_app.stale import stale_edit
 Reason = Literal["typed", "recipe", "ran_out", "buy_soon", "usual", "buy_too"]
 BOUGHT_LIMIT = 100
 # What to buy, apart from its name. Changing any of it by hand marks the item as edited.
-WANTED = ("food_id", "amount", "unit", "package_size", "packages")
+HOW_MUCH = ("amount", "unit", "package_size", "packages")
+WANTED = ("food_id", *HOW_MUCH)
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
 Unit = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -64,7 +67,16 @@ class Buy(Model):
 
 
 class Item(Buy):
+    """Without a `food_id` the app looks for one in the name. Null says that the cook wants none."""
     name: Name
+    # A client can say which offer of `buy_soon` an item came from. The server gives the other reasons itself.
+    added_from: Literal["typed", "buy_soon", "usual", "buy_too"] = "typed"
+
+    @model_validator(mode="after")
+    def offered_foods_are_known(self) -> Self:
+        if self.added_from != "typed" and self.food_id is None:
+            raise ValueError("An item from an offer needs its food")
+        return self
 
 
 class Add(Operation):
@@ -167,60 +179,92 @@ class ListedItem(TypedDict):
     received_unit: str | None
 
 
+def listed(c, actor, redirects):
+    """A check whether a food is still to be bought."""
+    of_food = _by_food(c, actor["household_id"], redirects, _to_buy_still(c, actor["household_id"]))
+    return lambda food_id: bool(of_food(food_id))
+
+
 def items(c, actor, identities):
     """These items as shown, in the order they were added."""
     household = actor["household_id"]
     return _show(c, household, _rows(c, household, "i.id IN (SELECT value FROM json_each(:ids)) ORDER BY i.rowid", ids=encode(identities)))
 
 
-def add(c, actor, wanted, operation_id, *, added_from):
-    """Put items on the list, in this order, and return them as shown."""
-    if added_from not in get_args(Reason):
+def add(c, actor, wanted, operation_id, *, added_from: Reason = "typed"):
+    """Put items on the list, in this order, and return them as shown.
+
+    An item can have an `added_from` of its own, and in `found` what the app read in its name.
+    """
+    if not {added_from, *(each.get("added_from", added_from) for each in wanted)} <= {*get_args(Reason)}:
         raise HTTPException(422, "Unknown reason for adding an item")
     household, now, added = actor["household_id"], datetime.now(timezone.utc).isoformat(), []
     redirects = food_redirects.saved(c, household)
     for each in wanted:
-        stored = _settled({**each, "food_id": _food_in_use(c, household, redirects, each["food_id"])})
-        added.append(_insert(c, actor, stored, operation_id, added_from, now))
+        sent = _settled({name: each[name] for name in ("name", *WANTED)})
+        sent["food_id"] = _food_in_use(c, household, redirects, sent["food_id"])
+        added.append(_insert(c, actor, sent, operation_id, each.get("added_from", added_from), now, found=each.get("found")))
     return items(c, actor, added)
 
 
 def add_ran_out(c, actor, foods, operation_id):
     """Put foods that ran out on the list, given as IDs in use and names. Returns the new item of each, or None if it was listed."""
     household, now = actor["household_id"], datetime.now(timezone.utc).isoformat()
-    still = execute(c, "SELECT name,food_id FROM shopping_items WHERE household_id=:h AND received_at IS NULL", h=household).mappings().all()
-    redirects = food_redirects.saved(c, household)
-    return [None if _of_food(c, still, food_redirects.alike(redirects, food)) else _insert(
+    of_food = _by_food(c, household, food_redirects.saved(c, household), _to_buy_still(c, household))
+    return [None if of_food(food) else _insert(
         c, actor, {**dict.fromkeys(WANTED), "food_id": food, "name": name}, operation_id, "ran_out", now) for food, name in foods]
 
 
-def _of_food(c, rows, foods):
-    """The items that mean one food, given all its IDs. One that nobody matched to a food can still say the same by its name."""
-    names = {key(name) for name in execute(c, "SELECT name FROM foods WHERE id IN (SELECT value FROM json_each(:foods))",
-                                           foods=encode(foods)).scalars()}
-    return [row for row in rows if (row["food_id"] in foods if row["food_id"] else key(row["name"]) in names)]
+def _to_buy_still(c, household):
+    return execute(c, "SELECT name,food_id FROM shopping_items WHERE household_id=:h AND received_at IS NULL", h=household).mappings().all()
 
 
-def _insert(c, actor, stored, operation_id, added_from, now):
-    """One new item with these columns, and an empty value in the others."""
+def _by_food(c, household, redirects, rows):
+    """A function that gives the items among these rows that mean a food, by any ID of it.
+
+    One that nobody matched to a food can still say the same by its name, apart from number. That is a name of the
+    food or of one that was merged into it.
+    """
+    matched, unmatched, names = {}, [(key(row["name"]), row) for row in rows if not row["food_id"]], {}
+    for row in rows:
+        if row["food_id"]:
+            matched.setdefault(food_redirects.resolve(redirects, row["food_id"]), []).append(row)
+    if unmatched:
+        for food in execute(c, "SELECT id,name FROM foods WHERE household_id IS NULL OR household_id=:h", h=household).mappings():
+            names.setdefault(food_redirects.resolve(redirects, food["id"]), set()).add(key(food["name"]))
+
+    def of_food(food):
+        food = food_redirects.resolve(redirects, food)
+        return matched.get(food, []) + [row for typed, row in unmatched if any(
+            same_but_for_number(name, typed) for name in names.get(food, ()))]
+    return of_food
+
+
+def _insert(c, actor, stored, operation_id, added_from, now, found=None):
+    """One new item with these columns, what the app found for it, and an empty value in the others."""
     identity = uid()
     kept = {**dict.fromkeys((*WANTED, "recipe_id", "revision_id", "requirement_ids")), "state": "", "basis": "",
             "uncertain": 0, "optional": 0, **stored}
     execute(c, """INSERT INTO shopping_items(id,household_id,version,added_by,added_at,added_from,name,food_id,amount,unit,state,basis,
             package_size,packages,uncertain,optional,recipe_id,revision_id,requirement_ids) VALUES (:id,:h,1,:actor,:now,:added_from,:name,
             :food_id,:amount,:unit,:state,:basis,:package_size,:packages,:uncertain,:optional,:recipe_id,:revision_id,:requirement_ids)""",
-        id=identity, h=actor["household_id"], actor=actor["id"], now=now, added_from=added_from, **kept)
-    _observe(c, actor, operation_id, "added", identity, {**kept, "added_from": added_from})
+        id=identity, h=actor["household_id"], actor=actor["id"], now=now, added_from=added_from, **{**kept, **(found or {})})
+    _observe(c, actor, operation_id, "added", identity, {**kept, "added_from": added_from}, found=found)
     return identity
 
 
-def _observe(c, actor, operation_id, what, identity, item, changed=None, *, choice: Literal["passive", "deliberate"] = "deliberate"):
-    """One event for each item, without its name. An observation outlives a recipe, so it holds none of its words."""
+def _observe(c, actor, operation_id, what, identity, item, changed=None, *, found=None,
+             choice: Literal["passive", "deliberate"] = "deliberate"):
+    """One event for each item, without its name. An observation outlives a recipe, so it holds none of its words.
+
+    `found` is what the app read in a typed name. It stands apart, so that nobody takes it for the cook's choice.
+    """
     action = "shopping.item_" + what
     kept = {name: item[name] for name in (*WANTED, "added_from")}
     record(c, operation_id, f"{action}.{identity}", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc), action=action, source=identity,
-        revision=None, result=encode(kept), context={"changed": encode(changed)} if changed else None, choice=choice))
+        revision=None, result=encode(kept), context={
+            **({"changed": encode(changed)} if changed else {}), **({"found": encode(found)} if found else {})} or None, choice=choice))
 
 
 def _open(c, actor, identity, version):
@@ -240,13 +284,61 @@ def recipes_of(items):
     return list(dict.fromkeys(item["recipe"]["id"] for item in items if item["recipe"]))
 
 
-def add_typed(engine, actor, payload):
-    def change(c):
-        items = [item.model_dump() for item in payload.items]
-        return {"items": add(c, actor, items, payload.operation_id, added_from="typed")}
+def add_sent(engine, actor, payload):
+    data = operations.sent(payload)
+    with read_transaction(engine) as c:
+        if (saved := operations.prior(c, actor, payload.operation_id, "shopping.add", data)) is not None:
+            return saved
+    # Reading takes a while, so it is done before the write holds the lock that every other save waits for.
+    readings = {item.name: read_line(item.name).model_dump() for item in payload.items if "food_id" not in item.model_fields_set}
 
-    return operations.run(engine, actor, payload.operation_id, "shopping.add", operations.sent(payload), change,
+    def change(c):
+        find = _finder(c, actor["household_id"]) if readings else None
+        items = [{**item.model_dump(), "found": find(readings[item.name], item.model_fields_set)
+                  if find and "food_id" not in item.model_fields_set else None} for item in payload.items]
+        return {"items": add(c, actor, items, payload.operation_id)}
+
+    return operations.run(engine, actor, payload.operation_id, "shopping.add", data, change,
                           about=lambda reply: recipes_of(reply["items"]))
+
+
+def _finder(c, household):
+    """A function that says what a typed name proves: one food in use, and how much of it unless the client said so."""
+    from platform_app.food_resolution import Foods  # It imports `recipes`, which imports this module.
+    foods = Foods(c, household, drafts=False)
+    remarks = line_remarks.Remarks(foods)
+
+    def find(reading, sent):
+        if [len(need["choices"]) for need in reading["requirements"]] != [1]:
+            return None
+        [choice], asked = reading["requirements"][0]["choices"], foods.on_line(asks_for(reading, 0, 0))
+        amount = choice["amount"]
+        number = (amount["value"], amount["unit"]) if amount["value"] else None
+        if len(asked) != 1 or remarks.read(reading.get("unresolved") or [], asked, number) != line_remarks.NOTHING:
+            return None
+        how_much = {} if sent.intersection(HOW_MUCH) else _how_much(choice)
+        return {"food_id": next(iter(asked)), **how_much}
+
+    return find
+
+
+def _how_much(choice) -> dict:
+    """The amount to buy that a line names. One that the app would have to pick or work out is left to the cook."""
+    amount, package = choice["amount"], choice.get("package")
+    nothing = dict.fromkeys(HOW_MUCH)
+    if choice.get("per_item") or any(each and (each.get("approximate") or not each.get("value")) for each in (amount, package)):
+        return nothing
+    if not package:
+        found = {**nothing, "amount": amount["value"], "unit": amount["unit"] or "unit"}
+    elif amount["value"].isdecimal() and package.get("unit"):
+        found = {**nothing, "package_size": package["value"], "unit": package["unit"], "packages": int(amount["value"])}
+    else:
+        return nothing
+    try:  # What nobody could send is not stored either.
+        Buy.model_validate(found)
+        return _settled(found)
+    except (ValueError, HTTPException):
+        return nothing
 
 
 def _write(engine, actor, identity, payload, action, change):
@@ -342,14 +434,14 @@ def as_stored(c, household, identities):
         AND id IN (SELECT value FROM json_each(:ids))""", h=household, ids=encode(identities)).mappings()}
 
 
-def bought_since(c, household, foods, moment, added=None):
-    """Whether one food, given by all its IDs, was bought since. An untracked food has no stock change that tells.
+def bought_since(c, household, redirects, food, moment, added=None):
+    """Whether a food was bought since. An untracked food has no stock change that tells.
 
     An item counts for the food that `add_ran_out` would take it for now. The one it `added` counts whatever it says.
     """
     bought = execute(c, "SELECT id,name,food_id FROM shopping_items WHERE household_id=:h AND received_at>=:moment",
                      h=household, moment=moment).mappings().all()
-    return any(row["id"] == added for row in bought) or bool(_of_food(c, bought, foods))
+    return any(row["id"] == added for row in bought) or bool(_by_food(c, household, redirects, bought)(food))
 
 
 # Buying items. `shopping_purchases` decides what goes in stock
@@ -461,7 +553,7 @@ def install(app, authenticate, engine):
 
     @app.post("/api/shopping-list/items", status_code=201)
     def add_items(payload: Add, actor=Depends(authenticate)):
-        return add_typed(engine, actor, payload)
+        return add_sent(engine, actor, payload)
 
     @app.patch("/api/shopping-list/items/{item_id}")
     def change_item(item_id: str, payload: Change, actor=Depends(authenticate)):

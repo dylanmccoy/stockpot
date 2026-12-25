@@ -111,8 +111,7 @@ def _shown(connection, actor, where, **values):
         FROM planned_meals p LEFT JOIN recipes r ON r.id = p.recipe_id LEFT JOIN revisions v ON v.id = r.head_id
         LEFT JOIN meals m ON m.id = p.meal_id WHERE p.household_id = :household AND {where} {ORDER}""",
         household=actor["household_id"], **values).mappings().all()
-    cooking = {identity: cook_sessions.dishes_recorded(connection, actor, identity)
-               for identity in {row["cook_session_id"] for row in rows} - {None}}
+    cooking = cook_sessions.progress_of(connection, actor, {row["cook_session_id"] for row in rows} - {None})
     return [{**{name: row[name] for name in ("id", "version", "planned_on", "slot", "kind", "recipe_id", "meal_id", "title")},
              "archived": bool(row["archived"]),
              **{name: row[name] for name in ("scale", "portions", "leftover_of_id", "cook_record_id", "cook_session_id")},
