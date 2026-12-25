@@ -19,7 +19,7 @@ from tests.test_platform_e09b import Kitchen, review, split
 from tests.test_platform_exact_amounts import flour, measurement, session_of
 from tests.test_platform_h06 import change as change_plan, changed, drop, from_meal, link, listed as planned, plan, shown as shown_plan
 from tests.test_platform_h07 import add, change as change_item, failing, listed as shopping, remove, tick, untick
-from tests.test_platform_h09 import buy
+from tests.test_platform_h09 import buy, undo as take_back
 from tests.test_platform_p13b2 import Kitchen as Splitting
 
 
@@ -843,6 +843,79 @@ def test_a_food_without_stock_that_was_bought_is_not_listed_again(platform, mode
     assert copy["answers"]["ran_out"] == []
     again(client, copy)
     assert on_list(client) == []
+
+
+def purchase(client, *names, key="receive"):
+    """Buy these items of the list, by name, without an amount."""
+    items = [item for item in shopping(client)["items"] if item["name"] in names]
+    assert len(items) == len(names)
+    return buy(client, *((tick(client, item).json(), {}) for item in items), key=key)
+
+
+def offered(client, copy):
+    copy["answers"] = opened(client, copy["id"])["answers"]
+    return copy["answers"]["ran_out"]
+
+
+@pytest.mark.parametrize("mode", ["quantity", "presence", "untracked", "always"])
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_an_item_that_done_took_by_its_name_was_bought(platform, mode, when):
+    """Nobody chose a food for it, so nothing but its name says what it is."""
+    client = platform.register()
+    track(client, BUTTER, mode)
+    add(client, " BUTTER ")
+    name, = [item["name"] for item in shopping(client)["items"]]
+    record = butter_gone(client, ran_out=[BUTTER])
+    assert record["ran_out"][0]["shopping_item_id"] is None
+    copy = undone(client, record) if when == "after" else None
+    purchase(client, name)
+    copy = copy or undone(client, record)
+    assert offered(client, copy) == []
+    again(client, copy)
+    assert on_list(client) == []
+
+
+def test_only_the_food_that_was_bought_is_left_out(platform):
+    client = platform.register()
+    for food in (BUTTER, OIL):
+        track(client, food, "untracked")
+    session = cook_session(client, [dish_of(cook(client, "Toast", butter("5"), line("5 g olive oil", choice("olive oil", OIL, "5"))), id="dish")])
+    copy = undone(client, finished(client, session, review(client, session), ran_out=[BUTTER, OIL]))
+    add(client, "candles", "butter")
+    purchase(client, "candles", key="candles")
+    assert offered(client, copy) == [BUTTER, OIL]
+    bought = purchase(client, "butter")
+    assert offered(client, copy) == [OIL]
+    assert take_back(client, bought, "returned").is_success and offered(client, copy) == [BUTTER, OIL]
+
+
+def test_an_item_that_done_added_counts_whatever_it_says_now(platform):
+    client = platform.register()
+    track(client, BUTTER, "untracked")
+    record = butter_gone(client, ran_out=[BUTTER])
+    item, = shopping(client)["items"]
+    assert change_item(client, item, name="Kerrygold", food_id=None).is_success
+    purchase(client, "Kerrygold")
+    copy = undone(client, record)
+    assert [each["problem"] for each in copy["kept"]] == ["bought"] and copy["answers"]["ran_out"] == []
+
+
+@pytest.mark.parametrize("name", ["Garden scallions", "Market scallions"])
+def test_a_merged_food_is_bought_by_either_name(splitting, name):
+    a, b = splitting.named("Garden scallions", "Market scallions")
+    for food in (a, b):
+        splitting.track(food, "untracked")
+    client = splitting.client
+    copy = undone(client, pressed(splitting, (a, "20"), ran_out=[a]))
+    add(client, name)
+    splitting.merge(a, b)
+    assert offered(client, copy) == [b]
+    # The list has it already, so Done adds no second one.
+    record = again(client, copy)
+    assert record["ran_out"][0]["shopping_item_id"] is None and [each for each, *_ in on_list(client)] == [name]
+    copy = undone(client, record, "undo again")
+    purchase(client, name)
+    assert offered(client, copy) == []
 
 
 def test_answers_shrink_with_each_part(platform):

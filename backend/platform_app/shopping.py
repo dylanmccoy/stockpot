@@ -155,11 +155,15 @@ def add_ran_out(c, actor, foods, operation_id):
     household, now = actor["household_id"], datetime.now(timezone.utc).isoformat()
     still = execute(c, "SELECT name,food_id FROM shopping_items WHERE household_id=:h AND received_at IS NULL", h=household).mappings().all()
     redirects = food_redirects.saved(c, household)
-    listed = {food_redirects.resolve(redirects, row["food_id"]) for row in still if row["food_id"]}
-    # An item that nobody matched to a food can still say the same.
-    named = {key(row["name"]) for row in still if not row["food_id"]}
-    return [None if food in listed or key(name) in named else _insert(
+    return [None if _of_food(c, still, food_redirects.alike(redirects, food)) else _insert(
         c, actor, {**dict.fromkeys(WANTED), "food_id": food, "name": name}, operation_id, "ran_out", now) for food, name in foods]
+
+
+def _of_food(c, rows, foods):
+    """The items that mean one food, given all its IDs. One that nobody matched to a food can still say the same by its name."""
+    names = {key(name) for name in execute(c, "SELECT name FROM foods WHERE id IN (SELECT value FROM json_each(:foods))",
+                                           foods=encode(foods)).scalars()}
+    return [row for row in rows if (row["food_id"] in foods if row["food_id"] else key(row["name"]) in names)]
 
 
 def _insert(c, actor, stored, operation_id, added_from, now):
@@ -303,10 +307,14 @@ def as_stored(c, household, identities):
         AND id IN (SELECT value FROM json_each(:ids))""", h=household, ids=encode(identities)).mappings()}
 
 
-def bought_since(c, household, foods, moment):
-    """Whether one of these foods was bought since. An untracked food has no stock change that tells."""
-    return one(c, """SELECT id FROM shopping_items WHERE household_id=:h AND received_at>=:moment
-        AND food_id IN (SELECT value FROM json_each(:foods))""", h=household, moment=moment, foods=encode(foods)) is not None
+def bought_since(c, household, foods, moment, added=None):
+    """Whether one food, given by all its IDs, was bought since. An untracked food has no stock change that tells.
+
+    An item counts for the food that `add_ran_out` would take it for now. The one it `added` counts whatever it says.
+    """
+    bought = execute(c, "SELECT id,name,food_id FROM shopping_items WHERE household_id=:h AND received_at>=:moment",
+                     h=household, moment=moment).mappings().all()
+    return any(row["id"] == added for row in bought) or bool(_of_food(c, bought, foods))
 
 
 # Buying items. `shopping_purchases` decides what goes in stock
