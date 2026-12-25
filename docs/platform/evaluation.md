@@ -70,8 +70,8 @@ Pages of 1,155 unless a column says otherwise. “The same” means the same lin
 | `51603680` with #388, and `a8b19f01` before #389 | off | 5 | 393 | 581 | 303 | 647 | 368 | 31 | 161 of 1,150 |
 | `62f3baef` with #389, and `cda6ce3f`, `main` on 2026-12-24 | on | 316 | 692 | 782 | 1 | 692 | 607 | 262 | 69 of 839 |
 | `62f3baef` with #389, and `cda6ce3f`, `main` on 2026-12-24 | off | 5 | 946 | 1,068 | 2 | 946 | 823 | 371 | 96 of 1,150 |
-| `2c49cc43` with [B14](tickets/B14.md) | on | 160 | 896 | 927 | 2 | 896 | 687 | 366 | 85 of 995 |
-| `2c49cc43` with [B14](tickets/B14.md) | off | 5 | 1,026 | 1,066 | 2 | 1,026 | 801 | 413 | 103 of 1,150 |
+| `24225f16` with [B14](tickets/B14.md) | on | 160 | 891 | 922 | 2 | 891 | 689 | 363 | 87 of 995 |
+| `24225f16` with [B14](tickets/B14.md) | off | 5 | 1,019 | 1,059 | 2 | 1,019 | 804 | 410 | 106 of 1,150 |
 | recipe-scrapers 15.14.0 alone | – | 17 | 1,135 | 1,135 | – | – | 1,118 | 456 | 17 of 1,138 |
 
 - **Check on or off** · Since [#388](https://github.com/dylanmccoy/stockpot/pull/388) the product checks pasted and saved pages for credentials, and not a page that it fetched by its address. “On” stands for the first, “off” for the second. Before #388 it checked every page, so “on” stands for both and no user saw the “off” rows.

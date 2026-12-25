@@ -270,12 +270,23 @@ def test_the_place_of_a_line_makes_the_import_wait_and_not_its_words(tag, extra)
     assert not reads(MORE, [*METHOD, "Shape the bun.", BAKE]).clear
     for foods, steps in (([*MORE], [*METHOD, "<blockquote>Let the bun cool on a rack.</blockquote>"]), ([*MORE, "<blockquote>2 eggs</blockquote>"], METHOD)):
         assert not reads(foods, steps).clear
+    caption = "<figure><figcaption>Shape the bun.</figcaption></figure>"
+    assert not reads(MORE, [METHOD[0], caption, *METHOD[1:]]).clear and reads(MORE, [*METHOD, caption]).clear
 
 
 def test_a_further_section_that_the_data_lacks_makes_the_import_wait():
     for heading in ("Belag", "Extra nodig"):
         foods = f"{items(MORE)}<h3>{heading}</h3>{items(['2 eggs'])}"
         assert not Import(page(data(MORE, METHOD), foods, METHOD, heads=("Zutaten", "Zubereitung"))).clear
+
+
+def test_a_line_before_the_list_or_below_a_smaller_heading_makes_the_import_wait():
+    def reads(foods, steps):
+        return Import(page(data(MORE, METHOD), foods, steps, heads=("Zutaten", "Zubereitung")))
+    assert not reads("<p>2 eggs</p>" + items(MORE), METHOD).clear
+    loose = "".join(f"<p>{each}</p>" for each in METHOD)
+    assert reads(MORE, loose).clear
+    assert not reads(MORE, f"{loose}<h3>Then</h3><p>Bake the bun.</p>").clear
 
 
 def test_a_second_amount_on_the_page_is_not_lost():
@@ -299,6 +310,8 @@ def test_numbers_that_may_be_amounts_stay_and_make_the_import_wait():
     for steps in ([f"{n}. {each}" for n, each in enumerate(METHOD, 1)], [f"{n}) {each}" for n, each in enumerate(METHOD, 1)]):
         read = Import(page(data(MORE, steps), MORE, steps))
         assert read.steps == METHOD and read.clear
+    small = ["1 mix the flour and salt.", "2 add the sugar.", "3 bake the bun."]
+    assert "numbers_before_steps" in Import(page(data(MORE, small), MORE, small)).reasons
     amounts = ["1 egg goes in first.", "2 cups of flour go in next.", "3 spoons of sugar go in last."]
     foods = ["1 egg", "2 cups flour", "3 spoons sugar"]
     assert Import(page(data(foods, amounts), foods, amounts)).clear

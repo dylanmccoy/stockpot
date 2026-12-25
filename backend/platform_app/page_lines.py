@@ -748,9 +748,12 @@ def without_numbers(lines):
     return [{**line, "text": line["text"][each.end():]} if each else line for line, each in zip(lines, found)]
 
 
-def perhaps_numbered(lines):
-    """Whether "1 Mix it" and "2 Bake it" may be step numbers. "1 egg goes in" and "2 cups go in" are amounts."""
-    return any(each and not line["text"][each.end()].islower() for line, each in zip(lines, _counted(lines)))
+def perhaps_numbered(lines, ingredients):
+    """Whether "1 Mix it" and "2 Bake it" may be step numbers. "1 egg goes in" and "2 cups go in" are amounts when the
+    ingredients have "egg" and "cups" behind a number too."""
+    counted = {word for text in ingredients for word in re.findall(r"\d\W*([^\W\d_]+)", card_lines.plain(text))}
+    return any(each and not counted & set(re.findall(r"^[^\W\d_]+", card_lines.plain(line["text"][each.end():])))
+               for line, each in zip(lines, _counted(lines)))
 
 
 def _counted(lines):
@@ -842,7 +845,7 @@ def left_out(before, after, *, tools):
 
 def beside(spans, own, others, *, steps):
     """The texts that stand where the page has the lines of this field: between two of them, or next to them in the same
-    kind of block without a heading between. What they say does not count, only their place. List items with an amount
+    kind of block, up to a heading of their level. What they say does not count, only their place. List items with an amount
     count up to the first step, also under a further heading.
 
     `own` are the locators of these lines, and `others` those of the other field, where the look around ends.
@@ -853,9 +856,13 @@ def beside(spans, own, others, *, steps):
     listed = 2 * sum(spans[n]["kind"] == "item" for n in own) > len(own)
     tags = {spans[n]["tag"] for n in own if (spans[n]["kind"] == "item") == listed}
     lists = {spans[n].get("list") for n in own}  # Loose text is in none.
+    above = _heading_above(spans, first, NEAR)
+    level = spans[above]["level"] if above is not None else 6
 
     def ends(span):
-        return span["kind"] == "heading" or heads_tools(span["text"]) or len(span["text"]) <= 60 and card_lines.OTHER_SECTION.search(span["text"])
+        # A heading below that of the lines starts another part of them.
+        return span["kind"] == "heading" and span["level"] <= level or heads_tools(span["text"]) or (
+            len(span["text"]) <= 60 and card_lines.OTHER_SECTION.search(span["text"]))
 
     def next_to(places, behind):
         for place in places:
@@ -866,7 +873,7 @@ def beside(spans, own, others, *, steps):
                 span.get("list") in lists or card_lines.may_belong(span["text"], None, steps=steps))
             # Other text behind the lines is most often a note, unless it has a number or is a sentence behind loose steps.
             text = span["text"][:card_lines.LONGEST]
-            other = behind and span["kind"] == "text" and (
+            other = (behind or not steps) and span["kind"] == "text" and (
                 LINE_NUMBER.match(text) or not listed and len(wording(text)) >= 5 and text.rstrip()[-1] in ".!"
                 if steps else FOOD.fullmatch(card_lines.plain(text[:200]).strip()))
             if alike or other:
@@ -879,7 +886,7 @@ def beside(spans, own, others, *, steps):
         *next_to(range(first - 1, max(-1, first - 1 - NEAR), -1), False), *spans[first:last + 1],
         *next_to(range(last + 1, min(len(spans), last + 1 + NEAR)), True), *further)}
     return [(span["text"][:card_lines.LONGEST], place in own | others) for place, span in sorted(around.items())
-            if span["kind"] != "heading" and not span.get("button") and not span.get("caption")]
+            if span["kind"] != "heading" and not span.get("button") and not (span.get("caption") and not first < place < last)]
 
 
 def lacks(found, lines, names):
