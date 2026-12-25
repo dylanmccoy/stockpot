@@ -181,7 +181,7 @@ test("a review is edited, recorded once and shown as its record", async () => {
     },
   ]);
   expect(screen.getByRole("region", { name: "Cook record" })).toBeVisible();
-  expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   expect(screen.queryByRole("button", { name: /Abandon|Record/ })).toBeNull();
 });
 
@@ -370,7 +370,7 @@ test("a completion refused as already recorded shows the record", async () => {
   });
   await user.click(button("Record this meal"));
   expect(
-    await screen.findByText("This cook session was already recorded."),
+    await screen.findByText("This cook was already recorded."),
   ).toBeVisible();
   expect(
     await screen.findByRole("region", { name: "Cook record" }),
@@ -805,7 +805,7 @@ test("a batch offers what is left and marks what is recorded", async () => {
   expect(sent(calls, COMPLETE).map((c) => c.body.outputs)).toEqual([
     [{ scope_id: "b", ...split, credit: { food_id: "dough" } }],
   ]);
-  expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
   expect(screen.getByRole("region", { name: "Cook record" })).toHaveTextContent(
     "Kept 600 g · Thrown away 0 g · Added to stock: Dough 0 g → 600 g",
   );

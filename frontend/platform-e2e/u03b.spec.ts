@@ -539,10 +539,10 @@ for (const [name, path, waits, control, tool] of LATE)
         await frames(page, 2);
         expect(await place()).toBe(before);
         await page.mouse.up();
-        // Cook opens a tool on the same page, and the others leave the page.
+        // Cook has become Finish on the same page, and the others leave the page.
+        await expect(used).toHaveCount(0);
         if (control === "Cook")
-          await expect(group(page, "Cooking plan")).toBeFocused();
-        else await expect(used).toHaveCount(0);
+          await expect(button(page, "Finish")).toBeVisible();
       } else {
         await used.focus();
         const before = await place();

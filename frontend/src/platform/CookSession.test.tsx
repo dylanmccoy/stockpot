@@ -1000,7 +1000,6 @@ test("a start that did arrive clears its form as soon as its timer shows", async
   const { calls, user } = await open({
     [TIMERS]: inTurn(
       lost,
-      { ...timed(2, [timer()]), timer_id: "t1" },
       { ...timed(4, [timer(), second]), timer_id: "t2" },
     ),
     [CHECK]: inTurn(moved(timed(2, [timer()])), {
@@ -1025,7 +1024,7 @@ test("a start that did arrive clears its form as soon as its timer shows", async
     expect(screen.getAllByText("10:00 left")).toHaveLength(2),
   );
   expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([
-    [1, 1, 3],
+    [1, 3],
     2,
   ]);
 });

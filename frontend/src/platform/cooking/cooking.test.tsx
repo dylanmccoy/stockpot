@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { held, lost, refuse } from "../fakeServer";
 import { fakeAudio } from "./audio.fixture";
@@ -47,7 +47,7 @@ const show = (visible: boolean) => {
     configurable: true,
     value: visible ? "visible" : "hidden",
   });
-  document.dispatchEvent(new Event("visibilitychange"));
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
 };
 const at = (step: number, over: Partial<Cook> = {}) =>
   listedCook({ parts: [partAt(curryDocument(), step)], ...over });
