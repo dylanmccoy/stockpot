@@ -1,6 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { groupTitle, updateLineGroup, type Document, type Line } from "../api";
-import { sameValue } from "../draftMerge";
 import { decidedWords, isOutdated, type LineReader } from "../lineReading";
 import { Button } from "../parts/Button";
 import { Input, TextArea } from "../parts/Field";
@@ -386,11 +385,7 @@ function EditedLine({
     reading &&
       !reading.automatic &&
       line.text === saved?.text &&
-      isOutdated(
-        reading,
-        line.text,
-        !sameValue(reading, saved.interpretation ?? null),
-      ) &&
+      isOutdated(reading, line.text) &&
       "Its words changed after someone checked it, so it counts for nothing until someone checks its details.",
     reading?.unresolved.some((each) => each.trim()) &&
       "Not read: " +

@@ -312,9 +312,7 @@ export const decidedWords = (saved: Document | null) =>
 export const isOutdated = (
   { source_text, needs_review }: Interpretation,
   text: string,
-  /** This draft changed it. Until then it counts for nothing where the server said so. */
-  changed: boolean,
-) => (!!needs_review && !changed) || (!!source_text && source_text !== text);
+) => (source_text ? source_text !== text : !!needs_review);
 
 /**
  * Whether a cook changed a reading that does not fit the words of its line. Their values are newer

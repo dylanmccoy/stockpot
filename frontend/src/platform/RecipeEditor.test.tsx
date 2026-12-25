@@ -796,20 +796,23 @@ test("an offer of Undo ends when the page is left", async () => {
   );
 });
 
-test("a corrected reading fits again once its old words are back", async () => {
+test.each([
+  ["corrected", "raw"],
+  ["untouched", ""],
+])("a reading fits again once its old words are back · %s", async (_, raw) => {
   const { user, press, saved } = await edit(
     soup(1, { ingredients: [outdated("i1", "1 egg", "2 eggs")] }),
   );
   await press("Details of 2 eggs");
-  await user.type(screen.getByLabelText("Preparation, comma separated"), "raw");
+  if (raw)
+    await user.type(screen.getByLabelText("Preparation, comma separated"), raw);
   await retype(user, boxes("Ingredient")[0], "1 egg");
   expect(await screen.findByText("Someone checked this.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "This is right" })).toBeNull();
   expect(screen.queryByText(/counts for nothing/)).toBeNull();
   await saved();
-  expect(await screen.findByText(/^Recipe saved/)).not.toHaveTextContent(
-    "does not count",
-  );
+  await screen.findByRole("button", { name: "Edit recipe" });
+  expect(screen.queryByText(/does not count/)).toBeNull();
 });
 
 test("a diagram that someone leaves unfinished stays so after Undo of another line", async () => {

@@ -55,7 +55,7 @@ export function IngredientDetails({
       <Loading words="Reading this line…" />
     );
   const { reading, lost, unmatched } = shown;
-  const old = isOutdated(reading, text, touched);
+  const old = isOutdated(reading, text);
   const unchecked = unmatched || (old && !waiting && !error && !!own);
   /** What shows was read from other words, until the ones of now are read. */
   const behind = waiting || !!error;
