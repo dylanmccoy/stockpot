@@ -317,6 +317,14 @@
     {"line": "7 c milk", "needs": [{"food": "milk", "amount": "7 cup"}], "result": "read"},
     {"line": "9 thyme sprigs", "needs": [{"food": "thyme", "amount": "9 sprig"}], "result": "read"},
     {"line": "7-inch piece ginger", "needs": [{"food": "ginger", "amount": "1 piece"}], "result": "read"},
-    {"line": "7-by-11-inch piece ginger", "needs": [{"food": "ginger", "amount": "1 piece"}], "result": "read"}
+    {"line": "7-by-11-inch piece ginger", "needs": [{"food": "ginger", "amount": "1 piece"}], "result": "read"},
+    {"line": "butter, softened", "needs": [{"food": "butter", "amount": "unstated"}], "result": "read"},
+    {"line": "olive oil, plus more for drizzling", "needs": [{"food": "olive oil", "amount": "unstated"}], "result": "read"},
+    {"line": "parsley (optional)", "needs": [{"food": "parsley", "amount": "unstated"}], "result": "read"},
+    {"line": "dozen eggs", "needs": [{"food": "egg", "amount": "1 dozen"}], "result": "unclear"},
+    {"line": "can of chickpeas", "needs": [{"food": "chickpeas", "amount": "1 can"}], "result": "unclear"},
+    {"line": "tin of tomatoes", "needs": [{"food": "tomato", "amount": "1 can"}], "result": "unclear"},
+    {"line": "pat of butter", "needs": [{"food": "butter", "amount": "1 pat"}], "result": "unclear"},
+    {"line": "salt or soy sauce", "needs": [{"food": "salt", "amount": "unstated", "or": [{"food": "soy sauce", "amount": "unstated"}]}], "result": "read"}
   ]
 }

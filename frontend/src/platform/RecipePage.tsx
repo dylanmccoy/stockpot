@@ -60,7 +60,8 @@ type Props = {
   onReload: () => void;
   onOpen: (recipeId: string) => void;
   onEdit: (request?: EditRequest) => void;
-  onConvert: () => void;
+  /** Opens the conversion, or its prompt exchange. */
+  onConvert: (prompt: boolean) => void;
   /** Opens a suggested diagram, to check it. */
   onCheckDiagram: (draft: string) => void;
   /** Opens on the diagram, because it was just accepted. */
@@ -363,8 +364,6 @@ function Page({
             onImage={onImage}
             onHistory={onHistory}
             onEdit={edit}
-            onConvert={onConvert}
-            onInterchange={onInterchange}
             onLibrary={onLibrary}
           />
         </div>

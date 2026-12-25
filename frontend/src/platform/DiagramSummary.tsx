@@ -1,6 +1,7 @@
 import type { Line, Recipe } from "./api";
 import { EngineeringSummary } from "./EngineeringEditor";
 import type { PlanNote } from "./EngineeringTable";
+import { buttonLook } from "./parts/Button";
 import { inputNote } from "./planNotes";
 import type { CookPlanView } from "./recipe/planView";
 
@@ -47,7 +48,8 @@ export const UnfinishedDiagram = ({
       "It can be repaired in dev mode, which is in Settings."
     ) : onRepair ? (
       <a
-        className="repair-link"
+        // Kitchen view has no editor to go to.
+        className={buttonLook({ look: "link" }) + " in-data-[kitchen]:hidden"}
         href="#engineering-actions"
         onClick={(e) => {
           e.preventDefault();

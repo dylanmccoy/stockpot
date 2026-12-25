@@ -9,6 +9,9 @@ import {
   type LocalSettings,
   type Outcomes,
 } from "./LocalRequest";
+import { Points } from "./Points";
+import { Button } from "./parts/Button";
+import { Section } from "./parts/Section";
 import { usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 
@@ -54,17 +57,17 @@ function Sent({ source }: { source: Document }) {
         answer was rejected.
       </p>
       <p>
-        <strong>{source.title}</strong>
+        <strong className="font-bold">{source.title}</strong>
       </p>
       {!!groups.length && (
         <p>Groups: {groups.map((group) => group.title).join(", ")}</p>
       )}
-      <ul aria-label="Ingredient lines to send">
+      <Points label="Ingredient lines to send">
         {source.ingredients.map((line) => (
           <li key={line.id}>{line.text}</li>
         ))}
-      </ul>
-      <ol aria-label="Steps to send">
+      </Points>
+      <ol aria-label="Steps to send" className="grid list-decimal gap-1 pl-6">
         {source.steps.map((line) => (
           <li key={line.id}>{line.text}</li>
         ))}
@@ -73,10 +76,15 @@ function Sent({ source }: { source: Document }) {
   );
 }
 
+/** What the review says while it asks or cancels. */
+export const SENDING = "Sending the request…";
+export const STOPPING = "Cancelling the request…";
+
 export function LocalConversionPanel({
   review,
   dirty,
   choosing,
+  doing,
   onRequest,
   onCancel,
   onPolled,
@@ -86,6 +94,8 @@ export function LocalConversionPanel({
   dirty: boolean;
   /** A draft saved elsewhere is waiting for the cook's choice. */
   choosing: boolean;
+  /** What the review is doing, such as `SENDING`. */
+  doing: string;
   onRequest: () => void;
   onCancel: (jobId: string) => void;
   onPolled: (next: Conversion) => void;
@@ -108,8 +118,7 @@ export function LocalConversionPanel({
       ? "Save the draft first."
       : local.reason;
   return (
-    <section aria-label="Local conversion" className="local-request">
-      <h3>Local conversion</h3>
+    <Section title="Local conversion">
       {open && (
         <>
           <QueueConnection
@@ -121,18 +130,18 @@ export function LocalConversionPanel({
               unredacted, and it may keep it.
             </p>
           </QueueConnection>
-          <h4>
+          <h3 className="text-lg font-bold">
             Selected source · revision {review.provenance.revision_number}
-          </h4>
+          </h3>
           <Sent source={review.source} />
-          <button
-            type="button"
+          <Button
             disabled={!!why}
+            busy={doing === SENDING && SENDING}
             aria-describedby={why ? "local-conversion-why" : undefined}
             onClick={onRequest}
           >
             Request a local conversion
-          </button>
+          </Button>
           {why && <p id="local-conversion-why">Request unavailable: {why}</p>}
         </>
       )}
@@ -143,6 +152,8 @@ export function LocalConversionPanel({
           open={open}
           warning="Saving a change now means this answer will not be used."
           workerAlive={local.worker.alive}
+          busy={doing !== ""}
+          cancelling={doing === STOPPING}
           onCancel={onCancel}
         />
       )}
@@ -152,6 +163,6 @@ export function LocalConversionPanel({
           job={generated}
         />
       )}
-    </section>
+    </Section>
   );
 }

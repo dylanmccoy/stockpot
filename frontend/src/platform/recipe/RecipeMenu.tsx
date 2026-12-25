@@ -17,7 +17,7 @@ export type MenuActions = {
   onVariant: () => void;
   onArchive: () => void;
   onUnarchive: () => void;
-  onConvert: () => void;
+  onConvert: (prompt: boolean) => void;
   onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
 };
 
@@ -88,8 +88,11 @@ export function RecipeMenu({
       )}
       {dev && (
         <>
-          <MenuItem disabled={archived} onClick={onConvert}>
+          <MenuItem disabled={archived} onClick={() => onConvert(false)}>
             Convert to engineering
+          </MenuItem>
+          <MenuItem disabled={archived} onClick={() => onConvert(true)}>
+            Prompt exchange
           </MenuItem>
           <MenuItem
             disabled={archived}

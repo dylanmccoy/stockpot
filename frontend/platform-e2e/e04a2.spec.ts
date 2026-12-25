@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test, openLibrary, tap, signOut } from "./fixtures";
 import { expectFocusShown } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { fromMenu, recipeLoaded } from "./loaded";
 
 const lasagna = {
   title: "Lasagna",
@@ -153,8 +153,7 @@ test("a group becomes a linked recipe that survives a relabel and needs relinkin
   );
 
   await reopen(page, "Lasagna bake");
-  await page.getByText("⋯ More recipe actions").click();
-  await button(page, "Export YAML").click();
+  await fromMenu(page, "Export YAML");
   const exported = await page.getByLabel("Exported YAML").inputValue();
   expect(exported).not.toContain("recipe_id");
   const relabelled = exported.replace(
@@ -163,8 +162,7 @@ test("a group becomes a linked recipe that survives a relabel and needs relinkin
   );
   expect(relabelled).not.toBe(exported);
   await button(page, "Close").click();
-  await page.getByText("⋯ More recipe actions").click();
-  await button(page, "Edit YAML / JSON").click();
+  await fromMenu(page, "Edit YAML / JSON");
   await page.getByLabel("Recipe YAML document").fill(relabelled);
   await button(page, "Validate preview").click();
   await button(page, "Approve save").click();

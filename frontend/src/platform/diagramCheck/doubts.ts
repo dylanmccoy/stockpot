@@ -4,7 +4,7 @@ import { isNone } from "../recipe/exact";
 import { listed } from "../recipe/shoppingWords";
 import { typedAmount } from "../readableAmount";
 import { happensAfter } from "./happensAfter";
-import { openConflicts } from "./leftOut";
+import { missed, openConflicts } from "./leftOut";
 import { isModels, stepNumber, type Review } from "./review";
 
 /** Where the page shows something: an ingredient or a step, by its ID. */
@@ -29,6 +29,10 @@ const SENTENCES: Array<[RegExp, Kind]> = [
   [/ is not stated in the source step\. Use the source's amounts/, "amount"],
   [/^Add at least one action\.$/, "empty"],
   [/^The total for .* is not used by any action\.$/s, "unused"],
+  [
+    /^Complete allocation must match its total or include a remainder$/,
+    "short",
+  ],
   [/^Shared allocations require quantities or an explicit remainder$/, "share"],
   [/^Prose order violates an action dependency$/, "order"],
   [/^Unknown (prerequisite|input source|prose step|ingredient total)$/, "gone"],
@@ -42,6 +46,7 @@ type Kind =
   | "amount"
   | "empty"
   | "unused"
+  | "short"
   | "share"
   | "order"
   | "gone"
@@ -93,6 +98,7 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
   const line = (id: string) => doc.ingredients.find((each) => each.id === id);
   const measured = (id: string) =>
     graph.totals.some((total) => total.ingredient_id === id);
+  const back = refused ? missed(review) : [];
 
   for (const [n, warning] of warnings.entries()) {
     const { kind, field, message } = warning;
@@ -114,6 +120,7 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
           id: key,
           places,
           words: "No step of the diagram uses it.",
+          fixable: back.some(({ food }) => food === id),
         });
       continue;
     }
@@ -155,11 +162,13 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
         words: `${about}The step does not say ${typedAmount(amount)} for ${food}.`,
       });
     } else {
-      // Only a food that several uses share has to say how much goes where.
+      // Only a food that several uses share has to say how much goes where, and only if the recipe
+      // gives an amount of it. The server says which it is.
+      const unstated = message === "The recipe gives no amount for this use.";
       const uses = actions
         .flatMap((each) => each.inputs)
         .filter((each) => each.source_id === input?.source_id).length;
-      add(uses > 1 ? "share" : null, {
+      add(uses > 1 && !unstated ? "share" : null, {
         id: key,
         places,
         words: `${about}Nothing says how much ${food} goes in here.`,
@@ -219,6 +228,19 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
       }
   }
 
+  for (const { conflict, food } of back) {
+    const used = graph.actions.some((action) =>
+      action.inputs.some(({ source_id }) => source_id === food),
+    );
+    add(used ? "short" : "unused", {
+      id: "conflict:" + conflict.id,
+      places: placeOf(conflict, doc),
+      words: `Nothing takes ${used ? "the rest of " : ""}${line(food)?.text} now, because this was left out: ${conflict.label}`,
+      fixable: true,
+      blocks: true,
+      conflict,
+    });
+  }
   for (const conflict of openConflicts(review))
     add("conflict", {
       id: "conflict:" + conflict.id,

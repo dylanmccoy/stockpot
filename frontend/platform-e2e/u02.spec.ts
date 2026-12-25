@@ -528,8 +528,8 @@ test("an old panel stays light inside a dark screen", async ({ page }) => {
   await page.evaluate(() =>
     document.querySelector("main")!.insertAdjacentHTML(
       "beforeend",
-      `<div data-old id="old"><p>Words</p><p class="interchange-conflict">Someone changed this</p>
-       <p class="interchange-hint">A hint</p><label>Name <input value="Soup"></label></div>`,
+      `<div data-old id="old"><p>Words</p><p>Someone changed this</p>
+       <p>A hint</p><label>Name <input value="Soup"></label></div>`,
     ),
   );
   const old = () =>

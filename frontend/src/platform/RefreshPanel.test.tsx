@@ -611,3 +611,36 @@ it("only the form that was pressed says that it works", async () => {
   ).toBeVisible();
   await slow.answer({ state: "rejected" });
 });
+
+it.each([
+  ["Changes from the web page", "Apply the changes", "p"],
+  ["Regenerated extraction", "Apply regenerated fields", "g"],
+])("while one form works, the other takes no press · %s", async (...form) => {
+  const [works, apply, id] = form;
+  const slow = held();
+  const servings = field("servings", { incoming: ["4"] });
+  serve({
+    [LOAD]: {
+      ...about(servings),
+      regenerated: { ...regenerated, blocked_reason: null },
+    },
+    [`POST /imports/${id}/merge`]: slow.route,
+  });
+  renderPanel(<RefreshPanel {...props} />);
+  await group("Servings");
+  for (const radio of screen.getAllByRole("radio", { name: /^Use regen/ }))
+    fireEvent.click(radio);
+  const buttons = (own: boolean) =>
+    screen
+      .getAllByRole("form")
+      .filter((each) => (each.getAttribute("aria-label") === works) === own)
+      .flatMap((each) => within(each).getAllByRole("button"));
+  const off = (each: HTMLElement) =>
+    each.matches(":disabled, [aria-disabled=true]");
+  expect(buttons(false).map(off)).toEqual([false, false]);
+  fireEvent.click(screen.getByRole("button", { name: apply }));
+  await screen.findByRole("button", { name: "Applying…" });
+  expect(buttons(false).map(off)).toEqual([true, true]);
+  await slow.answer({ outcome: "kept", recipe: null });
+  await waitFor(() => expect(buttons(false).map(off)).toEqual([false, false]));
+});
