@@ -42,7 +42,9 @@ export function RemoveForGood(props: Props) {
   const title = useRef<HTMLHeadingElement>(null);
   return (
     <Section title="Remove for good" headingRef={title}>
-      <div role="status">{news && <p className="font-semibold">{news}</p>}</div>
+      <div role="status" className="empty:hidden">
+        {news && <p className="font-semibold">{news}</p>}
+      </div>
       {recipe.archived ? (
         <Archived
           key={recipe.revision_id}

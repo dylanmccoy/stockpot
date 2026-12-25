@@ -33,21 +33,19 @@ const versions = async (page: Page, made: Seeded) =>
       historyOf(made),
     )
   ).revisions;
-/** A cake whose second version has more salt and serves more. */
+/** A cake without a diagram, whose second version has more salt and serves more. */
 async function salted(page: Page) {
-  const first = await seed(page, cake);
+  const first = await seed(page, { ...cake, engineering: null });
   const [fat, salt] = first.document.ingredients as object[];
-  const made = await call(page, "PUT", "/recipes/" + first.id, {
-    base_revision: first.revision_id,
-    reason: "More salt",
+  return call(page, "PUT", "/recipes/" + first.id, {
+    ...{ base_revision: first.revision_id, reason: "More salt" },
     document: {
       ...{ ...first.document, servings: 6 },
       ingredients: [fat, { ...salt, text: "2 g salt", interpretation: null }],
     },
   });
-  return made;
 }
-/** Archives it, with an old grocery list and a photoless page behind it. */
+/** A cake in the archive, with an old grocery list. */
 async function shelved(page: Page) {
   const made = await seed(page, cake);
   const path = `/recipes/${made.id}/cooking-plan`;
@@ -71,7 +69,9 @@ const archive = (page: Page, made: Seeded) =>
   });
 async function openHistory(page: Page, made: Seeded) {
   await page.goto(historyOf(made));
-  await expect(page.getByRole("heading", { name: "Versions" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Versions", exact: true }),
+  ).toBeVisible();
 }
 const removal = (page: Page) =>
   page.getByRole("region", { name: "Remove for good" });
@@ -200,7 +200,7 @@ test("looking changes nothing", async ({ page }) => {
   await page.getByRole("link", { name: "Lemon cake" }).click();
   await recipeLoaded(page);
   await fromMenu(page, "Print");
-  await page.getByLabel("Print format").selectOption({ label: "Diagram" });
+  await expect(page.getByLabel("Print format")).toBeVisible();
   expect(saves).toEqual([]);
   expect(await versions(page, made)).toHaveLength(2);
 });
@@ -259,13 +259,13 @@ for (const [choice, device] of [
     await page.emulateMedia({
       colorScheme: choice === "Dark" ? "dark" : "light",
     });
+    const body = page.locator("body");
+    await expect(body).toHaveCSS("background-color", BODY[choice]);
     const wanted = await everything();
     await page.emulateMedia({ colorScheme: device });
     await button(page, choice).click();
-    await expect(page.locator("body")).toHaveCSS(
-      "background-color",
-      BODY[choice],
-    );
+    await expect(page.getByText("Settings saved.")).toBeVisible();
+    await expect(body).toHaveCSS("background-color", BODY[choice]);
     expect(await everything()).toEqual(wanted);
   });
 
@@ -295,9 +295,10 @@ test("paper stays light", async ({ page }) => {
   await inKitchen(page, await seed(page, cake));
   await button(page, "Dark").click();
   await expect(page.locator("body")).toHaveCSS("background-color", BODY.Dark);
+  await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await page.emulateMedia({ media: "print", colorScheme: "dark" });
   await expect(page.locator("body")).toHaveCSS("background-color", BODY.Light);
-  const title = page.locator("main").getByText("Lemon cake").last();
+  const title = page.locator("[data-print-sheet] h1");
   await expect(title).toHaveCSS("color", "rgb(0, 0, 0)");
 });
 

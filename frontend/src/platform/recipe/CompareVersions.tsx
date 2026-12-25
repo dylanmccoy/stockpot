@@ -92,7 +92,7 @@ export function CompareVersions({
         </p>
       )}
       {shown?.failed && <Problem>{shown.failed}</Problem>}
-      <div role="status" className="w-full">
+      <div role="status" className="w-full empty:hidden">
         {shown?.changes && (
           <section aria-label="What changed" className="grid gap-2">
             <h3 className="font-bold">

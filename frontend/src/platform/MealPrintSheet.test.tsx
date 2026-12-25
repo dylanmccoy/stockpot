@@ -343,3 +343,12 @@ test("Engineering print says that no dish has a complete graph", async () => {
     ),
   ).toBeVisible();
 });
+
+test("the two formats have the names of the tabs", async () => {
+  await open(planOf([lasagna()]));
+  const formats = within(list()).getAllByRole("option");
+  expect(formats.map((each) => each.textContent)).toEqual([
+    "Recipe",
+    "Diagram",
+  ]);
+});

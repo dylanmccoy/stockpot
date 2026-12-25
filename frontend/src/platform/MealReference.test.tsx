@@ -1321,3 +1321,12 @@ test("a reserve of a line that waits shows no authored amount", async () => {
     expect(screen.queryByText(/80 g|40 g|120 g/)).toBeNull();
   }
 });
+
+test("the two formats have the names of the tabs", async () => {
+  await read(dinner());
+  expect(button("Recipe")).toBeVisible();
+  expect(button("Diagram")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /Traditional|Engineering/ }),
+  ).toBeNull();
+});
