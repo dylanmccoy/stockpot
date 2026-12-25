@@ -7,6 +7,7 @@ the child, and the graph of current recipe heads must stay free of cycles.
 from fractions import Fraction
 from itertools import zip_longest
 import json
+from typing import Any, TypedDict
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -185,6 +186,27 @@ class LinkQuestion(BaseModel):
 
 class Review(ComponentModel):
     components: list[LinkQuestion] = Field(max_length=100)
+
+
+# What the review replies. It only documents, as in measurement_evidence.py.
+class LinkedRevision(TypedDict):
+    revision_id: str
+    number: int
+    title: str
+    output: dict[str, Any] | None
+    ingredients: list[str]
+    steps: list[str]
+
+
+class ReviewedLink(TypedDict):
+    id: str | None
+    flags: list[str]
+    reviewed: LinkedRevision | None
+    current: LinkedRevision | None
+
+
+class ReviewedLinks(TypedDict):
+    links: list[ReviewedLink]
 
 
 def review(connection, household, uses):

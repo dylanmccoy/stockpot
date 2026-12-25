@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { register, test, openLibrary, signOut } from "./fixtures";
 import { expectFocusShown, pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
+import { listed, said } from "./shopping";
 
 type Seeded = {
   id: string;
@@ -217,19 +218,14 @@ test("stored sauce is shared, then bought, saved and listed by keyboard on a pho
 
   await press(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-  await press(
-    page.getByRole("button", { name: "Create or open grocery list" }),
-  );
-  await expect(page.getByText("Grocery list ready.")).toBeVisible();
-  const saved = await call<{ grocery_lists: Array<{ id: string }> }>(
-    page,
-    "GET",
-    "/groceries",
-  );
-  const { lines } = await call<{
-    lines: Array<{ food: string; shortfall: string }>;
-  }>(page, "GET", "/groceries/" + saved.grocery_lists[0].id);
-  expect(lines.map((l) => [l.food, l.shortfall])).toEqual([
+  await press(page.getByRole("button", { name: "Add to shopping list" }));
+  await expect(
+    said(page, "Added 2 things for Dinner. Not sure about 250 g flour"),
+  ).toBeVisible();
+  expect(
+    (await listed(page)).items.map(({ name, amount }) => [name, amount]),
+  ).toEqual([
+    ["250 g flour", "250"],
     ["Red sauce", "50"],
   ]);
 

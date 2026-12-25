@@ -59,14 +59,15 @@ export async function signOut(
   await press(page.getByRole("button", { name: "Sign out" }));
 }
 
-/** One of the four places in the menu. */
+/** One of the four places in the menu. Shopping says how much there is to buy. */
 export const place = (
   page: Page,
   name: "Recipes" | "Meals" | "Shopping" | "Stock",
 ) =>
-  page
-    .getByRole("navigation", { name: "Pages" })
-    .getByRole("link", { name, exact: true });
+  page.getByRole("navigation", { name: "Pages" }).getByRole("link", {
+    name: name === "Shopping" ? /^Shopping(, \d+ to buy)?$/ : name,
+    exact: true,
+  });
 
 export const tap = (control: Locator) => control.tap();
 
@@ -86,6 +87,14 @@ export const openMore = (
   page: Page,
   press = (control: Locator) => control.click(),
 ) => press(page.locator("summary").filter({ hasText: /More$/ }));
+
+/** Opens the rarer fields of the recipe editor, such as the reason of a revision. */
+export const openRarer = (page: Page) =>
+  page.locator("summary").filter({ hasText: "More about this recipe" }).click();
+
+/** The control that opens or closes the outputs and linked recipes, closed while there are none. */
+export const linksInEditor = (page: Page) =>
+  page.locator("summary").filter({ hasText: "Outputs and linked recipes" });
 
 /** Opens the cooks from the menu. It looks for one that began elsewhere only on a page change. */
 export async function openCooks(

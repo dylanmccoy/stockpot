@@ -10,6 +10,7 @@ import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 import { devMode, openLibrary } from "./fixtures";
+import { openShopping } from "./shopping";
 
 const shots = process.env.E02A2_SHOTS;
 
@@ -525,13 +526,13 @@ test.describe("phone", () => {
     });
     expect((await after.json()).revision_id).toBe(recipe.revision_id);
     await pressEnter(
-      page.getByRole("button", { name: "Create or open grocery list" }),
+      page.getByRole("button", { name: "Add to shopping list" }),
     );
-    const draft = page.getByLabel("Grocery list");
-    await expect(draft).toBeVisible();
-    await expect(draft).not.toContainText("Pasta water");
-    await expect(draft).not.toContainText("Pancetta fat");
-    await expect(draft).toContainText("pancetta");
+    await openShopping(page, pressEnter);
+    const list = page.locator("main");
+    await expect(list).toContainText("pancetta");
+    await expect(list).not.toContainText("Pasta water");
+    await expect(list).not.toContainText("Pancetta fat");
   });
 
   test("large text keeps every row reachable without page overflow", async ({

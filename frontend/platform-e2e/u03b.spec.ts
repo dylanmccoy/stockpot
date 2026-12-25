@@ -8,6 +8,7 @@ import {
 } from "@playwright/test";
 import { button, butter, call, chain, press, seed, tabTo } from "./dinners";
 import {
+  linksInEditor,
   devMode,
   openLibrary,
   place,
@@ -141,7 +142,7 @@ async function waysIn(page: Page, soup: string, draft: string, dev: boolean) {
   await expect(heading(page, "Edit connections")).toHaveCount(count);
   await expect(button(page, "Promote a group")).toHaveCount(count);
   await expect(group(page, "Engineering actions")).toHaveCount(count);
-  await expect(group(page, "Outputs and linked recipes")).toBeVisible();
+  await expect(linksInEditor(page)).toBeVisible();
 }
 
 test("chef mode hides every technical tool", async ({ page }) => {
@@ -177,6 +178,8 @@ test("each technical address in chef mode", async ({ page }) => {
   const everyPage = [
     "/api/cook-sessions",
     "/api/preferences/interface",
+    // The number in the menu.
+    "/api/shopping-list",
     // What every page inside a recipe reads.
     "/api/recipes/" + soup.id,
   ];

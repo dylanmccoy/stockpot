@@ -1,5 +1,12 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test, openLibrary, tap, signOut } from "./fixtures";
+import {
+  linksInEditor,
+  register,
+  test,
+  openLibrary,
+  tap,
+  signOut,
+} from "./fixtures";
 import { expectFocusShown } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -109,6 +116,7 @@ test("a cook names an output and links it into another recipe, by keyboard", asy
 
   await open(page, "Tomato sauce");
   await enter(page, edit);
+  await enter(page, linksInEditor(page));
   await enter(page, page.getByRole("button", { name: "Add output" }));
   await type(page, page.getByLabel("Output label"), "Red sauce");
   await type(page, page.getByLabel("Yield amount"), "400");
@@ -118,6 +126,7 @@ test("a cook names an output and links it into another recipe, by keyboard", asy
 
   await open(page, "Lasagna");
   await enter(page, edit);
+  await enter(page, linksInEditor(page));
   await enter(page, page.getByRole("button", { name: "Link a saved recipe" }));
   await choose(page, page.getByLabel("Recipe to link"), "Tomato sauce");
   await choose(page, page.getByLabel("Output to use"), "Red sauce");
@@ -227,6 +236,7 @@ test.describe("on a touch phone", () => {
 
     await reopen();
     await page.getByRole("button", { name: "Edit recipe" }).tap();
+    await linksInEditor(page).tap();
     await page.getByRole("button", { name: "Link a saved recipe" }).tap();
     await page.getByLabel("Recipe to link").tap();
     await page

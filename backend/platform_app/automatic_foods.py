@@ -29,7 +29,8 @@ def read_first(engine, actor, key, action, data, documents):
     except HTTPException:
         return {}
     old, decided = _known(previous)
-    wanted = {line["text"] for line in document["ingredients"] if _open(line, old.get(line.get("id")), decided)}
+    wanted = {line["text"] for line in document["ingredients"]
+              if _open(line, old.get(line.get("id")), decided) or _unproven(line, old.get(line.get("id")))}
     return {text: read_line(text).model_dump() for text in wanted}
 
 
@@ -66,6 +67,32 @@ def settle(connection, household, document, previous, read):
     return lines, unmatched
 
 
+def read_new(engine, actor, text):
+    """The reading that a save of this new line would store, foods and all, or what the reader makes of it without any."""
+    reading = read_line(text).model_dump()
+    from platform_app.food_resolution import Foods  # It imports `recipes`, which imports this module.
+    with read_transaction(engine) as connection:
+        result, _ = _match(Foods(connection, actor["household_id"], drafts=False), text, reading)
+    result = result or {**reading, "source_text": text}
+    # These IDs would name nothing that was saved.
+    return {**result, "requirements": [{**need, "id": None, "choices": [{**choice, "id": None} for choice in need["choices"]]}
+                                       for need in result["requirements"]]}
+
+
+def found_foods(connection, household, document, read):
+    """The foods that the wording of each line proves, by its words, where the cook sent one without saying how it was
+    chosen. Nobody has to have chosen those. `read` has what `read_first` read."""
+    words = {line["text"] for line in document["ingredients"] if read and line["text"] in read
+             and line.get("interpretation") and not line["interpretation"].get("automatic")}
+    if not words:
+        return {}
+    from platform_app.food_resolution import Foods
+    foods = Foods(connection, household, drafts=False)
+    matches = {text: _match(foods, text, read[text])[0] or {"requirements": []} for text in words}
+    return {text: {choice.get("food_id") for need in match["requirements"] for choice in need["choices"]}
+            for text, match in matches.items()}
+
+
 def as_unread(line):
     """A line without its automatic reading, for whatever must not take a match for somebody's edit."""
     automatic = (line.get("interpretation") or {}).get("automatic")
@@ -80,6 +107,17 @@ def _known(previous):
     lines = (previous or {}).get("ingredients", [])
     return ({line["id"]: line for line in lines},
             {line["text"] for line in lines if not (line.get("interpretation") or {}).get("automatic")})
+
+
+def _unproven(line, before):
+    """Whether a reading of the cook has a new food and does not say how it was chosen, so the app may have found it."""
+    reading = line.get("interpretation") or {}
+    if reading.get("automatic"):
+        return False
+    old = {choice["id"]: choice.get("food_id") for need in ((before or {}).get("interpretation") or {}).get("requirements", [])
+           for choice in need["choices"] if choice.get("id")}
+    return any(choice.get("food_id") and not choice.get("selection_evidence") and old.get(choice.get("id")) != choice["food_id"]
+               for need in reading.get("requirements", []) for choice in need["choices"])
 
 
 def _open(line, before, decided):

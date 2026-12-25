@@ -94,6 +94,12 @@ export function AllParts() {
           <Row>
             <Button look="main">Cook</Button>
             <Button>Edit</Button>
+            <Button look="main" size="field">
+              Beside a box
+            </Button>
+            <Button look="main" size="big">
+              Put in stock
+            </Button>
             <Button look="danger">Delete</Button>
             <Button look="bare" icon aria-label="Fewer">
               −
@@ -139,6 +145,10 @@ export function AllParts() {
         <Part name="Checkbox">
           <Checkbox defaultChecked>Butter</Checkbox>
           <Checkbox>Flour</Checkbox>
+          <Checkbox row>
+            <span className="block text-lg font-bold">3 lemons</span>
+            <span className="block text-sm text-quiet">Lemon spaghetti</span>
+          </Checkbox>
           <Checkbox disabled>Sold out</Checkbox>
         </Part>
         <Part name="Radio">

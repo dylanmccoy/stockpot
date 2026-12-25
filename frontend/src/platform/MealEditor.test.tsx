@@ -179,7 +179,6 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
           title: r.title,
         })),
     };
-  if (path === "/groceries?kind=meal") return { grocery_lists: [] };
   if (path === "/preferences/recipe-view") return { version: 0, format: usual };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
   if (path === "/meals/preview") {
@@ -457,7 +456,7 @@ test("a changed dish is reviewed, then accepted with the choices that fit", asyn
     screen.getByText(/revision 2 is newer than the reviewed revision 1/),
   ).toBeVisible();
   expect(
-    screen.getByText(/dish 3: Sauce needs its changes reviewed/),
+    screen.getByText(/^Not ready: .*dish 3: Sauce needs its changes reviewed/),
   ).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Review changes to dish 3: Sauce" }),
@@ -498,7 +497,9 @@ test("an archived dish can be omitted or restored", async () => {
   library[2].archived = true;
   const { user } = await openDinner();
   expect(
-    screen.getByText(/dish 3: Sauce needs unarchiving, replacing or omitting/),
+    screen.getByText(
+      /^Not ready: .*dish 3: Sauce needs unarchiving, replacing or omitting/,
+    ),
   ).toBeVisible();
   await user.click(screen.getByLabelText("Include dish 3: Sauce"));
   expect(await screen.findByText("Ready to use.")).toBeVisible();
@@ -520,7 +521,7 @@ test("a missing dish asks for repair", async () => {
   await openDinner();
   expect(screen.getByText("Missing recipe. Replace or omit it.")).toBeVisible();
   expect(
-    screen.getByText(/dish 2: .* needs replacing or omitting/),
+    screen.getByText(/^Not ready: .*dish 2: .* needs replacing or omitting/),
   ).toBeVisible();
 });
 
@@ -1410,7 +1411,9 @@ test("a one-off asks with no meal, and an unready one shows no stock", async () 
   library[0].archived = true;
   await click(view, "Show totals");
   expect(await screen.findByText(/Stock was not checked/)).toBeVisible();
-  expect(screen.getByText(/dish 1: Steak needs unarchiving/)).toBeVisible();
+  expect(
+    screen.getByText(/^Not ready: .*dish 1: Steak needs unarchiving/),
+  ).toBeVisible();
   expect(screen.queryByText(/Combined needs/)).toBeNull();
 });
 
@@ -1730,7 +1733,9 @@ test("a linked choice that no longer fits is named, then cleared", async () => {
   ];
   const view = await openDinner();
   expect(
-    screen.getByText(/dish 1: Steak needs its linked recipe choices cleared/),
+    screen.getByText(
+      /^Not ready: .*dish 1: Steak needs its linked recipe choices cleared/,
+    ),
   ).toBeVisible();
   await click(view, "Clear the choices that do not fit in dish 1: Steak");
   await screen.findByText("Ready to use.");
@@ -1804,6 +1809,55 @@ test("a line left open says what stock picked, and its own choice comes back off
   expect(previews()[0].body.dishes[2].selections["r-sauce"]).toMatchObject({
     explicit: false,
   });
+});
+
+test("the included dishes go on the shopping list at their amounts, without totals or a save", async () => {
+  const view = await openDinner();
+  const button = () =>
+    screen.getByRole("button", { name: "Add to shopping list" });
+  await view.user.click(screen.getByLabelText("Include dish 2: Mash"));
+  const factor = screen.getByLabelText("Factor for dish 1: Steak");
+  await view.user.clear(factor);
+  expect(button()).toBeDisabled();
+  expect(button()).toHaveAccessibleDescription(/factor of each dish/);
+  await view.user.type(factor, "3/2");
+  await waitFor(() => expect(button()).toBeEnabled());
+  await view.user.click(button());
+  const [about, dishes] = vi.mocked(view.shopping.addRecipes).mock.calls[0];
+  // The same after a reload, so that an add without an answer still shows here.
+  expect(about).toBe("meal:dinner");
+  expect(dishes).toEqual([
+    {
+      title: "Steak",
+      sent: {
+        recipe_id: "steak",
+        scale: "3",
+        selections: {},
+        component_choices: [],
+      },
+    },
+    {
+      title: "Sauce",
+      sent: {
+        recipe_id: "sauce",
+        scale: "2",
+        selections: { "r-sauce": { choice_id: "oil", explicit: true } },
+        component_choices: [],
+      },
+    },
+  ]);
+  expect(writes()).toEqual([]);
+  expect(previews()).toEqual([]);
+
+  // A recipe that changed is not reviewed yet, and the list takes only current ones.
+  library[0].revision_id = "steak-2";
+  await view.user.type(screen.getByLabelText("Meal multiplier"), "0");
+  await waitFor(() =>
+    expect(button()).toHaveAccessibleDescription(
+      "This meal is not ready yet. The reasons are listed above.",
+    ),
+  );
+  expect(button()).toBeDisabled();
 });
 
 test("an optional line follows the usual choice until the cook makes one", async () => {
@@ -2030,13 +2084,10 @@ test("the open view follows portions, a replacement and an omission", async () =
     await screen.findByRole("article", { name: /^Cook other/ }),
   ).toBeVisible();
   expect(reading()).not.toHaveTextContent("Steak");
-  // Shopping and cooking start from totals on screen, not from reading.
+  // Cooking starts from totals on screen, not from reading.
   expect(startButton()).toHaveAccessibleDescription(
     "Show the totals before you start.",
   );
-  expect(
-    screen.getByRole("button", { name: "Create grocery list" }),
-  ).toHaveAccessibleDescription(/^Show totals first/);
   expect(screen.queryByText(/^Tracing/)).toBeNull();
 
   await view.user.click(screen.getByLabelText("Include dish 2: Mash"));
@@ -2493,7 +2544,7 @@ test("a refused preview in kitchen view says why and keeps the draft", async () 
   expect(await screen.findByRole("table")).toBeVisible();
 });
 
-test("reading, kitchen view and print unlock neither Shopping nor Start", async () => {
+test("reading, kitchen view and print do not unlock Start", async () => {
   totals = drawnDinner;
   const view = await openDinner();
   await click(view, "Read the meal");
@@ -2510,9 +2561,6 @@ test("reading, kitchen view and print unlock neither Shopping nor Start", async 
   expect(startButton()).toHaveAccessibleDescription(
     "Show the totals before you start.",
   );
-  const shop = screen.getByRole("button", { name: "Create grocery list" });
-  expect(shop).toBeDisabled();
-  expect(shop).toHaveAccessibleDescription(/^Show totals first/);
 });
 
 test("a kept draft starts on the first press, unless stock changed", async () => {
@@ -2616,7 +2664,7 @@ test("deleting a meal says what stays, and nothing happens until it is confirmed
   const group = await asking();
   expect(group).toHaveFocus();
   expect(group).toHaveTextContent(
-    "Its recipes, grocery lists and cook records stay.",
+    "Its recipes, its cook records and what it put on the shopping list stay.",
   );
   expect(group).not.toHaveTextContent("unsaved changes");
 

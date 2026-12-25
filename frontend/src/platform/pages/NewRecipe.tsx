@@ -1,13 +1,17 @@
-import { useGo } from "./address";
-import { Old } from "./Old";
+import { Band } from "../parts/Band";
+import { useDeviceTheme } from "../parts/useDeviceTheme";
+import { useGo, usePageTitle } from "./address";
 import { RecipeDraft } from "./RecipeDraft";
 import { useVisit } from "./visit";
 
 export function NewRecipe() {
+  useDeviceTheme();
+  usePageTitle("New recipe");
   const go = useGo();
   const visit = useVisit();
   return (
-    <Old title="New recipe">
+    <main data-ui>
+      <Band title="New recipe" />
       <RecipeDraft
         recipe={null}
         onSaved={(saved, more) => {
@@ -20,6 +24,6 @@ export function NewRecipe() {
         onDone={(saved) => saved ?? go("/recipes")}
         onPromoted={() => Promise.resolve()}
       />
-    </Old>
+    </main>
   );
 }

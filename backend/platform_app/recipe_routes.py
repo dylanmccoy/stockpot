@@ -5,7 +5,7 @@ from typing import Annotated, Any, NotRequired, TypedDict
 from fastapi import Depends, Query
 from pydantic import Field
 
-from platform_app import components, recipe_pictures, recipe_summaries, step_details
+from platform_app import automatic_foods, components, recipe_pictures, recipe_summaries, step_details
 from platform_app import history as lifecycle
 from platform_app.database import read_transaction
 from platform_app.ingredient_backup import read_line
@@ -14,6 +14,26 @@ from platform_app.recipes import Replace, Save, StrictModel, execute, read_recip
 
 class IngredientPreview(StrictModel):
     text: str = Field(min_length=1, max_length=4000)
+    # Also finds the foods, as a save of this new line would.
+    match: bool = Field(default=False, strict=True)
+
+
+# What reading one line replies. It only documents, as in measurement_evidence.py.
+class ReadRequirement(TypedDict):
+    id: str | None
+    choices: list[dict[str, Any]]
+    optional: bool
+    divided: bool
+
+
+class ReadLine(TypedDict):
+    """`automatic` says that the app found a food, which only `match` asks for."""
+    parser_version: str | None
+    needs_review: bool
+    source_text: str | None
+    requirements: list[ReadRequirement]
+    unresolved: list[str]
+    automatic: NotRequired[bool]
 
 
 # What one recipe replies. It only documents, as in measurement_evidence.py. The replies to a save lack the last four.
@@ -30,6 +50,19 @@ class ShownRecipe(TypedDict):
     last_note: str | None
     scale: str
     step_details: list[step_details.StepDetails]
+
+
+# What a save replies. An edit that changes nothing replies the same.
+class SavedRecipe(TypedDict):
+    id: str
+    revision_id: str
+    number: int
+    document: dict[str, Any]
+    archived: NotRequired[bool]
+    source_revision_id: NotRequired[str]
+    source_import_id: NotRequired[str]
+    source_image_id: NotRequired[str]
+    unmatched_food_count: int
 
 
 # What the list replies. It only documents, as in measurement_evidence.py.
@@ -51,8 +84,10 @@ class RecipeList(TypedDict):
 
 
 def install(app, authenticate, engine):
-    @app.post("/api/ingredients/interpret")
+    @app.post("/api/ingredients/interpret", responses={200: {"model": ReadLine}})
     def ingredient_preview(payload: IngredientPreview, actor=Depends(authenticate)):
+        if payload.match:
+            return automatic_foods.read_new(engine, actor, payload.text)
         return read_line(payload.text).model_copy(update={"source_text": payload.text}).model_dump()
 
     @app.get("/api/recipes", responses={200: {"model": RecipeList}})
@@ -89,11 +124,11 @@ def install(app, authenticate, engine):
             said = recipe_summaries.last_said(connection, actor["household_id"], recipe_id)
         return {**recipe, **said, "scale": scale, "step_details": step_details.read(recipe["document"], scale)}
 
-    @app.post("/api/recipes", status_code=201)
+    @app.post("/api/recipes", status_code=201, responses={201: {"model": SavedRecipe}})
     def create_recipe(payload: Save, actor=Depends(authenticate)):
         return save_recipe(engine, actor, payload)
 
-    @app.put("/api/recipes/{recipe_id}")
+    @app.put("/api/recipes/{recipe_id}", responses={200: {"model": SavedRecipe}})
     def edit_recipe(recipe_id: str, payload: Replace, actor=Depends(authenticate)):
         return save_recipe(engine, actor, payload, recipe_id)
 
@@ -140,7 +175,7 @@ def install(app, authenticate, engine):
     def purge_recipe(recipe_id: str, payload: lifecycle.Purge, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "purge", payload)
 
-    @app.post("/api/components/review")
+    @app.post("/api/components/review", responses={200: {"model": components.ReviewedLinks}})
     def review_components(payload: components.Review, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"links": components.review(connection, actor["household_id"], payload.components)}

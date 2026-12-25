@@ -938,6 +938,19 @@ def _(k):
     return {"item_id": item["id"]}, {"version": ticked["version"]}, {}
 
 
+@sample("POST /api/shopping-list/tick")
+def _(k):
+    item = k.shopping()
+    return {}, {"items": [{"id": item["id"], "version": item["version"]}]}, {"items": [{"id": item["id"], "version": 7}]}
+
+
+@sample("POST /api/shopping-list/untick")
+def _(k):
+    item = k.shopping()
+    ticked = k.send("POST", "/api/shopping-list/tick", {"items": [{"id": item["id"], "version": item["version"]}]})["items"][0]
+    return {}, {"items": [{"id": item["id"], "version": ticked["version"]}]}, {"items": [{"id": item["id"], "version": 7}]}
+
+
 @sample("POST /api/shopping-list/recipes")
 def _(k):
     recipe = k.plan()[0]

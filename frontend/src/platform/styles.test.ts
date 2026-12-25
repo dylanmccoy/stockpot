@@ -91,7 +91,6 @@ const KNOWN = [
   "MealTotals meal-flag",
   "PaperTable engineering-table-scroll",
   "PaperTable engineering-table-section",
-  "PlanBatches component-revisions",
   "PlanBatches meal-flag",
   "RecipeProse as-written",
   "RecognitionPanel local-request",
@@ -211,7 +210,6 @@ const OLD_COLORS = [
   "KitchenControls.css 6",
   "MealCompletion.css 2",
   "MealEditor.css 2",
-  "MealGroceries.css 2",
   "MealPrintSheet.css 1",
   "MealRecord.css 1",
   "MealReference.css 2",
@@ -240,6 +238,7 @@ const NEW_PANELS = [
   "ChallengeExport",
   "ChallengePanel",
   "ChoicePicker",
+  "ComponentLinks",
   "DiagramLayout",
   "DiagramStep",
   "DinnerTime",
@@ -248,9 +247,11 @@ const NEW_PANELS = [
   "FoodMerge",
   "FoodMergeUndo",
   "FoodSplit",
+  "IngredientReview",
   "PreferencesPanel",
   "QualificationReport",
   "QueuedRun",
+  "RecipeEditor",
   "RecipeLibrary",
   "SignIn",
   "TrainingExport",
@@ -260,7 +261,7 @@ const NEW_PANELS = [
 ];
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods|recipes?|review)\/.*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review)\/.*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );
