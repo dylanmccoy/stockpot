@@ -1,435 +1,386 @@
-import { useState, type ReactNode } from "react";
 import {
-  factsText,
-  groupTitle,
-  updateLineGroup,
-  type Document,
-  type Recipe,
-} from "./api";
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { factsText, groupTitle, type Document, type Recipe } from "./api";
 import { ComponentLinks } from "./ComponentLinks";
 import { DiagramConnections } from "./DiagramConnections";
 import { LayoutDiscards } from "./DiagramLayout";
+import {
+  FACTS,
+  problemOf,
+  type EditorDraft,
+  type LineField,
+  type Problem,
+} from "./editor/draft";
+import { Lines, useLineKeys, type Place } from "./editor/Lines";
+import { useReadLine } from "./editor/useReading";
 import { EngineeringEditor } from "./EngineeringEditor";
-import { IngredientReview } from "./IngredientReview";
 import { useMode } from "./mode";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Input, Select } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem as Wrong } from "./parts/Section";
 
 type Props = {
   /** The saved recipe being edited, or null for a new one. */
   recipe: Recipe | null;
-  document: Document;
-  /** A newer saved revision the draft must be reviewed against. */
+  draft: EditorDraft;
+  /** A newer saved revision the draft must be compared with. */
   latest: Recipe | null;
-  reason: string;
   busy: boolean;
   /** Whether the draft is kept in this tab. */
   stored: boolean;
+  /** Why the last action did not work. */
+  error: string;
+  /** What the last save could not send. A new one for each press. */
+  problem: Problem | null;
+  /** Another way to save, beside why the last one was refused. */
+  instead: ReactNode;
+  /** Where the focus goes. A new one for each move. */
+  place: Place | null;
   /** The group promotion control, which saves through the page. */
   promote: ReactNode;
-  onChange: (document: Document) => void;
-  onReason: (reason: string) => void;
-  onError: (message: string) => void;
+  onChange: (change: Partial<EditorDraft>) => void;
+  onRemove: (field: LineField, line: string) => void;
   onKeepDraft: () => void;
+  onTakeSaved: () => void;
   onSave: () => void;
   onCancel: () => void;
 };
 
 const NUMBERS = [
-  { field: "servings", label: "Servings", max: 1000 },
-  { field: "total_minutes", label: "Total time (minutes)", max: 10080 },
+  { field: "servings", label: "Servings" },
+  { field: "total_minutes", label: "Total time (minutes)" },
 ] as const;
+
+const at = (name: string, value: string) =>
+  `[data-${name}=${JSON.stringify(value)}]`;
+/** The selectors of a place, the best one first. */
+function selectorsOf(place: Problem["at"] | Place): string[] {
+  if (typeof place === "string") return [`[name=${place}]`];
+  if ("paste" in place) return [at("paste", place.paste) + " textarea"];
+  if ("add" in place) return [at("add", place.add)];
+  if ("entry" in place) {
+    const entry = at("entry", place.entry);
+    return [entry + " [aria-invalid=true]", entry + " input"];
+  }
+  const line = at("line", place.line);
+  return [
+    ...("inDetails" in place && place.inDetails
+      ? [line + " [data-details] [aria-invalid=true]"]
+      : []),
+    ...("part" in place && place.part
+      ? [line + " " + at("part", place.part)]
+      : []),
+    line + " textarea",
+  ];
+}
 
 export function RecipeEditor({
   recipe,
-  document,
+  draft,
   latest,
-  reason,
   busy,
   stored,
+  error,
+  problem: found,
+  instead,
+  place,
   promote,
   onChange,
-  onReason,
-  onError,
+  onRemove,
   onKeepDraft,
+  onTakeSaved,
   onSave,
   onCancel,
 }: Props) {
   const { dev } = useMode();
-  const [paste, setPaste] = useState<"ingredients" | "steps" | null>(null);
-  const [lines, setLines] = useState("");
+  const { document } = draft;
+  const saved = recipe?.document ?? null;
+  const readLine = useReadLine();
+  const form = useRef<HTMLFormElement>(null);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+  const keyOf = useLineKeys(document.ingredients, document.steps);
+  // It goes once it was put right, and does not turn into the next one while a cook types.
+  const still = found && problemOf(draft, saved);
+  const problem =
+    still && JSON.stringify(still.at) === JSON.stringify(found.at)
+      ? still
+      : null;
 
-  function changeLine(
-    field: "ingredients" | "steps",
-    index: number,
-    value: string,
-  ) {
-    const saved = recipe?.document[field].find(
-      (line) => line.id && line.id === document[field][index].id,
-    );
-    onChange({
-      ...document,
-      [field]: document[field].map((line, i) => {
-        if (i !== index) return line;
-        const next = { ...line, text: value };
-        // Nobody was sure about the old words, which says nothing about others.
-        return saved?.unresolved
-          ? { ...next, unresolved: value === saved.text }
-          : next;
-      }),
-    });
-  }
-  function confirmLine(index: number) {
-    onChange({
-      ...document,
-      ingredients: document.ingredients.map((line, i) =>
-        i === index ? { ...line, unresolved: false } : line,
-      ),
-    });
-    window.document.getElementById("ingredient-edit-" + index)?.focus();
-  }
-  function reviewBlocksChange() {
-    if (!window.document.querySelector("[data-ingredient-review-open]"))
-      return false;
-    onError(
-      "Apply or cancel the open ingredient review before moving or removing lines.",
-    );
-    return true;
-  }
-  function move(field: "ingredients" | "steps", index: number, offset: number) {
-    if (reviewBlocksChange()) return;
-    const lines = [...document[field]];
-    [lines[index], lines[index + offset]] = [
-      lines[index + offset],
-      lines[index],
-    ];
-    onChange({ ...document, [field]: lines });
-  }
+  const [goTo, setGoTo] = useState<Problem["at"] | Place | null>(null);
+  useLayoutEffect(() => {
+    if (place) setGoTo(place);
+  }, [place]);
+  useLayoutEffect(() => {
+    if (!found) return;
+    const { at: where } = found;
+    if (typeof where === "object" && "line" in where && where.inDetails)
+      setOpen((keys) => new Set(keys).add(keyOf(where.line)));
+    setGoTo(where);
+  }, [found]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!goTo) return;
+    setGoTo(null);
+    for (const selector of selectorsOf(goTo)) {
+      const target = form.current?.querySelector<HTMLElement>(selector);
+      if (!target) continue;
+      for (
+        let box = target.parentElement?.closest("details");
+        box;
+        box = box.parentElement?.closest("details")
+      )
+        box.open = true;
+      target.focus();
+      return;
+    }
+  }, [goTo]);
+
+  const setDocument = (next: Document) => onChange({ document: next });
+  const wrongAt = (where: Problem["at"]) =>
+    problem?.at === where ? problem.words : undefined;
 
   return (
     <form
+      ref={form}
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        onSave();
+        // The old tools of the diagram leave this to the browser.
+        const old = e.currentTarget.querySelector<HTMLInputElement>(
+          "[data-old] :is(input,select,textarea):invalid",
+        );
+        if (old && !problemOf(draft, saved)) old.reportValidity();
+        else onSave();
       }}
     >
-      <h2>{recipe ? "Edit recipe" : "New recipe"}</h2>
-      <label>
-        Title
-        <input
-          required
-          maxLength={300}
-          value={document.title}
-          onChange={(e) => onChange({ ...document, title: e.target.value })}
-        />
-      </label>
-      {NUMBERS.map(({ field, label, max }) => (
-        <label key={field}>
-          {label}
-          <input
-            type="number"
-            inputMode="numeric"
-            min={1}
-            max={max}
-            step={1}
-            value={document[field] ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...document,
-                [field]: e.target.value === "" ? null : Number(e.target.value),
-              })
-            }
-            // Scrolling the page would otherwise change the number.
-            onWheel={(e) => e.currentTarget.blur()}
-          />
-        </label>
-      ))}
-      <label>
-        Source measurement convention
-        <select
-          value={document.convention ?? ""}
-          onChange={(e) =>
-            onChange({
-              ...document,
-              convention: (e.target.value || null) as Document["convention"],
-            })
-          }
-        >
-          <option value="">Unknown</option>
-          <option value="us_customary">US customary</option>
-          <option value="metric">Metric</option>
-          <option value="uk">UK imperial</option>
-        </select>
-      </label>
-      {(["ingredients", "steps"] as const).map((field) => (
-        <fieldset key={field}>
-          <legend>{field === "ingredients" ? "Ingredients" : "Steps"}</legend>
-          {document[field].map((line, index) => (
-            <div key={line.id ?? "new-" + index}>
-              <label>
-                {field === "ingredients" ? "Ingredient" : "Step"} {index + 1}
-                <textarea
-                  id={
-                    field === "ingredients"
-                      ? "ingredient-edit-" + index
-                      : undefined
-                  }
-                  required
-                  value={line.text}
-                  onChange={(e) => changeLine(field, index, e.target.value)}
-                />
-              </label>
-              {field === "ingredients" && line.unresolved && (
-                <p>
-                  Nobody was sure about this line, so it counts for nothing.{" "}
-                  <button
-                    type="button"
-                    aria-label={"This line is right: " + line.text}
-                    onClick={() => confirmLine(index)}
-                  >
-                    This line is right
-                  </button>
-                </p>
-              )}
-              <label>
-                Group (optional)
-                <input
-                  value={groupTitle(document, field, line)}
-                  maxLength={300}
-                  onChange={(e) =>
-                    onChange(
-                      updateLineGroup(document, field, index, e.target.value),
-                    )
-                  }
-                />
-              </label>
-              {field === "ingredients" && (
-                <IngredientReview
-                  line={line}
-                  onApply={(interpretation) =>
-                    onChange({
-                      ...document,
-                      ingredients: document.ingredients.map((item, i) =>
-                        i === index ? { ...item, interpretation } : item,
-                      ),
-                    })
-                  }
-                />
-              )}
-              <button
-                type="button"
-                disabled={index === 0}
-                onClick={() => move(field, index, -1)}
-              >
-                Move up
-              </button>
-              <button
-                type="button"
-                disabled={index === document[field].length - 1}
-                onClick={() => move(field, index, 1)}
-              >
-                Move down
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (reviewBlocksChange()) return;
-                  const removed = document[field][index].id;
-                  const graph = document.engineering;
-                  const affected =
-                    graph?.actions.filter((a) =>
-                      field === "steps"
-                        ? a.step_id === removed
-                        : a.inputs.some(
-                            (i) =>
-                              i.source === "ingredient" &&
-                              i.source_id === removed,
-                          ),
-                    ) ?? [];
-                  const allocations = affected.flatMap((a) =>
-                    a.inputs
-                      .filter(
-                        (i) =>
-                          i.source === "ingredient" &&
-                          (field === "steps" || i.source_id === removed),
-                      )
-                      .map(
-                        (i) =>
-                          a.label +
-                          " · " +
-                          (document.ingredients.find(
-                            (l) => l.id === i.source_id,
-                          )?.text ?? "missing ingredient"),
-                      ),
-                  );
-                  if (
-                    affected.length &&
-                    !window.confirm(
-                      "Affected actions: " +
-                        affected.map((a) => a.label).join(", ") +
-                        (allocations.length
-                          ? "; allocations: " + allocations.join(", ")
-                          : "") +
-                        ". Keep as draft for repair?",
-                    )
-                  )
-                    return;
-                  onChange({
-                    ...document,
-                    ...(graph && affected.length
-                      ? { engineering: { ...graph, complete: false } }
-                      : {}),
-                    [field]: document[field].filter((_, i) => i !== index),
-                  });
-                }}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          {paste === field ? (
-            <div data-pasted-lines={lines.trim() ? "true" : undefined}>
-              <label>
-                One item per line
-                <textarea
-                  value={lines}
-                  onChange={(e) => setLines(e.target.value)}
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => {
-                  onChange({
-                    ...document,
-                    [field]: [
-                      ...document[field],
-                      ...lines
-                        .split(/\r?\n/)
-                        .filter((l) => l.trim())
-                        .map((text) => ({ id: null, text })),
-                    ],
-                  });
-                  setLines("");
-                  setPaste(null);
-                }}
-              >
-                Insert lines
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setLines("");
-                  setPaste(null);
-                }}
-              >
-                Cancel paste
-              </button>
-            </div>
-          ) : (
-            <button type="button" onClick={() => setPaste(field)}>
-              Paste {field}
-            </button>
+      <div className="sticky top-0 z-10 max-h-[60dvh] overflow-y-auto border-b border-line bg-page">
+        <div className="mx-auto grid max-w-page gap-2 px-4 py-2 md:px-6">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <Button
+              type="submit"
+              look="main"
+              disabled={!!latest}
+              busy={busy && "Saving…"}
+            >
+              Save recipe
+            </Button>
+            {/* A save on its way cannot be taken back. */}
+            <Button disabled={busy} onClick={onCancel}>
+              Cancel
+            </Button>
+            {(latest || stored) && (
+              <p role="status" className="min-w-0 flex-1 basis-40 text-sm">
+                {latest
+                  ? "First choose below which recipe goes on. Then you can save."
+                  : busy
+                    ? "You can go on typing. This save cannot be cancelled."
+                    : "Draft changes are stored in this tab until saved."}
+              </p>
+            )}
+          </div>
+          {!stored && (
+            <Wrong>
+              This tab cannot keep a copy. Your latest changes will be lost if
+              you leave, reload or close this page.
+            </Wrong>
           )}
-          <button
-            type="button"
-            onClick={() =>
-              onChange({
+          {error && (!found || problem) && (
+            <Wrong>{problem?.words ?? error}</Wrong>
+          )}
+          {instead}
+        </div>
+      </div>
+      <div className="mx-auto grid max-w-page gap-6 px-4 py-5 md:px-6 [&_:is(input,textarea,select,button,summary)]:scroll-mt-36 [&_:is(input,textarea,select,button,summary)]:scroll-mb-24">
+        {latest && (
+          <Latest
+            recipe={latest}
+            onKeepDraft={onKeepDraft}
+            onTakeSaved={onTakeSaved}
+          />
+        )}
+        <div className="grid items-start gap-4 md:grid-cols-5">
+          <Input
+            label="Title"
+            name="title"
+            className="md:col-span-3"
+            maxLength={300}
+            value={document.title}
+            error={wrongAt("title")}
+            onChange={(e) =>
+              setDocument({ ...document, title: e.target.value })
+            }
+          />
+          {NUMBERS.map(({ field, label }) => (
+            <Input
+              key={field}
+              label={label}
+              name={field}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={FACTS[field][0]}
+              step={1}
+              value={
+                Number.isNaN(document[field]) ? "" : (document[field] ?? "")
+              }
+              error={wrongAt(field) && FACTS[field][1]}
+              onChange={(e) =>
+                setDocument({
+                  ...document,
+                  // Letters in it are no number, and leaving them out would lose them unseen.
+                  [field]: e.target.validity.badInput
+                    ? NaN
+                    : e.target.value === ""
+                      ? null
+                      : Number(e.target.value),
+                })
+              }
+              // Scrolling the page would otherwise change the number.
+              onWheel={(e) => e.currentTarget.blur()}
+            />
+          ))}
+        </div>
+        <div className="grid items-start gap-6 md:grid-cols-5">
+          {(["ingredients", "steps"] as const).map((field) => (
+            <Lines
+              key={field}
+              field={field}
+              draft={draft}
+              saved={saved}
+              readLine={readLine}
+              tried={!!found}
+              problem={problem}
+              open={open}
+              keyOf={keyOf}
+              onToggle={(key) => {
+                const next = new Set(open);
+                if (!next.delete(key)) next.add(key);
+                setOpen(next);
+              }}
+              onChange={onChange}
+              onRemove={(line) => onRemove(field, line)}
+              onFocus={setGoTo}
+            />
+          ))}
+        </div>
+        <ComponentLinks
+          key={recipe?.id ?? "new"}
+          document={document}
+          recipeId={recipe?.id}
+          onChange={setDocument}
+          withActions={dev}
+          wrong={
+            typeof problem?.at === "object" && "entry" in problem.at
+              ? problem.at.entry
+              : undefined
+          }
+        />
+        {recipe && (
+          <LayoutDiscards
+            key={"layouts:" + recipe.id}
+            recipeId={recipe.id}
+            document={document}
+          />
+        )}
+        {/* The draft keeps the diagram whole, also while its tools are hidden. */}
+        {dev && (
+          <div data-old>
+            <DiagramConnections
+              document={document}
+              saved={recipe?.document}
+              onChange={setDocument}
+            />
+            <EngineeringEditor document={document} onChange={setDocument} />
+            <fieldset disabled={busy}>{promote}</fieldset>
+          </div>
+        )}
+        <More title="More about this recipe">
+          <Select
+            label="Source measurement convention"
+            hint="Which cups and spoons the recipe means."
+            value={document.convention ?? ""}
+            onChange={(e) =>
+              setDocument({
                 ...document,
-                [field]: [...document[field], { id: null, text: "" }],
+                convention: (e.target.value || null) as Document["convention"],
               })
             }
           >
-            Add {field === "ingredients" ? "ingredient" : "step"}
-          </button>
-        </fieldset>
-      ))}
-      {latest && (
-        <section aria-label="Latest saved revision">
-          <h3>Latest saved revision {latest.number}</h3>
-          <p>{latest.document.title}</p>
-          <p>{factsText(latest.document)}</p>
-          <h4>Ingredients</h4>
-          <ul>
-            {latest.document.ingredients.map((line) => {
-              const label = groupTitle(latest.document, "ingredients", line);
-              return (
-                <li key={line.id}>
-                  {label && <strong>{label} · </strong>}
-                  {line.text}
-                </li>
-              );
-            })}
-          </ul>
-          <h4>Steps</h4>
-          <ol>
-            {latest.document.steps.map((line) => {
-              const label = groupTitle(latest.document, "steps", line);
-              return (
-                <li key={line.id}>
-                  {label && <strong>{label} · </strong>}
-                  {line.text}
-                </li>
-              );
-            })}
-          </ol>
-          <button type="button" onClick={onKeepDraft}>
-            Keep my draft against this revision
-          </button>
-        </section>
-      )}
-      {/* The draft keeps the diagram whole, also while its tools are hidden. */}
-      {dev && (
-        <>
-          <DiagramConnections
-            document={document}
-            saved={recipe?.document}
-            onChange={onChange}
+            <option value="">Unknown</option>
+            <option value="us_customary">US customary</option>
+            <option value="metric">Metric</option>
+            <option value="uk">UK imperial</option>
+          </Select>
+          <Input
+            label="Revision reason (optional)"
+            hint="Why you change it. The history of the recipe shows it."
+            value={draft.reason}
+            onChange={(e) => onChange({ reason: e.target.value })}
           />
-          <EngineeringEditor document={document} onChange={onChange} />
-        </>
-      )}
-      {recipe && (
-        <LayoutDiscards
-          key={"layouts:" + recipe.id}
-          recipeId={recipe.id}
-          document={document}
-        />
-      )}
-      <ComponentLinks
-        key={recipe?.id ?? "new"}
-        document={document}
-        recipeId={recipe?.id}
-        onChange={onChange}
-        promote={
-          dev && (
-            <fieldset disabled={busy} className="session">
-              {promote}
-            </fieldset>
-          )
-        }
-      />
-      <label>
-        Revision reason (optional)
-        <input value={reason} onChange={(e) => onReason(e.target.value)} />
-      </label>
-      {(latest || stored) && (
-        <p role="status">
-          {latest
-            ? "Unsynced draft needs revision review."
-            : "Draft changes are stored in this tab until saved."}
-        </p>
-      )}
-      {!stored && (
-        <p role="alert">
-          This tab cannot keep a copy. Your latest changes will be lost if you
-          leave, reload or close this page.
-        </p>
-      )}
-      <button disabled={busy || !!latest}>
-        {busy ? "Saving…" : "Save recipe"}
-      </button>
-      {/* A save on its way cannot be taken back. */}
-      <button type="button" disabled={busy} onClick={onCancel}>
-        Cancel
-      </button>
+        </More>
+      </div>
     </form>
+  );
+}
+
+/** Someone else saved first, so the cook picks which recipe goes on. */
+function Latest({
+  recipe: { document },
+  onKeepDraft,
+  onTakeSaved,
+}: {
+  recipe: Recipe;
+  onKeepDraft: () => void;
+  onTakeSaved: () => void;
+}) {
+  const list = (field: LineField) =>
+    document[field].map((line) => {
+      const section = groupTitle(document, field, line);
+      return (
+        <li key={line.id}>
+          {section && <strong>{section} · </strong>}
+          {line.text}
+        </li>
+      );
+    });
+  return (
+    <Card
+      role="region"
+      aria-label="Latest saved revision"
+      tone="notice"
+      className="grid gap-3 p-4"
+    >
+      <h2 className="text-xl font-bold">
+        This recipe was saved somewhere else meanwhile
+      </h2>
+      <p>
+        If you keep your draft, all of your ingredients and steps take the place
+        of those shown here. If you use the saved recipe, your draft goes.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button look="main" onClick={onKeepDraft}>
+          Keep my draft against this revision
+        </Button>
+        <Button onClick={onTakeSaved}>Use the saved recipe</Button>
+      </div>
+      <p className="font-bold">{document.title}</p>
+      <p>{factsText(document)}</p>
+      <div className="grid items-start gap-4 md:grid-cols-5">
+        <div className="md:col-span-2">
+          <h3 className="font-bold">Ingredients</h3>
+          <ul className="list-disc pl-5">{list("ingredients")}</ul>
+        </div>
+        <div className="md:col-span-3">
+          <h3 className="font-bold">Steps</h3>
+          <ol className="list-decimal pl-5">{list("steps")}</ol>
+        </div>
+      </div>
+    </Card>
   );
 }

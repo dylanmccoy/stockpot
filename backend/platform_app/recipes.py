@@ -404,6 +404,7 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
             old_choices = {ch["id"]: ch for line in (previous or {}).get("ingredients", [])
                 for req in (line.get("interpretation") or {}).get("requirements", [])
                 for ch in req["choices"] if ch.get("id")}
+            found = automatic_foods.found_foods(connection, actor["household_id"], document, read)
             for line in document.get("ingredients", []):
                 if (line.get("interpretation") or {}).get("automatic"):
                     continue  # Nobody chose these foods.
@@ -417,6 +418,8 @@ def persist_document(connection, actor, recipe_id, current, document, operation_
                                            "food.satisfied" if choice.get("satisfaction") else "food.selected")
                             context = None
                             if action_name == "food.selected":
+                                if not evidence and choice["food_id"] in found.get(line["text"], ()):
+                                    continue  # The app found it, and the cook changed something else in the reading.
                                 from platform_app.catalog_values import key
                                 # A name of a food merged into the chosen one is as good as its own.
                                 foods = food_redirects.alike(redirects, choice["food_id"])

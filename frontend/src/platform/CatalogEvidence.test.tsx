@@ -71,7 +71,7 @@ test("invalid substitution amounts can be corrected and restored", async () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Review interpretation" }),
   );
-  fireEvent.click(screen.getByText("Resolve with catalog"));
+  fireEvent.click(screen.getByText("Choose from your foods"));
   fireEvent.click(screen.getByRole("button", { name: "Find foods" }));
   fireEvent.click(
     await screen.findByRole("button", {
@@ -83,13 +83,13 @@ test("invalid substitution amounts can be corrected and restored", async () => {
     "positive number or fraction",
   );
   fireEvent.click(screen.getByLabelText("Range"));
-  fireEvent.change(screen.getByLabelText("min", { exact: true }), {
+  fireEvent.change(screen.getByLabelText("At least"), {
     target: { value: "3" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Apply substitution" }));
   expect(screen.getByRole("alert")).toHaveTextContent("ordered range");
   fireEvent.click(screen.getByLabelText("Range"));
-  fireEvent.change(screen.getByLabelText("value", { exact: true }), {
+  fireEvent.change(screen.getByLabelText("How much"), {
     target: { value: "2" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Apply substitution" }));
@@ -98,7 +98,7 @@ test("invalid substitution amounts can be corrected and restored", async () => {
     screen.getByRole("button", { name: "Restore requested food and amount" }),
   );
   expect(screen.getByLabelText("Food", { exact: true })).toHaveValue("Garlic");
-  expect(screen.getByLabelText("value", { exact: true })).toHaveValue("2");
+  expect(screen.getByLabelText("How much")).toHaveValue("2");
   fireEvent.click(screen.getByRole("button", { name: "Apply interpretation" }));
   expect(apply).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -165,7 +165,7 @@ test("restores the requested form from portable relationship evidence", () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Review interpretation" }),
   );
-  expect(screen.getByText("Satisfies Mint (dried).")).toBeTruthy();
+  expect(screen.getByText("Taken for Mint (dried).")).toBeTruthy();
   fireEvent.click(
     screen.getByRole("button", { name: "Restore requested food" }),
   );
@@ -234,7 +234,7 @@ test("Enter in an ingredient's food search asks once and does not save the recip
   await user.click(
     screen.getByRole("button", { name: "Review interpretation" }),
   );
-  await user.click(screen.getByText("Resolve with catalog"));
+  await user.click(screen.getByText("Choose from your foods"));
   await user.type(screen.getByLabelText("Search foods"), "{Enter}");
   expect(await screen.findByText(/^No match/)).toBeVisible();
   expect(calls).toHaveLength(1);

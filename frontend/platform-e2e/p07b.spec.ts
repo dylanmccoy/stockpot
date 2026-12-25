@@ -5,7 +5,14 @@ import {
   type Page,
   type PlaywrightTestArgs,
 } from "@playwright/test";
-import { SCREENS, register, test, openLibrary, signOut } from "./fixtures";
+import {
+  openRarer,
+  SCREENS,
+  register,
+  test,
+  openLibrary,
+  signOut,
+} from "./fixtures";
 import { openNewest, openTools, saveImport } from "./imports";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
@@ -51,6 +58,7 @@ async function saveAndCorrect(page: Page, title: string) {
   await openRecipe(page, title);
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 1").fill("25 g sugar");
+  await openRarer(page);
   await page.getByLabel("Revision reason").fill("Household sugar");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("25 g sugar")).toBeVisible();

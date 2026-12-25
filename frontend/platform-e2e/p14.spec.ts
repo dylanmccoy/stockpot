@@ -71,7 +71,7 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await form.getByLabel("Source", { exact: true }).fill("kitchen scale");
   await form
     .getByRole("group", { name: "From amount" })
-    .getByLabel("value", { exact: true })
+    .getByLabel("How much", { exact: true })
     .fill("1");
   await form
     .getByRole("group", { name: "From amount" })
@@ -79,7 +79,7 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
     .fill("cup");
   await form
     .getByRole("group", { name: "To amount" })
-    .getByLabel("value", { exact: true })
+    .getByLabel("How much", { exact: true })
     .fill("120");
   await form
     .getByRole("group", { name: "To amount" })
@@ -145,18 +145,20 @@ test("edit an equivalent, save and reopen the converted amount", async ({
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour test" }));
   await pressEnter(page.getByRole("button", { name: "Edit recipe" }));
-  await pressEnter(page.getByRole("button", { name: "Review interpretation" }));
+  await pressEnter(
+    page.getByRole("button", { name: "Details of 1 cup flour" }),
+  );
   await page
     .getByRole("group", { name: "Amount", exact: true })
-    .getByLabel("value", { exact: true })
+    .getByLabel("How much", { exact: true })
     .fill("2");
-  await expect(page.getByText(/Food or amount changed/)).toBeVisible();
-  await pressEnter(page.getByRole("button", { name: "Add equivalent" }));
+  await expect(page.getByText(/The food or amount changed/)).toBeVisible();
+  await page.getByText("Packages and other measures").click();
+  await pressEnter(page.getByRole("button", { name: "Add another unit" }));
   await page
-    .getByRole("group", { name: "Equivalent 1" })
-    .getByLabel("value", { exact: true })
+    .getByRole("group", { name: "Same amount in another unit 1" })
+    .getByLabel("How much", { exact: true })
     .fill("240");
-  await pressEnter(page.getByRole("button", { name: "Apply interpretation" }));
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
   await expect(page.getByText("Revision 2")).toBeVisible();
   await page.reload();
@@ -264,7 +266,7 @@ test.describe("household measurements", () => {
         ["To amount", "120", "g"],
       ]) {
         const group = form.getByRole("group", { name });
-        await group.getByLabel("value", { exact: true }).fill(number);
+        await group.getByLabel("How much", { exact: true }).fill(number);
         await group.getByLabel("Unit", { exact: true }).fill(unit);
       }
       await save(form.getByLabel("Certainty"), "Save evidence");

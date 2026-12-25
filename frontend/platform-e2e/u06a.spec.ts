@@ -124,6 +124,20 @@ test("another food for a line", async ({ page }) => {
   expect((await latest(page, made)).number).toBe(3);
 });
 
+test("a chosen food stays when the amount is edited", async ({ page }) => {
+  const made = await start(page);
+  const sheet = await openLine(page, ONION);
+  await food(sheet, "Yellow onion").click();
+  await expect(sheet.getByText("Saved: Yellow onion")).toBeVisible();
+  await button(sheet, "Review ingredient").click();
+  await page.getByLabel("Ingredient 1").fill("250 g cooking onion");
+  await button(page, "Save recipe").click();
+  const now = await openLine(page, "250 g cooking onion");
+  await expect(chosen(now, "Yellow onion")).toBeVisible();
+  await expect(now.getByText("250 g · about 8.82 oz")).toBeVisible();
+  expect((await latest(page, made)).number).toBe(3);
+});
+
 test("a line with two foods", async ({ page }) => {
   const text = "1 cup cooking onion or 2 cups zaatar";
   await start(page, soup(text));

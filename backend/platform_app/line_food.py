@@ -4,7 +4,7 @@ A comparison (`food_resolution`) freezes a list for the local AI to rank. This r
 anything, also for a choice that has its food already.
 """
 from copy import deepcopy
-from typing import Any, NotRequired, TypedDict
+from typing import Any, TypedDict
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
@@ -15,6 +15,7 @@ from platform_app.food_replies import AiWorker, OfferedFood, SourceConflict, Sub
 from platform_app.food_resolution import ELIGIBLE, Foods, Write, choices_of, shortlist
 from platform_app.ingredient_backup import read_line
 from platform_app.line_foods import asks_for
+from platform_app.recipe_routes import SavedRecipe
 from platform_app.recipes import Document, execute, normalize, persist_document, promote_group_labels, read_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
@@ -83,16 +84,6 @@ class LineFoods(TypedDict):
     configured: bool
     worker: AiWorker
     choices: list[LineChoice]
-
-
-class SavedRecipe(TypedDict):
-    id: str
-    revision_id: str
-    number: int
-    document: dict[str, Any]
-    source_revision_id: NotRequired[str]
-    source_import_id: NotRequired[str]
-    source_image_id: NotRequired[str]
 
 
 # --- What a choice asks for --------------------------------------------------

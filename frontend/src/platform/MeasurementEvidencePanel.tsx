@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AmountFields, type Amount } from "./IngredientReview";
+import { AmountFields } from "./editor/ReadingFields";
+import type { Amount } from "./IngredientReview";
 import { FoodPicker } from "./Catalog";
 import { EstimatePolicy } from "./EstimatePolicy";
 import {
@@ -193,7 +194,7 @@ function FoodEvidence() {
             </Select>
             {text("Context", "context", true)}
             {text("Source", "source", true)}
-            <div data-old className="grid gap-3">
+            <div className="grid gap-3">
               <AmountFields
                 label="From amount"
                 amount={form.from_amount}
@@ -233,14 +234,12 @@ function FoodEvidence() {
               Identify package size
             </Checkbox>
             {form.package_size && (
-              <div data-old>
-                <AmountFields
-                  label="Package size"
-                  amount={form.package_size}
-                  allowSum={false}
-                  onChange={(v) => setForm({ ...form, package_size: v })}
-                />
-              </div>
+              <AmountFields
+                label="Package size"
+                amount={form.package_size}
+                allowSum={false}
+                onChange={(v) => setForm({ ...form, package_size: v })}
+              />
             )}
             <Select
               label="Provenance"

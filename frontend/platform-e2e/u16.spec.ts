@@ -465,15 +465,15 @@ for (const [name, show] of [
     await expectNoSideways(page);
   });
 
-test("the picker on an old screen at 390 px", async ({ page }) => {
+test("the picker in the recipe editor at 390 px", async ({ page }) => {
   await page.setViewportSize(SCREENS.phone);
   await register(page);
   await openLibrary(page);
   await button(page, "New recipe").click();
   await button(page, "Add ingredient").click();
   await page.getByLabel("Ingredient 1").fill("1 onion");
-  await button(page, "Review interpretation").click();
-  await page.getByText("Resolve with catalog").click();
+  await button(page, "Details of 1 onion").click();
+  await page.getByText("Choose from your foods").click();
   await pressEnter(button(page, "Find foods"));
   await expect(button(page, "Select Onion fresh")).toBeVisible();
   await expectNoSideways(page);
@@ -481,7 +481,6 @@ test("the picker on an old screen at 390 px", async ({ page }) => {
   await expect(button(page, "Save draft food")).toBeVisible();
   await expectNoSideways(page);
   await pressEnter(button(page, "Select Onion fresh"));
-  // As before, applying the reading keeps the chosen food.
-  await button(page, "Apply interpretation").click();
-  await expect(button(page, "Apply interpretation")).toHaveCount(0);
+  // The chosen food is in the draft at once.
+  await expect(page.getByLabel("Food", { exact: true })).toHaveValue("Onion");
 });

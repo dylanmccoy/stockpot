@@ -706,7 +706,10 @@ test("units that could not be worked out", async () => {
 test("one level deeper", async () => {
   const { calls, user } = open({
     [LOOK]: foodsWith({
-      reading: lineWith().interpretation as unknown as LineFoods["reading"],
+      reading: {
+        ...lineWith().interpretation,
+        unresolved: ["sifted twice"],
+      } as unknown as LineFoods["reading"],
     }),
     "GET /preferences/trusted-estimates": { enabled: false },
     "POST /preferences/trusted-estimates": { enabled: true },
@@ -717,6 +720,7 @@ test("one level deeper", async () => {
   expect(
     await screen.findByText(/saves this one: 200 g cooking onion$/),
   ).toBeVisible();
+  expect(screen.getByText("It does not count “sifted twice”.")).toBeVisible();
   expect(
     screen.getByText("The recipe says 200 g of cooking onion."),
   ).toBeVisible();

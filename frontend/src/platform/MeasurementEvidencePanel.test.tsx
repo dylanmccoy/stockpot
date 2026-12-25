@@ -149,7 +149,7 @@ async function openForms() {
     ["To amount", "120", "g"],
   ]) {
     const group = within(form.getByRole("group", { name }));
-    await user.type(group.getByLabelText("value"), value);
+    await user.type(group.getByLabelText("How much"), value);
     await user.type(group.getByLabelText("Unit"), unit);
   }
   await user.type(screen.getByLabelText("Accounting food"), "Flour");

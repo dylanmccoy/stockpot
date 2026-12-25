@@ -26,6 +26,9 @@ import {
 import { readBefore } from "./readLine";
 import { servingsText } from "./servings";
 
+const quoted = (parts: string[]) =>
+  parts.map((words) => `“${words}”`).join(", ");
+
 /**
  * What the server made of a line, in plain words. Nothing when it read all of it. A line without a
  * saved reading was read only now, for `choices`, or not at all.
@@ -44,9 +47,7 @@ function howRead(line: Line, choices: LineChoice[] | undefined) {
       ? "This line has no food yet, so it is not counted anywhere."
       : "Nobody could read an amount and a food in this line, so it is not counted anywhere.";
   if (read.unresolved.length)
-    return `A part of this line is not counted: ${read.unresolved
-      .map((words) => `“${words}”`)
-      .join(", ")}.`;
+    return `A part of this line is not counted: ${quoted(read.unresolved)}.`;
   return "";
 }
 
@@ -126,6 +127,8 @@ function AboutLine({
   const foods = useLineFood({ recipe, line, onChange });
   const amounts = useLineAmounts({ recipe, line, plan, waiting });
   const { found, failed } = foods;
+  /** The reading that goes in with the food, while nobody saved one. */
+  const kept = found?.reading as Interpretation | null | undefined;
   const archived = !!recipe.archived;
   const fixed = reading || archived;
   const problem = howRead(line, found?.choices);
@@ -181,12 +184,15 @@ function AboutLine({
         <Part title="How it was worked out">
           <HowWorkedOut line={line} amounts={amounts} />
         </Part>
-        {found?.reading && (
+        {kept && (
           <Part title="What a save keeps">
             <p>
               Nobody has saved a reading of this line yet. Choosing a food saves
-              this one: {readingWords(found.reading as Interpretation)}
+              this one: {readingWords(kept)}
             </p>
+            {kept.unresolved.length > 0 && (
+              <p>It does not count {quoted(kept.unresolved)}.</p>
+            )}
           </Part>
         )}
         {!fixed && (

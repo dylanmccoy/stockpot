@@ -16,14 +16,13 @@ test("resolve a food explicitly and keep unresolved ingredients savable", async 
   await page.getByLabel("Title").fill("Onion soup");
   await page.getByRole("button", { name: "Add ingredient" }).click();
   await page.getByLabel("Ingredient 1").fill("1 onion");
-  await page.getByRole("button", { name: "Review interpretation" }).click();
-  await page.getByText("Resolve with catalog").click();
+  await page.getByRole("button", { name: "Details of 1 onion" }).click();
+  await page.getByText("Choose from your foods").click();
   await pressEnter(page.getByRole("button", { name: "Find foods" }));
   await page.getByRole("button", { name: "Select Yellow onion" }).click();
   await expect(page.getByLabel("Food", { exact: true })).toHaveValue(
     "Yellow onion",
   );
-  await page.getByRole("button", { name: "Apply interpretation" }).click();
   await page.getByRole("button", { name: "Add ingredient" }).click();
   await page.getByLabel("Ingredient 2").fill("mystery herb");
   await page.getByRole("button", { name: "Save recipe" }).click();

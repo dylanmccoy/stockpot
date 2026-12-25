@@ -1,21 +1,19 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { AmountBox } from "./AmountBox";
 import { typedAmount } from "./readableAmount";
-import {
-  type ComponentUse,
-  type Document,
-  type RecipeSummary,
-  type RecipeOutput,
+import type {
+  ComponentUse,
+  Document,
+  RecipeOutput,
+  RecipeSummary,
+  Reply,
 } from "./api";
-import { SearchCut, type FoodSearch } from "./Catalog";
+import { SearchCut } from "./Catalog";
+import { Button } from "./parts/Button";
+import { AmountInput as AmountField, Input, Select } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem } from "./parts/Section";
 import { errorText, usePanelRequest } from "./usePanelRequest";
-import "./ComponentLinks.css";
 
 type Snapshot = {
   revision_id: string;
@@ -31,7 +29,7 @@ export type LinkState = {
   reviewed: Snapshot | null;
   current: Snapshot | null;
 };
-type Food = { id: string; name: string; form: string };
+type Food = Pick<Reply<"FoodResults">["foods"][number], "id" | "name">;
 
 export const FLAGS: Record<string, string> = {
   unlinked: "Needs relinking",
@@ -46,6 +44,9 @@ export const FLAGS: Record<string, string> = {
 // Above zero: a whole or decimal number, or a fraction of two of them.
 export const AMOUNT =
   "[0-9]*[1-9][0-9]*(\\.[0-9]+)?|[0-9]+\\.[0-9]*[1-9][0-9]*|[0-9]*[1-9][0-9]*/[0-9]*[1-9][0-9]*";
+const WHOLE_AMOUNT = new RegExp(`^(?:${AMOUNT})$`);
+export const isAmount = (value: string) => WHOLE_AMOUNT.test(value);
+export const NO_LABEL = "Name what this recipe makes, or remove it.";
 export const yieldText = (output: Pick<RecipeOutput, "yield">) =>
   output.yield
     ? typedAmount(output.yield.amount, output.yield.unit) +
@@ -86,12 +87,12 @@ export function useLinkStates(uses: ComponentUse[]) {
     if (question === "[]") return;
     let active = true;
     const asked = JSON.parse(question) as ComponentUse[];
-    read<{ links: LinkState[] }>("/components/review", {
+    read<Reply<"ReviewedLinks">>("/components/review", {
       components: asked,
     }).then(
       (reviewed) => {
         if (!active || !reviewed) return;
-        setAnswer({ asked, states: reviewed.links });
+        setAnswer({ asked, states: reviewed.links as LinkState[] });
         setError("");
       },
       (e) => {
@@ -128,8 +129,11 @@ function RevisionView({
   snapshot: Snapshot;
 }) {
   return (
-    <section aria-label={name}>
-      <h5>{name}</h5>
+    <section
+      aria-label={name}
+      className="grid content-start gap-2 rounded-lg border border-line p-3"
+    >
+      <h4 className="font-bold">{name}</h4>
       <p>
         Revision {snapshot.number} · {snapshot.title}
       </p>
@@ -138,12 +142,12 @@ function RevisionView({
           ? snapshot.output.label + " — " + yieldText(snapshot.output)
           : "Output removed"}
       </p>
-      <ul>
+      <ul className="list-disc pl-5">
         {snapshot.ingredients.map((text, i) => (
           <li key={i}>{text}</li>
         ))}
       </ul>
-      <ol>
+      <ol className="list-decimal pl-5">
         {snapshot.steps.map((text, i) => (
           <li key={i}>{text}</li>
         ))}
@@ -152,6 +156,7 @@ function RevisionView({
   );
 }
 
+/** What to know about one link, and the recipe behind it as reviewed and as it is now. */
 export function LinkReview({
   state,
   onAccept,
@@ -162,33 +167,34 @@ export function LinkReview({
   const { reviewed, current } = state;
   const changed = state.flags.includes("changed");
   return (
-    <>
-      <ul>
-        {state.flags.map((f) => (
-          <li key={f}>
-            <strong>{FLAGS[f]}</strong>
-          </li>
-        ))}
-      </ul>
+    <div className="grid justify-items-start gap-2">
+      {state.flags.length > 0 && (
+        <ul>
+          {state.flags.map((f) => (
+            <li key={f} className="font-bold">
+              {FLAGS[f]}
+            </li>
+          ))}
+        </ul>
+      )}
       {reviewed &&
         current &&
         (changed ? (
-          <div className="component-revisions">
+          <div className="grid w-full gap-3 md:grid-cols-2">
             <RevisionView name="Last reviewed revision" snapshot={reviewed} />
             <RevisionView name="Current revision" snapshot={current} />
           </div>
         ) : (
-          <details>
-            <summary>Linked method</summary>
+          <More title="Linked method" className="w-full">
             <RevisionView name="Current revision" snapshot={current} />
-          </details>
+          </More>
         ))}
       {onAccept && changed && current?.output && (
-        <button type="button" onClick={() => onAccept(current.revision_id)}>
+        <Button onClick={() => onAccept(current.revision_id)}>
           Use current revision
-        </button>
+        </Button>
       )}
-    </>
+    </div>
   );
 }
 
@@ -225,48 +231,49 @@ function LinkPicker({
   const child = offered.find((r) => r.id === childId);
   const output = child?.outputs.find((o) => o.id === outputId);
   return (
-    <div>
-      {error && <p role="alert">{error}</p>}
+    <div className="grid justify-items-start gap-3">
+      {error && <Problem>{error}</Problem>}
       {recipes && !offered.length && (
         <p>Give another saved recipe an output before linking it.</p>
       )}
-      <label>
-        Recipe to link{" "}
-        <select
-          value={childId}
-          onChange={(e) => {
-            setChildId(e.target.value);
-            setOutputId("");
-          }}
-        >
-          <option value="">Select recipe</option>
-          {offered.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.title}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Output to use{" "}
-        <select value={outputId} onChange={(e) => setOutputId(e.target.value)}>
-          <option value="">Select output</option>
-          {child?.outputs.map((o) => (
-            <option key={o.id} value={o.id}>
-              {o.label} — {yieldText(o)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <button
-        type="button"
+      <Select
+        label="Recipe to link"
+        className="w-full"
+        value={childId}
+        onChange={(e) => {
+          setChildId(e.target.value);
+          setOutputId("");
+        }}
+      >
+        <option value="">Select recipe</option>
+        {offered.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.title}
+          </option>
+        ))}
+      </Select>
+      <Select
+        label="Output to use"
+        className="w-full"
+        value={outputId}
+        onChange={(e) => setOutputId(e.target.value)}
+      >
+        <option value="">Select output</option>
+        {child?.outputs.map((o) => (
+          <option key={o.id} value={o.id}>
+            {o.label} — {yieldText(o)}
+          </option>
+        ))}
+      </Select>
+      {!output && <p>Select a recipe and what to use of it first.</p>}
+      <Button
         disabled={!output}
         onClick={() => {
           if (child && output) onPick(child, output);
         }}
       >
         {submit}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -287,10 +294,12 @@ function FoodPicker({
   useEffect(() => {
     if (!foodId || known?.id === foodId) return;
     let active = true;
-    read<Food>("/catalog/foods/" + encodeURIComponent(foodId)).then(
+    read<Reply<"FoodDetail">>(
+      "/catalog/foods/" + encodeURIComponent(foodId),
+    ).then(
       (food) => {
         // A link to a merged food answers with the one it stands for now.
-        if (active && food) setKnown({ ...food, id: foodId });
+        if (active && food) setKnown({ name: food.name, id: foodId });
       },
       (e) => {
         if (active) setError(errorText(e));
@@ -304,7 +313,7 @@ function FoodPicker({
     if (!query.trim()) return;
     const asked = ++searches.current;
     try {
-      const found = await read<FoodSearch>(
+      const found = await read<Reply<"FoodResults">>(
         "/catalog/search?q=" + encodeURIComponent(query),
       );
       if (!found || asked !== searches.current) return;
@@ -317,55 +326,48 @@ function FoodPicker({
   }
   if (foodId)
     return (
-      <p>
-        Household food: {known?.id === foodId ? known.name : "linked"}{" "}
-        <button type="button" onClick={() => onChange(undefined)}>
-          Remove food link
-        </button>
-      </p>
+      <div className="flex flex-wrap items-center gap-3">
+        <p>Household food: {known?.id === foodId ? known.name : "linked"}</p>
+        <Button onClick={() => onChange(undefined)}>Remove food link</Button>
+        {error && <Problem>{error}</Problem>}
+      </div>
     );
   return (
-    <div>
-      {error && <p role="alert">{error}</p>}
-      <label>
-        Find household food{" "}
-        <input
-          value={query}
-          maxLength={300}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              void search();
-            }
-          }}
-        />
-      </label>
-      <button
-        type="button"
-        disabled={!query.trim()}
-        onClick={() => void search()}
-      >
-        Search foods
-      </button>
+    <div className="grid justify-items-start gap-2">
+      {error && <Problem>{error}</Problem>}
+      <Input
+        label="Find household food"
+        className="w-full"
+        value={query}
+        maxLength={300}
+        onChange={(e) => setQuery(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void search();
+          }
+        }}
+      />
+      <Button onClick={() => void search()}>Search foods</Button>
       {results && !results.length && (
         <p>No matching food. The output can stay without one.</p>
       )}
       {results && truncated && <SearchCut shown={results.length} />}
-      {results?.map((food) => (
-        <button
-          type="button"
-          key={food.id}
-          onClick={() => {
-            setKnown(food);
-            setResults(null);
-            setQuery("");
-            onChange(food.id);
-          }}
-        >
-          Use {food.name}
-        </button>
-      ))}
+      <div className="flex flex-wrap gap-2">
+        {results?.map((food) => (
+          <Button
+            key={food.id}
+            onClick={() => {
+              setKnown(food);
+              setResults(null);
+              setQuery("");
+              onChange(food.id);
+            }}
+          >
+            Use {food.name}
+          </Button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -399,22 +401,34 @@ function useParents(recipeId: string | undefined) {
   return { titles, error };
 }
 
+const ENTRY = "grid min-w-0 gap-3 rounded-lg border border-line p-3";
+const PAIR = "grid items-start gap-3 md:grid-cols-2";
+/** What is wrong with an amount or a unit. */
+const faultOf = (words: string, wrong: boolean) => (wrong ? words : undefined);
+const NO_AMOUNT = "Write a number or a fraction above zero.";
+const NO_UNIT = "Write a unit, such as g.";
+
+/** What the recipe makes for others, and the recipes it uses. Open when it has any of them. */
 export function ComponentLinks({
   document: doc,
   recipeId,
   onChange,
-  promote,
+  withActions = false,
+  wrong,
 }: {
   document: Document;
   recipeId?: string;
   onChange: (doc: Document) => void;
-  /** The other way to get a linked recipe, offered beside linking a saved one. */
-  promote?: ReactNode;
+  /** The tools for the diagram are there, so a link can name the action that uses it. */
+  withActions?: boolean;
+  /** The entry that a save refused. */
+  wrong?: string;
 }) {
   const outputs = doc.outputs ?? [];
   const uses = doc.components ?? [];
   const actions = doc.engineering?.actions ?? [];
   const [picking, setPicking] = useState("");
+  const [startsOpen] = useState(!!(outputs.length || uses.length));
   const { error, stateOf } = useLinkStates(uses);
   // Only an output that was already saved when editing began can have recipes relying on it.
   const [published] = useState(() =>
@@ -467,11 +481,10 @@ export function ComponentLinks({
     };
   }
   return (
-    <fieldset>
-      <legend>Outputs and linked recipes</legend>
+    <More title="Outputs and linked recipes" open={startsOpen || undefined}>
       <p>
-        An output is what one batch makes. Leave both yield fields blank if the
-        amount is unknown.
+        An output is what one batch makes. Other recipes can use it. Leave its
+        amount and unit empty if nobody knows them.
       </p>
       {!!parents.length && (
         <p>
@@ -480,98 +493,100 @@ export function ComponentLinks({
         </p>
       )}
       {parentsError && (
-        <p role="alert">
+        <Problem>
           Could not check which recipes link here: {parentsError}
-        </p>
+        </Problem>
       )}
-      {outputs.map((output) => (
-        <fieldset key={output.id}>
-          <legend>{output.label || "Output"}</legend>
-          <label>
-            Output label{" "}
-            <input
-              required
+      {outputs.map((output) => {
+        const bad = wrong === output.id;
+        const { yield: made } = output;
+        return (
+          <fieldset key={output.id} data-entry={output.id} className={ENTRY}>
+            <legend className="px-1 font-bold">
+              {output.label || "Output"}
+            </legend>
+            <Input
+              label="Output label"
               maxLength={300}
               value={output.label}
+              error={faultOf(NO_LABEL, bad && !output.label.trim())}
               onChange={(e) =>
                 editOutput(output.id, (o) => ({ ...o, label: e.target.value }))
               }
             />
-          </label>
-          <label>
-            Yield amount{" "}
-            <AmountInput
-              required={!!output.yield?.unit}
-              value={output.yield?.amount}
-              unit={output.yield?.unit}
-              onEdit={(amount) => editYield(output.id, "amount", amount)}
+            <div className={PAIR}>
+              <AmountField
+                label="Yield amount"
+                maxLength={32}
+                aria-required={!!made?.unit}
+                value={made?.amount}
+                unit={made?.unit}
+                error={faultOf(
+                  NO_AMOUNT,
+                  bad && !!made && !isAmount(made.amount),
+                )}
+                onEdit={(amount) => editYield(output.id, "amount", amount)}
+              />
+              <Input
+                label="Yield unit"
+                maxLength={40}
+                aria-required={!!made?.amount}
+                value={made?.unit ?? ""}
+                error={faultOf(NO_UNIT, bad && !!made && !made.unit.trim())}
+                onChange={(e) => editYield(output.id, "unit", e.target.value)}
+              />
+            </div>
+            <FoodPicker
+              foodId={output.food_id}
+              onChange={(food) =>
+                editOutput(output.id, ({ food_id: _, ...o }) =>
+                  food ? { ...o, food_id: food } : o,
+                )
+              }
             />
-          </label>
-          <label>
-            Yield unit{" "}
-            <input
-              maxLength={40}
-              required={!!output.yield?.amount}
-              value={output.yield?.unit ?? ""}
-              onChange={(e) => editYield(output.id, "unit", e.target.value)}
-            />
-          </label>
-          <FoodPicker
-            foodId={output.food_id}
-            onChange={(food) =>
-              editOutput(output.id, ({ food_id: _, ...o }) =>
-                food ? { ...o, food_id: food } : o,
-              )
-            }
-          />
-          <button
-            type="button"
-            onClick={() =>
-              setEntries(
-                "outputs",
-                outputs.filter((o) => o.id !== output.id),
-              )
-            }
-          >
-            Remove output
-          </button>
-        </fieldset>
-      ))}
-      <button
-        type="button"
-        onClick={() =>
-          setEntries("outputs", [...outputs, { id: temp(), label: "" }])
-        }
-      >
-        Add output
-      </button>
-      {error && <p role="alert">{error}</p>}
+            <Button
+              className="justify-self-start"
+              onClick={() =>
+                setEntries(
+                  "outputs",
+                  outputs.filter((o) => o.id !== output.id),
+                )
+              }
+            >
+              Remove output
+            </Button>
+          </fieldset>
+        );
+      })}
+      {error && <Problem>{error}</Problem>}
       {uses.map((use) => {
         const state = stateOf(use);
+        const bad = wrong === use.id;
         return (
-          <fieldset key={use.id}>
-            <legend>{use.label}</legend>
-            <label>
-              Required amount{" "}
-              <AmountInput
-                required
+          <fieldset key={use.id} data-entry={use.id} className={ENTRY}>
+            <legend className="px-1 font-bold">{use.label}</legend>
+            <div className={PAIR}>
+              <AmountField
+                label="Required amount"
+                maxLength={32}
+                aria-required
                 value={use.amount}
                 unit={use.unit}
+                error={faultOf(NO_AMOUNT, bad && !isAmount(use.amount))}
                 onEdit={(amount) => editUse(use.id, { amount })}
               />
-            </label>
-            <label>
-              Required unit{" "}
-              <input
-                required
+              <Input
+                label="Required unit"
                 maxLength={40}
+                aria-required
                 value={use.unit}
+                error={faultOf(NO_UNIT, bad && !use.unit.trim())}
                 onChange={(e) => editUse(use.id, { unit: e.target.value })}
               />
-            </label>
-            <label>
-              Consuming action{" "}
-              <select
+            </div>
+            {(withActions || use.action_id) && (
+              <Select
+                label="Consuming action"
                 value={use.action_id ?? ""}
                 onChange={(e) =>
                   editUse(use.id, { action_id: e.target.value || undefined })
@@ -587,8 +602,8 @@ export function ComponentLinks({
                   !actions.some((a) => a.id === use.action_id) && (
                     <option value={use.action_id}>Missing action</option>
                   )}
-              </select>
-            </label>
+              </Select>
+            )}
             {state && (
               <LinkReview
                 state={state}
@@ -597,12 +612,26 @@ export function ComponentLinks({
                 }
               />
             )}
-            <button
-              type="button"
-              onClick={() => setPicking(picking === use.id ? "" : use.id)}
-            >
-              {use.recipe_id ? "Change linked recipe" : "Choose linked recipe"}
-            </button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                aria-expanded={picking === use.id}
+                onClick={() => setPicking(picking === use.id ? "" : use.id)}
+              >
+                {use.recipe_id
+                  ? "Change linked recipe"
+                  : "Choose linked recipe"}
+              </Button>
+              <Button
+                onClick={() =>
+                  setEntries(
+                    "components",
+                    uses.filter((u) => u.id !== use.id),
+                  )
+                }
+              >
+                Remove link
+              </Button>
+            </div>
             {picking === use.id && (
               <LinkPicker
                 recipeId={recipeId}
@@ -613,27 +642,24 @@ export function ComponentLinks({
                 }}
               />
             )}
-            <button
-              type="button"
-              onClick={() =>
-                setEntries(
-                  "components",
-                  uses.filter((u) => u.id !== use.id),
-                )
-              }
-            >
-              Remove link
-            </button>
           </fieldset>
         );
       })}
-      <button
-        type="button"
-        onClick={() => setPicking(picking === "new" ? "" : "new")}
-      >
-        Link a saved recipe
-      </button>
-      {promote}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          onClick={() =>
+            setEntries("outputs", [...outputs, { id: temp(), label: "" }])
+          }
+        >
+          Add output
+        </Button>
+        <Button
+          aria-expanded={picking === "new"}
+          onClick={() => setPicking(picking === "new" ? "" : "new")}
+        >
+          Link a saved recipe
+        </Button>
+      </div>
       {picking === "new" && (
         <LinkPicker
           recipeId={recipeId}
@@ -644,6 +670,6 @@ export function ComponentLinks({
           }}
         />
       )}
-    </fieldset>
+    </More>
   );
 }

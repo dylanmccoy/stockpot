@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { devMode, openLibrary } from "./fixtures";
+import { devMode, openLibrary, openRarer } from "./fixtures";
 import { deeper, openLine, openUnits } from "./loaded";
 
 test("regional display and scaling preserve the saved recipe", async ({
@@ -8,7 +9,7 @@ test("regional display and scaling preserve the saved recipe", async ({
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/platform.html");
-  await page.getByLabel("Username").fill("p11_" + Date.now());
+  await page.getByLabel("Username").fill("p11_" + randomUUID());
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
@@ -17,11 +18,12 @@ test("regional display and scaling preserve the saved recipe", async ({
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   await pressEnter(page.getByRole("button", { name: "New recipe" }));
   await page.getByLabel("Title").fill("Regional milk");
+  await openRarer(page);
   await page.getByLabel("Source measurement convention").selectOption("metric");
   await pressEnter(page.getByRole("button", { name: "Add ingredient" }));
   await page.getByLabel("Ingredient 1").fill("1 cup milk");
-  await pressEnter(page.getByRole("button", { name: "Review interpretation" }));
-  await pressEnter(page.getByRole("button", { name: "Apply interpretation" }));
+  await pressEnter(page.getByRole("button", { name: "Details of 1 cup milk" }));
+  await pressEnter(page.getByRole("button", { name: "This is right" }));
   await pressEnter(page.getByRole("button", { name: "Add step" }));
   await page.getByLabel("Step 1").fill("Bake at 350 °F");
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
@@ -29,6 +31,12 @@ test("regional display and scaling preserve the saved recipe", async ({
   const sheet = await openLine(page, "1 cup milk", pressEnter);
   await expect(sheet.getByText("about 1.06 cups (US) · 250 ml")).toBeVisible();
   await pressEnter(sheet.getByRole("button", { name: "Close" }));
+  // The focus goes back once the sheet is gone, and would take the Enter below.
+  await expect(
+    page
+      .getByRole("region", { name: "Ingredients" })
+      .getByRole("button", { name: "1 cup milk" }),
+  ).toBeFocused();
   await openUnits(page, pressEnter);
   await page.getByLabel("Display units").selectOption("metric");
   await page.getByLabel("Scale factor").fill("2");
