@@ -2,6 +2,7 @@ import {
   act,
   cleanup,
   fireEvent,
+  render,
   screen,
   within,
 } from "@testing-library/react";
@@ -16,7 +17,9 @@ import {
   timerOf,
 } from "./cooking.fixture";
 import type { Cook } from "./cooks";
+import { FinishTogether } from "./FinishTogether";
 import {
+  around,
   bar,
   household,
   NOON,
@@ -468,4 +471,152 @@ test("a late reply after signing out", async () => {
   await openPage();
   expect(panel()).toBeNull();
   expect(audio.tones()).toBe(0);
+});
+
+// “Finish together” on a saved meal
+
+const MEAL = { meal_name: "Dinner", dish_titles: ["Rice", "Salad"] };
+const dinnerCook = (over: Partial<Cook> = {}) => at(1, { ...MEAL, ...over });
+const openMeal = async () => {
+  render(
+    around(
+      <article>
+        <FinishTogether
+          mealId="m1"
+          blocked=""
+          dishTitle={(id) => ({ d1: "Rice", d2: "Salad" })[id]}
+        />
+      </article>,
+    ),
+  );
+  await pass(0.1);
+};
+const together = () => press("Finish together");
+const onCook = () => screen.queryByText("Another page");
+const starts = (cook: Cook, over: object = {}) => ({
+  ...{ ...readCook(cook), reused: false, timer_id: null },
+  ...over,
+});
+
+test("a saved meal is sent without a multiplier", async () => {
+  const { world, sent } = household({
+    routes: {
+      [START]: () => {
+        world.cooks = [dinnerCook()];
+        return starts(dinnerCook());
+      },
+    },
+  });
+  await openMeal();
+  expect(page()).toHaveTextContent("This starts cooking now");
+  await together();
+  expect(sent().map(({ body }) => body)).toEqual([
+    { meal_id: "m1", operation_id: expect.any(String) },
+  ]);
+  expect(onCook()).toBeVisible();
+});
+
+test("two quick taps on a saved meal", async () => {
+  const slow = held();
+  const { sent } = household({ routes: { [START]: slow.route } });
+  await openMeal();
+  await together();
+  const button = screen.getByRole("button", { name: "Starting…" });
+  fireEvent.click(button);
+  await pass(0.1);
+  expect(sent()).toHaveLength(1);
+});
+
+test("a cook with the same name does not answer for a meal", async () => {
+  let answer: () => unknown = lost;
+  const { world, sent } = household({ routes: { [START]: () => answer() } });
+  await openMeal();
+  await together();
+  const asks = "Press “Finish together” again to make sure.";
+  expect(page()).toHaveTextContent(asks);
+  // Another meal that is also called Dinner, with the same recipe.
+  world.cooks = [dinnerCook({ id: "c2" })];
+  await pass(3.1);
+  expect(page()).toHaveTextContent(asks);
+  cleanup();
+  await openMeal();
+  expect(page()).toHaveTextContent(asks);
+  answer = () => {
+    world.cooks = [dinnerCook(), dinnerCook({ id: "c2" })];
+    return starts(dinnerCook());
+  };
+  await together();
+  expect(sent()[1].body).toEqual(sent()[0].body);
+  expect(onCook()).toBeVisible();
+});
+
+test("a meal whose cook ended since", async () => {
+  let answer: () => unknown = lost;
+  const { world, sent } = household({ routes: { [START]: () => answer() } });
+  await openMeal();
+  await together();
+  // It had arrived, and Sam dropped the cook. The answer is still the first one.
+  answer = () => starts(dinnerCook());
+  await together();
+  expect(page()).toHaveTextContent("had started, and has ended since");
+  expect(onCook()).toBeNull();
+  answer = () => {
+    world.cooks = [dinnerCook({ id: "c2" })];
+    return starts(dinnerCook({ id: "c2" }));
+  };
+  await pass(2);
+  await together();
+  const keys = sent().map(({ body }) => body.operation_id as string);
+  expect([keys.length, keys[1] === keys[0], keys[2] === keys[0]]).toEqual([
+    3,
+    true,
+    false,
+  ]);
+  expect(onCook()).toBeVisible();
+});
+
+test.each([
+  [
+    { code: "recipe_archived", message: "Unarchive the recipe", dish_id: "d2" },
+    "Nothing started. Salad: Unarchive the recipe.",
+  ],
+  [
+    { code: "recipe_changed", message: "Review the meal", dish_id: "d2" },
+    "Nothing started. Salad: Review the meal.",
+  ],
+])("a refused start names the dish: $code", async (detail, words) => {
+  const { sent } = household({ routes: { [START]: refuse(409, detail) } });
+  await openMeal();
+  await together();
+  expect(page()).toHaveTextContent(words);
+  expect(page()).not.toHaveTextContent(QUESTION);
+  expect(onCook()).toBeNull();
+  expect(sent()).toHaveLength(1);
+});
+
+test("a meal that was removed", async () => {
+  household({
+    routes: {
+      [START]: refuse(404, { code: "not_found", message: "Meal not found" }),
+    },
+  });
+  await openMeal();
+  await together();
+  expect(page()).toHaveTextContent(
+    "Nothing started. The meal or a recipe in it was removed.",
+  );
+});
+
+test("a late start of a meal after signing out", async () => {
+  const slow = held();
+  household({ routes: { [START]: slow.route } });
+  await openMeal();
+  await together();
+  cleanup();
+  sessionStorage.clear();
+  await slow.answer(starts(dinnerCook()));
+  household();
+  await openMeal();
+  expect(onCook()).toBeNull();
+  expect(page()).not.toHaveTextContent(/may not have|had started/);
 });

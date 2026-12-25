@@ -420,12 +420,13 @@ test("the cook's own page", async ({ page }) => {
   const made = await chef(page);
   await start(page, made);
   await open(page, made);
-  await panel(page).getByRole("link", { name: "Checks and schedule" }).click();
+  await panel(page).getByRole("link", { name: "Checks and timers" }).click();
   await expect(
     page.getByRole("heading", { name: "Cooking Weeknight chicken curry" }),
   ).toBeVisible();
-  await expect(page.getByRole("checkbox")).toHaveCount(18);
-  for (const name of ["Timers", "Schedule"])
+  // Each line of the recipe, and guided cooking.
+  await expect(page.getByRole("checkbox")).toHaveCount(19);
+  for (const name of ["Timers", "Finish together"])
     await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
   await expect(button(page, "Drop this cook")).toBeVisible();
   await button(page, "Drop this cook").click();

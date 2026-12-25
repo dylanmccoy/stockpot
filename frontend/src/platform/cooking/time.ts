@@ -1,3 +1,5 @@
+import { minutesOf } from "../cookSessionApi";
+
 /** 7:00, or 1:07:00 from an hour on. */
 export function clockTime(seconds: number) {
   const two = (value: number) => String(value).padStart(2, "0");
@@ -18,6 +20,12 @@ export function inWords(seconds: number) {
     ...count(seconds % 60, "second"),
   ];
   return found.join(" ") || "0 seconds";
+}
+
+/** Exact minutes, such as 5 or 5/2, as 5 minutes or 2 minutes 30 seconds. */
+export function duration(minutes: string) {
+  const seconds = Math.round(minutesOf(minutes) * 60);
+  return seconds ? inWords(seconds) : "0 minutes";
 }
 
 /** How long ago a timer ended, as short as a cook reads it: “just now”, “40 s ago”, “2 min ago”. */

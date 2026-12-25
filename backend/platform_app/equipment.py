@@ -102,6 +102,13 @@ def kept_apart(answers, found):
     return groups
 
 
+def turns(answers, found):
+    """Each group that `kept_apart` gives, with why: the cook's answer or the temperatures."""
+    said = {frozenset(answer["task_ids"]) for answer in answers if answer["use"] == "exclusive"}
+    return [{"task_ids": sorted(group), "because": "answer" if group in said else "temperature"}
+            for group in sorted(kept_apart(answers, found), key=sorted)]
+
+
 def _confirmed(names, answers, found):
     """Whether the cook said that there is room for all of these at once, at temperatures that are all clear."""
     return any(answer["use"] == "shared" and names <= set(answer["task_ids"]) and (
