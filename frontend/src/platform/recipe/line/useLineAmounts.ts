@@ -32,6 +32,10 @@ type Answer = {
 const TERM = /^(about |approximately )?([\d./]+)(?:–([\d./]+))?(?: (.+))?$/i;
 const NUMBER = /^\d+(?:\.\d+)?(?:\/[1-9]\d*)?$/;
 
+/** Such as “US cup” for “us cup”. */
+export const unitName = (unit: string) =>
+  unit.replace(/^(us|uk) /, (country) => country.toUpperCase());
+
 /** An amount from the server in a cook's words: “about 14.1 oz”, “2 cups” or “no amount”. */
 export function sayAmount(text: string, estimated: boolean): string {
   if (text === "unspecified") return "no amount";
@@ -47,7 +51,8 @@ export function sayAmount(text: string, estimated: boolean): string {
       return word;
     });
     const last = exact(ends[ends.length - 1]);
-    const known = unit && unitNamed(unit) ? unitFor(unit, last) : unit;
+    const known =
+      unit && unitNamed(unit) ? unitFor(unit, last) : unitName(unit);
     return [words.join("–"), known !== "unit" && known]
       .filter(Boolean)
       .join(" ");

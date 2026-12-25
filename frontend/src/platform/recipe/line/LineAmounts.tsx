@@ -4,11 +4,7 @@ import { Select } from "../../parts/Field";
 import { Failed, Loading } from "../../parts/States";
 import { wellRead } from "../readLine";
 import { Part } from "./Part";
-import type { LineAmounts as State } from "./useLineAmounts";
-
-/** Such as “US cup” for “us cup”. */
-const unitName = (unit: string) =>
-  unit.replace(/^(us|uk) /, (country) => country.toUpperCase());
+import { unitName, type LineAmounts as State } from "./useLineAmounts";
 
 /** How much of each food the line takes, in metric and US units, for the servings on the page. */
 export function LineAmounts({

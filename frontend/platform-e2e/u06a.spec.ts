@@ -292,7 +292,7 @@ test("units for the servings on the page", async ({ page }) => {
   }
   const sheet = await openLine(page, "milk");
   await sheet.getByLabel("Unit for milk").selectOption("US tbsp");
-  await expect(sheet.getByText("32 tbsp", { exact: true })).toBeVisible();
+  await expect(sheet.getByText("32 US tbsp", { exact: true })).toBeVisible();
 });
 
 test("an amount that the diagram fixes", async ({ page }) => {
@@ -434,6 +434,8 @@ const STATES = {
     const sheet = await openLine(page, ONION);
     await food(sheet, "Yellow onion").click();
     await expect(chosen(sheet, "Yellow onion")).toBeVisible();
+    await expect(sheet.getByText("200 g · about 7.05 oz")).toBeVisible();
+    await expect(strip(page)).toContainText("yellow onion");
   },
   "4-more": async (page: Page) => {
     const sheet = await openLine(page, FLOUR);
