@@ -7,6 +7,7 @@ import {
 } from "react";
 import { RequestError, type Body, type RecipeSummary } from "./api";
 import {
+  dinnerName,
   newDishId,
   type MealDish,
   type MealPlan,
@@ -21,12 +22,11 @@ import {
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
 import { DeleteMeal } from "./DeleteMeal";
-import { dinnerName } from "./GroceryMeal";
-import { MealGroceries, MealGroceryLists } from "./MealGroceries";
 import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
 import { PlanBatches, type ComponentChoice } from "./PlanBatches";
 import { Loading } from "./parts/States";
+import { AddToList, badScale, scaleOf } from "./shopping/AddToList";
 import { tabToken } from "./signIn";
 import { StartCooking, type ReviewedPlan } from "./StartCooking";
 import {
@@ -568,6 +568,22 @@ export function MealEditor({
   if (fresh && !fresh.ready && !fresh.dishes.some((d) => d.included))
     problems.push("include at least one dish");
 
+  /** Why this meal cannot go on the shopping list, or nothing. */
+  const notForList = !draft
+    ? ""
+    : !draft.dishes.some((d) => d.included)
+      ? "Include at least one dish first."
+      : badScale(draft.multiplier, "the meal multiplier") ||
+        (draft.dishes.some((d) => d.included && badScale(d.factor, "it"))
+          ? "Type a number for the factor of each dish, such as 2 or 1/2."
+          : !fresh
+            ? reviewError
+              ? "This meal could not be checked."
+              : "This meal is being checked."
+            : fresh.ready
+              ? ""
+              : "Not ready: " + problems.join("; ") + ".");
+
   // Someone else can delete a meal that has unsaved work here. Its draft must stay in reach.
   const unlisted = works.filter(
     (w) =>
@@ -667,7 +683,6 @@ export function MealEditor({
                 </button>
               </p>
             ))}
-            <MealGroceryLists />
           </>
         ) : (
           <>
@@ -1039,12 +1054,23 @@ export function MealEditor({
               />
             )}
             <div hidden={kitchen}>
-              <MealGroceries
+              <AddToList
                 key={openKey}
-                work={work!}
-                plan={plan}
-                totals={shownTotals}
-                onRefresh={showTotals}
+                about={"meal:" + openKey}
+                blocked={notForList}
+                dishes={() =>
+                  draft.dishes
+                    .filter((dish) => dish.included)
+                    .map((dish) => ({
+                      title: title(dish),
+                      sent: {
+                        recipe_id: dish.recipe_id,
+                        scale: scaleOf(draft.multiplier, dish.factor),
+                        selections: dish.selections,
+                        component_choices: dish.component_choices,
+                      },
+                    }))
+                }
               />
               {!!draft.dishes.length && (
                 <StartCooking

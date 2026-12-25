@@ -1,6 +1,7 @@
 import { expect } from "@playwright/test";
 import { button, call, press, steakDinner } from "./dinners";
 import { test, place } from "./fixtures";
+import { inStock, openShopping, said, tick } from "./shopping";
 
 type Saved = {
   id: string;
@@ -9,7 +10,7 @@ type Saved = {
   dishes: object[];
 };
 
-test("a saved meal is deleted by keyboard once cooking ends, and its grocery list stays", async ({
+test("a saved meal is deleted by keyboard once cooking ends, and what it put on the shopping list stays", async ({
   signedInPage: page,
 }) => {
   const { meal } = await steakDinner(page);
@@ -37,9 +38,8 @@ test("a saved meal is deleted by keyboard once cooking ends, and its grocery lis
   await page.reload();
   await press(page, place(page, "Meals"));
   await press(page, button(page, "Steak dinner (3 dishes)"));
-  await press(page, button(page, "Show totals"));
-  await press(page, button(page, "Create grocery list"));
-  await expect(page.getByText("Grocery list ready.")).toBeVisible();
+  await press(page, button(page, "Add to shopping list"));
+  await expect(said(page, /^Added 1 thing/)).toBeVisible();
 
   // Cancelling leaves the meal and returns to the button.
   const ask = button(page, "Delete meal");
@@ -47,7 +47,7 @@ test("a saved meal is deleted by keyboard once cooking ends, and its grocery lis
   await press(page, ask);
   await expect(group).toBeFocused();
   await expect(group).toContainText(
-    "Its recipes, grocery lists and cook records stay.",
+    "Its recipes, its cook records and what it put on the shopping list stay.",
   );
   await press(page, button(page, "Keep meal"));
   await expect(ask).toBeFocused();
@@ -79,12 +79,8 @@ test("a saved meal is deleted by keyboard once cooking ends, and its grocery lis
   await page.reload();
   await press(page, place(page, "Meals"));
   await expect(page.getByText("No saved meals.")).toBeVisible();
-  await press(page, button(page, "Open grocery list for Steak dinner"));
-  const list = page.getByRole("region", { name: "Grocery list" });
-  await expect(list.getByText("Shortfall 30 g")).toBeVisible();
-  await list.getByLabel("Mark for purchase · Butter").check();
-  await press(page, button(page, "Save grocery list"));
-  await expect(list.getByText("Grocery list saved.")).toBeVisible();
-  await press(page, button(page, "Receive checked purchases"));
-  await expect(list.getByText(/^Purchases received/)).toBeVisible();
+  await openShopping(page, (link) => press(page, link));
+  await tick(page, "30 g butter").check();
+  await press(page, inStock(page));
+  await expect(said(page, "Bought 1 thing")).toBeVisible();
 });

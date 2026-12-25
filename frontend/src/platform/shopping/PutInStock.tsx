@@ -1,6 +1,5 @@
 import { Link } from "react-router-dom";
 import { Below } from "../pages/Frame";
-import { useLinkTo } from "../pages/address";
 import { useOnline } from "../pages/useOnline";
 import { Button, buttonLook } from "../parts/Button";
 import { Card } from "../parts/Card";
@@ -19,13 +18,12 @@ export function PutInStock({ lines }: { lines: Line[] }) {
       "This is not saved yet. It is sent again by itself."
     : !online &&
       "You are offline. You can put this in stock once you are connected again.";
-  const off = !!buying || !online;
   return (
     <Below>
-      <div data-ui className="mx-auto max-w-list px-4 pb-2">
-        <div className={off ? "grid gap-2 rounded-lg bg-page" : "grid"}>
+      <div data-ui className="bg-page py-2">
+        <div className="mx-auto grid max-w-list gap-2 px-4">
           {why && (
-            <p id="why-not-in-stock" className="px-2 pt-2 text-center">
+            <p id="why-not-in-stock" className="text-center">
               {why}
             </p>
           )}
@@ -49,7 +47,6 @@ export function PutInStock({ lines }: { lines: Line[] }) {
 /** Says which foods have to be counted before more of them can go in stock. */
 export function NeedsCount() {
   const { left, forgetLeft } = useShoppingList();
-  const link = useLinkTo("/stock");
   const uncounted = left.filter(({ problem }) => problem === "needs_count");
   if (!uncounted.length) return null;
   const names = [
@@ -71,7 +68,7 @@ export function NeedsCount() {
         then put it in stock here.
       </p>
       <div className="flex flex-wrap gap-2">
-        <Link {...link} className={buttonLook({ look: "main" })}>
+        <Link to="/stock" className={buttonLook({ look: "main" })}>
           Open Stock
         </Link>
         <Button onClick={() => forgetLeft("needs_count")}>Not now</Button>

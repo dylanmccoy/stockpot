@@ -1,6 +1,7 @@
 import type { Body, Reply } from "../api";
 import { exact, mixed, same } from "../recipe/exact";
 import {
+  capital,
   linesOf,
   listed,
   nameOf,
@@ -175,20 +176,35 @@ export function changedText(asked: Item[], now: Reply<"ShoppingList">) {
   return said.join(" ");
 }
 
+/** What an add did. Several things are counted, because their names would fill the message. */
+export const listedText = (items: Item[]) =>
+  items.length > 1
+    ? things(
+        linesOf(items.map((item) => ({ ...item, ticked: false }))).length,
+      ) + " added to Shopping"
+    : "Added " + titleOf(items);
+
 /** What Undo of an add did, in one message. */
 export function takenOffText(said: TakenOff[]) {
   const names = (...ends: Array<TakenOff["end"]>) =>
-    listed(
-      said.filter(({ end }) => ends.includes(end)).map(({ title }) => title),
-    );
-  const taken = names("taken", "gone");
-  const changed = names("changed", "refused");
-  const bought = names("bought");
+    said.filter(({ end }) => ends.includes(end)).map(({ title }) => title);
+  /** Whether it is “2 eggs were” and not “milk was”. */
+  const many = (titles: string[]) =>
+    titles.length > 1 || /[^su]s$/.test(titles[0]);
+  const stayed = (titles: string[]) =>
+    `${capital(listed(titles))} ${many(titles) ? "were" : "was"} not taken back`;
+  const [taken, gone, refused] = [
+    names("taken"),
+    names("gone"),
+    names("refused"),
+  ];
+  const since = names("changed", "bought");
   return [
-    taken && `Taken off the list: ${taken}.`,
-    changed &&
-      `Still on the list, because someone changed it since: ${changed}.`,
-    bought && `Bought since, so it stays: ${bought}.`,
+    taken.length > 0 && `Taken off the list: ${listed(taken)}.`,
+    gone.length > 0 && `Already off the list: ${listed(gone)}.`,
+    since.length > 0 &&
+      `${stayed(since)}, because someone changed or bought ${many(since) ? "them" : "it"} since.`,
+    refused.length > 0 && stayed(refused) + ".",
   ]
     .filter(Boolean)
     .join(" ");

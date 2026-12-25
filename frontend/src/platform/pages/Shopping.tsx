@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { Reply } from "../api";
 import { Empty, Failed, Loading } from "../parts/States";
 import { Band } from "../parts/Band";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
@@ -24,13 +25,14 @@ export function Shopping() {
   const room = useRef<HTMLDivElement>(null);
   useEffect(() => follow(room), [follow]);
   const { data: account } = useLoad((read) =>
-    read<{ username: string }>("/account"),
+    read<Reply<"Account">>("/account"),
   );
   const me = account?.username ?? "";
   const offers = useOffers({
     // A tick or another amount changes no offer.
     changed: items?.map(({ id, food }) => id + food?.id).join(" "),
-    wait: !items,
+    // What Undo takes off is gone here before the server knows, so an answer would be too old.
+    wait: !items || waiting.some(({ kind }) => kind === "takeOff"),
     room,
   });
   const kept = useEdits();

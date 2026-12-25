@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
-import { register, test, place } from "./fixtures";
+import { register, test, place, tap } from "./fixtures";
+import { details, inStock, listed, openShopping, said, tick } from "./shopping";
 
 type Seeded = { id: string; revision_id: string };
 
@@ -64,7 +65,6 @@ const butterNow = async (page: Page) =>
     )
   ).changes[0].after_value;
 
-const list = (page: Page) => page.getByRole("region", { name: "Grocery list" });
 const button = (page: Page, name: string, exact = true) =>
   page.getByRole("button", { name, exact });
 
@@ -111,61 +111,49 @@ test("the steak dinner is shopped by keyboard on desktop", async ({
 
   await press(page, place(page, "Meals"));
   await press(page, button(page, "Steak dinner (3 dishes)"));
+  await press(page, button(page, "Add to shopping list"));
   await expect(
-    page.getByText("Show totals first. The grocery list is made from them."),
+    said(page, "Added 1 thing for Steak, Mash and Sauce."),
   ).toBeVisible();
-  await press(page, button(page, "Show totals"));
-  await press(page, button(page, "Create grocery list"));
-  await expect(
-    list(page).getByRole("heading", { name: "Grocery list for Steak dinner" }),
-  ).toBeVisible();
-  await expect(list(page).getByText("Shortfall 30 g")).toBeVisible();
-  await expect(
-    list(page)
-      .getByRole("list", { name: "Dishes using Butter" })
-      .getByRole("listitem"),
-  ).toHaveText([
-    "dish 1: Steak · 40 g",
-    "dish 2: Mash · 60 g",
-    "dish 3: Sauce · 30 g · 30 g not covered",
-  ]);
+  await openShopping(page, (link) => press(page, link));
+  // The three dishes need 130 g and share the 100 g in stock, so one lacks 30 g.
+  const butter = tick(page, "30 g butter");
+  await expect(butter).toBeVisible();
 
-  // One 250 g pack covers it. The shortfall stays what the dinner lacks.
-  await tabTo(page, page.getByLabel("Mark for purchase · Butter"));
-  await page.keyboard.press("Space");
-  await tabTo(page, page.getByLabel("Purchase method · Butter"));
-  await page.keyboard.type("Packages");
-  await tabTo(page, page.getByLabel("Package size (g) · Butter"));
+  // One 250 g pack covers it.
+  await press(page, details(page, "30 g butter"));
+  await tabTo(page, page.getByLabel("An amount"));
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByLabel("Packages").last()).toHaveValue("1");
+  await tabTo(page, page.getByLabel("Size of one"));
   await page.keyboard.type("250");
-  await press(page, button(page, "Save grocery list"));
-  await expect(list(page).getByText("Grocery list saved.")).toBeVisible();
-  await expect(list(page).getByText("Shortfall 30 g")).toBeVisible();
-  await expect(
-    list(page).getByText("Saved purchase · 250 g · 1 packages"),
-  ).toBeVisible();
-  await list(page).screenshot({ path: "shots/e05c-desktop.png" });
-  await press(page, button(page, "Receive checked purchases"));
-  await expect(list(page).getByText(/^Purchases received/)).toBeVisible();
+  await tabTo(page, page.getByLabel("Unit"));
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("g");
+  await press(page, button(page, "Save"));
+  const pack = tick(page, "1 × 250 g butter");
+  await tabTo(page, pack);
+  await page.keyboard.press("Space");
+  await page.screenshot({ path: "shots/e05c-desktop.png" });
+  await press(page, inStock(page));
+  await expect(said(page, "Bought 1 thing")).toBeVisible();
   expect(await butterNow(page)).toBe("350");
 
-  // The totals on screen are from before the purchase, so they make no second list.
-  await press(page, button(page, "Create grocery list"));
-  await expect(
-    page.getByText(
-      /^No grocery list was made, because these totals are out of date/,
-    ),
-  ).toBeVisible();
+  // The dinner lacks nothing now, so it adds nothing twice.
+  await press(page, place(page, "Meals"));
+  await press(page, button(page, "Steak dinner (3 dishes)"));
+  await press(page, button(page, "Add to shopping list"));
+  await expect(said(page, "Nothing to add.")).toBeVisible();
+  await press(page, button(page, "Show totals"));
   await expect(page.getByRole("region", { name: "Meal totals" })).toContainText(
     "Everything the dinner needs is on hand.",
   );
-  await page.screenshot({ path: "shots/e05c-moved.png", fullPage: true });
 
   await page.reload();
-  await press(page, place(page, "Meals"));
-  await press(page, button(page, "Open grocery list for Steak dinner"));
-  await expect(list(page).getByText("Received so far · 250 g")).toBeVisible();
-  await expect(list(page).getByText("Received in full")).toBeVisible();
-  await expect(list(page).getByText("Shortfall 30 g")).toBeVisible();
+  await openShopping(page, (link) => press(page, link));
+  await expect(page.getByText("Nothing to buy")).toBeVisible();
+  await press(page, page.locator("summary", { hasText: "Bought lately" }));
+  await expect(page.getByText("250 g butter")).toBeVisible();
 });
 
 test.describe("on a touch phone", () => {
@@ -177,9 +165,7 @@ test.describe("on a touch phone", () => {
   const width = (page: Page) =>
     page.evaluate(() => document.documentElement.scrollWidth);
 
-  test("a one-off's list is made by touch at 390 px and reopened", async ({
-    page,
-  }) => {
+  test("a one-off is shopped by touch at 390 px", async ({ page }) => {
     await register(page);
     await countButter(page);
     const pie = await cook(page, "Pie", "120");
@@ -189,21 +175,18 @@ test.describe("on a touch phone", () => {
     await button(page, "New meal").tap();
     for (const { id } of [pie, buns])
       await page.getByLabel("Add a dish").selectOption(id);
-    await button(page, "Show totals").tap();
-    await button(page, "Create grocery list").tap();
-    await expect(
-      list(page).getByRole("heading", { name: "Grocery list for Pie, Buns" }),
-    ).toBeVisible();
-    await page.getByLabel("Mark for purchase · Butter").tap();
-    await button(page, "Save grocery list").tap();
-    await expect(list(page).getByText("Grocery list saved.")).toBeVisible();
+    await button(page, "Add to shopping list").tap();
+    await expect(said(page, "Added 1 thing for Pie and Buns.")).toBeVisible();
+    await openShopping(page, tap);
+    await tick(page, "50 g butter").tap();
+    await expect(inStock(page)).toBeVisible();
     expect(await width(page)).toBeLessThanOrEqual(390);
     await page.screenshot({ path: "shots/e05c-touch.png", fullPage: true });
-    await button(page, "Receive checked purchases").tap();
-    await expect(list(page).getByText(/^Purchases received/)).toBeVisible();
+    await inStock(page).tap();
+    await expect(said(page, "Bought 1 thing")).toBeVisible();
     expect(await butterNow(page)).toBe("150");
 
-    // The recipe moves on. The list keeps the revisions and dishes it was made for.
+    // The recipe moves on. What was bought for it stays, and nothing is bought again.
     const latest = await call<{ document: object }>(
       page,
       "GET",
@@ -213,14 +196,11 @@ test.describe("on a touch phone", () => {
       base_revision: pie.revision_id,
       document: { ...latest.document, title: "Tart" },
     });
-    // This tab kept the unsaved one-off, and its address.
     await page.reload();
-    await button(page, "All meals").tap();
-    await button(page, "Open grocery list for Pie, Buns").tap();
-    await expect(
-      list(page).getByText("Planned for Pie × 1, Buns × 1 · meal × 1"),
-    ).toBeVisible();
-    await expect(list(page).getByText("Received so far · 50 g")).toBeVisible();
+    await expect(page.getByText("Nothing to buy")).toBeVisible();
+    await page.getByText("Bought lately").tap();
+    await expect(page.getByText("50 g butter")).toBeVisible();
+    expect((await listed(page)).bought_items).toHaveLength(1);
     expect(await width(page)).toBeLessThanOrEqual(390);
     await page.screenshot({
       path: "shots/e05c-touch-reopened.png",

@@ -204,6 +204,7 @@ def test_the_replies_are_described(platform):
     fits("DELETE", f"{URL}/items/{typed[2]['id']}", item, version=listed_version(alice, typed[2]))
     fits("POST", SIZES, food_id=BUTTER, unit="lb", size="1", version=0)
     fits("GET", "/api/catalog/foods/" + BUTTER, "/api/catalog/foods/{identity}")
+    fits("GET", "/api/account")
     assert {shape for _, shape in seen} >= {URL, item, SIZES, RECIPES, RECIPES + "/undo", URL + "/receive"}
 
 

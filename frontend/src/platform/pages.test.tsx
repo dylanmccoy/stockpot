@@ -11,7 +11,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import type { Recipe } from "./api";
 import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
-import { listed, summarized } from "./recipes.fixture";
+import { summarized } from "./recipes.fixture";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -41,16 +41,6 @@ const press = (name: string) =>
 const goTo = (name: string) =>
   userEvent.click(screen.getByRole("link", { name }));
 const move = (by: () => void) => act(async () => by());
-const list = (id: string, changes: object = {}) => ({
-  id,
-  recipe_id: "soup",
-  revision_id: "soup1",
-  plan_version: 1,
-  version: 1,
-  created_at: "2026-12-24T10:00:00Z",
-  meal: null,
-  ...changes,
-});
 
 test("a fault in one page leaves the menu working", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -109,62 +99,6 @@ test("Recipes shows each of its states", async () => {
   expect(screen.getByRole("link", { name: "Soup" })).toBeVisible();
 });
 
-test("Shopping shows each of its states and names each list", async () => {
-  const slow = held();
-  visit("/shopping", {
-    "GET /recipes?include_archived=true": { recipes: [listed(soup)] },
-    "GET /groceries": inTurn(
-      slow.route,
-      lost,
-      { grocery_lists: [] },
-      {
-        grocery_lists: [
-          list("dinner", {
-            recipe_id: null,
-            meal: {
-              id: "m",
-              version: 1,
-              name: "Sunday",
-              dish_titles: ["Soup"],
-            },
-          }),
-          list("unnamed", {
-            recipe_id: null,
-            meal: {
-              id: "n",
-              version: 1,
-              name: null,
-              dish_titles: ["Soup", "Stew"],
-            },
-          }),
-          list("one"),
-          list("gone", { recipe_id: "removed" }),
-        ],
-      },
-    ),
-  });
-  expect(await screen.findByText("Loading your shopping lists…")).toBeVisible();
-  await slow.answer(refuse(500, "Not today"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Not today");
-  await press("Try again");
-  expect(await screen.findByText(OFFLINE)).toBeVisible();
-  await press("Retry connection");
-  expect(
-    await screen.findByText("You have no shopping lists yet"),
-  ).toBeVisible();
-  await goTo("Shopping");
-  await screen.findByRole("link", { name: "Sunday" });
-  const names = within(screen.getByRole("main"))
-    .getAllByRole("link")
-    .map((link) => [link.textContent, link.getAttribute("href")]);
-  expect(names).toEqual([
-    ["Sunday", "/shopping/dinner"],
-    ["Soup, Stew", "/shopping/unnamed"],
-    ["Soup", "/shopping/one"],
-    ["Shopping list", "/shopping/gone"],
-  ]);
-});
-
 test("a device without a connection says so", async () => {
   visit("/recipes");
   await screen.findByRole("link", { name: "Soup" });
@@ -181,7 +115,6 @@ test("a record that is gone or of another household says it was not found", asyn
   for (const [path, route] of [
     ["/recipes/x", "/recipes/x"],
     ["/recipes/x/edit", "/recipes/x"],
-    ["/shopping/x", "/groceries/x"],
     ["/meals/x", "/meals/x"],
     ["/imports/x", "/imports/x"],
     ["/images/x", "/image-sources/x"],
@@ -192,7 +125,6 @@ test("a record that is gone or of another household says it was not found", asyn
       "GET /image-sources/x/transcript": refuse(404, "Not found"),
       "GET /image-sources/x/image": refuse(404, "Not found"),
       "GET /meals": { meals: [] },
-      "GET /groceries?kind=meal": { grocery_lists: [] },
     });
     expect(
       await screen.findByRole("heading", { name: "Page not found" }),
@@ -373,17 +305,13 @@ test("an export follows a late save", async () => {
   expect(await screen.findByText(/title: Soup verde/)).toBeVisible();
 });
 
-test("a recipe and a shopping list that cannot load say so", async () => {
-  for (const [path, route, title] of [
-    ["/recipes/soup", "GET /recipes/soup", /could not load/],
-    ["/shopping/l", "GET /groceries/l", "This shopping list could not load."],
-  ] as const) {
-    const { unmount } = visit(path, { [route]: refuse(500, "Out of order") });
-    expect(await screen.findByText(title)).toBeVisible();
-    expect(screen.getByText("Out of order")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
-    unmount();
-  }
+test("a recipe that cannot load says so", async () => {
+  visit("/recipes/soup", {
+    "GET /recipes/soup": refuse(500, "Out of order"),
+  });
+  expect(await screen.findByText(/could not load/)).toBeVisible();
+  expect(screen.getByText("Out of order")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("a new recipe that was saved after leaving is not in the next new recipe", async () => {

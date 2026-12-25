@@ -1,6 +1,8 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
 import { SCREENS, register, test, openLibrary, place } from "./fixtures";
+import { button } from "./dinners";
 import { pressEnter } from "./keyboard";
+import { details, inStock, openShopping, said, tick } from "./shopping";
 
 const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
   await register(page);
@@ -65,41 +67,35 @@ const receivePurchases = async ({ page, request }: PlaywrightTestArgs) => {
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
-  await expect(page.getByText("Cooking plan saved.")).toBeVisible();
-  await pressEnter(
-    page.getByRole("button", { name: "Create or open grocery list" }),
-  );
-  const draft = page.getByLabel("Grocery list");
-  await expect(draft.getByText("Shortfall 800 g")).toBeVisible();
-  await draft.getByLabel("Mark for purchase").check();
-  await pressEnter(draft.getByRole("button", { name: "Save grocery list" }));
-  await expect(draft.getByText("Grocery list saved.")).toBeVisible();
-  const packages = draft.getByLabel(/Packages received/);
+  await pressEnter(button(page, "Add to shopping list"));
+  await expect(said(page, "Added 1 thing for Receipt check")).toBeVisible();
+  await openShopping(page, pressEnter);
+  await pressEnter(details(page, "800 g wheat flour"));
+  await pressEnter(button(page, "2 × 500 g"));
+  const packages = page.getByLabel("Packages", { exact: true }).last();
   await expect(packages).toHaveValue("2");
   await packages.fill("1");
-  await pressEnter(
-    draft.getByRole("button", { name: "Receive checked purchases" }),
-  );
-  await expect(
-    draft.getByText("Purchases received. Outstanding items stay on the list."),
-  ).toBeVisible();
-  await expect(draft.getByText(/Still outstanding/)).toBeVisible();
-  const { changes } = await (
-    await request.get("/api/stock/history/food:flour", { headers })
-  ).json();
-  expect(changes[0].after_value).toBe("500");
+  await pressEnter(button(page, "Save"));
+  await tick(page, "1 × 500 g wheat flour").check();
+  await pressEnter(inStock(page));
+  await expect(said(page, "Bought 1 thing")).toBeVisible();
+  await expect(page.getByText("Nothing to buy")).toBeVisible();
+  const received = async () => {
+    const { changes } = await (
+      await request.get("/api/stock/history/food:flour", { headers })
+    ).json();
+    return changes.map((change: { after_value: string }) => change.after_value);
+  };
+  expect(await received()).toEqual(["500", "0"]);
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Receipt check" }));
   await pressEnter(page.getByRole("button", { name: "Open cooking plan" }));
-  await pressEnter(page.getByRole("button", { name: "Browse grocery lists" }));
-  await pressEnter(page.getByRole("button", { name: /Open list/ }));
-  const draft2 = page.getByLabel("Grocery list");
-  await expect(
-    draft2.getByText("Still outstanding · 1 package · 500 g"),
-  ).toBeVisible();
-  await expect(draft2.getByLabel("Mark for purchase")).not.toBeChecked();
+  await pressEnter(button(page, "Add to shopping list"));
+  await expect(said(page, "Added 1 thing for Receipt check")).toBeVisible();
+  await openShopping(page, pressEnter);
+  await expect(tick(page, "300 g wheat flour")).not.toBeChecked();
+  expect(await received()).toEqual(["500", "0"]);
 };
 for (const [screen, viewport] of Object.entries(SCREENS))
   test.describe(screen, () => {
@@ -169,21 +165,14 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   const readiness = page.getByRole("region", { name: "Stock readiness" });
   await expect(readiness).toContainText("Need 473 ml");
   await expect(readiness).toContainText("Shortfall 473 ml");
-  await pressEnter(
-    page.getByRole("button", { name: "Create or open grocery list" }),
-  );
-  const draft = page.getByLabel("Grocery list");
-  await expect(draft.getByText("Shortfall 473 ml")).toBeVisible();
-  await draft.getByLabel("Mark for purchase").check();
-  await pressEnter(draft.getByRole("button", { name: "Save grocery list" }));
-  await expect(draft.getByText("Grocery list saved.")).toBeVisible();
-  await expect(draft.getByLabel(/Amount received ml/)).toHaveValue("473");
+  await pressEnter(button(page, "Add to shopping list"));
+  await expect(said(page, "Added 1 thing for Two cups")).toBeVisible();
+  await openShopping(page, pressEnter);
+  await tick(page, "473 ml wheat flour").check();
   await expect(page.locator("body")).not.toContainText("/1000000");
-  await draft.screenshot({ path: info.outputPath("draft.png") });
-  await pressEnter(
-    draft.getByRole("button", { name: "Receive checked purchases" }),
-  );
-  await expect(draft.getByText("Received in full")).toBeVisible();
+  await page.locator("main").screenshot({ path: info.outputPath("list.png") });
+  await pressEnter(inStock(page));
+  await expect(said(page, "Bought 1 thing")).toBeVisible();
   const { changes } = await (
     await request.get("/api/stock/history/food:flour", { headers })
   ).json();

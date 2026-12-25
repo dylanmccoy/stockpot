@@ -220,7 +220,6 @@ const OLD_COLORS = [
   "KitchenControls.css 7",
   "MealCompletion.css 2",
   "MealEditor.css 2",
-  "MealGroceries.css 2",
   "MealPrintSheet.css 1",
   "MealRecord.css 1",
   "MealReference.css 2",

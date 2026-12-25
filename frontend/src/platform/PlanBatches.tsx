@@ -269,7 +269,7 @@ export function PlanBatches({
       <p>
         {dish
           ? "What these recipes need is part of the meal totals."
-          : "The ingredients of batches made fresh for linked recipes are not in stock readiness or grocery lists, and recording a cook does not take them from stock. Portions from prepared stock are taken when you record the cook. Portions you choose to buy are added to the grocery list."}
+          : "The ingredients of batches made fresh for linked recipes are not in stock readiness, and recording a cook does not take them from stock. Portions from prepared stock are taken when you record the cook. Portions you choose to buy go on the shopping list with the rest."}
       </p>
       {outdated && (
         <p className="meal-flag">

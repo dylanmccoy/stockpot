@@ -66,7 +66,8 @@ export function DeleteMeal({
     >
       <p>
         Delete “{meal.name}” for everyone in your household? This cannot be
-        undone. Its recipes, grocery lists and cook records stay.
+        undone. Its recipes, its cook records and what it put on the shopping
+        list stay.
         {edited && " Your unsaved changes to it are lost."}
       </p>
       {error && <p role="alert">{error}</p>}
