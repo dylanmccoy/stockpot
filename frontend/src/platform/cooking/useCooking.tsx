@@ -15,11 +15,18 @@ import { useLoad } from "../pages/useLoad";
 import { useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
 import { useKept } from "../recipes/useKept";
-import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
+import {
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+  type Refusal,
+} from "../usePanelRequest";
 import { POLL_MS, usePoll } from "../usePoll";
 import { useAlarm, type Due, type Sound } from "./alarm";
 import { cookOf, partOf, type Cook, type CookTimer } from "./cooks";
 import {
+  saidOfCook,
+  saidOfMeal,
   settled,
   START,
   urlOf,
@@ -73,6 +80,15 @@ const NOBODY = {
     scale: string,
     timer?: NewTimer,
   ) => Promise<{ cook: Cook; reused: boolean } | null>,
+  /**
+   * Cooks a saved meal as it was saved, or goes on with the cook of it that someone has started.
+   * The ID of that cook, or null when none came of it.
+   */
+  startMeal: (async () => null) as (
+    mealId: string,
+    /** Names the dish that was refused. */
+    dishTitle: (dishId: string) => string | undefined,
+  ) => Promise<string | null>,
   /** Starts a timer. `step` is null for one that the cook does not have. */
   startTimer: (async () => undefined) as (
     recipeId: string,
@@ -277,7 +293,11 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         /** Two quick taps on this are one, whatever the first one has changed by then. */
         tap?: string;
       },
-      refused: (code: string | undefined, message: string) => string,
+      refused: (
+        code: string | undefined,
+        message: string,
+        why: Refusal | null,
+      ) => string,
       /** What to send instead after a refusal of `body`, if anything. */
       again?: (e: unknown, body: Press["body"]) => object | null,
     ): Promise<{ reply: T; cooks: Cook[] | null; repeated: boolean } | null> {
@@ -339,7 +359,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         }
       } catch (e) {
         const why = whyRefused(e);
-        say(recipe, refused(why?.code, sentence(why?.message ?? "")));
+        say(recipe, refused(why?.code, sentence(why?.message ?? ""), why));
         await look();
         return null;
       } finally {
@@ -386,6 +406,41 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       )
         say(recipeId, goneSince(timer.label));
       return cook ? { cook, reused: !!reply.reused } : null;
+    };
+
+    const startMeal: Cooking["startMeal"] = async (mealId, dishTitle) => {
+      const about = saidOfMeal(mealId);
+      // No multiplier, because it would replace the one that the meal was saved with.
+      const fields = { meal_id: mealId };
+      const made = await send<Reply<"StartedCook">>(
+        {
+          ...{ name: nameOf("start", fields), recipe: about, fields },
+          ...{ kind: "start", path: START },
+        },
+        (code, message, why) => {
+          if (code === "not_found")
+            return "Nothing started. The meal or a recipe in it was removed.";
+          const dish = why?.dish_id && dishTitle(why.dish_id);
+          return `Nothing started. ${dish ? dish + ": " : ""}${message}`;
+        },
+      );
+      if (!made) return null;
+      const { reply, cooks } = made;
+      const cook = cooks?.find(({ id }) => id === reply.id);
+      // The answer to a repeated press is the first one, whatever became of that cook since.
+      if (cooks && !cook) {
+        say(
+          about,
+          "That cook had started, and has ended since. Press “Finish together” again to start a new one.",
+        );
+        return null;
+      }
+      if (reply.reused && cook)
+        say(
+          saidOfCook(cook.id),
+          `Already cooking, started by ${cook.started_by}`,
+        );
+      return reply.id;
     };
 
     const startTimer: Cooking["startTimer"] = async (
@@ -494,7 +549,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       }
     }
     return {
-      ...{ say, start, startTimer, move, changeTimer },
+      ...{ say, start, startMeal, startTimer, move, changeTimer },
       stillCooking: (cook: Cook) =>
         tell(cook, "/still-cooking", {
           // A new one each time, or a much later answer would be taken for this one.

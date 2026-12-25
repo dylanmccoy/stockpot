@@ -1,8 +1,16 @@
-import { useRef, useState, type FormEvent } from "react";
-import type { Schedule, ScheduleRequest } from "./cookSessionApi";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  sameMinutes,
+  type Schedule,
+  type ScheduleRequest,
+} from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
+import { Button } from "./parts/Button";
+import { Input } from "./parts/Field";
+import { Radio } from "./parts/Radio";
+import { Problem } from "./parts/Section";
+import type { useCookSession } from "./useCookSession";
 import { usePanelRequest } from "./usePanelRequest";
-import "./ScheduleForm.css";
 
 const HOUR = 3_600_000;
 
@@ -25,17 +33,31 @@ const typedFrom = (saved: Schedule | null): Typed => ({
   plating: saved?.plating_minutes ?? "0",
 });
 
+/** Whether both ask for the same plan. */
+const asksSame = (typed: Typed, saved: Typed) =>
+  typed.mode === saved.mode &&
+  (typed.mode === "start_now" || typed.readyBy === saved.readyBy) &&
+  sameMinutes(typed.plating, saved.plating);
+
 /** Asks when to cook. What was typed stays until it is saved. */
 export function ScheduleForm({
   schedule,
   behind,
+  zone: named,
   save,
+  onType,
+  onSaved,
 }: {
   schedule: Schedule | null;
   /** A newer one was saved, which the cook has not seen. */
   behind: boolean;
+  /** The place whose time this device shows, if the plan has another one. */
+  zone: string | null;
   /** Whether it was saved. */
-  save: (asked: ScheduleRequest) => Promise<boolean>;
+  save: ReturnType<typeof useCookSession>["saveSchedule"];
+  onType: () => void;
+  /** It was, and nothing was typed since. */
+  onSaved: () => void;
 }) {
   const { run, busy, error, setError } = usePanelRequest();
   const [typed, setTyped] = useState<Typed | null>(null);
@@ -44,7 +66,19 @@ export function ScheduleForm({
   const target = useRef<HTMLInputElement>(null);
   const saved = typedFrom(schedule);
   const shown = typed ?? saved;
-  const type = (change: Partial<Typed>) => setTyped({ ...shown, ...change });
+  const type = (change: Partial<Typed>) => {
+    setTyped({ ...shown, ...change });
+    // It was about what was typed before.
+    setError("");
+    onType();
+  };
+  // A read can show that a save without an answer did arrive.
+  useEffect(() => {
+    if (busy || !typed || !schedule || !asksSame(typed, saved)) return;
+    setTyped(null);
+    setError("");
+    onSaved();
+  }, [schedule]); // eslint-disable-line react-hooks/exhaustive-deps
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   // A time that was not changed keeps its instant, which its clock time alone does not tell when it comes twice.
@@ -63,7 +97,9 @@ export function ScheduleForm({
     event.preventDefault();
     if (busy) return;
     if (behind) {
-      setError("A newer schedule was saved. Load it before you replace it.");
+      setError(
+        "A newer plan is not on this page yet. Load it before you replace it.",
+      );
       return;
     }
     if (shown.mode === "ready_by") {
@@ -88,37 +124,41 @@ export function ScheduleForm({
         plating_minutes: shown.plating.trim(),
         equipment_answers: schedule?.equipment_answers ?? [],
       });
-      if (done && sameValue(latest.current, shown)) setTyped(null);
+      if (!done || !sameValue(latest.current, shown)) return;
+      setTyped(null);
+      onSaved();
     });
   }
   const mode = (value: Typed["mode"], text: string) => (
-    <label>
-      <input
-        type="radio"
-        name="schedule-mode"
-        checked={shown.mode === value}
-        onChange={() => type({ mode: value })}
-      />
+    <Radio
+      name="schedule-mode"
+      checked={shown.mode === value}
+      onChange={() => type({ mode: value })}
+    >
       {text}
-    </label>
+    </Radio>
   );
+  const unsaved = !!typed && !asksSame(typed, saved) && !busy;
   return (
-    <form onSubmit={submit} noValidate>
-      <fieldset className="schedule-mode">
-        <legend>When to cook</legend>
+    <form
+      onSubmit={submit}
+      noValidate
+      className="grid justify-items-start gap-3"
+    >
+      <fieldset className="grid min-w-0">
+        <legend className="font-semibold">When to cook</legend>
         {mode("start_now", "Start now")}
         {mode("ready_by", "Be ready by a time")}
       </fieldset>
       {shown.mode === "ready_by" && (
-        <label>
-          Ready by, in this device’s time zone ({zone})
-          <input
-            ref={target}
-            type="datetime-local"
-            value={shown.readyBy}
-            onChange={(e) => type({ readyBy: e.target.value })}
-          />
-        </label>
+        <Input
+          ref={target}
+          type="datetime-local"
+          label="Ready by"
+          hint={named && `By the clock of this device, in ${named} time`}
+          value={shown.readyBy}
+          onChange={(e) => type({ readyBy: e.target.value })}
+        />
       )}
       {shown.mode === "ready_by" && twice && (
         <p role="status">
@@ -131,20 +171,22 @@ export function ScheduleForm({
           .
         </p>
       )}
-      <label>
-        Plating time at the end (min)
-        <input
-          inputMode="decimal"
-          value={shown.plating}
-          maxLength={32}
-          onChange={(e) => type({ plating: e.target.value })}
-        />
-      </label>
-      <button type="submit" aria-disabled={busy}>
-        {schedule ? "Save a new schedule" : "Save schedule"}
-      </button>
-      {busy && <p role="status">Saving the schedule…</p>}
-      {error && <p role="alert">{error}</p>}
+      <Input
+        label="Plating time at the end (min)"
+        inputMode="decimal"
+        value={shown.plating}
+        maxLength={32}
+        onChange={(e) => type({ plating: e.target.value })}
+      />
+      <Button
+        type="submit"
+        look={schedule && !unsaved ? "plain" : "main"}
+        busy={busy && "Saving…"}
+      >
+        {schedule ? "Save a new plan" : "Save plan"}
+      </Button>
+      {unsaved && !error && <p>What you typed is not saved yet.</p>}
+      {error && <Problem>{error}</Problem>}
     </form>
   );
 }

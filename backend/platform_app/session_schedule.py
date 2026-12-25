@@ -174,7 +174,7 @@ def dated(row, snapshot):
         "late_minutes": None if late is None else str(late), "slack_minutes": solution["start"] if met and not begun else None,
         "dishes": [{"dish_id": dish["dish_id"], "ready_at": at(dish["ready"]), "hold_minutes": dish["hold_minutes"],
                     "behind_minutes": behind("dishes", dish["dish_id"])} for dish in solution["dishes"]],
-        "unclear_task_ids": equipment.unclear(uses),
+        "unclear_task_ids": equipment.unclear(uses), "takes_turns": equipment.turns(answers, uses),
         "conflicts": [{"cause": found["cause"], "task_ids": found["task_ids"],
                        "dish_ids": [uses[name].dish_id for name in found["task_ids"]],
                        "start_at": at(found["start"]), "finish_at": at(found["finish"])}

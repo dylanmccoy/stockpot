@@ -1,7 +1,6 @@
 """What the reads and writes of a cook session reply. It only documents, as in measurement_evidence.py.
 
-The recipe page, the bar, the cook's own page and its finish page read these. The schedule is `Any` until a screen that
-reads it describes it.
+The recipe page, the bar, the cook's own page and its finish page read these.
 """
 from typing import Any, Literal, NotRequired, TypedDict
 
@@ -109,6 +108,85 @@ class TaskProgress(TypedDict):
     added_passive_minutes: str
 
 
+class SavedToolAnswer(TypedDict):
+    """What the cook said about one tool that these tasks need: one at a time, or room for all at once."""
+    task_ids: list[str]
+    tool: str
+    use: Literal["exclusive", "shared"]
+    temperature: str | None
+
+
+class ToolOverlap(TypedDict):
+    """Tasks that need one tool at one moment, which no answer covers. The times are when all of them do."""
+    cause: Literal["temperature", "unclear_temperature", "capacity", "same_tool"]
+    task_ids: list[str]
+    dish_ids: list[str]
+    start_at: str | None
+    finish_at: str | None
+
+
+class TakesTurns(TypedDict):
+    """Tasks that the plan keeps apart, because the cook said so or because one oven cannot have both temperatures."""
+    task_ids: list[str]
+    because: Literal["answer", "temperature"]
+
+
+class ScheduledDish(TypedDict):
+    dish_id: str
+    ready_at: str | None
+    hold_minutes: str | None
+    behind_minutes: str | None
+
+
+class ScheduledTask(TypedDict):
+    """Hands-on minutes come first. They are exact, such as "5/2", or null when the recipe has none. Without a `reason`
+    its times are sure. With one they are only the earliest."""
+    id: str
+    scope_id: str | None
+    kind: Literal["action", "step", "component", "recipe", "plating"]
+    line_id: str | None
+    label: str
+    cue: str | None
+    optional: bool
+    depends_on: list[str]
+    active_minutes: str | None
+    passive_minutes: str | None
+    reason: Literal["not_worked_out", "no_time", "incomplete_graph", "no_consuming_action", "waits", "after_untimed_step"] | None
+    equipment: str | None
+    temperature: str | None
+    started_at: str | None
+    completed_at: str | None
+    behind_minutes: str | None
+    start_at: str | None
+    finish_at: str | None
+
+
+class SavedSchedule(TypedDict):
+    """Null is not known. A finish is there only when every task has a time."""
+    version: int
+    saved_at: str
+    from_at: str
+    mode: Literal["start_now", "ready_by"]
+    ready_by_at: str | None
+    time_zone: str
+    plating_minutes: str
+    equipment_answers: list[SavedToolAnswer]
+    outcome: Literal["met", "impossible", "unproven"] | None
+    preview_digest: str
+    estimate: bool
+    start_at: str | None
+    finish_at: str | None
+    earliest_finish_at: str | None
+    latest_start_at: str | None
+    late_minutes: str | None
+    slack_minutes: str | None
+    dishes: list[ScheduledDish]
+    unclear_task_ids: list[str]
+    takes_turns: list[TakesTurns]
+    conflicts: list[ToolOverlap]
+    tasks: list[ScheduledTask]
+
+
 class _Progress(TypedDict):
     version: int
     checks: list[CookCheck]
@@ -127,9 +205,14 @@ class SavedCook(_Progress):
     timers: list[CookTimer]
 
 
+class ScheduledCook(SavedCook):
+    """With the schedule that this write saved."""
+    schedule: SavedSchedule
+
+
 class ResumedCook(SavedCook):
     """With the schedule planned again, if there is one."""
-    schedule: NotRequired[dict[str, Any]]
+    schedule: NotRequired[SavedSchedule]
 
 
 class StartedTimer(SavedCook):
@@ -228,7 +311,7 @@ class ReadCook(_Progress, _Followed):
     started_at: str
     started_by: str
     cook_record_id: str | None
-    schedule: dict[str, Any] | None
+    schedule: SavedSchedule | None
     read_at: str
     snapshot: CookSnapshot
     answers: SavedAnswers | None
