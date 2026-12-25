@@ -195,7 +195,7 @@ test("a lost start of a meal and a reload make one cook", async ({ page }) => {
   expect(await cooks(page)).toHaveLength(1);
 });
 
-test("Salad is finished and the rest is planned again", async ({ page }) => {
+test("Salad is finished, and one press leaves it out", async ({ page }) => {
   await register(page, { chef: true });
   const { id } = await cooking(page);
   await planFor(page, id, EVENING);
