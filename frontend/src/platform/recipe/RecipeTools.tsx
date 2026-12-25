@@ -90,7 +90,9 @@ export function RecipeTools({
         tabIndex={-1}
         hidden={!dev && open !== name}
         // Room to scroll its title to the top before it has loaded.
-        className={"grid content-start gap-3" + (dev ? "" : " min-h-dvh")}
+        className={
+          "grid min-w-0 content-start gap-3" + (dev ? "" : " min-h-dvh")
+        }
       >
         {!dev && (
           <div className="flex items-center justify-between gap-3">
@@ -100,7 +102,9 @@ export function RecipeTools({
             </Button>
           </div>
         )}
-        <div data-old>{content}</div>
+        <div data-old className="min-w-0">
+          {content}
+        </div>
       </div>
     );
   const print = (
@@ -164,7 +168,7 @@ export function RecipeTools({
         </>,
       )}
       {dev && (
-        <div data-old>
+        <div data-old className="min-w-0">
           <p>Revision {recipe.number}</p>
           <button type="button" disabled={archived} onClick={onConvert}>
             Convert to engineering

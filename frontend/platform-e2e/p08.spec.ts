@@ -76,10 +76,10 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   await expect(page.getByText("Revision 1")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Base" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Finish" })).toBeVisible();
-  await expect(page.getByText("1 pinch flaky salt")).toHaveCount(2);
   await expect(
-    page.getByText("unresolved — excluded from calculations"),
-  ).toBeVisible();
+    page.getByRole("button", { name: "1 pinch flaky salt" }),
+  ).toHaveCount(2);
+  await expect(page.getByText(/^Not sure about .*flaky salt/)).toBeVisible();
 
   // Persistence after reload
   await page.reload();
@@ -87,7 +87,9 @@ test("import, validate, persist across reload, export, no-op save, cancel, and m
   await page.getByRole("button", { name: "Herb omelet fixture" }).click();
   await expect(page.getByText("Revision 1")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Base" })).toBeVisible();
-  await expect(page.getByText("1 pinch flaky salt")).toHaveCount(2);
+  await expect(
+    page.getByRole("button", { name: "1 pinch flaky salt" }),
+  ).toHaveCount(2);
 
   // Export YAML and JSON views
   await page.getByText("⋯ More recipe actions").click();
@@ -208,10 +210,8 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
     page.getByRole("button", { name: "View import evidence" }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sauce" })).toBeVisible();
-  await expect(page.getByText("1 tsp salt")).toHaveCount(2);
-  await expect(
-    page.getByText("unresolved — excluded from calculations"),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "1 tsp salt" })).toHaveCount(2);
+  await expect(page.getByText(/^Not sure about .*1 splash oil/)).toBeVisible();
 
   // Reload retains source evidence button and group
   await page.reload();
@@ -234,9 +234,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sauce" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Cook" })).toBeVisible();
-  await expect(page.getByText("1 tsp salt")).toHaveCount(2);
-  await expect(
-    page.getByText("unresolved — excluded from calculations"),
-  ).toBeVisible();
-  await expect(page.getByText("(optional)")).toBeVisible();
+  await expect(page.getByRole("button", { name: "1 tsp salt" })).toHaveCount(2);
+  await expect(page.getByText(/^Not sure about .*1 splash oil/)).toBeVisible();
+  await expect(page.getByText("Optional", { exact: true })).toBeVisible();
 });

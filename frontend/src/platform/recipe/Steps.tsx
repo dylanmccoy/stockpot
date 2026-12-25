@@ -58,13 +58,11 @@ export function Steps({
             {lines.map((step) => {
               const details = steps?.find((each) => each.step_id === step.id);
               return (
-                <li key={step.id} className="flex gap-3">
-                  <span
-                    aria-hidden="true"
-                    className="grid size-8 flex-none place-items-center rounded-round bg-band text-base font-bold"
-                  >
-                    {document.steps.indexOf(step) + 1}
-                  </span>
+                <li
+                  key={step.id}
+                  data-number={document.steps.indexOf(step) + 1}
+                  className="flex gap-3 before:grid before:size-8 before:flex-none before:place-items-center before:rounded-round before:bg-band before:text-base before:font-bold before:content-[attr(data-number)]"
+                >
                   <div className="flex-1">
                     <StepText
                       step={step}

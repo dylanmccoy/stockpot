@@ -3,7 +3,7 @@ import type { Recipe, Reply, StepDetails } from "../api";
 import type { MealPreview, Totals } from "../mealApi";
 import type { CookPlanView } from "./planView";
 import { errorText, usePanelRequest } from "../usePanelRequest";
-import { linksAsWritten, previewBody } from "./planView";
+import { inOwnWords, linksAsWritten, previewBody } from "./planView";
 import { sameScale } from "./servings";
 
 export type Summary = Reply<"ScaledSummary">;
@@ -155,8 +155,12 @@ export function useAmounts({
     const preview = async () => {
       const body = previewBody(recipe, cook, scale);
       const answer = await read<MealPreview>("/meals/preview", body);
-      const again = !cook && answer?.plan && linksAsWritten(body, answer.plan);
-      return again ? read<MealPreview>("/meals/preview", again) : answer;
+      if (cook || !answer?.plan) return answer;
+      const again = linksAsWritten(body, answer.plan);
+      const own = again
+        ? await read<MealPreview>("/meals/preview", again)
+        : answer;
+      return own?.plan ? { ...own, plan: inOwnWords(own.plan) } : own;
     };
     void Promise.allSettled([
       complete ? recipe : read<Recipe>("/recipes/" + id + at),

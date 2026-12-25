@@ -1,5 +1,10 @@
 import type { Recipe } from "../api";
-import type { MealSelection, PreviewBody, Totals } from "../mealApi";
+import type {
+  MealSelection,
+  PlannedLine,
+  PreviewBody,
+  Totals,
+} from "../mealApi";
 import type { ScaledInput } from "../EngineeringTable";
 import type {
   ComponentChoice,
@@ -188,3 +193,19 @@ export function linksAsWritten(
     dishes: body.dishes.map((each) => ({ ...each, component_choices })),
   };
 }
+
+/** An answer about a recipe as written, with the author's names of the foods. */
+export const inOwnWords = (plan: Totals): Totals => ({
+  ...plan,
+  dishes: plan.dishes.map((dish) => ({
+    ...named(dish),
+    batches: dish.batches?.map(named),
+  })),
+});
+const named = <T extends { requirements?: PlannedLine[] }>(part: T): T => ({
+  ...part,
+  requirements: part.requirements?.map((each) => ({
+    ...each,
+    food: each.choices[0]?.food ?? each.food,
+  })),
+});

@@ -49,13 +49,13 @@ function words(recipe: Recipe, summary: Summary): [string, ...string[]] {
 /** What is missing for the servings on the page, with one press that puts it on the shopping list. */
 export function Strip({
   recipe,
-  amounts: { shown, loading, retry },
+  amounts: { shown, asked, loading, retry },
 }: {
   recipe: Recipe;
-  amounts: Pick<AmountsOnPage, "shown" | "loading" | "retry">;
+  amounts: Pick<AmountsOnPage, "shown" | "asked" | "loading" | "retry">;
 }) {
   const { summary, summaryError, plan } = shown;
-  const shopping = useShopping(recipe, shown.scale);
+  const shopping = useShopping(recipe, asked);
   // Its room is kept from the start, because the answer comes after the page.
   const place =
     "flex min-h-36 flex-wrap items-center gap-3 px-4 py-3 md:min-h-20";

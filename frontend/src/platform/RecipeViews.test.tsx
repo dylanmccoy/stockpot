@@ -1020,7 +1020,7 @@ test("a second Escape after closing quantity details clears the trace", async ()
   );
   expect(screen.getByText(/Tracing 125 g flour/)).toBeInTheDocument();
   const convert = screen.getByRole("button", {
-    name: "Convert quantity for 125 g flour (ingredient 1)",
+    name: /Convert quantity for 125 g flour \(ingredient 1\)$/,
   });
   await user.click(convert);
   expect(await screen.findByText("Flour · 125 g")).toBeVisible();
@@ -1052,7 +1052,7 @@ test("a late conversion from a previous revision does not appear in the new one"
   await user.click(await screen.findByRole("tab", { name: "Diagram" }));
   await user.click(
     screen.getByRole("button", {
-      name: "Convert quantity for 125 g flour (ingredient 1)",
+      name: /Convert quantity for 125 g flour \(ingredient 1\)$/,
     }),
   );
   rerender(recipePage({ recipe: convertibleRecipe("rev2") }));

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { recipeOf, dishOf, planOf } from "../mealGraph.fixture";
 import type { Recipe } from "../api";
-import { linksAsWritten, previewBody } from "./planView";
+import { inOwnWords, linksAsWritten, previewBody } from "./planView";
 
 const sauce = recipeOf("Sauce", { fat: "30 g butter" }, ["Melt"], [], false);
 const [food] = sauce.ingredients[0].interpretation!.requirements;
@@ -45,4 +45,11 @@ test("a linked food that stock picked is asked for again as the author wrote it"
       ],
     },
   ]);
+});
+
+test("a food of a recipe as written keeps the name that its author gave it", () => {
+  const plan = answer(food.choices[0].id!);
+  plan.dishes[0].batches![0].requirements![0].food = "Unsalted butter";
+  const [dish] = inOwnWords(plan).dishes;
+  expect(dish.batches![0].requirements![0].food).toBe("butter");
 });

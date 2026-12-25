@@ -32,7 +32,12 @@ const hideCropped = (page: Page) =>
           (node) => node.nodeType === 3 && node.textContent?.trim(),
         ),
       )
-      .map((element) => ({ element, box: element.getBoundingClientRect() }));
+      .flatMap((element) => {
+        // Where the words are. The box of a title is as wide as the page.
+        const words = document.createRange();
+        words.selectNodeContents(element);
+        return [...words.getClientRects()].map((box) => ({ element, box }));
+      });
     // Words in a box with its own color, such as a bar, do not lie on the picture under it.
     const shielded = (words: Element, picture: Element) => {
       for (

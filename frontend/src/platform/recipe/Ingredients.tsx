@@ -33,6 +33,9 @@ function totalOf(
   };
 }
 
+/** The same with and without the control, so that nothing moves when it comes. */
+const room = "-mx-2 min-h-11 max-w-full px-2 py-2 ";
+
 /** The words of one ingredient line, its marks and what the plan does with it. */
 export function IngredientLine({
   line,
@@ -68,12 +71,12 @@ export function IngredientLine({
           type="button"
           aria-haspopup="dialog"
           onClick={(event) => onOpen(event.currentTarget)}
-          className="-mx-2 min-h-11 max-w-full rounded-md px-2 py-2 text-left hover:bg-hover"
+          className={room + "rounded-md text-left hover:bg-hover"}
         >
           {words}
         </button>
       ) : (
-        <span className="py-2">{words}</span>
+        <span className={room}>{words}</span>
       )}
       {line.optional && !/\boptional\b/i.test(line.text) && <Tag>Optional</Tag>}
       {marks.map((mark) => (
@@ -99,6 +102,7 @@ export function Ingredients({
   plan,
   scale,
   marks,
+  opening,
   kitchen,
   sheet,
 }: {
@@ -106,6 +110,8 @@ export function Ingredients({
   plan: Plan | null;
   scale: string;
   marks: Marks;
+  /** Nothing can be pressed yet, so the lines are only words. */
+  opening: boolean;
   /** Kitchen view is for reading, so the sheet of a line changes nothing there. */
   kitchen: boolean;
   /** What the sheet of a line needs besides the line. */
@@ -143,7 +149,7 @@ export function Ingredients({
                 servings={document.servings ?? null}
                 marks={marks([], each.id)}
                 onOpen={
-                  !each.id
+                  !each.id || opening
                     ? undefined
                     : (button) => {
                         from.current = button;

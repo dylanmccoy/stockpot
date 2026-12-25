@@ -106,12 +106,9 @@ function Page({
   const [tool, setTool] = useState<{ name: ToolName } | null>(null);
   const [cook, setCook] = useState<{ scale: string } | null>(null);
   const [asking, setAsking] = useState<"variant" | "archive" | null>(null);
-  /** What the menu opened, until the focus is there. */
-  const target = useRef<(() => HTMLElement | null) | null>(null);
   const openTool = (name: ToolName) => {
     setOpened((all) => (all.includes(name) ? all : [...all, name]));
     setTool({ name });
-    target.current = () => toolPlace(name);
   };
   useEffect(() => {
     if (!tool) return;
@@ -121,13 +118,15 @@ function Page({
   }, [tool]);
   const wasKitchen = useRef(kitchen);
   useEffect(() => {
-    // The button that closed kitchen view may be gone, so the focus goes to what opened it.
+    // The control that opened or closed kitchen view may be gone, so the focus goes to the other.
     if (
-      wasKitchen.current &&
-      !kitchen &&
+      wasKitchen.current !== kitchen &&
       !document.activeElement?.closest("button")
     )
-      menuButton.current?.focus();
+      (kitchen
+        ? document.querySelector<HTMLElement>(".kitchen-bar button")
+        : menuButton.current
+      )?.focus();
     wasKitchen.current = kitchen;
   }, [kitchen]);
 
@@ -154,18 +153,8 @@ function Page({
             <RecipeMenu
               recipe={recipe}
               buttonRef={menuButton}
-              returnTo={() => {
-                const place = target.current?.() ?? null;
-                // The menu asks more than once while it closes.
-                window.setTimeout(() => (target.current = null));
-                return place;
-              }}
               onEdit={edit}
-              onKitchen={() => {
-                target.current = () =>
-                  document.querySelector<HTMLElement>(".kitchen-bar button");
-                onKitchen();
-              }}
+              onKitchen={onKitchen}
               onTool={openTool}
               onHistory={onHistory}
               onVariant={() => setAsking("variant")}
@@ -185,7 +174,7 @@ function Page({
             />
           }
           onCook={() => {
-            setCook({ scale: shown.scale });
+            setCook({ scale: amounts.asked });
             openTool("cook");
           }}
         />
@@ -226,13 +215,14 @@ function Page({
           {/* Both hold controls, so Tab does not stop at the panel itself. */}
           <TabPanel value="recipe" tabIndex={-1}>
             <div className="grid gap-8">
-              <div className="grid gap-6 md:grid-cols-12 md:gap-12">
-                <div className="md:col-span-5">
+              <div className="grid gap-6 md:grid-cols-5 md:gap-12">
+                <div className="md:col-span-2">
                   <Ingredients
                     recipe={recipe}
                     plan={shown.plan}
                     scale={shown.scale}
                     marks={marks}
+                    opening={opening}
                     kitchen={kitchen}
                     sheet={{
                       onChange,
@@ -241,7 +231,7 @@ function Page({
                     }}
                   />
                 </div>
-                <div className="md:col-span-7">
+                <div className="md:col-span-3">
                   <Steps
                     recipe={recipe}
                     steps={shown.steps}

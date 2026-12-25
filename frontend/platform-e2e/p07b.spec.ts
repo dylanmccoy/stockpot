@@ -127,7 +127,9 @@ test.describe("with automatic checks", () => {
     await apply.click();
     await expect(review).toHaveCount(0);
     await openRecipe(page, title);
-    await expect(page.getByText("25 g sugar")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "25 g sugar" }),
+    ).toBeVisible();
     await expect(page.getByText("30 g sugar")).toHaveCount(0);
   };
   for (const [screen, viewport] of Object.entries(SCREENS))
@@ -361,7 +363,9 @@ test.describe("with automatic checks", () => {
     );
     await expect(review).toHaveCount(0);
     await openRecipe(page, title);
-    await expect(page.getByText("30 g sugar")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "30 g sugar" }),
+    ).toBeVisible();
     expect(await noSidewaysScroll(page)).toBe(true);
   }
 

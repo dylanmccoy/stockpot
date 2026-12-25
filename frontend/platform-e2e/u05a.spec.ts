@@ -97,7 +97,7 @@ async function cooked(page: Page, made: Seeded, note: string) {
   );
   await call(page, "POST", at + "/complete", {
     ...{ version: 1, review_id: review.id, deduct: false, edits: [] },
-    dishes: [{ scope_id: "dish", rating: 4, note }],
+    dishes: [{ scope_id: "dish", rating: 5, note }],
   });
 }
 
@@ -130,10 +130,10 @@ test("amounts against the real server", async ({ page }) => {
       { text: "2 glugs milk" },
       { text: "1 lb chicken breast, plus 2 cups chicken broth" },
       { text: "1 cup milk (240 ml)" },
-      { text: "1 (14 oz) can beans" },
+      { text: "1 (14 oz) can black beans" },
       { text: "salt, to taste" },
     ],
-    steps: [{ text: "Beat 2 eggs for 25 minutes. Add 2 glugs milk." }],
+    steps: [{ text: "Beat 2 eggs for 25 minutes. Add 2 glugs oil." }],
   });
   await open(page, made);
   const all = ingredients(page).getByRole("listitem");
@@ -157,11 +157,11 @@ test("amounts against the real server", async ({ page }) => {
       "2 glugs milk (not scaled)",
       "¾ lb chicken breast, plus 2 cups chicken broth (not scaled)",
       "¾ cup milk (240 ml) (not scaled)",
-      "¾ (14 oz) can beans",
+      "¾ (14 oz) can black beans",
       "salt, to taste",
     ]);
   await expect(steps(page)).toContainText("Beat 1½ eggs for 25 minutes.");
-  await expect(steps(page)).toContainText("Add 2 glugs milk (not scaled).");
+  await expect(steps(page)).toContainText("Add 2 glugs oil (not scaled).");
 });
 
 test("servings change what is missing", async ({ page }) => {
@@ -213,6 +213,7 @@ test("cook at the shown servings", async ({ page }) => {
   await expect(tool.getByLabel("Cooking scale", { exact: true })).toHaveValue(
     "3/2",
   );
+  await button(page, "Save cooking plan").click();
   await button(page, "Start cooking").click();
   await expect(page).toHaveURL(/\/cook/);
   const { cook_sessions } = await call<{
@@ -377,7 +378,7 @@ test("the last note", async ({ page }) => {
   await expect(page.getByText("Last time")).toHaveCount(0);
   await cooked(page, made, "Less salt");
   await open(page, made);
-  const note = page.getByText(/^Last time/);
+  const note = page.locator("p", { hasText: "Last time" });
   await expect(note).toHaveText("Last time “Less salt”");
   const top = (await note.boundingBox())!;
   expect(top.y).toBeLessThan((await strip(page).boundingBox())!.y);
@@ -406,7 +407,7 @@ test("the note stays after a save", async ({ page }) => {
   await expect(sheet.getByText("Food: Yellow onion")).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toHaveCount(0);
-  await expect(page.getByText(/^Last time/)).toHaveText(
+  await expect(page.locator("p", { hasText: "Last time" })).toHaveText(
     "Last time “Less salt”",
   );
   await expect(steps(page)).toContainText("Fry 1½ cooking onion");
@@ -632,7 +633,9 @@ async function inState(page: Page, state: (typeof STATES)[number]) {
   });
   await cooked(page, made, "Less salt");
   if (state === "archived")
-    await call(page, "POST", `/recipes/${made.id}/archive`, {});
+    await call(page, "POST", `/recipes/${made.id}/archive`, {
+      base_revision: made.revision_id,
+    });
   await open(page, made);
   if (state === "menu") {
     await button(page, "More actions").click();
@@ -657,8 +660,8 @@ async function inState(page: Page, state: (typeof STATES)[number]) {
 }
 const background = (page: Page) =>
   page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-const controls = (page: Page) =>
-  page
+const controls = (part: Page | Locator) =>
+  part
     .locator("a, button, input, select, [role=tab], [role=menuitem]")
     .filter({ visible: true });
 
@@ -690,7 +693,11 @@ for (const state of STATES) {
       await inState(page, state);
       await expectReadable(page);
       await expectTouchable(page);
-      for (const control of await controls(page).all()) {
+      // What lies under an open dialog can be neither reached nor pressed.
+      const over = page.locator("[role=dialog], [role=alertdialog]");
+      const all = await controls((await over.count()) ? over : page).all();
+      expect(all.length).toBeGreaterThan(0);
+      for (const control of all) {
         await expect(control).toHaveAccessibleName(/\S/);
         await control.hover({ force: true });
         // Nothing moves with reduced motion.
@@ -721,7 +728,7 @@ async function journey(page: Page, act: (control: Locator) => Promise<void>) {
   expect(await listed(page)).toEqual([]);
   const butter = ingredients(page).getByRole("button", { name: "butter" });
   await act(butter);
-  const sheet = page.getByRole("dialog");
+  const sheet = page.getByRole("dialog", { name: "100 g butter" });
   await expect(sheet).toContainText(
     "Amounts here are for the recipe as written",
   );

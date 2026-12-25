@@ -32,7 +32,7 @@ export function Band({
             <div
               className={
                 drawn
-                  ? "max-md:-mt-11 max-md:-mr-14 max-md:ml-auto max-md:w-55"
+                  ? "max-md:-mt-11 max-md:-mr-14 max-md:ml-auto max-md:w-3/5 max-md:max-w-55"
                   : "h-full"
               }
             >
@@ -58,7 +58,7 @@ export function Band({
               (picture ? "text-hero" : "text-title") +
               // Its first line leaves room for the drawing, and the others go below it.
               (picture && drawn
-                ? " max-md:before:float-right max-md:before:h-9 max-md:before:w-34 max-md:before:content-['']"
+                ? " max-md:before:float-right max-md:before:h-9 max-md:before:w-38 max-md:before:content-['']"
                 : "")
             }
           >

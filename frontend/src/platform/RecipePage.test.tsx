@@ -349,6 +349,19 @@ test("the last press wins", async () => {
   expect(screen.queryByText(/Amounts are still for/)).toBeNull();
 });
 
+test("a press goes by the servings that the page says, not by the amounts still on it", async () => {
+  world.summary = () => lacksButter;
+  const { user } = await open();
+  hold(({ path }) => path === "/meals/preview");
+  await user.click(button("More servings"));
+  expect(screen.getByText("Amounts are still for 4 servings")).toBeVisible();
+  await user.click(button("Add to Shopping"));
+  const added = calls.find(({ path }) => path === "/shopping-list/recipes")!;
+  expect(added.body.recipes).toEqual([{ recipe_id: "r1", scale: "5/4" }]);
+  await user.click(button("Cook"));
+  expect(await screen.findByLabelText("Cooking scale")).toHaveValue("5/4");
+});
+
 test("a late reply for another recipe", async () => {
   const { user, again } = await open();
   const late = hold(({ path }) => path.includes("/r1?scale="));

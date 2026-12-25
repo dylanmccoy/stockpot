@@ -551,6 +551,9 @@ onEachDevice(() => {
   }) => {
     const { title } = await setUp(page, request, graphed);
     await openRecipe(page, title);
+    const paper = () =>
+      page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const own = await paper();
     await diagram(page).tap();
     await button(page, "Vertical").tap();
     await button(page, "Kitchen view").tap();
@@ -594,11 +597,7 @@ onEachDevice(() => {
     expect(
       await page.evaluate(() => getComputedStyle(document.body).filter),
     ).toBe("none");
-    expect(
-      await page.evaluate(
-        () => getComputedStyle(document.body).backgroundColor,
-      ),
-    ).toBe("rgb(249, 250, 246)");
+    expect(await paper()).toBe(own);
   });
 });
 

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary } from "./fixtures";
+import { devMode, openLibrary } from "./fixtures";
 
 test("refresh proposal keeps a household edit and applies only the source step change", async ({
   page,
@@ -11,6 +11,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
@@ -30,7 +31,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await page.getByLabel("Ingredient 1").fill("Sea salt");
   await page.getByLabel("Revision reason").fill("Household salt");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Sea salt")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
 
   const checked = page.waitForResponse(
     (r) =>
@@ -57,7 +58,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
-  await expect(page.getByText("Sea salt")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
   await expect(page.getByText("Simmer gently")).toBeVisible();
 });
 
@@ -70,6 +71,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
@@ -89,7 +91,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await page.getByLabel("Ingredient 1").fill("Sea salt");
   await page.getByLabel("Revision reason").fill("Household salt");
   await page.getByRole("button", { name: "Save recipe" }).click();
-  await expect(page.getByText("Sea salt")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
 
   // The saved text shows before the form is enabled again, and a key press does not wait for that.
   const check = page.getByRole("button", { name: "Check source" });
@@ -128,7 +130,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Cake", exact: true }));
-  await expect(page.getByText("Sea salt")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
   await expect(page.getByText("Kosher salt")).toHaveCount(0);
   await expect(page.getByText("Simmer gently")).toBeVisible();
 });

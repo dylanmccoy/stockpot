@@ -23,7 +23,6 @@ export type MenuActions = {
 export function RecipeMenu({
   recipe,
   buttonRef,
-  returnTo,
   onEdit,
   onKitchen,
   onTool,
@@ -36,15 +35,12 @@ export function RecipeMenu({
 }: MenuActions & {
   recipe: Recipe;
   buttonRef: Ref<HTMLButtonElement>;
-  /** What the choice opened, if the focus belongs there. */
-  returnTo: () => HTMLElement | null;
 }) {
   const { dev } = useMode();
   const archived = !!recipe.archived;
   const { source_import_id, source_image_id, document } = recipe;
   return (
     <Menu
-      returnTo={returnTo}
       trigger={
         <Button ref={buttonRef} look="bare" icon aria-label="More actions">
           …
