@@ -5,6 +5,7 @@ import {
   address,
   choose,
   connection,
+  cutOff,
   day,
   follow,
   ideaOf,
@@ -19,6 +20,7 @@ import {
   press,
   recipeOf,
   TODAY,
+  unreachable,
   visibility,
 } from "./household.fixture";
 
@@ -421,4 +423,33 @@ test("a dish of the week that could not load is read again", async () => {
   await press("Try again");
   expect(day("Today")).toHaveTextContent("2 dishes");
   expect(screen.queryByText(/^Some dishes could not load/)).toBeNull();
+});
+
+test("a dish that nobody could read is read again with the connection", async () => {
+  const feast = { title: "Feast", recipe_id: null, meal_id: "feast" };
+  const brunch = { title: "Brunch", recipe_id: null, meal_id: "brunch" };
+  const { world, asked } = kitchen({
+    plans: [planOf(feast), planOf(brunch)],
+    meals: [mealOf("Feast", [{}, {}]), mealOf("Brunch", [{}, {}, {}])],
+    routes: { "GET /meals/feast": unreachable },
+  });
+  await open();
+  expect(day("Today")).toHaveTextContent("3 dishes");
+  expect(cutOff()).toBeVisible();
+  world.routes = {};
+  const before = asked("GET /meals/feast").length;
+  await press("Retry connection");
+  expect(asked("GET /meals/feast")).toHaveLength(before + 1);
+  expect(day("Today")).toHaveTextContent("2 dishes");
+  expect(cutOff()).toBeNull();
+  // What was read stays, and what was deleted meanwhile leaves.
+  world.routes = {
+    "GET /meals/feast": unreachable,
+    "GET /meals/brunch": () => refuse(404, "Gone"),
+  };
+  await visibility("hidden");
+  await visibility("visible");
+  expect(day("Today")).toHaveTextContent("2 dishes");
+  expect(day("Today")).not.toHaveTextContent("3 dishes");
+  expect(cutOff()).toBeVisible();
 });

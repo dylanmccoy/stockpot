@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import { refuse } from "../fakeServer";
 import {
   choose,
+  cutOff,
   day,
   kitchen,
   mealOf,
@@ -13,6 +14,8 @@ import {
   press,
   recipeOf,
   TODAY,
+  unreachable,
+  visibility,
 } from "./household.fixture";
 
 const RECIPES = [
@@ -250,6 +253,25 @@ test("leftovers say when what was planned could not load", async () => {
   world.routes = {};
   await pick("Try again");
   expect(dishes()[0]).toMatch(/^Old soup/);
+  // What was read for one day says nothing about another.
+  world.routes["GET /planned-meals"] = () => refuse(500, "Down");
+  type("Day", on(25));
+  await pass(1);
+  expect(sheet()).toHaveTextContent("What was planned before could not load.");
+  expect(dishes().join()).not.toContain("Old soup");
+});
+
+test("opening the sheet says nothing about the connection", async () => {
+  const { world } = kitchen({ recipes: RECIPES });
+  await open();
+  for (const path of ["dinner-ideas", "recipe-summaries", "shopping-offers"])
+    world.routes["GET /" + path] = unreachable;
+  await visibility("hidden");
+  await visibility("visible");
+  expect(cutOff()).toBeVisible();
+  world.routes["GET /meals"] = () => new Promise(() => {});
+  await press("Add to today");
+  expect(cutOff()).not.toBeNull();
 });
 
 test("one that was planned and removed before its answer came", async () => {

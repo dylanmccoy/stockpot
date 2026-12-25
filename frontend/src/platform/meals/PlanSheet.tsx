@@ -343,7 +343,7 @@ function Finder({
   const first = isDay(day) ? addDays(day, -LEFT_DAYS) : "";
   const cooked = useLoad(
     async (read) => {
-      if (!first || !isLeft) return { from: "", plans: [] };
+      if (!first || !isLeft) return null;
       const found = await read<Reply<"PlannedMeals">>(
         "/planned-meals?" +
           new URLSearchParams({ start_on: first, end_on: day }),
@@ -378,9 +378,9 @@ function Finder({
         : [...saved, ...recipes];
   }, [list, meals.data, kind]);
   const sources =
-    !isLeft || isOld
+    !isLeft || cooked.data?.from !== first
       ? []
-      : (cooked.data?.plans ?? [])
+      : cooked.data.plans
           .filter((plan) => plan.kind === "cook")
           .reverse()
           .map((plan): Found => ({

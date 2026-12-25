@@ -11,7 +11,7 @@ import { forgetMealDrafts } from "../mealDrafts";
 import { ModeContext } from "../mode";
 import { Meals } from "../pages/Meals";
 import { SavedMeals } from "../pages/SavedMeals";
-import { VisitProvider } from "../pages/visit";
+import { useVisit, VisitProvider } from "../pages/visit";
 import { Toaster } from "../parts/Toast";
 import { summaryOf } from "../recipePage.fixture";
 import type { ShownRecipe } from "../recipes/words";
@@ -312,6 +312,18 @@ const Address = () => {
 };
 export const address = () => screen.getByLabelText("Address").textContent;
 
+/** The card of a server that nobody can reach, as the frame of the app shows it. */
+const CutOff = () => {
+  const { cutOff, lookAgain } = useVisit();
+  return cutOff && <button onClick={lookAgain}>Retry connection</button>;
+};
+export const cutOff = () =>
+  screen.queryByRole("button", { name: "Retry connection", hidden: true });
+/** A route of a server that nobody can reach. */
+export const unreachable = () => {
+  throw new TypeError("Failed to fetch");
+};
+
 /** Opens Meals once everything has answered. */
 export async function open(at = "/meals") {
   const view = render(
@@ -333,6 +345,7 @@ export async function open(at = "/meals") {
                       <Route path="*" element={<p>Another page</p>} />
                     </Routes>
                     <Address />
+                    <CutOff />
                     <Toaster />
                   </PlansProvider>
                 </EditsProvider>
