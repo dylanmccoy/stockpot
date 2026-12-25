@@ -8,6 +8,7 @@ import {
   tap,
   openMeals,
 } from "./fixtures";
+import { expectFocusShown } from "./keyboard";
 import { listed } from "./shopping";
 
 type Seeded = {
@@ -107,9 +108,7 @@ async function tabTo(page: Page, target: Locator) {
     if (
       await target.evaluate((node) => node === node.ownerDocument.activeElement)
     ) {
-      expect(
-        await target.evaluate((node) => getComputedStyle(node).outlineStyle),
-      ).not.toBe("none");
+      await expectFocusShown(target);
       return;
     }
     await page.keyboard.press("Tab");

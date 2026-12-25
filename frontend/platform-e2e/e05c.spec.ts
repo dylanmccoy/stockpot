@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { register, test, tap, openMeals } from "./fixtures";
+import { expectFocusShown } from "./keyboard";
 import { details, inStock, listed, openShopping, said, tick } from "./shopping";
 
 type Seeded = { id: string; revision_id: string };
@@ -75,9 +76,7 @@ async function tabTo(page: Page, target: Locator) {
     if (
       await target.evaluate((node) => node === node.ownerDocument.activeElement)
     ) {
-      expect(
-        await target.evaluate((node) => getComputedStyle(node).outlineStyle),
-      ).not.toBe("none");
+      await expectFocusShown(target);
       return;
     }
     await page.keyboard.press("Tab");

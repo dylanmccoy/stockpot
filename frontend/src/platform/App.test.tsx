@@ -1592,6 +1592,7 @@ test("kitchen view for a meal needs it open to read, names it and hides its cont
     "Monochrome",
     "Traditional",
     "Engineering",
+    "…",
     "Auto",
     "Table",
     "Vertical",

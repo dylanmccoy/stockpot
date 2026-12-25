@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { apiUrl } from "./api-url";
-import { SCREENS, tabToken, test, place } from "./fixtures";
+import { SCREENS, tabToken, test } from "./fixtures";
 import { expect } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";

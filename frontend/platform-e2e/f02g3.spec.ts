@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { call } from "./dinners";
-import { register, test, openLibrary, place, openMeals, tap } from "./fixtures";
+import { register, test, openLibrary, openMeals } from "./fixtures";
 import { recipeLoaded, settingsLoaded } from "./loaded";
 import { OPENING_LIMIT_MS } from "../src/platform/steadyPage";
 

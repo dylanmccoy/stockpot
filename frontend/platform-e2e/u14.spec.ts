@@ -22,7 +22,6 @@ import {
   storedText,
   test,
   openMeals,
-  tap,
 } from "./fixtures";
 import { fromMenu } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
