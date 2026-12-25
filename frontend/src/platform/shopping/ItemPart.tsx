@@ -500,8 +500,8 @@ function RemoveItem({
       }
       say(`Removed ${titleOf([item])}`);
       onRemoved();
-      await look();
       setOpen(false);
+      await look();
       onDone();
     });
   return (

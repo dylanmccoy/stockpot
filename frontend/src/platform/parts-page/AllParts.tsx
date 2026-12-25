@@ -95,7 +95,7 @@ export function AllParts() {
             <Button look="main">Cook</Button>
             <Button>Edit</Button>
             <Button look="main" size="field">
-              Add
+              Beside a box
             </Button>
             <Button look="main" size="big">
               Put in stock

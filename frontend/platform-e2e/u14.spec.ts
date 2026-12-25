@@ -419,6 +419,7 @@ test("the details of a line", async ({ page }) => {
   await button(page, "Remove 700 g wheat flour").click();
   await asked.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(said(page, "Removed 700 g wheat flour")).toBeVisible();
+  await expect(asked).toHaveCount(0);
   expect((await listed(page)).items.map(({ name }) => name)).not.toContain(
     "flour",
   );
