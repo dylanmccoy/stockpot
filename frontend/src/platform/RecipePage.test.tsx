@@ -192,7 +192,8 @@ test("the menu in chef and dev mode", async () => {
   await openMenu(user);
   expect(names()).toEqual([
     ...["Edit recipe", "Print", "Kitchen view", "Cooking plan"],
-    ...["Units and measurements", "History", "Make a variant", "Archive"],
+    ...["Units and measurements", "Past cooks", "History"],
+    ...["Make a variant", "Archive"],
   ]);
   unmount();
 
@@ -207,6 +208,7 @@ test("the menu in chef and dev mode", async () => {
     ...[
       "Units and measurements",
       "How this recipe opens",
+      "Past cooks",
       "History",
       "Make a variant",
     ],

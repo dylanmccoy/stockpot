@@ -176,7 +176,7 @@ test("still cooking, finish or drop it", async () => {
   await open();
   expect(bar()).toHaveTextContent("Still cooking Curry?");
   expect(screen.getByRole("link", { name: "Finish" })).toHaveAttribute(
-    ...(["href", "/cooking/c1#finish"] as const),
+    ...(["href", "/cooking/c1/finish"] as const),
   );
   press("Drop it");
   await pass(0.1);

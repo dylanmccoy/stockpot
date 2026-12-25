@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { finishOf } from "../cooking/cooks";
 import { useMode } from "../mode";
 import { Problem } from "../parts/Section";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
@@ -44,7 +45,7 @@ export function ViewRecipe() {
           update({ plan: shown && { key: planKey, plan: shown } })
         }
         onCook={(id) => enter("/cooking/" + id)}
-        onFinish={(id) => enter("/cooking/" + id + "#finish")}
+        onFinish={(id) => enter(finishOf({ id }))}
         onChange={show}
         onReload={() => void reload()}
         onOpen={(id) => go("/recipes/" + id)}
@@ -55,6 +56,7 @@ export function ViewRecipe() {
         onConvert={() => enter(address + "/convert")}
         onCheckDiagram={(draft) => enter(address + "/diagram/" + draft)}
         onDiagram={onDiagram}
+        onPastCooks={() => enter(address + "/cooks")}
         onHistory={() => enter(address + "/history")}
         onInterchange={(mode, format) =>
           enter(

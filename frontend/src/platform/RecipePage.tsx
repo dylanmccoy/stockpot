@@ -63,6 +63,7 @@ type Props = {
   onCheckDiagram: (draft: string) => void;
   /** Opens on the diagram, because it was just accepted. */
   onDiagram?: boolean;
+  onPastCooks: () => void;
   onHistory: () => void;
   onInterchange: (mode: "edit" | "export", format: InterchangeFormat) => void;
   onImport: (importId: string) => void;
@@ -109,6 +110,7 @@ function Page({
   onConvert,
   onCheckDiagram,
   onDiagram = false,
+  onPastCooks,
   onHistory,
   onInterchange,
   onImport,
@@ -203,6 +205,7 @@ function Page({
               onEdit={edit}
               onKitchen={onKitchen}
               onTool={openTool}
+              onPastCooks={onPastCooks}
               onHistory={onHistory}
               onVariant={() => setAsking("variant")}
               onArchive={() => setAsking("archive")}
@@ -344,7 +347,6 @@ function Page({
               cook: planned,
               onPlan,
               onCook,
-              onPropose: (draft, reason) => onEdit({ draft, reason }),
             }}
             onChange={onChange}
             onRefresh={onReload}

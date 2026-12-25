@@ -144,6 +144,8 @@ export type Refusal = {
   /** Every checked line a cook session has now, and which of its parts are recorded. */
   checks?: Checked[];
   cook_records?: RecordedParts[];
+  /** The copy that goes on, of a cook that somebody took back already. */
+  cook_session_id?: string;
   /** The food that cannot take what was kept, or the name that is taken already. */
   food_id?: string;
   name?: string;

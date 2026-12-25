@@ -47,6 +47,7 @@ export function recipePage(
       onEdit={does}
       onConvert={does}
       onCheckDiagram={does}
+      onPastCooks={does}
       onHistory={does}
       onInterchange={does}
       onImport={does}
