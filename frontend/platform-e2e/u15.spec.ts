@@ -403,7 +403,7 @@ test("no ID in chef mode", async ({ page }) => {
   await row(page, "Egg").click();
   for (const part of ["Exact change", "History", "How it is tracked"])
     await page.getByText(part, { exact: true }).click();
-  await expect(historyLine(page, / · Cook$/)).toBeVisible();
+  await expect(historyLine(page, " · Cook")).toBeVisible();
   // The person of this test has a name that looks like an ID.
   const words = (await page.locator("main").innerText()).replace(
     /fixture_[0-9a-f-]+/g,
