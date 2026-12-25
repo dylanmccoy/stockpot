@@ -1,7 +1,7 @@
 """Start, read, check, move, schedule, pause and abandon a cook session, report its tasks and run its timers."""
 from fastapi import Depends
 
-from platform_app import cook_sessions, cook_start
+from platform_app import cook_sessions, cook_start, cook_undo
 from platform_app.database import read_transaction
 
 
@@ -18,7 +18,8 @@ def install(app, authenticate, engine, clock):
     @app.get("/api/cook-sessions/{cook_session_id}")
     def get_cook_session(cook_session_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
-            return cook_sessions.read(connection, actor, cook_session_id, clock)
+            return {**cook_sessions.read(connection, actor, cook_session_id, clock),
+                    **cook_undo.of_session(connection, actor, cook_session_id)}
 
     @app.patch("/api/cook-sessions/{cook_session_id}")
     def check_cook_session(cook_session_id: str, payload: cook_sessions.Checks, actor=Depends(authenticate)):

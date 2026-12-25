@@ -7,8 +7,8 @@ the last one closes the cook session. Recording also takes the answers of `cook_
 record and observations commit together. It starts from the review and not from a version of the cook session, so a timer
 that rings costs nobody their answers.
 
-A record never changes, and undoing it needs all that it did. So it names every stock change, planned meal and shopping
-item it made, and keeps what the cook sent as `answers`.
+A record never changes, and `cook_undo` needs all that it did to take it back. So it names every stock change, planned meal
+and shopping item it made, and keeps what the cook sent as `answers`.
 """
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -312,7 +312,7 @@ def _observe(connection, actor, payload, made, found, decided):
 
 
 def history(connection, actor, recipe_id=None, meal_id=None):
-    """Every cook record of a meal, latest first, with what the cook said of each dish.
+    """Every cook record of a meal that was not taken back, latest first, with what the cook said of each dish.
 
     With a recipe, only of meals that used it, linked or as a dish. With a saved meal, only of cooks of it.
     """
@@ -328,7 +328,7 @@ def history(connection, actor, recipe_id=None, meal_id=None):
                 FROM json_each(r.result, '$.scopes') d WHERE json_extract(d.value, '$.batch_id') IS NULL) AS dishes,
             (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.record_id = r.id) AS recorded
         FROM meal_cook_records r JOIN cook_sessions s ON s.id = r.cook_session_id
-        WHERE s.household_id=:household AND (:meal IS NULL OR json_extract(s.snapshot, '$.meal.id') = :meal)
+        WHERE s.household_id=:household AND r.id NOT IN (SELECT record_id FROM meal_cook_undos) AND (:meal IS NULL OR json_extract(s.snapshot, '$.meal.id') = :meal)
         AND (:recipe IS NULL OR EXISTS (
             SELECT 1 FROM cook_session_pins p WHERE p.cook_session_id = s.id AND p.recipe_id = :recipe))
         ORDER BY r.created_at DESC, r.rowid DESC""", household=actor["household_id"], recipe=recipe_id, meal=meal_id).mappings()

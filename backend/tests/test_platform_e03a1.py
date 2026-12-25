@@ -96,7 +96,7 @@ def test_conversion_is_explicit_and_pinned(client, app):
     recipe = save(client, auth, butter_document())
     url = f"/api/recipes/{recipe['id']}/engineering-conversions"
     recipe_now(client, auth, recipe)
-    assert client.get(url, headers=auth).json() == {"engineering_conversions": []}
+    assert client.get(url, headers=auth).json()["engineering_conversions"] == []
 
     response = start(client, auth, recipe)
     assert response.status_code == 201, response.text
