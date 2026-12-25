@@ -1,4 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RequestError, type Recipe, type StepDetails } from "./api";
@@ -964,4 +970,26 @@ test("a recipe opens on the diagram that was just accepted", async () => {
   expect(tab("Diagram")).toHaveAttribute("aria-selected", "true");
   await user.click(tab("Recipe"));
   expect(tab("Recipe")).toHaveAttribute("aria-selected", "true");
+});
+
+test("a line that comes late waits for a press on a tab", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    world.answer = ({ path }) =>
+      path === "/recipes/r1/engineering-conversions"
+        ? listOf([reviewOf()])
+        : undefined;
+    const list = hold(({ path }) => path.endsWith("/engineering-conversions"));
+    const words = "A diagram is ready to check";
+    renderPanel(recipePage({ recipe: world.recipe }), undefined, "chef");
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    await list.send(0);
+    expect(screen.queryByText(words)).toBeNull();
+    fireEvent.click(tab("Diagram"));
+    expect(await screen.findByText(words)).toBeVisible();
+    fireEvent.click(tab("Recipe"));
+    expect(screen.getByText(words)).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });

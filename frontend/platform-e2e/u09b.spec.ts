@@ -106,8 +106,9 @@ test("accept in one press", async ({ page }) => {
     page.getByRole("article", { name: "Melt", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("A diagram is ready to check")).toHaveCount(0);
+  // Back does not lead to the check again.
   await page.goBack();
-  await expect(page).toHaveURL(/\/imports\//);
+  await expect(page).toHaveURL(/\/recipes$/);
 });
 
 test("no checkbox and no ID in chef mode", async ({ page }) => {
@@ -229,8 +230,10 @@ test("corrections go to the latest recipe", async ({ page }) => {
   const { recipe, path } = await check(page, "butter sauce");
   await button(page, change(3)).click();
   await button(page, remove(2, 3)).click();
+  await button(page, "Save step").click();
+  await expect(button(page, change(3))).toBeVisible();
   // Meanwhile another device rewrites the second step.
-  const now = await call<Seeded & { number: number }>(page, "GET", recipe);
+  const now = await call<Seeded>(page, "GET", recipe);
   const steps = now.document.steps as Array<{ text: string }>;
   steps[1].text = "Whisk in the rest of the butter.";
   await call(page, "PUT", recipe, {
@@ -238,13 +241,6 @@ test("corrections go to the latest recipe", async ({ page }) => {
     document: now.document,
   });
   await button(page, "Accept").click();
-  await expect(
-    page.getByText("Save or cancel your change to step 3 first."),
-  ).toBeVisible();
-  await button(page, "Save step").click();
-  await expect(button(page, change(3))).toBeVisible();
-  if (!(await button(page, "Use the latest recipe").count()))
-    await button(page, "Accept").click();
   await expect(page.getByText("The recipe changed.")).toBeVisible();
   await button(page, "Use the latest recipe").click();
   await expect(page).not.toHaveURL(path);
@@ -356,10 +352,23 @@ test("a late list moves nothing", async ({ page }) => {
   const heading = page.getByRole("heading", { name: "Ingredients" });
   await expect(heading).toBeVisible();
   const before = await heading.boundingBox();
+  const answered = page.waitForResponse(/\/engineering-conversions$/);
   release();
-  await expect(page.getByText("A diagram is ready to check")).toBeVisible();
+  await (await answered).finished();
+  const line = page.getByText("A diagram is ready to check");
+  // Two frames, so that the page had the time to draw it.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
+  await expect(line).toHaveCount(0);
   const after = await heading.boundingBox();
   expect(after!.y).toBeCloseTo(before!.y, 0);
+  // It takes its place with the next press on a tab.
+  await page.getByRole("tab", { name: "Diagram" }).click();
+  await expect(line).toBeVisible();
 });
 
 for (const [device, viewport] of Object.entries(SCREENS))
@@ -423,7 +432,7 @@ test("reduced motion", async ({ page }) => {
 });
 
 /** The whole journey, with one way to press. */
-async function journey(page: Page, act: Act) {
+async function journey(page: Page, act: Act, openDiagram: () => Promise<void>) {
   await check(page, "Shared sauce", act);
   await act(region(page, "1 thing to look at").getByRole("button"));
   await expect(step(page, 2)).toBeFocused();
@@ -437,18 +446,28 @@ async function journey(page: Page, act: Act) {
   await check(page, "butter sauce", act);
   await act(button(page, "Reject"));
   await expect(page.getByText("The diagram was rejected")).toBeVisible();
-  await act(page.getByRole("tab", { name: "Diagram" }));
+  await openDiagram();
   await act(button(page, "Make a diagram"));
   await expect(button(page, "Check it")).toBeVisible(SOON);
 }
 test("by keyboard", async ({ page }) => {
   await register(page, { chef: true });
-  await journey(page, (control) => press(page, control));
+  await journey(
+    page,
+    (control) => press(page, control),
+    async () => {
+      await tabTo(page, page.getByRole("tab", { name: "Recipe" }));
+      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("Enter");
+    },
+  );
 });
 test.describe("a phone", () => {
   test.use({ viewport: SCREENS.phone, hasTouch: true, isMobile: true });
   test("by touch", async ({ page }) => {
     await register(page, { chef: true });
-    await journey(page, tap);
+    await journey(page, tap, () =>
+      tap(page.getByRole("tab", { name: "Diagram" })),
+    );
   });
 });

@@ -31,7 +31,7 @@ import { Strip } from "./recipe/Strip";
 import { useAmounts } from "./recipe/useAmounts";
 import { useShopping } from "./recipe/useShopping";
 import { useRecipeView, VIEW_NAME } from "./recipe/useRecipeView";
-import { OpeningContext, useOpening } from "./steadyPage";
+import { OpeningContext, useOpening, usePastLimit } from "./steadyPage";
 import { useDiagramLayout } from "./useDiagramLayout";
 
 export type EditRequest = {
@@ -137,6 +137,12 @@ function Page({
   const drafts = useDiagramDrafts(recipe, onReload);
   /** Nobody works on the diagram of a recipe that is put away or on the stove. */
   const settled = archived || kitchen || !!here.cook;
+  const ready = drafts.ready?.id ?? null;
+  /** The draft whose line has its place. One that comes late waits for a press on a tab. */
+  const [placed, setPlaced] = useState<string | null>(null);
+  const late = usePastLimit(true);
+  const nothingRead = diagramShown && !doc.engineering?.complete;
+  if (ready && ready !== placed && (!late || nothingRead)) setPlaced(ready);
   const marks = useMemo(() => marksOf(shown.summary), [shown.summary]);
 
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -181,6 +187,7 @@ function Page({
         value={diagramShown ? "diagram" : "recipe"}
         onValueChange={(next) => {
           setTab(next === "diagram" ? next : null);
+          setPlaced(ready);
           view.show(next === "diagram" ? "engineering" : "traditional");
         }}
       >
@@ -264,7 +271,7 @@ function Page({
           {!kitchen && (
             <Strip recipe={recipe} amounts={amounts} shopping={shopping} />
           )}
-          {!settled && drafts.ready && (
+          {!settled && drafts.ready && ready === placed && (
             <DiagramLine ready={drafts.ready} onCheck={onCheckDiagram} />
           )}
           {/* Both hold controls, so Tab does not stop at the panel itself. */}
