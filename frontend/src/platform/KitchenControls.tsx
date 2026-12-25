@@ -183,6 +183,8 @@ export function KitchenControls({
       <div
         data-ui
         data-kitchen-bar
+        // The timers then take less room on a phone.
+        data-top-bar={open || undefined}
         className={
           "flex flex-wrap items-center gap-2 px-4 py-2 md:px-6 " +
           (open ? "sticky top-0 z-10 border-b border-line bg-page" : "")

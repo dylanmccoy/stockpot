@@ -36,9 +36,8 @@ function amountOf(amount: Counted): string {
   const count = value
     ? typedAmount(value)
     : min && typedAmount(min) + "–" + typedAmount(max ?? "");
-  return [count || amount.kind?.replace(/_/g, " "), unit]
-    .filter(Boolean)
-    .join(" ");
+  const kind = amount.kind === "unspecified" ? null : amount.kind;
+  return [count || kind?.replace(/_/g, " "), unit].filter(Boolean).join(" ");
 }
 
 /** The foods of a line, and the amounts that the app read in it. */

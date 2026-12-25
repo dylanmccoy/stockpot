@@ -6,7 +6,6 @@ import { usePanelRequest, whyRefused } from "../usePanelRequest";
 type ViewPreference = Reply<"RecipeView">;
 type PendingWrite = { operation_id: string; body: Record<string, unknown> };
 
-/** The two ways to read a recipe, as its tabs name them. */
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 

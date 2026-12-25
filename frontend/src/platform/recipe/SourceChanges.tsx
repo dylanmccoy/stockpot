@@ -109,13 +109,12 @@ function FieldChoice({
   onChoose: (side: Side) => void;
 }) {
   const { status, incoming, household } = field;
-  const [page, own] = [
-    differing(incoming, household),
-    differing(household, incoming),
-  ];
+  const [page, shared] = split(incoming, household);
+  const [own, alsoShared] = split(household, incoming);
   // Without a line of its own on either side, only the order or the details differ.
   const alike = page.length === 0 && own.length === 0;
-  const both = alike ? 0 : incoming.length - page.length;
+  const both = alike ? 0 : shared.length;
+  const moved = shared.some((line, i) => line !== alsoShared[i]);
   const side = (which: Side, all: string[], lines: string[], label: string) => (
     <div className="grid content-start gap-1">
       {field.choices.includes("incoming") ? (
@@ -156,22 +155,24 @@ function FieldChoice({
       {both > 0 && (
         <p className="mt-2 text-sm text-quiet">
           {both === 1
-            ? "1 other line is the same."
-            : `${both} other lines are the same.`}
+            ? "1 other line has the same words."
+            : `${both} other lines have the same words${moved ? ", in another order" : ""}.`}
         </p>
       )}
     </fieldset>
   );
 }
 
-/** The lines that the other side does not have. A line that stands twice here needs two there. */
-function differing(lines: string[], other: string[]) {
+/** The lines that the other side does not have, and those it has. A line that stands twice needs two there. */
+function split(lines: string[], other: string[]) {
   const left = [...other];
-  return lines.filter((line) => {
+  const [own, shared]: [string[], string[]] = [[], []];
+  for (const line of lines) {
     const at = left.indexOf(line);
     if (at >= 0) left.splice(at, 1);
-    return at < 0;
-  });
+    (at < 0 ? own : shared).push(line);
+  }
+  return [own, shared];
 }
 
 const Lines = ({ children }: { children: ReactNode }) => (
@@ -254,9 +255,14 @@ export function RegeneratedChanges({
                 {cell("Proposed", each.incoming)}
                 {cell("Household", each.household)}
                 <td className="p-1 align-top max-md:block">
-                  {each.choices.includes("incoming") &&
-                    radio(each, "incoming", "Use regenerated")}
-                  {radio(each, "household", "Keep household")}
+                  <fieldset>
+                    <legend className="sr-only">
+                      What to use for {LABELS[each.field]}
+                    </legend>
+                    {each.choices.includes("incoming") &&
+                      radio(each, "incoming", "Use regenerated")}
+                    {radio(each, "household", "Keep household")}
+                  </fieldset>
                 </td>
               </tr>
             ))}

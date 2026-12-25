@@ -1,4 +1,11 @@
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  isValidElement,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import type { Recipe, Reply } from "../api";
 import { failedWords } from "../finish/words";
@@ -34,12 +41,27 @@ const isGone = (e: unknown) =>
   ["not_found", "removed"].includes(whyRefused(e)?.code ?? "");
 const NO_ANSWER = "The server gave no answer, so";
 
+/** Somebody else removed the recipe for good. */
+export const Gone = ({ onOpen }: { onOpen: () => void }) => (
+  <>
+    <Problem>This recipe is gone already.</Problem>
+    <Button className="justify-self-start" onClick={onOpen}>
+      Open Recipes
+    </Button>
+  </>
+);
+
 /** Removes an archived recipe, after showing what goes with it and what is in the way. */
 export function RemoveForGood(props: Props) {
   const { recipe } = props;
   /** What someone else did meanwhile. It stays when that changes the recipe. */
   const [news, setNews] = useState("");
   const title = useRef<HTMLHeadingElement>(null);
+  const archived = !!recipe.archived;
+  // What was said before it went into the archive again is old.
+  useEffect(() => {
+    if (archived) setNews("");
+  }, [archived]);
   return (
     <Section title="Remove for good" headingRef={title}>
       <div role="status" className="empty:hidden">
@@ -89,13 +111,7 @@ function Archived({
   /** The preview that was ticked. Another one takes the tick away. */
   const [ticked, setTicked] = useState("");
 
-  if (state === "missing")
-    return (
-      <>
-        <Problem>This recipe is gone already.</Problem>
-        <Button onClick={() => onRemoved(true)}>Open Recipes</Button>
-      </>
-    );
+  if (state === "missing") return <Gone onOpen={() => onRemoved(true)} />;
   if (state === "failed")
     return (
       <Failed
@@ -251,7 +267,7 @@ function stays(data: Preview) {
 }
 
 const recipePage = (id: string) => "/recipes/" + encodeURIComponent(id);
-const Name = ({ to, children }: { to: string; children: ReactNode }) => (
+const InlineLink = ({ to, children }: { to: string; children: ReactNode }) => (
   <Link
     to={to}
     className="inline-flex min-h-7 items-center font-semibold underline underline-offset-4"
@@ -302,29 +318,33 @@ function InTheWay({
       <>
         {counted(reviews, "unfinished review")} of a cook. Whoever started it
         discards it in{" "}
-        <Name to={recipePage(recipe.id) + "/cooks"}>Past cooks</Name>. The one
-        of a cook that is going on goes when that is dropped.
+        <InlineLink to={recipePage(recipe.id) + "/cooks"}>
+          Past cooks
+        </InlineLink>
+        . The one of a cook that is going on goes when that is dropped.
       </>
     ),
     plans > 0 && (
       <>
-        {counted(plans, "saved cooking plan")}. Unarchive the recipe, open
-        “Cooking plan” and press “Discard saved plan”. Each cook does that for
-        their own.
+        {counted(plans, "saved cooking plan")}
+        {data.dependent_recipes?.length
+          ? ", of this recipe or of one that uses it. Open “Cooking plan” of that recipe, unarchived,"
+          : ". Unarchive the recipe, open “Cooking plan”"}{" "}
+        and press “Discard saved plan”. Each cook does that for their own.
       </>
     ),
     ...data.variants.map((id) => (
       <Fragment key={id}>
         The variant{" "}
-        <Name to={recipePage(id)}>
+        <InlineLink to={recipePage(id)}>
           {related.find((each) => each.id === id)?.title ?? "of this recipe"}
-        </Name>
+        </InlineLink>
         . Remove it for good first.
       </Fragment>
     )),
     ...(data.dependent_recipes ?? []).map(({ id, title: name, current }) => (
       <Fragment key={id}>
-        <Name to={recipePage(id)}>{name}</Name>{" "}
+        <InlineLink to={recipePage(id)}>{name}</InlineLink>{" "}
         {current ? "links to it" : "linked to it in an earlier version"}. Its
         history needs this recipe, so it has to be removed for good first.
       </Fragment>
@@ -332,8 +352,8 @@ function InTheWay({
     ...(data.dependent_meals ?? []).map(({ id, name }) => (
       <Fragment key={id}>
         The saved meal{" "}
-        <Name to={"/meals/" + encodeURIComponent(id)}>{name}</Name>. Change or
-        delete it in Meals.
+        <InlineLink to={"/meals/" + encodeURIComponent(id)}>{name}</InlineLink>.
+        Change or delete it in Meals.
       </Fragment>
     )),
     work > 0 && (
@@ -358,7 +378,9 @@ function InTheWay({
     ),
   ].filter(Boolean);
   return items.length ? (
-    items.map((item, i) => <li key={i}>{item}</li>)
+    items.map((item, i) => (
+      <li key={(isValidElement(item) && item.key) || i}>{item}</li>
+    ))
   ) : (
     <li>{data.blocked_reason}.</li>
   );
@@ -415,9 +437,9 @@ function OldList({
         setAsking(false);
         onChanged(
           isGone(e)
-            ? "That list was gone already. This is how it is now."
+            ? "That list was gone already."
             : why?.stale
-              ? "That list changed meanwhile, so it was not removed. This is how it is now."
+              ? "That list changed meanwhile, so it was not removed."
               : failedWords(e),
         );
       }

@@ -411,12 +411,12 @@ it("what the web page changed, in words", async () => {
   expect(screen.queryByRole("group", { name: "Title" })).toBeNull();
   const ingredients = await group("Ingredients");
   expect(ingredients).toHaveTextContent(
-    "Take the web page1 cup sugarKeep yours2 cups sugar2 other lines are the same.",
+    "Take the web page1 cup sugarKeep yours2 cups sugar2 other lines have the same words.",
   );
   for (const each of within(ingredients).getAllByRole("radio"))
     expect(each).not.toBeChecked();
   expect(await group("Steps")).toHaveTextContent(
-    "Only your household changed this, so it stays.The web pageLeaves this outYour recipeRest1 other line is the same.",
+    "Only your household changed this, so it stays.The web pageLeaves this outYour recipeRest1 other line has the same words.",
   );
   expect(within(await group("Steps")).queryByRole("radio")).toBeNull();
   expect(await group("Diagram")).toHaveTextContent(
@@ -537,10 +537,10 @@ it("a line that stands twice on one side is shown", async () => {
   });
   renderPanel(<RefreshPanel {...props} />, undefined, "chef");
   expect(await group("Ingredients")).toHaveTextContent(
-    "Take the web page3 eggsoilKeep yours2 eggs1 other line is the same.",
+    "Take the web page3 eggsoilKeep yours2 eggs1 other line has the same words.",
   );
   expect(await group("Steps")).toHaveTextContent(
-    "Take the web pageLeaves this outKeep yoursStir1 other line is the same.",
+    "Take the web pageLeaves this outKeep yoursStir1 other line has the same words.",
   );
 });
 
@@ -569,4 +569,45 @@ it("the focus goes to what it says when the pressed button goes", async () => {
     "Cancelled. Your recipe stays as it was.",
   );
   await waitFor(() => expect(said.parentElement).toHaveFocus());
+});
+
+it("lines with the same words in another order", async () => {
+  serve({
+    [LOAD]: about(
+      field("ingredients", {
+        ...{ incoming: ["2 eggs", "1 lemon", "200 g flour"] },
+        ...{ household: ["200 g flour", "2 eggs"] },
+      }),
+    ),
+  });
+  renderPanel(<RefreshPanel {...props} />, undefined, "chef");
+  expect(await group("Ingredients")).toHaveTextContent(
+    "2 other lines have the same words, in another order.",
+  );
+});
+
+it("only the form that was pressed says that it works", async () => {
+  const slow = held();
+  serve({
+    [LOAD]: {
+      ...about(field("servings", { incoming: ["4"] })),
+      regenerated: { ...regenerated, blocked_reason: null },
+    },
+    "POST /imports/g/reject": slow.route,
+  });
+  renderPanel(<RefreshPanel {...props} />);
+  await group("Servings");
+  fireEvent.click(
+    screen.getByRole("button", { name: "Cancel regeneration proposal" }),
+  );
+  const again = within(
+    screen.getByRole("form", { name: "Regenerated extraction" }),
+  );
+  expect(
+    await again.findByRole("button", { name: "Cancelling…" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Apply the changes" }),
+  ).toBeVisible();
+  await slow.answer({ state: "rejected" });
 });

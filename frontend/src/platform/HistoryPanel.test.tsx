@@ -383,7 +383,7 @@ test("everything in the way says what to do", async () => {
     /^1 cook going on\. Drop it in the bar .* the recipe stays for good/,
     /^2 recorded cooks\. The recipe stays in the archive/,
     /^1 unfinished review of a cook\. Whoever started it .* Past cooks/,
-    /^1 saved cooking plan\. Unarchive .* press “Discard saved plan”/,
+    /^1 saved cooking plan, of this recipe or of one that uses it.* press “Discard saved plan”/,
     /^The variant Stew\. Remove it for good first/,
     /^Lasagna links to it\. .* removed for good first/,
     /^Pasta linked to it in an earlier version/,
@@ -647,4 +647,55 @@ test("a question opened again says nothing of the last try", async () => {
   await press("Bring back version 1");
   expect(dialog().queryByRole("alert")).toBeNull();
   expect(dialog().getByLabelText("Why (optional)")).toHaveValue("Less salt");
+});
+
+test("the history of a recipe that is gone", async () => {
+  window.history.replaceState(null, "", "/recipes/r/history");
+  serve({
+    "GET /recipes/r": soup(),
+    "GET /recipes/r/history": refuse(404),
+    "GET /recipe-summaries": { recipes: [] },
+  });
+  render(<App />);
+  await screen.findByText("This recipe is gone already.");
+  await press("Open Recipes");
+  await waitFor(() => expect(address()).toBe("/recipes"));
+});
+
+test("a saved plan may be of a recipe that uses this one", async () => {
+  await open({
+    ...archived,
+    "POST /recipes/r/purge/preview": preview(
+      {
+        dependent_cooking_plan_count: 1,
+        dependent_recipes: [{ id: "d", title: "Dinner", current: true }],
+      },
+      "Something needs it",
+    ),
+  });
+  expect(
+    await within(removal()).findByText(/^1 saved cooking plan/),
+  ).toHaveTextContent(
+    "1 saved cooking plan, of this recipe or of one that uses it. Open “Cooking plan” of that recipe, unarchived, and press “Discard saved plan”.",
+  );
+});
+
+test("old news goes when the recipe is archived again", async () => {
+  await open({
+    "GET /recipes/r": inTurn(soup({ archived: true }), soup()),
+    "POST /recipes/r/purge": refuse(409, "Archive the recipe first"),
+    "POST /recipes/r/archive": soup({ archived: true }),
+  });
+  await within(removal()).findByText("What goes");
+  await tick();
+  await press("Remove for good");
+  await within(removal()).findByText(/^Archive it first/);
+  expect(screen.getByText(CHANGED)).toBeVisible();
+  await press("Archive");
+  const dialog = within(await screen.findByRole("dialog"));
+  const archive = dialog.getByRole("button", { name: "Archive" });
+  await waitFor(() => expect(archive).toBeEnabled());
+  await userEvent.click(archive);
+  await within(removal()).findByText("What goes");
+  expect(screen.queryByText(CHANGED)).toBeNull();
 });

@@ -221,6 +221,44 @@ def test_a_web_page_check_speaks_in_words(world):
     assert refused.json()["detail"]["message"] == "This recipe did not come from a web page, so there is no page to check."
 
 
+def test_a_web_page_check_names_what_differs_behind_the_same_words(world):
+    client, _, remote, people = world
+    alice = people["alice"]
+    saved = approved_recipe(client, alice, remote)
+
+    def by_hand(document):
+        document["ingredients"][0]["optional"] = True
+
+    household_edit(client, alice, saved, by_hand)
+    remote.body = page().replace(b"2 eggs", b"3 eggs")
+    fields = refresh(client, alice, saved).json()["preview"]["fields"]
+    lines = next(each for each in fields if each["field"] == "ingredients")
+    assert (lines["status"], lines["incoming"], lines["household"]) == (
+        "conflict", ["200 g sugar (not optional)", "3 eggs"], ["200 g sugar (optional)", "2 eggs"])
+
+
+def test_each_detail_of_a_line_has_words():
+    from platform_app.refresh import compare
+
+    def reading(food, value="2", kind="measured", **extra):
+        return {"requirements": [{"id": "r", "choices": [
+            {"id": "c", "food": food, "amount": {"kind": kind, "value": value, "unit": "g"}}]}], **extra}
+
+    def words(**mine):
+        document = {"title": "Cake", "steps": [], "ingredients": [{"id": "i", "text": "2 onions", **mine}],
+                    "ingredient_groups": [{"id": "g", "title": "Sauce"}]}
+        plain = {**document, "ingredients": [{"id": "j", "text": "2 onions"}]}
+        fields = compare(plain, plain, document)["fields"]
+        lines = next(each for each in fields if each["field"] == "ingredients")
+        return lines["incoming"][0], lines["household"][0]
+
+    assert words(group="g") == ("2 onions (under no heading)", "2 onions (under “Sauce”)")
+    assert words(interpretation=reading("Yellow onion")) == ("2 onions (no food chosen)", "2 onions (read as 2 g Yellow onion)")
+    assert words(interpretation=reading("Salt", None, "to_taste")) == ("2 onions (no food chosen)", "2 onions (read as Salt)")
+    # What the app matched by itself is nobody's edit.
+    assert words(interpretation=reading("Onion", automatic=True)) == ("2 onions", "2 onions")
+
+
 def test_every_reason_to_refuse_is_in_the_preview():
     """The page explains each of them, so none may be missing from what it reads."""
     assert {name for name, _ in history.REMOVAL_BLOCKS} <= history.RemovalPreview.__annotations__.keys()

@@ -18,7 +18,7 @@ import {
   VariantDialog,
   type Version,
 } from "./recipe/Lifecycle";
-import { RemoveForGood } from "./recipe/RemoveForGood";
+import { Gone, RemoveForGood } from "./recipe/RemoveForGood";
 import { savedOn } from "./recipe/savedOn";
 
 type History = Omit<Reply<"RecipeHistory">, "revisions"> & {
@@ -65,6 +65,7 @@ export function HistoryPanel({
   const [all, setAll] = useState(false);
   const [asking, setAsking] = useState<Asking | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  if (state === "missing") return <Gone onOpen={() => onRemoved(true)} />;
   if (!data)
     return error ? (
       <Failed title="The history could not load." onRetry={() => void again()}>

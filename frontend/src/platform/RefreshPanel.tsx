@@ -18,6 +18,9 @@ type Loaded = Reply<"PageProposals">;
 /** An open comparison, with what the cook chose in it. */
 type Open<T> = { proposal: T; choices: Choices };
 
+/** What runs. The saved copy that was read again has a form of its own. */
+type Doing = "check" | "apply" | "cancel" | "applyAgain" | "cancelAgain";
+
 /** Choices already made on this proposal stay, so a refused merge loses nothing. */
 const kept = <T extends Proposal>(
   next: T,
@@ -45,7 +48,7 @@ export function RefreshPanel({
   > | null>(null);
   const [message, setMessage] = useState("");
   /** What runs now, for the button that started it. */
-  const [doing, setDoing] = useState<"check" | "apply" | "cancel" | "again">();
+  const [doing, setDoing] = useState<Doing>();
   const { read, write, run, busy, error, setError } = usePanelRequest();
   const said = useRef<HTMLDivElement>(null);
   const moves = useRef(false);
@@ -71,7 +74,7 @@ export function RefreshPanel({
   }, [load, adopt, setError, recipe.revision_id]);
 
   /** One thing at a time. The words of the browser say nothing about a lost reply. */
-  const act = (what: typeof doing, action: () => Promise<void>) => {
+  const act = (what: Doing, action: () => Promise<void>) => {
     if (busy) return;
     setDoing(what);
     void run(async () => {
@@ -87,6 +90,10 @@ export function RefreshPanel({
       }
     });
   };
+  /** The words of the form whose own button was pressed. */
+  const words = (apply: Doing, cancel: Doing) =>
+    busy &&
+    (doing === apply ? "Applying…" : doing === cancel ? "Cancelling…" : false);
   /** The control that was pressed is gone, so the focus goes to what this says. */
   function settle(words: string) {
     setMessage(words);
@@ -122,7 +129,7 @@ export function RefreshPanel({
 
   const apply = (
     { proposal, choices }: Open<Proposal>,
-    what: "apply" | "again",
+    what: "apply" | "applyAgain",
     done: () => void,
   ) =>
     act(what, async () => {
@@ -149,7 +156,7 @@ export function RefreshPanel({
       } catch (e) {
         const why = whyRefused(e);
         if (why?.stale) onRefresh();
-        let read = true;
+        let loaded = true;
         // A closed or blocked proposal reads differently once reloaded, too.
         if (
           why?.stale ||
@@ -157,12 +164,12 @@ export function RefreshPanel({
           why?.code === "blocked"
         )
           await load().then(adopt, () => {
-            read = false;
+            loaded = false;
           });
         if (why?.code === "recipe_changed")
           throw new Error(
             "Someone changed this recipe meanwhile, so nothing was applied. Your choices are kept. " +
-              (read
+              (loaded
                 ? "This compares with their version."
                 : "Their version could not load yet, so this still compares with the old one."),
           );
@@ -170,8 +177,12 @@ export function RefreshPanel({
       }
     });
 
-  const cancel = ({ proposal }: Open<Proposal>, done: () => void) =>
-    act("cancel", async () => {
+  const cancel = (
+    { proposal }: Open<Proposal>,
+    what: "cancel" | "cancelAgain",
+    done: () => void,
+  ) =>
+    act(what, async () => {
       const rejected = await write(
         "/imports/" + proposal.import.id + "/reject",
         "POST",
@@ -221,9 +232,9 @@ export function RefreshPanel({
             fields={page.proposal.preview.fields}
             choices={page.choices}
             onChoose={(choices) => setPage({ ...page, choices })}
-            busy={busy && (doing === "cancel" ? "Cancelling…" : "Applying…")}
+            busy={words("apply", "cancel")}
             onApply={() => apply(page, "apply", () => setPage(null))}
-            onCancel={() => cancel(page, () => setPage(null))}
+            onCancel={() => cancel(page, "cancel", () => setPage(null))}
           />
         </div>
       )}
@@ -243,11 +254,13 @@ export function RefreshPanel({
             blocked={regenerated.proposal.blocked_reason}
             choices={regenerated.choices}
             onChoose={(choices) => setRegenerated({ ...regenerated, choices })}
-            busy={busy && doing === "again" && "Applying…"}
+            busy={words("applyAgain", "cancelAgain")}
             onApply={() =>
-              apply(regenerated, "again", () => setRegenerated(null))
+              apply(regenerated, "applyAgain", () => setRegenerated(null))
             }
-            onCancel={() => cancel(regenerated, () => setRegenerated(null))}
+            onCancel={() =>
+              cancel(regenerated, "cancelAgain", () => setRegenerated(null))
+            }
           />
         </div>
       )}

@@ -150,6 +150,42 @@ def display(document, field):
     return [str(value)]
 
 
+def _reading(line):
+    """The foods and amounts that a person settled for a line, in words."""
+    needs = (line.get("interpretation") or {}).get("requirements") or []
+
+    def taken(choice):
+        amount = choice.get("amount") or {}
+        return " ".join(filter(None, (amount.get("value"), amount.get("value") and amount.get("unit"), choice["food"])))
+
+    return " and ".join(" or ".join(map(taken, need["choices"])) for need in needs)
+
+
+def _details(line, other):
+    """What a line says beside its words, where another one with the same words says something else."""
+    if bool(line.get("optional")) != bool(other.get("optional")):
+        yield "optional" if line.get("optional") else "not optional"
+    if line["group"] != other["group"]:
+        yield f"under “{line['group']}”" if line["group"] else "under no heading"
+    mine, theirs = _reading(line), _reading(other)
+    if mine != theirs:
+        yield f"read as {mine}" if mine else "no food chosen"
+
+
+def _beside(document, other, field):
+    """The words of one side. A line that differs from the other side only in its details names them."""
+    if field not in LINES:
+        return display(document, field)
+    theirs = {}
+    for line in canonical(other, field)["lines"]:
+        theirs.setdefault(line["text"], line)
+    found = []
+    for line in canonical(document, field)["lines"]:
+        details = list(_details(line, theirs[line["text"]])) if line["text"] in theirs else []
+        found.append(f"{line['text']} ({', '.join(details)})" if details else line["text"])
+    return found
+
+
 def classify(baseline, incoming, household):
     """Three-way status for one field: the source as read, incoming proposal, household head."""
     if incoming == baseline:
@@ -171,7 +207,7 @@ def compare(baseline, incoming, household):
         status = classify(canonical(baseline, field), canonical(incoming, field), canonical(household, field))
         fields.append({"field": field, "status": status, "default": DEFAULTS[status],
                        "choices": allowed_choices(status), "previous": display(baseline, field),
-                       "incoming": display(incoming, field), "household": display(household, field)})
+                       "incoming": _beside(incoming, household, field), "household": _beside(household, incoming, field)})
     return {"fields": fields, "conflicts": [item["field"] for item in fields if item["status"] == "conflict"]}
 
 
