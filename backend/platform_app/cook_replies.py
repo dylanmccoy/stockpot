@@ -125,6 +125,12 @@ class ToolOverlap(TypedDict):
     finish_at: str | None
 
 
+class TakesTurns(TypedDict):
+    """Tasks that the plan keeps apart, because the cook said so or because one oven cannot have both temperatures."""
+    task_ids: list[str]
+    because: Literal["answer", "temperature"]
+
+
 class ScheduledDish(TypedDict):
     dish_id: str
     ready_at: str | None
@@ -176,6 +182,7 @@ class SavedSchedule(TypedDict):
     slack_minutes: str | None
     dishes: list[ScheduledDish]
     unclear_task_ids: list[str]
+    takes_turns: list[TakesTurns]
     conflicts: list[ToolOverlap]
     tasks: list[ScheduledTask]
 

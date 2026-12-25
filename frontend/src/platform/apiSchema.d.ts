@@ -10374,6 +10374,8 @@ export interface components {
             slack_minutes: string | null;
             /** Start At */
             start_at: string | null;
+            /** Takes Turns */
+            takes_turns: components["schemas"]["TakesTurns"][];
             /** Tasks */
             tasks: components["schemas"]["ScheduledTask"][];
             /** Time Zone */
@@ -11552,6 +11554,19 @@ export interface components {
             items: components["schemas"]["ListedItem"][];
             /** Removed Item Ids */
             removed_item_ids: string[];
+        };
+        /**
+         * TakesTurns
+         * @description Tasks that the plan keeps apart, because the cook said so or because one oven cannot have both temperatures.
+         */
+        TakesTurns: {
+            /**
+             * Because
+             * @enum {string}
+             */
+            because: "answer" | "temperature";
+            /** Task Ids */
+            task_ids: string[];
         };
         /** TaskProgress */
         TaskProgress: {
