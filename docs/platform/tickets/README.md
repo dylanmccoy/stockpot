@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `9b9ac75`, **114 of 150 tickets merged**. None is in progress, 29 tickets are planned and seven are deferred. **[B11B](B11B.md), [B11A](B11A.md), [U04B](U04B.md), [U05A](U05A.md) and [U17A](U17A.md) are ready.**
+At `origin/main` `d33210f`, **115 of 150 tickets merged**. None is in progress, 28 tickets are planned and seven are deferred. **[B11B](B11B.md), [B11A](B11A.md), [U05A](U05A.md), [U17A](U17A.md) and [U08A](U08A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -213,7 +213,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [B05 — Suggest a diagram after each new recipe](B05.md) | B03B, B04 | Merged · #417 · `9b9ac75` |
 | [B10B — Take Done back](B10B.md) | B10A | Merged · #419 · `343c9c1` |
 | [B11A — Dinner ideas](B11A.md) | B02, B09, B10A, H06 | Planned |
-| [U04B — The recipe list](U04B.md) | U03B, U04A, B04, B09 | Planned |
+| [U04B — The recipe list](U04B.md) | U03B, U04A, B04, B09 | Merged · #421 · `d33210f` |
 | [U05A — The recipe page](U05A.md) | U03B, U04A, B02, B06, B09, B10A, H05, H08 | Planned |
 | [U14 — Shopping](U14.md) | U03A, B11B, H07, H08, H09 | Planned |
 | [U15 — Stock](U15.md) | U03A, B08, B11B, B12, H07, U16 | Planned |

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary } from "./fixtures";
+import { devMode, openLibrary } from "./fixtures";
 
 test("review ingredient fields, preserve wording and reopen on a phone", async ({
   page,
@@ -46,6 +46,7 @@ test("review imported ingredients before approval and retain corrected fields", 
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Source format").selectOption("text/html");
   await page

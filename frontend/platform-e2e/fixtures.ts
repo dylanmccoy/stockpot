@@ -9,11 +9,30 @@ export async function register(page: Page, { chef = false } = {}) {
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
   await page.getByRole("button", { name: "New recipe" }).waitFor();
+  recipesByButton(page);
   if (!chef) await devMode(page);
+}
+
+const byButton = new WeakSet<Page>();
+/**
+ * The cards of Recipes are links. Most journeys are older and ask for a recipe as a button, so
+ * that finds its card too.
+ */
+function recipesByButton(page: Page) {
+  if (byButton.has(page)) return;
+  byButton.add(page);
+  const byRole = page.getByRole.bind(page);
+  page.getByRole = (role, options) => {
+    const found = byRole(role, options);
+    if (role !== "button" || !options?.name) return found;
+    const cards = byRole("list", { name: "Recipes", exact: true });
+    return found.or(cards.getByRole("link", options));
+  };
 }
 
 /** Turns dev mode on for the person this tab shows, and opens the page again with it. */
 export async function devMode(page: Page) {
+  recipesByButton(page);
   await page.getByRole("button", { name: "New recipe" }).waitFor();
   const url = new URL("/api/preferences/interface", page.url()).href;
   const headers = { Authorization: "Bearer " + (await tabToken(page)) };
@@ -57,9 +76,16 @@ export async function openLibrary(
   press = (control: Locator) => control.click(),
 ) {
   await press(place(page, "Recipes"));
-  await page.getByRole("heading", { name: "Recipe library" }).waitFor();
+  recipesByButton(page);
+  await page.getByRole("button", { name: "New recipe" }).waitFor();
   await page.getByText("Loading your recipes…").waitFor({ state: "hidden" });
 }
+
+/** Opens “More” on Recipes, where the rarer ways to a recipe are. */
+export const openMore = (
+  page: Page,
+  press = (control: Locator) => control.click(),
+) => press(page.locator("summary").filter({ hasText: /More$/ }));
 
 /** Opens the cooks from the menu. It looks for one that began elsewhere only on a page change. */
 export async function openCooks(

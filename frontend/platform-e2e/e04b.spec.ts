@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { register, test, openLibrary, signOut } from "./fixtures";
-import { pressEnter } from "./keyboard";
+import { expectFocusShown, pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
 type Seeded = {
@@ -125,9 +125,7 @@ async function tabTo(page: Page, target: Locator) {
         : "Tab";
     });
     if (!key) {
-      expect(
-        await target.evaluate((node) => getComputedStyle(node).outlineStyle),
-      ).not.toBe("none");
+      await expectFocusShown(target);
       return;
     }
     await page.keyboard.press(key);

@@ -354,7 +354,7 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
   await page.getByLabel("Confirm permanent removal").check();
   await page.getByRole("button", { name: "Remove permanently" }).click();
   await expect(
-    page.getByRole("heading", { name: "Recipe library" }),
+    page.getByRole("heading", { name: "Recipes", exact: true }),
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Unanswered butter" }),
@@ -386,7 +386,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
   const context = await browser.newContext();
   const other = await context.newPage();
   await signIn(other, username);
-  await pressEnter(other.getByRole("button", { name: "Shared butter" }));
+  await pressEnter(other.getByRole("link", { name: "Shared butter" }));
   await other.getByRole("button", { name: "Convert to engineering" }).click();
   await expect(other.getByLabel("Pasted response")).toHaveValue(
     /"engineering"/,

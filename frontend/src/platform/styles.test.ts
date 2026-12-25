@@ -251,12 +251,13 @@ const NEW_PANELS = [
   "FoodMergeUndo",
   "FoodSplit",
   "PreferencesPanel",
+  "RecipeLibrary",
   "SignIn",
   "foodMergeEffects",
 ];
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods)\/.*\.tsx?$/.test(path) ||
+    /^\.\/(parts(-page)?|dish|pages|foods|recipes)\/.*\.tsx?$/.test(path) ||
     NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );
 

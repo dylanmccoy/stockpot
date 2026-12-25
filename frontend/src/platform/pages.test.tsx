@@ -11,7 +11,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
 import type { Recipe } from "./api";
 import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
-import { listed } from "./recipes.fixture";
+import { listed, summarized } from "./recipes.fixture";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -24,7 +24,7 @@ const recipe = (id: string, title: string, number = 1): Recipe => ({
 const soup = recipe("soup", "Soup");
 const stew = recipe("stew", "Stew");
 const BASE = {
-  "GET /recipes": { recipes: [listed(soup), listed(stew)] },
+  "GET /recipe-summaries": { recipes: [summarized(soup), summarized(stew)] },
   "GET /recipes/soup": soup,
   "GET /recipes/stew": stew,
   "GET /preferences/recipe-view": { version: 0, format: "traditional" },
@@ -56,7 +56,10 @@ test("a fault in one page leaves the menu working", async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   const { user } = visit("/recipes/soup", {
     // An answer that the page cannot show.
-    "GET /recipes": inTurn({ recipes: [null] }, BASE["GET /recipes"]),
+    "GET /recipe-summaries": inTurn(
+      { recipes: [null] },
+      BASE["GET /recipe-summaries"],
+    ),
   });
   await screen.findByRole("heading", { name: "Soup" });
   await goTo("Recipes");
@@ -67,7 +70,7 @@ test("a fault in one page leaves the menu working", async () => {
   await move(() => window.history.back());
   expect(await screen.findByRole("heading", { name: "Soup" })).toBeVisible();
   await user.click(screen.getByRole("link", { name: "Recipes" }));
-  expect(await screen.findByRole("button", { name: "Soup" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
   expect(
     screen.queryByRole("heading", { name: "Something went wrong" }),
   ).toBeNull();
@@ -77,12 +80,12 @@ const OFFLINE = /Connection interrupted/;
 test("Recipes shows each of its states", async () => {
   const slow = held();
   visit("/recipes", {
-    "GET /recipes": inTurn(
+    "GET /recipe-summaries": inTurn(
       slow.route,
       refuse(500, "Out of order"),
       lost,
       { recipes: [] },
-      { recipes: [listed(soup)] },
+      { recipes: [summarized(soup)] },
       refuse(500, "Out of order again"),
     ),
   });
@@ -95,17 +98,15 @@ test("Recipes shows each of its states", async () => {
   await press("Try again");
   expect(await screen.findByText(OFFLINE)).toBeVisible();
   await press("Retry connection");
-  expect(
-    await screen.findByText("No recipes to show. Archived recipes are hidden."),
-  ).toBeVisible();
+  expect(await screen.findByText("No recipes yet")).toBeVisible();
   expect(screen.queryByText(OFFLINE)).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
   // Pressing Recipes again looks again, and a failure keeps what is on screen.
   await goTo("Recipes");
-  expect(await screen.findByRole("button", { name: "Soup" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
   await goTo("Recipes");
   expect(await screen.findByText("Out of order again")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Soup" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Soup" })).toBeVisible();
 });
 
 test("Shopping shows each of its states and names each list", async () => {
@@ -166,11 +167,11 @@ test("Shopping shows each of its states and names each list", async () => {
 
 test("a device without a connection says so", async () => {
   visit("/recipes");
-  await screen.findByRole("button", { name: "Soup" });
+  await screen.findByRole("link", { name: "Soup" });
   const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   await move(() => window.dispatchEvent(new Event("offline")));
   expect(screen.getByText(OFFLINE)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Soup" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "Soup" })).toBeVisible();
   online.mockReturnValue(true);
   await move(() => window.dispatchEvent(new Event("online")));
   expect(screen.queryByText(OFFLINE)).toBeNull();
@@ -214,7 +215,7 @@ test("a late reply stays on its page", async () => {
   await user.type(screen.getByLabelText("Title"), "!");
   expect(screen.getByLabelText("Title")).toHaveValue("Soup verde!");
   await goTo("Recipes");
-  await user.click(await screen.findByRole("button", { name: "Stew" }));
+  await user.click(await screen.findByRole("link", { name: "Stew" }));
   await screen.findByRole("heading", { name: "Stew" });
   await save.answer(recipe("soup", "Soup verde", 2));
   expect(address()).toBe("/recipes/stew");
@@ -885,10 +886,9 @@ test.each([
     expect(await screen.findByText("Loading this page…")).toBeVisible();
     expect(screen.queryByText(DEV_ONLY)).toBeNull();
     await goTo("Recipes");
-    expect(await screen.findByText("Loading your recipes…")).toBeVisible();
+    expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
     expect(screen.queryByText("⋯ Advanced import")).toBeNull();
     await slow.answer(mode);
-    expect(await screen.findByRole("button", { name: "Soup" })).toBeVisible();
     expect(!!screen.queryByText("⋯ Advanced import")).toBe(mode === dev);
     await move(() => window.history.back());
     if (mode === dev)
@@ -907,7 +907,7 @@ test("a mode that cannot load", async () => {
   expect(await screen.findByText("Your mode could not load.")).toBeVisible();
   expect(screen.queryByText(DEV_ONLY)).toBeNull();
   await goTo("Recipes");
-  expect(await screen.findByRole("button", { name: "Soup" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: "Soup" })).toBeVisible();
   expect(screen.queryByText("⋯ Advanced import")).toBeNull();
   await move(() => window.history.back());
   await screen.findByText("Your mode could not load.");
@@ -928,7 +928,7 @@ test("late replies never reach the next person", async () => {
   await user.type(await screen.findByLabelText("Username"), "bob");
   await user.type(screen.getByLabelText("Password"), "password123");
   await press("Sign in");
-  await screen.findByRole("button", { name: "Soup" });
+  await screen.findByRole("link", { name: "Soup" });
   await goTo("Settings");
   expect(await dinnerField()).toHaveValue("18:30");
   await mode.answer(dev);

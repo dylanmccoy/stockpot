@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary } from "./fixtures";
+import { devMode, openLibrary } from "./fixtures";
 
 test("refresh proposal keeps a household edit and applies only the source step change", async ({
   page,
@@ -11,6 +11,7 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
@@ -70,6 +71,7 @@ test("competing ingredient edit is resolved by keyboard on a phone", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page
     .getByLabel("Public recipe URL")
