@@ -13,6 +13,7 @@ import json
 import math
 import statistics
 import time
+from typing import Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 
@@ -290,6 +291,148 @@ def fail(connection, actor, run_id, attempt_id):
 
 
 # --- Reading --------------------------------------------------------------------
+
+# What `view` replies. These only document: a reply is sent as it was made, and nothing checks it against them
+# but tests/test_platform_u17a.py. A part that no screen reads is `dict[str, Any]`.
+class CodedMessage(TypedDict):
+    code: str
+    message: str
+
+
+class LiveSettings(TypedDict):
+    workflow: str
+    repetitions: int
+    uncached: bool
+    model_policy: Literal["default", "auto", "exact"]
+
+
+class AttemptCounts(TypedDict):
+    total: int
+    pending: int
+    active: int
+    complete: int
+    failed: int
+    cancelled: int
+
+
+class UncertainAttempt(TypedDict):
+    attempt_id: str
+    case_id: str
+    repetition: int
+    message: str
+
+
+class RequestMessage(TypedDict):
+    role: str
+    content: str
+
+
+class FrozenCase(TypedDict):
+    id: str
+    blocked: str | None
+    independent: int
+    consistency: Literal["same", "changed", "not_measured"]
+    split: str
+    input_sha256: str
+    versions: dict[str, str]
+    messages: list[RequestMessage]
+    candidates: list[dict[str, Any]]
+
+
+class LocatorSides(TypedDict):
+    agreed: list[int]
+    model_only: list[int]
+    baseline_only: list[int]
+
+
+class DraftReview(TypedDict):
+    ingredients: LocatorSides
+    steps: LocatorSides
+    conflicts: int
+
+
+class AnswerSource(TypedDict):
+    run_id: str
+    attempt_id: str
+
+
+class AttemptJob(TypedDict):
+    job_id: str
+    state: Literal["queued", "sending", "submitted", "uncertain", "needs_attention", "complete", "failed", "cancelled",
+                   "superseded"]
+    done: bool
+    cancelling: bool
+    problem: str | None
+    reason: str | None
+    remote_id: str | None
+    calls: int
+
+
+class RunAttempt(TypedDict):
+    id: str
+    case_id: str
+    repetition: int
+    state: Literal["pending", "active", "complete", "failed", "cancelled"]
+    outcome: Literal["answered", "abstained", "rejected"] | None
+    raw: str | None
+    output: dict[str, Any] | None
+    review: DraftReview | None
+    score: evaluation.RecipeScore | None
+    error: CodedMessage | None
+    cached_from: AnswerSource | None
+    job: AttemptJob | None
+    identity: dict[str, Any] | None
+    active_seconds: float | None
+    queue_seconds: float | None
+
+
+class TimeSpread(TypedDict):
+    known: int
+    unknown: int
+    median: float | None
+    p95: float | None
+
+
+class RunMeasurements(TypedDict):
+    independent: int
+    calls: int
+    failures: int
+    active: TimeSpread
+    queue: TimeSpread
+
+
+class RequestedModel(TypedDict):
+    model_policy: Literal["default", "auto", "exact"]
+    model: NotRequired[str]
+    priority: int
+
+
+class ExactVerdict(TypedDict):
+    supported: bool
+    reasons: list[CodedMessage]
+
+
+class ModelIdentity(TypedDict):
+    requested: RequestedModel
+    reported_models: list[str]
+    fingerprints: list[str]
+    executed_model: str | None
+    model_revision: str | None
+    sha256: str | None
+    exact: ExactVerdict
+
+
+class QueuedRun(TypedDict):
+    settings: LiveSettings
+    progress: AttemptCounts
+    attention: UncertainAttempt | None
+    cases: list[FrozenCase]
+    attempts: list[RunAttempt]
+    measurements: RunMeasurements
+    identity: ModelIdentity
+    splits: list[dict[str, dict[str, Any]]]
+
+
 
 def _attempts(connection, run_id):
     """Each attempt with its frozen case, its job and, for a saved answer, the original."""

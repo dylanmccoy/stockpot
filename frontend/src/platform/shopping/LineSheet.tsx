@@ -1,10 +1,10 @@
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { Card } from "../parts/Card";
 import { Sheet } from "../parts/Dialog";
 import { useKept } from "../recipes/useKept";
 import type { Edit, Edits } from "./edits";
 import { ItemPart } from "./ItemPart";
-import { headingOf, type Line } from "./lines";
+import { headingOf, titleAmong, type Line } from "./lines";
 import { useShoppingList } from "./ShoppingList";
 
 const NOTHING: Edits = {};
@@ -44,6 +44,11 @@ export function LineSheet({
   const parts = (line?.items ?? []).filter(
     ({ id }) => edits[id] || items?.some((item) => item.id === id),
   );
+  const empty = open && !!items && !parts.length;
+  // Without this it would open by itself once the food is on the list again.
+  useEffect(() => {
+    if (empty) onClose();
+  }, [empty, onClose]);
   return (
     <Sheet
       title={line ? headingOf(line.items) : ""}
@@ -51,19 +56,24 @@ export function LineSheet({
       onOpenChange={(next) => !next && onClose()}
       returnTo={returnTo}
     >
-      {parts.map(({ id }) => (
-        <ItemPart
-          key={id}
-          item={items?.find((item) => item.id === id)}
-          edit={edits[id]}
-          me={me}
-          alone={parts.length === 1}
-          onEdit={(edit) => set(id, edit)}
-          onDone={() => {
-            if (parts.length === 1) onClose();
-          }}
-        />
-      ))}
+      {parts.map((part) => {
+        const { id } = part;
+        const item = items?.find((each) => each.id === id);
+        return (
+          <ItemPart
+            key={id}
+            item={item}
+            title={titleAmong(parts, part, me)}
+            edit={edits[id]}
+            me={me}
+            alone={parts.length === 1}
+            onEdit={(edit) => set(id, edit)}
+            onDone={() => {
+              if (parts.length === 1) onClose();
+            }}
+          />
+        );
+      })}
     </Sheet>
   );
 }
@@ -88,6 +98,7 @@ export function LostEdits({
         <ItemPart
           key={id}
           item={undefined}
+          title=""
           edit={edits[id]}
           me={me}
           alone

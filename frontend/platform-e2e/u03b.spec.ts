@@ -81,6 +81,11 @@ type Tool = [name: string, address: string, shown: (page: Page) => Locator];
 const toolsOf = (recipe: string): Tool[] => [
   ["Evaluation runs", "/evaluations", (on) => heading(on, "Evaluation runs")],
   [
+    "Compare two models",
+    "/evaluations/compare",
+    (on) => heading(on, "Compare two models"),
+  ],
+  [
     "Import text",
     "/recipes/import-text",
     (on) => on.getByLabel("Recipe YAML document"),
@@ -203,7 +208,7 @@ test("Back opens the tool once dev mode is on", async ({ page, browser }) => {
       await stranger.goto("/recipes");
       await devMode(stranger);
     }
-    for (const [, address] of toolsOf(soup.id).slice(2)) {
+    for (const [, address] of toolsOf(soup.id).slice(3)) {
       await stranger.goto(address);
       await expect(heading(stranger, "Page not found")).toBeVisible();
       await expect(devOnly(stranger)).toHaveCount(0);
@@ -214,6 +219,7 @@ test("Back opens the tool once dev mode is on", async ({ page, browser }) => {
 test("Settings opens the tools in dev mode", async ({ signedInPage: page }) => {
   for (const [name, shown] of [
     ["Evaluation runs", heading(page, "Evaluation runs")],
+    ["Compare two models", heading(page, "Compare two models")],
     ["Import YAML / JSON", page.getByLabel("Recipe YAML document")],
   ] as const) {
     await settings(page).click();
