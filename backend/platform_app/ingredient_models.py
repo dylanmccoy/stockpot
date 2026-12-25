@@ -7,6 +7,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator, model_serializer
 
+from platform_app.catalog_values import plurals
 from platform_app.units import unit_info
 
 
@@ -74,7 +75,7 @@ class Amount(IngredientModel):
             matches = all(unit_info(raw, region) == unit_info(canonical, region)
                           for region in ("us_customary", "metric", "uk"))
             known = unit_info(raw, "us_customary") or unit_info(canonical, "us_customary")
-            if not canonical or (not matches if known else raw not in (canonical, canonical + "s", canonical + "es")):
+            if not canonical or (not matches if known else raw not in {canonical, *plurals(canonical)}):
                 raise ValueError("Source unit must match the normalized unit in every convention")
         if self.kind != "measured":
             if self.unit is not None or self.source_unit is not None or self.approximate:

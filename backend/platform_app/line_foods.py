@@ -8,7 +8,7 @@ import re
 from typing import NamedTuple
 
 from platform_app.catalog_values import key
-from platform_app.ingredient_parser import INFORMAL, NUMBER, PREPS, SO_MUCH
+from platform_app.ingredient_parser import A_LENGTH, HOW, INFORMAL, NUMBER, PREPS, SO_MUCH
 from platform_app.units import unit_info
 
 
@@ -28,6 +28,7 @@ class Asked(NamedTuple):
     may_mean: tuple[str, ...] = ()  # Without a name: what it could be. It is proven only when all are one food.
     canned: bool = False
     unless: tuple[str, ...] = ()  # It may be one of these instead, if there is such a food.
+    drained: bool = False  # It may come from a can, so it is no fresh food that is also sold in one.
 
 
 CANNED = ("canned", "tinned")
@@ -42,7 +43,9 @@ SHAKEN = re.compile(rf"(?:(?:an?|few|some|several|good|generous)\s+)*(?:{'|'.joi
 MADE_INTO = (*CANNED, "jarred", "dried", "ground", "powdered", "evaporated", "condensed", "smoked", "pickled")
 ANOTHER_FOOD = re.compile(rf"(?<!\w)(?:{'|'.join(MADE_INTO)})(?!\w)")
 # A part after a comma that says only the form. "Patted dry" and "thawed if frozen" say something else.
-FORM = re.compile(rf"(?:(?:freshly|finely|coarsely)\s+)?({'|'.join(MADE_INTO)}|dry|frozen|fresh|whole)")
+FORM = re.compile(rf"(?:(?:freshly|finely|coarsely)\s+)?({'|'.join(MADE_INTO)}|dry|frozen|fresh|whole)|very\s+(fresh)")
+# Beside "drained" these say no more about a food. "Seeded and drained" tomatoes are fresh ones.
+DRAINED = frozenset({"drain", "drained", "rinsed", "well", "and", *PREPS, *HOW, *PREPS.values()})
 # Words after a comma that leave the food as it is. Any other word may make it another food, as "white" does in
 # "pepper, white" and "gluten-free" in "flour, gluten-free".
 SAME_FOOD = frozenset(
@@ -146,7 +149,7 @@ def _shared_first(choices, place):
 
 def _same_food(note, counted):
     """Whether words after a comma leave the food as it is. Of a counted one, as in "1 lemon, juice only", a part does."""
-    if note.startswith("or ") and SO_MUCH.match(note, 3):
+    if A_LENGTH.fullmatch(note) or note.startswith("or ") and SO_MUCH.match(note, 3):
         return True
     words = note.split()
     if not counted and not PARTS.isdisjoint(words) and WHAT_BECOMES_OF_THEM.isdisjoint(words):
@@ -190,18 +193,23 @@ def asks_for(reading, requirement, position):
     kind, unit = amount["kind"], key((amount["sum"][0] if amount.get("sum") else amount).get("unit") or "")
     name = wanted = key(choice["food"])
     # The backup reader calls "peeled" a preparation of plum tomatoes. It still names the food here, as when nobody read it.
-    done = [word for word in preparation if word not in PREPS.values()]
+    done = [re.sub(" or ", " and ", word) for word in preparation if word not in PREPS.values()]  # "Shredded or julienned"
     notes = [key(note) for note in [*(reading.get("unresolved") or []), *done]]
     notes = [note for note in notes if not (name.endswith("salt") and ITS_PEPPER.fullmatch(note))]
     # Words that nothing read may be about any choice of the line.
     alone = len(reading["requirements"]) == len(reading["requirements"][0]["choices"]) == 1
-    ask = Asked(wanted, name, choice.get("form_constraint"), (), unless=_shared_first(choices, place))
+    counted = kind == "measured" and unit in ("", "unit")
+    drained = not counted and any(not {"drain", "drained"}.isdisjoint(words := note.split()) and DRAINED.issuperset(words)
+                                  for note in [*notes, *map(key, preparation)])
+    ask = Asked(wanted, name, choice.get("form_constraint"), (), unless=_shared_first(choices, place), drained=drained)
 
-    forms = [form[1] for note in notes if alone and (form := FORM.fullmatch(note))]
+    said_forms = [form[1] or form[2] for note in notes if (form := FORM.fullmatch(note))]
+    # After several foods, "fresh" says it at least of the last one, as in "flour or breadcrumbs, fresh".
+    last = (requirement, position) == (len(reading["requirements"]) - 1, len(reading["requirements"][-1]["choices"]) - 1)
+    forms = said_forms if alone else ["fresh"] if last and "fresh" in said_forms else []
     said = [note for note in notes if not (alone and FORM.fullmatch(note))
             and not (kind == "unspecified" and CONTAINER_AFTER.fullmatch(note))]
     # What may name another food, as "white" in "pepper, white". Two such words, or two foods they may be about, prove none.
-    counted = kind == "measured" and unit in ("", "unit")
     kinds = [note for note in said if not _same_food(ANOTHER_FOOD.sub("", note), counted)]
     if len(kinds) > 1 or kinds and not alone:
         return ask

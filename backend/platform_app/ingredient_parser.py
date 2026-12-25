@@ -4,10 +4,12 @@ from fractions import Fraction
 import re
 import unicodedata
 
+from platform_app.catalog_values import same_but_for_number
 from platform_app.ingredient_models import Amount, Choice, Interpretation, Requirement
-from platform_app.units import unit_info
+from platform_app.purposes import PURPOSE
+from platform_app.units import ALIASES, unit_info
 
-VERSION = "ingredient-rules-9"
+VERSION = "ingredient-rules-10"
 # Written where a page could not be read. It may hide a number, so nothing beside it is exact.
 UNREADABLE = "[unreadable]"
 GLYPHS = {"½": "1/2", "¼": "1/4", "¾": "3/4", "⅓": "1/3", "⅔": "2/3", "⅛": "1/8"}
@@ -34,6 +36,18 @@ UNITS = {
 COUNTED = {"bag": "bags", "bulb": "bulbs", "bunch": "bunches", "handful": "handfuls", "head": "heads", "jar": "jars",
            "knob": "knobs", "package": "packages", "pinch": "pinches", "sprig": "sprigs", "stalk": "stalks",
            "stick": "sticks"}
+# Units that only an ingredient line may use. In a step, "180 C" is a temperature and "4 pieces" is no amount of food.
+# T and t are left out: a page that lost its capitals would turn a tablespoon into a teaspoon.
+SHORT = {word: ALIASES[word] for word in "c tb tbsps tsps pt pts qt qts gal gals doz gr gm gms".split()}
+LINE_UNITS = {**UNITS, **SHORT}
+LINE_COUNTED = {**COUNTED, "bottle": "bottles", "branch": "branches", "carton": "cartons", "container": "containers", "dash": "dashes",
+                "dessertspoon": "dessertspoons", "drop": "drops", "ear": "ears", "envelope": "envelopes", "leaf": "leaves",
+                "loaf": "loaves", "packet": "packets", "piece": "pieces", "pod": "pods", "punnet": "punnets", "rasher": "rashers",
+                "rib": "ribs", "sachet": "sachets", "scoop": "scoops", "sheet": "sheets", "splash": "splashes", "stem": "stems",
+                "strip": "strips", "tub": "tubs"}
+SHORT_COUNTED = {"pkg": "package", "pkgs": "packages"}
+# One of these may begin the name of a food, as in "1 drop cookie dough", "1 sheet cake" and "1 strip steak". "Of" proves the unit.
+NEEDS_OF = frozenset("bottle drop leaf loaf pod rib sheet stem strip".split())
 PREPS = {"minced": "mince", "chopped": "chop", "diced": "dice", "drained": "drain",
          "sliced": "slice", "grated": "grate", "beaten": "beat"}
 # Words that may stand beside one of these before a food, as in "finely chopped onion" or "peeled and diced carrots".
@@ -48,12 +62,19 @@ DESCRIPTIONS = frozenset(
 
 # Measures nobody can convert, as in "a splash of milk".
 INFORMAL = frozenset("dab dash dollop drizzle drop drops glug smidgen splash sprinkle squeeze".split())
+# Without a number, one of these is one: "sprig thyme" and "dash of hot sauce". The other units need "of" for that.
+ONE_ALONE = frozenset("bunch dash handful pinch splash sprig".split())
 # One food, though "and" is in its name.
-JOINED_NAMES = re.compile(r"(?<!\w)(?:half (?:and|&) half|mac(?:aroni)? (?:and|&) cheese|pork (?:and|&) beans)(?!\w)", re.I)
+JOINED_NAMES = re.compile(r"(?<!\w)(?:half(?:-and-| (?:and|&) )half|mac(?:aroni)? (?:and|&) cheese|pork (?:and|&) beans)(?!\w)", re.I)
+# A number inside the name of a food, as in "10x sugar", "2% milk" and "five-spice powder".
+NUMBERED_NAMES = re.compile(r"(?<!\w)(?:\d+x|\d+(?:\.\d+)?%|two percent|(?:five|seven|nine|twelve|5|7|9|12)[ -](?:spice|grain|bean))(?!\w)", re.I)
 # "peeled", "finely" and "skin-on" describe a food. "Seed", "seaweed" and "jelly" are foods.
 _DESCRIBES = re.compile(r"(?:(?<!e)ed|-(?:in|on|off|free))$")
 _DESCRIBING = {*DESCRIPTIONS, *PREPS, "pureed", "cut", "dry", "cold", "warm", "hot", "crisp", "thin", "thick", "lean",
                "leaves", "stems", "stalks", "tops", "tender", "torn", "simmering", "finely", "thinly", "thickly", "roughly", "coarsely", "lightly", "freshly"}
+# The part of a food, or a unit. By itself, as in "plus 2 tbsp juice", it does not say of which food.
+NOT_BY_ITSELF = frozenset([*"""brine drippings fat flesh juice liquid peel pulp rind seeds slices wedges yolk yolks white whites zest""".split(),
+                           *UNITS, *LINE_COUNTED, *LINE_COUNTED.values(), *INFORMAL])
 # No food starts with these, as in "1 cup milk or enough to cover" or "2 apples and 2 to serve".
 NOT_A_FOOD = re.compile(r"(?:to|as|at|on|for|more|less|additional|thereabouts|enough|until|if|use|set|none|omit|skip|leave|not|slightly|possibly"
                         r"|whatever|any|cut(?=\s+(?:in|into|up|to|on|crosswise|lengthwise|\d+)\b|\s*$)|extra(?=\s+(?:for|to|if|as)\b|\s*$))\b", re.I)
@@ -68,8 +89,8 @@ SPELLED = re.compile(rf"^(?:(?P<half>half(?:\s+an?)?)|(?P<one>an?)|(?P<low>{'|'.
                      rf"(?:\s+to\s+(?P<high>{'|'.join(WORDS)}))?)\s+(?P<rest>.+)$", re.I | re.S)
 DASH = "[–—‐‑‒−-]"
 _MEASURE = (r"(?:(?:us|uk|metric|imperial)\s+)?(?:fl(?:uid)?\.?\s*)?(?:"
-            + "|".join(word for word, unit in UNITS.items() if (unit_info(unit, "us_customary") or ("", ""))[1] in ("mass", "volume")) + ")")
-_UNIT = "|".join([_MEASURE, *UNITS, *COUNTED, *COUNTED.values()])
+            + "|".join(word for word, unit in LINE_UNITS.items() if (unit_info(unit, "us_customary") or ("", ""))[1] in ("mass", "volume")) + ")")
+_UNIT = "|".join([_MEASURE, *LINE_UNITS, *COUNTED, *COUNTED.values()])
 # Numbers with no word between them, as in "1⅜" or "1 to 2".
 _FIGURES = rf"(?:[\d\s./⁄∕¹²³⁰-⁹₀-₉⅐-⅞]|(?:{DASH}|\bto\b)(?!\s*[a-z]))"
 _PACKAGE = "(?:can|jar|package|pack|packet|bag|block|bottle|tin|envelope|carton|container|tub|stick|box|pouch)"
@@ -91,7 +112,7 @@ AND_FRACTION = _before(rf"(^|\b(?:about|approximately|and)\s+|&\s*)(\d+)\s+(?:an
 # What is left when only part of a number was read, as in "2% milk", "12-ounce bag chips", "1 / 2 cups" or "1 and a half cups".
 REST = [re.compile(rf"%|{DASH}{_MEASURE}(?!\w)", re.I), _before(rf"(?:[/⁄∕¹²³⁰-⁹]|{DASH}(?=\s*\d)|\.\s+(?=\d))"),
         _before(rf"(?:and|&|to)\s+(?:(?:an?|half|third|quarter|{'|'.join(WORDS)})\s+)*")]
-SECOND_MEASURE = re.compile(rf"({NUMBER})[\s-]*(fl(?:uid)?\.?\s*)?({'|'.join(UNITS)})(?!\w|-)", re.I)
+SECOND_MEASURE = re.compile(rf"({NUMBER})[\s-]*(fl(?:uid)?\.?\s*)?({'|'.join(LINE_UNITS)})(?!\w|-)", re.I)
 # Units that a cook adds together, as in "1 lb 4 oz".
 SYSTEMS = ({"lb", "oz"}, {"kg", "g"}, {"l", "ml"}, {"gallon", "quart", "pint", "cup", "fl oz", "tbsp", "tsp"})
 # Many countries write "1.000 g" for a thousand.
@@ -114,6 +135,31 @@ SEASONINGS = re.compile(rf"({SEASONING})\s+(?:and|&)\s+({SEASONING})(\s+to\s+tas
 # Signs of a second amount or food, as in "a pound and a half of beef" or "1 bag of 6 lemons".
 ANOTHER = re.compile(rf"\b(?:and|with|minus|less|per|apiece|half|an?|{'|'.join(WORDS)})\b|[&/\d]", re.I)
 JOINED = re.compile(r",?\s+(?:and|&)\s+", re.I)
+FURTHER = re.compile(r",\s*plus\s+", re.I)
+# "For the topping" and "and more for dusting" say why, and name no food.
+WHAT_FOR = re.compile(rf"(?P<food>.*?[^\s,])\s+(?P<purpose>(?:(?:and|plus|with)\s+(?:some\s+)?(?:more|extra)\s+)?{PURPOSE})", re.I | re.S)
+# How full the cup is. It leaves the food as it is, and so does the warmth of butter.
+PACKED = re.compile(r"((?:(?:firmly|gently|lightly|loosely|tightly|well)[\s-]+)?packed|melted|softened)\s+(?=\S)", re.I)
+# Two ways to cut one food, as in "shredded or julienned carrots", or two sizes of it. "Dried or fresh" may be two foods.
+_WAY = rf"(?:(?:{'|'.join(HOW)})\s+)?(?:chopped|crumbled|cubed|diced|grated|halved|julienned|minced|quartered|shaved|shredded|sliced|slivered|torn)"
+_SIZE = r"(?:small|medium|large|extra[\s-]large|jumbo)"
+EITHER_WAY = re.compile(rf"(?<!\S)(?:{_WAY}\s+or\s+{_WAY}|(?P<size>{_SIZE}\s+or\s+{_SIZE}))(?=\s+[^\W\d])(?!\s+or\b)", re.I)
+EITHER_WAY_AFTER = re.compile(rf"(?<=,)\s*{_WAY}\s+or\s+{_WAY}\s*(?=,|$)", re.I)
+HELD = "\0"  # Stands for each space of such a phrase, so that it is one word and nothing splits it.
+# "9-inch pie crust": how long or thick a food is, never how many. Two measures may say the same, as in "5cm/2in piece".
+_LENGTH = rf"{NUMBER}(?:\s*(?:{DASH}|to\b)\s*{NUMBER})?[\s-]*(?:inch(?:es)?(?!\w)|in(?!\w)\.?|cm(?!\w)|mm(?!\w)|\"|”|″)"
+_LONG = rf"{_LENGTH}(?:\s*/\s*{_LENGTH})?(?:[\s-]*(?:thick|long|wide|square|round|diameter)(?!\w))?"
+_CUTS = r"(?:chunks|cubes|fingers|knobs|lengths|pieces|rounds|slabs|slices|sprigs|squares|stalks|sticks|strips|wedges|branch|chunk|cube|length|section|square)"
+_LENGTH_AND_CUT = rf"(?:about\s+)?{_LONG}(?:[\s-]+(?:thick\s+)?{_CUTS}(?!\w))?"
+A_LENGTH = re.compile(_LENGTH_AND_CUT, re.I)
+LENGTH_FIRST = re.compile(rf"(?P<length>{_LENGTH_AND_CUT})[\s-]*(?:of\s+)?(?P<food>(?!of\b)\S.*)", re.I | re.S)
+_ONE_CUT = re.compile(r"(?:knob|piece|slice|sprig|stalk|stick|strip)\s+(?:of\s+)?[^\W\d]", re.I)
+# Named by itself, one of these is one. "2-inch ginger" is not one ginger.
+_ONE_THING = re.compile(r"(?:[^\W\d]+(?:-[^\W\d]+)*\s+)*(?:baguette|cake|crust|pita|shell|stick|tortilla)", re.I)
+# What a weight may come in without making another food of it. Jars, and cans of anything but these, do ([B12-D1]).
+_HOLDER = frozenset("bag box carton container pack package pouch punnet tub".split())
+_SAME_IN_A_TIN = re.compile(r"(?:(?:black|borlotti|butter|cannellini|garbanzo|haricot|(?:red\s+)?kidney|pinto|white)\s+beans|chick\s?peas"
+                            r"|(?:(?:brown|green)\s+)?lentils|sweet\s?corn|corn)", re.I)
 # Words that make an alternative too unlike the first food to take its amount, as in "broth or bouillon cubes".
 FORMS = frozenset("dried dry powder powdered cube cubes bouillon spray paste concentrate extract granules granulated ground "
                   "flake flakes instant base canned packet packets stevia sweetener".split())
@@ -166,6 +212,15 @@ def _prepared_first(tokens):
     return end if end > 1 and not PREPS.keys().isdisjoint(words[:end]) else int(bool(words) and words[0] in PREPS)
 
 
+def _take_packed(tokens, amount, noted):
+    """The words of a food without "packed", "melted" or "softened" before it, which go to `noted`."""
+    said = PACKED.match(" ".join(tokens)) if amount and amount.kind == "measured" and amount.unit else None
+    if not said or tokens[len(said[0].split())].casefold() in ("and", "or", "&") or not names_food(" ".join(tokens)[said.end():]):
+        return tokens
+    noted.append(" ".join(said[1].casefold().split()))
+    return " ".join(tokens)[said.end():].split()
+
+
 class PartRead(ValueError):
     """The number read is only part of an amount."""
 
@@ -195,7 +250,7 @@ def _leading(text):
 def _goes_on(amount, rest):
     """Whether a smaller measure after an amount may belong to it, as in "1 lb 4 oz beef"."""
     second = SECOND_MEASURE.match(rest)
-    unit = second and ("fl oz" if second[2] else UNITS[second[3].casefold()])
+    unit = second and ("fl oz" if second[2] else LINE_UNITS[second[3].casefold()])
     if not second or not any({unit, amount.unit} <= system for system in SYSTEMS):
         return False
     one, part = (Fraction((unit_info(name, "us_customary") or ("", "", 0))[2]) for name in (amount.unit, unit))
@@ -207,14 +262,53 @@ def _counted(word, several):
     return next((unit for unit, plural in COUNTED.items() if word == (plural if several else unit)), None)
 
 
+def _unit_at(words, several):
+    """The unit that the first of these words is, when it agrees with its number and the next words are a food."""
+    word, rest = words[0].casefold().rstrip("."), " ".join(words[1:])
+    word = SHORT_COUNTED.get(word, word)
+    of = bool(rest) and words[1].casefold() == "of"
+    unit = next((unit for unit, plural in LINE_COUNTED.items() if word == (plural if several else unit)), None)
+    if not unit or unit in NEEDS_OF and not several and not of:
+        return None
+    left = NUMBERED_NAMES.sub("", JOINED_NAMES.sub("", rest))
+    if ANOTHER.search(left):
+        # A bag holds its peas and carrots together. "2 sprigs thyme and rosemary" may be two of each.
+        both = re.fullmatch(r"(?:of\s+)?([^\W\d][^\d,&/]*?)\s+(?:and|&|with)\s+([^\W\d][^\d,&/]*)", left, re.I)
+        if unit not in ("bag", "jar", "package") or not both or any(ANOTHER.search(food) or not names_food(food) for food in both.groups()):
+            return None
+    return unit
+
+
+def _unit_after(tokens, several):
+    """The unit behind its food, as in "3 rosemary sprigs". "Beef ribs" are a food, and "parsley stalks" a part of one."""
+    if len(tokens) < 2:
+        return None
+    word = tokens[-1].casefold()
+    unit = next((unit for unit in ("bulb", "rib", "sprig", "stalk") if word == (COUNTED.get(unit, "ribs") if several else unit)), None)
+    food = tokens[_prepared_first(tokens):-1]
+    if (not unit or not food or unit in ("rib", "stalk") and food[-1].casefold() not in ("celery", "lemongrass") or not names_food(" ".join(food))
+            or not all(re.fullmatch(r"[^\W\d]+(?:-[^\W\d]+)*", each) for each in food) or ANOTHER.search(" ".join(food))
+            or any(re.fullmatch(rf"{_PACKAGE}e?s?", each, re.I) for each in food)):
+        return None
+    return unit
+
+
+def _one_alone(text):
+    """Whether a measure without a number begins this text, so that it is one, as in "dash of hot sauce"."""
+    said = re.match(r"(?:(?:small|medium|large)\s+)?(\w+)\s+(of\s+)?\S", text, re.I)
+    word = said[1].casefold() if said else ""
+    return bool(word in ONE_ALONE or said and said[2] and word in LINE_COUNTED) and not (
+        ANOTHER.search(text.split(",")[0]) or re.search(r"\s(?:to\s+taste|as\s+needed)\b", text, re.I))
+
+
 def _in_digits(text):
     """Write a spelled amount in digits, if what follows proves that it is one.
 
     A unit does, as in "two cups flour". So does one plain food, as in "two large eggs". Anything
     else stays as written, because "five spice powder" and "two percent milk" are names.
     """
-    if re.match(r"(?:(?:small|medium|large)\s+)?(?:pinch|handful)\s+\S", text, re.I):
-        return text if ANOTHER.search(text.split(",")[0]) else "1 " + text
+    if _one_alone(text):
+        return "1 " + text
     said = SPELLED.match(text)
     if not said:
         return text
@@ -230,7 +324,7 @@ def _in_digits(text):
     sized = re.match(rf"\(?\s*\d+(?:\.\d+)?[\s-]*{SIZE_UNIT}\s*\)?\s*{CONTAINER}\s", said["rest"], re.I)
     if ANOTHER.search(said["rest"].split(",")[0], sized.end() if sized else 0) or re.match(r"pounds? cakes?\b", " ".join(named)):
         return text
-    if (sized or unit in UNITS or _counted(unit, several)
+    if (sized or unit in UNITS or measured and _unit_at([unit, *measured[1:]], several)
             or (article and len(named) == 1 and named[0].isalpha() and plural == several)
             or named == ["garlic", "cloves" if several else "clove"]):
         return f"{number} {said['rest']}"
@@ -246,9 +340,15 @@ def _or_so(parts):
     if len(parts) < 2:
         return False
     parts = [HEDGE.sub("", part.strip(" ,")) for part in parts]
-    spelled = [_in_digits(part) != part for part in parts]
+    spelled = [not _one_alone(part) and _in_digits(part) != part for part in parts]
     return (spelled[0] and not all(spelled)) or any(
         part.split(",")[0].strip().casefold() in {*WORDS, "so", "more"} for part in parts)
+
+
+def _measured_food(choice):
+    """Whether this part of a line states an amount and a whole food of its own. "2 slices" and "2 tbsp juice" do not."""
+    return bool(choice and choice.amount.kind == "measured" and choice.food[0].isalpha() and names_food(choice.food)
+                and not re.search(r"\d|\b(?:per|apiece|reserved)\b", choice.food, re.I) and choice.food.casefold() not in NOT_BY_ITSELF)
 
 
 def _each_measured(text):
@@ -268,11 +368,74 @@ def _each_measured(text):
             choice = _choice(named)
         except PartRead:
             return None
-        if (not choice or choice.amount.kind != "measured" or not choice.food[0].isalpha()
-                or not names_food(choice.food) or re.search(r"\d|\b(?:per|apiece|reserved)\b", choice.food, re.I)
-                or any(ANOTHER.search(segment) for segment in rest)):
+        if not _measured_food(choice) or any(ANOTHER.search(segment) for segment in rest):
             return None
     return parts
+
+
+def _further(text):
+    """What ", plus" adds, when every part has an amount and a food of its own: the parts, or one food with a sum.
+
+    "Plus 2 tbsp for dusting" and "plus wedges" stay as they are, and so does a food that may be the first one under
+    another name, as in "plus 15 g butter" after unsalted butter.
+    """
+    parts = FURTHER.split(text)
+    if len(parts) < 2 or re.search(r"\bor\b|[()]", text, re.I):
+        return None
+    choices = []
+    for part in parts:
+        named, *rest = part.split(",")
+        if any(segment.strip().casefold() not in PREPS for segment in rest):
+            return None
+        try:
+            choice = _choice(part) or (_choice(f"{part} {choices[0].food}") if choices and not rest else None)
+        except (PartRead, ValueError):
+            return None
+        if (not _measured_food(choice) or choice.amount.sum or choice.package
+                or re.search(r"\b(?:for|from|if|in|into|of|on|that|the|to|until)\b", choice.food, re.I)
+                or ANOTHER.search(JOINED_NAMES.sub("", choice.food))):
+            return None
+        choices.append(choice)
+    first, *others = choices
+    kinds = [unit_info(choice.amount.unit, "us_customary") for choice in choices]
+    if all(same_but_for_number(first.food.casefold(), other.food.casefold()) for other in others):
+        alike = all((other.preparation, other.size, other.purpose) == (first.preparation, first.size, None) for other in others)
+        if not alike or first.purpose or not all(kinds) or len({kind[1] for kind in kinds if kind}) != 1 or kinds[0][1] == "count":
+            return None
+        return first.model_copy(update={"amount": Amount(sum=[choice.amount for choice in choices])})
+    names = [{re.sub(r"(?:(?<=o)es|s)$", "", word) for word in choice.food.casefold().split()} for choice in choices]
+    if any(one <= other for n, one in enumerate(names) for m, other in enumerate(names) if n != m) or not all(
+            other.amount.unit for other in others):
+        return None
+    return parts
+
+
+def _hold_either(text):
+    """Make one word of "shredded or julienned" before a food, or after its comma, so that it is no choice of foods."""
+    def held(said):
+        return re.sub(r"\s+", HELD, said[0].strip())
+    found = EITHER_WAY.search(text)
+    if found:
+        before = text[:found.start()].strip()
+        try:
+            amount = _choice(before + " ingredient") if before else None
+        except ValueError:
+            return text
+        plain = not before or amount and amount == Choice(food="ingredient", amount=amount.amount)
+        if plain and not (found["size"] and (not amount or amount.amount.unit)):
+            text = text[:found.start()] + held(found) + text[found.end():]
+    return EITHER_WAY_AFTER.sub(lambda said: " " + held(said), text)
+
+
+def _without_length(part):
+    """A part that begins with a length, as the words of that length and the rest, with "1" where it is one piece."""
+    said = LENGTH_FIRST.fullmatch(part.strip(" ,"))
+    if not said or not said["food"][0].isalpha():  # `_choice` reads nothing that begins with a length.
+        return None, part
+    food = said["food"]
+    whole = not re.search(rf"{_CUTS}$", said["length"], re.I)
+    one = _ONE_CUT.match(food) or whole and _ONE_THING.fullmatch(food.split(",")[0].strip())
+    return " ".join(said["length"].split()), f"1 {food}" if one else food
 
 
 def _share_amount(choices):
@@ -297,6 +460,15 @@ def _share_amount(choices):
 
 def _choice(text) -> Choice | None:
     text = text.strip(" ,")
+    if LENGTH_FIRST.fullmatch(text):
+        return None
+    head, comma, tail = text.partition(",")
+    what_for = WHAT_FOR.fullmatch(head.rstrip())
+    if what_for and names_food(what_for["food"]):
+        choice = _choice(what_for["food"] + comma + tail)
+        if choice:
+            choice.purpose = " ".join(what_for["purpose"].split())
+        return choice
     approximate = bool(HEDGE.match(text))
     text = HEDGE.sub("", text)
     if re.search(r"\s*\+\s*|\s+plus\s+", text, re.I):
@@ -342,6 +514,8 @@ def _choice(text) -> Choice | None:
             raise PartRead
     parts = [p.strip() for p in text.split(",")]
     text = parts[0]
+    either = [p.replace(HELD, " ") for p in parts[1:] if HELD in p]
+    parts = [p for p in parts if HELD not in p or p is parts[0]]
     preparation = [PREPS[p.casefold()] for p in parts[1:] if p.casefold() in PREPS]
     if len(preparation) != len(parts[1:]):
         return None
@@ -355,8 +529,8 @@ def _choice(text) -> Choice | None:
     tokens = text.split()
     if not amount and len(tokens) >= 4 and tokens[0].casefold() in ("small", "medium", "large") and tokens[1].casefold() in ("wineglass", "handful", "pinch") and tokens[2].casefold() == "of":
         amount = Amount(value="1")
-    if amount and tokens and tokens[0].casefold() in ("small", "medium", "large"):
-        size = tokens.pop(0).casefold()
+    if amount and tokens and (tokens[0].casefold() in ("small", "medium", "large") or HELD in tokens[0] and re.match(_SIZE, tokens[0], re.I)):
+        size = tokens.pop(0).casefold().replace(HELD, " ")
     if amount and amount.kind != "measured" and tokens and tokens[0].casefold().rstrip(".") in UNITS:
         return None
     if amount and amount.kind == "measured":
@@ -374,21 +548,32 @@ def _choice(text) -> Choice | None:
                 if tokens and tokens[0].casefold() == "of":
                     tokens.pop(0)
                 break
-    if amount and amount.kind == "measured" and not amount.unit and tokens and tokens[0].casefold().rstrip(".") in UNITS:
+    word = tokens[0].casefold().rstrip(".") if tokens else ""
+    # "2 c. à soupe" is no cup.
+    short = word in SHORT and len(tokens) > 1 and re.match(r"of$|[^\W\d]{3}", tokens[1], re.I)
+    if amount and amount.kind == "measured" and not amount.unit and (word in UNITS or short):
         original_unit = tokens.pop(0).rstrip(".")
-        unit = UNITS[original_unit.casefold()]
+        unit = LINE_UNITS[word]
         amount.unit = unit
         if original_unit != unit:
             amount.source_unit = original_unit
         if tokens and tokens[0].casefold() == "of":
             tokens.pop(0)
+        food = " ".join(tokens[2:] if [t.casefold() for t in tokens[1:2]] == ["of"] else tokens[1:])
+        if (len(tokens) > 1 and food and unit in ("g", "kg", "oz", "lb", "ml", "l") and not ANOTHER.search(food)
+                and (tokens[0].casefold() in _HOLDER or tokens[0].casefold() in ("tin", "can") and _SAME_IN_A_TIN.fullmatch(food))):
+            tokens = food.split()
     if amount and amount.kind == "measured" and not amount.unit and len(tokens) > 1:
-        unit = _counted(tokens[0].casefold(), Fraction(amount.value or amount.max or 1) > 1)
-        if unit and not ANOTHER.search(" ".join(tokens[1:])):
+        several = Fraction(amount.value or amount.max or 1) > 1
+        unit = _unit_at(tokens, several)
+        if unit:
             written = tokens.pop(0)
-            amount.unit, amount.source_unit = unit, written if written != unit else None
+            amount.unit, amount.source_unit = unit, written if written != unit and written.casefold().rstrip(".") not in SHORT_COUNTED else None
             if len(tokens) > 1 and tokens[0].casefold() == "of":
                 tokens.pop(0)
+        elif unit := _unit_after(tokens, several):
+            written = tokens.pop()
+            amount.unit, amount.source_unit = unit, written if written != unit else None
     if (amount and amount.kind == "measured" and not amount.unit and len(tokens) > 1
             and [t.casefold() for t in tokens[-2:]] in (["garlic", "clove"], ["garlic", "cloves"])
             and all(t.casefold() in DESCRIPTIONS for t in tokens[_prepared_first(tokens):-2])):
@@ -397,15 +582,20 @@ def _choice(text) -> Choice | None:
         amount.unit, amount.source_unit = "clove", tokens.pop()
     if amount and amount.kind == "measured" and (REST[2].match(" ".join(tokens)) or _goes_on(amount, " ".join(tokens))):
         raise PartRead
+    noted = []  # What is done to the food without a word about when.
+    if HELD in (tokens or [""])[0]:
+        noted.append(tokens.pop(0).replace(HELD, " "))
+    tokens = _take_packed(tokens, amount, noted)
     before = _prepared_first(tokens)
     after_preparation = list(preparation)
     if before:
         done = " ".join(tokens[:before]).casefold()
         preparation.insert(0, PREPS.get(done, done))
-        tokens = tokens[before:]
-    stages = ([preparation[0] + " before measuring"] if before else []) + [
+        tokens = _take_packed(tokens[before:], amount, noted)
+    preparation = [*noted, *preparation, *either]
+    stages = ([preparation[len(noted)] + " before measuring"] if before else []) + [
         p + " after measuring" for p in after_preparation]
-    food = " ".join(tokens).strip()
+    food = " ".join(tokens).replace(HELD, " ").strip()
     if not food or len(food) > 300 or re.search(r"[()×=]|\b(?:or|each|divided)\b", food, re.I):
         return None
     return Choice(food=food, amount=amount or Amount(kind="unspecified"), package=package, size=size, preparation=preparation,
@@ -436,6 +626,7 @@ def _interpret(text: str) -> Interpretation:
         if plain and plain.amount.kind == "unspecified" and (
                 SEASONINGS.fullmatch(seasoned[1]) or not ANOTHER.search(seasoned[1])):
             working = f"{seasoned[1]} {seasoned[2]}"
+    working = _hold_either(working)
     seasonings = SEASONINGS.fullmatch(working)
     each = re.fullmatch(rf"({NUMBER})\s+(\w+)\s+each\s+(.+)", _leading(working), re.I)
     requirements = []
@@ -444,6 +635,10 @@ def _interpret(text: str) -> Interpretation:
         alternatives = [[chunk] for chunk in chunks]
     elif not (optional or divided) and (joined := _each_measured(working)):
         alternatives = [[part] for part in joined]
+    elif not (optional or divided) and (further := _further(working)):
+        if isinstance(further, Choice):
+            return Interpretation(requirements=[Requirement(choices=[further])])
+        alternatives = [[part] for part in further]
     elif seasonings:
         alternatives = [[seasonings[1] + (seasonings[3] or "")], [seasonings[2] + (seasonings[3] or "")]]
     elif re.search(r"\b(?:salt|pepper)\s+(?:and|&)\s+(?:salt|pepper)\b", working, re.I):
@@ -460,10 +655,12 @@ def _interpret(text: str) -> Interpretation:
         parts = [part for n, part in enumerate(parts) if not n or not SO_MUCH.match(part)]
         cleaned_parts = []
         for part in parts:
+            length, part = _without_length(part)
+            unresolved.extend([length] if length else [])
             segments = part.strip(" ,").split(",")
             known = [segments[0]]
             for segment in segments[1:]:
-                if segment.strip().casefold() in PREPS:
+                if segment.strip().casefold() in PREPS or HELD in segment:
                     known.append(segment)
                 elif segment.strip():
                     unresolved.append(segment.strip())
