@@ -3,13 +3,13 @@ from datetime import datetime, timezone
 import hashlib
 
 from pydantic import BaseModel, ConfigDict, Field
-from typing import Literal
+from typing import Literal, TypedDict
 
 from platform_app import food_redirects
 from platform_app.catalog import visible
 from platform_app.persistence import encode, execute, uid
 from platform_app.stale import stale_edit
-from platform_app.stock import Mode, Mutation, balances, setting, tracking_preferences
+from platform_app.stock import Mode, Mutation, Origin, balances, setting, tracking_preferences
 
 
 class SettingChange(Mutation):
@@ -24,6 +24,29 @@ class Preview(BaseModel):
     scope: Literal["food", "category"]
     target: str = Field(min_length=1, max_length=128)
     mode: Mode | None
+
+
+class AffectedFood(TypedDict):
+    id: str
+    name: str
+    mode: Mode
+    next_mode: Mode
+    origin: Origin
+    overridden: bool
+    balance_count: int
+
+
+class TrackingPreview(TypedDict):
+    preview_digest: str
+    current: Mode | None
+    affected: list[AffectedFood]
+
+
+class TrackingChanged(TypedDict):
+    id: str
+    scope: Literal["food", "category"]
+    mode: Mode | None
+    alternatives: list[str]
 
 
 def preview(c, h, p):

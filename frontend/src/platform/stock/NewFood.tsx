@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Reply } from "../api";
+import type { Body, Reply } from "../api";
 import { foodTitle } from "../Catalog";
 import { Button } from "../parts/Button";
 import { Input, Select } from "../parts/Field";
@@ -10,6 +10,7 @@ import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import type { Kind } from "./useStock";
 
 type Found = Reply<"FoundFood">;
+type Keyed = { operation_id: string };
 /** Kept until the food is there, so a reload or a lost reply never makes a second one. */
 type Form = {
   name: string;
@@ -39,7 +40,7 @@ export type OpenFound = (
  */
 export function useNewFood(onOpen: OpenFound) {
   const { read, write, run, busy, error, setError } = usePanelRequest();
-  const { shown, change, latest } = useKept("new-food", NO_FORM);
+  const { shown, change, keep, latest, refresh } = useKept("new-food", NO_FORM);
   const { form } = shown;
   const edit = (next: Partial<Form>) =>
     change(({ form }) => ({ form: form && { ...form, ...next } }));
@@ -106,11 +107,25 @@ export function useNewFood(onOpen: OpenFound) {
                 operation_id: sent,
                 name,
                 category_id: now.kind === OTHER ? null : now.kind,
-              },
+              } satisfies Body<"FoodCreate"> & Keyed,
+              // Also once the page was left, so the form does not doubt what is there.
+              ({ id }) =>
+                keep((all) =>
+                  all.form?.sent === sent
+                    ? {
+                        form: {
+                          ...all.form,
+                          made: { id, key: crypto.randomUUID() },
+                          sent: undefined,
+                        },
+                      }
+                    : all,
+                ),
             );
             if (!food) return;
-            made = { id: food.id, key: crypto.randomUUID() };
-            edit({ made, sent: undefined });
+            refresh();
+            made = latest().form?.made;
+            if (!made) return;
           } catch (e) {
             if (isFinal(e)) edit({ sent: undefined });
             if (whyRefused(e)?.code !== "already_exists") throw e;
@@ -124,10 +139,11 @@ export function useNewFood(onOpen: OpenFound) {
         const done = await write<Reply<"SavedFood">>(
           `/catalog/foods/${encodeURIComponent(id)}/approve`,
           "POST",
-          { operation_id: key },
+          { operation_id: key } satisfies Body<"Mutation"> & Keyed,
+          () => keep((all) => (all.form?.made?.id === id ? NO_FORM : all)),
         );
         if (!done) return;
-        change(() => NO_FORM);
+        refresh();
         await onOpen(done);
       }),
     problem: error && sentence(error),

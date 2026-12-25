@@ -16,7 +16,7 @@ type Loaded = {
 /** What the server just confirmed of one balance. It has no level, which only a read knows. */
 type Confirmed = Pick<
   Reply<"StockChanged">,
-  "value" | "unit" | "state" | "basis" | "estimated" | "version"
+  "value" | "unit" | "state" | "basis" | "estimated" | "version" | "needs_count"
 >;
 type Patch = { food: string; recorded: boolean; balance: Confirmed };
 
@@ -29,13 +29,17 @@ function patched(food: StockedFood, patches: Patch[]): StockedFood {
     const old = balances.find((balance) => placeOf(balance) === place);
     if (old && old.version >= patch.balance.version) continue;
     recorded ||= patch.recorded;
+    const { value, unit, state, basis, version } = patch.balance;
     const now: Balance = {
       household_id: "",
-      ...old,
-      ...patch.balance,
+      value,
+      unit,
+      state,
+      basis,
+      version,
       food_id: food.id,
       estimated: Number(patch.balance.estimated),
-      stale: 0,
+      stale: Number(!!patch.balance.needs_count),
       level: null,
     };
     balances = [...balances.filter((balance) => balance !== old), now];

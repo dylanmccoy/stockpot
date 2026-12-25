@@ -216,10 +216,13 @@ test("the next person sees nothing of it", async ({ page }) => {
   await row(page, "All-purpose flour").click();
   let answer = () => undefined as void;
   const waits = new Promise<void>((resolve) => (answer = resolve));
+  let ended = () => undefined as void;
+  const isOver = new Promise<void>((resolve) => (ended = resolve));
   await page.route("**/api/stock/change", async (route) => {
     const reply = await route.fetch();
     await waits;
     await route.fulfill({ response: reply }).catch(() => undefined);
+    ended();
   });
   await amount(page).fill("77.5");
   await button(page, "Save").click();
@@ -229,8 +232,16 @@ test("the next person sees nothing of it", async ({ page }) => {
   expect(await storedText(page)).not.toContain("77.5");
   await register(page, { chef: true });
   await place(page, "Stock").click();
-  answer();
   await expect(page.getByText("No stock yet")).toBeVisible();
+  answer();
+  await isOver;
+  // Its answer is drawn by now, if it is drawn at all.
+  await page.evaluate(
+    () =>
+      new Promise((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(done)),
+      ),
+  );
   await expect(page.getByText(/77\.5|Not saved yet|flour/)).toHaveCount(0);
 });
 
@@ -296,9 +307,14 @@ test("a food that was never in stock", async ({ page }) => {
   const form = page.getByRole("region", { name: "Add a food" });
   await form.getByLabel("Kind of food").selectOption("Other");
   await form.getByRole("button", { name: "Add", exact: true }).click();
+  const below = page.getByRole("list", { name: "Other foods" });
+  await expect(below.getByRole("listitem")).toContainText(["Not tracked"]);
   await button(page, "By level").click();
   await setTo(page, "Plenty").click();
   await expect(page.getByText(`${name} is Plenty now.`)).toBeVisible();
+  await expect(page.getByText(`Now in stock, below: ${name}.`)).toBeVisible();
+  await expect(page.getByText(/^Nothing in your stock/)).toHaveCount(0);
+  await expect(below.getByRole("listitem")).toContainText(["Plenty"]);
   await page.reload();
   await button(page, /^Show \d+ more with plenty left$/).click();
   await expect(row(page, name)).toContainText("Plenty");
@@ -481,6 +497,8 @@ async function wholeJourney(
   await type(amount(page), "7");
   await act(button(page, "Save"));
   await expect(page.getByText("Egg is 7 now.")).toBeVisible();
+  // “Save” takes no press any more, so the focus is on the food.
+  await expect(opened(page, "Egg")).toBeFocused();
   await act(page.locator("summary").filter({ hasText: "Exact change" }));
   await type(page.getByLabel("Amount", { exact: true }), "9");
   await act(button(page, "Save change"));

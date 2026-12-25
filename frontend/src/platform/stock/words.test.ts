@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   byNeed,
+  changedWords,
   hasPlenty,
   isListed,
   lookOf,
@@ -81,6 +82,17 @@ test.each([
     food("a", "quantity", balance("2", { unit: "can", basis: "400 g" })),
   ],
   [
+    // Nobody knows whether the rest is there.
+    "Needs a count",
+    null,
+    food(
+      "a",
+      "quantity",
+      balance("0", { state: "cooked", level: 0 }),
+      balance("500", { state: "dry", stale: 1, level: null }),
+    ),
+  ],
+  [
     "Out",
     0,
     food(
@@ -134,4 +146,51 @@ test("lowest first, then by name", () => {
     "Flour",
     "Salt",
   ]);
+});
+
+const none = {
+  value: "0",
+  unit: "g",
+  state: "cooked",
+  basis: "",
+  estimated: false,
+};
+test.each<[string, Parameters<typeof changedWords>]>([
+  ["Beans is Out now.", ["Beans", none, []]],
+  [
+    "Beans is Out now.",
+    ["Beans", none, [balance("0", { state: "dry", level: 0 })]],
+  ],
+  ["Beans: none left cooked.", ["Beans", none, [balance("500")]]],
+  [
+    "Beans: none left cooked.",
+    ["Beans", none, [balance("0", { state: "dry", stale: 1 })]],
+  ],
+  [
+    "Beans: none left in g.",
+    ["Beans", { ...none, state: "" }, [balance("2", { unit: "unit" })]],
+  ],
+  [
+    "Beans: none left (400 g can).",
+    ["Beans", { ...none, state: "", basis: "400 g can" }, [balance("500")]],
+  ],
+  [
+    "Beans is About 200 g cooked now.",
+    ["Beans", { ...none, value: "200", estimated: true }, [balance("500")]],
+  ],
+  ["Beans is back to Out.", ["Beans", none, [], { undo: true }]],
+  [
+    "Beans is back to none left cooked.",
+    ["Beans", none, [balance("500")], { undo: true }],
+  ],
+  [
+    "Beans needs a count again.",
+    ["Beans", { ...none, needs_count: true }, [], { undo: true }],
+  ],
+  [
+    "The count of Beans was taken back.",
+    ["Beans", none, [], { undo: true, first: true }],
+  ],
+])("a message says “%s”", (words, change) => {
+  expect(changedWords(...change)).toBe(words);
 });

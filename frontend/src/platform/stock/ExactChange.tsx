@@ -2,30 +2,21 @@ import { Button } from "../parts/Button";
 import { Checkbox } from "../parts/Checkbox";
 import { AmountInput, Input, Select } from "../parts/Field";
 import { exact as exactly, readable } from "../readableAmount";
+import type { Body } from "../api";
 import { LEVELS } from "../stockLevels";
-import { isHeld, Moved, type Fix } from "./OpenFood";
-import { newChange, seenAs, type Change, type Exact } from "./useCorrections";
-import {
-  balanceAt,
-  baseUnit,
-  levelBalance,
-  packagePart,
-  unitName,
-  UNITS,
-} from "./units";
-import { balanceWords, placeOf, type Place } from "./words";
+import { ACTIONS, exactWords, isHeld, Moved, type Fix } from "./Fix";
+import { newChange, newPart, seenAs, type Exact } from "./useCorrections";
+import { balanceAt, baseUnit, levelBalance, packagePart, UNITS } from "./units";
+import { balanceWords, placeOf, unitName, type Place } from "./words";
 
-const ACTIONS: Record<Exact["action"], string> = {
-  recalibrate: "Counted",
-  add: "Added",
-  remove: "Removed",
-};
 const DOES: Record<Exact["action"], string> = {
   recalibrate: "Set to",
   add: "Add",
   remove: "Remove",
 };
-const PARTS: Array<[name: string, fraction: string, quarters: number]> = [
+const PARTS: Array<
+  [name: string, fraction: Body<"Recalibrate">["fraction"], quarters: number]
+> = [
   ["Full", "1", 4],
   ["Three quarters", "3/4", 3],
   ["Half", "1/2", 2],
@@ -33,14 +24,6 @@ const PARTS: Array<[name: string, fraction: string, quarters: number]> = [
   ["Empty", "0", 0],
 ];
 const SIZE = /^\d+(?:\.\d+)?$/;
-
-/** What a cook filled in, in short. */
-export const exactWords = ({ action, amount, unit, level }: Exact) =>
-  unit === "presence"
-    ? action === "recalibrate"
-      ? (LEVELS[level] ?? "")
-      : ACTIONS[action]
-    : amount && `${amount} ${unitName(unit)}`;
 
 /** Every field of a change of stock, for what one press cannot say. */
 export function ExactChange(fix: Fix) {
@@ -66,7 +49,7 @@ export function ExactChange(fix: Fix) {
     unit: place.unit,
     state: place.state,
     basis: place.basis,
-    level: levelBalance(food)?.value ?? "",
+    level: (levelBalance(food)?.value ?? "") as Exact["level"],
     estimated: false,
     reason: "",
   };
@@ -96,10 +79,6 @@ export function ExactChange(fix: Fix) {
       },
     });
   };
-  const send = (body: object, path?: Change["path"]) =>
-    void corrections.send(
-      newChange(food, { version, ...body }, { kind: "exact" }, path),
-    );
   const setsLevel = byLevel && action === "recalibrate";
   const lacks = byLevel
     ? setsLevel && !level
@@ -113,29 +92,31 @@ export function ExactChange(fix: Fix) {
   const known = food.package_sizes.find(
     (size) => placeOf(size) === placeOf({ ...fields, unit: baseUnit(unit) }),
   );
-  const save = () =>
-    send(
-      byLevel
-        ? {
-            action,
-            ...(setsLevel ? { presence: level } : { unit: "presence" }),
-            estimated,
-            reason,
-          }
-        : {
-            action,
-            unit,
-            state,
-            basis,
-            // A balance reads rounded, so removing what it shows removes all of it.
-            amount:
-              action === "remove" && now?.unit === unit
-                ? exactly(amount, now.value, unit)
-                : amount.trim(),
-            estimated,
-            reason,
-          },
-    );
+  const save = () => {
+    const body = byLevel
+      ? {
+          version,
+          action,
+          ...(setsLevel && level ? { presence: level } : { unit: "presence" }),
+          estimated,
+          reason,
+        }
+      : {
+          version,
+          action,
+          unit,
+          state,
+          basis,
+          // A balance reads rounded, so removing what it shows removes all of it.
+          amount:
+            action === "remove" && now?.unit === unit
+              ? exactly(amount, now.value, unit)
+              : amount.trim(),
+          estimated,
+          reason,
+        };
+    void corrections.send(newChange(food, body, { kind: "exact" }));
+  };
 
   return (
     <form
@@ -200,7 +181,7 @@ export function ExactChange(fix: Fix) {
           label="Level"
           disabled={held}
           value={level}
-          onChange={(e) => edit({ level: e.target.value })}
+          onChange={(e) => edit({ level: e.target.value as Exact["level"] })}
         >
           <option value="">Choose a level</option>
           {Object.entries(LEVELS).map(([value, words]) => (
@@ -261,15 +242,15 @@ export function ExactChange(fix: Fix) {
               off={held || unread}
               label={(name) => name + " package"}
               onPick={([, fraction]) =>
-                send(
-                  {
+                void corrections.send(
+                  newPart(food, {
+                    version,
                     unit: known.unit,
                     state,
                     basis,
                     fraction,
                     default_version: known.version,
-                  },
-                  "/stock/recalibrate-package",
+                  }),
                 )
               }
             />

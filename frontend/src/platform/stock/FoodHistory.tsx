@@ -4,10 +4,10 @@ import { useLoad } from "../pages/useLoad";
 import { Button } from "../parts/Button";
 import { Failed, Loading } from "../parts/States";
 import { stockAction } from "../stockLevels";
-import { isHeld, type Fix } from "./OpenFood";
+import { isHeld, type Fix } from "./Fix";
 import { newChange } from "./useCorrections";
 import { balanceAt, levelBalance } from "./units";
-import { balanceWords } from "./words";
+import { balanceWords, MODES } from "./words";
 
 type Entry = Reply<"StockEntry">;
 const CAN_UNDO = ["add", "remove", "recalibrate"];
@@ -17,12 +17,6 @@ const DID: Record<string, string> = {
   recalibrate: "Counted",
   reverse: "Undone",
   mode: "Tracked another way",
-};
-export const MODES: Record<string, string> = {
-  quantity: "By amount",
-  presence: "By level",
-  always: "Always on hand",
-  untracked: "Not tracked",
 };
 const when = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -37,7 +31,7 @@ const didWords = ({ action, unit }: Entry) =>
     : (DID[action] ?? capital(stockAction(action)));
 const valueWords = (entry: Entry, value: string, estimated: number) =>
   entry.unit === "mode"
-    ? (MODES[value] ?? value)
+    ? ((MODES as Record<string, string>)[value] ?? value)
     : balanceWords({ ...entry, value, estimated });
 
 /** The server ends the reason of a cook or a purchase with its ID. */

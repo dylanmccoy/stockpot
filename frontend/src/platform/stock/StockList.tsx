@@ -8,6 +8,7 @@ import {
   isListed,
   isTracked,
   lookOf,
+  LOW,
   modeWords,
   type StockedFood,
 } from "./words";
@@ -31,13 +32,19 @@ export function useOrder(
   {
     view,
     fits,
+    search,
     split,
+    all,
     open,
   }: {
     view: string;
     fits: (food: StockedFood) => boolean;
+    /** The others show too. */
+    search: boolean;
     /** Leaves foods with plenty of stock behind a button. */
     split: boolean;
+    /** That button was pressed, so they show too and keep their places as well. */
+    all: boolean;
     open: string | null;
   },
 ): Order {
@@ -65,21 +72,35 @@ export function useOrder(
     const now = new Map(foods?.map((food) => [food.id, food]));
     const listed = (id: string) => now.has(id) && isListed(now.get(id)!);
     const front = last.front.filter((id) => listed(id) || id === open);
-    const others = last.others.filter((id) => now.has(id));
-    const placed = new Set([...front, ...(split ? [] : others)]);
-    const rest = sorted.listed.filter(({ id }) => !placed.has(id));
-    const added = rest.filter((food) => fits(food) && shows(food));
+    const plenty = last.plenty.filter(
+      (id) => listed(id) && (all || !shows(now.get(id)!)),
+    );
+    const before = last.others.filter((id) => now.has(id));
+    const there = new Set([...front, ...before]);
+    const others = [
+      ...before,
+      ...ids(sorted.others.filter((food) => !there.has(food.id) && fits(food))),
+    ];
+    const placed = new Set([...front, ...plenty, ...(search ? others : [])]);
+    const added = sorted.listed.filter(
+      (food) => !placed.has(food.id) && fits(food),
+    );
     order = {
-      front: [...front, ...ids(added)],
-      plenty: ids(rest.filter((food) => fits(food) && !shows(food))),
+      front: all ? front : [...front, ...ids(added.filter(shows))],
+      plenty: [
+        ...plenty,
+        ...ids(all ? added : added.filter((food) => !shows(food))),
+      ],
       others,
     };
   }
   // The open food shows, also where the view would leave it out.
-  if (open && ![...order.front, ...order.others].includes(open))
-    order.front = [...order.front, open];
-  if (split && open && !order.front.includes(open))
-    order.front = [...order.front, open];
+  const seen = [
+    ...order.front,
+    ...(all || !split ? order.plenty : []),
+    ...(search ? order.others : []),
+  ];
+  if (open && !seen.includes(open)) order.front = [...order.front, open];
   if (foods) kept.current = { view, order };
   return order;
 }
@@ -157,7 +178,7 @@ function OneCell({
   const { words, part } = known
     ? lookOf(food)
     : { words: modeWords(food.mode), part: null };
-  const low = part !== null && part <= 0.25;
+  const low = part !== null && part <= LOW;
   return (
     <button
       type="button"

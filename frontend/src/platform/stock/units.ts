@@ -15,7 +15,6 @@ const PACKAGES = [
   "package",
 ];
 export const UNITS = [...WEIGHTS, ...VOLUMES, ...COUNTS, ...PACKAGES];
-export const unitName = (unit: string) => (unit === "unit" ? "pieces" : unit);
 
 /** The unit that the server keeps such a balance in. */
 export const baseUnit = (unit: string) =>

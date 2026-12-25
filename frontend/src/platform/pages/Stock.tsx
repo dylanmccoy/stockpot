@@ -18,6 +18,7 @@ import { entryNote, Unsaved } from "../stock/Unsaved";
 import { useCorrections } from "../stock/useCorrections";
 import { useStock, type Kind } from "../stock/useStock";
 import { isListed, type StockedFood } from "../stock/words";
+import { foodTitle } from "../Catalog";
 import { drawInPlace } from "../steadyPage";
 import { usePageTitle } from "./address";
 import { useVisit } from "./visit";
@@ -111,7 +112,9 @@ export function Stock() {
   const order = useOrder(foods, {
     view: JSON.stringify([kind, search]),
     fits: (food) => !!search || kind === ALL || kindOf(food) === kind,
+    search: !!search,
     split,
+    all,
     open,
   });
 
@@ -139,6 +142,8 @@ export function Stock() {
   const shownOthers = others
     .filter((id, i) => moreOthers || i < FIRST_OTHERS || id === open)
     .flatMap((id) => byId.get(id) ?? []);
+  // One that gets its first stock here keeps its place below, so nothing moves under a finger.
+  const stockedBelow = shownOthers.filter(isListed);
   const exactly =
     !!search &&
     [...matches].some(
@@ -154,16 +159,26 @@ export function Stock() {
     setMoreOthers(false);
     setFound("");
   };
+  /** Puts the focus on a food, once it is drawn. */
+  const focusOn = (id: string, scroll = true) =>
+    requestAnimationFrame(() =>
+      window.document
+        .querySelector<HTMLElement>(`#${CSS.escape("stock-" + id)} button`)
+        ?.focus({ preventScroll: !scroll }),
+    );
+  /** Opens a food from elsewhere on the page, also one that the search or the chip hides. */
+  const look = (id: string) => {
+    type("");
+    setChip(ALL);
+    setOpen(id);
+    focusOn(id);
+  };
   const openFound: OpenFound = async ({ id, name }, says = "") => {
     if (!byId.has(id)) await again();
     type(name);
     setFound(says);
     setOpen(id);
-    requestAnimationFrame(() =>
-      window.document
-        .querySelector<HTMLElement>(`#${CSS.escape("stock-" + id)} button`)
-        ?.focus(),
-    );
+    focusOn(id);
   };
   const adding = useNewFood(openFound);
 
@@ -183,6 +198,7 @@ export function Stock() {
       corrections={corrections}
       onLook={() => void again()}
       onTracked={onTracked}
+      onFocusLost={() => focusOn(openFood.id, false)}
     />
   );
   const grid = { open, notes, onOpen: show, children: panel };
@@ -215,7 +231,7 @@ export function Stock() {
           corrections={corrections}
           open={openFood?.id ?? null}
           isGone={(id) => !!foods && !byId.has(id)}
-          onOpen={show}
+          onOpen={look}
         />
         {kinds && <NewFoodForm adding={adding} kinds={kinds} />}
         <BuySoon buying={buying} hidden={!!search} />
@@ -275,7 +291,11 @@ export function Stock() {
             </Empty>
           )}
           {search && foods && !shown.size && (
-            <p role="status">Nothing in your stock has a name like that.</p>
+            <p role="status">
+              {stockedBelow.length
+                ? `Now in stock, below: ${stockedBelow.map(foodTitle).join(", ")}.`
+                : "Nothing in your stock has a name like that."}
+            </p>
           )}
           {!!listed.length && (
             <FoodGrid label="Stock" foods={listed} shown={shown} {...grid} />
@@ -283,7 +303,10 @@ export function Stock() {
           {split && !all && !!order.plenty.length && (
             <Button
               className="justify-self-center"
-              onClick={() => setAll(true)}
+              onClick={() => {
+                setAll(true);
+                focusOn(order.plenty[0], false);
+              }}
             >
               Show {order.plenty.length} more with plenty left
             </Button>
@@ -292,13 +315,21 @@ export function Stock() {
         {!!shownOthers.length && (
           <section aria-labelledby="others" className="grid gap-3">
             <h2 id="others" className="text-xl font-bold">
-              Not in stock
+              Other foods
             </h2>
-            <FoodGrid label="Not in stock" foods={shownOthers} {...grid} />
+            <FoodGrid label="Other foods" foods={shownOthers} {...grid} />
             {others.length > shownOthers.length && (
               <Button
                 className="justify-self-center"
-                onClick={() => setMoreOthers(true)}
+                onClick={() => {
+                  setMoreOthers(true);
+                  focusOn(
+                    others.find(
+                      (id) => !shownOthers.some((food) => food.id === id),
+                    )!,
+                    false,
+                  );
+                }}
               >
                 Show {others.length - shownOthers.length} more
               </Button>

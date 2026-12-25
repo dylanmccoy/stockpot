@@ -21,6 +21,10 @@ class Recalibrate(stock.Mutation):
     default_version: int | None = Field(default=None, ge=1)
 
 
+class PackageChecked(stock.StockChanged):
+    fraction: Literal["1", "3/4", "1/2", "1/4", "0"]
+
+
 def package_check(c, actor, payload):
     """Set a balance to a fraction of its remembered package size. Runs inside stock.mutate."""
     visible(c, "foods", payload.food_id, actor["household_id"])

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RequestError, type Reply } from "../api";
+import { RequestError, type Body, type Reply } from "../api";
 import { useOnline, useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
 import { say } from "../parts/Toast";
@@ -14,8 +14,12 @@ import {
 } from "../usePanelRequest";
 import type { Stock } from "./useStock";
 import { baseUnit } from "./units";
-import { balanceWords, placeOf, type Place } from "./words";
+import { changedWords, placeOf, type Place } from "./words";
 
+type StockBody = Body<"platform_app__stock__Change">;
+type PartBody = Body<"Recalibrate">;
+type Keyed = { operation_id: string };
+export type LevelWord = NonNullable<StockBody["presence"]>;
 /** An amount that was typed, and the version of the balance it was typed for. */
 export type Typed = Place & { value: string; version: number };
 export type Exact = Place & {
@@ -23,7 +27,7 @@ export type Exact = Place & {
   amount: string;
   /** Of a full package, to work out a part of it. */
   size: string;
-  level: string;
+  level: LevelWord | "";
   estimated: boolean;
   reason: string;
 };
@@ -31,27 +35,24 @@ export type Exact = Place & {
 export type Change = {
   food: string;
   name: string;
-  path: "/stock/change" | "/stock/recalibrate-package";
-  body: {
-    operation_id: string;
-    food_id: string;
-    version: number;
-    [field: string]: unknown;
-  };
   /** What of the entries it saves. */
   saves:
-    | { kind: "level"; value: string }
+    | { kind: "level"; value: LevelWord }
     | { kind: "typed"; key: string }
     | { kind: "exact" }
-    | { kind: "undo"; of: string };
-};
+    /** `first` when nobody had counted it before the change that this takes back. */
+    | { kind: "undo"; of: string; first?: boolean };
+} & (
+  | { path: "/stock/change"; body: StockBody & Keyed }
+  | { path: "/stock/recalibrate-package"; body: PartBody & Keyed }
+);
 /** What this tab keeps of one food until it is saved or given up. */
 export type Entry = {
   name: string;
   /** Sent, and not answered yet. Nothing else of the food is sent before it is settled. */
   change?: Change;
   /** A level that was chosen for stock that had changed. */
-  level?: { value: string; version: number };
+  level?: { value: LevelWord; version: number };
   typed?: Record<string, Typed>;
   exact?: { fields: Exact; version: number };
   /** What the server no longer had, as `seenAs` says it. Until that was read again, nobody can compare. */
@@ -67,9 +68,9 @@ const placeOfBody = ({ body }: Change): Place =>
   "presence" in body
     ? { unit: "presence", state: "", basis: "" }
     : {
-        unit: String(body.unit),
-        state: String(body.state ?? ""),
-        basis: String(body.basis ?? ""),
+        unit: body.unit ?? "",
+        state: body.state ?? "",
+        basis: body.basis ?? "",
       };
 
 const isEmpty = ({ change, level, typed, exact }: Entry) =>
@@ -85,13 +86,22 @@ function edited(all: Entries, food: string, next: Partial<Entry>): Entries {
   return isEmpty(entry) ? others : { ...others, [food]: entry };
 }
 
-/** The entries of a food without what this change saved. */
-function saved({ saves, food }: Change, all: Entries) {
-  const entry = all[food];
+/** The entries of a food without what this change saved. `version` is what it made of its balance. */
+function saved(change: Change, all: Entries, version: number) {
+  const { saves, food } = change;
+  const entry = all[food] as Entry | undefined;
   if (!entry) return all;
   const next: Partial<Entry> = { change: undefined, refused: undefined };
   if (saves.kind === "level") next.level = undefined;
-  if (saves.kind === "exact") next.exact = undefined;
+  if (saves.kind === "exact") {
+    const fields = entry.exact?.fields;
+    // A part of a package is sent without these, so they were not saved.
+    const left =
+      isPart(change) &&
+      fields &&
+      (fields.amount || fields.size || fields.reason || fields.estimated);
+    next.exact = left ? { fields, version } : undefined;
+  }
   if (saves.kind === "typed") {
     const { [saves.key]: _, ...typed } = entry.typed ?? {};
     next.typed = typed;
@@ -114,19 +124,23 @@ function refusedIn(all: Entries, change: Change, conflict: boolean): Entries {
   if (saves.kind === "typed")
     next.typed = {
       ...entry?.typed,
-      [saves.key]: { ...place, value: String(body.amount), version },
+      [saves.key]: {
+        ...place,
+        value: String("amount" in body ? body.amount : ""),
+        version,
+      },
     };
-  if (saves.kind === "exact" && !entry?.exact && !isPart(change))
+  if (saves.kind === "exact" && !entry?.exact && !("fraction" in body))
     next.exact = {
       version,
       fields: {
         ...place,
         action: body.action as Exact["action"],
-        amount: String(body.amount ?? ""),
+        amount: body.amount ?? "",
         size: "",
-        level: String(body.presence ?? ""),
+        level: body.presence ?? "",
         estimated: !!body.estimated,
-        reason: String(body.reason ?? ""),
+        reason: body.reason ?? "",
       },
     };
   return edited(all, food, next);
@@ -218,14 +232,10 @@ export function useCorrections(
           // Another visit of the page sent the same and was answered. What is kept is newer.
           if (keeps() !== body.operation_id) return;
           // Also after the page was left.
-          keep((all) => saved(change, all));
-          const undo: Change = {
-            food,
-            name,
-            path: "/stock/change",
-            body: {
-              operation_id: crypto.randomUUID(),
-              food_id: food,
+          keep((all) => saved(change, all, found.version));
+          const undo = newChange(
+            { id: food, name },
+            {
               action: "reverse",
               reverse_id: found.id,
               version: found.version,
@@ -233,17 +243,19 @@ export function useCorrections(
               state: found.state,
               basis: found.basis,
             },
-            saves: { kind: "undo", of: found.id },
-          };
-          const now = found.value === "0" ? "Out" : balanceWords(found);
-          say(
-            saves.kind === "undo"
-              ? `${name} is back to ${now}.`
-              : `${name} is ${now} now.`,
-            saves.kind === "undo"
-              ? undefined
-              : () => void (stockPage.current?.send ?? send)(undo),
+            { kind: "undo", of: found.id, first: body.version === 0 },
           );
+          const others = foods.current
+            ?.find(({ id }) => id === food)
+            ?.balances.filter((each) => placeOf(each) !== placeOf(found));
+          const words = changedWords(name, found, others ?? [], {
+            undo: saves.kind === "undo",
+            first: saves.kind === "undo" && saves.first,
+          });
+          // Said here, and not after `write`, because this runs also once the page was left. It
+          // stands above the page, so it moves nothing there.
+          if (saves.kind === "undo") say(words);
+          else say(words, () => void (stockPage.current?.send ?? send)(undo));
         });
         const found = reply as Reply<"StockChanged"> | null;
         if (!found) {
@@ -274,8 +286,11 @@ export function useCorrections(
         // It has its answer, so the next press counts while the stock is read again.
         ended();
         if (saves.kind === "undo") say(`${name} ${NOT_UNDONE}`);
+        // What the offers say of it can be as old as what was seen here.
+        if (conflict) changed.current([food]);
         // Its stock or its tracking can be another by now.
         await again();
+        if (owner !== tabToken()) return;
         if (conflict && isPart(change) && !latest()[food]?.exact)
           say(
             `Nothing was saved for ${name}, because its stock was changed meanwhile.`,
@@ -340,16 +355,27 @@ export function useCorrections(
 }
 export type Corrections = ReturnType<typeof useCorrections>;
 
+type Named = { id: string; name: string };
 /** A change of stock with a key of its own. */
 export const newChange = (
-  { id, name }: { id: string; name: string },
-  body: { version: number; [field: string]: unknown },
+  { id, name }: Named,
+  body: Omit<StockBody, "food_id">,
   saves: Change["saves"],
-  path: Change["path"] = "/stock/change",
 ): Change => ({
   food: id,
   name,
-  path,
+  path: "/stock/change",
   body: { operation_id: crypto.randomUUID(), food_id: id, ...body },
   saves,
+});
+/** A part of a package whose size is remembered, with a key of its own. */
+export const newPart = (
+  { id, name }: Named,
+  body: Omit<PartBody, "food_id">,
+): Change => ({
+  food: id,
+  name,
+  path: "/stock/recalibrate-package",
+  body: { operation_id: crypto.randomUUID(), food_id: id, ...body },
+  saves: { kind: "exact" },
 });

@@ -1,20 +1,15 @@
 import { useState } from "react";
-import type { Reply } from "../api";
+import type { Body, Reply } from "../api";
 import { Button } from "../parts/Button";
 import { Radio } from "../parts/Radio";
 import { Problem } from "../parts/Section";
 import { sentence } from "../recipes/words";
 import { usePanelRequest, whyRefused } from "../usePanelRequest";
-import { MODES } from "./FoodHistory";
-import type { StockedFood } from "./words";
+import { MODES, type StockedFood } from "./words";
 
 type Mode = StockedFood["mode"];
 type Preview = Reply<"TrackingPreview">;
-type Asked = {
-  scope: "food" | "category";
-  target: string;
-  mode: Mode | null;
-};
+type Asked = Body<"platform_app__stock_settings__Preview">;
 /** Told of each food that is tracked another way now. */
 export type Tracked = (foods: string[]) => void;
 
@@ -51,7 +46,10 @@ function useTracking(onTracked: Tracked) {
       await write(
         "/stock/settings",
         "POST",
-        { ...asked, preview_digest: shown.preview_digest },
+        {
+          ...asked,
+          preview_digest: shown.preview_digest,
+        } satisfies Body<"SettingChange">,
         () => {
           saved = true;
         },
@@ -122,6 +120,7 @@ export function Tracking({
   target,
   mode,
   origin,
+  waits = false,
   onTracked,
 }: {
   scope: Asked["scope"];
@@ -129,6 +128,8 @@ export function Tracking({
   /** As it is now. Not known for a kind of food until a preview says it. */
   mode?: Mode;
   origin?: StockedFood["origin"];
+  /** A change of its stock has no answer yet. It would be refused after this one. */
+  waits?: boolean;
   onTracked: Tracked;
 }) {
   const [choice, setChoice] = useState("");
@@ -182,11 +183,13 @@ export function Tracking({
       {!choice && (
         <p className="text-sm text-quiet">Choose how to track it first.</p>
       )}
+      {waits && preview && <Waits />}
       <div className="flex flex-wrap gap-2">
         {preview ? (
           <>
             <Button
               look="main"
+              disabled={waits}
               busy={busy && "Saving…"}
               onClick={() => void act(() => save(preview.of, preview.is))}
             >
@@ -211,12 +214,18 @@ export function Tracking({
   );
 }
 
+const Waits = () => (
+  <p className="text-sm text-quiet">Another change of it has no answer yet.</p>
+);
+
 /** Asks how to track a food that has no level or amount. One press saves it if nothing is lost by that. */
 export function StartTracking({
   food,
+  waits,
   onTracked,
 }: {
   food: StockedFood;
+  waits: boolean;
   onTracked: Tracked;
 }) {
   const { preview, notice, busy, error, look, save, act, reset } =
@@ -244,7 +253,7 @@ export function StartTracking({
         {(["presence", "quantity"] as const).map((mode) => (
           <Button
             key={mode}
-            disabled={busy && going !== mode}
+            disabled={waits || (busy && going !== mode)}
             busy={busy && going === mode && "Saving…"}
             onClick={() => start(mode)}
           >
@@ -252,6 +261,7 @@ export function StartTracking({
           </Button>
         ))}
       </div>
+      {waits && <Waits />}
       {notice && (
         <p role="status" className="font-semibold">
           {notice}
@@ -263,6 +273,7 @@ export function StartTracking({
           <div className="flex flex-wrap gap-2">
             <Button
               look="main"
+              disabled={waits}
               busy={busy && "Saving…"}
               onClick={() => void act(() => save(preview.of, preview.is))}
             >

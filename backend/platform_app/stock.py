@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from functools import partial
 import re
-from typing import Literal, get_args
+from typing import Annotated, Literal, NotRequired, TypedDict, get_args
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -28,6 +28,7 @@ from platform_app.units import ALIASES, METRIC, UK, US, unit_info
 
 Mode = Literal["quantity", "presence", "always", "untracked"]
 Presence = Literal["out", "low", "half", "available", "full", "unknown"]
+Origin = Literal["food", "category", "manual", "manual_category", "learned", "learned_category", "curated", "unknown"]
 # What a cook calls each level. The screens use the same words.
 LEVELS: dict[str, str] = {"out": "Out", "low": "A little", "half": "Half", "available": "Plenty", "full": "Full", "unknown": "Unknown"}
 # The levels that a recipe treats alike, least first.
@@ -52,6 +53,18 @@ class Change(Mutation):
     # Left out or blank, the history says what the change did.
     reason: str | None = Field(default=None, max_length=500)
     reverse_id: str | None = Field(default=None, max_length=128)
+
+
+class StockChanged(TypedDict):
+    id: str
+    value: str
+    unit: str
+    state: str
+    basis: str
+    estimated: bool
+    version: int
+    alternatives: NotRequired[list[Presence]]
+    needs_count: NotRequired[Annotated[bool, Field(description="Sent when an undo gave back stock that nobody counted.")]]
 
 
 def mutate(engine, actor, payload, action, perform):
@@ -290,12 +303,34 @@ def write(c, actor, p, exact=None, tracking=None, checked=False):
     if held and held["stale"] and p.action != "recalibrate":
         raise HTTPException(409, "Count this stock before using it again")
     entries = ledger.save()
+    if held and held["stale"]:
+        _note_first_count(c, actor, p.operation_id, entries[0]["id"])
+    waits = bool(targets) and not checked and _was_first_count(c, targets[0])
+    if waits:
+        ledger.wait_for_a_count()
     now = combined(ledger.rows)
     result = dict(id=entries[0]["id"], value=now["value"], unit=unit, state=state, basis=basis,
                   estimated=bool(now["estimated"]), version=now["version"])
     if mode == "presence" and p.action == "recalibrate":
         result["alternatives"] = list(get_args(Presence))
+    if waits:
+        result["needs_count"] = True
     return result, entries
+
+
+_FIRST_COUNT = "stock.first_count"
+
+
+def _note_first_count(c, actor, operation_id, identity):
+    """Remember that this change counted a balance that needed it. Its entry cannot say so, and an undo has to know."""
+    record(c, operation_id, f"{_FIRST_COUNT}:{identity}", Observation(
+        actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
+        action=_FIRST_COUNT, source=identity, revision=None, result="counted", choice="deliberate"))
+
+
+def _was_first_count(c, target):
+    return one(c, "SELECT id FROM observations WHERE actor_id=:actor AND household_id=:h AND event_key=:key",
+               actor=target["actor_id"], h=target["household_id"], key=f"{_FIRST_COUNT}:{target['id']}") is not None
 
 
 def _reason(p):
@@ -578,6 +613,13 @@ class _Ledger:
         for food in [self.foods[0], *(row["food_id"] for row in self.rows if row["food_id"] != self.foods[0])]:
             row = self._row(food)
             self._set(food, word, self.estimated if estimated is None else row["estimated"] or estimated, reverses.get(food))
+
+    def wait_for_a_count(self):
+        """Call it after `save`, which already gave the balance a new version."""
+        row = self._row(self.foods[0])
+        row["stale"] = 1
+        execute(self.c, """UPDATE stock_balances SET stale=1 WHERE household_id=:h AND food_id=:f
+            AND unit=:unit AND state=:state AND basis=:basis""", h=self.actor["household_id"], f=row["food_id"], **self.place)
 
     def save(self):
         now, entries = datetime.now(timezone.utc).isoformat(), []

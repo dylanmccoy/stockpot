@@ -4072,41 +4072,6 @@ export interface components {
              */
             state: "queued" | "sending" | "submitted" | "uncertain" | "needs_attention" | "complete" | "failed" | "cancelled" | "superseded";
         };
-        /** Balance */
-        Balance: {
-            /** Basis */
-            basis: string;
-            /** Estimated */
-            estimated: number;
-            /** Food Id */
-            food_id: string;
-            /** Household Id */
-            household_id: string;
-            /**
-             * Level
-             * @description How full it is, from 0 to 1. Null for a level and where nobody knows.
-             */
-            level: number | null;
-            /**
-             * Stale
-             * @description 1 when it needs a count.
-             */
-            stale: number;
-            /** State */
-            state: string;
-            /**
-             * Unit
-             * @description `presence` for a food tracked by level.
-             */
-            unit: string;
-            /**
-             * Value
-             * @description An exact amount, such as 1/3, or the word for a level.
-             */
-            value: string;
-            /** Version */
-            version: number;
-        };
         /** Bought */
         Bought: {
             /** Amount */
@@ -6933,6 +6898,11 @@ export interface components {
             fraction: "1" | "3/4" | "1/2" | "1/4" | "0";
             /** Id */
             id: string;
+            /**
+             * Needs Count
+             * @description Sent when an undo gave back stock that nobody counted.
+             */
+            needs_count?: boolean;
             /** State */
             state: string;
             /** Unit */
@@ -9019,6 +8989,41 @@ export interface components {
             /** Foods */
             foods: components["schemas"]["StockedFood"][];
         };
+        /** StockBalance */
+        StockBalance: {
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: number;
+            /** Food Id */
+            food_id: string;
+            /** Household Id */
+            household_id: string;
+            /**
+             * Level
+             * @description How full it is, from 0 to 1. Null for a level and where nobody knows.
+             */
+            level: number | null;
+            /**
+             * Stale
+             * @description 1 when it needs a count.
+             */
+            stale: number;
+            /** State */
+            state: string;
+            /**
+             * Unit
+             * @description `presence` for a food tracked by level.
+             */
+            unit: string;
+            /**
+             * Value
+             * @description An exact amount, such as 1/3, or the word for a level.
+             */
+            value: string;
+            /** Version */
+            version: number;
+        };
         /** StockChanged */
         StockChanged: {
             /** Alternatives */
@@ -9029,6 +9034,11 @@ export interface components {
             estimated: boolean;
             /** Id */
             id: string;
+            /**
+             * Needs Count
+             * @description Sent when an undo gave back stock that nobody counted.
+             */
+            needs_count?: boolean;
             /** State */
             state: string;
             /** Unit */
@@ -9103,7 +9113,7 @@ export interface components {
         /** StockedFood */
         StockedFood: {
             /** Balances */
-            balances: components["schemas"]["Balance"][];
+            balances: components["schemas"]["StockBalance"][];
             /** Category Id */
             category_id: string | null;
             /** Form */

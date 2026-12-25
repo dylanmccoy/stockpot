@@ -3,20 +3,32 @@ import { measured, toNumber } from "../readableAmount";
 import { LEVELS } from "../stockLevels";
 
 export type StockedFood = Reply<"StockedFood">;
-export type Balance = Reply<"Balance">;
+export type Balance = Reply<"StockBalance">;
 export type Place = Pick<Balance, "unit" | "state" | "basis">;
 type Named = { name: string; form: string };
+
+/** How a food can be tracked. */
+export const MODES: Record<StockedFood["mode"], string> = {
+  quantity: "By amount",
+  presence: "By level",
+  always: "Always on hand",
+  untracked: "Not tracked",
+};
+/** At most this part of its bar reads as low. */
+export const LOW = 0.25;
 
 /** How full a food tracked by level is. Unknown has none. */
 export const PARTS: Record<string, number> = {
   out: 0,
-  low: 0.25,
+  low: LOW,
   half: 0.5,
   available: 0.75,
   full: 1,
 };
 /** The levels that one press sets. */
-export const SET_LEVELS = Object.keys(PARTS);
+export const SET_LEVELS = ["out", "low", "half", "available", "full"] as const;
+
+export const unitName = (unit: string) => (unit === "unit" ? "pieces" : unit);
 
 /** What tells one balance of a food from its others. */
 export const placeOf = ({ unit, state, basis }: Place) =>
@@ -56,6 +68,8 @@ export type Look = {
   part: number | null;
 };
 
+export const NEEDS_COUNT = "Needs a count";
+
 /** What a row says of a food that is tracked, and how full its bar is. */
 export function lookOf({
   mode,
@@ -69,14 +83,43 @@ export function lookOf({
     };
   }
   const known = balances.filter(counts).sort(fullestFirst);
-  if (!known.length) return { words: "Needs a count", part: null };
+  if (!known.length) return { words: NEEDS_COUNT, part: null };
   const held = known.filter(({ value }) => toNumber(value) > 0);
-  if (!held.length) return { words: LEVELS.out, part: 0 };
+  if (!held.length)
+    return known.length < balances.length
+      ? { words: NEEDS_COUNT, part: null }
+      : { words: LEVELS.out, part: 0 };
   const others = balances.length - (known.length - held.length) - 1;
   return {
     words: balanceWords(held[0]) + (others ? ` +${others} more` : ""),
     part: held[0].level,
   };
+}
+
+/**
+ * What a message says once a balance is confirmed. A food is only out if none of its `others` can
+ * have something. `first` is for a count that nothing was known before.
+ */
+export function changedWords(
+  name: string,
+  now: Pick<
+    Reply<"StockChanged">,
+    "value" | "unit" | "state" | "basis" | "estimated" | "needs_count"
+  >,
+  others: Balance[],
+  { undo = false, first = false } = {},
+) {
+  if (undo && now.needs_count) return `${name} needs a count again.`;
+  if (undo && first) return `The count of ${name} was taken back.`;
+  const says = (words: string) =>
+    undo ? `${name} is back to ${words}.` : `${name} is ${words} now.`;
+  if (now.value !== "0") return says(balanceWords(now));
+  if (others.every(({ value, stale }) => value === "0" && !stale))
+    return says(LEVELS.out);
+  const which =
+    [now.state, now.basis && `(${now.basis})`].filter(Boolean).join(" ") ||
+    "in " + unitName(now.unit);
+  return undo ? says("none left " + which) : `${name}: none left ${which}.`;
 }
 
 /** What is left out until someone asks for it. Half by level still shows. */
@@ -85,11 +128,7 @@ export const hasPlenty = (food: StockedFood) =>
 
 /** What a food that is not in stock yet says of itself. */
 export const modeWords = (mode: StockedFood["mode"]) =>
-  mode === "always"
-    ? "Always on hand"
-    : mode === "untracked"
-      ? "Not tracked"
-      : "Not in stock yet";
+  mode === "always" || mode === "untracked" ? MODES[mode] : "Not in stock yet";
 
 const NAMES = new Intl.Collator(undefined, { sensitivity: "base" });
 export const byName = <T extends Named & { id: string }>(a: T, b: T) =>

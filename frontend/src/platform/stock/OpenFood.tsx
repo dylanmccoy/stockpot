@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "../parts/Button";
 import { Tick } from "../parts/Checkbox";
@@ -7,52 +7,98 @@ import { More } from "../parts/More";
 import { Problem } from "../parts/Section";
 import { measured } from "../readableAmount";
 import { LEVELS } from "../stockLevels";
-import { ExactChange, exactWords } from "./ExactChange";
+import { ExactChange } from "./ExactChange";
+import { chosenWords, isHeld, Moved, type Fix } from "./Fix";
 import { FoodHistory } from "./FoodHistory";
 import { StartTracking, Tracking, type Tracked } from "./Tracking";
 import {
   newChange,
   seenAs,
   type Change,
-  type Corrections,
+  type LevelWord,
   type Typed,
 } from "./useCorrections";
-import { balanceAt, baseUnit, levelBalance, unitName, UNITS } from "./units";
+import { balanceAt, baseUnit, levelBalance, UNITS } from "./units";
 import {
   balanceWords,
   isTracked,
   lookOf,
+  MODES,
+  NEEDS_COUNT,
   placeOf,
   SET_LEVELS,
+  unitName,
   type Balance,
   type Place,
   type StockedFood,
 } from "./words";
 
-export type Fix = {
-  food: StockedFood;
-  corrections: Corrections;
-  /** Reads the stock again. */
-  onLook: () => void;
-};
+/**
+ * Finds that what had the focus is gone or takes no press any more, once nothing is on its way.
+ * Then the keyboard would start from the top of the page.
+ */
+function useFocusKept(waits: boolean, onLost: () => void) {
+  const last = useRef<HTMLElement | null>(null);
+  const isLost = (at: HTMLElement) =>
+    !at.isConnected || at.matches(":disabled");
+  useLayoutEffect(() => {
+    if (waits || !last.current || !isLost(last.current)) return;
+    last.current = null;
+    // A browser takes the focus off a button that takes no press only when it draws.
+    const now = document.activeElement as HTMLElement | null;
+    if (!now || now === document.body || isLost(now)) onLost();
+  });
+  return {
+    onFocus: (e: FocusEvent) => {
+      last.current = e.target as HTMLElement;
+    },
+    onBlur: (e: FocusEvent) => {
+      if (!isLost(e.target as HTMLElement)) last.current = null;
+    },
+  };
+}
 
 /** What corrects one food, below its row. */
-export function OpenFood({ onTracked, ...fix }: Fix & { onTracked: Tracked }) {
+export function OpenFood({
+  onTracked,
+  onFocusLost,
+  ...fix
+}: Fix & {
+  onTracked: Tracked;
+  /** What was pressed in here is gone, so the focus goes elsewhere. */
+  onFocusLost: () => void;
+}) {
   const { food, corrections } = fix;
-  const [shown, setShown] = useState({ history: false, tracking: false });
   const entry = corrections.entries[food.id];
+  const [shown, setShown] = useState({
+    exact: !!entry?.exact,
+    history: false,
+    tracking: false,
+  });
   const problem = corrections.problems[food.id];
+  const waits = isHeld(fix);
+  const focus = useFocusKept(waits, onFocusLost);
   return (
-    <div className="grid w-full max-w-text gap-3">
+    <div {...focus} className="grid w-full max-w-text gap-3">
       <Unsettled {...fix} />
       {problem && <Problem>{problem}</Problem>}
       <OtherWay {...fix} />
       {food.mode === "presence" && <Levels {...fix} />}
       {food.mode === "quantity" && <Amounts {...fix} />}
-      {!isTracked(food) && <StartTracking food={food} onTracked={onTracked} />}
+      {!isTracked(food) && (
+        <StartTracking food={food} waits={waits} onTracked={onTracked} />
+      )}
       <div>
         {isTracked(food) && (
-          <More title="Exact change" open={entry?.exact && true}>
+          <More
+            title="Exact change"
+            // It stays as it is once its entry is saved or given up.
+            open={shown.exact || !!entry?.exact}
+            onToggle={(e) => {
+              const { open } = e.currentTarget;
+              setShown((now) => ({ ...now, exact: open }));
+            }}
+          >
             <ExactChange {...fix} />
           </More>
         )}
@@ -79,6 +125,7 @@ export function OpenFood({ onTracked, ...fix }: Fix & { onTracked: Tracked }) {
                 target={food.id}
                 mode={food.mode}
                 origin={food.origin}
+                waits={waits}
                 onTracked={onTracked}
               />
             )}
@@ -128,16 +175,8 @@ function Unsettled({ food, corrections }: Fix) {
   );
 }
 
-/** Whether something of this food is on its way or waits for an answer. */
-export const isHeld = ({ food, corrections }: Fix) =>
-  !!corrections.entries[food.id]?.change;
-
-const WAYS: Record<StockedFood["mode"], string> = {
-  presence: "tracked by level",
-  quantity: "tracked by amount",
-  always: "always on hand",
-  untracked: "not tracked",
-};
+const wayOf = (food: StockedFood) =>
+  (isTracked(food) ? "tracked " : "") + MODES[food.mode].toLowerCase();
 
 /** What was chosen for the way in which the food was tracked before. */
 function OtherWay(fix: Fix) {
@@ -150,21 +189,17 @@ function OtherWay(fix: Fix) {
     typed: !!typed && food.mode !== "quantity",
     exact: !!exact && food.mode !== exactFor,
   };
-  const chosen = [
-    lost.level && LEVELS[level!.value],
-    ...(lost.typed
-      ? Object.values(typed!).map(({ value, unit }) =>
-          [value, unit && unitName(unit)].filter(Boolean).join(" "),
-        )
-      : []),
-    lost.exact && exactWords(exact!.fields),
-  ].filter(Boolean);
-  if (!chosen.length) return null;
+  const chosen = chosenWords({
+    ...(lost.level && { level }),
+    ...(lost.typed && { typed }),
+    ...(lost.exact && { exact }),
+  });
+  if (!chosen) return null;
   return (
     <div role="status" className="grid justify-items-start gap-2">
       <p>
-        {food.name} is {WAYS[food.mode]} now, so{" "}
-        <b className="font-semibold">{chosen.join(", ")}</b> was not saved.
+        {food.name} is {wayOf(food)} now, so{" "}
+        <b className="font-semibold">{chosen}</b> was not saved.
       </p>
       <Button
         onClick={() =>
@@ -177,31 +212,6 @@ function OtherWay(fix: Fix) {
       >
         Discard
       </Button>
-    </div>
-  );
-}
-
-/** Says that the stock is another than what an entry was made for. */
-export function Moved({
-  now,
-  unread,
-  onLook,
-  children,
-}: {
-  /** What there is now, such as “Soy sauce is Out now.” */
-  now: string;
-  /** It is not known yet what there is now. */
-  unread: boolean;
-  onLook: () => void;
-  children?: ReactNode;
-}) {
-  return (
-    <div role="status" className="grid justify-items-start gap-2">
-      <p>
-        Its stock was changed meanwhile, so nothing was saved.{" "}
-        {unread ? "What there is now could not be read yet." : now}
-      </p>
-      {unread ? <Button onClick={onLook}>Look again</Button> : children}
     </div>
   );
 }
@@ -220,7 +230,7 @@ function Levels({ food, corrections, onLook }: Fix) {
   const marked =
     going ?? chosen?.value ?? (balance?.stale ? null : balance?.value);
   const busy = corrections.sending.has(food.id);
-  const set = (value: string) =>
+  const set = (value: LevelWord) =>
     void corrections.send(
       newChange(
         food,
@@ -372,7 +382,7 @@ function Amount({
   const nowWords = !balance
     ? ""
     : balance.stale
-      ? "Needs a count"
+      ? NEEDS_COUNT
       : balanceWords(balance);
   return (
     <form

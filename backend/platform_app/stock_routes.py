@@ -1,6 +1,6 @@
 """Authenticated stock API. All mutations are scoped and retry safe."""
 from fractions import Fraction
-from typing import Annotated, Literal, NotRequired, TypedDict
+from typing import Annotated, Literal, TypedDict
 
 from fastapi import Depends, Query
 from pydantic import Field
@@ -9,11 +9,10 @@ from platform_app import food_redirects, groceries, stock, stock_packages, stock
 from platform_app.database import read_transaction
 from platform_app.persistence import encode, execute
 
-Origin = Literal["food", "category", "manual", "manual_category", "learned", "learned_category", "curated", "unknown"]
 
 
 # What the routes reply. These only document, as in measurement_evidence.py.
-class Balance(TypedDict):
+class StockBalance(TypedDict):
     household_id: str
     food_id: str
     unit: Annotated[str, Field(description="`presence` for a food tracked by level.")]
@@ -40,8 +39,8 @@ class StockedFood(TypedDict):
     form: str
     category_id: str | None
     mode: stock.Mode
-    origin: Origin
-    balances: list[Balance]
+    origin: stock.Origin
+    balances: list[StockBalance]
     states: list[stock.Presence]
     package_sizes: list[RememberedSize]
     recorded: Annotated[bool, Field(description="Whether a change to its stock still counts. A change of tracking is none.")]
@@ -77,44 +76,6 @@ class StockEntry(TypedDict):
 
 class StockHistory(TypedDict):
     changes: Annotated[list[StockEntry], Field(description="Newest first.")]
-
-
-class StockChanged(TypedDict):
-    id: str
-    value: str
-    unit: str
-    state: str
-    basis: str
-    estimated: bool
-    version: int
-    alternatives: NotRequired[list[stock.Presence]]
-
-
-class PackageChecked(StockChanged):
-    fraction: Literal["1", "3/4", "1/2", "1/4", "0"]
-
-
-class AffectedFood(TypedDict):
-    id: str
-    name: str
-    mode: stock.Mode
-    next_mode: stock.Mode
-    origin: Origin
-    overridden: bool
-    balance_count: int
-
-
-class TrackingPreview(TypedDict):
-    preview_digest: str
-    current: stock.Mode | None
-    affected: list[AffectedFood]
-
-
-class TrackingChanged(TypedDict):
-    id: str
-    scope: Literal["food", "category"]
-    mode: stock.Mode | None
-    alternatives: list[str]
 
 
 def install(app, authenticate, engine):
@@ -181,22 +142,22 @@ def install(app, authenticate, engine):
                 WHERE sc.household_id=:h AND sc.food_id IN (SELECT value FROM json_each(:foods))
                 ORDER BY sc.sequence DESC""", h=h, foods=encode(foods)).mappings()]}
 
-    @app.post("/api/stock/change", responses={200: {"model": StockChanged}})
+    @app.post("/api/stock/change", responses={200: {"model": stock.StockChanged}})
     def change(payload: stock.Change, actor=Depends(authenticate)):
         return stock.mutate(engine, actor, payload, "stock." + payload.action,
                             lambda c: stock.change(c, actor, payload))
 
-    @app.post("/api/stock/recalibrate-package", responses={200: {"model": PackageChecked}})
+    @app.post("/api/stock/recalibrate-package", responses={200: {"model": stock_packages.PackageChecked}})
     def recalibrate_by_package(payload: stock_packages.Recalibrate, actor=Depends(authenticate)):
         return stock.mutate(engine, actor, payload, "stock.recalibrate-package",
                             lambda c: stock_packages.package_check(c, actor, payload))
 
-    @app.post("/api/stock/settings/preview", responses={200: {"model": TrackingPreview}})
+    @app.post("/api/stock/settings/preview", responses={200: {"model": stock_settings.TrackingPreview}})
     def preview(payload: stock_settings.Preview, actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             return stock_settings.preview(c, actor["household_id"], payload)
 
-    @app.post("/api/stock/settings", responses={200: {"model": TrackingChanged}})
+    @app.post("/api/stock/settings", responses={200: {"model": stock_settings.TrackingChanged}})
     def setting(payload: stock_settings.SettingChange, actor=Depends(authenticate)):
         return stock.mutate(engine, actor, payload, "stock.setting",
                             lambda c: stock_settings.apply(c, actor, payload))

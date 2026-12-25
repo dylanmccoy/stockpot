@@ -1,6 +1,7 @@
 import {
   act,
   fireEvent,
+  render,
   screen,
   waitFor,
   within,
@@ -9,6 +10,7 @@ import { expect, test } from "vitest";
 import { held, inTurn, lost, refuse, sent, signOut } from "../fakeServer";
 import type { ShownItem } from "../shopping/lines";
 import { item } from "../shopping/shopping.fixture";
+import { Toaster } from "../parts/Toast";
 import {
   balance,
   food,
@@ -43,6 +45,15 @@ const comesBack = async (stocked: Kitchen) => {
 };
 function online(is: boolean) {
   Object.defineProperty(navigator, "onLine", { value: is, configurable: true });
+}
+/** Goes offline and returns, so the page reads again. */
+async function comesBackAfterAWhile(stocked: Kitchen) {
+  await act(async () => {
+    online(false);
+    window.dispatchEvent(new Event("offline"));
+  });
+  online(true);
+  await comesBack(stocked);
 }
 
 const WEEK = [
@@ -132,14 +143,14 @@ test("the search looks at every known food, and typing sends nothing", async () 
   await user.clear(box);
   await user.type(box, "bean");
   expect(screen.getByText(/^Nothing in your stock/)).toBeVisible();
-  expect(await rows("Not in stock")).toHaveLength(20);
+  expect(await rows("Other foods")).toHaveLength(20);
   await user.click(button("Show 11 more"));
-  expect(await rows("Not in stock")).toHaveLength(31);
+  expect(await rows("Other foods")).toHaveLength(31);
   await user.clear(box);
   await user.type(box, "t");
   // Listed ones first, lowest first, and then the others by name.
   expect(await rows()).toEqual(["Salt", "Crème fraîche (thick)"]);
-  expect(await rows("Not in stock")).toEqual(["Truffle", "Water"]);
+  expect(await rows("Other foods")).toEqual(["Truffle", "Water"]);
   expect(await row("Truffle")).toHaveTextContent("Not in stock yet");
   expect(await row("Water")).toHaveTextContent("Always on hand");
   await user.clear(box);
@@ -174,6 +185,40 @@ test("two presses set a level, and Undo takes it back", async () => {
   });
 });
 
+test("Undo of a count of old stock says that it needs a count again", async () => {
+  const stocked = kitchen(
+    food("Flour", [balance("500", { version: 3, stale: 1, level: null })]),
+  );
+  const { user } = openStock(stocked);
+  await user.click(await row("Flour"));
+  await user.type(screen.getByLabelText("How much"), "200");
+  await user.click(button("Save"));
+  await screen.findByText("Flour is 200 g now.");
+  await user.click(button("Undo"));
+  expect(await screen.findByText("Flour needs a count again.")).toBeVisible();
+  expect(await row("Flour")).toHaveTextContent("Flour Needs a count");
+});
+
+test("Undo of a first count does not say that nothing is left", async () => {
+  const { user } = openStock(
+    kitchen(food("Lemon", [], { recorded: true }), butter()),
+  );
+  await user.click(await row("Lemon"));
+  await user.type(screen.getByLabelText("How much"), "3");
+  await user.selectOptions(
+    within(screen.getByRole("form", { name: "Count Lemon" })).getByLabelText(
+      "Unit",
+    ),
+    "pieces",
+  );
+  await user.click(button("Save"));
+  await screen.findByText("Lemon is 3 now.");
+  await user.click(button("Undo"));
+  expect(
+    await screen.findByText("The count of Lemon was taken back."),
+  ).toBeVisible();
+});
+
 test("nothing reads as saved before the reply", async () => {
   const stocked = kitchen(soy(), butter());
   const waiting = held();
@@ -200,7 +245,9 @@ test("a refused Undo", async () => {
   stocked.set("soy-sauce", { balances: [presence("out", { version: 5 })] });
   await user.click(button("Undo"));
   expect(await screen.findByText(/^Soy sauce was not undone/)).toBeVisible();
-  expect(await row("Soy sauce")).toHaveTextContent("Soy sauce Out");
+  await waitFor(async () =>
+    expect(await row("Soy sauce")).toHaveTextContent("Soy sauce Out"),
+  );
   expect(screen.queryByText(/not certain/)).toBeNull();
 });
 
@@ -217,6 +264,12 @@ test("a conflict keeps the choice", async () => {
   expect(await screen.findByText("Soy sauce is Full now.")).toBeVisible();
   expect(sent(calls, CHANGE).map(({ body }) => body.version)).toEqual([3, 4]);
   expect(screen.queryByRole("button", { name: "Set to Full" })).toBeNull();
+  // “Buy soon” can be as old as the level that was pressed on.
+  await waitFor(() =>
+    expect(
+      calls.filter(({ path }) => path.startsWith("/shopping-offers?")).length,
+    ).toBeGreaterThan(2),
+  );
 });
 
 test("a typed amount stays in a conflict too", async () => {
@@ -371,7 +424,7 @@ test("tracked another way meanwhile", async () => {
   ).toHaveTextContent(
     "Soy sauce is tracked by amount now, so Full was not saved.",
   );
-  expect(screen.getByRole("alert")).toHaveTextContent(
+  expect(await screen.findByRole("alert")).toHaveTextContent(
     "Nothing was saved, because it is tracked another way now.",
   );
   expect(screen.getByLabelText("How much")).toBeEnabled();
@@ -420,7 +473,7 @@ test("none, one and several balances", async () => {
     screen.getByRole("form", { name: "Count Beans, dry" }),
   ).toHaveTextContent("500 g dry");
   await user.click(within(cooked).getByRole("button", { name: /^None left/ }));
-  expect(await screen.findByText("Beans is Out now.")).toBeVisible();
+  expect(await screen.findByText("Beans: none left cooked.")).toBeVisible();
   expect(sent(calls, CHANGE)[1].body).toMatchObject({
     action: "recalibrate",
     amount: "0",
@@ -429,6 +482,7 @@ test("none, one and several balances", async () => {
     version: 5,
   });
   expect(stocked.now("beans").balances[0]).toMatchObject({ value: "500" });
+  expect(await row("Beans")).toHaveTextContent("Beans 500 g dry");
 });
 
 test("looking saves nothing", async () => {
@@ -556,6 +610,111 @@ test("parts of a package that is remembered", async () => {
     fraction: "3/4",
     version: 2,
     default_version: 4,
+  });
+});
+
+test("a part of a package keeps what was filled in", async () => {
+  const oats = food("Oats", [balance("90", { version: 2 })], {
+    package_sizes: [
+      { unit: "g", state: "", basis: "", size: "500", version: 4 },
+    ],
+  });
+  const stocked = kitchen(oats);
+  const { user, calls } = openStock(stocked, {
+    "POST /stock/recalibrate-package": () => {
+      stocked.set("oats", { balances: [balance("250", { version: 3 })] });
+      const place = { unit: "g", state: "", basis: "" };
+      return { id: "c", value: "250", ...place, estimated: false, version: 3 };
+    },
+  });
+  await user.click(await row("Oats"));
+  await user.click(screen.getByText("Exact change"));
+  await user.type(screen.getByLabelText("Reason"), "Spilled");
+  await user.click(screen.getByLabelText("This is an estimate"));
+  await user.click(button("Half package"));
+  expect(await screen.findByText("Oats is 250 g now.")).toBeVisible();
+  expect(screen.getByLabelText("Reason")).toHaveValue("Spilled");
+  expect(screen.getByLabelText("This is an estimate")).toBeChecked();
+  // It fits the stock that the press made, so nothing was changed meanwhile.
+  expect(screen.queryByText(/was changed meanwhile/)).toBeNull();
+  await user.type(screen.getByLabelText("Amount"), "240");
+  await user.click(button("Save change"));
+  await screen.findByText("Oats is About 240 g now.");
+  expect(sent(calls, CHANGE)[0].body).toMatchObject({
+    reason: "Spilled",
+    estimated: true,
+    version: 3,
+  });
+});
+
+test("Exact change stays open after a save and after Discard", async () => {
+  const { user } = openStock(kitchen(butter()));
+  await user.click(await row("Butter"));
+  await user.click(screen.getByText("Exact change"));
+  const part = screen.getByText("Exact change").closest("details")!;
+  await user.type(screen.getByLabelText("Amount"), "400");
+  await user.click(button("Save change"));
+  await screen.findByText("Butter is 400 g now.");
+  expect(part).toHaveAttribute("open");
+  await user.type(screen.getByLabelText("Amount"), "300");
+  await user.click(button("Discard"));
+  expect(part).toHaveAttribute("open");
+});
+
+test("tracking waits for a change that has no answer", async () => {
+  const { user } = openStock(kitchen(butter()), {
+    [CHANGE]: lost,
+    [PREVIEW]: {
+      preview_digest: "one",
+      current: null,
+      affected: [affected("Butter")],
+    },
+  });
+  await user.click(await row("Butter"));
+  await user.click(screen.getByText("How it is tracked"));
+  await user.click(await screen.findByLabelText("By level"));
+  await user.click(button("Show what changes"));
+  expect(await screen.findByRole("button", { name: "Confirm" })).toBeEnabled();
+  await user.type(screen.getByLabelText("How much"), "250");
+  await user.click(button("Save"));
+  await screen.findByText(/^It is not certain/);
+  expect(button("Confirm")).toBeDisabled();
+  expect(
+    screen.getByText("Another change of it has no answer yet."),
+  ).toBeVisible();
+});
+
+test("a food that has an amount shows what is lost before it is tracked", async () => {
+  const stocked = kitchen(
+    food("Water", [balance("500", { stale: 1 })], { mode: "untracked" }),
+  );
+  const { user, calls } = openStock(stocked, {
+    [PREVIEW]: {
+      preview_digest: "one",
+      current: null,
+      affected: [
+        affected("Water", { mode: "untracked", next_mode: "quantity" }),
+      ],
+    },
+    [SETTINGS]: () => {
+      stocked.set("water", { mode: "quantity" });
+      return { id: "water" };
+    },
+  });
+  await user.type(await screen.findByRole("searchbox"), "water");
+  await user.click(await row("Water"));
+  await user.click(button("By amount"));
+  expect(await screen.findByLabelText("What changes")).toHaveTextContent(
+    "Water: Not tracked → By amount. Needs a new count",
+  );
+  expect(sent(calls, SETTINGS)).toEqual([]);
+  await user.click(button("Confirm"));
+  expect(await screen.findByLabelText("How much")).toBeVisible();
+  expect(sent(calls, SETTINGS)[0].body).toMatchObject({
+    scope: "food",
+    target: "water",
+    mode: "quantity",
+    preview_digest: "one",
   });
 });
 
@@ -855,12 +1014,7 @@ test("a food keeps its place until the page, the chip or the search is another",
   stocked.set("truffle", { recorded: true, balances: [balance("1")] });
   stocked.set("salt", { balances: [presence("out", { version: 2 })] });
   await user.click(await row("Basil"));
-  await act(async () => {
-    online(false);
-    window.dispatchEvent(new Event("offline"));
-  });
-  online(true);
-  await comesBack(stocked);
+  await comesBackAfterAWhile(stocked);
   await waitFor(async () =>
     expect(await rows()).toEqual([
       "Egg",
@@ -882,6 +1036,100 @@ test("a food keeps its place until the page, the chip or the search is another",
     "Bread",
     "Dill",
   ]);
+});
+
+test("foods with plenty left keep their place too", async () => {
+  const plenty = (name: string, value: number) =>
+    food(name, [balance(String(value * 1000), { level: value })]);
+  const stocked = kitchen(
+    plenty("Flour", 0.5),
+    plenty("Oats", 0.6),
+    plenty("Salt", 0.7),
+    food("Egg", [presence("low")]),
+  );
+  const { user } = openStock(stocked);
+  await user.click(await screen.findByRole("button", { name: /^Show 3 more/ }));
+  const order = ["Egg", "Flour", "Oats", "Salt"];
+  expect(await rows()).toEqual(order);
+  await user.click(await row("Salt"));
+  expect(await rows()).toEqual(order);
+  await user.click(await row("Salt"));
+  stocked.set("flour", {
+    balances: [balance("900", { version: 2, level: 0.9 })],
+  });
+  stocked.set("oats", { balances: [balance("9", { version: 2, level: 0.1 })] });
+  await comesBackAfterAWhile(stocked);
+  await waitFor(async () =>
+    expect(await row("Flour")).toHaveTextContent("900 g"),
+  );
+  expect(await rows()).toEqual(order);
+});
+
+test("a food that gets its first stock is not said to have none", async () => {
+  const stocked = kitchen(
+    food("Dragon fruit", [], { mode: "presence" }),
+    food("Dragon roll"),
+  );
+  const { user } = openStock(stocked);
+  await user.type(await screen.findByRole("searchbox"), "dragon");
+  await screen.findByText("Nothing in your stock has a name like that.");
+  await user.click(await row("Dragon fruit"));
+  await user.click(level("Plenty"));
+  await screen.findByText("Dragon fruit is Plenty now.");
+  expect(screen.getByText("Now in stock, below: Dragon fruit.")).toBeVisible();
+  expect(screen.queryByText(/^Nothing in your stock/)).toBeNull();
+  expect(await rows("Other foods")).toEqual(["Dragon fruit", "Dragon roll"]);
+  expect(screen.queryByText("Not in stock")).toBeNull();
+});
+
+test("a food whose only count is taken back shows once", async () => {
+  const stocked = kitchen(
+    food("Dragon fruit", [presence("half")]),
+    food("Dragon roll"),
+  );
+  const { user } = openStock(stocked);
+  await user.type(await screen.findByRole("searchbox"), "dragon");
+  await user.click(await row("Dragon fruit"));
+  await user.click(level("Out"));
+  await screen.findByText("Dragon fruit is Out now.");
+  stocked.set("dragon-fruit", { recorded: false, balances: [] });
+  await comesBackAfterAWhile(stocked);
+  await waitFor(async () =>
+    expect(await row("Dragon fruit")).toHaveTextContent("Not in stock yet"),
+  );
+  expect(await rows()).toEqual(["Dragon fruit"]);
+  expect(await rows("Other foods")).toEqual(["Dragon roll"]);
+});
+
+test("“Look” finds a food that the search or a chip hides", async () => {
+  const { user } = openStock(kitchen(...WEEK, butter()));
+  await user.click(await row("Butter"));
+  await user.type(screen.getByLabelText("How much"), "250");
+  await user.click(await row("Butter"));
+  const box = screen.getByRole("searchbox");
+  const look = () => user.click(button(/^Look at Butter/));
+  await user.type(box, "egg");
+  await look();
+  expect(await row("Butter")).toHaveAttribute("aria-expanded", "true");
+  expect(await row("Butter")).toHaveFocus();
+  expect(screen.getByLabelText("How much")).toHaveValue("250");
+  await user.click(await row("Butter"));
+  await user.click(button(/^Dairy/));
+  await look();
+  expect(await row("Butter")).toBeVisible();
+});
+
+test("the focus stays near what was pressed", async () => {
+  const { user } = openStock(kitchen(...WEEK, butter()));
+  await screen.findByRole("list", { name: "Stock" });
+  button(/^Show \d+ more/).focus();
+  await user.keyboard("{Enter}");
+  await waitFor(async () => expect(await row("Flour")).toHaveFocus());
+  await user.keyboard("{Enter}");
+  await user.type(screen.getByLabelText("How much"), "5");
+  button("Discard").focus();
+  await user.keyboard("{Enter}");
+  await waitFor(async () => expect(await row("Flour")).toHaveFocus());
 });
 
 test("a late reply shows on no other food", async () => {
@@ -1083,6 +1331,24 @@ test("Add and Add all", async () => {
   ).toEqual(names.slice(1));
   expect(sent(calls, ADD)).toHaveLength(2);
   expect(button("All on the list")).toBeDisabled();
+});
+
+test("more than one request takes is added in parts", async () => {
+  const shop = shoppingList();
+  const names = Array.from({ length: 101 }, (_, i) => `Food ${i}`);
+  const { user, calls } = openStock(kitchen(butter()), {
+    ...shop.routes,
+    [OFFERS]: offers(...names.map((name) => offer(name))),
+  });
+  await user.click(
+    await screen.findByRole("button", { name: "Add all to Shopping" }),
+  );
+  await waitFor(() => expect(sent(calls, ADD)).toHaveLength(2));
+  const asked = sent(calls, ADD).map(({ body }) =>
+    (body as Asked).items.map(({ name }) => name),
+  );
+  expect(asked.map((each) => each.length)).toEqual([100, 1]);
+  expect(asked.flat()).toEqual(names);
 });
 
 test("Undo names what it could not take back", async () => {
@@ -1385,6 +1651,35 @@ test("a package part for old stock says that nothing was saved", async () => {
   ).toBeVisible();
 });
 
+test("a late answer tells the next person nothing", async () => {
+  const oats = food("Oats", [balance("90", { version: 2 })], {
+    package_sizes: [
+      { unit: "g", state: "", basis: "", size: "500", version: 4 },
+    ],
+  });
+  const stocked = kitchen(oats);
+  const read = stocked.routes[STOCK];
+  const waiting = held();
+  const { user, calls } = openStock(stocked, {
+    [STOCK]: inTurn(read, waiting.route, read),
+    "POST /stock/recalibrate-package": refuse(409, {
+      code: "stock_changed",
+      message: "Stock changed. Reload the current balance.",
+    }),
+  });
+  await user.click(await row("Oats"));
+  await user.click(screen.getByText("Exact change"));
+  await user.click(button("Half package"));
+  await waitFor(() => expect(sent(calls, STOCK)).toHaveLength(2));
+  await signOut(user);
+  await screen.findByLabelText("Username");
+  await waiting.answer(read);
+  // What is said while nobody is signed in waits for the next one who is.
+  render(<Toaster />);
+  await act(async () => undefined);
+  expect(screen.queryByText(/Oats/)).toBeNull();
+});
+
 test("an Undo that has to wait says so and can be pressed again", async () => {
   const stocked = kitchen(soy());
   const waiting = held();
@@ -1447,10 +1742,14 @@ test("tracking that is confirmed after its panel closed shows too", async () => 
     stocked.set("butter", { mode: "presence", balances: [] });
     return { id: "butter" };
   });
-  expect(await row("Butter")).toHaveTextContent("Butter Unknown");
-  expect(
-    calls.filter(({ path }) => path.startsWith("/shopping-offers?")),
-  ).toHaveLength(2);
+  await waitFor(async () =>
+    expect(await row("Butter")).toHaveTextContent("Butter Unknown"),
+  );
+  await waitFor(() =>
+    expect(
+      calls.filter(({ path }) => path.startsWith("/shopping-offers?")),
+    ).toHaveLength(2),
+  );
 });
 
 test("the last press is what stays after a second conflict", async () => {

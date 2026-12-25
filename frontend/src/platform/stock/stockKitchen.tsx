@@ -107,6 +107,7 @@ export function kitchen(...start: StockedFood[]) {
       food_id: id,
       estimated: Number(!!body.estimated),
       version: (held?.version ?? 0) + 1,
+      ...(undone?.was?.stale && { stale: 1, level: null }),
     });
     const reply = {
       id: "change-" + (history.length + 1),
@@ -114,6 +115,7 @@ export function kitchen(...start: StockedFood[]) {
       ...place,
       estimated: !!body.estimated,
       version: next.version,
+      ...(next.stale && { needs_count: true }),
     };
     history.push({ ...body, id: reply.id, was: held });
     done.set(key, reply);

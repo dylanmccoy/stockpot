@@ -114,6 +114,28 @@ def take_a_cook_back(client, **answers):
     undone(client, butter_gone(client, "30", **answers))
 
 
+def newest_change(client):
+    return client.get(f"/api/stock/history/{BUTTER}").json()["changes"][0]
+
+
+def half_a_package(client):
+    size = client.post("/api/groceries/purchase-defaults", json={
+        "operation_id": "size", "food_id": BUTTER, "unit": "g", "state": "", "basis": "", "size": "250", "version": 0})
+    assert size.is_success, size.text
+    response = client.post("/api/stock/recalibrate-package", json={"operation_id": "half", "food_id": BUTTER, "unit": "g",
+                           "fraction": "1/2", "version": held(client)["version"]})
+    assert response.is_success, response.text
+    return response.json()
+
+
+def setting(client, food, mode):
+    """Change how a food is tracked, as often as a test wants."""
+    asked = {"scope": "food", "target": food, "mode": mode}
+    shown = client.post("/api/stock/settings/preview", json=asked).json()
+    assert client.post("/api/stock/settings", json={
+        **asked, "operation_id": shown["preview_digest"], "preview_digest": shown["preview_digest"]}).is_success
+
+
 def undo_a_count(client):
     assert undo_by_hand(client, adjust(client, BUTTER, "recalibrate", "40", key="count"), "undo the count").status_code == 200
 
@@ -151,6 +173,61 @@ def test_an_undone_cook_stops_no_undo_of_a_level(platform):
     assert held(client)["value"] == "full"
     assert undo_by_hand(client, full).status_code == 200
     assert held(client)["value"] == "half"
+
+
+def waits_for_a_count(client):
+    [balance] = [each for each in inventory(client, BUTTER) if each["unit"] == held(client)["unit"]]
+    return balance["value"], balance["stale"], balance["level"]
+
+
+@pytest.mark.parametrize("checked", [
+    lambda client: adjust(client, BUTTER, "recalibrate", "200", key="check"),
+    lambda client: adjust(client, BUTTER, "recalibrate", "0", key="check"), half_a_package,
+    lambda client: butter_gone(client, "10", ran_out=[BUTTER]) and newest_change(client)],
+    ids=["an amount", "nothing left", "a part of a package", "a cook that ran out"])
+def test_undoing_a_count_of_old_stock_asks_for_a_count_again(platform, checked):
+    client = platform.register()
+    count(client, BUTTER, "500")
+    recount(client, BUTTER)
+    assert waits_for_a_count(client) == ("500", 1, None)
+    undo = undo_by_hand(client, checked(client))
+    assert undo.status_code == 200, undo.text
+    assert undo.json()["needs_count"] is True
+    assert waits_for_a_count(client) == ("500", 1, None)
+    # And once more, since the first undo left it waiting.
+    again = undo_by_hand(client, adjust(client, BUTTER, "recalibrate", "80", key="later"), "again")
+    assert again.json()["needs_count"] is True
+    assert waits_for_a_count(client) == ("500", 1, None)
+
+
+def test_undoing_a_level_of_old_stock_asks_for_a_count_again(platform):
+    client = platform.register()
+    presence(client, BUTTER, "full")
+    for mode in ("untracked", "presence"):
+        setting(client, BUTTER, mode)
+    low = adjust(client, BUTTER, "recalibrate", key="low", unit="presence", presence="low")
+    assert undo_by_hand(client, low).json()["needs_count"] is True
+    assert waits_for_a_count(client) == ("full", 1, None)
+
+
+def test_undoing_a_count_of_counted_stock_asks_for_nothing(platform):
+    client = platform.register()
+    count(client, BUTTER, "500")
+    recount(client, BUTTER)
+    adjust(client, BUTTER, "recalibrate", "200", key="first")
+    undo = undo_by_hand(client, adjust(client, BUTTER, "recalibrate", "100", key="second"))
+    assert "needs_count" not in undo.json()
+    assert waits_for_a_count(client)[:2] == ("200", 0)
+
+
+def test_what_was_added_since_waits_for_a_count_too(platform):
+    client = platform.register()
+    count(client, BUTTER, "500")
+    recount(client, BUTTER)
+    checked = adjust(client, BUTTER, "recalibrate", "200", key="check")
+    adjust(client, BUTTER, "add", "50", key="bought")
+    assert undo_by_hand(client, checked).status_code == 200
+    assert waits_for_a_count(client)[:2] == ("550", 1)
 
 
 def counted_again(client):
@@ -276,6 +353,10 @@ def test_real_replies_fit_their_models(platform):
             **asked, "operation_id": f"{scope} {mode}", "preview_digest": shown["preview_digest"]}))
     changed("level", action="recalibrate", presence="half")
     changed("more", action="add", unit="presence", presence=None)
+    for mode in ("untracked", "presence"):
+        setting(client, BUTTER, mode)
+    checked = changed("check", action="recalibrate", presence="low")
+    assert changed("uncheck", action="reverse", reverse_id=checked["id"], presence=None)["needs_count"]
     sent("/api/stock", client.get("/api/stock?view=all"))
     history = sent("/api/stock/history/{food_id}", client.get(f"/api/stock/history/{BUTTER}"))["changes"]
     assert {"add", "recalibrate", "reverse", "mode"} == {entry["action"] for entry in history}

@@ -16,11 +16,10 @@ import { useShoppingList } from "../shopping/ShoppingList";
 import { useOffers } from "../shopping/useOffers";
 import { useMedia } from "../useMedia";
 import { soonBar, soonWords, type Soon } from "./buySoonWords";
+import { LOW } from "./words";
 
 /** The server takes no more in one request. */
 const AT_ONCE = 100;
-/** Low, as the list below marks it. */
-const LOW = 0.25;
 
 const NONE: ReadonlySet<string> = new Set();
 
