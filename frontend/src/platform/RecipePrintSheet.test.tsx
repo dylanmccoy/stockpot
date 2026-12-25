@@ -644,8 +644,10 @@ test("a crust that the plan swaps or leaves out says so without a number", async
 });
 
 test("the two formats have the names of the tabs", async () => {
-  mockServer("traditional");
-  await printed(carbonara());
+  mockServer("engineering");
+  const { sheet } = await printed(carbonara());
+  expect(within(sheet).getByRole("heading", { name: "Diagram" })).toBeVisible();
+  expect(sheet).not.toHaveTextContent(/Engineering|Traditional/);
   const formats = within(screen.getByLabelText("Print format"));
   expect(
     formats.getAllByRole("option").map((each) => each.textContent),

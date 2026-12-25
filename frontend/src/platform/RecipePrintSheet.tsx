@@ -191,8 +191,8 @@ function onPaper(
   /** For each food of a line, by its ID, whether its number is a size. */
   const read = ({ text, interpretation }: Line) =>
     (interpretation?.requirements ?? []).map(({ id, choices }) => {
-      const taken = choices.find((each) => each.id === picked.get(id));
-      return { id, size: readsSize(text ?? "", taken ?? choices[0]) };
+      const taken = choices.find((each) => each.id === picked.get(id ?? ""));
+      return { id, size: readsSize(text, taken ?? choices[0]) };
     });
   const needs = new Set(
     document.ingredients
