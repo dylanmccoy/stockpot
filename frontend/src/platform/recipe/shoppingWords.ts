@@ -1,5 +1,6 @@
 import type { Reply } from "../api";
 import type { CookPlanView } from "./planView";
+import { plainName } from "../recipes/words";
 import { amountWords } from "./amountWords";
 import type { Summary } from "./useAmounts";
 
@@ -27,6 +28,34 @@ export function changed(item: Added) {
   return now === was
     ? `Updated ${item.name}`
     : `${item.name}: now ${now}${was ? `, was ${was}` : ""}`;
+}
+
+type Judged = Pick<
+  Summary,
+  "status" | "missing" | "unsure" | "food_count" | "missing_count"
+>;
+/** What there is and what is not: what is known in bold, and what else matters below it. */
+export function answerWords(summary: Judged): [string, ...string[]] {
+  const { status, missing, unsure, food_count, missing_count } = summary;
+  if (status === "ready") return ["You have everything"];
+  if (!missing.length && !unsure.length) return ["No ingredients to check"];
+  const others = food_count - missing_count;
+  // “The other 8” is all that is left, so it stands only when nothing is unsure.
+  const have = !others
+    ? []
+    : unsure.length
+      ? [`You have ${others} ${others > 1 ? "others" : "other"}`]
+      : [`You have the other ${others > 1 ? others : "one"}`];
+  const doubts = unsure.length
+    ? [`Not sure about ${listed(unsure.map((each) => `“${each.text}”`))}`]
+    : [];
+  return missing.length
+    ? [
+        "Missing " + listed(missing.map((each) => plainName(each.name))),
+        ...have,
+        ...doubts,
+      ]
+    : ["Not sure you have everything", ...doubts];
 }
 
 /** The words of lines that nobody could read. Adding leaves them off the list. */

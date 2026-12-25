@@ -3,7 +3,9 @@ import type { Body, Reply, Recipe } from "../api";
 import { say } from "../parts/Toast";
 import { errorText, isFinal, usePanelRequest } from "../usePanelRequest";
 import { addedWords } from "./shoppingWords";
+import { choicesOf } from "./planView";
 import { sameScale } from "./servings";
+import type { AmountsOnPage } from "./useAmounts";
 
 type Add = {
   /** Kept until the server has answered, so that trying again adds nothing twice. */
@@ -19,9 +21,14 @@ type Add = {
 /**
  * Puts what a recipe lacks on the shopping list, and takes it off again. `added` is what the last
  * press did. It is null again after Undo and once the page shows other servings or another
- * revision, because the list then says something else.
+ * revision, because the list then says something else. It asks for the foods that this person saved
+ * for the recipe, or for those of the cook that is on.
  */
-export function useShopping(recipe: Recipe, scale: string) {
+export function useShopping(
+  recipe: Recipe,
+  scale: string,
+  { cook, cooking }: Pick<AmountsOnPage["plan"], "cook" | "cooking">,
+) {
   const { write } = usePanelRequest();
   const [last, setLast] = useState<Add | null>(null);
   const [problem, setProblem] = useState("");
@@ -38,7 +45,8 @@ export function useShopping(recipe: Recipe, scale: string) {
       here.current = false;
     };
   }, []);
-  const of = recipe.revision_id;
+  const chosen = cooking || cook?.version ? cook : null;
+  const of = [recipe.revision_id, cooking, chosen?.version].join(":");
   const applies = !!last && last.of === of && sameScale(last.scale, scale);
   const add = applies ? last : null;
 
@@ -80,7 +88,12 @@ export function useShopping(recipe: Recipe, scale: string) {
     keep(mine);
     setProblem("");
     const body: Body<"AddRecipes"> = {
-      recipes: [{ recipe_id: recipe.id, scale }],
+      recipes: [
+        {
+          ...{ recipe_id: recipe.id, scale },
+          ...(chosen && choicesOf(chosen, cooking)),
+        } as Body<"AddRecipes">["recipes"][number],
+      ],
     };
     try {
       const reply = await write<Reply<"AddedToList">>(

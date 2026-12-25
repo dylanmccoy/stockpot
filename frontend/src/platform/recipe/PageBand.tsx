@@ -4,11 +4,9 @@ import { DishDrawing } from "../dish/DishDrawing";
 import { Band } from "../parts/Band";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Section";
-import { planChanges } from "../planNotes";
 import { usePictureUrl } from "../images/usePictureUrl";
 import { usePanelRequest } from "../usePanelRequest";
 import { useTurned } from "../useTurned";
-import type { CookPlanView } from "./planView";
 import { nextScale, sameScale, servingsText } from "./servings";
 import { STALE_PLAN, type AmountsOnPage, type Summary } from "./useAmounts";
 
@@ -82,10 +80,12 @@ function About({
   recipe,
   amounts,
   cook,
+  unsaved,
 }: {
   recipe: Recipe;
   amounts: AmountsOnPage;
   cook: CookState;
+  unsaved: boolean;
 }) {
   const { shown, waiting, failed, plan, asked, change, retry } = amounts;
   const servings = recipe.document.servings ?? null;
@@ -98,6 +98,11 @@ function About({
         ? "is the most."
         : null;
   const say = (scale: string) => servingsText(scale, servings);
+  const used = cook.cooking ? (
+    <span className="block">{COOK_KEEPS}</span>
+  ) : (
+    unsaved && <span className="block font-semibold">{NOT_SAVED}</span>
+  );
   if (failed)
     return (
       <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1">
@@ -109,6 +114,7 @@ function About({
         <Button onClick={retry}>
           {failed.stale ? "Load the latest recipe" : "Try again"}
         </Button>
+        {used && <p className="text-sm leading-snug">{used}</p>}
       </div>
     );
   return (
@@ -116,7 +122,7 @@ function About({
       role="status"
       className={
         "flex-1 text-sm leading-snug " +
-        (plan.stale && !waiting ? "basis-full" : "basis-32")
+        ((plan.stale && !waiting) || used ? "basis-full" : "basis-32")
       }
     >
       {waiting ? (
@@ -133,7 +139,7 @@ function About({
       ) : plan.stale ? (
         STALE_PLAN
       ) : plan.failed ? (
-        "Your cooking plan could not load."
+        "Your cooking plan could not load. Cook still uses it."
       ) : plan.followed ? (
         <>
           From your cooking plan.{" "}
@@ -146,11 +152,7 @@ function About({
         !sameScale(plan.scale, asked) &&
         `Your cooking plan is for ${say(plan.scale)}`
       )}
-      {!waiting && !cook.cooking && changesFoods(plan.cook) && (
-        <span className="block">
-          Cook follows the recipe, without your plan’s changes
-        </span>
-      )}
+      {used}
       {!waiting && limit && (
         <span className="block text-quiet">
           {say(asked)} {limit}
@@ -160,19 +162,10 @@ function About({
   );
 }
 
-/** Whether a plan swaps, leaves out or separately scales a food, here or in a linked recipe. */
-function changesFoods(plan: CookPlanView | null) {
-  if (!plan?.version) return false;
-  const inLinks = (plan.component_choices ?? []).some(({ selections }) =>
-    Object.values(selections ?? {}).some(
-      (each) =>
-        !each.included ||
-        !!each.substitute ||
-        (each.scale_mode ?? "normal") !== "normal",
-    ),
-  );
-  return inLinks || planChanges(plan).size > 0;
-}
+/** What was chosen cannot change once it cooks (U11A). The section where it is chosen says so too. */
+export const COOK_KEEPS =
+  "This cook keeps its choices. Amounts can be changed at Finish";
+const NOT_SAVED = "Your changes are not saved, so Cook does not use them";
 
 /** What the household cooks of this recipe. */
 export type CookState = {
@@ -193,12 +186,15 @@ export function PageBand({
   menu,
   views,
   cook,
+  unsaved,
   onCook,
   onFinish,
 }: {
   recipe: Recipe;
   amounts: AmountsOnPage;
   cook: CookState;
+  /** This person changed what the recipe uses and did not save it. */
+  unsaved: boolean;
   /** Nothing can be pressed yet, so what comes in may still move the page. */
   opening: boolean;
   /** Kitchen view keeps the title, the servings and the views. */
@@ -253,7 +249,12 @@ export function PageBand({
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {views}
-          <About recipe={recipe} amounts={amounts} cook={cook} />
+          <About
+            recipe={recipe}
+            amounts={amounts}
+            cook={cook}
+            unsaved={unsaved}
+          />
         </div>
       </div>
     </Band>

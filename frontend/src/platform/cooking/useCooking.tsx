@@ -14,6 +14,7 @@ import { sameValue } from "../draftMerge";
 import { useLoad } from "../pages/useLoad";
 import { useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
+import type { PlanShown } from "../recipe/plan/choices";
 import { useKept } from "../recipes/useKept";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { POLL_MS, usePoll } from "../usePoll";
@@ -71,6 +72,10 @@ const NOBODY = {
   start: (async () => null) as (
     recipeId: string,
     scale: string,
+    /** The cooking plan that the page shows. Nothing starts if another one is saved by now. */
+    plan: PlanShown,
+    /** What to read again when nothing started, because it was changed meanwhile. */
+    onOld: (changed: "plan" | "recipe") => void,
     timer?: NewTimer,
   ) => Promise<{ cook: Cook; reused: boolean } | null>,
   /** Starts a timer. `step` is null for one that the cook does not have. */
@@ -105,6 +110,16 @@ export const useCooking = () => useContext(CookingContext);
 
 /** How the words of a press begin that found its cook gone. */
 export const HAS_ENDED = "This cook has ended";
+/** The refusals of a Start for what the page showed. */
+const OLD: Record<string, "plan" | "recipe" | undefined> = {
+  cooking_plan_changed: "plan",
+  recipe_changed: "recipe",
+};
+const NOW_SHOWN = {
+  plan: "Your choices were changed on another device. This page shows them as they are now, so press Cook again.",
+  recipe:
+    "Someone changed the recipe. This page shows it as it is now, so press Cook again.",
+};
 export const NO_TIMER = HAS_ENDED + ". No timer started.";
 const sentence = (words: string) =>
   /[.!?]$/.test(words) ? words : words + ".";
@@ -358,20 +373,38 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     const tapOf = (recipeId: string, step: string, seconds: number) =>
       nameOf("time", recipeId, step, seconds);
 
-    const start: Cooking["start"] = async (recipeId, scale, timer) => {
-      const fields = {
+    const start: Cooking["start"] = async (
+      recipeId,
+      scale,
+      plan,
+      onOld,
+      timer,
+    ) => {
+      const asked = {
         ...{ recipe_id: recipeId, scale },
         ...(timer && {
           timer: { ...toldOf(timer), step: { step_id: timer.step_id } },
         }),
       };
+      const fields = { ...asked, plan };
       const made = await send<Reply<"StartedCook">>(
         {
-          ...{ name: nameOf("start", fields), recipe: recipeId },
+          // The plan is not in it, so that a press without an answer goes out as it was.
+          ...{ name: nameOf("start", asked), recipe: recipeId },
           ...{ kind: "start", path: START, timer: timer?.label, fields },
           tap: timer && tapOf(recipeId, timer.step_id, timer.duration_seconds),
         },
-        (_, message) => "Nothing started. " + message,
+        (code, message) => {
+          const changed = OLD[code ?? ""];
+          if (!changed) return "Nothing started. " + message;
+          onOld(changed);
+          return "Nothing started. " + NOW_SHOWN[changed];
+        },
+        // That one never arrived, and was about a plan that this page shows no more.
+        (e, body) =>
+          OLD[whyRefused(e)?.code ?? ""] && !sameValue(body.plan, plan)
+            ? fields
+            : null,
       );
       if (!made) return null;
       const { reply, cooks, repeated } = made;

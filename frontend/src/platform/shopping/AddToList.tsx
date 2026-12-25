@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { Button } from "../parts/Button";
 import { exact, times, written } from "../recipe/exact";
 import { AMOUNT } from "./lines";
 import { useShoppingList } from "./ShoppingList";
@@ -25,16 +26,20 @@ export function AddToList({
   about,
   dishes,
   blocked,
+  fresh = false,
 }: {
   about: string;
   /** Asked for on a press. */
   dishes: () => Dish[];
   /** Why they cannot be added now, or nothing. */
   blocked: string;
+  /** It stands among the new parts and not in an old panel. */
+  fresh?: boolean;
 }) {
   const { waiting, addRecipes } = useShoppingList();
   const [refused, setRefused] = useState("");
   const why = useId();
+  const Add = fresh ? Button : "button";
   const here = useRef(true);
   useEffect(() => {
     here.current = true;
@@ -52,10 +57,9 @@ export function AddToList({
         ? "Adding to the shopping list…"
         : blocked;
   return (
-    <div>
+    <div className={fresh ? "grid justify-items-start gap-1" : undefined}>
       {refused && <p role="alert">{refused}</p>}
-      <button
-        type="button"
+      <Add
         disabled={!!asked || !!blocked}
         aria-describedby={text ? why : undefined}
         onClick={() => {
@@ -67,7 +71,7 @@ export function AddToList({
         }}
       >
         Add to shopping list
-      </button>
+      </Add>
       {text && <p id={why}>{text}</p>}
     </div>
   );

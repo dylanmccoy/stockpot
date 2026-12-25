@@ -71,3 +71,28 @@ export async function settingsLoaded(page: Page) {
   ).toBeVisible();
   await expect(page.getByText("Loading your settings…")).toHaveCount(0);
 }
+
+/** Opens “Change what I use” from the “…” menu of a recipe, with its choices loaded. */
+export async function openChoices(
+  page: Page,
+  press = (control: Locator) => control.click(),
+) {
+  await recipeLoaded(page);
+  await fromMenu(page, "Change what I use", press);
+  const section = page.getByRole("group", { name: "Change what I use" });
+  await expect(
+    section.getByRole("region", { name: "Ingredients to use" }),
+  ).toBeVisible();
+  return section;
+}
+
+/** Saves the choices for Cook, and waits until that is confirmed. */
+export async function saveChoices(
+  section: Locator,
+  press = (control: Locator) => control.click(),
+) {
+  await press(section.getByRole("button", { name: "Save", exact: true }));
+  await expect(
+    section.getByText("Saved as your cooking plan for this recipe"),
+  ).toBeVisible();
+}

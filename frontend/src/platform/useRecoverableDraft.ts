@@ -342,7 +342,16 @@ export function useRecoverableDraft<Saved, Value>(
       save,
       keep,
       spent,
-      change: (value: Value) => update({ value }),
+      /** Takes a function too, for a change on top of one that is not drawn yet. */
+      change: (value: Value | ((now: Value) => Value)) => {
+        if (now.current)
+          update({
+            value:
+              typeof value === "function"
+                ? (value as (now: Value) => Value)(now.current.value)
+                : value,
+          });
+      },
       review: (record: Saved) => update({ latest: { record } }),
       unsent: () => update({ pending: null }),
       touched() {
@@ -370,6 +379,8 @@ export function useRecoverableDraft<Saved, Value>(
     /** What the edits were made against. */
     revision: shown?.revision ?? null,
     value: shown?.value ?? null,
+    /** The editable part of what the edits were made against. */
+    base: shown?.base ?? null,
     latest: shown?.latest?.record ?? null,
     changed: !!shown && !sameValue(shown.value, shown.base),
     /** A save was sent and its outcome is not known yet. */

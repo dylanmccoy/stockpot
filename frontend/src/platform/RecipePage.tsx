@@ -22,7 +22,9 @@ import {
 import { LinkedRecipes } from "./recipe/LinkedRecipes";
 import { marksOf } from "./recipe/marks";
 import { PageBand } from "./recipe/PageBand";
-import type { CookPlanView } from "./recipe/planView";
+import { ChangeWhatIUse } from "./recipe/plan/ChangeWhatIUse";
+import { planShown } from "./recipe/plan/choices";
+import { useChoices } from "./recipe/plan/useChoices";
 import { RecipeDiagram, useDiagram } from "./recipe/RecipeDiagram";
 import { RecipeMenu } from "./recipe/RecipeMenu";
 import { RecipeTools, toolPlace, type ToolName } from "./recipe/RecipeTools";
@@ -47,11 +49,6 @@ type Props = {
   /** Kitchen view hides everything but reading. The tools stay mounted. */
   kitchen: boolean;
   onKitchen: () => void;
-  /** The plan the cooking panel last showed for this revision. */
-  plan: CookPlanView | null;
-  onPlan: (plan: CookPlanView | null) => void;
-  /** Opens the cook that was just started from the cooking plan. */
-  onCook: (id: string) => void;
   /** Opens the form that records a cook. */
   onFinish: (id: string) => void;
   onChange: (recipe: Recipe) => void;
@@ -99,9 +96,6 @@ function Page({
   recipe,
   kitchen,
   onKitchen,
-  plan,
-  onPlan,
-  onCook,
   onFinish,
   onChange,
   onReload,
@@ -119,12 +113,14 @@ function Page({
 }: Omit<Props, "waiting"> & { opening: boolean; here: CookHere }) {
   const { document: doc } = recipe;
   const archived = !!recipe.archived;
+  const choices = useChoices(recipe, onReload);
   const amounts = useAmounts({
-    ...{ recipe, panel: plan, cooking: here.view, opening, onReload },
+    ...{ recipe, choices, cooking: here.view, cookId: here.cook?.id },
+    ...{ opening, onReload },
   });
   const { shown } = amounts;
   // Kept here, so that kitchen view does not forget what the last press did.
-  const shopping = useShopping(recipe, amounts.asked);
+  const shopping = useShopping(recipe, amounts.asked, amounts.plan);
   const view = useRecipeView(recipe.id);
   // Until the page has opened it reads as text, because the diagram still changes.
   const drawn =
@@ -150,10 +146,8 @@ function Page({
   const menuButton = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<ToolName[]>([]);
   const [tool, setTool] = useState<{ name: ToolName } | null>(null);
-  const [planned, setPlanned] = useState<{ scale: string } | null>(null);
   const [asking, setAsking] = useState<"variant" | "archive" | null>(null);
   const openTool = (name: ToolName) => {
-    if (name === "cook") setPlanned({ scale: amounts.asked });
     setOpened((all) => (all.includes(name) ? all : [...all, name]));
     setTool({ name });
   };
@@ -181,7 +175,13 @@ function Page({
   const toMenu = () => menuButton.current;
   const question = { recipe, onReload, returnTo: toMenu };
   const edit = () => onEdit();
-  const cook = useCookPresses({ recipe, here, amounts });
+  const cook = useCookPresses({
+    ...{ recipe, here, amounts, plan: planShown(recipe, choices.saved) },
+    onOld: (changed) =>
+      changed === "recipe"
+        ? onReload()
+        : void choices.load().catch(() => undefined),
+  });
 
   return (
     <article className={opening ? "controls-later" : undefined}>
@@ -224,6 +224,7 @@ function Page({
             />
           }
           cook={cook.state}
+          unsaved={choices.unsaved}
           onCook={cook.start}
           onFinish={() => here.cook && onFinish(here.cook.id)}
         />
@@ -345,11 +346,15 @@ function Page({
             view={view}
             rowOrder={arrangement.rows}
             hidden={kitchen}
-            cooking={{
-              cook: planned,
-              onPlan,
-              onCook,
-            }}
+            used={
+              <ChangeWhatIUse
+                recipe={recipe}
+                choices={choices}
+                amounts={amounts}
+                cooking={!!here.cook}
+                open={tool?.name === "cook" && !kitchen}
+              />
+            }
             onChange={onChange}
             onRefresh={onReload}
             onImport={onImport}

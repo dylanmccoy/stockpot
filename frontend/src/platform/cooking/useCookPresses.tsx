@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Line, Recipe } from "../api";
 import type { CookState } from "../recipe/PageBand";
+import type { PlanShown } from "../recipe/plan/choices";
 import { sameScale, servingsText } from "../recipe/servings";
 import type { Place } from "../recipe/Steps";
 import type { StepTime } from "../recipe/stepWords";
@@ -22,10 +23,16 @@ export function useCookPresses({
   recipe,
   here: { cook, part, document, same },
   amounts: { asked, change },
+  plan,
+  onOld,
 }: {
   recipe: Recipe;
   here: CookHere;
   amounts: Pick<AmountsOnPage, "asked" | "change">;
+  /** The cooking plan that the page shows, which a cook uses. */
+  plan: PlanShown;
+  /** Reads the plan or the recipe again, because it was changed since. */
+  onOld: (changed: "plan" | "recipe") => void;
 }) {
   const { start, startTimer, move, say, sending, presses } = useCooking();
   const servings = recipe.document.servings ?? null;
@@ -41,7 +48,7 @@ export function useCookPresses({
   }, [lost, change]);
 
   async function begin(timer?: NewTimer) {
-    const made = await start(recipe.id, asked, timer);
+    const made = await start(recipe.id, asked, plan, onOld, timer);
     const cooked = made && partOf(made.cook, recipe.id);
     if (!cooked) return;
     if (!made.reused) return;

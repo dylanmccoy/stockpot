@@ -1,0 +1,194 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Recipe, Reply } from "../../api";
+import { sameValue } from "../../draftMerge";
+import { useKept } from "../../recipes/useKept";
+import { isFinal, usePanelRequest, whyRefused } from "../../usePanelRequest";
+import { sameScale } from "../servings";
+import { useRecoverableDraft } from "../../useRecoverableDraft";
+import {
+  carryOver,
+  chosen,
+  isOld,
+  readPlan,
+  rebase,
+  requestOf,
+  revisionOf,
+  sameFoods,
+  type Plan,
+  type Work,
+} from "./choices";
+
+/** Choices for an earlier recipe that move to the recipe as it is now. */
+type Moving = { from: Plan; work: Work };
+
+/**
+ * What this person chose for a recipe: the saved cooking plan, and what they changed since in this
+ * tab. The page and Cook follow `saved` only.
+ *
+ * - `saved` is null until the plan has been read. `failed` says that this did not work.
+ * - `work` holds the choices with every unsaved change. It is null until the plan has been read.
+ * - `latest` is the plan of another device, saved after these changes were made. Nothing can be
+ *   saved until `keepMine` or `takeTheirs`.
+ */
+export function useChoices(recipe: Recipe, onReload: () => void) {
+  const { read, write } = usePanelRequest();
+  const url = "/recipes/" + encodeURIComponent(recipe.id) + "/cooking-plan";
+  const [state, setState] = useState<{ of: string; plan: Plan | null } | null>(
+    null,
+  );
+  /** What no longer fitted the recipe as it is now. */
+  const [lost, setLost] = useState<string[]>([]);
+  const moving = useKept<Moving | null>("choices to move:" + recipe.id, null);
+  const draft = useRecoverableDraft<Plan, Work>({
+    scope: () => "plan:" + recipe.id,
+    revision: revisionOf,
+    value: chosen,
+    prepare: (work) => work,
+    // A save adds nothing to name. Choices left alone since take the server's form.
+    adopt: (work, sent, saved) => rebase(work, saved, sent).work,
+    merge: (work, latest, base) =>
+      rebase(work, chosen(latest), base, latest).work,
+    kept: ({ selections, checked, choices }) => ({
+      ...{ selections, checked, choices },
+    }),
+    send: async ({ id, revision, value }) => {
+      const body = { operation_id: id, ...requestOf(value, revision) };
+      const reply = await write<Reply<"CookingPlan">>(url, "PUT", body);
+      return reply && readPlan(reply);
+    },
+  });
+  const latestDraft = useRef(draft);
+  latestDraft.current = draft;
+  const latestReload = useRef(onReload);
+  latestReload.current = onReload;
+
+  const revision = recipe.id + ":" + recipe.revision_id;
+  const turn = useRef(0);
+  /** Reads the saved plan. The changes in this tab stay, and move onto it. */
+  const load = useCallback(async (): Promise<Plan | null> => {
+    const mine = ++turn.current;
+    const reply = await read<Reply<"CookingPlan">>(url).catch((e: unknown) => {
+      if (mine === turn.current)
+        setState((now) =>
+          now?.of === revision && now.plan ? now : { of: revision, plan: null },
+        );
+      throw e;
+    });
+    if (!reply || mine !== turn.current) return null;
+    const plan = readPlan(reply);
+    const now = latestDraft.current;
+    const move = moving.latest();
+    if (move && revisionOf(move.from) !== revisionOf(plan)) {
+      const { work, lost } = carryOver(move.work, move.from, plan);
+      now.discard();
+      void now.open(plan, work)?.catch(() => undefined);
+      setLost(lost);
+      moving.change(() => null);
+    } else {
+      // The old choices are still saved, so they need no move.
+      if (move) moving.change(() => null);
+      if (now.record && !now.stored) {
+        if (now.revision !== revisionOf(plan)) now.review(plan);
+      } else if (!now.record || now.revision !== revisionOf(plan))
+        // What this tab kept is moved, or dropped if the plan says the same by now.
+        void now.open(plan)?.catch(() => undefined);
+    }
+    setState({ of: revision, plan });
+    return plan;
+  }, [read, url, revision]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    void load().catch(() => undefined);
+  }, [load]);
+
+  const known = state?.of === revision ? state : null;
+  const saved = known?.plan ?? null;
+  const { value: work, latest, record } = draft;
+  /** Reads again after a refusal that says the page is out of date. */
+  async function settle(e: unknown) {
+    const why = whyRefused(e);
+    if (why?.code === "recipe_changed") latestReload.current();
+    if (why?.stale) await load().catch(() => undefined);
+  }
+  async function save(scale: string): Promise<boolean> {
+    // A save without an answer is sent again as it was, with the servings of then.
+    const again = latestDraft.current.unconfirmed;
+    if (!again) draft.change((now) => ({ ...now, scale }));
+    try {
+      let outcome = await draft.save();
+      while (outcome?.edited) {
+        // A save without an answer came first. What was changed after it goes on top.
+        draft.keep();
+        outcome = await draft.save();
+      }
+      if (again && outcome && !sameScale(outcome.saved.scale, scale)) {
+        draft.change((now) => ({ ...now, scale }));
+        outcome = await draft.save();
+      }
+      if (!outcome) return false;
+      turn.current++;
+      setLost([]);
+      setState({ of: revision, plan: outcome.saved });
+      return true;
+    } catch (e) {
+      await settle(e);
+      throw e;
+    }
+  }
+  /** Removes the saved plan. The choices in `work` stay, for the recipe as it is now. */
+  async function remove(work: Work | null) {
+    const from = saved!;
+    if (work) moving.change(() => ({ from, work }));
+    try {
+      if (from.version) await write(url, "DELETE", { version: from.version });
+    } catch (e) {
+      if (!isFinal(e)) throw e;
+      const now = await load().catch(() => null);
+      // An earlier try had removed it, so what was asked for is done.
+      if (now && revisionOf(now) !== revisionOf(from) && (work || !now.version))
+        return;
+      throw e;
+    }
+    if (!work) draft.start(from);
+    await load();
+  }
+  const base = record && (latest ?? saved ?? record);
+  return {
+    saved,
+    /** The first read of the plan has no answer yet. */
+    loading: !known,
+    /** It could not be read. Cook still uses what is saved. */
+    failed: !!known && !saved,
+    work,
+    latest,
+    /** Foods or amounts were changed since the last save, so Cook does not use them yet. */
+    unsaved: !!work && !!base && !sameFoods(work, chosen(base)),
+    /** The same, or a tick. */
+    changed:
+      !!work &&
+      !!base &&
+      !(sameFoods(work, chosen(base)) && sameValue(work.checked, base.checked)),
+    /** A save got no answer, so nobody knows whether it arrived. */
+    unanswered: draft.unconfirmed,
+    /** This tab could not keep the newest changes for a reload. */
+    stored: draft.stored,
+    /** What the changes were made on, for a request about them. */
+    revision: draft.revision,
+    base: draft.base,
+    settle,
+    lost,
+    change: (patch: Partial<Work>) =>
+      draft.change((now) => ({ ...now, ...patch })),
+    save,
+    load,
+    keepMine: () => void draft.keep(),
+    takeTheirs: () => {
+      if (latest) draft.start(latest);
+    },
+    /** Goes back to the recipe as written. */
+    clear: () => remove(null),
+    /** Moves the choices for an earlier recipe to the one as it is now. They are not saved yet. */
+    moveToNow: () => remove(work ?? chosen(saved!)),
+    old: !!saved && isOld(saved),
+  };
+}
+export type Choices = ReturnType<typeof useChoices>;

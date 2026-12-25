@@ -48,7 +48,7 @@ const SOURCES: Record<Sourcing, string> = {
   buy: "Buy remainder",
   make_all: "Make all",
 };
-const COVERAGE = {
+export const COVERAGE = {
   not_needed: "Not needed",
   skipped: "Stock left untouched",
   always: "Always available",
@@ -56,7 +56,7 @@ const COVERAGE = {
   unknown: "Stock unknown",
   short: "Not fully covered by stock",
 };
-const REVIEW: Record<string, string> = {
+export const REVIEW: Record<string, string> = {
   unmapped: "No food is linked to this output",
   untracked: "This food is not tracked",
   presence: "Only presence is recorded, not an amount",

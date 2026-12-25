@@ -10,7 +10,7 @@ import {
 import { planNotes } from "./planNotes";
 import { servingsText } from "./recipe/servings";
 import { stepSentence, stepsAt } from "./recipe/stepsAt";
-import { STALE_PLAN, type AmountsOnPage } from "./recipe/useAmounts";
+import type { AmountsOnPage } from "./recipe/useAmounts";
 import {
   FORMAT_LABEL,
   Method,
@@ -202,7 +202,10 @@ function PrintSheet({
       <h1>{doc.title}</h1>
       <p>For {servingsText(scale, doc.servings ?? null)}</p>
       {saved.stale ? (
-        <p>{STALE_PLAN}</p>
+        <p>
+          The recipe changed after you saved your cooking plan, so the plan is
+          not applied.
+        </p>
       ) : (
         (saved.failed || saved.waiting) && (
           <p>
