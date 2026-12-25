@@ -11,7 +11,7 @@ import {
   type ScheduledTask,
   type TaskProgress,
 } from "./cookSessionApi";
-import { inWords } from "./CookTimers";
+import { inWords } from "./cooking/time";
 import type { TaskAction } from "./useCookSession";
 import { useFocusLost } from "./useFocusLost";
 import { usePanelRequest } from "./usePanelRequest";

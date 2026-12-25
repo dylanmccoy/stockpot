@@ -152,16 +152,17 @@ export const focusShows = (page: Page) =>
   page.evaluate(
     () => getComputedStyle(document.activeElement!).outlineStyle !== "none",
   );
-/** Reaches a control with Tab alone, checks that its focus shows and presses Enter. */
+/** Reaches a control with Tab alone, or the arrow in a menu, checks that its focus shows and presses Enter. */
 export async function press(page: Page, control: Locator) {
   await expect(control).toBeEnabled();
+  const item = (await control.getAttribute("role")) === "menuitem";
   for (let i = 0; i < 300; i++) {
     if (await control.evaluate((node) => node === document.activeElement)) {
       expect(await focusShows(page)).toBe(true);
       await page.keyboard.press("Enter");
       return;
     }
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(item ? "ArrowDown" : "Tab");
   }
   throw new Error("Tab never reached " + control.toString());
 }

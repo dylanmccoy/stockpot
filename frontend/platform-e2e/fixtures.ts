@@ -96,13 +96,20 @@ export const openRarer = (page: Page) =>
 export const linksInEditor = (page: Page) =>
   page.locator("summary").filter({ hasText: "Outputs and linked recipes" });
 
-/** Opens the cooks from the menu. It looks for one that began elsewhere only on a page change. */
+/**
+ * Opens the list of cooks. The bar leads to one cook, and only that one's own page to the list. So
+ * this changes the address inside the app, which keeps what the tab holds.
+ */
 export async function openCooks(
   page: Page,
   press = (control: Locator) => control.click(),
 ) {
   await openLibrary(page, press);
-  await press(page.getByRole("link", { name: "Resume cooking" }));
+  await page.evaluate(() => {
+    history.pushState(null, "", "/cooking");
+    dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await page.getByRole("heading", { name: "Cooking now" }).waitFor();
 }
 
 /** The sign-in of the person this tab shows. */

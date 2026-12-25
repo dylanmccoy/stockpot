@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Document, Recipe } from "./api";
+import { CookNotice } from "./cooking/CookNotice";
+import { CookPanel } from "./cooking/CookPanel";
+import { useCookHere, type CookHere } from "./cooking/useCookHere";
+import { useCookPresses } from "./cooking/useCookPresses";
 import type { InterchangeFormat } from "./InterchangePanel";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
@@ -43,8 +47,10 @@ type Props = {
   /** The plan the cooking panel last showed for this revision. */
   plan: CookPlanView | null;
   onPlan: (plan: CookPlanView | null) => void;
-  /** Opens the cook session that was just started. */
+  /** Opens the cook that was just started from the cooking plan. */
   onCook: (id: string) => void;
+  /** Opens the form that records a cook. */
+  onFinish: (id: string) => void;
   onChange: (recipe: Recipe) => void;
   onReload: () => void;
   onOpen: (recipeId: string) => void;
@@ -60,9 +66,17 @@ type Props = {
 /** The recipe reads at once. Its controls follow when nothing above them can still move them. */
 export function RecipePage({ waiting = false, ...props }: Props) {
   const { opening, begin } = useOpening();
+  const here = useCookHere(props.recipe, props.onReload);
+  const { waiting: asking } = here;
+  // Counted like any other read, so that the amounts for a cook found on arrival are in time too.
+  useEffect(() => (asking ? begin() : undefined), [asking, begin]);
   return (
     <OpeningContext.Provider value={begin}>
-      <Page {...props} opening={opening || waiting} />
+      <Page
+        {...props}
+        here={here}
+        opening={opening || waiting || here.waiting}
+      />
     </OpeningContext.Provider>
   );
 }
@@ -73,12 +87,14 @@ export function RecipePage({ waiting = false, ...props }: Props) {
  */
 function Page({
   opening,
+  here,
   recipe,
   kitchen,
   onKitchen,
   plan,
   onPlan,
   onCook,
+  onFinish,
   onChange,
   onReload,
   onOpen,
@@ -89,10 +105,12 @@ function Page({
   onImport,
   onImage,
   onLibrary,
-}: Omit<Props, "waiting"> & { opening: boolean }) {
+}: Omit<Props, "waiting"> & { opening: boolean; here: CookHere }) {
   const { document: doc } = recipe;
   const archived = !!recipe.archived;
-  const amounts = useAmounts({ recipe, panel: plan, opening, onReload });
+  const amounts = useAmounts({
+    ...{ recipe, panel: plan, cooking: here.view, opening, onReload },
+  });
   const { shown } = amounts;
   // Kept here, so that kitchen view does not forget what the last press did.
   const shopping = useShopping(recipe, amounts.asked);
@@ -109,9 +127,10 @@ function Page({
   const menuButton = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState<ToolName[]>([]);
   const [tool, setTool] = useState<{ name: ToolName } | null>(null);
-  const [cook, setCook] = useState<{ scale: string } | null>(null);
+  const [planned, setPlanned] = useState<{ scale: string } | null>(null);
   const [asking, setAsking] = useState<"variant" | "archive" | null>(null);
   const openTool = (name: ToolName) => {
+    if (name === "cook") setPlanned({ scale: amounts.asked });
     setOpened((all) => (all.includes(name) ? all : [...all, name]));
     setTool({ name });
   };
@@ -139,6 +158,7 @@ function Page({
   const toMenu = () => menuButton.current;
   const question = { recipe, onReload, returnTo: toMenu };
   const edit = () => onEdit();
+  const cook = useCookPresses({ recipe, here, amounts });
 
   return (
     <article className={opening ? "controls-later" : undefined}>
@@ -178,10 +198,9 @@ function Page({
               ]}
             />
           }
-          onCook={() => {
-            setCook({ scale: amounts.asked });
-            openTool("cook");
-          }}
+          cook={cook.state}
+          onCook={cook.start}
+          onFinish={() => here.cook && onFinish(here.cook.id)}
         />
         <div className="mx-auto grid max-w-page gap-6 px-4 py-5 md:px-6">
           {opening && (
@@ -189,6 +208,17 @@ function Page({
               Loading your saved view, cooking plan and linked recipes. The
               buttons appear when they are in.
             </p>
+          )}
+          <CookNotice recipe={recipe} here={here} />
+          {here.cook && (
+            <CookPanel
+              cook={here.cook}
+              recipeId={recipe.id}
+              pinned={here.pinned}
+              written={here.document}
+              onTimer={cook.startTimer}
+              onKitchen={kitchen ? null : onKitchen}
+            />
           )}
           {archived && !kitchen && (
             <Card
@@ -239,7 +269,12 @@ function Page({
                   />
                 </div>
                 <div className="md:col-span-3">
-                  <Steps recipe={recipe} amounts={shown} />
+                  <Steps
+                    recipe={recipe}
+                    amounts={shown}
+                    time={cook.time}
+                    place={cook.place}
+                  />
                 </div>
               </div>
               <LinkedRecipes
@@ -276,7 +311,7 @@ function Page({
             rowOrder={arrangement.rows}
             hidden={kitchen}
             cooking={{
-              cook,
+              cook: planned,
               onPlan,
               onCook,
               onPropose: (draft, reason) => onEdit({ draft, reason }),

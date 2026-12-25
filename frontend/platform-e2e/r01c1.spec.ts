@@ -168,7 +168,8 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         .selectOption({ label: "Revision 1" });
       await press(page, "Restore selected revision");
       await expect(page.getByText("Revision 3")).toBeVisible();
-      await expect(steps(page)).toHaveText(["Simmer for an hour."]);
+      // The cook goes on beside it, and its step is done.
+      await expect(steps(page)).toHaveText(["Simmer for an hour. ✓ Done"]);
 
       await press(page, "History and lifecycle");
       await page.getByLabel("Variant title").fill("Quick stew");
@@ -180,7 +181,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 
       await openRecipe(page, "Stew");
       await expect(page.getByText("Revision 3")).toBeVisible();
-      await expect(steps(page)).toHaveText(["Simmer for an hour."]);
+      await expect(steps(page)).toHaveText(["Simmer for an hour. ✓ Done"]);
       await page.reload();
       await openCooks(page, pressEnter);
       await pressEnter(button(page, /^Resume Stew/));

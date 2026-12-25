@@ -412,6 +412,68 @@ for (const width of WIDTHS)
           });
     });
 
+    test("a cook that shows up late moves no control", async ({ page }) => {
+      await start(page, width);
+      const { recipes } = await call<{
+        recipes: Array<{ id: string; title: string }>;
+      }>(page, "GET", "/recipes");
+      const { id } = recipes.find(({ title }) => title === "Dinner")!;
+      await call(page, "POST", "/cook-sessions", {
+        operation_id: "cook " + id,
+        recipe_id: id,
+        scale: "1",
+      });
+      const panel = page.getByRole("region", { name: "Now cooking" });
+      const plan = page.getByRole("button", {
+        name: /^(Open|Close) cooking plan$/,
+      });
+      const place = async () => Math.round((await plan.boundingBox())!.y);
+      // Runs after `install`, so the first list of cooks is held too.
+      await page.addInitScript(() => (window.probe.hold = "/cook-sessions$"));
+
+      // In time: the controls come together with the panel.
+      await page.goto("/recipes/" + id);
+      await expect(loading(page)).toBeVisible();
+      await expect(page.locator("article").getByRole("button")).toHaveCount(0);
+      await page.evaluate(() => {
+        window.probe.places = {};
+        window.probe.let_go();
+      });
+      await expect(panel).toBeVisible();
+      await expect(history(page)).toBeVisible();
+      await settled(page);
+      expect(await moved(page)).toEqual([]);
+
+      // Later: a press that has begun still lands on what it was meant for.
+      await page.reload();
+      await expect(loading(page)).toBeVisible();
+      await page.evaluate(() => window.probe.expire());
+      await expect(history(page)).toBeVisible();
+      await expect(panel).toHaveCount(0);
+      await settled(page);
+      await plan.evaluate((node) =>
+        node.scrollIntoView({ block: "center", behavior: "instant" }),
+      );
+      await frames(page);
+      const before = await place();
+      await plan.hover();
+      await page.mouse.down();
+      await page.evaluate(() => {
+        window.probe.clicked = [];
+        window.probe.let_go();
+      });
+      await frames(page);
+      expect(await place()).toBe(before);
+      await page.mouse.up();
+      await expect(plan).toHaveText("Close cooking plan");
+      expect(await page.evaluate(() => window.probe.clicked)).toEqual([
+        "Open cooking plan",
+      ]);
+      await expect(panel).toHaveCount(1);
+      await frames(page);
+      expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
+    });
+
     test("Tab skips the buttons that are not there yet, then follows the page", async ({
       page,
     }) => {

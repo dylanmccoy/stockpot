@@ -39,6 +39,7 @@ export function ViewRecipe() {
           update({ plan: shown && { key: planKey, plan: shown } })
         }
         onCook={(id) => enter("/cooking/" + id)}
+        onFinish={(id) => enter("/cooking/" + id + "#finish")}
         onChange={show}
         onReload={() => void reload()}
         onOpen={(id) => go("/recipes/" + id)}
