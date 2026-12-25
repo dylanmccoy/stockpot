@@ -923,3 +923,340 @@ test("the stock that could not load says so, with what was there", async () => {
   // What the server confirmed shows, though the read after it failed.
   expect(await row("Butter")).toHaveTextContent("Butter 5 g");
 });
+
+const OFFERS = "GET /shopping-offers";
+const ADD = "POST /shopping-list/items";
+const offer = (name: string, more: object = {}) => ({
+  food: { id: name.toLowerCase(), name, category: null },
+  status: "short",
+  reason: "Enough for Friday, then out",
+  runs_out_on: "2026-12-25",
+  presence: null,
+  left: [
+    {
+      amount: "2",
+      unit: "unit",
+      state: "",
+      basis: "",
+      estimated: false,
+      level: 0.5,
+    },
+  ],
+  needed: [{ amount: "3", unit: "unit", estimated: false }],
+  planned_meals: [],
+  ...more,
+});
+const offers = (...buy_soon: object[]) => ({
+  buy_soon,
+  usual: [],
+  buy_too: [],
+  buy_too_truncated: false,
+  week: [],
+});
+
+type Asked = {
+  operation_id: string;
+  items: Array<{ name: string; food_id: string }>;
+};
+/** A shopping list that repeats its answer to a key it knows. */
+function shoppingList() {
+  let items: Array<{ id: string; version: number; food: { id: string } }> = [];
+  const done = new Map<string, object>();
+  const add = (body: Asked) => {
+    const known = done.get(body.operation_id);
+    if (known) return known;
+    const added = body.items.map(({ name, food_id }, i) => ({
+      id: `${food_id}-${done.size}-${i}`,
+      version: 1,
+      name,
+      food: { id: food_id, name, category: null },
+      amount: null,
+      unit: null,
+      state: "",
+      basis: "",
+      packages: null,
+      package_size: null,
+      note: "",
+      added_from: "buy_soon",
+      added_by: "mia",
+      ticked_by: null,
+      planned_meal: null,
+      recipe: null,
+    }));
+    items = [...items, ...added];
+    done.set(body.operation_id, { items: added });
+    return { items: added };
+  };
+  return {
+    add,
+    names: () => items.map(({ food }) => food.id),
+    take: (id: string) => (items = items.filter((each) => each.id !== id)),
+    routes: {
+      "GET /shopping-list": () => ({
+        items,
+        bought_items: [],
+        bought_items_truncated: false,
+      }),
+      [ADD]: add,
+    } as Record<string, unknown>,
+  };
+}
+const soonRow = async (name: string) =>
+  within(await screen.findByRole("list", { name: "Buy soon" }))
+    .getByText(name, { exact: true, selector: "p" })
+    .closest("li")!;
+
+test("what to buy soon says why, how much there is and what the week needs", async () => {
+  openStock(kitchen(butter()), {
+    [OFFERS]: offers(
+      offer("Egg"),
+      offer("Milk", { left: [], needed: [], presence: "low" }),
+    ),
+  });
+  expect(await soonRow("Egg")).toHaveTextContent(
+    "Enough for Friday, then out. 2 left, 3 needed this week",
+  );
+  expect(
+    screen.getByText("The dark line is what this week’s dinners need"),
+  ).toBeVisible();
+  expect(await soonRow("Milk")).toHaveTextContent("A little");
+});
+
+test("every bar has its words", async () => {
+  openStock(kitchen(...WEEK), {
+    [OFFERS]: offers(
+      offer("Egg"),
+      offer("Ghee", { left: [], needed: [], presence: "unknown" }),
+    ),
+  });
+  await soonRow("Egg");
+  await list();
+  const bars = screen.getAllByRole("meter", { hidden: true });
+  expect(bars.length).toBeGreaterThan(5);
+  for (const bar of bars) {
+    const words = bar.getAttribute("aria-valuetext")!;
+    expect(words).not.toBe("");
+    expect(bar.closest("li")).toHaveTextContent(words);
+  }
+  expect(within(await soonRow("Ghee")).queryByRole("meter")).toBeNull();
+});
+
+test("without a line nothing explains one, and without offers there is no section", async () => {
+  const first = openStock(kitchen(butter()), {
+    [OFFERS]: offers(offer("Egg", { needed: [] })),
+  });
+  await soonRow("Egg");
+  expect(screen.queryByText(/line is what/)).toBeNull();
+  first.unmount();
+  openStock(kitchen(butter()));
+  await list();
+  await waitFor(() => expect(screen.queryByText(/^Looking at/)).toBeNull());
+  expect(screen.queryByText("Buy soon")).toBeNull();
+});
+
+test("Add and Add all", async () => {
+  const shop = shoppingList();
+  const names = ["Egg", "Flour", "Lemon", "Milk", "Oil", "Rice"];
+  const { user, calls } = openStock(kitchen(butter()), {
+    ...shop.routes,
+    [OFFERS]: offers(...names.map((name) => offer(name))),
+  });
+  await soonRow("Egg");
+  await user.click(button("Add Egg"));
+  expect(await screen.findByText("Added egg")).toBeVisible();
+  expect(await soonRow("Egg")).toHaveTextContent("On the list");
+  expect(sent(calls, ADD)[0].body).toEqual({
+    operation_id: expect.any(String),
+    items: [{ name: "Egg", food_id: "egg", added_from: "buy_soon" }],
+  });
+  await user.click(button("Add all to Shopping"));
+  expect(await screen.findByText("5 things added to Shopping")).toBeVisible();
+  expect(
+    (sent(calls, ADD)[1].body as Asked).items.map(({ name }) => name),
+  ).toEqual(names.slice(1));
+  expect(sent(calls, ADD)).toHaveLength(2);
+  expect(button("All on the list")).toBeDisabled();
+});
+
+test("Undo names what it could not take back", async () => {
+  const shop = shoppingList();
+  const takeOff = (id: string, answer: unknown) => [
+    `DELETE /shopping-list/items/${id}`,
+    answer,
+  ];
+  const { user, calls } = openStock(kitchen(butter()), {
+    ...shop.routes,
+    [OFFERS]: offers(offer("Egg"), offer("Milk"), offer("Rice")),
+    ...Object.fromEntries([
+      takeOff("egg-0-0", () => {
+        shop.take("egg-0-0");
+        return {};
+      }),
+      takeOff(
+        "milk-0-1",
+        refuse(409, { code: "shopping_item_changed", message: "Changed" }),
+      ),
+      takeOff("rice-0-2", () => {
+        shop.take("rice-0-2");
+        return refuse(404, { code: "not_found", message: "Gone" });
+      }),
+    ]),
+  });
+  await soonRow("Egg");
+  await user.click(button("Add all to Shopping"));
+  await screen.findByText("3 things added to Shopping");
+  await user.click(button("Undo"));
+  expect(
+    await screen.findByText(
+      /Milk was not taken back, because someone changed or bought it since\./,
+    ),
+  ).toBeVisible();
+  const gone = calls.filter(({ method }) => method === "DELETE");
+  expect(gone.map(({ body }) => body.version)).toEqual([1, 1, 1]);
+  await waitFor(async () =>
+    expect(await soonRow("Milk")).toHaveTextContent("On the list"),
+  );
+  expect(button("Add Egg")).toBeEnabled();
+  expect(button("Add Rice")).toBeEnabled();
+});
+
+test("an Undo without an answer is not certain, and is repeated unchanged", async () => {
+  const shop = shoppingList();
+  const { user, calls } = openStock(kitchen(butter()), {
+    ...shop.routes,
+    [OFFERS]: offers(offer("Egg")),
+    "DELETE /shopping-list/items/egg-0-0": inTurn(lost, () => {
+      shop.take("egg-0-0");
+      return {};
+    }),
+  });
+  await soonRow("Egg");
+  await user.click(button("Add Egg"));
+  await screen.findByText("Added egg");
+  await user.click(button("Undo"));
+  expect(
+    await screen.findByText(/not certain that Egg was taken off the list/),
+  ).toBeVisible();
+  expect(button("Add Egg")).toBeDisabled();
+  await user.click(button("Try again"));
+  await waitFor(() => expect(button("Add Egg")).toBeEnabled());
+  const [one, two] = calls.filter(({ method }) => method === "DELETE");
+  expect(two.body).toEqual(one.body);
+  expect(shop.names()).toEqual([]);
+});
+
+test("a lost reply to Add", async () => {
+  const shop = shoppingList();
+  let lose = true;
+  const { user, calls } = openStock(kitchen(butter()), {
+    ...shop.routes,
+    [OFFERS]: offers(offer("Egg"), offer("Milk")),
+    [ADD]: (body: Asked) => {
+      const reply = shop.add(body);
+      if (!lose) return reply;
+      lose = false;
+      return lost();
+    },
+  });
+  await soonRow("Egg");
+  await user.click(button("Add Egg"));
+  expect(
+    await within(await soonRow("Egg")).findByText(/not certain/),
+  ).toBeVisible();
+  await user.click(button("Add all to Shopping"));
+  await waitFor(() => expect(button("All on the list")).toBeVisible());
+  const adds = sent(calls, ADD).map(({ body }) => body as Asked);
+  expect(adds.map(({ items }) => items.map(({ name }) => name))).toEqual([
+    ["Egg"],
+    ["Egg"],
+    ["Milk"],
+  ]);
+  expect(adds[1]).toEqual(adds[0]);
+  expect(shop.names()).toEqual(["egg", "milk"]);
+});
+
+test("a corrected food is checked again", async () => {
+  const stocked = kitchen(food("Rice", [balance("400", { version: 2 })]));
+  const second = held();
+  const { user, calls } = openStock(stocked, {
+    [OFFERS]: inTurn(
+      offers(offer("Rice"), offer("Egg")),
+      second.route,
+      refuse(503, "Busy"),
+      offers(offer("Egg")),
+    ),
+  });
+  const reads = () =>
+    calls.filter(({ path }) => path.startsWith("/shopping-offers")).length;
+  await soonRow("Rice");
+  await user.click(
+    within(await list()).getByRole("button", { name: /^Rice / }),
+  );
+  const count = async (amount: string) => {
+    await user.type(screen.getByLabelText("How much"), amount);
+    await user.click(button("Save"));
+  };
+  await count("100");
+  await waitFor(async () =>
+    expect(await soonRow("Rice")).toHaveTextContent("Checking again"),
+  );
+  expect(await soonRow("Rice")).not.toHaveTextContent("Friday");
+  expect(within(await soonRow("Rice")).queryByRole("meter")).toBeNull();
+  expect(await soonRow("Egg")).toHaveTextContent("Friday");
+  await second.answer(
+    offers(offer("Rice", { reason: "Running low" }), offer("Egg")),
+  );
+  await waitFor(async () =>
+    expect(await soonRow("Rice")).toHaveTextContent("Running low"),
+  );
+  expect(reads()).toBe(2);
+  await count("900");
+  const again = await within(await soonRow("Rice")).findByRole("button", {
+    name: /^Try again ?: Rice$/,
+  });
+  expect(await soonRow("Rice")).not.toHaveTextContent("Running low");
+  await user.click(again);
+  await waitFor(async () =>
+    expect((await list("Buy soon")).querySelectorAll("li")).toHaveLength(1),
+  );
+});
+
+test("a food on the list stays, but its old reason goes with a correction", async () => {
+  const shop = shoppingList();
+  const stocked = kitchen(food("Rice", [balance("400", { version: 2 })]));
+  const { user } = openStock(stocked, {
+    ...shop.routes,
+    [OFFERS]: inTurn(offers(offer("Rice")), offers()),
+  });
+  await soonRow("Rice");
+  await user.click(button("Add Rice"));
+  await screen.findByText("Added rice");
+  await user.click(
+    within(await list()).getByRole("button", { name: /^Rice / }),
+  );
+  await user.type(screen.getByLabelText("How much"), "900{Enter}");
+  await screen.findByText("Rice is 900 g now.");
+  await waitFor(async () =>
+    expect(await soonRow("Rice")).not.toHaveTextContent("Checking"),
+  );
+  expect(await soonRow("Rice")).toHaveTextContent("On the list");
+  expect(await soonRow("Rice")).not.toHaveTextContent("Friday");
+});
+
+test("each part loads apart", async () => {
+  const stocked = kitchen(butter());
+  const read = stocked.routes[STOCK] as () => unknown;
+  const { user } = openStock(stocked, {
+    [STOCK]: inTurn(refuse(503, "Busy"), read),
+    [OFFERS]: inTurn(refuse(503, "Busy"), offers(offer("Egg"))),
+  });
+  const failed = await screen.findAllByRole("alert");
+  expect(failed.map((each) => each.textContent)).toEqual([
+    expect.stringContaining("What to buy soon could not load."),
+    expect.stringContaining("Your stock could not load."),
+  ]);
+  await user.click(within(failed[0]).getByRole("button"));
+  expect(await soonRow("Egg")).toBeVisible();
+  await user.click(button("Try again"));
+  expect(await row("Butter")).toBeVisible();
+});

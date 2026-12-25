@@ -11,6 +11,7 @@ import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { plainLetters } from "../recipes/words";
 import { NewFoodForm, useNewFood, type OpenFound } from "../stock/NewFood";
 import { OpenFood } from "../stock/OpenFood";
+import { BuySoon, useBuySoon } from "../stock/BuySoon";
 import { FoodGrid, useOrder } from "../stock/StockList";
 import { TrackingByKind } from "../stock/TrackingByKind";
 import { entryNote, Unsaved } from "../stock/Unsaved";
@@ -95,7 +96,9 @@ export function Stock() {
   const [found, setFound] = useState("");
   const stock = useStock(room);
   const { foods, kinds, again } = stock;
-  const corrections = useCorrections(stock, () => undefined);
+  const buying = useBuySoon(room);
+  const { check } = buying;
+  const corrections = useCorrections(stock, (changed) => void check(changed));
   const { entries, sending } = corrections;
 
   const search = typed.trim();
@@ -162,6 +165,10 @@ export function Stock() {
   };
   const adding = useNewFood(openFound);
 
+  const onTracked = (changed: string[]) => {
+    void again();
+    void check(changed);
+  };
   const notes = Object.fromEntries(
     Object.entries(entries).map(([id, entry]) => [
       id,
@@ -175,7 +182,7 @@ export function Stock() {
       food={openFood}
       corrections={corrections}
       onLook={() => void again()}
-      onTracked={() => void again()}
+      onTracked={onTracked}
     />
   );
   const grid = { open, notes, onOpen: show, children: panel };
@@ -202,10 +209,11 @@ export function Stock() {
           />
         </form>
       </Band>
+      <div ref={room} />
       <div className="mx-auto grid max-w-page gap-6 px-4 py-5 md:px-6">
-        <div ref={room} />
         <Unsaved corrections={corrections} open={open} onOpen={show} />
         {kinds && <NewFoodForm adding={adding} kinds={kinds} />}
+        <BuySoon buying={buying} hidden={!!search} />
         <section aria-labelledby="everything" className="grid gap-3">
           <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
             <h2 id="everything" className="text-xl font-bold">
@@ -307,7 +315,7 @@ export function Stock() {
         <div className="grid gap-2">
           {kinds && (
             <More title="Tracking by kind of food">
-              <TrackingByKind kinds={kinds} onTracked={() => void again()} />
+              <TrackingByKind kinds={kinds} onTracked={onTracked} />
             </More>
           )}
           <Link

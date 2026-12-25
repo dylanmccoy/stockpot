@@ -8,7 +8,7 @@ export type Place = Pick<Balance, "unit" | "state" | "basis">;
 type Named = { name: string; form: string };
 
 /** How full a food tracked by level is. Unknown has none. */
-const PARTS: Record<string, number> = {
+export const PARTS: Record<string, number> = {
   out: 0,
   low: 0.25,
   half: 0.5,

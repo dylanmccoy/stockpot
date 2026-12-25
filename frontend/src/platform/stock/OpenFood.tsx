@@ -43,7 +43,7 @@ export function OpenFood({ onTracked, ...fix }: Fix & { onTracked: Tracked }) {
   const entry = corrections.entries[food.id];
   const problem = corrections.problems[food.id];
   return (
-    <div className="grid gap-3">
+    <div className="grid w-full max-w-text gap-3">
       <Unsettled {...fix} />
       {problem && <Problem>{problem}</Problem>}
       <OtherWay {...fix} />
@@ -383,7 +383,7 @@ function Amount({
         if (!lacks && !held && !unread) save(value.trim());
       }}
     >
-      {nowWords && !moved && <p>{nowWords}</p>}
+      {nowWords && !moved && (others || balance?.stale) && <p>{nowWords}</p>}
       {(moved || unread) && !held && (
         <Moved
           now={
