@@ -101,7 +101,7 @@ def cook_everything(client, noon):
     assert "reused" not in press(client, "plan", **body, preview_digest=digest).json()
     # Two ovens that nobody was asked about yet, two that take turns, and a dish without minutes.
     bakes, _ = cooking(client, baked(), baked("220 °C"), baked(), baked(None), UNTIMED)
-    assert schedule(client, bakes, 1, "bakes", equipment_answers=[answer("mash", "sauce")], ready_by_at="2030-01-01T18:30:00Z").status_code == 200
+    assert schedule(client, bakes, 1, "bakes", equipment_answers=[answer("mash", "sauce")]).status_code == 200
     bake = "mash:action:bake"
     for version, (what, fields) in enumerate((("delay", amounts("5", "5/2")), ("start", {}), ("complete", {}),
                                               ("undo", {"action": "complete"})), 2):
