@@ -24,7 +24,7 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           backend: "true"
-      - run: uv run pytest -n auto --dist worksteal --shard ${{ matrix.shard }} -m "not alone"
+      - run: uv run pytest -n auto --dist worksteal --shard ${{ matrix.shard }} -m "not alone" --durations=20
         working-directory: backend
 
   backend-checks:

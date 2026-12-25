@@ -544,6 +544,7 @@ def fails_live(checkout, base, files=None, also="", schema=False):
     return checkout.next_version(base, change) if schema else checkout.commit(change, base=base)
 
 
+@pytest.mark.long
 def test_an_update_keeps_every_record(household, newer, migrated):
     process = household.run()
     token = household.register()
@@ -592,6 +593,7 @@ def test_a_trial_sends_nothing(household, checkout, queue):
     assert not queue.submissions
 
 
+@pytest.mark.long
 @pytest.mark.parametrize("answer, says", [
     ("", "it answers 404"),
     ("    @app.get('/api/health', response_class=__import__('fastapi').responses.HTMLResponse)\n"
@@ -653,6 +655,7 @@ UPDATE_STEPS = ["release", "stopping", "backing", "migrating", "trying", "placin
                 "placing current.json", "waiting", "confirming", "placing platform.sh", "placing current.json"]
 
 
+@pytest.mark.long
 def test_an_update_that_fails_at_any_step_goes_back(prepared, checkout, migrated):
     """A11, A39. Each failure goes back to the pair from before, so the next can follow in the same home."""
     process = prepared.run()
@@ -669,6 +672,7 @@ def test_an_update_that_fails_at_any_step_goes_back(prepared, checkout, migrated
     assert prepared.health()["build"] == migrated and prepared.titles(prepared.token) == ["Soup"]
 
 
+@pytest.mark.long
 @pytest.mark.parametrize("command, first, steps", [
     ("update", 1, UPDATE_STEPS[:7]), ("update", 8, UPDATE_STEPS[7:]),
     ("rollback", 1, ["stopping", "backing", "trying", "switching", "placing current.json", "waiting", "confirming",
@@ -710,6 +714,7 @@ def test_a_kill_at_any_step_leaves_a_whole_pair(prepared, checkout, newer, migra
     assert not list((prepared.home / "data").glob(".trial-*"))  # The next command removes what a killed one left.
 
 
+@pytest.mark.long
 def test_an_update_that_does_not_answer_goes_back(household, checkout, queue):
     """A11, A43, A45: after the switch, with something recorded in the newer database."""
     record = ("        import sqlite3\n        with sqlite3.connect(os.environ['STOCKPOT_PLATFORM_DB']) as db:\n"
@@ -730,6 +735,7 @@ def test_an_update_that_does_not_answer_goes_back(household, checkout, queue):
     assert (household.home / "platform.sh").resolve().parts[-3] == checkout.first
 
 
+@pytest.mark.long
 def test_the_first_process_outlives_every_change(household, checkout, newer):
     """A43, with a new release whose supervisor cannot start."""
     process = household.run()
@@ -857,6 +863,7 @@ def test_rollback_asks_before_it_leaves_records(household, migrated, checkout):
     assert household.health()["build"] == checkout.first
 
 
+@pytest.mark.long
 def test_a_stopped_installation_stays_stopped_through_a_change(household, newer, checkout):
     """The next start confirms the change, or goes back from one that does not answer."""
     assert household.update(newer)["state"] == "stopped"
@@ -967,6 +974,7 @@ def test_the_pair_is_on_disk_before_the_next_step(household, monkeypatch):
     assert done == [("sync", "new"), ("name", "placed"), ("sync", "data")]
 
 
+@pytest.mark.long
 def test_a_restore_does_not_confirm_a_release_that_never_answered(prepared, checkout):
     bad = fails_live(checkout, checkout.first)
     assert prepared.update(bad)["state"] == "stopped"
