@@ -138,6 +138,10 @@ test("shows the plan's scale, substitution and omission on its rows", () => {
   expect(rows[0]).toHaveTextContent("80 g (remainder)");
   expect(rows[1]).toHaveTextContent("oat milk");
   expect(rows[3]).toHaveTextContent("Omitted");
+  // The step tells screen readers the same.
+  const mix = within(screen.getByRole("article", { name: "Mix" }));
+  const told = mix.getAllByRole("listitem");
+  console.log(told.map((each) => each.className + " | " + each.textContent));
   expect(screen.getByRole("table")).toHaveTextContent("5 min waiting");
   expect(screen.getByRole("table")).toHaveTextContent("180 C");
 });
