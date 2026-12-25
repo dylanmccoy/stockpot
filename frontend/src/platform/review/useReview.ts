@@ -18,6 +18,7 @@ import { sameValue } from "../draftMerge";
 import { say } from "../parts/Toast";
 import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { useRecoverableDraft } from "../useRecoverableDraft";
+import { asksFor } from "./requests";
 import {
   answersToSend,
   canTakeBack,
@@ -48,14 +49,15 @@ const UNHEARD: Now = {
 const UNREAD = "Apply or cancel the open ingredient review first.";
 
 /**
- * One import while someone checks it: the recipe they made of it so far, what still needs a look
+ * One import, or the text of one image, while someone checks it: the recipe they made of it so far, what still needs a look
  * and the ways to end it. The server applies no answer, so what is saved is only ever `draft`.
  */
 export function useReview(first: Import) {
   const { read, write, run, busy, error, setError } = usePanelRequest();
-  const path = "/imports/" + first.id;
+  const [asks] = useState(() => asksFor(first));
+  const { path } = asks;
   const edit = useRecoverableDraft<Import, Draft>({
-    scope: (item) => "import-review:" + item.id,
+    scope: () => asks.scope,
     revision: (item) => item.draft_id,
     value: untouched,
     prepare: (draft) => {
@@ -77,12 +79,7 @@ export function useReview(first: Import) {
           base.document,
         ),
       ),
-    send: ({ id, revision, value: { document, sent } }) => {
-      const body = { operation_id: id, draft_id: revision, document };
-      return sent
-        ? write<Import>(path + "/approve", "POST", { ...body, doubts: sent })
-        : write<Import>(path, "PUT", body);
-    },
+    send: (save, item) => asks.save(write, save, item),
     // What was opened or called fine is no edit.
     kept: ({ document, answers }) => ({ document, answers }),
     // The answers have to fit the document that they go with.
@@ -270,17 +267,16 @@ export function useReview(first: Import) {
 
   /** Reads the import again. The edits stay, whatever became of it. */
   const look = useCallback(async () => {
-    const item = await read<Import>(path);
+    const item = await asks.look(read);
     if (!item) return;
     if (item.state === "review" && item.draft_id === edit.revision)
       setFresh(item);
     else review(item);
-  }, [read, path, edit.revision, review]);
+  }, [read, asks, edit.revision, review]);
 
   /** Shows what the server has now, if that is why it refused. */
   async function showedWhy(e: unknown) {
-    const code = whyRefused(e)?.code;
-    if (code !== "import_changed" && code !== "already_closed") return false;
+    if (!asks.moved(e)) return false;
     await look();
     return true;
   }
@@ -291,7 +287,7 @@ export function useReview(first: Import) {
    */
   async function dropUnsent() {
     if (!edit.unconfirmed) return;
-    const item = await read<Import>(path);
+    const item = await asks.look(read);
     if (item?.state === "review" && item.draft_id === edit.revision)
       edit.unsent();
   }
@@ -364,7 +360,7 @@ export function useReview(first: Import) {
           await look();
           throw new Error(NEW_DOUBTS);
         }
-        if (!(await showedWhy(e))) throw e;
+        if (!(await showedWhy(e))) throw asks.explained(e);
       }
     }).finally(() => setSaving(false));
 

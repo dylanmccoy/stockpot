@@ -1,40 +1,52 @@
-import { useState } from "react";
 import { useParams } from "react-router-dom";
-import { ImageReview } from "../ImageReview";
-import { Loading } from "../parts/States";
-import { useGo, useOwnPanel } from "./address";
+import { pathOf, readSaved } from "../images/image";
+import { ImageList } from "../images/ImageList";
+import { OneImage } from "../images/OneImage";
+import { Band } from "../parts/Band";
+import { Failed, Loading } from "../parts/States";
+import { useDeviceTheme } from "../parts/useDeviceTheme";
+import { usePanelRequest } from "../usePanelRequest";
+import { usePageTitle } from "./address";
 import { useModeOnPage } from "./mode";
 import { NotFound } from "./NotFound";
-import { Old } from "./Old";
+import { useLoad } from "./useLoad";
 
+/** The image at an address, or without one a place to add an image and the list of them. */
 export function Pictures() {
-  const go = useGo();
-  const panel = useOwnPanel();
-  const { id = null } = useParams();
+  const { id } = useParams();
+  usePageTitle(id ? "Check an image" : "Recipe from an image");
+  useDeviceTheme();
+  // Another image starts anew, so a late reply never shows on it.
+  return id ? <Picture key={id} id={id} /> : <ImageList />;
+}
+
+function Picture({ id }: { id: string }) {
   const { waiting } = useModeOnPage();
-  const [missing, setMissing] = useState<string | null>(null);
-  if (id && missing === id) return <NotFound />;
-  if (waiting)
-    return (
-      <Old title="Recipe pictures">
-        <Loading words="Loading this page…" />
-      </Old>
-    );
+  const { picture } = usePanelRequest();
+  const { state, data, error, again } = useLoad(async (read) => {
+    const [first, image] = await Promise.all([
+      readSaved(read, id),
+      picture(pathOf(id) + "/image"),
+    ]);
+    return first && image && { first, image };
+  });
+  if (state === "missing") return <NotFound />;
+  if (state === "ready" && !waiting) return <OneImage {...data} />;
   return (
-    <Old title="Recipe pictures">
-      <ImageReview
-        key={panel.key}
-        id={id}
-        onOpen={(next, replace) =>
-          panel.open("/images" + (next ? "/" + next : ""), replace)
-        }
-        onMissing={() => setMissing(id)}
-        onClose={() => go("/recipes")}
-        onManual={() => go("/recipes/new")}
-        onRecipe={(recipe, convert) =>
-          go("/recipes/" + recipe + (convert ? "/convert" : ""))
-        }
-      />
-    </Old>
+    <main data-ui>
+      <Band title="Check an image" />
+      <div className="mx-auto max-w-page px-4 py-5 md:px-6">
+        {state === "failed" ? (
+          <Failed
+            title="This image could not load."
+            onRetry={() => void again()}
+          >
+            <p>{error}</p>
+          </Failed>
+        ) : (
+          <Loading words="Loading the image…" />
+        )}
+      </div>
+    </main>
   );
 }

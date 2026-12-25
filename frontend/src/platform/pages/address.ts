@@ -1,10 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import {
   useHref,
   useLinkClickHandler,
   useLocation,
   useNavigate,
-  useNavigationType,
   type NavigateOptions,
 } from "react-router-dom";
 
@@ -56,26 +55,6 @@ export function useLeaveRemoved() {
       )
     )
       navigate(address, { replace: true });
-  };
-}
-
-/**
- * For a panel that opens records of its own, such as an import from its list. `open` goes to one
- * and leaves the panel as it is. Any other way to a page, such as Back, changes `key`, so give it
- * to the panel. It then starts anew, and a late reply for the last record finds nobody.
- */
-export function useOwnPanel() {
-  const go = useGo();
-  const { key, state } = useLocation();
-  const byPanel =
-    useNavigationType() !== "POP" &&
-    !!(state as { byPanel?: boolean } | null)?.byPanel;
-  const [panel, setPanel] = useState({ at: key, key });
-  if (panel.at !== key) setPanel({ at: key, key: byPanel ? panel.key : key });
-  return {
-    key: panel.key,
-    open: (address: string, replace?: boolean) =>
-      go(address, { replace, state: { byPanel: true } }),
   };
 }
 
