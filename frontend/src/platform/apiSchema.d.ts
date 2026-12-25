@@ -3732,6 +3732,32 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /** AffectedFood */
+        AffectedFood: {
+            /** Balance Count */
+            balance_count: number;
+            /** Id */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "quantity" | "presence" | "always" | "untracked";
+            /** Name */
+            name: string;
+            /**
+             * Next Mode
+             * @enum {string}
+             */
+            next_mode: "quantity" | "presence" | "always" | "untracked";
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "food" | "category" | "manual" | "manual_category" | "learned" | "learned_category" | "curated" | "unknown";
+            /** Overridden */
+            overridden: boolean;
+        };
         /** AliasCreate */
         AliasCreate: {
             /** Name */
@@ -3829,6 +3855,41 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** Balance */
+        Balance: {
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: number;
+            /** Food Id */
+            food_id: string;
+            /** Household Id */
+            household_id: string;
+            /**
+             * Level
+             * @description How full it is, from 0 to 1. Null for a level and where nobody knows.
+             */
+            level: number | null;
+            /**
+             * Stale
+             * @description 1 when it needs a count.
+             */
+            stale: number;
+            /** State */
+            state: string;
+            /**
+             * Unit
+             * @description `presence` for a food tracked by level.
+             */
+            unit: string;
+            /**
+             * Value
+             * @description An exact amount, such as 1/3, or the word for a level.
+             */
+            value: string;
+            /** Version */
+            version: number;
+        };
         /** Bought */
         Bought: {
             /** Amount */
@@ -3899,6 +3960,11 @@ export interface components {
             case_ids: string[];
             /** Manifest Id */
             manifest_id: string;
+        };
+        /** Categories */
+        Categories: {
+            /** Categories */
+            categories: components["schemas"]["SavedCategory"][];
         };
         /** CategoryCreate */
         CategoryCreate: {
@@ -4490,6 +4556,76 @@ export interface components {
             revision_id: string;
             /** Title */
             title?: string | null;
+        };
+        /** FoundFood */
+        FoundFood: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "name" | "alias" | "satisfies" | "substitute";
+            /** Category Id */
+            category_id: string | null;
+            /** Form */
+            form: string;
+            /**
+             * Household Id
+             * @description Null for one of the app's own.
+             */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Normalized */
+            normalized: string;
+            /** Relationships */
+            relationships?: components["schemas"]["FoundRelation"][];
+            /**
+             * Score
+             * @description 1 for the same name, 0.95 for one that differs only in number.
+             */
+            score: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "curated" | "draft" | "approved";
+        };
+        /** FoundFoods */
+        FoundFoods: {
+            /** Foods */
+            foods: components["schemas"]["FoundFood"][];
+            /** Foods Truncated */
+            foods_truncated: boolean;
+        };
+        /** FoundRelation */
+        FoundRelation: {
+            /** Household Id */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "satisfies" | "substitute";
+            /** Note */
+            note: string;
+            /** Quantity Factor */
+            quantity_factor: string | null;
+            /** Requested Unit */
+            requested_unit: string | null;
+            /** Source Id */
+            source_id: string;
+            /** Substitute Unit */
+            substitute_unit: string | null;
+            /** Target Form */
+            target_form: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Name */
+            target_name: string;
         };
         /** Generate */
         Generate: {
@@ -5090,6 +5226,30 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /** PackageChecked */
+        PackageChecked: {
+            /** Alternatives */
+            alternatives?: ("out" | "low" | "half" | "available" | "full" | "unknown")[];
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: boolean;
+            /**
+             * Fraction
+             * @enum {string}
+             */
+            fraction: "1" | "3/4" | "1/2" | "1/4" | "0";
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
+            /** Version */
+            version: number;
+        };
         /**
          * Passage
          * @description Words in the pinned source that the reviewer says give one ingredient's amount.
@@ -5438,6 +5598,19 @@ export interface components {
             /** Target Id */
             target_id: string;
         };
+        /** RememberedSize */
+        RememberedSize: {
+            /** Basis */
+            basis: string;
+            /** Size */
+            size: string;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Version */
+            version: number;
+        };
         /** Remove */
         Remove: {
             /** Operation Id */
@@ -5628,6 +5801,20 @@ export interface components {
             /** Value */
             value: string;
         };
+        /** SavedCategory */
+        SavedCategory: {
+            /**
+             * Household Id
+             * @description Null for one of the app's own.
+             */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Normalized */
+            normalized: string;
+        };
         /** SavedEvidence */
         SavedEvidence: {
             /**
@@ -5679,6 +5866,29 @@ export interface components {
             unit_kind: ("item" | "package") | null;
             /** Version */
             version: string;
+        };
+        /** SavedFood */
+        SavedFood: {
+            /** Category Id */
+            category_id: string | null;
+            /** Form */
+            form: string;
+            /**
+             * Household Id
+             * @description Null for one of the app's own.
+             */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Normalized */
+            normalized: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "curated" | "draft" | "approved";
         };
         /**
          * Schedule
@@ -5785,6 +5995,124 @@ export interface components {
         StillCooking: {
             /** Operation Id */
             operation_id: string;
+        };
+        /** Stock */
+        Stock: {
+            /** Foods */
+            foods: components["schemas"]["StockedFood"][];
+        };
+        /** StockChanged */
+        StockChanged: {
+            /** Alternatives */
+            alternatives?: ("out" | "low" | "half" | "available" | "full" | "unknown")[];
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: boolean;
+            /** Id */
+            id: string;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
+            /** Version */
+            version: number;
+        };
+        /** StockEntry */
+        StockEntry: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "add" | "remove" | "recalibrate" | "reverse" | "mode" | "transfer" | "transfer_back" | "split";
+            /** Actor */
+            actor: string;
+            /** Actor Id */
+            actor_id: string;
+            /** After Value */
+            after_value: string;
+            /** Basis */
+            basis: string;
+            /** Before Estimated */
+            before_estimated: number;
+            /** Before Value */
+            before_value: string;
+            /** Created At */
+            created_at: string;
+            /** Estimated */
+            estimated: number;
+            /** Food Id */
+            food_id: string;
+            /** Household Id */
+            household_id: string;
+            /** Id */
+            id: string;
+            /** Merge Id */
+            merge_id: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "quantity" | "presence" | "always" | "untracked";
+            /** Reason */
+            reason: string;
+            /** Reversed By */
+            reversed_by: string | null;
+            /** Reverses Id */
+            reverses_id: string | null;
+            /** Sequence */
+            sequence: number;
+            /** State */
+            state: string;
+            /**
+             * Unit
+             * @description `mode` for a change of tracking.
+             */
+            unit: string;
+            /** Version */
+            version: number;
+        };
+        /** StockHistory */
+        StockHistory: {
+            /**
+             * Changes
+             * @description Newest first.
+             */
+            changes: components["schemas"]["StockEntry"][];
+        };
+        /** StockedFood */
+        StockedFood: {
+            /** Balances */
+            balances: components["schemas"]["Balance"][];
+            /** Category Id */
+            category_id: string | null;
+            /** Form */
+            form: string;
+            /** Id */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "quantity" | "presence" | "always" | "untracked";
+            /** Name */
+            name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "food" | "category" | "manual" | "manual_category" | "learned" | "learned_category" | "curated" | "unknown";
+            /** Package Sizes */
+            package_sizes: components["schemas"]["RememberedSize"][];
+            /**
+             * Recorded
+             * @description Whether a change to its stock still counts. A change of tracking is none.
+             */
+            recorded: boolean;
+            /** States */
+            states: ("out" | "low" | "half" | "available" | "full" | "unknown")[];
         };
         /** Subject */
         Subject: {
@@ -5899,6 +6227,29 @@ export interface components {
             quantity: string;
             /** Unit */
             unit: string;
+        };
+        /** TrackingChanged */
+        TrackingChanged: {
+            /** Alternatives */
+            alternatives: string[];
+            /** Id */
+            id: string;
+            /** Mode */
+            mode: ("quantity" | "presence" | "always" | "untracked") | null;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "food" | "category";
+        };
+        /** TrackingPreview */
+        TrackingPreview: {
+            /** Affected */
+            affected: components["schemas"]["AffectedFood"][];
+            /** Current */
+            current: ("quantity" | "presence" | "always" | "untracked") | null;
+            /** Preview Digest */
+            preview_digest: string;
         };
         /** Transfer */
         Transfer: {
@@ -7067,7 +7418,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Categories"];
                 };
             };
             /** @description Validation Error */
@@ -7137,7 +7488,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedFood"];
                 };
             };
             /** @description Validation Error */
@@ -7244,7 +7595,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedFood"];
                 };
             };
             /** @description Validation Error */
@@ -7314,7 +7665,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["FoundFoods"];
                 };
             };
             /** @description Validation Error */
@@ -15579,7 +15930,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Stock"];
                 };
             };
             /** @description Validation Error */
@@ -15614,7 +15965,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StockChanged"];
                 };
             };
             /** @description Validation Error */
@@ -15647,7 +15998,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StockHistory"];
                 };
             };
             /** @description Validation Error */
@@ -15682,7 +16033,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PackageChecked"];
                 };
             };
             /** @description Validation Error */
@@ -15717,7 +16068,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TrackingChanged"];
                 };
             };
             /** @description Validation Error */
@@ -15752,7 +16103,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TrackingPreview"];
                 };
             };
             /** @description Validation Error */
