@@ -3,7 +3,7 @@ from pydantic import TypeAdapter
 import pytest
 
 from platform_app import line_parts
-from tests.test_platform_b03b import (FIXTURES, card, checking, clock, done, observed, opened, paste, platform, queue, read, recipe_of,
+from tests.test_platform_b03b import (CLEAR, FIXTURES, card, checking, clock, done, observed, opened, paste, platform, queue, read, recipe_of,
     save, words)
 from tests.test_platform_b04 import kitchen, pages
 
@@ -196,3 +196,14 @@ def test_the_replies_are_described(checking):
     fits(save(alice, edited), "POST", IMPORT + "/approve")
     fits(alice.post(f"/api/imports/{third['id']}/reject", json={"operation_id": "no", "draft_id": third["draft_id"]}), "POST",
          IMPORT + "/reject")
+
+
+def test_a_page_with_a_password_is_refused_by_its_own_code(platform):
+    """The panel cannot tell this from another refusal by the message, which may be reworded."""
+    alice = platform.register()
+    page = CLEAR + b'<input type="password" value="fixture">'
+    said = "Source contains a credential field. Remove it before capture."
+    for name, headers in (("paste", {}), ("upload", {"X-Source-Method": "upload"})):
+        refused = paste(alice, page, name, **headers)
+        assert refused.status_code == 422 and refused.json()["detail"] == {"code": "holds_credential", "message": said}
+    assert paste(alice, b"", "empty").json()["detail"]["code"] != "holds_credential"

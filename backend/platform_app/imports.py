@@ -10,7 +10,7 @@ from urllib.parse import urlsplit, urlunsplit
 from fastapi import HTTPException
 from pydantic import AfterValidator, Field, model_validator
 
-from platform_app.capture import MAX_BYTES
+from platform_app.capture import MAX_BYTES, HoldsCredential
 from platform_app.cards import extract_cards
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
@@ -319,6 +319,8 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
                 "requested": url_hash(identity[1]),
                 "resolved": url_hash(resolved_url),
             }
+    except HoldsCredential as exc:
+        raise refuse(422, "holds_credential", str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     compressed = zlib.compress(raw)
