@@ -145,6 +145,7 @@ def folders(tmp_path, monkeypatch):
     return place
 
 
+@pytest.mark.long
 def test_a_replay_cannot_take_all_memory(platform, folders):
     """This page is far under every import limit, and its elements need several times the memory limit."""
     alice = platform.register()
@@ -163,6 +164,7 @@ PAGES = {  # Both are scored right with enough memory. Refused an allocation, th
 }
 
 
+@pytest.mark.long
 @pytest.mark.parametrize("baseline", PAGES)
 def test_running_out_of_memory_is_not_a_result(platform, monkeypatch, baseline):
     """A page that could not be read whole must not be scored as if it had no recipe."""

@@ -80,12 +80,33 @@ def shard(items, spec):
     return items[index - 1::count]
 
 
+def long_first(items, is_long, workers):
+    """Deal the long tests to the front of each worker's part, so that none starts when the others are done.
+
+    `--dist worksteal` cuts the list into one part per worker, and an idle worker takes from the end of another part.
+    """
+    long, short = [item for item in items if is_long(item)], [item for item in items if not is_long(item)]
+    dealt = []
+    for number in range(workers):
+        left = workers - number
+        size = (len(items) - len(dealt)) // left  # As xdist cuts it.
+        first = long[left - 1::left]
+        del long[left - 1::left]
+        rest = size - len(first)
+        dealt += first + short[:rest]
+        del short[:rest]
+    return dealt
+
+
 def pytest_addoption(parser):
     parser.addoption("--shard", default="1/1", metavar="I/N", help="run part I of N of the selected tests")
 
 
+@pytest.hookimpl(trylast=True)  # After `-m` and `-k`, so that the parts are cut from the tests that run.
 def pytest_collection_modifyitems(config, items):
     items[:] = shard(items, config.getoption("--shard"))
+    workers = int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", 1))
+    items[:] = long_first(items, lambda item: item.get_closest_marker("long"), workers)
 
 
 @pytest.hookimpl(optionalhook=True)

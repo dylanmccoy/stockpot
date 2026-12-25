@@ -795,6 +795,7 @@ def test_a_step_that_would_lose_or_guess_a_value_fails(command, home, archives, 
 
 # --- Putting the result in place --------------------------------------------------
 
+@pytest.mark.long
 @pytest.mark.parametrize("part", ["1/4", "2/4", "3/4", "4/4"])
 @pytest.mark.parametrize("how", ["kill", "failure"])
 def test_a_break_at_any_step_keeps_the_original(home, tmp_path, how, part):
