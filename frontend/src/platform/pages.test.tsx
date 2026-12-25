@@ -1012,3 +1012,71 @@ test("the next person gets a new key", async () => {
   expect(second).toMatch(/.{36}/);
   expect(second).not.toBe(first);
 });
+
+/** The history of the soup, with this many versions. */
+const versions = (count: number) => ({
+  current: "soup" + count,
+  revisions: Array.from({ length: count }, (_, i) => ({
+    ...{ id: "soup" + (count - i), number: count - i, parent_id: null },
+    ...{ actor: "bob", created_at: "2026-12-24T12:00:00+00:00", reason: null },
+    ...{ document: soup.document, summary: [] },
+  })),
+  related: [],
+});
+const CHANGED = {
+  ...{ code: "recipe_changed", message: "Recipe changed." },
+};
+/** Alice opened version 2. Bob saved version 3 after that. */
+const overtaken = (route: string, made: Recipe) => ({
+  "GET /recipes/soup": inTurn(
+    recipe("soup", "Soup", 2),
+    recipe("soup", "Soup", 3),
+  ),
+  "GET /recipes/soup/history": inTurn(versions(2), versions(3)),
+  [route]: inTurn(refuse(409, CHANGED), lost, made),
+});
+test.each([
+  {
+    ...{ name: "Bring back version 1", button: "Bring back" },
+    ...{ action: "restore", made: recipe("soup", "Soup", 4) },
+  },
+  {
+    ...{ name: "Make a variant from version 1", button: "Make a variant" },
+    ...{ action: "variants", made: recipe("copy", "Mild soup") },
+  },
+])(
+  "someone else saved while a version was chosen: $name",
+  async ({ name, button, action, made }) => {
+    const route = `POST /recipes/soup/${action}`;
+    const { calls } = visit("/recipes/soup/history", overtaken(route, made));
+    await userEvent.click(await screen.findByRole("button", { name }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await userEvent.type(dialog.getByLabelText("Why (optional)"), "Less salt");
+    if (action === "variants")
+      await userEvent.type(dialog.getByLabelText("Its name"), "Mild soup");
+    const again = () =>
+      userEvent.click(dialog.getByRole("button", { name: button }));
+    await again();
+    await dialog.findByText(/^Someone changed this recipe meanwhile/);
+    // Their version is on the page behind.
+    expect(
+      await screen.findByRole("heading", { name: /^Version 3/, hidden: true }),
+    ).toBeInTheDocument();
+    expect(dialog.getByLabelText("Why (optional)")).toHaveValue("Less salt");
+    await again();
+    await dialog.findByText(/^The server gave no answer/);
+    await again();
+    await waitFor(() => expect(address()).toBe("/recipes/" + made.id));
+    if (action === "restore") await screen.findByText("Version 1 is back");
+    const [first, second, third] = sent(calls, route).map(({ body }) => body);
+    expect(first).toMatchObject({
+      ...{ base_revision: "soup2", revision_id: "soup1", reason: "Less salt" },
+      ...(action === "variants" && { title: "Mild soup" }),
+    });
+    expect(second).toEqual({
+      ...first,
+      ...{ base_revision: "soup3", operation_id: expect.any(String) },
+    });
+    expect(third).toEqual(second);
+  },
+);

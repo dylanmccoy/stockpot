@@ -36,7 +36,7 @@ FIELDS = {
 }
 LINES = {"ingredients": ("ingredients", "ingredient_groups"), "steps": ("steps", "instruction_groups")}
 LIST_KEYS = {"ingredient_groups", "ingredients", "instruction_groups", "steps"}
-CONVENTIONS = {"us_customary": "US customary", "metric": "Metric", "uk": "UK"}
+CONVENTIONS = {"us_customary": "US customary", "metric": "Metric", "uk": "UK imperial"}
 DEFAULTS = {"unchanged": "household", "household": "household", "same": "household",
             "incoming": "incoming", "conflict": None}
 

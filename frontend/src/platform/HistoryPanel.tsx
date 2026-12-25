@@ -1,580 +1,288 @@
-import { useEffect, useState } from "react";
-import { numberChangeText, type NumberChange, type Recipe } from "./api";
-import { useMode } from "./mode";
-import { typedAmount } from "./readableAmount";
-import { yieldText } from "./ComponentLinks";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import { useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
+import type { Recipe, Reply } from "./api";
+import { useLoad } from "./pages/useLoad";
+import { Button, buttonLook } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Problem, Section } from "./parts/Section";
+import { Failed, Loading } from "./parts/States";
+import { Tag } from "./parts/Tag";
+import { ChangeList } from "./recipe/ChangeList";
+import { changesInWords } from "./recipe/changeWords";
+import { CompareVersions } from "./recipe/CompareVersions";
+import {
+  ArchiveDialog,
+  BringBackDialog,
+  sayArchived,
+  useUnarchive,
+  VariantDialog,
+  type Version,
+} from "./recipe/Lifecycle";
+import { RemoveForGood } from "./recipe/RemoveForGood";
+import { savedOn } from "./recipe/savedOn";
 
-type Revision = {
-  id: string;
-  number: number;
-  actor: string;
-  created_at: string;
-  reason: string | null;
-  document: Recipe["document"];
-  summary: Change[];
+type History = Omit<Reply<"RecipeHistory">, "revisions"> & {
+  revisions: Version[];
 };
-type Change = NumberChange & {
-  from?: number;
-  to?: number;
-};
-type Family = { id: string; title: string; archived: boolean };
-type History = { current: string; revisions: Revision[]; related: Family[] };
-type Parent = { id: string; title: string; current: boolean };
-type Dependencies = {
-  food_proposal_count?: number;
-  challenge_candidate_count?: number;
-  challenge_review_count?: number;
-  dependent_engineering_conversion_count?: number;
-  dependent_recipes?: Parent[];
-  dependent_meals?: Array<{ id: string; name: string }>;
-  dependent_cooking_plan_count?: number;
-  dependent_grocery_list_count?: number;
-  dependent_cook_session_count?: number;
-  abandoned_cook_session_count?: number;
-  finished_prompt_exchange_count?: number;
-  variants: string[];
-  preserved_imports: string[];
-  preserved_image_count?: string[];
-  dependent_prompt_exchanges: Array<{ id: string; state: string }>;
-};
-type Removal = Dependencies & {
-  blocked_reason: string | null;
-  preview_digest: string;
-};
+/** How many versions show before someone asks for the others. */
+const FIRST = 10;
 
-/** The number in an amount, or undefined for wording such as "to taste". */
-function measured(amount: {
-  value?: string | null;
-  min?: string | null;
-  max?: string | null;
-}) {
-  if (amount.value) return typedAmount(amount.value);
-  return amount.min
-    ? typedAmount(amount.min) + "–" + typedAmount(amount.max ?? "")
-    : undefined;
-}
+/** A question about one version. It stays while its dialog fades away. */
+type Asking = { what: "back" | "copy"; version: Version; open: boolean };
 
+/**
+ * The versions of a recipe and what else belongs to its past: comparing, its variants, the archive
+ * and removing it for good. It stays when someone else saves the recipe, so what was chosen and
+ * typed here is kept.
+ */
 export function HistoryPanel({
   recipe,
+  reloadError = "",
+  onReload,
   onChange,
+  onBack,
+  onVariant,
   onRemoved,
-  onOpen,
-  onClose,
 }: {
   recipe: Recipe;
+  /** Why the recipe could not be read again. */
+  reloadError?: string;
+  /** Reads the recipe again, because someone changed it. */
+  onReload: () => void;
+  /** It was archived or unarchived here. */
   onChange: (recipe: Recipe) => void;
-  onRemoved: () => void;
-  onOpen: (id: string) => void;
-  onClose: () => void;
+  /** An earlier version is the recipe again. */
+  onBack: (recipe: Recipe, from: Version) => void;
+  onVariant: (recipe: Recipe) => void;
+  /** It is removed for good. `already` when somebody else did that. */
+  onRemoved: (already: boolean) => void;
 }) {
-  const { dev } = useMode();
-  const inDevMode = dev
-    ? ""
-    : " That is one of the technical tools. Dev mode in Settings shows them.";
-  const [history, setHistory] = useState<History | null>(null);
-  const [before, setBefore] = useState(recipe.revision_id);
-  const [after, setAfter] = useState(recipe.revision_id);
-  const [changes, setChanges] = useState<Change[] | null>(null);
-  const [selected, setSelected] = useState(recipe.revision_id);
-  const [reason, setReason] = useState("");
-  const [title, setTitle] = useState("");
-  const [archivePreview, setArchivePreview] = useState<Dependencies | null>(
-    null,
+  const { state, data, error, again } = useLoad(
+    (read) =>
+      read<History>("/recipes/" + encodeURIComponent(recipe.id) + "/history"),
+    { key: recipe.revision_id },
   );
-  const [deps, setDeps] = useState<Removal | null>(null);
-  const [confirmed, setConfirmed] = useState(false);
-  const { read, write, run, busy, error, setError } = usePanelRequest();
-  const base = "/recipes/" + recipe.id;
-
-  useEffect(() => {
-    let active = true;
-    read<History>(base + "/history")
-      .then((data) => {
-        if (active && data) setHistory(data);
-      })
-      .catch((e) => {
-        if (active) setError(errorText(e));
-      });
-    return () => {
-      active = false;
-    };
-  }, [base, read, setError, recipe.revision_id]);
-
-  async function act(action: string, fields: object = {}) {
-    const result = await write<Recipe | { removed: string }>(
-      base + "/" + action,
-      "POST",
-      { base_revision: recipe.revision_id, ...fields },
-    );
-    if (!result) return;
-    if ("removed" in result) onRemoved();
-    else onChange(result);
-  }
-
-  function describe(value: unknown) {
-    if (value && typeof value === "object" && "text" in value) {
-      const line = value as {
-        text: string;
-        group?: string;
-        unresolved?: boolean;
-        optional?: boolean;
-        interpretation?: {
-          requirements: Array<{
-            choices: Array<{
-              food: string;
-              amount: {
-                value?: string;
-                min?: string;
-                max?: string;
-                unit?: string;
-                kind?: string;
-                sum?: Array<{
-                  value?: string;
-                  min?: string;
-                  max?: string;
-                  unit?: string;
-                }>;
-              };
-            }>;
-          }>;
-        };
-      };
-      const interpretation = line.interpretation?.requirements
-        .map((r) =>
-          r.choices
-            .map((c) =>
-              [
-                c.amount.sum
-                  ?.map((t) => [measured(t), t.unit].filter(Boolean).join(" "))
-                  .join(" + ") ??
-                  measured(c.amount) ??
-                  c.amount.kind,
-                c.amount.unit,
-                c.food,
-              ]
-                .filter(Boolean)
-                .join(" "),
-            )
-            .join(" or "),
-        )
-        .join("; ");
-      return (
-        (line.group ? line.group + " · " : "") +
-        line.text +
-        (line.unresolved ? " (unresolved)" : "") +
-        (line.optional ? " (optional)" : "") +
-        (interpretation ? " · Interpretation: " + interpretation : "")
-      );
-    }
-    if (value && typeof value === "object" && "label" in value) {
-      // An output or a linked use. Its household identifiers mean nothing to a reader.
-      const entry = value as {
-        label: string;
-        amount?: string;
-        unit?: string;
-        yield?: { amount: string; unit: string };
-      };
-      return entry.amount
-        ? typedAmount(entry.amount) + " " + entry.unit + " of " + entry.label
-        : entry.label + " — " + yieldText(entry);
-    }
-    if (value && typeof value === "object" && "title" in value)
-      return String(value.title);
-    return typeof value === "string" ? value : JSON.stringify(value);
-  }
-
-  function displayChanges(items: Change[]) {
-    return items.length ? (
-      <ul>
-        {items.map((change, i) =>
-          numberChangeText(change) ? (
-            <li key={i}>{numberChangeText(change)}</li>
-          ) : (
-            <li key={i}>
-              {change.kind} {change.field ?? ""}{" "}
-              {change.from !== undefined && "from " + (change.from + 1)}{" "}
-              {change.to !== undefined && "to " + (change.to + 1)}{" "}
-              {change.before !== undefined && describe(change.before)}{" "}
-              {change.after !== undefined && " to " + describe(change.after)}
-              {(change.field === "outputs" || change.field === "components") &&
-                change.before !== undefined &&
-                change.after !== undefined &&
-                describe(change.before) === describe(change.after) &&
-                " (link details changed)"}
-            </li>
-          ),
-        )}
-      </ul>
+  const [all, setAll] = useState(false);
+  const [asking, setAsking] = useState<Asking | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  if (!data)
+    return error ? (
+      <Failed title="The history could not load." onRetry={() => void again()}>
+        <p>{error}</p>
+      </Failed>
     ) : (
-      <p>No changes.</p>
+      state === "loading" && <Loading words="Loading the history…" />
     );
-  }
-
-  function parentList(parents: Parent[]) {
-    return (
-      <ul>
-        {parents.map((p) => (
-          <li key={p.id}>
-            <button onClick={() => onOpen(p.id)}>
-              {p.title}
-              {p.current ? "" : " (earlier revision)"}
-            </button>
-          </li>
-        ))}
-      </ul>
-    );
-  }
-
-  function mealList(meals: Array<{ id: string; name: string }>) {
-    return (
-      <ul>
-        {meals.map((m) => (
-          <li key={m.id}>{m.name}</li>
-        ))}
-      </ul>
-    );
-  }
-
+  const { revisions, related } = data;
+  const shown = all ? revisions : revisions.slice(0, FIRST);
+  const rest = revisions.length - shown.length;
+  const question = asking && {
+    ...{ recipe, onReload, version: asking.version },
+    onClose: () => setAsking({ ...asking, open: false }),
+    returnTo: () => null,
+  };
   return (
-    <section aria-label="Recipe history">
-      <h2>History and related recipes</h2>
-      <button disabled={busy} onClick={onClose}>
-        Close history
-      </button>
-      {error && (
-        <>
-          <p role="alert">{error}</p>
-          <button
-            onClick={() =>
-              void run(async () => {
-                const latest = await read<Recipe>(base);
-                if (latest) onChange(latest);
-              })
-            }
+    <>
+      {(reloadError || error) && (
+        <div className="grid justify-items-start gap-2">
+          <Problem>{reloadError || error}</Problem>
+          <Button onClick={() => (reloadError ? onReload() : void again())}>
+            Try again
+          </Button>
+        </div>
+      )}
+      <section aria-labelledby="versions" className="grid gap-3">
+        <h2 id="versions" className="text-xl font-bold">
+          Versions
+        </h2>
+        <ul ref={list} className="grid gap-3">
+          {shown.map((version, i) => (
+            <li key={version.id} tabIndex={-1}>
+              <VersionCard
+                version={version}
+                before={revisions[i + 1]}
+                newest={i === 0}
+                archived={!!recipe.archived}
+                onAsk={(what) => setAsking({ what, version, open: true })}
+              />
+            </li>
+          ))}
+        </ul>
+        {rest > 0 && (
+          <Button
+            className="justify-self-start"
+            onClick={() => {
+              setAll(true);
+              // The button goes, so the focus goes to the first one that it showed.
+              requestAnimationFrame(() =>
+                (list.current?.children[FIRST] as HTMLElement)?.focus(),
+              );
+            }}
           >
-            Refresh recipe
-          </button>
+            Show {rest} earlier {rest === 1 ? "version" : "versions"}
+          </Button>
+        )}
+      </section>
+      <CompareVersions recipeId={recipe.id} versions={revisions} />
+      <Related family={related.filter((each) => each.id !== recipe.id)} />
+      <Archive recipe={recipe} onReload={onReload} onChange={onChange} />
+      <RemoveForGood
+        recipe={recipe}
+        versions={revisions.length}
+        related={related}
+        onReload={onReload}
+        onRemoved={onRemoved}
+      />
+      {question && (
+        <>
+          <BringBackDialog
+            key={"back" + asking.version.id}
+            {...question}
+            open={asking.open && asking.what === "back"}
+            onBack={(next) => onBack(next, asking.version)}
+          />
+          <VariantDialog
+            key={"copy" + asking.version.id}
+            {...question}
+            open={asking.open && asking.what === "copy"}
+            onMade={onVariant}
+          />
         </>
       )}
-      <fieldset disabled={busy}>
-        {history && (
-          <>
-            <label>
-              Revision to use
-              <select
-                value={selected}
-                onChange={(e) => setSelected(e.target.value)}
+    </>
+  );
+}
+
+function VersionCard({
+  version,
+  before,
+  newest,
+  archived,
+  onAsk,
+}: {
+  version: Version;
+  /** The version that it changed. */
+  before: Version | undefined;
+  newest: boolean;
+  archived: boolean;
+  onAsk: (what: Asking["what"]) => void;
+}) {
+  const { number, actor, created_at, reason } = version;
+  const why = `archived-${version.id}`;
+  const button = (what: Asking["what"], words: string, name: string) => (
+    <Button
+      aria-label={name}
+      disabled={archived}
+      focusableWhenDisabled
+      aria-describedby={archived ? why : undefined}
+      onClick={() => onAsk(what)}
+    >
+      {words}
+    </Button>
+  );
+  const changes =
+    before &&
+    changesInWords(version.summary, before.document, version.document);
+  return (
+    <Card className="grid gap-2 p-4">
+      <h3 className="flex flex-wrap items-center gap-2 text-lg font-bold">
+        Version {number}
+        {newest && <Tag>The recipe now</Tag>}
+      </h3>
+      <p className="text-sm text-quiet">
+        Saved by {actor} on {savedOn(created_at)}
+      </p>
+      {reason && <p className="font-semibold wrap-anywhere">{reason}</p>}
+      {!changes ? (
+        <p>The first version</p>
+      ) : changes.length ? (
+        <ChangeList changes={changes} />
+      ) : (
+        <p>Saved without a change</p>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {!newest &&
+          button("back", "Bring back", `Bring back version ${number}`)}
+        {button(
+          "copy",
+          "Make a variant",
+          `Make a variant from version ${number}`,
+        )}
+        {archived && (
+          <span id={why} className="text-sm text-quiet">
+            Unarchive the recipe first
+          </span>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function Related({ family }: { family: Array<Reply<"RelatedRecipe">> }) {
+  return (
+    <Section title="Related recipes">
+      {family.length ? (
+        <ul className="grid gap-2">
+          {family.map(({ id, title, archived }) => (
+            <li key={id} className="flex flex-wrap items-center gap-2">
+              <Link
+                to={"/recipes/" + encodeURIComponent(id)}
+                className={buttonLook({ look: "link" })}
               >
-                {history.revisions.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    Revision {r.number}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {history.revisions.map((r) => (
-              <details key={r.id}>
-                <summary>
-                  Revision {r.number} by {r.actor} · {r.created_at}
-                  {r.reason && " · " + r.reason}
-                </summary>
-                {displayChanges(r.summary)}
-              </details>
-            ))}
-            {(["before", "after"] as const).map((which) => (
-              <label key={which}>
-                {which === "before" ? "Compare from" : "Compare to"}
-                <select
-                  value={which === "before" ? before : after}
-                  onChange={(e) =>
-                    which === "before"
-                      ? setBefore(e.target.value)
-                      : setAfter(e.target.value)
-                  }
-                >
-                  {history.revisions.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      Revision {r.number}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-            <button
-              onClick={() =>
-                void run(async () =>
-                  setChanges(
-                    (
-                      await read<{ changes: Change[] }>(
-                        base +
-                          "/compare?before=" +
-                          encodeURIComponent(before) +
-                          "&after=" +
-                          encodeURIComponent(after),
-                      )
-                    )?.changes ?? null,
-                  ),
-                )
-              }
-            >
-              Compare revisions
-            </button>
-            {changes && (
-              <section aria-label="Comparison">
-                {displayChanges(changes)}
-              </section>
-            )}
-            <label>
-              Reason (optional)
-              <input
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              />
-            </label>
-            <button
-              disabled={!!recipe.archived}
-              onClick={() =>
-                void run(() =>
-                  act("restore", {
-                    revision_id: selected,
-                    reason: reason || null,
-                  }),
-                )
-              }
-            >
-              Restore selected revision
-            </button>
-            <label>
-              Variant title (optional)
-              <input value={title} onChange={(e) => setTitle(e.target.value)} />
-            </label>
-            <button
-              disabled={!!recipe.archived}
-              onClick={() =>
-                void run(() =>
-                  act("variants", {
-                    revision_id: selected,
-                    title: title || null,
-                    reason: reason || null,
-                  }),
-                )
-              }
-            >
-              Create variant
-            </button>
-            <h3>Related recipes</h3>
-            <ul>
-              {history.related.map((r) => (
-                <li key={r.id}>
-                  <button onClick={() => onOpen(r.id)}>
-                    {r.title}
-                    {r.archived ? " (archived)" : ""}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {recipe.archived ? (
-          <button onClick={() => void run(() => act("unarchive"))}>
-            Unarchive recipe
-          </button>
-        ) : (
-          <>
-            <button
-              onClick={() =>
-                void run(async () =>
-                  setArchivePreview(
-                    await read<Dependencies>(base + "/dependencies"),
-                  ),
-                )
-              }
-            >
-              Archive recipe
-            </button>
-            {archivePreview && (
-              <section>
-                <p>
-                  Archiving hides this recipe from new selections.{" "}
-                  {archivePreview.variants.length} variants and{" "}
-                  {archivePreview.preserved_imports.length} source imports
-                  remain intact.
-                </p>
-                {!!archivePreview.dependent_recipes && (
-                  <>
-                    <p>
-                      These recipes link to this one and will show it as
-                      archived.
-                    </p>
-                    {parentList(archivePreview.dependent_recipes)}
-                  </>
-                )}
-                {!!archivePreview.dependent_meals && (
-                  <>
-                    <p>
-                      These meals use it and will ask to unarchive, replace or
-                      omit it.
-                    </p>
-                    {mealList(archivePreview.dependent_meals)}
-                  </>
-                )}
-                {!!archivePreview.dependent_prompt_exchanges.length && (
-                  <p>
-                    Unarchive the recipe to resume editing its{" "}
-                    {archivePreview.dependent_prompt_exchanges.length} linked
-                    prompt exchanges.
-                  </p>
-                )}
-                <button onClick={() => void run(() => act("archive"))}>
-                  Confirm archive
-                </button>
-                <button onClick={() => setArchivePreview(null)}>
-                  Cancel archive
-                </button>
-              </section>
-            )}
-          </>
-        )}
-        {recipe.archived && (
-          <>
-            <button
-              onClick={() =>
-                void run(async () => {
-                  setDeps(
-                    await read<Removal>(base + "/purge/preview", {
-                      base_revision: recipe.revision_id,
-                    }),
-                  );
-                  setConfirmed(false);
-                })
-              }
-            >
-              Preview permanent removal
-            </button>
-            {deps && (
-              <section>
-                <p>
-                  {deps.variants.length} dependent variants.{" "}
-                  {deps.preserved_imports.length} source imports will be
-                  preserved.
-                </p>
-                {!!deps.preserved_image_count?.length && (
-                  <p>
-                    Its source image and transcription stay until you remove
-                    them.
-                  </p>
-                )}
-                {!!deps.food_proposal_count && (
-                  <p>
-                    Its food and measurement reviews are removed with it (
-                    {deps.food_proposal_count}).
-                  </p>
-                )}
-                {!!deps.challenge_candidate_count && (
-                  <p>
-                    Its saved examples of unknown wording are removed with it (
-                    {deps.challenge_candidate_count}).
-                  </p>
-                )}
-                {!!deps.challenge_review_count && (
-                  <p>
-                    The reviews of those examples are removed too (
-                    {deps.challenge_review_count}).
-                  </p>
-                )}
-                {!!deps.dependent_recipes && (
-                  <>
-                    <p>
-                      Removal is blocked while other recipes link to this one.
-                    </p>
-                    {parentList(deps.dependent_recipes)}
-                  </>
-                )}
-                {!!deps.dependent_meals && (
-                  <>
-                    <p>
-                      Removal is blocked while meals use this recipe. Replace or
-                      remove it in them first.
-                    </p>
-                    {mealList(deps.dependent_meals)}
-                  </>
-                )}
-                {!!deps.dependent_cooking_plan_count && (
-                  <p>
-                    Cooking plans block removal (
-                    {deps.dependent_cooking_plan_count}). Discard them first.
-                  </p>
-                )}
-                {!!deps.dependent_grocery_list_count && (
-                  <p>
-                    Grocery lists block removal (
-                    {deps.dependent_grocery_list_count}
-                    ). Remove them first.
-                  </p>
-                )}
-                {!!deps.dependent_cook_session_count && (
-                  <p>
-                    Cook sessions in progress block removal (
-                    {deps.dependent_cook_session_count}). Abandon them first.
-                  </p>
-                )}
-                {!!deps.abandoned_cook_session_count && (
-                  <p>
-                    Its abandoned cook sessions are removed with it (
-                    {deps.abandoned_cook_session_count}).
-                  </p>
-                )}
-                {!!deps.variants.length && (
-                  <p>
-                    Removal is blocked while variants depend on this recipe.
-                  </p>
-                )}
-                {!!deps.dependent_engineering_conversion_count && (
-                  <p>
-                    Open conversion drafts block removal (
-                    {deps.dependent_engineering_conversion_count}). Finish or
-                    cancel them first.{inDevMode}
-                  </p>
-                )}
-                {!!deps.dependent_prompt_exchanges.length && (
-                  <p>
-                    Unfinished prompt exchanges block removal (
-                    {deps.dependent_prompt_exchanges.length}). Unarchive the
-                    recipe, then use Convert to engineering to finish or discard
-                    them.{inDevMode}
-                  </p>
-                )}
-                {!!deps.finished_prompt_exchange_count && (
-                  <p>
-                    Its finished prompt exchanges are removed with it (
-                    {deps.finished_prompt_exchange_count}).
-                  </p>
-                )}
-                {deps.blocked_reason && <p>{deps.blocked_reason}.</p>}
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={confirmed}
-                    onChange={(e) => setConfirmed(e.target.checked)}
-                  />
-                  Confirm permanent removal
-                </label>
-                <button
-                  disabled={!confirmed || !!deps.blocked_reason}
-                  onClick={() =>
-                    void run(() =>
-                      act("purge", { preview_digest: deps.preview_digest }),
-                    )
-                  }
-                >
-                  Remove permanently
-                </button>
-              </section>
-            )}
-          </>
-        )}
-      </fieldset>
-    </section>
+                {title}
+              </Link>
+              {archived && <Tag>Archived</Tag>}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>It has no variants, and it is no variant of another recipe.</p>
+      )}
+    </Section>
+  );
+}
+
+/** Archive and Unarchive, as in the “…” menu of the recipe. */
+function Archive({
+  recipe,
+  onReload,
+  onChange,
+}: {
+  recipe: Recipe;
+  onReload: () => void;
+  onChange: (recipe: Recipe) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { unarchive, busy, error } = useUnarchive(onChange);
+  const button = useRef<HTMLButtonElement>(null);
+  const words: ReactNode = recipe.archived
+    ? "This recipe is in the archive. It is not in your recipes or new meals."
+    : "An archived recipe leaves your recipes and new meals. It can come back at any time.";
+  return (
+    <Section title="Archive">
+      <p>{words}</p>
+      <Button
+        ref={button}
+        busy={busy && "Unarchiving…"}
+        onClick={() =>
+          recipe.archived ? void unarchive(recipe) : setOpen(true)
+        }
+      >
+        {recipe.archived ? "Unarchive" : "Archive"}
+      </Button>
+      {error && <Problem>{error}</Problem>}
+      <ArchiveDialog
+        recipe={recipe}
+        open={open}
+        onClose={() => setOpen(false)}
+        onReload={onReload}
+        returnTo={() => button.current}
+        onArchived={(next) => {
+          setOpen(false);
+          onChange(next);
+          sayArchived(() => void unarchive(next));
+        }}
+      />
+    </Section>
   );
 }

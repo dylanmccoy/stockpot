@@ -1,454 +1,554 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
-import type { Recipe } from "./api";
-import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
-import { HistoryPanel } from "./HistoryPanel";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, test } from "vitest";
+import type { Document, Recipe, Reply } from "./api";
+import { App } from "./App";
+import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
+import { changesInWords } from "./recipe/changeWords";
 
-const recipe: Recipe = {
-  id: "r",
-  revision_id: "v",
-  number: 1,
-  document: { version: 1, title: "Soup", ingredients: [], steps: [] },
+const NOON = "2026-12-24T12:00:00+00:00";
+const doc = (over: Partial<Document> = {}): Document => ({
+  ...{ version: 1, title: "Soup", ingredients: [], steps: [] },
+  ...over,
+});
+const line = (text: string, over: object = {}) => ({
+  ...{ id: "l", text, unresolved: false, optional: false, ...over },
+});
+/** A version that a cook saved. */
+const saved = (number: number, over: object = {}) => ({
+  ...{ id: "v" + number, number, parent_id: null, actor: "alice" },
+  ...{ created_at: NOON, reason: null, document: doc(), summary: [] },
+  ...over,
+});
+const salt = {
+  ...{ kind: "replaced", field: "ingredients", id: "l" },
+  ...{ before: line("1 cup salt"), after: line("2 cups salt") },
 };
-const history = {
-  current: "v",
-  revisions: [
-    {
-      id: "v",
-      number: 1,
-      actor: "alice",
-      created_at: "today",
-      reason: null,
-      document: recipe.document,
-      summary: [],
-    },
-  ],
-  related: [],
-};
-
+const TWO = [saved(2, { reason: "More salt", summary: [salt] }), saved(1)];
+const soup = (over: Partial<Recipe> = {}): Recipe => ({
+  ...{ id: "r", revision_id: "v2", number: 2, document: doc(), ...over },
+});
 const nothing = {
-  variants: [],
-  preserved_imports: [],
+  ...{ recipe_id: "r", head: "v2", variants: [], preserved_imports: [] },
   dependent_prompt_exchanges: [],
 };
-const routes = (dependencies: object = {}, blocked_reason?: string) => ({
-  "GET /recipes/r/history": history,
-  "GET /recipes/r/dependencies": { ...nothing, ...dependencies },
-  "POST /recipes/r/purge/preview": {
-    ...nothing,
-    ...dependencies,
-    blocked_reason: blocked_reason ?? null,
-    preview_digest: "c",
-  },
+const preview = (over: object = {}, blocked: string | null = null) => ({
+  ...{ ...nothing, blocked_reason: blocked, preview_digest: "one", ...over },
 });
 
-it("ignores a delayed lifecycle response after sign-out", async () => {
-  let resolve!: (r: Recipe) => void;
+const family = [{ id: "r", title: "Soup", archived: false }];
+
+/** Opens the history of a recipe, in chef mode. */
+async function open(routes: Record<string, unknown> = {}) {
+  window.history.replaceState(null, "", "/recipes/r/history");
   const calls = serve({
-    ...routes(),
-    "POST /recipes/r/archive": () => new Promise((r) => (resolve = r)),
+    "GET /preferences/interface": { version: 1, mode: "chef" },
+    "GET /recipes/r": soup(),
+    "GET /recipes/r/history": {
+      current: "v2",
+      revisions: TWO,
+      related: family,
+    },
+    "GET /recipes/r/dependencies": nothing,
+    "POST /recipes/r/purge/preview": preview(),
+    "GET /recipe-summaries": { recipes: [] },
+    ...routes,
   });
-  const onChange = vi.fn();
-  const view = renderPanel(
-    <HistoryPanel
-      recipe={recipe}
-      onChange={onChange}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  await screen.findByLabelText("Revision to use");
-  fireEvent.click(screen.getByRole("button", { name: "Archive recipe" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Confirm archive" }),
-  );
-  await waitFor(() =>
-    expect(sent(calls, "POST /recipes/r/archive")).toHaveLength(1),
-  );
-  sessionStorage.setItem("platform-token", "bob");
-  view.unmount();
-  await act(async () => resolve({ ...recipe, archived: true }));
-  expect(onChange).not.toHaveBeenCalled();
+  const view = render(<App />);
+  await screen.findByRole("heading", { name: "Versions" });
+  return { calls, ...view };
+}
+const archived = {
+  "GET /recipes/r": soup({ archived: true }),
+};
+const address = () => window.location.pathname;
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const press = (name: string | RegExp) => userEvent.click(button(name));
+const region = (name: string) => screen.getByRole("region", { name });
+const words = (name: string) =>
+  within(region(name))
+    .queryAllByRole("listitem")
+    .map((each) => each.textContent);
+const removal = () => region("Remove for good");
+/** The first version is at the end. */
+const card = (number: number) =>
+  screen.getByRole("heading", { name: new RegExp("^Version " + number) })
+    .parentElement!;
+
+afterEach(() => sessionStorage.clear());
+
+const orange = (food: string, value = "200", unit = "g") => ({
+  requirements: [{ choices: [{ food, amount: { value, unit } }] }],
 });
 
-it("creates a variant from the chosen revision", async () => {
-  const variant = { ...recipe, id: "variant" };
-  const calls = serve({
-    ...routes(),
-    "POST /recipes/r/variants": variant,
+test("versions in plain words", async () => {
+  await open();
+  expect(card(2)).toHaveTextContent("The recipe now");
+  expect(card(2)).toHaveTextContent("More salt");
+  expect(card(2)).toHaveTextContent("“1 cup salt” became “2 cups salt”");
+  expect(card(2)).toHaveTextContent(/Saved by alice on .*2026/);
+  expect(document.body).not.toHaveTextContent(NOON);
+  expect(card(1)).toHaveTextContent("The first version");
+  expect(card(1)).not.toHaveTextContent("The recipe now");
+  expect(within(card(2)).queryByRole("button", { name: /Bring/ })).toBeNull();
+});
+
+const link = {
+  ...{ id: "u", label: "Red sauce", recipe_id: "secret", revision_id: "a" },
+  ...{ amount: "100", unit: "g" },
+};
+it.each([
+  [
+    { kind: "title", before: "Soup", after: "Broth" },
+    "The name “Soup” became “Broth”",
+  ],
+  [
+    { kind: "replaced", field: "servings", before: 4, after: 6 },
+    "Servings: from 4 to 6",
+  ],
+  [
+    { kind: "added", field: "total_minutes", after: 90 },
+    "Total time: 90 min, new",
+  ],
+  [
+    { kind: "removed", field: "servings", before: 6 },
+    "Servings: no longer given",
+  ],
+  [
+    { kind: "replaced", field: "engineering", before: {}, after: {} },
+    "The diagram changed",
+  ],
+  [
+    { kind: "replaced", field: "engineering", before: null, after: {} },
+    "The diagram is new",
+  ],
+  [
+    { kind: "moved", field: "steps", from: 2, to: 0, before: line("Stir") },
+    "The step “Stir” moved from place 3 to 1",
+  ],
+  [{ kind: "added", field: "steps", after: line("Stir") }, "New step: “Stir”"],
+  [
+    { kind: "removed", field: "ingredients", before: line("1 egg") },
+    "The ingredient “1 egg” is gone",
+  ],
+  [
+    {
+      ...{ kind: "replaced", field: "ingredients" },
+      before: line("200 g cooking onion"),
+      after: line("200 g cooking onion", {
+        interpretation: orange("Yellow onion"),
+      }),
+    },
+    "“200 g cooking onion” now counts as Yellow onion",
+  ],
+  [
+    {
+      ...{ kind: "replaced", field: "ingredients" },
+      before: line("3 cans beans", {
+        interpretation: orange("Beans", "3", ""),
+      }),
+      after: line("3 cans beans", { interpretation: orange("Beans", "720") }),
+    },
+    "“3 cans beans” is now read as 720 g Beans",
+  ],
+  [
+    {
+      ...{ kind: "replaced", field: "steps" },
+      ...{ before: line("Stir"), after: line("Stir", { optional: true }) },
+    },
+    "“Stir” is now optional",
+  ],
+  [
+    {
+      ...{ kind: "replaced", field: "ingredients" },
+      ...{ before: line("1 egg"), after: line("1 egg", { group: "Sauce" }) },
+    },
+    "“1 egg” is now under “Sauce”",
+  ],
+  [
+    {
+      ...{ kind: "replaced", field: "ingredient_groups" },
+      ...{ before: { id: "g", title: "A" }, after: { id: "g", title: "B" } },
+    },
+    "The group of ingredients “A” became “B”",
+  ],
+  [
+    {
+      kind: "added",
+      field: "outputs",
+      after: { id: "o", label: "Tray", yield: { amount: "2", unit: "kg" } },
+    },
+    "Now makes 2 kg of “Tray”",
+  ],
+  [
+    {
+      kind: "replaced",
+      field: "components",
+      before: link,
+      after: { ...link, revision_id: "b" },
+    },
+    "100 g of “Red sauce” comes from another version of that recipe",
+  ],
+])("a change in plain words: %o", (change, said) => {
+  const found = changesInWords([change as Reply<"RecipeChange">], doc(), doc());
+  expect(found).toEqual([said]);
+});
+
+it("says what the recipe measures in, which the server leaves out", () => {
+  expect(
+    changesInWords([], doc(), doc({ convention: "us_customary" })),
+  ).toEqual(["Measurements: from not given to US customary"]);
+});
+
+test("compare two versions", async () => {
+  const three = [saved(3), ...TWO];
+  const { calls } = await open({
+    "GET /recipes/r/history": { current: "v3", revisions: three, related: [] },
+    "GET /recipes/r/compare?before=v2&after=v3": { changes: [salt] },
+    "GET /recipes/r/compare?before=v1&after=v3": { changes: [] },
   });
-  const onChange = vi.fn();
-  renderPanel(
-    <HistoryPanel
-      recipe={recipe}
-      onChange={onChange}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  await screen.findByLabelText("Revision to use");
-  fireEvent.click(screen.getByRole("button", { name: "Create variant" }));
-  await waitFor(() => expect(onChange).toHaveBeenCalledWith(variant));
-  expect(sent(calls, "POST /recipes/r/variants")).toMatchObject([
-    { body: { base_revision: "v", revision_id: "v" } },
-  ]);
-});
-
-it("explains unfinished prompt exchanges and blocks permanent removal", async () => {
-  serve(
-    routes(
-      {
-        dependent_prompt_exchanges: [{ id: "exchange", state: "validated" }],
-      },
-      "Prompt exchanges still depend on this recipe",
-    ),
-  );
-  renderPanel(
-    <HistoryPanel
-      recipe={{ ...recipe, archived: true }}
-      onChange={vi.fn()}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Preview permanent removal" }),
-  );
-  await screen.findByText(
-    "Unfinished prompt exchanges block removal (1). Unarchive the recipe, then use Convert to engineering to finish or discard them.",
-  );
-  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
+  await press("Compare");
+  const found = await screen.findByRole("region", { name: "What changed" });
+  expect(found).toHaveTextContent("From version 2 to version 3");
+  expect(found).toHaveTextContent("“1 cup salt” became “2 cups salt”");
+  await userEvent.selectOptions(screen.getByLabelText("From"), "v1");
+  expect(screen.queryByRole("region", { name: "What changed" })).toBeNull();
+  await press("Compare");
   expect(
-    screen.getByRole("button", { name: "Remove permanently" }),
-  ).toBeDisabled();
+    await screen.findByRole("region", { name: "What changed" }),
+  ).toHaveTextContent("Both are the same");
+  await userEvent.selectOptions(screen.getByLabelText("To"), "v1");
+  expect(button("Compare")).toHaveAccessibleDescription(
+    "Choose two different versions.",
+  );
+  expect(calls.every(({ method }) => method !== "PUT")).toBe(true);
 });
 
-it("explains an open conversion review and blocks permanent removal", async () => {
-  serve(
-    routes(
-      { dependent_engineering_conversion_count: 1 },
-      "Finish the conversion draft",
-    ),
+test("one version has nothing to compare", async () => {
+  await open({
+    "GET /recipes/r/history": {
+      current: "v1",
+      revisions: [saved(1)],
+      related: [],
+    },
+  });
+  expect(region("Compare two versions")).toHaveTextContent(
+    "There is only one version, so there is nothing to compare.",
   );
-  renderPanel(
-    <HistoryPanel
-      recipe={{ ...recipe, archived: true }}
-      onChange={vi.fn()}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Preview permanent removal" }),
-  );
-  await screen.findByText(
-    "Open conversion drafts block removal (1). Finish or cancel them first.",
-  );
-  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
-  expect(
-    screen.getByRole("button", { name: "Remove permanently" }),
-  ).toBeDisabled();
 });
 
-it("gives the reason removal is blocked and confirms with the preview's digest", async () => {
-  const blocked = "Cook records retain this recipe and its revision";
-  const calls = serve({
-    ...routes(),
-    "POST /recipes/r/purge/preview": inTurn(
-      { ...nothing, blocked_reason: blocked, preview_digest: "c" },
-      { ...nothing, blocked_reason: null, preview_digest: "d" },
-    ),
+test("a late reply", async () => {
+  const slow = held();
+  await open({
+    "GET /recipes/r/history": {
+      current: "v3",
+      revisions: [saved(3), ...TWO],
+      related: [],
+    },
+    "GET /recipes/r/compare?before=v2&after=v3": slow.route,
+  });
+  await press("Compare");
+  await userEvent.selectOptions(screen.getByLabelText("From"), "v1");
+  await slow.answer({ changes: [salt] });
+  expect(screen.queryByRole("region", { name: "What changed" })).toBeNull();
+  expect(button("Compare")).toBeEnabled();
+});
+
+test("related recipes and the archive", async () => {
+  const related = [...family, { id: "s", title: "Stew", archived: true }];
+  const { calls } = await open({
+    "GET /recipes/r/history": { current: "v2", revisions: TWO, related },
+    "GET /recipes/r/dependencies": {
+      ...nothing,
+      dependent_meals: [{ id: "m", name: "Steak dinner" }],
+    },
+    "POST /recipes/r/archive": soup({ archived: true }),
+    "POST /recipes/r/unarchive": soup(),
+  });
+  expect(words("Related recipes")).toEqual(["StewArchived"]);
+  expect(screen.getByRole("link", { name: "Stew" })).toHaveAttribute(
+    "href",
+    "/recipes/s",
+  );
+  expect(removal()).toHaveTextContent("Archive it first");
+  await press("Archive");
+  const dialog = await screen.findByRole("dialog");
+  await within(dialog).findByText(/Steak dinner uses it/);
+  await userEvent.click(
+    within(dialog).getByRole("button", { name: "Archive" }),
+  );
+  const unarchive = await screen.findByRole("button", { name: "Unarchive" });
+  await waitFor(() => expect(unarchive).toHaveFocus());
+  for (const name of [
+    "Bring back version 1",
+    "Make a variant from version 1",
+  ]) {
+    expect(button(name)).toHaveAttribute("aria-disabled", "true");
+    expect(button(name)).toHaveAccessibleDescription(
+      "Unarchive the recipe first",
+    );
+  }
+  await userEvent.click(unarchive);
+  await waitFor(() => expect(button("Bring back version 1")).toBeEnabled());
+  expect(sent(calls, "POST /recipes/r/unarchive")).toHaveLength(1);
+});
+
+test("what goes, stays and needs a tick", async () => {
+  const { calls } = await open({
+    ...archived,
+    "POST /recipes/r/purge/preview": preview({
+      ...{ picture: { kind: "photo", version: 1 }, planned_meal_count: 2 },
+      ...{ shopping_item_count: 3, abandoned_cook_session_count: 1 },
+      ...{ food_proposal_count: 2, challenge_candidate_count: 1 },
+      ...{ preserved_imports: ["i"], preserved_image_count: ["p"] },
+    }),
     "POST /recipes/r/purge": { removed: "r" },
   });
-  const onRemoved = vi.fn();
-  renderPanel(
-    <HistoryPanel
-      recipe={{ ...recipe, archived: true }}
-      onChange={vi.fn()}
-      onRemoved={onRemoved}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
+  await within(removal()).findByText("What goes");
+  expect(within(removal()).queryByText("In the way")).toBeNull();
+  expect(words("Remove for good")).toEqual([
+    "The recipe with its 2 versions",
+    "Its photo",
+    "2 planned meals",
+    "1 dropped cook",
+    "2 checks of its foods and measurements",
+    "1 saved example of unknown wording",
+    "3 shopping items, without their link to this recipe",
+    "1 import that it came from",
+    "1 picture that it was read from, until you remove it",
+  ]);
+  expect(button("Remove for good")).toHaveAccessibleDescription(
+    "Tick the box first.",
   );
-  const preview = screen.getByRole("button", {
-    name: "Preview permanent removal",
-  });
-  fireEvent.click(preview);
-  await screen.findByText(blocked + ".");
-  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
-  expect(
-    screen.getByRole("button", { name: "Remove permanently" }),
-  ).toBeDisabled();
-  fireEvent.click(preview);
-  await waitFor(() => expect(screen.queryByText(blocked + ".")).toBeNull());
-  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
-  fireEvent.click(screen.getByRole("button", { name: "Remove permanently" }));
-  await waitFor(() => expect(onRemoved).toHaveBeenCalledOnce());
-  expect(sent(calls, "POST /recipes/r/purge/preview")[0].body).toEqual({
-    base_revision: "v",
-  });
+  await userEvent.click(
+    screen.getByLabelText("I know that this cannot be undone"),
+  );
+  await press("Remove for good");
+  await screen.findByText("“Soup” was removed");
+  expect(address()).toBe("/recipes");
   expect(sent(calls, "POST /recipes/r/purge")[0].body).toMatchObject({
-    preview_digest: "d",
+    ...{ base_revision: "v2", preview_digest: "one" },
   });
 });
 
-it("says that a source image is kept", async () => {
-  serve(routes({ preserved_image_count: ["i"] }));
-  renderPanel(
-    <HistoryPanel
-      recipe={{ ...recipe, archived: true }}
-      onChange={vi.fn()}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Preview permanent removal" }),
-  );
-  await screen.findByText(
-    "Its source image and transcription stay until you remove them.",
-  );
-});
-
-it("names the recipes that link this one and blocks permanent removal", async () => {
-  serve(
-    routes(
+const LIST = {
+  ...{ id: "g", version: 3, created_at: NOON, meal: null, received: false },
+};
+test("everything in the way says what to do", async () => {
+  await open({
+    ...archived,
+    "GET /recipes/r/history": {
+      ...{ current: "v2", revisions: TWO },
+      related: [...family, { id: "s", title: "Stew", archived: false }],
+    },
+    "POST /recipes/r/purge/preview": preview(
       {
+        ...{ variants: ["s"], dependent_cook_session_count: 1 },
+        ...{ dependent_cook_record_count: 2, dependent_cook_review_count: 1 },
+        ...{ dependent_cooking_plan_count: 1, private_grocery_list_count: 2 },
         dependent_recipes: [
           { id: "a", title: "Lasagna", current: true },
           { id: "b", title: "Pasta", current: false },
         ],
+        dependent_meals: [{ id: "m", name: "Steak dinner" }],
+        dependent_engineering_conversion_count: 1,
+        dependent_prompt_exchanges: [{ id: "e", state: "exported" }],
+        grocery_lists: [
+          LIST,
+          {
+            ...LIST,
+            ...{ id: "h", received: true },
+            meal: { name: "Friday", dish_titles: ["Soup"] },
+          },
+          {
+            ...LIST,
+            id: "i",
+            meal: { name: null, dish_titles: ["Soup", "Rice"] },
+          },
+        ],
       },
-      "Other recipes link to this recipe",
+      "Variants still depend on this recipe",
     ),
-  );
-  const onOpen = vi.fn();
-  renderPanel(
-    <HistoryPanel
-      recipe={{ ...recipe, archived: true }}
-      onChange={vi.fn()}
-      onRemoved={vi.fn()}
-      onOpen={onOpen}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.click(
-    screen.getByRole("button", { name: "Preview permanent removal" }),
-  );
-  await screen.findByText(
-    "Removal is blocked while other recipes link to this one.",
-  );
-  expect(
-    screen.getByRole("button", { name: "Pasta (earlier revision)" }),
-  ).toBeEnabled();
-  fireEvent.click(screen.getByRole("button", { name: "Lasagna" }));
-  expect(onOpen).toHaveBeenCalledWith("a");
-  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
-  expect(
-    screen.getByRole("button", { name: "Remove permanently" }),
-  ).toBeDisabled();
-});
-
-it("reads link and output changes as sentences, without household identifiers", async () => {
-  const link = {
-    id: "u",
-    label: "Sauce · Red sauce",
-    recipe_id: "secret-recipe",
-    revision_id: "secret-1",
-    output_id: "secret-output",
-    amount: "100",
-    unit: "g",
-  };
-  serve({
-    "GET /recipes/r/history": {
-      ...history,
-      revisions: [
-        {
-          ...history.revisions[0],
-          summary: [
-            {
-              kind: "replaced",
-              field: "components",
-              before: link,
-              after: { ...link, revision_id: "secret-2" },
-            },
-            {
-              kind: "added",
-              field: "outputs",
-              after: {
-                id: "o",
-                label: "Tray",
-                yield: { amount: "2", unit: "kg" },
-              },
-            },
-            {
-              kind: "removed",
-              field: "outputs",
-              before: { id: "p", label: "Crumbs" },
-            },
-          ],
-        },
-      ],
-    },
   });
-  renderPanel(
-    <HistoryPanel
-      recipe={recipe}
-      onChange={vi.fn()}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
+  await within(removal()).findByText("In the way");
+  const said = words("Remove for good");
+  for (const [i, part] of [
+    /^1 cook going on\. Drop it in the bar .* the recipe stays for good/,
+    /^2 recorded cooks\. The recipe stays in the archive/,
+    /^1 unfinished review of a cook\. Whoever started it .* Past cooks/,
+    /^1 saved cooking plan\. Unarchive .* press “Discard saved plan”/,
+    /^The variant Stew\. Remove it for good first/,
+    /^Lasagna links to it\. .* removed for good first/,
+    /^Pasta linked to it in an earlier version/,
+    /^The saved meal Steak dinner\. Change or delete it in Meals/,
+    /^2 pieces of open work .* Dev mode in Settings shows them/,
+    /^The old grocery list for this recipe, made on December 24, 2026\./,
+    /^The old grocery list for the dinner “Friday”.* stock history, so the list stays/,
+    /^The old grocery list for Soup and Rice/,
+    /^2 old grocery lists of someone else\. Whoever made them can remove them/,
+  ].entries())
+    expect(said[i]).toMatch(part);
+  expect(
+    screen.getAllByRole("button", { name: /^Remove the old/ }),
+  ).toHaveLength(2);
+  expect(screen.queryByRole("checkbox")).toBeNull();
+  expect(button("Remove for good")).toHaveAccessibleDescription(
+    "First settle what is in the way.",
   );
-  const changes = (await screen.findByText(/Revision 1 by alice/))
-    .parentElement!;
-  expect(changes).toHaveTextContent(
-    "100 g of Sauce · Red sauce to 100 g of Sauce · Red sauce (link details changed)",
-  );
-  expect(changes).toHaveTextContent("Tray — 2 kg");
-  expect(changes).toHaveTextContent("Crumbs — yield unknown");
-  expect(changes).not.toHaveTextContent("secret");
 });
 
-it("names the meals that use a recipe in both previews and blocks its removal", async () => {
-  serve(
-    routes(
-      { dependent_meals: [{ id: "m", name: "Steak dinner" }] },
-      "Replace it in its meals",
+const tick = () =>
+  userEvent.click(screen.getByLabelText("I know that this cannot be undone"));
+const CHANGED = /^Something changed meanwhile, so nothing was removed/;
+
+test("a removal meets a change", async () => {
+  const { calls } = await open({
+    ...archived,
+    "POST /recipes/r/purge/preview": inTurn(
+      preview(),
+      preview({ planned_meal_count: 1, preview_digest: "two" }),
     ),
-  );
-  const props = {
-    onChange: vi.fn(),
-    onRemoved: vi.fn(),
-    onOpen: vi.fn(),
-    onClose: vi.fn(),
-  };
-  const view = renderPanel(<HistoryPanel recipe={recipe} {...props} />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Archive recipe" }),
-  );
-  await screen.findByText("Steak dinner");
-  view.unmount();
-  renderPanel(
-    <HistoryPanel recipe={{ ...recipe, archived: true }} {...props} />,
-  );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Preview permanent removal" }),
-  );
-  await screen.findByText("Steak dinner");
-  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
+    "POST /recipes/r/purge": refuse(409, {
+      ...{ code: "preview_changed", message: "Dependencies changed." },
+    }),
+  });
+  await within(removal()).findByText("What goes");
+  await tick();
+  await press("Remove for good");
+  await screen.findByText(CHANGED);
+  await screen.findByText("1 planned meal");
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
   expect(
-    screen.getByRole("button", { name: "Remove permanently" }),
-  ).toBeDisabled();
+    screen.getByRole("heading", { name: "Remove for good" }),
+  ).toHaveFocus();
+  expect(sent(calls, "POST /recipes/r/purge")).toHaveLength(1);
+  expect(address()).toBe("/recipes/r/history");
 });
 
-it("repeats an unanswered change and signs out when the session has ended", async () => {
-  const onChange = vi.fn();
-  const calls = serve({
-    ...routes(),
-    "POST /recipes/r/archive": inTurn(lost, refuse(401, "Sign in again")),
+test("a removal meets someone who unarchived the recipe", async () => {
+  await open({
+    "GET /recipes/r": inTurn(soup({ archived: true }), soup()),
+    "POST /recipes/r/purge": refuse(409, "Archive the recipe first"),
   });
-  const { signOut } = renderPanel(
-    <HistoryPanel
-      recipe={recipe}
-      onChange={onChange}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Archive recipe" }),
-  );
-  const confirm = await screen.findByRole("button", {
-    name: "Confirm archive",
+  await within(removal()).findByText("What goes");
+  await tick();
+  await press("Remove for good");
+  await within(removal()).findByText(/^Archive it first/);
+  expect(screen.getByText(CHANGED)).toBeVisible();
+  expect(button("Archive")).toBeEnabled();
+});
+
+test("a removal without an answer", async () => {
+  const { calls } = await open({
+    ...archived,
+    "POST /recipes/r/purge": inTurn(lost, { removed: "r" }),
   });
-  await waitFor(() => expect(confirm).toBeEnabled());
-  fireEvent.click(confirm);
-  await screen.findByRole("alert");
-  expect(signOut).not.toHaveBeenCalled();
-  fireEvent.click(confirm);
-  await waitFor(() => expect(signOut).toHaveBeenCalledOnce());
-  const [first, second] = sent(calls, "POST /recipes/r/archive");
+  await within(removal()).findByText("What goes");
+  await tick();
+  await press("Remove for good");
+  await screen.findByText(/^The server gave no answer, so the recipe may be/);
+  await press("Remove for good");
+  await screen.findByText("“Soup” was removed");
+  const [first, second] = sent(calls, "POST /recipes/r/purge");
   expect(second.body).toEqual(first.body);
-  expect(onChange).not.toHaveBeenCalled();
 });
 
-it.each([
-  [{ dependent_cook_session_count: 2 }, "Abandon them", "block removal (2)"],
-  [{ abandoned_cook_session_count: 1 }, undefined, "are removed with it (1)"],
-  [{ finished_prompt_exchange_count: 2 }, undefined, "are removed with it (2)"],
-  [
-    { challenge_review_count: 3 },
-    undefined,
-    "reviews of those examples are removed too (3)",
-  ],
-])("says what removal does to other records: %o", async (counts, why, text) => {
-  serve(routes(counts, why));
-  renderPanel(
-    <HistoryPanel
-      recipe={{ ...recipe, archived: true }}
-      onChange={vi.fn()}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
-  );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Preview permanent removal" }),
-  );
-  expect(
-    await screen.findByText(/cook sessions|prompt exchanges|reviews of those/i),
-  ).toHaveTextContent(text);
-  fireEvent.click(screen.getByLabelText("Confirm permanent removal"));
-  expect(
-    screen.getByRole<HTMLButtonElement>("button", {
-      name: "Remove permanently",
-    }).disabled,
-  ).toBe(!!why);
+test("somebody else removed it first", async () => {
+  await open({ ...archived, "POST /recipes/r/purge": refuse(404) });
+  await within(removal()).findByText("What goes");
+  await tick();
+  await press("Remove for good");
+  await screen.findByText("“Soup” was gone already");
+  expect(address()).toBe("/recipes");
 });
 
-it("names servings and total time and shows their numbers", async () => {
-  serve({
-    ...routes(),
-    "GET /recipes/r/history": {
-      ...history,
-      revisions: [
-        {
-          ...history.revisions[0],
-          summary: [
-            { kind: "replaced", field: "servings", before: 4, after: 6 },
-            { kind: "added", field: "total_minutes", after: 90 },
-            { kind: "removed", field: "servings", before: 6 },
-          ],
-        },
-      ],
-    },
+test("a list that changed, is gone or gave no answer", async () => {
+  const held = (version: number) =>
+    preview(
+      { grocery_lists: [{ ...LIST, version }], preview_digest: "d" + version },
+      "Remove dependent grocery lists",
+    );
+  const { calls } = await open({
+    ...archived,
+    "POST /recipes/r/purge/preview": inTurn(
+      held(3),
+      held(4),
+      held(5),
+      preview(),
+    ),
+    "DELETE /groceries/g": inTurn(
+      refuse(409, { code: "grocery_list_changed", message: "Changed" }),
+      refuse(404),
+      lost,
+      { id: "g", deleted: true },
+    ),
   });
-  renderPanel(
-    <HistoryPanel
-      recipe={recipe}
-      onChange={vi.fn()}
-      onRemoved={vi.fn()}
-      onOpen={vi.fn()}
-      onClose={vi.fn()}
-    />,
+  const ask = async () => {
+    await userEvent.click(
+      await screen.findByRole("button", { name: /^Remove the old list for/ }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
+      "This cannot be undone. Shopping stays as it is.",
+    );
+    return userEvent.click(
+      within(dialog).getByRole("button", { name: "Remove the old list" }),
+    );
+  };
+  await ask();
+  await screen.findByText(/^That list changed meanwhile, so it was not/);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() =>
+    expect(sent(calls, "POST /recipes/r/purge/preview")).toHaveLength(2),
   );
-  await screen.findByLabelText("Revision to use");
-  fireEvent.click(screen.getByText(/Revision 1 by alice/));
-  expect(
-    screen
-      .getAllByRole("listitem")
-      .map((item) => item.textContent)
-      .slice(0, 3),
-  ).toEqual([
-    "replaced Servings 4 to 6",
-    "added Total time 90 min",
-    "removed Servings 6",
-  ]);
+  await ask();
+  await screen.findByText(/^That list was gone already/);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() =>
+    expect(sent(calls, "POST /recipes/r/purge/preview")).toHaveLength(3),
+  );
+  await ask();
+  await screen.findByText(/^The server gave no answer, so the list may be/);
+  await press("Remove the old list");
+  await screen.findByText("Old grocery list removed");
+  await screen.findByRole("checkbox");
+  await waitFor(() =>
+    expect(
+      screen.getByRole("heading", { name: "Remove for good" }),
+    ).toHaveFocus(),
+  );
+  const [changed, , first, second] = sent(calls, "DELETE /groceries/g");
+  expect(changed.body).toMatchObject({ version: 3 });
+  expect(second.body).toEqual(first.body);
+});
+
+test("a reply after the next person signed in", async () => {
+  const slow = held();
+  await open({
+    ...archived,
+    "POST /recipes/r/purge/preview": slow.route,
+  });
+  await within(removal()).findByText("Looking at what goes with it…");
+  sessionStorage.setItem("platform-token", "bob");
+  await slow.answer(preview());
+  expect(screen.queryByText("What goes")).toBeNull();
+});
+
+test("an old version shows after one more press", async () => {
+  const many = Array.from({ length: 12 }, (_, i) => saved(12 - i));
+  await open({
+    "GET /recipes/r/history": { current: "v12", revisions: many, related: [] },
+  });
+  expect(screen.queryByRole("heading", { name: "Version 1" })).toBeNull();
+  fireEvent.click(button("Show 2 earlier versions"));
+  expect(screen.getByRole("heading", { name: "Version 1" })).toBeVisible();
+  await act(async () => new Promise(requestAnimationFrame));
+  expect(document.activeElement).toHaveTextContent("Version 2");
 });
