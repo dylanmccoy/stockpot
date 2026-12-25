@@ -3,7 +3,7 @@ import { AmountBox } from "../AmountBox";
 
 type Words = {
   /** Always given. `hideLabel` keeps it for screen readers only. */
-  label: string;
+  label: ReactNode;
   hideLabel?: boolean;
   hint?: ReactNode;
   /** What is wrong and how to put it right. */

@@ -1,4 +1,4 @@
-import type { Body, Document, Line } from "./api";
+import type { Body, Document, Line, Reply } from "./api";
 import type { ScaledInput } from "./EngineeringTable";
 import type { MealWarning } from "./mealApi";
 import {
@@ -206,6 +206,8 @@ export type StoredCookSession = Omit<Progress, "timers"> & {
   started_by: string;
   /** The record that completed it. */
   cook_record_id: string | null;
+  /** Who took it back after it was recorded, and the open copy that goes on. */
+  undone?: Reply<"UndoneCook"> | null;
   /** Older than `schedule_version` until the newer one is read. */
   schedule: Schedule | null;
   /** The server's clock when it was read. */
@@ -261,160 +263,6 @@ export function partsOf({ snapshot }: StoredCookSession): Part[] {
       ),
     };
   });
-}
-
-/** One counted balance, in its own unit. */
-type OnHand = {
-  unit: string;
-  state: string;
-  basis: string;
-  value: string;
-  estimated: boolean;
-};
-type StockChange = {
-  /** Only a record has one. */
-  id?: string;
-  food_id: string;
-  unit: string;
-  state: string;
-  basis: string;
-  before: string;
-  after: string;
-  amount: string;
-  estimated: boolean;
-};
-/** One thing a dish or batch uses, and what it takes from stock. */
-type CookLine = {
-  line_id: string;
-  /** A portion made earlier, or an ingredient. */
-  kind: "prepared" | "raw";
-  original: string;
-  food: string;
-  unit: string | null;
-  requested: string | null;
-  optional: boolean;
-  estimated: boolean;
-  actual: string;
-  changes: StockChange[];
-  /** Other stock of the food, when the line comes short: another form or unit, or `stale`, which waits for a new count. */
-  unused: Array<OnHand & { stale: boolean }>;
-  reason: string;
-};
-export type ReviewLine = CookLine & {
-  /** What is left for this line after those before it. Null when nothing can be taken for it. */
-  available: string | null;
-  on_hand: OnHand[];
-  needs_approval: boolean;
-};
-export type RecordLine = CookLine & {
-  note: string;
-  estimate_accepted: boolean;
-};
-/** What a dish or batch uses straight from a batch of the same meal. It takes nothing from stock. */
-export type FreshPortion = {
-  batch_id: string;
-  label: string;
-  amount: string;
-  unit: string;
-};
-/** A food that what was kept could be added to. */
-export type OutputFood = {
-  id: string;
-  name: string;
-  mode: "untracked" | "presence" | "quantity";
-  /** Nothing can be added until it is counted again. */
-  needs_count: boolean;
-  /** The output of the recipe is linked to it, so a later use can draw on it. */
-  linked: boolean;
-  /** The plan was to keep some as this food. */
-  planned: boolean;
-  counted_in: string[];
-};
-/** What a batch was planned to make, and where what is left could go. */
-export type BatchOutput = {
-  unit: string;
-  /** The unit stock counts it in. Null when stock cannot count it. */
-  stock_unit: string | null;
-  planned_amount: string | null;
-  needed_amount: string | null;
-  foods: OutputFood[];
-};
-type SplitAmounts = {
-  actual_amount: string;
-  used_amount: string;
-  retained_amount: string;
-  discarded_amount: string;
-};
-/** What a recorded batch made, and what of it was added to stock. */
-export type RecordedOutput = SplitAmounts &
-  Pick<BatchOutput, "unit" | "planned_amount" | "needed_amount"> & {
-    credit: {
-      food_id: string;
-      food: string;
-      new_food: boolean;
-      unit: string;
-      amount: string;
-      before: string;
-      after: string;
-      stock_change_id: string;
-    } | null;
-  };
-/** How the cook split what one batch made. The server adds nothing up. */
-export type SentOutput = Body<"platform_app__meal_outputs__Output">;
-/** A dish or batch of a review or record, which can hold only some of the meal. */
-type CookedScope<L, O> = Scope & {
-  dish_title: string;
-  dish_number: number;
-  lines: L[];
-  fresh: FreshPortion[];
-  /** Null for a dish, and in a record for a batch whose output was not told. */
-  output: O | null;
-};
-type CookedMeal<L, O> = {
-  id: string;
-  cook_session_id: string;
-  meal_name: string | null;
-  scopes: Array<CookedScope<L, O>>;
-  expansion: { complete: boolean; problem: "too_many_paths" | null };
-};
-/** What recording some or all of a cook session would take from stock. Saving one changes nothing. */
-export type CookReview = CookedMeal<ReviewLine, BatchOutput> & {
-  reviewed_by: string;
-  reviewed_at: string;
-};
-export type CookRecord = CookedMeal<RecordLine, RecordedOutput> & {
-  recorded_by: string;
-  created_at: string;
-  deducted: boolean;
-};
-export type CookRecordSummary = Pick<
-  CookRecord,
-  "id" | "recorded_by" | "created_at" | "meal_name" | "deducted"
-> & {
-  /** Only what it recorded. */
-  dish_titles: string[];
-  batch_titles: string[];
-  /** Other parts of the meal were not in it. */
-  partial: boolean;
-};
-/** What the cook changed about one reviewed line. */
-export type CookEdit = Body<"platform_app__meal_completion__Edit">;
-
-/** What to call each dish and batch of one record, by scope, without the rest of the cook session. */
-export function scopeNames(scopes: CookRecord["scopes"]) {
-  const names: Record<string, string> = {};
-  for (const scope of scopes) {
-    const named = `Dish ${scope.dish_number}: ${scope.dish_title}`;
-    const alike = scopes.filter(
-      (s) =>
-        s.batch_id && s.dish_id === scope.dish_id && s.title === scope.title,
-    );
-    const nth = alike.length > 1 ? ` ${alike.indexOf(scope) + 1}` : "";
-    names[scope.scope_id] = scope.batch_id
-      ? `${scope.title} batch${nth} in ${named}`
-      : named;
-  }
-  return names;
 }
 
 export const startedAt = (raw: string) => new Date(raw).toLocaleString();

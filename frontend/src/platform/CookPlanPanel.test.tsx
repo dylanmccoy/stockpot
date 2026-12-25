@@ -94,6 +94,8 @@ test("an action's omitted line does not read as an unknown quantity", async () =
     "Toast · walnuts and pecans Omitted",
     "Toast · salt Unknown quantity",
   ]);
+  // A cook ends only through Finish.
+  expect(screen.queryByRole("button", { name: /Mark as cooked/ })).toBeNull();
 });
 
 test("a share of a result reads as not worked out in a changed plan", async () => {

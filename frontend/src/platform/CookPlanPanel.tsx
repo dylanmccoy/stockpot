@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { Document, Recipe } from "./api";
+import type { Recipe } from "./api";
 import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
-import { CookReviewPanel } from "./CookReviewPanel";
 import {
   NOT_WORKED_OUT,
   resultScale,
@@ -344,14 +343,12 @@ function scaleIs(typed: string, scale: string) {
 export function CookPlanPanel({
   recipe,
   cook,
-  onPropose,
   onPlan,
   onCook,
 }: {
   recipe: Recipe;
   /** A press on Cook: the panel opens with this scale filled in. Each press is another object. */
   cook?: { scale: string } | null;
-  onPropose?: (document: Document, reason: string) => void;
   onPlan?: (plan: Plan | null) => void;
   onCook?: (id: string) => void;
 }) {
@@ -1083,22 +1080,6 @@ export function CookPlanPanel({
                 Steps retain the source wording. Check adjustments against each
                 step, especially when quantities or substitutions are mentioned.
               </p>
-              {plan.stock_check && (
-                <CookReviewPanel
-                  recipeId={recipe.id}
-                  revision={plan.revision_id}
-                  currentRevision={recipe.revision_id}
-                  version={plan.version}
-                  choices={Object.fromEntries(
-                    (plan.stock_check?.rows ?? []).map((r) => [
-                      r.requirement_id,
-                      [r.choice_id, r.food_id],
-                    ]),
-                  )}
-                  disabled={busy || dirty || !!recipe.archived}
-                  onPropose={onPropose}
-                />
-              )}
               <button
                 disabled={busy || !!work.conflicts.length}
                 onClick={() =>

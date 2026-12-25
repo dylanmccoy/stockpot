@@ -73,7 +73,12 @@ const shot = async (page: Page, name: string) => {
   mkdirSync("shots/u14/after", { recursive: true });
   await page.screenshot({ path: `shots/u14/after/${name}.png` });
 };
-/** Loses the reply to each write there that `lost` names, else to the first. The server still does it. */
+/**
+ * Loses the reply to each write there that `lost` names, else to the first. The server still does it.
+ *
+ * Later replies get through, so leave the route in place. `unroute` can leave a read of the list
+ * without an end, and then the page never asks again.
+ */
 async function loseReplies(
   page: Page,
   path: RegExp,
@@ -298,18 +303,14 @@ test("the number in the menu", async ({ page }) => {
   await undo(page, "Added 2 things").click();
   await expect(link).toHaveAccessibleName("Shopping, 1 to buy");
 
-  // Done in cooking puts what ran out on the list. No screen asks that yet, so it is added on the way.
+  // Done in cooking puts what ran out on the list.
   await count(page, BUTTER[1]!, "30");
   await cook(page, [recipe("Toast", butter("30"))]);
   await open(page, "Toast");
-  await page.route("**/api/cook-sessions/*/complete", (route) =>
-    route.continue({
-      postData: { ...route.request().postDataJSON(), ran_out: [BUTTER[1]] },
-    }),
-  );
-  await button(page, "Review and record this meal").click();
-  await button(page, "Record this meal").click();
-  await expect(page.getByText(/^The meal is recorded/)).toBeVisible();
+  await page.getByRole("link", { name: "Finish", exact: true }).click();
+  await button(page, "Butter").click();
+  await button(page, "Done").click();
+  await expect(said(page, "Saved. Butter added to Shopping")).toBeVisible();
   await expect(link).toHaveAccessibleName("Shopping, 2 to buy");
 });
 
@@ -493,7 +494,6 @@ test("lost replies and a reload", async ({ page }) => {
     await press();
     await expect.poll(() => keys.length).toBeGreaterThan(1);
     expect(new Set(keys).size).toBe(1);
-    await page.unrouteAll({ behavior: "wait" });
   };
   await again(/shopping-list\/tick$/, () => tick(page, "500 g rice").click());
   await expect(tick(page, "500 g rice")).toBeChecked();
@@ -526,7 +526,6 @@ test("lost replies and a reload", async ({ page }) => {
   await expect(said(page, "Bought 1 thing")).toBeVisible();
   expect(buying.length).toBeGreaterThan(before);
   expect(new Set(buying).size).toBe(1);
-  await page.unrouteAll({ behavior: "wait" });
   expect(await inStockNow(page, "food:rice")).toBe("90");
   expect((await listed(page)).bought_items).toHaveLength(1);
 
