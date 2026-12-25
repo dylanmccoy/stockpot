@@ -221,8 +221,7 @@ export function useLineFood({
           return compare(chosen).catch(() =>
             setTrouble({
               kind: "refused",
-              message:
-                "Someone else changed this recipe, so nothing was saved. Their version could not be loaded.",
+              message: `The recipe is newer than this page, so ${chosen.name} is not saved. The newest version could not be loaded.`,
               editor: false,
             }),
           );
@@ -273,8 +272,9 @@ export function useLineFood({
         if (!reply) return;
         const shown = reply as unknown as Recipe;
         setSaved(null);
-        setNotice("Undone. The line is as it was before.");
         const again = undone.current;
+        // Someone can have changed the line since the first try.
+        setNotice(again ? "Undone." : "Undone. The line is as it was before.");
         undone.current = null;
         if (again) await showNewest(shown);
         else now.current.onChange(shown);
@@ -289,10 +289,16 @@ export function useLineFood({
         if (whyRefused(e)?.code !== "recipe_changed")
           return setUndoError(errorText(e));
         setSaved(null);
-        setNotice(
-          "The recipe has changed since, so Undo changed nothing. This is how it is now.",
+        const shown = await newest().then(
+          () => true,
+          () => false,
         );
-        await newest().catch(() => null);
+        setNotice(
+          "The recipe has changed since, so Undo changed nothing. " +
+            (shown
+              ? "This is how it is now."
+              : "The newest version could not be loaded."),
+        );
       }
     });
 

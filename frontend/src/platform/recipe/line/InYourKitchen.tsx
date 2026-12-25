@@ -27,7 +27,7 @@ export function InYourKitchen({ choices }: { choices: LineChoice[] }) {
     <Part title="In your kitchen">
       {!foods.length && (
         <p className="text-quiet">
-          Choose a food first. Then this says what you have of it.
+          No food is chosen, so there is nothing to show.
         </p>
       )}
       <ul className="grid gap-1">

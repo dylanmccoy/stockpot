@@ -193,12 +193,26 @@ test("loading, empty, not loaded and offline", async () => {
     "The server is busy.",
   );
   await user.click(await button("Try again"));
-  await look.answer(foodsWith({}, { candidates: [], can_rank: false }));
-  expect(
-    await screen.findByText(
-      "No food in the catalog has a name like “cooking onion”.",
+  const why = "Onion is fresh. This line needs dried.";
+  await look.answer(
+    foodsWith(
+      {},
+      {
+        ...{ candidates: [], can_rank: false },
+        excluded: [
+          {
+            ...{ food_id: "food:onion", name: "Onion", form: "fresh" },
+            ...{ message: why, reason: "form" as const },
+          },
+        ],
+      },
     ),
+  );
+  // "Not suitable" lists one that has the name.
+  expect(
+    await screen.findByText("No food in the catalog fits “cooking onion”."),
   ).toBeVisible();
+  expect(screen.getByText("Onion (fresh). " + why)).toBeInTheDocument();
   expect(await button("Search all foods for cooking onion")).toBeEnabled();
   gone(/^Rank/);
 
@@ -229,6 +243,8 @@ test("a question before the save", async () => {
   expect(question).toHaveFocus();
   expect(question).toHaveTextContent(`The page says “${TEXT}”`);
   expect(question).toHaveTextContent("Its data says “100 g cooking onion”");
+  // It is also asked of a cook who answered it before.
+  expect(question).not.toHaveTextContent("nobody has looked");
   expect(question).toHaveTextContent("Nobody was sure about this line");
   expect(question).toHaveTextContent(
     "“1 cooking” is not an amount Stockpot can read",
@@ -750,11 +766,14 @@ test("units that could not be worked out", async () => {
 });
 
 test("while the recipe cooks, a change is for the next time", async () => {
-  const words =
-    /^This recipe is cooking now. What you change here is for the next/;
+  const words = /^This recipe is cooking now. The cook that runs keeps/;
   const { unmount } = open({}, { cooking: true });
   await button(YELLOW);
-  expect(screen.getByText(words)).toBeVisible();
+  // Only about the food. Finish reads the rules under "More" as they are then.
+  expect(
+    within(screen.getByRole("region", { name: "Which food" })).getByText(words),
+  ).toHaveTextContent(/so a food you choose here is for the next time\.$/);
+  expect(screen.queryByText(/What you change here|stays as it is/)).toBeNull();
   unmount();
   // Kitchen view changes nothing, so there is nothing to say.
   open({}, { cooking: true, reading: true });
@@ -783,7 +802,9 @@ test("one level deeper", async () => {
   expect(
     screen.getByText("This line is read as 200 g of cooking onion."),
   ).toBeVisible();
-  expect(screen.getByText(/^All of this line was read/)).toBeVisible();
+  expect(
+    screen.getByText(/^This check is only for words that were left out/),
+  ).toBeVisible();
   const trust = await screen.findByLabelText("Trust estimated deductions");
   await user.click(trust);
   expect(screen.queryByText("Estimate policy saved.")).toBeNull();
@@ -792,6 +813,112 @@ test("one level deeper", async () => {
   expect(
     sent(calls, "POST /preferences/trusted-estimates")[0].body,
   ).toMatchObject({ enabled: true });
+});
+
+/** What the local AI made of the words of the line. */
+const terms = [
+  {
+    id: 0,
+    field: "food",
+    start: 6,
+    end: 19,
+    text: "cooking onion",
+    state: "accepted",
+    value: null,
+    reason: null,
+    code: null,
+    message: null,
+    kind: "",
+    opaque: false,
+    can_retry: false,
+  },
+];
+
+test("what a save keeps names the amount that it leaves out", async () => {
+  const { user } = open({
+    [LOOK]: foodsWith(
+      { reading: lineWith().interpretation as unknown as LineFoods["reading"] },
+      { unread_amount: "1 cooking" },
+    ),
+  });
+  await button(YELLOW);
+  await user.click(screen.getByText("More"));
+  expect(
+    await screen.findByText(/saves this one, without “1 cooking”: /),
+  ).toBeVisible();
+});
+
+test("a change of the tracking shows in the kitchen part at once", async () => {
+  const tracking = {
+    ...{ food_id: KEPT.id, name: KEPT.name, mode: "presence" },
+  };
+  const review = {
+    ...{ id: "w", recipe_id: "r", revision_id: "v1", ingredient_id: "l1" },
+    ...{ state: "open", stale: false, frozen: { text: TEXT, conflict: null } },
+    ...{ review: { terms }, suggestions: { knowledge: null, tracking } },
+    ...{ worker: { alive: true }, can_rank: false, ranking_blocked: null },
+    ranking: { job_id: "j", state: "complete", done: true },
+    challenge: null,
+  };
+  const start = lineWith(wanted({ food_id: KEPT.id, food: KEPT.name }));
+  start.interpretation!.unresolved = ["sifted twice"];
+  const presence = afterSave("v1");
+  presence.choices[0].stock = { mode: "presence", stock: [] };
+  const { user } = open(
+    {
+      [LOOK]: inTurn(afterSave("v1"), presence),
+      "GET /recipes/r/food-proposals?task=measurement-spans&ingredient_id=l1": {
+        proposals: [review],
+        line: { blocked: null, problem: null },
+      },
+      "GET /food-proposals/w": review,
+      "GET /preferences/trusted-estimates": { enabled: false },
+      "POST /stock/settings/preview": {
+        preview_digest: "t",
+        affected: [{ mode: "quantity", next_mode: "presence" }],
+      },
+      "POST /stock/settings": {},
+    },
+    {},
+    recipeWith("v1", start),
+  );
+  expect(await screen.findByText("500 g")).toBeVisible();
+  await user.click(screen.getByText("More"));
+  await user.click(await button(/^Preview tracking change/));
+  await user.click(await button(/^Confirm tracking change/));
+  await screen.findByText("Tracking changed.");
+  expect(await screen.findByText("Nothing recorded")).toBeVisible();
+  expect(screen.queryByText("500 g")).toBeNull();
+});
+
+test("a newer recipe that cannot be loaded is not shown as the newest", async () => {
+  const { user, unmount } = open({
+    [LOOK]: inTurn(foodsWith(), afterSave()),
+    [SAVE]: recipeWith("v2", savedLine),
+    [UNDO]: changed,
+    "GET /recipes/r": refuse(503, "Busy."),
+  });
+  await user.click(await button(YELLOW));
+  await user.click(await button("Undo"));
+  expect(
+    await screen.findByText(
+      /so Undo changed nothing. The newest version could not be loaded.$/,
+    ),
+  ).toBeVisible();
+  unmount();
+  // A save without an answer can be what made it newer.
+  open({
+    [SAVE]: inTurn(lost, changed),
+    "GET /recipes/r": refuse(503, "Busy."),
+  });
+  await user.click(await button(YELLOW));
+  await screen.findByText(/may be saved already/);
+  await user.click(await button("Cancel"));
+  await user.click(await button("Choose Onion (fresh) for " + TEXT));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The recipe is newer than this page, so Onion is not saved. The newest version could not be loaded.",
+  );
+  expect(screen.queryByText(/Someone else|nothing was saved/)).toBeNull();
 });
 
 test("where an amount comes from with a substitute and without an amount", async () => {
@@ -991,26 +1118,29 @@ test("a save without an answer is not blamed on someone else", async () => {
   });
 });
 
+test.each([
+  ["kitchen view", { reading: true }, {}],
+  ["an archived recipe", {}, { archived: true }],
+])("an unsure line in %s offers nothing to choose", async (_, over, more) => {
+  open(
+    { [LOOK]: foodsWith({ unsure: true }) },
+    over,
+    recipeWith(
+      "v1",
+      lineWith(undefined, { unresolved: true }),
+      more as Partial<Recipe>,
+    ),
+  );
+  expect(
+    await screen.findByText(
+      "Nobody was sure about this line, so it is not counted anywhere.",
+    ),
+  ).toBeVisible();
+});
+
 test("a measurement saved after a food is told", async () => {
   const unreadLine = lineWith(wanted({ food_id: KEPT.id, food: KEPT.name }));
   unreadLine.interpretation!.unresolved = ["1 cooking"];
-  const terms = [
-    {
-      id: 0,
-      field: "food",
-      start: 6,
-      end: 19,
-      text: "cooking onion",
-      state: "accepted",
-      value: null,
-      reason: null,
-      code: null,
-      message: null,
-      kind: "",
-      opaque: false,
-      can_retry: false,
-    },
-  ];
   const review = (state = "open", revision_id = "v2") => ({
     id: "w",
     recipe_id: "r",

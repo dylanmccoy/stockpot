@@ -10,11 +10,14 @@ const WAITING = {
 };
 
 /** What became of the question, in words. */
-function said({ ranking }: Comparison): string {
+function said({ ranking, worker }: Comparison): string {
   if (!ranking) return "";
   const { state, problem, reason, result } = ranking;
   if (problem === "queue_unreachable" || problem === "poll_failed")
-    return "The local AI cannot be reached. Stockpot keeps trying.";
+    return (
+      "The local AI cannot be reached." +
+      (worker.alive ? " Stockpot keeps trying." : "")
+    );
   switch (state) {
     case "queued":
     case "sending":

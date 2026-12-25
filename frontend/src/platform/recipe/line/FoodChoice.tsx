@@ -180,7 +180,7 @@ function Offers({
   return (
     <>
       {!choice.candidates.length && (
-        <p>No food in the catalog has a name like “{choice.wanted}”.</p>
+        <p>No food in the catalog fits “{choice.wanted}”.</p>
       )}
       {GROUPS.map(([match, title]) => {
         const some = choice.candidates.filter((each) => each.match === match);
@@ -225,8 +225,8 @@ function Offers({
       {choice.substitutes.length > 0 && (
         <div className="grid gap-2">
           <p className="text-sm text-quiet">
-            Used instead of it. The amount changes too, so this is done in the
-            editor.
+            Used instead of it. The amount can change too, so this is done in
+            the editor.
           </p>
           <ul className="grid gap-2">
             {choice.substitutes.map((each) => (

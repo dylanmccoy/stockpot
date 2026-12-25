@@ -108,6 +108,7 @@ function show(props: Partial<Parameters<typeof SpanReviewPanel>[0]> = {}) {
       line={line}
       onChange={vi.fn()}
       onSaved={vi.fn()}
+      onRules={vi.fn()}
       {...props}
     />,
   );
@@ -504,7 +505,9 @@ test("a line with a complete reading asks for nothing", () => {
   };
   serve({});
   show({ line: read });
-  expect(screen.getByText(/there is nothing to check/)).toBeTruthy();
+  expect(
+    screen.getByText(/^This check is only for words that were left out/),
+  ).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
   expect(served.flat()).toEqual([]);
 });

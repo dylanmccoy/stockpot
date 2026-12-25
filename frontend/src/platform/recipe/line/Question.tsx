@@ -23,10 +23,7 @@ function Doubt({ conflict, unsure, unread_amount }: Doubts) {
     <>
       {conflict && (
         <div className="grid gap-1">
-          <p>
-            The web page and its data disagree about this line, and nobody has
-            looked at that yet.
-          </p>
+          <p>The web page and its data disagree about this line.</p>
           <Disagreement {...conflict} />
         </div>
       )}
@@ -41,7 +38,7 @@ function Doubt({ conflict, unsure, unread_amount }: Doubts) {
         <p>
           “{unread_amount}” is not an amount Stockpot can read. The food is
           saved without an amount, and the line stays “Not sure” until someone
-          edits it.
+          settles that amount.
         </p>
       )}
     </>

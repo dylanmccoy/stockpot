@@ -147,12 +147,15 @@ export function SpanReviewPanel({
   line,
   onChange,
   onSaved,
+  onRules,
 }: {
   recipe: Recipe;
   line: Line;
   onChange: (recipe: Recipe) => void;
   /** The measurement was saved, and the recipe on the page is the new one. */
   onSaved: () => void;
+  /** An estimate or the tracking of a food was saved, which the household uses from now on. */
+  onRules: () => void;
 }) {
   const [found, setFound] = useState<LineReview | null>(null);
   const [view, setView] = useState<SpanReview | null>(null);
@@ -331,8 +334,9 @@ export function SpanReviewPanel({
         package_size: null,
         supersedes: null,
       };
-      if (await write("/measurements/evidence", "POST", evidence))
-        setEstimated(view!.id);
+      if (!(await write("/measurements/evidence", "POST", evidence))) return;
+      setEstimated(view!.id);
+      onRules();
     });
 
   const tracking = () => ({
@@ -371,6 +375,7 @@ export function SpanReviewPanel({
       if (!done) return;
       setPreview(null);
       setNotice("Tracking changed.");
+      onRules();
       const next = await read<SpanReview>("/food-proposals/" + view!.id);
       if (next) setView(next);
     });
@@ -419,7 +424,7 @@ export function SpanReviewPanel({
       <p className="text-quiet">
         {reading === undefined
           ? "This line changed after it was read. Check it in the editor."
-          : "All of this line was read, so there is nothing to check."}
+          : "This check is only for words that were left out of the reading, and this line has none."}
       </p>
     );
   return (

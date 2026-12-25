@@ -33,7 +33,12 @@ const quoted = (parts: string[]) =>
  * What the server made of a line, in plain words. Nothing when it read all of it. A line without a
  * saved reading was read only now, for `choices`, or not at all.
  */
-function howRead(line: Line, choices: LineChoice[] | undefined) {
+function howRead(
+  line: Line,
+  choices: LineChoice[] | undefined,
+  /** Nothing can be changed here. */
+  fixed: boolean,
+) {
   const { interpretation: read, unresolved } = line;
   if (readBefore(line))
     return "This line changed after it was read, so its amounts may be wrong. Check it in the editor.";
@@ -41,10 +46,15 @@ function howRead(line: Line, choices: LineChoice[] | undefined) {
   if (!known && !choices) return "";
   // Such as a line that someone left open when they checked an import.
   if (unresolved && (known || choices?.length))
-    return "Nobody was sure about this line, so it is not counted anywhere. If it is right, choose its food here or say so in the editor.";
+    return (
+      "Nobody was sure about this line, so it is not counted anywhere." +
+      (fixed
+        ? ""
+        : " If it is right, choose its food here or say so in the editor.")
+    );
   if (!known)
     return choices?.length
-      ? "This line has no food yet, so it is not counted anywhere."
+      ? "This line has no food yet, so Stockpot cannot tell whether you have it."
       : "Nobody could read an amount and a food in this line, so it is not counted anywhere.";
   if (read.unresolved.length)
     return `A part of this line is not counted: ${quoted(read.unresolved)}.`;
@@ -132,9 +142,13 @@ function AboutLine({
   const { found, failed } = foods;
   /** The reading that goes in with the food, while nobody saved one. */
   const kept = found?.reading as Interpretation | null | undefined;
+  /** Amounts that nobody could read, which a save leaves out. */
+  const left = (found?.choices ?? []).flatMap(
+    ({ unread_amount }) => unread_amount ?? [],
+  );
   const archived = !!recipe.archived;
   const fixed = reading || archived;
-  const problem = howRead(line, found?.choices);
+  const problem = howRead(line, found?.choices, fixed);
   const edit = () => onEdit(recipe.document.ingredients.indexOf(line));
   if (gone)
     return (
@@ -149,15 +163,10 @@ function AboutLine({
       {!online && (
         <Card tone="notice" className="p-4">
           <p role="status">
-            You are offline. A food can be saved once there is a connection.
+            You are offline.
+            {!fixed && " A food can be saved once there is a connection."}
           </p>
         </Card>
-      )}
-      {cooking && !fixed && (
-        <p>
-          This recipe is cooking now. What you change here is for the next time.
-          The cook that runs stays as it is.
-        </p>
       )}
       {problem && <p>{problem}</p>}
       <LineAmounts
@@ -167,6 +176,13 @@ function AboutLine({
         onRefresh={onRefresh}
       />
       <Part title="Which food">
+        {/* Only this part. Finish reads the rules of the household under “More” as they are then. */}
+        {cooking && !fixed && (
+          <p>
+            This recipe is cooking now. The cook that runs keeps the recipe it
+            started with, so a food you choose here is for the next time.
+          </p>
+        )}
         <WhatHappened foods={foods} />
         {failed && (
           <Failed
@@ -193,11 +209,13 @@ function AboutLine({
         <Part title="How it was worked out">
           <HowWorkedOut line={line} amounts={amounts} />
         </Part>
-        {kept && (
+        {kept && !fixed && (
           <Part title="What a save keeps">
             <p>
               Nobody has saved a reading of this line yet. Choosing a food saves
-              this one: {readingWords(kept)}
+              this one
+              {left.length > 0 && `, without ${quoted(left)}`}:{" "}
+              {readingWords(kept)}
             </p>
             {kept.unresolved.length > 0 && (
               <p>It does not count {quoted(kept.unresolved)}.</p>
@@ -212,6 +230,10 @@ function AboutLine({
                 line={line}
                 onChange={onChange}
                 onSaved={() => foods.say("Measurement saved.")}
+                onRules={() => {
+                  void foods.load();
+                  void amounts.again();
+                }}
               />
             </Part>
             <Part title="Estimates in this household">

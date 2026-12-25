@@ -152,10 +152,14 @@ test("a food chosen while the recipe cooks", async ({ page }) => {
   const { snapshot } = await pinned();
   await open(page, made);
   const sheet = await openLine(page, ONION);
-  await expect(sheet).toContainText("The cook that runs stays as it is.");
+  await expect(sheet).toContainText(
+    "so a food you choose here is for the next time",
+  );
   await food(sheet, "Yellow onion").click();
   await expect(sheet.getByText("Saved: Yellow onion")).toBeVisible();
-  await expect(sheet).toContainText("The cook that runs stays as it is.");
+  await expect(sheet).toContainText(
+    "so a food you choose here is for the next time",
+  );
   expect((await latest(page, made)).number).toBe(2);
   expect((await pinned()).snapshot).toEqual(snapshot);
   await button(sheet, "Close").click();
