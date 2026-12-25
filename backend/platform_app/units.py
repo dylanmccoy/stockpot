@@ -23,7 +23,9 @@ ALIASES = {"gram": "g", "grams": "g", "kilogram": "kg", "kilograms": "kg",
            "teaspoon": "tsp", "teaspoons": "tsp", "fluid ounce": "fl oz",
            "fluid ounces": "fl oz", "pints": "pint", "quarts": "quart",
            "gallons": "gallon", "units": "unit", "pint": "pint", "quart": "quart",
-           "gallon": "gallon", "dozens": "dozen", "unit": "unit"}
+           "gallon": "gallon", "dozens": "dozen", "unit": "unit",
+           "c": "cup", "tb": "tbsp", "tbsps": "tbsp", "tsps": "tsp", "pt": "pint", "pts": "pint", "qt": "quart",
+           "qts": "quart", "gal": "gallon", "gals": "gallon", "doz": "dozen", "gr": "g", "gm": "g", "gms": "g"}
 
 
 def unit_info(raw, convention):

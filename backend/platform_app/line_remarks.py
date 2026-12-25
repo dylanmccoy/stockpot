@@ -1,7 +1,7 @@
 """Whether what the reader left over of an ingredient line asks for nothing else.
 
-"1 lb chicken breast, plus 2 cups chicken broth" is matched to the chicken alone. The broth stays a remark that no
-stock check sees, so having chicken is not having everything.
+"1 lb chicken breast, with chicken broth" is matched to the chicken alone. The broth stays a remark that no stock check
+sees, so having chicken is not having everything. The reader makes two foods of "plus 2 cups chicken broth".
 
 A remark is harmless only when each of its clauses is, from its first word to its last, one of a few closed phrases.
 Words are never judged by themselves: "leaves" is fine in "leaves only" and proves nothing in "plus lime leaves". So
@@ -20,23 +20,16 @@ from functools import cached_property, lru_cache
 import re
 
 from platform_app.catalog_values import key, plurals
-from platform_app.ingredient_parser import ALSO_DONE, HOW, PREPS, UNITS, WORDS
+from platform_app.ingredient_parser import A_LENGTH, ALSO_DONE, HOW, MAY_COUNT, PREPS, UNITS, WORDS
+from platform_app.purposes import PURPOSE, one_of
 from platform_app.units import unit_info
 
 NOTHING, FURTHER, UNKNOWN = "nothing", "further", "unknown"
 
-
-def _one(words):
-    """A pattern for one of these words or phrases, the longest first."""
-    listed = sorted({*(words.split("|") if "|" in words else words.split())}, key=lambda word: (-len(word), word))
-    # Atomic, so a word that matches is never tried a second way. A long remark would take minutes otherwise.
-    return "(?>" + "|".join(map(re.escape, listed)) + r")(?!\w)"
-
-
 # --- Words, by the only place where they may stand ---
 # These leave it the same food. A word that can make another product is not here: dried, ground, frozen, smoked, sweetened, a color.
 CUT = " ".join([*PREPS, *HOW, *ALSO_DONE, "melted softened crumbled shredded crushed torn julienned snipped shaved sifted"])
-STATE_WORDS = _one("|".join([*CUT.split(), "patted dry", "patted very dry", "freshly ground", "coarsely ground", "finely ground"]) + "|" + "|".join("""
+STATE_WORDS = one_of("|".join([*CUT.split(), "patted dry", "patted very dry", "freshly ground", "coarsely ground", "finely ground"]) + "|" + "|".join("""
     mashed pureed smashed whisked squeezed cold warm fresh chilled cooled warmed hot unpeeled scrubbed cleaned husked hulled deveined thawed defrosted
     separated cut broken pounded butterflied scored tied untied zested juiced soaked packed removed discarded reserved picked split shaken stirred
     spooned leveled levelled skinned boned deboned pressed wiped flattened shaped cooked uncooked toasted blanched steamed boiled undrained unsalted
@@ -44,40 +37,31 @@ STATE_WORDS = _one("|".join([*CUT.split(), "patted dry", "patted very dry", "fre
     lengthwise crosswise overnight rough fine thin thick small medium large big short long soft firm ripe unripe tender whole raw lean mild sharp
     smooth clean natural plain organic boneless skinless seedless quality good best very just still again apart open only spicy not too preferred
     preferably left""".split()))
-ADJECTIVES = _one("the their its a any light dark pale white green red yellow inner outer pin tender thick thin tough woody small large excess own")
-PARTS = _one("bones bone core cores end ends fat head heads juice juices leaf leaves liquid peel pit pits root roots rind ribs seed seeds "
+ADJECTIVES = one_of("the their its a any light dark pale white green red yellow inner outer pin tender thick thin tough woody small large excess own")
+PARTS = one_of("bones bone core cores end ends fat head heads juice juices leaf leaves liquid peel pit pits root roots rind ribs seed seeds "
             "shell shells skin skins stalk stalks stem stems tail tails top tops zest part parts pith membrane membranes gills sprigs")
-CUTS = _one("batons bits bite chunks coins cubes cube dice disc discs florets half halves matchsticks pieces piece quarters ribbons rings rounds slices slice "
+CUTS = one_of("batons bits bite chunks coins cubes cube dice disc discs florets half halves matchsticks pieces piece quarters ribbons rings rounds slices slice "
            "spears strips thirds wedges sticks fillets chop chops")
 # What a cook cuts from the food itself, by food. Of lime juice there are no wedges.
 CITRUS = frozenset("food:lemon food:lime food:orange".split())
 HERBS = frozenset("food:parsley food:cilantro food:mint food:fresh-basil food:fresh-dill food:fresh-thyme food:fresh-rosemary food:fresh-oregano food:fresh-sage".split())
 CUT_FROM = {"wedges": CITRUS, "slices": CITRUS, "zest": CITRUS, "sprigs": HERBS}
-WITH_IT = _one("skin skins tail tails shell shells bone bones head heads fat rind stem stems juice juices top tops")
-TOOL = _one("knife fork spoon grater peeler mallet")
+WITH_IT = one_of("skin skins tail tails shell shells bone bones head heads fat rind stem stems juice juices top tops")
+TOOL = one_of("knife fork spoon grater peeler mallet")
 LENGTH = r"(?:about )?#(?: |-)?(?:inches|inch|in|cm|mm)(?!\w)(?! \w*(?:rack|piece of))"
 TIME = r"# (?:minutes|minute|min|hours|hour|days|day)"
-MEASURE = _one("tsp teaspoon teaspoons tbsp tbs tablespoon tablespoons cup cups c g gram grams kg ml l liter liters litre litres oz ounce ounces lb lbs "
+MEASURE = one_of("tsp teaspoon teaspoons tbsp tbs tablespoon tablespoons cup cups c g gram grams kg ml l liter liters litre litres oz ounce ounces lb lbs "
               "pound pounds pint pints quart quarts stick sticks clove cloves")
-# Why more of it is needed. Any other noun may be a second food or a second use of it.
-DOING = _one("serving garnish garnishing dusting greasing brushing drizzling sprinkling frying sauteing searing cooking baking coating kneading rolling finishing "
-            "topping tossing seasoning thinning dipping spreading shaping boiling rubbing decoration decorating oiling flouring")
-DO = _one("serve garnish grease dust brush drizzle sprinkle finish top coat cover season thin decorate toss")
-PLACE = _one("pan|pans|baking pan|baking dish|baking sheet|baking sheets|baking tray|cake pan|cake tin|loaf pan|muffin tin|frying pan|dish|tin|tray|pot|skillet"
-            "|griddle|grill|grates|bowl|counter|board|work surface|worktop|surface|countertop|hands|top|tops|parchment|foil|rolling pin|table")
-MIX = _one("dough crust filling topping sauce glaze batter frosting marinade dressing")  # Only after "the": "for serving sauce" may be a sauce.
-TARGET = rf"(?: (?:on |over |in )?(?:(?:(?:the|your|a) )?{PLACE}|the {MIX}))"
-PURPOSE = (rf"(?:for (?:{DOING}(?: (?:and|or) {DOING})?{TARGET}?|(?:(?:the|your) )?{PLACE}(?: and {PLACE})?|the {MIX})"
-           rf"|to {DO}(?: (?:and|or) {DO})?{TARGET}?)")
+# How much more of it is needed. What it is for stands in `PURPOSE`, which the reader shares.
 TASTE = (r"(?:(?:adjust )?(?:to|or to|according to) (?:your )?taste|(?:only |just )?(?:if|as|when) (?:you like|you prefer|needed|desired|required|necessary|wanted|frozen|using)"
          r"|if possible)")
 ENOUGH = rf"(?:(?:or |and )?(?:{TASTE}|{PURPOSE}|enough {PURPOSE})(?: {PURPOSE}| {TASTE})?)"
-SOME = _one("more|extra|additional|some|some more|some extra|a little|a little more|a little extra|a bit|a bit more|a pinch|a pinch more|less")
-MORE = (rf"(?:(?:or|and|with|then) )?(?:plus )?(?:(?:slightly |a )?{SOME})(?: {_one(CUT)})*(?: @)?(?: {ENOUGH})?"
-        rf"|(?:plus|with) (?:(?:more|extra|some|additional) )?(?:{_one(CUT)} )*(?:@ )?(?P<cut>{_one(' '.join(CUT_FROM))})(?: {ENOUGH})?")
+SOME = one_of("more|extra|additional|some|some more|some extra|a little|a little more|a little extra|a bit|a bit more|a pinch|a pinch more|less")
+MORE = (rf"(?:(?:or|and|with|then) )?(?:plus )?(?:(?:slightly |a )?{SOME})(?: {one_of(CUT)})*(?: @)?(?: {ENOUGH})?"
+        rf"|(?:plus|with) (?:(?:more|extra|some|additional) )?(?:{one_of(CUT)} )*(?:@ )?(?P<cut>{one_of(' '.join(CUT_FROM))})(?: {ENOUGH})?")
 NOTE = (r"(?:please )?see (?:the )?(?:recipe )?(?:notes?|above|below)(?: (?:above|below))?|(?:divided|optional)(?: topping| garnish)?|or so"
         r"|(?:any|or another) (?:kind|variety|color|colour|type|brand|size)(?: will do| works)?")
-INTO = rf"(?:(?:in|into|to) (?:(?>{_one('about|a|bite size|bite sized|size|sized')}|{LENGTH}|#|{STATE_WORDS}|{CUTS}) )*{CUTS}(?: {LENGTH})?(?: (?:thick|long|wide)(?!\w))?)"
+INTO = rf"(?:(?:in|into|to) (?:(?>{one_of('about|a|bite size|bite sized|size|sized')}|{LENGTH}|#|{STATE_WORDS}|{CUTS}) )*{CUTS}(?: {LENGTH})?(?: (?:thick|long|wide)(?!\w))?)"
 FACT = (rf"(?:(?:at )?room temp(?:erature)?|{LENGTH}(?: (?:thickness|thick|long|wide|diameter)(?!\w))?|on (?:the|a) (?:bias|diagonal)|with a (?:\w+ )?{TOOL}"
         rf"|(?:for |about )?{TIME}|(?:straight )?(?:from|in) the (?:fridge|freezer|refrigerator)|to (?:a |about )?{LENGTH}(?: (?:thickness|thick)(?!\w))?|until {STATE_WORDS}"
         rf"|(?:skin|bone|tails?|shells?|rind|fat|stems?) (?:on|in|off|free)(?!\w)|bite sized? {CUTS}|full fat|low fat|fat free|(?:from|if) (?:frozen|fresh|large|small|thick|whole|dry|cold)(?!\w)|(?:into|in) (?:a |the )?measuring cups?|leveled off|{INTO}|{STATE_WORDS})")
@@ -98,7 +82,7 @@ ASKS = re.compile(rf"(?:{MORE})")
 AMOUNT = r"(?:#|an?|half an?)"
 ADDS = re.compile(rf"(?:(?:plus|and|with|then|or) )?(?:(?:another|an extra|an additional|about|up to|extra|additional) )*(?:{AMOUNT}(?= )|#|another)"
                   rf"(?: (?:extra|additional|more|whole|heaping|scant|large|small))*(?: {MEASURE})?(?: (?:extra|additional|more|of))*"
-                  rf"(?: {FACTS})??(?: @)?(?: {_one(CUT)}| {INTO})*(?: {ENOUGH})?")
+                  rf"(?: {FACTS})??(?: @)?(?: {one_of(CUT)}| {INTO})*(?: {ENOUGH})?")
 
 FIGURE = r"\d+(?:[.,/]\d+)?(?: \d+/\d+)?"
 NUMBERS = re.compile(rf"(?<![\w.])(?:{FIGURE}\s*(?:-|to)\s*)?(?P<last>{FIGURE})(?![\d/])"
@@ -192,7 +176,11 @@ class Remarks:
 
         `own` is the food on hand, and `amount` the number and unit that the line asks of it, if it is one number.
         """
-        remark = " , ".join(fragments)
+        # "9-by-13-inch" and "1-inch pieces" say how large the food is, in the words the reader knows.
+        lengths = [fragment for fragment in fragments if A_LENGTH.fullmatch(fragment.strip())]
+        if not amount and any(MAY_COUNT.match(length.strip()) for length in lengths):
+            return UNKNOWN
+        remark = " , ".join(fragment for fragment in fragments if fragment not in lengths)
         if len(remark) > LIMIT:
             return UNKNOWN
 

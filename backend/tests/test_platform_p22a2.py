@@ -182,7 +182,7 @@ def test_request_freezes_comparison(bench):
     assert offered(view) == {ONION: "exact", RED_ONION: "satisfies", WHITE_ONION: "satisfies", YELLOW_ONION: "satisfies"}
     assert refused(view) == {GREEN_ONION: "different", "food:onion-powder": "different"}
     assert view["versions"] == {"workflow": "food-rank/1", "prompt": "1", "schema": "1", "validator": "1",
-                                "shortlist": "2", "parser": "ingredient-rules-9"}
+                                "shortlist": "2", "parser": "ingredient-rules-10"}
     assert view["ranking"]["state"] == "queued" and view["ranking"]["attempt"] == 1
 
     added = bench.food("Onion flakes")
@@ -724,15 +724,15 @@ def test_irregular_plurals_keep_their_count(bench, line, name):
 
 
 def test_an_alternative_keeps_its_own_unread_amount(bench):
-    """"1 cup cream or a splash of milk" must never save a cup of milk."""
-    recipe, view = bench.propose("1 cup cream or a splash of milk", rank=False, choice={"requirement": 0, "choice": 1})
-    assert view["unread_amount"] == "a splash of"
+    """"1 cup cream or a drizzle of milk" must never save a cup of milk."""
+    recipe, view = bench.propose("1 cup cream or a drizzle of milk", rank=False, choice={"requirement": 0, "choice": 1})
+    assert view["unread_amount"] == "a drizzle of"
     assert bench.approve(view, "food:milk").status_code == 200
     reading = bench.line(recipe)["interpretation"]
     first, second = reading["requirements"][0]["choices"]
     assert (first["amount"]["value"], first["amount"]["unit"]) == ("1", "cup")
     assert (second["food_id"], second["amount"]["kind"]) == ("food:milk", "unspecified")
-    assert reading["unresolved"] == ["a splash of"]
+    assert reading["unresolved"] == ["a drizzle of"]
 
 
 def test_an_unknown_word_split_from_its_food_is_not_counted(bench):

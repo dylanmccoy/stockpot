@@ -166,7 +166,9 @@ test("amounts against the real server", async ({ page }) => {
       { text: "1 cup plus 2 tbsp milk" },
       { text: "1 cup milk or 2 cups cream" },
       { text: "2 glugs milk" },
+      { text: "1 lb chicken breast, then 2 cups chicken broth" },
       { text: "1 lb chicken breast, plus 2 cups chicken broth" },
+      { text: "100 g butter, plus 200 g butter" },
       { text: "1 cup milk (240 ml)" },
       { text: "1 (14 oz) can black beans" },
       { text: "salt, to taste" },
@@ -181,7 +183,7 @@ test("amounts against the real server", async ({ page }) => {
       .getByRole("button")
       .allInnerTexts()
       .then((texts) => texts.map((text) => text.replace(/\s+/g, " ").trim()));
-  await expect(all).toHaveCount(9);
+  await expect(all).toHaveCount(11);
   await expect(page.getByText("not scaled")).toHaveCount(0);
   await button(page, "Fewer servings").click();
   await servings(page, "3 servings");
@@ -193,7 +195,9 @@ test("amounts against the real server", async ({ page }) => {
       "¾ cup plus 1½ tbsp milk",
       "¾ cup milk or 1½ cups cream",
       "2 glugs milk (not scaled)",
-      "¾ lb chicken breast, plus 2 cups chicken broth (not scaled)",
+      "¾ lb chicken breast, then 2 cups chicken broth (not scaled)",
+      "¾ lb chicken breast, plus 1½ cups chicken broth",
+      "75 g butter, plus 150 g butter",
       "¾ cup milk (240 ml) (not scaled)",
       "¾ (14 oz) can black beans",
       "salt, to taste",
@@ -362,13 +366,13 @@ test("add twice, then undo", async ({ page }) => {
     title: "Chicken",
     servings: 4,
     ingredients: [
-      { text: "1 lb chicken breast, plus 2 cups chicken broth" },
+      { text: "1 lb chicken breast, then 2 cups chicken broth" },
       line("butter", "100 g butter", "100", BUTTER),
     ],
     steps: [{ text: "Fry it." }],
   });
   await open(page, made);
-  const left = "Not on the list: plus 2 cups chicken broth";
+  const left = "Not on the list: then 2 cups chicken broth";
   await button(page, "Add to Shopping").click();
   const said = page.locator("p").filter({ hasText: /^Added .*butter/i });
   await expect(said).toContainText(left);
@@ -597,7 +601,7 @@ test("states are told in words", async ({ page }) => {
     title: "Chicken",
     servings: 4,
     ingredients: [
-      { text: "1 lb chicken breast, plus 2 cups chicken broth" },
+      { text: "1 lb chicken breast, then 2 cups chicken broth" },
       { text: "2 glugs milk" },
     ],
     steps: [{ text: "Fry it." }],
@@ -609,7 +613,7 @@ test("states are told in words", async ({ page }) => {
   await expect(glugs).toContainText("Not sure");
   await expect(strip(page)).toContainText("Missing chicken breast");
   await expect(strip(page)).toContainText(
-    "Not sure about “1 lb chicken breast, plus 2 cups chicken broth” and “2 glugs milk”",
+    "Not sure about “1 lb chicken breast, then 2 cups chicken broth” and “2 glugs milk”",
   );
   await button(page, "More servings").click();
   await expect(glugs).toContainText("(not scaled)");
@@ -654,7 +658,7 @@ async function inState(page: Page, state: (typeof STATES)[number]) {
     ingredients: [
       line("butter", "100 g butter", "100", BUTTER),
       milk("200"),
-      { id: "temp:x", text: "1 lb chicken breast, plus 2 cups chicken broth" },
+      { id: "temp:x", text: "1 lb chicken breast, then 2 cups chicken broth" },
     ],
     engineering: undefined,
   });

@@ -156,7 +156,7 @@ def test_a_kept_back_amount_is_not_a_second_food(line):
 
 
 @pytest.mark.parametrize("line", [
-    "1 cup broth or a splash of wine", "1/4 cup lemon juice or juice of 2 lemons", "1 tsp thyme or a few sprigs rosemary", "1 tbsp butter or a drizzle of olive oil",
+    "1 cup broth or a drizzle of wine", "1/4 cup lemon juice or juice of 2 lemons", "1 tsp thyme or a few sprigs rosemary", "1 tbsp butter or a drizzle of olive oil",
     "2 lb potatoes and 1 lb carrots or parsnips", "1 cup white wine or none", "1 cup milk or a little more", "1/2 cup water or thereabouts",
     "1 tsp garlic powder or several cloves garlic", "1 tbsp fresh thyme or dried thyme", "1 tbsp vegetable oil or cooking spray", "1 cup rice per person or quinoa",
     "1 tsp dried thyme or fresh thyme", "1 tsp ground ginger or fresh ginger", "1 tsp garlic powder or garlic",
@@ -233,12 +233,11 @@ def test_part_of_an_amount_is_never_the_whole(line):
     ("2 ⅜'' thick steaks", "2", None, "⅜'' thick steaks"), ("4 ⅜ centimeter slices", "4", None, "⅜ centimeter slices"),
     ("4 ⅜ foot baguettes", "4", None, "⅜ foot baguettes"), ("2 ⅜ lemons", "2", None, "⅜ lemons"), ("2 ⅜ slices ham", "2", None, "⅜ slices ham"),
     ("2 ⅜ ounce packets yeast", "2", None, "⅜ ounce packets yeast"), ("4 ⅜-oz fillets", "4", None, "⅜-oz fillets"),
-    ("4 ½ inch steaks", "9/2", None, "inch steaks"), ("1 inch piece ginger", "1", None, "inch piece ginger"),
     ("12 in-shell clams", "12", None, "in-shell clams"), ("6 in-season peaches", "6", None, "in-season peaches"),
-    ("2‑3 inch piece ginger", "2", None, "‑3 inch piece ginger"), ("2 and 1/2 inch piece ginger", "2", None, "and 1/2 inch piece ginger"),
+    ("2 and 1/2 inch piece ginger", "2", None, "and 1/2 inch piece ginger"),
     # A package word that names the food, or a count beside a newer dash.
     ("1-2 cups bottle gourd", "1-2", "cup", "bottle gourd"), ("1/2-1 cup bottle gourd", "1/2-1", "cup", "bottle gourd"),
-    ("1-2 cups stick pretzels", "1-2", "cup", "stick pretzels"), ("10-12 oz bag spinach", "10-12", "oz", "bag spinach"),
+    ("1-2 cups stick pretzels", "1-2", "cup", "stick pretzels"), ("10-12 oz bag spinach", "10-12", "oz", "spinach"),
     ("2 to 15 oz cans beans", "2-15", "oz", "cans beans"), ("2‑15 oz cans beans", "2", None, "‑15 oz cans beans"),
     # A second measure that says the same again, or the size of one piece.
     ("1 lb 450 g beef", "1", "lb", "450 g beef"), ("1 oz 28 g cheddar", "1", "oz", "28 g cheddar"), ("1 lb 16 oz beef", "1", "lb", "16 oz beef"),
@@ -254,13 +253,24 @@ def test_other_numbers_beside_an_amount_do_not_change_it(line, value, unit, food
 
 
 @pytest.mark.parametrize("line,first,second", [
-    ("2 cloves garlic and 1 inch piece ginger", ("2", "clove", "garlic"), ("1", None, "inch piece ginger")),
-    ("1 onion and 2 inches ginger", ("1", None, "onion"), ("2", None, "inches ginger")),
     ("1 lb mussels and 12 in-shell clams", ("1", "lb", "mussels"), ("12", None, "in-shell clams")),
     ("1 cup rice and 1-2 cups bottle gourd", ("1", "cup", "rice"), ("1-2", "cup", "bottle gourd")),
 ])
 def test_two_foods_stay_two(line, first, second):
     assert amounts(line) == ([first, second], [])
+
+
+@pytest.mark.parametrize("line,food,length", [
+    ("4 ½ inch steaks", (None, None, "steaks"), "4 1/2 inch"), ("1 inch piece ginger", ("1", "piece", "ginger"), "1 inch"),
+    ("2‑3 inch piece ginger", ("1", "piece", "ginger"), "2‑3 inch"),
+    ("2 cloves garlic and 1 inch piece ginger", ("1", "piece", "ginger"), "1 inch"),
+    ("1 onion and 2 inches ginger", (None, None, "ginger"), "2 inches")])
+def test_a_length_is_no_amount(line, food, length):
+    """How long a piece is stays with the cook. It counts nothing (B15)."""
+    result = interpret(line)
+    choices = [each for requirement in result.requirements for each in requirement.choices]
+    assert (choices[-1].amount.value, choices[-1].amount.unit, choices[-1].food) == food and result.unresolved == [length]
+    assert [each.food for each in choices[:-1]] == [name for name in ("garlic", "onion") if name in line]
 
 
 @pytest.mark.parametrize("line,first,second", [
