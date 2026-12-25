@@ -150,9 +150,9 @@ export function Ideas({
                       show(recipe.id);
                       tell(recipe.id);
                     }}
-                    className="grid min-h-11 w-full justify-items-center gap-1 rounded-lg p-1 md:min-w-11"
+                    className="grid min-h-11 w-full grid-cols-1 justify-items-center gap-1 rounded-lg p-1 md:min-w-11"
                   >
-                    <span className="flex h-14 items-center">
+                    <span className="flex h-14 max-w-full items-center justify-center">
                       <DishDrawing
                         words={recipe.drawing}
                         className={
