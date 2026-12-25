@@ -7,6 +7,7 @@ import { errorText } from "../usePanelRequest";
 import { useFocusLost } from "../useFocusLost";
 import { useTurned } from "../useTurned";
 import {
+  finishOf,
   hasEnded,
   pageOf,
   secondsLeft,
@@ -217,9 +218,6 @@ function Forgotten({ cook, name }: { cook: Cook; name: string }) {
     </>
   );
 }
-
-/** The cook's own page, at the form that records it. */
-export const finishOf = (cook: Cook) => pageOf(cook) + "#finish";
 
 function CookRow({ cook }: { cook: Cook }) {
   const name = dinnerName(cook.meal_name, cook.dish_titles);

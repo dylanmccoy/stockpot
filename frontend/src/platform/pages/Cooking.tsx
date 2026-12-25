@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useLocation, useParams } from "react-router-dom";
+import { Navigate, useLocation, useParams } from "react-router-dom";
+import { finishOf } from "../cooking/cooks";
 import { CookSession } from "../CookSession";
 import { CookSessionList } from "../CookSessionList";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
@@ -20,13 +21,15 @@ export function Cooking() {
   // Back to the recipe it was started from.
   const close = () => (from?.startsWith("/recipes/") ? go(-1) : go("/recipes"));
   if (id && missing === id) return <NotFound />;
+  // The form was on this page once, so a link to it can be old.
+  if (id && hash === "#finish")
+    return <Navigate to={finishOf({ id })} replace />;
   return (
     <main data-ui>
       {id ? (
         <CookSession
           key={id}
           id={id}
-          finish={hash === "#finish"}
           onOpenRecipe={(recipe) => go("/recipes/" + recipe)}
           onMissing={() => setMissing(id)}
           onEnded={lookAgain}

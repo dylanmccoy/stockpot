@@ -252,17 +252,6 @@ label:has(input[type="radio"]) {
   padding: 0.5rem;
 }
 
-.line-taking {
-  font-weight: 700;
-}
-
-.line-controls {
-  align-items: end;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-}
-
 /* The words show at once. A control waits until nothing above it can still move it
    (steadyPage.ts). Its room is kept, and it takes neither taps nor focus. */
 .controls-later

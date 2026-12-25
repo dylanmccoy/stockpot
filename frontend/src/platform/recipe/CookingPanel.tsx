@@ -1,4 +1,4 @@
-import type { Document, Recipe } from "../api";
+import type { Recipe } from "../api";
 import { CookPlanPanel } from "../CookPlanPanel";
 import type { CookPlanView } from "./planView";
 
@@ -12,7 +12,6 @@ export function CookingPanel({
   cook,
   onPlan,
   onCook,
-  onPropose,
 }: {
   recipe: Recipe;
   cook: { scale: string } | null;
@@ -20,8 +19,6 @@ export function CookingPanel({
   onPlan: (plan: CookPlanView | null) => void;
   /** Opens the cook that was started. */
   onCook: (id: string) => void;
-  /** Opens the editor with a change that a reviewed cook suggested. */
-  onPropose: (document: Document, reason: string) => void;
 }) {
   return (
     <CookPlanPanel
@@ -30,7 +27,6 @@ export function CookingPanel({
       cook={cook}
       onPlan={onPlan}
       onCook={onCook}
-      onPropose={onPropose}
     />
   );
 }

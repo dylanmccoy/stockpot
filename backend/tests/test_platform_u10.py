@@ -50,8 +50,8 @@ def described(app, reply):
     return route.path.removeprefix(URL), model and TypeAdapter(model)
 
 
-# U11B describes the schedule and U12 what Done sends and gets.
-NOT_YET = {("PUT", "/{cook_session_id}/schedule"), ("POST", "/{cook_session_id}/cook-reviews"), ("POST", "/{cook_session_id}/complete")}
+# U11B describes the schedule.
+NOT_YET = {("PUT", "/{cook_session_id}/schedule")}
 
 
 @pytest.fixture
