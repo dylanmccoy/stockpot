@@ -9,7 +9,7 @@ from platform_app import food_redirects
 from platform_app.catalog import visible
 from platform_app.persistence import encode, execute, uid
 from platform_app.stale import stale_edit
-from platform_app.stock import Mode, Mutation, balances, setting, tracking_preferences
+from platform_app.stock import Mode, Mutation, Origin, balances, setting, tracking_preferences
 
 
 class SettingChange(Mutation):
@@ -32,7 +32,7 @@ class AffectedFood(TypedDict):
     name: str
     mode: Mode
     next_mode: Mode
-    origin: str
+    origin: Origin
     overridden: bool
     balance_count: int
 
@@ -41,6 +41,13 @@ class TrackingPreview(TypedDict):
     preview_digest: str
     current: Mode | None
     affected: list[AffectedFood]
+
+
+class TrackingChanged(TypedDict):
+    id: str
+    scope: Literal["food", "category"]
+    mode: Mode | None
+    alternatives: list[str]
 
 
 def preview(c, h, p):

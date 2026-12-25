@@ -1,6 +1,6 @@
+import { stockAction } from "./stockLevels";
 import { oneOf, sum } from "./FoodMerge";
 import { RecordRow } from "./foods/Records";
-import { stockAction } from "./StockPanel";
 
 export type Side = { id: string; name: string };
 /**

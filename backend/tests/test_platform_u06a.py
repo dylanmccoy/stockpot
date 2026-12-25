@@ -380,6 +380,21 @@ def test_the_sheet_shows_the_balance_of_stock(bench):
     assert (held["stock"][0]["value"], held["stock"][0]["unit"]) == ("500", "g")
 
 
+def test_the_sheet_and_stock_agree_on_a_count_that_was_taken_back(bench):
+    """What is left then is 0, and nobody counted that."""
+    saved = chosen(bench, bench.recipe(COOKING), YELLOW_ONION)
+    fixtures.stock(bench.alice, YELLOW_ONION, "500", operation=bench.key())
+    [entry] = done(bench.alice.get(f"/api/stock/history/{YELLOW_ONION}"))["changes"]
+    done(bench.alice.post("/api/stock/change", json={"operation_id": bench.key(), "food_id": YELLOW_ONION, "action": "reverse",
+                          "reverse_id": entry["id"], "version": entry["version"], "unit": "g"}))
+    held = shown(bench, saved)["choices"][0]["stock"]["stock"]
+    [food] = [each for each in done(bench.alice.get("/api/stock?view=all"))["foods"] if each["id"] == YELLOW_ONION]
+    assert held == [{name: food["balances"][0][name] for name in held[0]}]
+    assert (held[0]["value"], held[0]["stale"]) == ("0", True)
+    fixtures.stock(bench.alice, YELLOW_ONION, "0", version=held[0]["version"], operation=bench.key())
+    assert shown(bench, saved)["choices"][0]["stock"]["stock"][0]["stale"] is False
+
+
 # --- The shared rules of a write ---------------------------------------------
 
 def test_line_food_is_for_the_household_and_checked(bench):
