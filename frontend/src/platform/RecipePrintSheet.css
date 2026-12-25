@@ -1,22 +1,7 @@
-.print-controls {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: end;
-  margin: 0.75rem 0;
-}
-
-.print-controls label {
-  margin: 0;
-}
-
-.print-controls button {
-  margin: 0;
-}
-
-/* Kitchen view is for reading hands-free; it hides the page's controls. */
+/* Kitchen view is for reading hands-free; it hides the page's controls. The layout of a part would
+   win without the mark. */
 html[data-kitchen] .print-controls {
-  display: none;
+  display: none !important;
 }
 
 .print-sheet {
@@ -36,14 +21,14 @@ html[data-kitchen] .print-controls {
   html:has(.print-sheet) {
     color-scheme: light !important;
     font-size: 100% !important;
-    background: #fff !important;
+    background: var(--color-paper) !important;
   }
 
   html:has(.print-sheet) body {
     margin: 0 !important;
     padding: 0 !important;
-    color: #000 !important;
-    background: #fff !important;
+    color: var(--color-on-paper) !important;
+    background: var(--color-paper) !important;
     filter: none !important;
   }
 
@@ -66,9 +51,9 @@ html[data-kitchen] .print-controls {
   /* Monochrome: meaning is carried by words, borders and strike-through. */
   .print-sheet,
   .print-sheet * {
-    color: #000 !important;
+    color: var(--color-on-paper) !important;
     background: transparent !important;
-    border-color: #444 !important;
+    border-color: var(--color-paper-line) !important;
   }
 
   .print-sheet h1 {
@@ -137,7 +122,7 @@ html[data-kitchen] .print-controls {
   .print-sheet .engineering-table :is(th, td) {
     position: static;
     padding: 4pt;
-    border: 0.6pt solid #444;
+    border: 0.6pt solid var(--color-paper-line);
   }
 
   .print-sheet .engineering-table .sticky-ingredients {

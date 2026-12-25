@@ -1,11 +1,12 @@
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Section";
-import { VIEW_NAME, type RecipeView } from "./useRecipeView";
+import { FORMAT_LABEL } from "../RecipeProse";
+import type { RecipeView } from "./useRecipeView";
 
 /** Saves whether this recipe, or every recipe, opens as text or as its diagram. */
 export function HowItOpens({ view }: { view: RecipeView }) {
   const { shown, saved, busy, loadFailed, message } = view;
-  const now = VIEW_NAME[shown];
+  const now = FORMAT_LABEL[shown];
   const why = busy
     ? "Saving…"
     : !saved
@@ -14,9 +15,9 @@ export function HowItOpens({ view }: { view: RecipeView }) {
         : "Loading your saved view…"
       : [
           saved.forRecipe
-            ? `Saved for this recipe: ${VIEW_NAME[saved.forRecipe]}.`
+            ? `Saved for this recipe: ${FORMAT_LABEL[saved.forRecipe]}.`
             : "No view saved for this recipe.",
-          `Your default: ${VIEW_NAME[saved.usual]}.`,
+          `Your default: ${FORMAT_LABEL[saved.usual]}.`,
           saved.forRecipe === shown &&
             `${now} is already saved for this recipe.`,
           saved.usual === shown && `${now} is already your default.`,

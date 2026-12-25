@@ -1151,14 +1151,16 @@ test("a plan that cannot load is explained on the sheet", async () => {
   expect(sheet()).toHaveTextContent("plan is not applied");
 });
 
-test("a plain recipe explains why engineering print is unavailable", async () => {
+test("a plain recipe explains why it has no diagram to print", async () => {
   mockServer();
   const plain = recipe();
   plain.document.engineering = null;
   show({ recipe: plain });
-  expect(screen.getByRole("option", { name: "Engineering" })).toBeDisabled();
+  expect(screen.getByRole("option", { name: "Diagram" })).toBeDisabled();
   expect(
-    screen.getByText(/needs a complete engineering graph/),
+    screen.getByText(
+      "This recipe has no finished diagram, so only the recipe can be printed.",
+    ),
   ).toBeInTheDocument();
   await waitFor(() => expect(printButton()).toBeEnabled());
 });

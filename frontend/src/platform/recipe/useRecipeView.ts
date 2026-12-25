@@ -7,11 +7,6 @@ type ViewPreference = Reply<"RecipeView">;
 type PendingWrite = { operation_id: string; body: Record<string, unknown> };
 
 /** The two ways to read a recipe, as its tabs name them. */
-export const VIEW_NAME: Record<Format, string> = {
-  traditional: "Recipe",
-  engineering: "Diagram",
-};
-
 const viewPath = (recipeId: string) =>
   "/preferences/recipe-view?recipe_id=" + encodeURIComponent(recipeId);
 

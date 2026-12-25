@@ -158,9 +158,11 @@ export function PaperTable({
       action.inputs.flatMap((input, position) => {
         if (input.source !== "ingredient" || input.source_id !== id) return [];
         const link = r.linkForUse(action.id, position);
+        const amount = r.amount(action, input, position);
         return [
           <li key={action.id + ":" + position}>
-            {r.amount(action, input, position)} · {action.label}
+            {amount && amount + " · "}
+            {action.label}
             {link &&
               reference("source", link, { actionId: action.id, position })}
           </li>,

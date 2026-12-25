@@ -13,8 +13,8 @@ import { toNumber } from "./readableAmount";
 
 export type RecipeFormatName = "traditional" | "engineering";
 export const FORMAT_LABEL: Record<RecipeFormatName, string> = {
-  traditional: "Traditional",
-  engineering: "Engineering",
+  traditional: "Recipe",
+  engineering: "Diagram",
 };
 
 export type ProseProps = {
@@ -26,6 +26,8 @@ export type ProseProps = {
   changedResults?: string[];
   /** What the plan changes in the foods a step names, by step. */
   stepNotes?: Map<string, string[]>;
+  /** Lines whose number is the size of one piece, by ID. It is no amount, so none is shown. */
+  sizes?: ReadonlySet<string>;
   /** A step for the servings shown. Left out, the steps are as the author wrote them. */
   stepText?: (step: Line) => string;
   /** The heading level of “Ingredients” and “Method”. Group titles are one below. */
@@ -135,6 +137,7 @@ export function RecipeProse({
     scale,
     changedResults,
     stepNotes,
+    sizes,
     level = 2,
   } = props;
   const Title = `h${level}` as "h2";
@@ -145,6 +148,7 @@ export function RecipeProse({
     scaled,
     scale,
     changedResults,
+    sizes,
     print: true,
   });
   const graph = doc.engineering;

@@ -8,7 +8,10 @@ import {
   type EngineeringReadingProps,
 } from "./EngineeringTable";
 import { planNotes } from "./planNotes";
-import { servingsText } from "./recipe/servings";
+import { Button } from "./parts/Button";
+import { Select } from "./parts/Field";
+import { namesSize } from "./recipe/lineWords";
+import { sameScale, servingsText } from "./recipe/servings";
 import { stepSentence, stepsAt } from "./recipe/stepsAt";
 import { STALE_PLAN, type AmountsOnPage } from "./recipe/useAmounts";
 import {
@@ -55,21 +58,20 @@ export function PrintControls({
     };
   }, []);
   return (
-    <div className="print-controls">
-      <label>
-        Print format
-        <select
-          value={format}
-          onChange={(e) => setChoice(e.target.value as Format)}
-        >
-          <option value="traditional">{FORMAT_LABEL.traditional}</option>
-          <option value="engineering" disabled={!!incomplete}>
-            {FORMAT_LABEL.engineering}
-          </option>
-        </select>
-      </label>
-      <button
-        type="button"
+    <div data-ui className="print-controls grid justify-items-start gap-3">
+      <Select
+        label="Print format"
+        value={format}
+        onChange={(e) => setChoice(e.target.value as Format)}
+        hint={incomplete}
+      >
+        <option value="traditional">{FORMAT_LABEL.traditional}</option>
+        <option value="engineering" disabled={!!incomplete}>
+          {FORMAT_LABEL.engineering}
+        </option>
+      </Select>
+      <Button
+        look="main"
         disabled={!!waiting}
         onClick={(e) => {
           // Touch browsers may not focus a tapped button; cancel should land here.
@@ -78,8 +80,7 @@ export function PrintControls({
         }}
       >
         Print
-      </button>
-      {incomplete && <p>{incomplete}</p>}
+      </Button>
       {waiting && <p role="status">{waiting}</p>}
       {printing && sheet(format)}
     </div>
@@ -157,7 +158,7 @@ export function RecipePrint({
       incomplete={
         recipe.document.engineering?.complete
           ? null
-          : "Engineering print needs a complete engineering graph."
+          : "This recipe has no finished diagram, so only the recipe can be printed."
       }
       waiting={
         amounts.plan.waiting ? "Loading your cooking plan for print…" : null
@@ -174,6 +175,36 @@ export function RecipePrint({
   );
 }
 
+/**
+ * The document and the plan as the sheet has them. A number that is the size of one piece, as in
+ * “9-inch pie crust”, stays as it is, and the line says so. The plan counts it, so that goes.
+ */
+function onPaper(
+  { document }: Recipe,
+  { plan, scale }: AmountsOnPage["shown"],
+) {
+  const lines = document.ingredients.filter(namesSize);
+  const sizes = new Set(lines.flatMap(({ id }) => id ?? []));
+  const own = sameScale(scale, "1");
+  return {
+    sizes,
+    doc: {
+      ...document,
+      ingredients: document.ingredients.map((line) =>
+        !own && lines.includes(line)
+          ? { ...line, text: line.text + " (not scaled)" }
+          : line,
+      ),
+    },
+    plan: plan && {
+      ...plan,
+      requirements: plan.requirements?.map((each) =>
+        sizes.has(each.ingredient_id) ? { ...each, display: "" } : each,
+      ),
+    },
+  };
+}
+
 function PrintSheet({
   recipe,
   amounts: { shown, plan: saved },
@@ -185,16 +216,17 @@ function PrintSheet({
   format: Format;
   rowOrder?: string[];
 }) {
-  const doc = recipe.document;
-  const { plan, scale } = shown;
+  const { scale } = shown;
+  const { doc, plan, sizes } = onPaper(recipe, shown);
   const notes = plan ? planNotes(recipe, plan) : undefined;
-  const at = stepsAt(doc, shown);
+  const at = stepsAt(recipe.document, { ...shown, plan });
   const props: ProseProps = {
     document: doc,
     notes,
     scaled: notes ? (plan!.engineering_inputs ?? null) : null,
     scale,
     changedResults: plan?.changed_results,
+    sizes,
     stepText: (step) => stepSentence(at(step)),
   };
   return (
