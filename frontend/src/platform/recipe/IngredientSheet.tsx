@@ -79,6 +79,8 @@ type Props = {
   waiting: boolean;
   /** Leaves out what changes the recipe. */
   reading: boolean;
+  /** The household cooks this recipe now. That cook keeps the recipe it started with. */
+  cooking: boolean;
   /** Shows the recipe that a save here returned. */
   onChange: (recipe: Recipe) => void;
   /** Reads the recipe again. */
@@ -119,6 +121,7 @@ function AboutLine({
   scale,
   waiting,
   reading,
+  cooking,
   onChange,
   onRefresh,
   onEdit,
@@ -149,6 +152,12 @@ function AboutLine({
             You are offline. A food can be saved once there is a connection.
           </p>
         </Card>
+      )}
+      {cooking && !fixed && (
+        <p>
+          This recipe is cooking now. What you change here is for the next time.
+          The cook that runs stays as it is.
+        </p>
       )}
       {problem && <p>{problem}</p>}
       <LineAmounts

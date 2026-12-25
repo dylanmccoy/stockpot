@@ -74,6 +74,8 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   });
   const revised = await changes(page);
 
+  // The other device does not know of it yet when its cook checks something.
+  await other.route("**/api/cook-sessions", (route) => route.abort());
   await box(page, melt).focus();
   await page.keyboard.press("Space");
   await expect(button(page, "Dish 1: Mash · 1 of 3 checked")).toBeVisible();
@@ -89,6 +91,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await expect(box(other, melt)).toBeChecked();
   await expect(box(other, rest)).not.toBeChecked();
   await other.screenshot({ path: "shots/e07a/conflict.png", fullPage: true });
+  await other.unroute("**/api/cook-sessions");
   await other.reload();
   await resume(other);
   await expect(conflict).toContainText("Check “Let it rest.” in Dish 1: Mash");
@@ -115,13 +118,16 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await press(page, button(page, /^Sauce batch for Sauce in Dish 3: Pasta/));
   await expect(page.getByText("Stir until smooth.")).toBeVisible();
 
-  await press(page, button(page, "Abandon cook session"));
-  await press(page, button(page, "Confirm abandon"));
-  await expect(page.getByText("Abandoned.", { exact: true })).toBeVisible();
+  // The other device does not hear of it before its next check.
+  await other.route("**/api/cook-sessions", (route) => route.abort());
+  await press(page, button(page, "Drop this cook"));
+  await press(page, button(page, "Yes, drop it"));
+  await expect(page.getByText("Dropped.", { exact: true })).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(0);
   await box(other, rest).focus();
   await other.keyboard.press("Space");
-  await expect(other.getByText(/was already abandoned/)).toBeVisible();
+  await expect(other.getByText(/was already dropped/)).toBeVisible();
+  await other.unroute("**/api/cook-sessions");
   await press(other, button(other, "All cook sessions"));
   await expect(other.getByText(/Nothing is being cooked/)).toBeVisible();
 
@@ -190,11 +196,11 @@ onEachDevice(() => {
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(page.viewportSize()!.width);
 
-    await button(page, "Abandon cook session").tap();
-    await button(page, "Confirm abandon").tap();
-    await expect(page.getByText("Abandoned.", { exact: true })).toBeVisible();
+    await button(page, "Drop this cook").tap();
+    await button(page, "Yes, drop it").tap();
+    await expect(page.getByText("Dropped.", { exact: true })).toBeVisible();
     await page.screenshot({
-      path: `shots/e07a/abandoned-touch-${page.viewportSize()!.width}.png`,
+      path: `shots/e07a/dropped-touch-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
     await button(page, "Back to recipes").tap();

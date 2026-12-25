@@ -68,15 +68,20 @@ const NOT_DRAWN =
  * The page opens at the scale of the cook's saved plan if that is known while the controls are
  * still held back (`opening`). Later it changes nothing. `panel` is what the open cooking plan
  * shows, saved or not, and the page follows that at once.
+ *
+ * While the household cooks the recipe, `cooking` is what was pinned for that and takes the place of
+ * the plan. The page follows its servings unless the cook has picked others.
  */
 export function useAmounts({
   recipe,
   panel,
+  cooking = null,
   opening,
   onReload,
 }: {
   recipe: Recipe;
   panel: CookPlanView | null;
+  cooking?: CookPlanView | null;
   opening: boolean;
   /** Reads the recipe again, because someone changed it. */
   onReload: () => void;
@@ -84,7 +89,7 @@ export function useAmounts({
   const { read } = usePanelRequest();
   const [asked, ask] = useState<{
     scale: string;
-    by: "recipe" | "plan" | "cook";
+    by: "recipe" | "plan" | "cooking" | "cook";
   }>({ scale: "1", by: "recipe" });
   const [saved, setSaved] = useState<{
     of: string;
@@ -114,7 +119,7 @@ export function useAmounts({
   }, [read, recipe.id, revision]);
 
   const known = saved?.of === revision ? saved : null;
-  const newest = panel ?? known?.plan ?? null;
+  const newest = cooking ?? panel ?? known?.plan ?? null;
   const cook = newest?.revision_id === recipe.revision_id ? newest : null;
   const planScale = cook?.scale ?? "1";
 
@@ -123,9 +128,10 @@ export function useAmounts({
   const [followed, setFollowed] = useState<CookPlanView | null>(null);
   if (followed !== cook) {
     setFollowed(cook);
-    if (cook && (cook === panel || (opening && asked.by !== "cook"))) {
+    const follows = (cook === cooking || opening) && asked.by !== "cook";
+    if (cook && (cook === panel || follows)) {
       if (!sameScale(asked.scale, planScale))
-        ask({ scale: planScale, by: "plan" });
+        ask({ scale: planScale, by: cook === cooking ? "cooking" : "plan" });
       setFailed(null);
     } else if (!cook && asked.by === "plan")
       // A save on this page leaves the plan behind, but not the servings that the cook looks at.

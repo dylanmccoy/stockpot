@@ -105,7 +105,7 @@ export function StartCooking({
           The server did not confirm the start, so cooking may have started.{" "}
           {unanswered.every((other) => other === sent)
             ? "Start again to find out. It will not start twice."
-            : "The plan or its stock changed since, so starting now can start another. Look under Resume cooking first."}
+            : "The plan or its stock changed since, so starting now can start another. Look first at what is cooking, at the bottom of the page."}
         </p>
       )}
       {error && <p role="alert">Cooking did not start. {error}</p>}

@@ -3,9 +3,9 @@ import { CookPlanPanel } from "../CookPlanPanel";
 import type { CookPlanView } from "./planView";
 
 /**
- * What Cook opens: today the cooking plan, from which a cook starts. `cook` is the last press with
- * the scale on the page, as a new object for each press, or null while nobody pressed. U10 replaces
- * what is inside.
+ * The cooking plan, behind the menu: a cook that starts here has its choices, which the button Cook
+ * leaves out. `cook` is the last time it was opened with the scale on the page, as a new object for
+ * each time, or null while nobody did. U11A takes it away.
  */
 export function CookingPanel({
   recipe,

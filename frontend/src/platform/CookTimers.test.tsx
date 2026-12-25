@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
 import type { Part, Timer } from "./cookSessionApi";
-import { clockTime, CookTimers, inWords } from "./CookTimers";
+import { clockTime, inWords } from "./cooking/time";
+import { CookTimers } from "./CookTimers";
 import { NoAnswer } from "./useCookSession";
 import { renderPanel } from "./fakeServer";
 
@@ -40,7 +41,7 @@ afterEach(() => void vi.useRealTimers());
 function show(timers: Timer[], over: object = {}) {
   const change = vi.fn(async (_: Timer, _action: string) => {});
   const start = vi.fn(async (_: object) => true);
-  const confirm = vi.fn(async (_: object) => true);
+  const forget = vi.fn();
   const panel = (now: Timer[]) => (
     <CookTimers
       timers={now}
@@ -48,7 +49,7 @@ function show(timers: Timer[], over: object = {}) {
       parts={parts}
       change={change}
       start={start}
-      confirm={confirm}
+      forget={forget}
       {...over}
     />
   );
@@ -56,7 +57,7 @@ function show(timers: Timer[], over: object = {}) {
   return {
     change,
     start,
-    confirm,
+    forget,
     user: userEvent.setup(),
     update: (now: Timer[]) => view.rerender(panel(now)),
   };
@@ -75,7 +76,7 @@ test("an overdue timer says by how much until acknowledged", async () => {
   expect(screen.getByText("Finished · 2 minutes overdue")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Pause|Cancel/ })).toBeNull();
   expect(change).not.toHaveBeenCalled();
-  await user.click(button("Acknowledge Boil"));
+  await user.click(button("Stop Boil"));
   expect(change).toHaveBeenCalledWith(timer(), "acknowledge");
   update([]);
   expect(screen.getByText("No timers.")).toBeVisible();
@@ -135,7 +136,7 @@ test("a timer that finishes keeps the focus of its cancel button in its row", as
   expect(screen.getByRole("listitem")).toHaveFocus();
   // A press meant for Cancel must not acknowledge it unseen.
   await user.tab();
-  expect(button("Acknowledge Boil")).toHaveFocus();
+  expect(button("Stop Boil")).toHaveFocus();
 });
 
 test("actions with one label are told apart", async () => {

@@ -104,7 +104,7 @@ test("a line left open at import", async ({ page }) => {
   await expect(sheet).toContainText("Nobody was sure about this line");
   await food(sheet, "Yellow onion").click();
   const question = sheet.getByRole("group", { name: "Save Yellow onion?" });
-  await expect(question).toContainText("then it counts");
+  await expect(question).toContainText("the line is right");
   expect((await latest(page, made)).number).toBe(1);
   await button(question, "Save Yellow onion").click();
   await expect(sheet.getByText("Saved: Yellow onion")).toBeVisible();
@@ -138,6 +138,36 @@ test("a chosen food stays when the amount is edited", async ({ page }) => {
   await expect(chosen(now, "Yellow onion")).toBeVisible();
   await expect(now.getByText("250 g · about 8.82 oz")).toBeVisible();
   expect((await latest(page, made)).number).toBe(3);
+});
+
+test("a food chosen while the recipe cooks", async ({ page }) => {
+  await register(page, { chef: true });
+  const made = await seed(page, soup());
+  const cook = await call<{ id: string }>(page, "POST", "/cook-sessions", {
+    recipe_id: made.id,
+    scale: "2",
+  });
+  const pinned = () =>
+    call<{ snapshot: object }>(page, "GET", "/cook-sessions/" + cook.id);
+  const { snapshot } = await pinned();
+  await open(page, made);
+  const line = "400 g cooking onion";
+  const sheet = await openLine(page, line);
+  await expect(sheet).toContainText("The cook that runs stays as it is.");
+  await food(sheet, "Yellow onion").click();
+  await expect(sheet.getByText("Saved: Yellow onion")).toBeVisible();
+  await expect(sheet).toContainText("The cook that runs stays as it is.");
+  expect((await latest(page, made)).number).toBe(2);
+  expect((await pinned()).snapshot).toEqual(snapshot);
+  await button(sheet, "Close").click();
+  await expect(
+    page.getByText(/^This recipe changed after cooking started/),
+  ).toBeVisible();
+  // The page keeps the servings of the cook.
+  await expect(
+    page.getByRole("status").filter({ hasText: /^8 servings$/ }),
+  ).toBeVisible();
+  await expect(button(page, line)).toBeVisible();
 });
 
 test("a line with two foods", async ({ page }) => {

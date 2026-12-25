@@ -48,7 +48,10 @@ async function enter(page: Page, name: string, asNew = false) {
 /** Another device of the same person. */
 async function secondDevice(browser: Browser, name: string) {
   const page = await (await browser.newContext()).newPage();
+  // Or a change on the first device could still get into this read.
+  const known = page.waitForResponse("**/api/preferences/interface");
   await enter(page, name);
+  await known;
   return page;
 }
 const joinCode = () =>
@@ -553,10 +556,10 @@ for (const [name, path, waits, control, tool] of LATE)
         await frames(page, 2);
         expect(await place()).toBe(before);
         await page.mouse.up();
-        // Cook opens a tool on the same page, and the others leave the page.
+        // Cook has become Finish on the same page, and the others leave the page.
+        await expect(used).toHaveCount(0);
         if (control === "Cook")
-          await expect(group(page, "Cooking plan")).toBeFocused();
-        else await expect(used).toHaveCount(0);
+          await expect(button(page, "Finish")).toBeVisible();
       } else {
         await used.focus();
         const before = await place();

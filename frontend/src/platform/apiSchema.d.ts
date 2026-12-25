@@ -4978,6 +4978,132 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** CookCheck */
+        CookCheck: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ingredient" | "step";
+            /** Line Id */
+            line_id: string;
+            /** Scope Id */
+            scope_id: string;
+        };
+        /**
+         * CookList
+         * @description `read_at` is the server's time, which every deadline goes by.
+         */
+        CookList: {
+            /** Cook Sessions */
+            cook_sessions: components["schemas"]["ListedCook"][];
+            /** Read At */
+            read_at: string;
+        };
+        /**
+         * CookPart
+         * @description `scale` is null for a batch that could not be scaled. `current_step` is null once every step is done.
+         */
+        CookPart: {
+            /** Batch Id */
+            batch_id: string | null;
+            current_step: components["schemas"]["CurrentStep"] | null;
+            /** Dish Id */
+            dish_id: string;
+            /** Done Step Ids */
+            done_step_ids: string[];
+            /** Recipe Id */
+            recipe_id: string;
+            /** Recorded */
+            recorded: boolean;
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string | null;
+            /** Scope Id */
+            scope_id: string;
+            /** Title */
+            title: string;
+        };
+        /** CookRecordParts */
+        CookRecordParts: {
+            /** Id */
+            id: string;
+            /** Scope Ids */
+            scope_ids: string[];
+        };
+        /**
+         * CookScope
+         * @description One dish, or one linked batch of it.
+         */
+        CookScope: {
+            /** Batch Id */
+            batch_id: string | null;
+            /** Dish Id */
+            dish_id: string;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Revision Id */
+            revision_id: string;
+            /** Scope Id */
+            scope_id: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * CookSnapshot
+         * @description The plan that was cooked. It never changes.
+         */
+        CookSnapshot: {
+            /** Dishes */
+            dishes: components["schemas"]["PreviewedDish"][];
+            /** Expansion */
+            expansion: {
+                [key: string]: unknown;
+            };
+            meal: components["schemas"]["CookedMeal"] | null;
+            /** Multiplier */
+            multiplier: string;
+            /** Preview Digest */
+            preview_digest: string;
+            /** Rows */
+            rows: {
+                [key: string]: unknown;
+            }[];
+            /** Schema Version */
+            schema_version: number;
+            /** Scopes */
+            scopes: components["schemas"]["CookScope"][];
+            /** Undone Record Id */
+            undone_record_id?: string;
+            /** Warnings */
+            warnings: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * CookTimer
+         * @description `deadline_at` is null while it is paused, and `remaining_seconds` while it runs.
+         */
+        CookTimer: {
+            action: components["schemas"]["CookedAction"] | null;
+            /** Deadline At */
+            deadline_at: string | null;
+            /** Duration Seconds */
+            duration_seconds: number;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Remaining Seconds */
+            remaining_seconds: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "paused";
+            step: components["schemas"]["CookedStep"] | null;
+        };
         /** CookUndo */
         CookUndo: {
             /** Operation Id */
@@ -4988,6 +5114,29 @@ export interface components {
          * @description Nothing to send. The record is in the URL.
          */
         CookUndoPreview: Record<string, never>;
+        /** CookedAction */
+        CookedAction: {
+            /** Action Id */
+            action_id: string;
+            /** Scope Id */
+            scope_id: string;
+        };
+        /** CookedMeal */
+        CookedMeal: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Version */
+            version: number;
+        };
+        /** CookedStep */
+        CookedStep: {
+            /** Scope Id */
+            scope_id: string;
+            /** Step Id */
+            step_id: string;
+        };
         /** CookingPlan */
         CookingPlan: {
             /** Adjustments */
@@ -5155,6 +5304,23 @@ export interface components {
             /** Food Id */
             food_id?: string | null;
             new_food?: components["schemas"]["NewFood"] | null;
+        };
+        /** CurrentStep */
+        CurrentStep: {
+            /** Ingredients */
+            ingredients: components["schemas"]["StepIngredient"][];
+            /** Step Count */
+            step_count: number;
+            /** Step Id */
+            step_id: string;
+            /** Step Number */
+            step_number: number;
+            /** Text */
+            text: string;
+            /** Times */
+            times: components["schemas"]["StepTime"][];
+            /** Written Amounts */
+            written_amounts: components["schemas"]["WrittenAmount"][];
         };
         /** DecidedFood */
         DecidedFood: {
@@ -6826,6 +6992,29 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ListedCook */
+        ListedCook: {
+            /** Dish Titles */
+            dish_titles: string[];
+            /** Forgotten */
+            forgotten: boolean;
+            /** Id */
+            id: string;
+            /** Meal Name */
+            meal_name: string | null;
+            /** Parts */
+            parts: components["schemas"]["CookPart"][];
+            /** Remaining Minutes */
+            remaining_minutes: number | null;
+            /** Started At */
+            started_at: string;
+            /** Started By */
+            started_by: string;
+            /** Timers */
+            timers: components["schemas"]["ReadTimer"][];
+            /** Version */
+            version: number;
+        };
         /** ListedFood */
         ListedFood: {
             category: components["schemas"]["FoodCategory"] | null;
@@ -8233,6 +8422,64 @@ export interface components {
             food_ids?: string[];
         };
         /**
+         * ReadCook
+         * @description One cook session with all it holds.
+         */
+        ReadCook: {
+            /** Answers */
+            answers: {
+                [key: string]: unknown;
+            } | null;
+            /** Checks */
+            checks: components["schemas"]["CookCheck"][];
+            /** Checks Version */
+            checks_version: number;
+            /** Cook Record Id */
+            cook_record_id: string | null;
+            /** Cook Records */
+            cook_records: components["schemas"]["CookRecordParts"][];
+            /** Forgotten */
+            forgotten: boolean;
+            /**
+             * Guidance
+             * @enum {string}
+             */
+            guidance: "self_paced" | "guided";
+            /** Id */
+            id: string;
+            /** Parts */
+            parts: components["schemas"]["CookPart"][];
+            /** Paused At */
+            paused_at: string | null;
+            /** Read At */
+            read_at: string;
+            /** Remaining Minutes */
+            remaining_minutes: number | null;
+            /** Schedule */
+            schedule: {
+                [key: string]: unknown;
+            } | null;
+            /** Schedule Version */
+            schedule_version: number | null;
+            snapshot: components["schemas"]["CookSnapshot"];
+            /** Started At */
+            started_at: string;
+            /** Started By */
+            started_by: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "completed" | "abandoned";
+            /** Task Progress */
+            task_progress: components["schemas"]["TaskProgress"][];
+            /** Timers */
+            timers: components["schemas"]["ReadTimer"][];
+            undone: components["schemas"]["UndoneCook"] | null;
+            /** Version */
+            version: number;
+        };
+        /**
          * ReadLine
          * @description `automatic` says that the app found a food, which only `match` asks for.
          */
@@ -8262,6 +8509,31 @@ export interface components {
             id: string | null;
             /** Optional */
             optional: boolean;
+        };
+        /** ReadTimer */
+        ReadTimer: {
+            action: components["schemas"]["CookedAction"] | null;
+            /** Deadline At */
+            deadline_at: string | null;
+            /** Duration Seconds */
+            duration_seconds: number;
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** Remaining Seconds */
+            remaining_seconds: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "paused";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "paused" | "overdue";
+            step: components["schemas"]["CookedStep"] | null;
         };
         /** ReasonsNow */
         ReasonsNow: {
@@ -8767,6 +9039,44 @@ export interface components {
             /** Revision Id */
             revision_id: string;
         };
+        /**
+         * ResumedCook
+         * @description With the schedule planned again, if there is one.
+         */
+        ResumedCook: {
+            /** Checks */
+            checks: components["schemas"]["CookCheck"][];
+            /** Checks Version */
+            checks_version: number;
+            /** Cook Records */
+            cook_records: components["schemas"]["CookRecordParts"][];
+            /**
+             * Guidance
+             * @enum {string}
+             */
+            guidance: "self_paced" | "guided";
+            /** Id */
+            id: string;
+            /** Paused At */
+            paused_at: string | null;
+            /** Schedule */
+            schedule?: {
+                [key: string]: unknown;
+            };
+            /** Schedule Version */
+            schedule_version: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "completed" | "abandoned";
+            /** Task Progress */
+            task_progress: components["schemas"]["TaskProgress"][];
+            /** Timers */
+            timers: components["schemas"]["CookTimer"][];
+            /** Version */
+            version: number;
+        };
         /** RetryTerm */
         RetryTerm: {
             /** Job Id */
@@ -9115,6 +9425,40 @@ export interface components {
             consent: components["schemas"]["TrainingConsent"];
             /** Manifest Id */
             manifest_id: string;
+        };
+        /**
+         * SavedCook
+         * @description What a write replies. It says no place and no time, because a repeated write gets the same reply again.
+         */
+        SavedCook: {
+            /** Checks */
+            checks: components["schemas"]["CookCheck"][];
+            /** Checks Version */
+            checks_version: number;
+            /** Cook Records */
+            cook_records: components["schemas"]["CookRecordParts"][];
+            /**
+             * Guidance
+             * @enum {string}
+             */
+            guidance: "self_paced" | "guided";
+            /** Id */
+            id: string;
+            /** Paused At */
+            paused_at: string | null;
+            /** Schedule Version */
+            schedule_version: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "completed" | "abandoned";
+            /** Task Progress */
+            task_progress: components["schemas"]["TaskProgress"][];
+            /** Timers */
+            timers: components["schemas"]["CookTimer"][];
+            /** Version */
+            version: number;
         };
         /** SavedEvidence */
         SavedEvidence: {
@@ -9644,10 +9988,81 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * StartedCook
+         * @description `reused` says that a cook goes on that someone had started.
+         */
+        StartedCook: {
+            /** Checks */
+            checks: components["schemas"]["CookCheck"][];
+            /** Checks Version */
+            checks_version: number;
+            /** Cook Records */
+            cook_records: components["schemas"]["CookRecordParts"][];
+            /**
+             * Guidance
+             * @enum {string}
+             */
+            guidance: "self_paced" | "guided";
+            /** Id */
+            id: string;
+            /** Paused At */
+            paused_at: string | null;
+            /** Reused */
+            reused?: boolean;
+            /** Schedule Version */
+            schedule_version: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "completed" | "abandoned";
+            /** Task Progress */
+            task_progress: components["schemas"]["TaskProgress"][];
+            /** Timer Id */
+            timer_id?: string | null;
+            /** Timers */
+            timers: components["schemas"]["CookTimer"][];
+            /** Version */
+            version: number;
+        };
         /** StartedRun */
         StartedRun: {
             /** Run Id */
             run_id: string;
+        };
+        /** StartedTimer */
+        StartedTimer: {
+            /** Checks */
+            checks: components["schemas"]["CookCheck"][];
+            /** Checks Version */
+            checks_version: number;
+            /** Cook Records */
+            cook_records: components["schemas"]["CookRecordParts"][];
+            /**
+             * Guidance
+             * @enum {string}
+             */
+            guidance: "self_paced" | "guided";
+            /** Id */
+            id: string;
+            /** Paused At */
+            paused_at: string | null;
+            /** Schedule Version */
+            schedule_version: number | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "active" | "completed" | "abandoned";
+            /** Task Progress */
+            task_progress: components["schemas"]["TaskProgress"][];
+            /** Timer Id */
+            timer_id: string;
+            /** Timers */
+            timers: components["schemas"]["CookTimer"][];
+            /** Version */
+            version: number;
         };
         /** StepDetails */
         StepDetails: {
@@ -9854,6 +10269,21 @@ export interface components {
             items: components["schemas"]["ListedItem"][];
             /** Removed Item Ids */
             removed_item_ids: string[];
+        };
+        /** TaskProgress */
+        TaskProgress: {
+            /** Added Active Minutes */
+            added_active_minutes: string;
+            /** Added Passive Minutes */
+            added_passive_minutes: string;
+            /** Completed At */
+            completed_at: string | null;
+            /** Delay Minutes */
+            delay_minutes: string;
+            /** Started At */
+            started_at: string | null;
+            /** Task Id */
+            task_id: string;
         };
         /** Temperature */
         Temperature: {
@@ -10090,6 +10520,15 @@ export interface components {
             message: string;
             /** Repetition */
             repetition: number;
+        };
+        /** UndoneCook */
+        UndoneCook: {
+            /** Cook Session Id */
+            cook_session_id: string | null;
+            /** Undone At */
+            undone_at: string;
+            /** Undone By */
+            undone_by: string;
         };
         /**
          * UndoneImport
@@ -12174,7 +12613,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CookList"];
                 };
             };
             /** @description Validation Error */
@@ -12209,7 +12648,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StartedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12242,7 +12681,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadCook"];
                 };
             };
             /** @description Validation Error */
@@ -12279,7 +12718,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12316,7 +12755,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12494,7 +12933,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12531,7 +12970,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12568,7 +13007,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ResumedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12642,7 +13081,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12831,7 +13270,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StartedTimer"];
                 };
             };
             /** @description Validation Error */
@@ -12869,7 +13308,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12907,7 +13346,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12945,7 +13384,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */
@@ -12983,7 +13422,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedCook"];
                 };
             };
             /** @description Validation Error */

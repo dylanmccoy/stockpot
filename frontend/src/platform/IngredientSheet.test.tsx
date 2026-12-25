@@ -130,6 +130,7 @@ function Page({ start, late = () => {}, ...over }: { start: Recipe } & Over) {
           scale="1"
           waiting={false}
           reading={false}
+          cooking={false}
           onChange={setRecipe}
           onRefresh={vi.fn()}
           onEdit={vi.fn()}
@@ -229,8 +230,6 @@ test("a question before the save", async () => {
   expect(question).toHaveTextContent(`The page says “${TEXT}”`);
   expect(question).toHaveTextContent("Its data says “100 g cooking onion”");
   expect(question).toHaveTextContent("Nobody was sure about this line");
-  // Without an amount it stays "Not sure", so nothing promises that it counts.
-  expect(question).not.toHaveTextContent("then it counts");
   expect(question).toHaveTextContent(
     "“1 cooking” is not an amount Stockpot can read",
   );
@@ -258,7 +257,9 @@ test("the food that an unsure line has already can be confirmed", async () => {
   await user.click(await button(/^Change food/));
   await user.click(await button(YELLOW));
   const question = screen.getByRole("group", { name: "Save Yellow onion?" });
-  expect(question).toHaveTextContent("then it counts");
+  expect(question).toHaveTextContent(
+    "Nobody was sure about this line. Saving the food says that the line is right.",
+  );
   await user.click(await button("Save Yellow onion"));
   expect(await screen.findByText("Saved: Yellow onion")).toBeVisible();
   expect(sent(calls, SAVE)[0].body).toMatchObject({
@@ -281,7 +282,7 @@ test("only what was shown is answered", async () => {
   await user.click(await button(YELLOW));
   await user.click(await button("Save Yellow onion"));
   expect(
-    await screen.findByText("Nobody was sure about this line."),
+    await screen.findByText(/^Nobody was sure about this line. Saving/),
   ).toBeVisible();
   await user.click(await button("Save Yellow onion"));
   await screen.findByText("Saved: Yellow onion");
@@ -746,6 +747,19 @@ test("units that could not be worked out", async () => {
   // The third reply says that the recipe is older than the server's.
   await user.click(await button("Refresh recipe"));
   expect(onRefresh).toHaveBeenCalled();
+});
+
+test("while the recipe cooks, a change is for the next time", async () => {
+  const words =
+    /^This recipe is cooking now. What you change here is for the next/;
+  const { unmount } = open({}, { cooking: true });
+  await button(YELLOW);
+  expect(screen.getByText(words)).toBeVisible();
+  unmount();
+  // Kitchen view changes nothing, so there is nothing to say.
+  open({}, { cooking: true, reading: true });
+  await screen.findByText("No food is chosen yet.");
+  expect(screen.queryByText(words)).toBeNull();
 });
 
 test("one level deeper", async () => {

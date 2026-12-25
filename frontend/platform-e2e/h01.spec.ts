@@ -253,6 +253,8 @@ test("a tab that shows the previous person sends nothing", async ({
         if (!missed.includes(type)) listen(type, ...rest);
       };
     }
+    // Nobody sees a frozen tab, so it asks nothing by itself either.
+    Object.defineProperty(document, "visibilityState", { value: "hidden" });
   });
   await signUp(page, person("alice"));
   await draftSoup(page);
@@ -294,6 +296,8 @@ test("a password change keeps this tab and its edits", async ({
   await open(phone);
   await signIn(phone, alice);
   await library(phone).waitFor();
+  // The phone sleeps, or it would find out while it asks what cooks.
+  await phone.route("**/api/cook-sessions", (route) => route.abort());
   await draftSoup(page);
   const second = await context.newPage();
   await second.goto("/platform.html");

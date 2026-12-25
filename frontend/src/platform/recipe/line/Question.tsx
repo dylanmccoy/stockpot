@@ -31,11 +31,10 @@ function Doubt({ conflict, unsure, unread_amount }: Doubts) {
         </div>
       )}
       {unsure && (
+        // Some words of it can still be read as nothing, so this does not promise that it counts.
         <p>
-          Nobody was sure about this line.
-          {/* Without an amount it stays “Not sure”. */}
-          {!unread_amount &&
-            " Saving the food says that the line is right, and then it counts."}
+          Nobody was sure about this line. Saving the food says that the line is
+          right.
         </p>
       )}
       {unread_amount && (
