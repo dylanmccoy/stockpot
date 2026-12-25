@@ -26,10 +26,7 @@ runs:
     - if: inputs.backend == 'true'
       shell: bash
       working-directory: backend
-      # Compiled once here. Otherwise every process that a job starts at the same time compiles all of it.
-      run: |
-        uv sync --frozen --compile-bytecode
-        uv run python -m compileall -q -j 0 app platform_app platform_deploy scripts tests
+      run: uv sync --frozen
 
     - if: inputs.frontend == 'true'
       uses: actions/setup-node@v4
