@@ -227,6 +227,14 @@ test("the focus goes to the page when the last cook ends elsewhere", async () =>
   await pass(0.1);
   expect(bar()).toBeNull();
   expect(screen.getByRole("heading")).toHaveFocus();
+  // Also from the bar itself.
+  world.cooks = [listedCook()];
+  await pass(3.1);
+  bar()!.focus();
+  world.cooks = [];
+  await pass(3.1);
+  await pass(0.1);
+  expect(screen.getByRole("heading")).toHaveFocus();
 });
 
 test("a later answer to the same question is a new one", async () => {

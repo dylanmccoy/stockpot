@@ -20,13 +20,13 @@ const PIECE = /^(?:piece|slice|block|stick|stalk|bunch|box)(?:es|s)?$/i;
 const INTO = /\bin(?:to)?\s+(?:about\s+)?$/i;
 /** Before a number that counts no food, as in “into 4 pieces”, “step 3” and “size 8”. */
 const PLACE =
-  /\b(?:into|onto|between|at|for|by|every|serves?|makes?|steps?|steps?\s+\d+\s*(?:and|or|to|,|[-–])|mark|gas|no|number|nr|part|page|level|speed|setting|heat|method|option|day|type|size)\.?\s*(?:about\s+)?$/i;
+  /\b(?:into|onto|between|at|for|by|every|serves|makes|steps?|steps?\s+\d+\s*(?:and|or|to|,|[-–])|mark|gas|no|number|nr|part|page|level|speed|setting|method|option|day|type|size)\.?\s*(?:about\s+)?$/i;
 /** What is counted but is no food: a size, a time, a heat, a tool, a turn or a part of the dish. */
 const OTHER_THING =
   /^(?:°?[cf]|degrees?|celsius|fahrenheit|fan|conventional|convection|mm|cms?|centi?met(?:er|re)s?|met(?:er|re)s?|inch(?:es)?|times?|secs?|seconds?|mins?|minutes?|hrs?|hours?|days?|nights?|weeks?|months?|stages?|intervals?|go(?:es)?|lots|additions?|stirs?|shakes?|strokes?|steps?|sides?|corners?|edges?|ends?|folds?|turns?|cuts?|slits?|holes?|wells?|circles?|rounds?|quarters?|thirds?|halves|half|layers?|rows?|batch(?:es)?|parts?|portions?|servings?|guests?|people|persons?|hands?|ingredients?|mixtures?|plates?|bowls?|dish(?:es)?|pots?|pans?|tins?|trays?|sheets?|racks?|burners?|notch(?:es)?|ramekins?|mou?lds?|nozzles?|skewers?|forks?|spoons?)$/i;
 /** The sentence goes on, so the number has no unit. */
 const NO_UNIT =
-  /^(?:remaining|other|another|last|at|by|to|or|and|of|for|then|the|each|in|on|with|if|until|till|before|after|while|when|as|is|are|so|but|from|over|under|out|off|back|aside|together|again|once|twice|[ap]m|o|x|(?!jelly$)[a-z]+ly)$/i;
+  /^(?:remaining|other|another|last|at|by|to|or|and|of|for|then|the|each|in|on|with|if|until|till|before|after|while|when|as|is|are|so|but|from|over|under|out|off|back|aside|together|again|once|twice|[ap]m|o|x)$/i;
 /** Where “one” may well stand for something named before, as in “one goes in the oven”. */
 const CLAUSE =
   /(?:^|[.,;:!?(]|\b(?:and|with|plus|then|when|while|if|as|but))\s*$/i;
@@ -42,10 +42,13 @@ function countsFood(
   unit: string,
   next: string,
 ): boolean {
-  if (/^(?:more|extra)$/i.test(unit))
+  if (/^(?:more|extra|(?!jelly$)[a-z]+ly)$/i.test(unit))
     return countsFood(before, count, next, "");
   const counts = (word: string) =>
     !!word && !OTHER_THING.test(word) && !NO_UNIT.test(word);
+  // “2 sheets gelatine” and “2 spoons of sugar”, but not “2 spoons to toss it”.
+  if (/^(?:sheets?|spoons?)$/i.test(unit) && !PLACE.test(before))
+    return counts(next) || /^of$/i.test(next);
   // “2 large bowls” are bowls.
   if (!counts(unit) || (!/s$/i.test(unit) && OTHER_THING.test(next)))
     return false;

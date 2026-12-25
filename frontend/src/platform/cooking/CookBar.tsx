@@ -39,6 +39,11 @@ const keepFocus = () =>
     (bar ?? title)?.focus();
   });
 
+/** The bar itself can have the focus when it goes. */
+const leaving = (bar: HTMLElement | null) => () => {
+  if (bar?.contains(document.activeElement)) keepFocus();
+};
+
 /** One timer: how long it still takes, or that it is done until someone stops it. */
 function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
   const { now, changeTimer } = useCooking();
@@ -253,6 +258,7 @@ export function CookBar() {
   if (!cooks?.length) return null;
   return (
     <section
+      ref={leaving}
       data-ui
       data-cook-bar
       tabIndex={-1}
