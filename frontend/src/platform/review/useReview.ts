@@ -19,6 +19,7 @@ import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
 import { useRecoverableDraft } from "../useRecoverableDraft";
 import {
   answersToSend,
+  canTakeBack,
   closeBox,
   movedOnto,
   stillOpen,
@@ -34,6 +35,13 @@ import {
 const NEW_DOUBTS =
   "Something new to check came up, so nothing was saved yet. Look at it, then save again.";
 
+/** The server could not say what an edit settled, so every doubt that is not answered stays open. */
+const UNHEARD: Now = {
+  review_reasons: [],
+  reason_lines: {},
+  doubt_ids: [],
+  knew: [],
+};
 const UNREAD = "Apply or cancel the open ingredient review first.";
 
 /**
@@ -71,6 +79,10 @@ export function useReview(first: Import) {
         ? write<Import>(path + "/approve", "POST", { ...body, doubts: sent })
         : write<Import>(path, "PUT", body);
     },
+    // What was opened or called fine is no edit.
+    kept: ({ document, answers }) => ({ document, answers }),
+    // The answers have to fit the document that they go with.
+    completes: true,
   });
   const { open, close, save: saveDraft, review, start } = edit;
   /** The same draft with doubts that came since, from the server's own check or a refused save. */
@@ -106,12 +118,19 @@ export function useReview(first: Import) {
   // Ahead of the render, so that two changes in one turn build on each other.
   const latest = useRef(edit.value);
   latest.current = edit.value;
-  const messages = useRef<Array<() => void>>([]);
-  const settle = useCallback(() => {
-    for (const away of messages.current.splice(0)) away();
+  /** The messages that offer Undo, with what each would take back. */
+  const messages = useRef<
+    Array<{ before: Draft; after: Draft; away: () => void }>
+  >([]);
+  const settle = useCallback((now?: Draft) => {
+    const all = messages.current;
+    messages.current = all.filter(
+      ({ before, after }) => now && canTakeBack(now, before, after),
+    );
+    for (const each of all) if (!messages.current.includes(each)) each.away();
   }, []);
   // An Undo has nothing to change once the page is gone.
-  useEffect(() => settle, [settle]);
+  useEffect(() => () => settle(), [settle]);
 
   const { change: put } = edit;
   const change = useCallback(
@@ -121,9 +140,10 @@ export function useReview(first: Import) {
       const after = { ...next(before), sent: null };
       latest.current = after;
       put(after);
+      settle(after);
       return { before, after };
     },
-    [put],
+    [put, settle],
   );
   /** Whether a technical tool in the open line holds fields that closing the line would drop. */
   const unread = useCallback(() => {
@@ -137,11 +157,10 @@ export function useReview(first: Import) {
       if (unread()) return;
       const made = change(next);
       if (!made) return;
-      messages.current.push(
-        say(words, () =>
-          change((now) => takenBack(now, made.before, made.after)),
-        ),
+      const away = say(words, () =>
+        change((now) => takenBack(now, made.before, made.after)),
       );
+      messages.current.push({ ...made, away });
     },
     [change, unread],
   );
@@ -215,34 +234,73 @@ export function useReview(first: Import) {
    * that save never arrived, so this one takes all edits. Should it arrive later, it is refused.
    */
   async function settleLast() {
-    // Any edit takes the answers sent away.
-    if (!edit.unconfirmed || latest.current?.sent) return;
+    if (!edit.unconfirmed) return;
     const item = await read<Import>(path);
     if (item?.state === "review" && item.draft_id === edit.revision)
       edit.unsent();
+  }
+
+  /** What became of a save. After a lost reply it can be the other kind than was pressed. */
+  function ended(
+    outcome: Awaited<ReturnType<typeof saveDraft>>,
+    { fine, answers }: Draft,
+    onSaved: (saved: Import) => void,
+  ) {
+    if (!outcome) return;
+    const { saved, edited } = outcome;
+    if (saved.state === "approved")
+      return edited ? setLate(true) : onSaved(saved);
+    // The newer version stands beside the later edits then.
+    if (edited) return;
+    setFresh(null);
+    latest.current = untouched(saved);
+    change((made) => ({
+      ...made,
+      fine,
+      answers: Object.fromEntries(
+        Object.entries(answers).filter(([id]) =>
+          saved.doubts.some((doubt) => doubt.id === id),
+        ),
+      ),
+    }));
+    say("Your corrections are saved. There is no recipe yet.");
+  }
+
+  /**
+   * The draft with the answers that go with it. Whether an edit settled a doubt has to be known by
+   * now, or its line would be marked. Edits made while the server says so are in it too.
+   */
+  async function complete() {
+    for (;;) {
+      const draft = latest.current;
+      if (!draft) return null;
+      if (unread()) throw new Error(UNREAD);
+      const closed = closeBox(draft);
+      let heard: Now | null = null;
+      if (!sameValue(closed.document, withFacts(view.document))) {
+        heard = await ask(view, closed.document).catch(() => UNHEARD);
+        // The page was left.
+        if (!heard) return null;
+      }
+      if (latest.current !== draft) continue;
+      const { doubts } = stillOpen(closed, view, heard);
+      return { ...closed, sent: answersToSend(closed, view, doubts) };
+    }
   }
 
   /** Sends what is on the page. `onSaved` gets the import once its recipe exists. */
   const save = (onSaved: (saved: Import) => void) =>
     run(async () => {
       if (unread()) throw new Error(UNREAD);
-      const draft = latest.current && closeBox(latest.current);
-      if (!draft) return;
-      await settleLast();
-      // Whether an edit settled a doubt has to be known now, or its line would be marked.
-      const heard = changed
-        ? await ask(view, draft.document).catch(() => now)
-        : null;
-      const { doubts } = stillOpen(draft, view, heard);
-      const ready = { ...draft, sent: answersToSend(draft, view, doubts) };
+      // The same save is repeated as it is. Any edit takes the answers sent away.
+      if (!latest.current?.sent) await settleLast();
+      const ready = await complete();
+      if (!ready) return;
       latest.current = ready;
       put(ready);
       settle();
       try {
-        const outcome = await saveDraft();
-        if (!outcome) return;
-        if (outcome.edited) setLate(true);
-        else onSaved(outcome.saved);
+        ended(await saveDraft(), ready, onSaved);
       } catch (e) {
         if (isFinal(e)) change((mine) => mine);
         if (whyRefused(e)?.code === "doubts_changed") {
@@ -253,31 +311,19 @@ export function useReview(first: Import) {
       }
     });
 
-  /** Keeps the corrections on the server and makes no recipe. Only a technical tool needs it. */
-  const saveCorrections = () =>
+  /**
+   * Keeps the corrections on the server and makes no recipe. Only a technical tool needs it.
+   * `onSaved` is for a recipe that an earlier save made after all.
+   */
+  const saveCorrections = (onSaved: (saved: Import) => void) =>
     run(async () => {
       if (unread()) throw new Error(UNREAD);
-      const draft = latest.current;
-      if (!draft) return;
       await settleLast();
-      change((mine) => mine);
+      const made = change((mine) => mine);
+      if (!made) return;
       settle();
       try {
-        const outcome = await saveDraft();
-        if (!outcome || outcome.edited) return;
-        setFresh(null);
-        const { saved } = outcome;
-        latest.current = untouched(saved);
-        change((made) => ({
-          ...made,
-          fine: draft.fine,
-          answers: Object.fromEntries(
-            Object.entries(draft.answers).filter(([id]) =>
-              saved.doubts.some((doubt) => doubt.id === id),
-            ),
-          ),
-        }));
-        say("Your corrections are saved. There is no recipe yet.");
+        ended(await saveDraft(), made.after, onSaved);
       } catch (e) {
         if (!(await settled(e))) throw e;
       }

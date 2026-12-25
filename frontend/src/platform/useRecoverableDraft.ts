@@ -39,6 +39,13 @@ export type DraftKind<Saved, Value> = {
    * the request needs belongs in the value.
    */
   send: (save: PendingSave<Value>, saved: Saved) => Promise<Saved | null>;
+  /** What a save keeps of the value. The rest is about the screen. Without it all is kept. */
+  kept?: (value: Value) => unknown;
+  /**
+   * The screen completes each value before it is sent. So when a repeated save is refused, `save`
+   * rethrows that and does not send the later edits by itself.
+   */
+  completes?: boolean;
 };
 
 /** What tab storage holds. */
@@ -91,7 +98,8 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *   dropped, since there is nothing to choose.
  * - `start` drops the open draft and edits `saved` as it stands.
  * - `save` sends the draft. After a lost reply it first repeats that save unchanged. If
- *   that is refused it was never made, so any later edits are sent instead.
+ *   that is refused it was never made, so any later edits are sent instead, unless the
+ *   screen `completes` them.
  *   `edited` means the draft holds changes made after the confirmed save was sent. They
  *   need a review before they can be saved. Null means there is nothing to report.
  * - `unsent` says that the record shows no trace of the unconfirmed save, so the next one sends
@@ -187,9 +195,10 @@ export function useRecoverableDraft<Saved, Value>(
         confirming: false,
       });
     }
+    const part = (value: Value) => of().kept?.(value) ?? value;
     /** Whether the draft still differs from a confirmed save of `sent`. */
     const editedSince = (saved: Saved, sent: Value) =>
-      !sameValue(prepared(now.current!), sent) &&
+      !sameValue(part(prepared(now.current!)), part(sent)) &&
       !sameValue(adopted(saved, sent), of().value(saved));
 
     /** Whether the draft already reads as `record` does, so there is nothing to choose. */
@@ -278,6 +287,7 @@ export function useRecoverableDraft<Saved, Value>(
         const mine = now.current;
         if (
           draft.pending &&
+          !of().completes &&
           isFinal(e) &&
           mine?.opened === draft.opened &&
           !sameValue(prepared(mine), pending.value)

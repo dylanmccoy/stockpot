@@ -4,6 +4,7 @@ import {
   addedFor,
   answered,
   answersToSend,
+  canTakeBack,
   closeBox,
   divided,
   EFFECTS,
@@ -293,6 +294,35 @@ test("Undo gives back the text that an answer closed", () => {
   const removed = answered(open, FLOUR, "remove", view);
   expect(removed.box).toBeNull();
   expect(takenBack(removed, open, removed).box).toEqual(open.box);
+});
+
+test("Undo is offered only while its lines are as the change left them", () => {
+  const can = (now: Draft, after: Draft) => canTakeBack(now, start, after);
+  const split = answered(start, SALT, "split", view);
+  expect(can(split, split)).toBe(true);
+  expect(can(box(split, "s2", "Bake it."), split)).toBe(true);
+  expect(can(box(split, "i1", "3 cups flour"), split)).toBe(true);
+  // Undo would bring the whole line back over these words, or drop them.
+  const id = SALT.line_id!;
+  expect(can(box(split, id, "Sea salt"), split)).toBe(false);
+  const typing = { ...split, box: { at: id, text: "Sea salt", section: "" } };
+  expect(can(typing, split)).toBe(false);
+  const opened = { ...typing, box: { ...typing.box, text: "Salt, to taste" } };
+  expect(can(opened, split)).toBe(true);
+  // A line that went back to its list by hand would be there twice.
+  const away = toOtherList(start, "i1");
+  const there = away.document.steps[away.document.steps.length - 1].id!;
+  expect(can(away, away)).toBe(true);
+  expect(can(toOtherList(away, there), away)).toBe(false);
+});
+
+test("an open line in which nothing was typed follows an Undo", () => {
+  const after = answered(start, SALT, "split", view);
+  const at = SALT.line_id!;
+  const open = { ...after, box: { at, text: "Salt, to taste", section: "" } };
+  const back = takenBack(open, start, after);
+  expect(back.box?.text).toBe("Salt and pepper, to taste");
+  expect(texts(closeBox(back).document)).toEqual(texts(dal));
 });
 
 const nothing = { review_reasons: [], reason_lines: {}, doubt_ids: [] };

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Button } from "../parts/Button";
 import {
   answered,
+  closeBox,
   fineAt,
   lineOf,
   without,
@@ -9,6 +10,7 @@ import {
   EFFECTS,
   divided,
   type Answer,
+  type Change,
   type Doubt,
   type OpenReason,
 } from "./draft";
@@ -28,7 +30,7 @@ export type Ways = {
   showOriginal: () => void;
   showEarlier: () => void;
   openRecipe: () => void;
-  openBox: (at: string, text?: string) => void;
+  openBox: (at: string, written?: (text: string) => string) => void;
 };
 
 /** One thing to check: its words, then its answers. `name` is what the number leads to. */
@@ -146,6 +148,13 @@ export function ReasonCheck({
   const text = line ? (lineOf(draft!.document, line)?.text ?? "") : "";
   const mine = line && !isTogether(code) ? [line] : lines;
   const name = shortened(text);
+  /** Takes what stands in the open box first, or closing that would undo the change. */
+  const effect =
+    (of: (typeof EFFECTS)[keyof typeof EFFECTS]): Change =>
+    (now) => {
+      const settled = closeBox(now);
+      return { ...settled, document: of(settled.document, mine) };
+    };
   const offer: Record<Offer, [words: string, press: () => void]> = {
     original: ["Show original", ways.showOriginal],
     recipe: ["Open the recipe", ways.openRecipe],
@@ -170,28 +179,20 @@ export function ReasonCheck({
     section: [
       "Make it a section name",
       () =>
-        changeWithUndo("Now the name of a section: " + name, (now) => ({
-          ...now,
-          document: EFFECTS.section(now.document, mine),
-        })),
+        changeWithUndo(
+          "Now the name of a section: " + name,
+          effect(EFFECTS.section),
+        ),
     ],
     unrepeated: [
       "Remove the repeats",
-      () =>
-        changeWithUndo("Removed the repeats", (now) => ({
-          ...now,
-          document: EFFECTS.unrepeated(now.document, mine),
-        })),
+      () => changeWithUndo("Removed the repeats", effect(EFFECTS.unrepeated)),
     ],
     unnumbered: [
       "Remove the numbers",
-      () =>
-        changeWithUndo("Removed the numbers", (now) => ({
-          ...now,
-          document: EFFECTS.unnumbered(now.document, mine),
-        })),
+      () => changeWithUndo("Removed the numbers", effect(EFFECTS.unnumbered)),
     ],
-    divide: ["Divide it", () => ways.openBox(line!, divided(text))],
+    divide: ["Divide it", () => ways.openBox(line!, divided)],
   };
   const first = !line || lines[0] === line;
   return (

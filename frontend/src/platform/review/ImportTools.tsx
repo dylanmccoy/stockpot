@@ -9,10 +9,12 @@ import { nameOf } from "./words";
 /** What only dev mode shows of an import, also once it is closed. */
 export function ImportTools({
   review,
+  onSaved,
   onCheck,
   paused,
 }: {
   review: Review;
+  onSaved: Parameters<Review["saveCorrections"]>[0];
   onCheck: ComponentProps<typeof LocalCheckPanel>["onCheck"];
   paused: boolean;
 }) {
@@ -25,7 +27,7 @@ export function ImportTools({
           <Button
             disabled={busy}
             focusableWhenDisabled
-            onClick={() => void saveCorrections()}
+            onClick={() => void saveCorrections(onSaved)}
           >
             Save corrections
           </Button>

@@ -1007,3 +1007,132 @@ test("a late reply about one import shows nothing on another", async () => {
   expect(screen.queryByText("Your edits")).toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+const documentOf = (calls: Parameters<typeof sent>[0], at = 0) =>
+  sent(calls, SAVE)[at].body.document as typeof dal;
+const textsOf = (all: Array<{ text: string }>) => all.map(({ text }) => text);
+
+test("edits made while Save waits are saved with it", async () => {
+  const item = imported();
+  const reasons = held();
+  const { calls } = visit(item, {
+    // The page asks by itself, and so does Save.
+    [REASONS]: inTurn(reasons.route, reasons.route, STILL(item)),
+  });
+  await ready();
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  await edit(/^Edit step 2/, "Bake it well.");
+  await reasons.answer(STILL(item));
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(sent(calls, SAVE)).toHaveLength(1);
+  expect(textsOf(documentOf(calls).steps)).toEqual([
+    "Rinse them.",
+    "Bake it well.",
+  ]);
+});
+
+test("a line opened while Save is on its way is no edit", async () => {
+  const save = held();
+  visit(imported(), { [SAVE]: save.route });
+  await ready();
+  await press("Save recipe");
+  await press(/^Edit step 1/);
+  await save.answer(saved(imported()));
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(await screen.findByText("Coconut dal is saved")).toBeVisible();
+});
+
+test("a repeated save that is refused is not replaced by corrections", async () => {
+  const save = held();
+  const { calls } = visit(imported(), { [SAVE]: inTurn(lost, save.route) });
+  await ready();
+  await press("Save recipe");
+  await screen.findByRole("alert");
+  await press("Save recipe");
+  await edit(/^Edit step 1/, "Rinse them.");
+  await save.answer(refuse(422, "Something is not valid"));
+  expect(await screen.findByText(/Something is not valid/)).toBeVisible();
+  expect(sent(calls, SAVE)).toHaveLength(2);
+  expect(calls.filter(({ method }) => method === "PUT")).toEqual([]);
+  expect(screen.queryByText("Coconut dal is saved")).toBeNull();
+  expect(shown("Steps")[0]).toBe("Rinse them.");
+});
+
+test("corrections after a lost save say what became of the recipe", async () => {
+  const item = imported();
+  const { calls } = visit(
+    item,
+    { [SAVE]: inTurn(lost, saved(item)), [ONE]: inTurn(item, saved(item)) },
+    "dev",
+  );
+  await ready();
+  await press("Save recipe");
+  await screen.findByRole("alert");
+  await press("Tools");
+  await press("Save corrections");
+  await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
+  expect(sent(calls, SAVE)).toHaveLength(2);
+  expect(screen.queryByText(/There is no recipe yet/)).toBeNull();
+});
+
+test("what a reason offers takes the open line along", async () => {
+  const steps = lines("s", "1 Mix it", "2 Bake it", "3 Serve it");
+  const { calls } = visit(
+    imported({
+      document: { ...dal, steps },
+      review_reasons: ["numbers_before_steps"],
+      reason_lines: { numbers_before_steps: ["s1", "s2", "s3"] },
+    }),
+  );
+  await ready();
+  await press(/^Edit step 2/);
+  await press(/^Remove the numbers/);
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(textsOf(documentOf(calls).steps)).toEqual([
+    "Mix it",
+    "Bake it",
+    "Serve it",
+  ]);
+});
+
+test("Divide it keeps what was just typed", async () => {
+  visit(
+    imported({
+      document: { ...dal, steps: lines("s", "Add the salt.Bake the bun.") },
+      review_reasons: ["steps_run_together"],
+      reason_lines: { steps_run_together: ["s1"] },
+    }),
+  );
+  await ready();
+  await press(/^Edit step 1/);
+  fireEvent.change(screen.getByLabelText("Step"), {
+    target: { value: "Add the sugar.Bake the bun." },
+  });
+  await press(/^Divide it/);
+  expect(screen.getByLabelText("Step")).toHaveValue(
+    "Add the sugar.\nBake the bun.",
+  );
+});
+
+test("Undo goes once its line was changed again", async () => {
+  visit(
+    imported({
+      doubts: [SALT],
+      split_lines: { salt: ["Salt, to taste", "Pepper, to taste"] },
+    }),
+  );
+  await ready();
+  await press("Split them: Salt and pepper, to taste");
+  expect(button("Undo")).toBeVisible();
+  await edit(/^Edit Salt, to taste/, "Sea salt");
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull(),
+  );
+  expect(shown("Ingredients")).toEqual([
+    "2 cups flour",
+    "Sea salt",
+    "Pepper, to taste",
+  ]);
+});

@@ -350,7 +350,36 @@ export const EFFECTS = {
   }),
 };
 
-/** Takes back what one change did, and nothing that was done since. */
+/** The names of what differs between two readings of a line. */
+const differing = (one: Line, two: Line) =>
+  [...new Set([...Object.keys(one), ...Object.keys(two)])].filter(
+    (name) => !sameValue(one[name as "text"], two[name as "text"]),
+  );
+
+/**
+ * Whether the lines that one change made, changed or removed are still as it left them. If not,
+ * taking it back would drop what was done since, or bring back a line that stands elsewhere.
+ */
+export function canTakeBack(now: Draft, before: Draft, after: Draft) {
+  const doc = closeBox(now).document;
+  return FIELDS.every((field) => {
+    const was = before.document[field];
+    const became = after.document[field];
+    const kept = became.every((line) => {
+      const old = was.find(({ id }) => id === line.id);
+      const names = old ? differing(old, line) : ["text"];
+      if (!names.length) return true;
+      const mine = doc[field].find(({ id }) => id === line.id);
+      return (
+        !!mine && !differing(mine, line).some((name) => names.includes(name))
+      );
+    });
+    const gone = was.filter((line) => !became.some(({ id }) => id === line.id));
+    return kept && !gone.some(({ id }) => lineOf(doc, id!));
+  });
+}
+
+/** Takes back what one change did, and nothing that was done since. See `canTakeBack`. */
 export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
   let doc = now.document;
   for (const field of FIELDS) {
@@ -364,10 +393,10 @@ export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
       const then = became.find(({ id }) => id === line.id);
       const at = lines.findIndex(({ id }) => id === line.id);
       if (then && at >= 0) {
-        const changed = [...Object.keys(line), ...Object.keys(then)].filter(
-          (name) => !sameValue(line[name as "text"], then[name as "text"]),
-        );
-        const back = changed.map((name) => [name, line[name as "text"]]);
+        const back = differing(line, then).map((name) => [
+          name,
+          line[name as "text"],
+        ]);
         if (back.length)
           lines[at] = { ...lines[at], ...Object.fromEntries(back) };
       } else if (!then && at < 0) {
@@ -397,8 +426,16 @@ export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
     fine: now.fine.filter(
       (code) => before.fine.includes(code) || !after.fine.includes(code),
     ),
-    box: held(now.box, doc) ?? (after.box ? null : held(before.box, doc)),
+    box: refreshed(now, doc) ?? (after.box ? null : held(before.box, doc)),
   };
+}
+/** The open box. One in which nothing was typed shows its line as it is in `doc`. */
+function refreshed({ box, document }: Draft, doc: Document) {
+  const line = box && lineOf(document, box.at);
+  const now = box && lineOf(doc, box.at);
+  return line && now && sameValue(box, openLine(document, line))
+    ? openLine(doc, now)
+    : held(box, doc);
 }
 const held = (box: Box | null, doc: Document) =>
   box &&

@@ -165,7 +165,8 @@ export function ImportReview({ item }: { item: Import }) {
   const { evidence } = newest;
   const recipe = evidence.refresh_of;
 
-  function openBox(at: string, text?: string) {
+  /** Opens the box of a line. `written` changes the words that it opens with. */
+  function openBox(at: string, written = (text: string) => text) {
     if (review.unread()) return;
     if (draft && lineOf(draft.document, at)) setTapped(at);
     change((now) => {
@@ -179,7 +180,7 @@ export function ImportReview({ item }: { item: Import }) {
           : at === "title"
             ? { at, text: doc.title, section: "" }
             : null;
-      return { ...settled, box: box && { ...box, text: text ?? box.text } };
+      return { ...settled, box: box && { ...box, text: written(box.text) } };
     });
     focusOn("box " + at);
   }
@@ -420,7 +421,14 @@ export function ImportReview({ item }: { item: Import }) {
           />
         </div>
         {!closed && !newer && <Reject review={review} />}
-        {dev && <ImportTools review={review} onCheck={hear} paused={paused} />}
+        {dev && (
+          <ImportTools
+            review={review}
+            onSaved={saved}
+            onCheck={hear}
+            paused={paused}
+          />
+        )}
       </div>
       {evidence.recheck_of && (
         <Earlier
