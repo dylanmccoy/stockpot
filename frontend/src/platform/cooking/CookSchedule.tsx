@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   minutesOf,
   startedAt,
@@ -124,7 +130,12 @@ function Guided({
 
 /** Plans what is left again, as it was asked for. */
 function Again({ cook, needed }: { cook: Cooked; needed: boolean }) {
-  const { run, busy, error } = usePanelRequest();
+  const { run, busy, error, setError } = usePanelRequest();
+  const version = cook.session?.schedule?.version;
+  // Whatever went wrong was about the plan as it was.
+  useEffect(() => {
+    setError("");
+  }, [version, setError]);
   const press = () =>
     void run(async () => {
       const {
@@ -159,6 +170,23 @@ function Again({ cook, needed }: { cook: Cooked; needed: boolean }) {
   );
 }
 
+/** What shows a plan, and leaves the page while a newer one is on its way. */
+function Leaves({
+  onGone,
+  children,
+}: {
+  /** Something in it had the focus. */
+  onGone: () => void;
+  children: ReactNode;
+}) {
+  const box = useFocusLost<HTMLDivElement>(onGone);
+  return (
+    <div ref={box} className="grid w-full justify-items-start gap-4">
+      {children}
+    </div>
+  );
+}
+
 type Shown = {
   cook: Cooked;
   session: StoredCookSession;
@@ -178,10 +206,12 @@ function Outcome({
   fullName,
 }: Shown & { schedule: Schedule }) {
   const clock = clockOf(schedule);
-  const delayed = schedule.dishes.flatMap(({ dish_id, behind_minutes }) =>
-    behind_minutes && behind_minutes !== "0"
-      ? [{ dish_id, late: duration(behind_minutes) }]
-      : [],
+  // Nothing is called late while cooking is paused.
+  const delayed = (session.paused_at ? [] : schedule.dishes).flatMap(
+    ({ dish_id, behind_minutes }) =>
+      behind_minutes && behind_minutes !== "0"
+        ? [{ dish_id, late: duration(behind_minutes) }]
+        : [],
   );
   return (
     <>
@@ -221,13 +251,11 @@ function Tasks({
   answers,
   memory,
   onOpenRecipe,
-  onGone,
 }: Shown & {
   schedule: Schedule;
   answers: ReturnType<typeof useEquipmentAnswers>;
   memory: ReturnType<typeof useTaskMemory>;
   onOpenRecipe: (recipeId: string) => void;
-  onGone: () => void;
 }) {
   const clock = clockOf(schedule);
   const recorded = recordedIn(session);
@@ -270,7 +298,7 @@ function Tasks({
       )}
       <Timeline
         {...{ schedule, clock, parts, recorded, memory, guided }}
-        {...{ nameOf, fullName, onOpenRecipe, onGone }}
+        {...{ nameOf, fullName, onOpenRecipe }}
         paused={!!session.paused_at}
         offset={cook.offset}
         progress={session.task_progress}
@@ -306,7 +334,9 @@ export function CookSchedule({
   const { schedule } = session;
   const { scheduleBehind: behind, saveSchedule: save } = cook;
   // Kept here, so a choice outlives a wait for a newer plan.
-  const answers = useEquipmentAnswers(schedule, save);
+  const answers = useEquipmentAnswers(schedule, save, () =>
+    cook.unsay("tools"),
+  );
   const memory = useTaskMemory();
   const [open, setOpen] = useState(!schedule);
   const form = useRef<HTMLDivElement>(null);
@@ -348,7 +378,11 @@ export function CookSchedule({
         {behind && (
           <Button onClick={() => void cook.refresh()}>Load the plan</Button>
         )}
-        {plan && <Outcome {...told} schedule={plan} />}
+        {plan && (
+          <Leaves onGone={() => headingRef.current?.focus()}>
+            <Outcome {...told} schedule={plan} />
+          </Leaves>
+        )}
         <div ref={form} className="w-full">
           <More
             title={schedule ? "Change the plan" : "Plan the times"}
@@ -364,6 +398,7 @@ export function CookSchedule({
                   : null
               }
               save={save}
+              onType={() => cook.unsay("plan")}
               onSaved={() => {
                 // The plan stands above, so the focus stays close to it.
                 if (form.current?.contains(document.activeElement))
@@ -381,11 +416,12 @@ export function CookSchedule({
           planned={!!schedule}
         />
         {plan && (
-          <Tasks
-            {...{ ...told, answers, memory, onOpenRecipe }}
-            schedule={plan}
-            onGone={() => headingRef.current?.focus()}
-          />
+          <Leaves onGone={() => headingRef.current?.focus()}>
+            <Tasks
+              {...{ ...told, answers, memory, onOpenRecipe }}
+              schedule={plan}
+            />
+          </Leaves>
         )}
       </Section>
     </div>

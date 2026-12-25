@@ -101,22 +101,33 @@ export type Place =
   | "guidance"
   | `task:${ScheduledTask["id"]}`;
 export type Said = { at: Place; words: string };
+const PLAN_SAVED = "The plan is saved.";
+/** Whether two plans were asked for alike. The server writes a time and an amount in its own way. */
+function sameRequest(one: ScheduleRequest, other: ScheduleRequest) {
+  const asked = (plan: ScheduleRequest) => [
+    plan.mode,
+    plan.ready_by_at && Date.parse(plan.ready_by_at),
+    plan.time_zone,
+    minutesOf(plan.plating_minutes),
+    plan.equipment_answers
+      .map(({ task_ids, use, temperature }) =>
+        JSON.stringify([[...task_ids].sort(), use, temperature]),
+      )
+      .sort(),
+  ];
+  return sameValue(asked(one), asked(other));
+}
 /** Why the plan on screen is another one than before, although nobody here changed it. */
 function planNews(
-  { schedule: before, task_progress }: StoredCookSession,
+  before: Schedule | null,
+  /** What was marked when that plan was made. */
+  marks: StoredCookSession["task_progress"],
   now: StoredCookSession,
 ) {
-  const asked = (schedule: Schedule) => [
-    schedule.mode,
-    schedule.ready_by_at,
-    schedule.time_zone,
-    schedule.plating_minutes,
-    schedule.equipment_answers,
-  ];
   if (!before) return "Someone saved this plan.";
-  if (!now.schedule || !sameValue(asked(before), asked(now.schedule)))
+  if (!now.schedule || !sameRequest(before, now.schedule))
     return "The plan changed. Someone saved another one.";
-  return sameValue(task_progress, now.task_progress)
+  return sameValue(marks, now.task_progress)
     ? "The plan changed. Someone had the rest planned again."
     : "The times changed, because of what someone marked on a task.";
 }
@@ -151,7 +162,7 @@ const SLOW_MS = 5000;
  * - Unsaved checks are a recoverable draft, started from a `checks_version`. The draft
  *   follows newer progress by itself until another device changes the checks too.
  * - A change with no answer is repeated with its first key and version, which gets the
- *   original reply if it did arrive.
+ *   original reply if it did arrive. A plan is settled without that, once a read shows it.
  */
 export function useCookSession(id: string, onMissing: () => void) {
   const url = "/cook-sessions/" + encodeURIComponent(id);
@@ -175,6 +186,31 @@ export function useCookSession(id: string, onMissing: () => void) {
     null,
   );
   const ours = useRef(new Set<number>());
+  /** What was marked when the plan on screen was made. A reply can tell of a mark before its plan. */
+  const marks = useRef<StoredCookSession["task_progress"]>([]);
+  /** The last plan sent from here, until its answer. `lost` once there will be none. */
+  const sentPlan = useRef<{
+    fields: ScheduleRequest;
+    at: Place;
+    seen: number | null;
+    lost: boolean;
+  } | null>(null);
+  /** Whether the plan on screen is what was sent from here, or as good as that. */
+  function arrived() {
+    const sent = sentPlan.current;
+    const plan = known.current?.schedule;
+    return (
+      !!sent &&
+      !!plan &&
+      plan.version !== sent.seen &&
+      sameRequest(plan, sent.fields)
+    );
+  }
+  function settlePlan({ fields, at }: { fields: ScheduleRequest; at: Place }) {
+    unanswered.current.delete(requestKey("/schedule", fields));
+    sentPlan.current = null;
+    setSaid({ at, words: PLAN_SAVED });
+  }
   const [behind, setBehind] = useState("");
   const looks = useRef(0);
   // Whether `offset` came from a reply yet.
@@ -193,15 +229,25 @@ export function useCookSession(id: string, onMissing: () => void) {
     known.current = { ...before!, ...next };
     setSession(known.current);
     const { schedule } = known.current;
-    if (before && schedule && schedule.version !== before.schedule?.version)
-      setNews(
-        ours.current.has(schedule.version)
-          ? null
-          : {
-              version: schedule.version,
-              words: planNews(before, known.current),
-            },
-      );
+    if (schedule?.version === before?.schedule?.version) {
+      if (!before) marks.current = known.current.task_progress;
+      return;
+    }
+    if (before && schedule) {
+      // A mark makes a plan of its own, also right after the one that was sent.
+      if (arrived() && sameValue(marks.current, known.current.task_progress))
+        ours.current.add(schedule.version);
+      if (ours.current.has(schedule.version)) setNews(null);
+      else {
+        const words = planNews(before.schedule, marks.current, known.current);
+        setNews({ version: schedule.version, words });
+        // It is no longer the plan on screen.
+        setSaid((now) => (now?.words === PLAN_SAVED ? null : now));
+      }
+      const sent = sentPlan.current;
+      if (sent?.lost && arrived()) settlePlan(sent);
+    }
+    marks.current = known.current.task_progress;
   }
   const learnRefusal = (why: Refusal) =>
     learn({
@@ -535,19 +581,33 @@ export function useCookSession(id: string, onMissing: () => void) {
 
   /** Whether it was saved. The cook decides again only if another schedule was saved meanwhile. */
   async function saveSchedule(asked: ScheduleRequest, at: Place = "plan") {
-    const made = await change(
-      "/schedule",
-      asked,
-      (now) => now.schedule_version,
-      "The plan changed in the meantime, so yours was not saved. Look at the newer one, and press again if you still want yours.",
-      { method: "PUT", at },
-    );
+    const seen = known.current!.schedule_version;
+    const sent = { fields: asked, at, seen, lost: false };
+    sentPlan.current = sent;
+    let made: Made | null;
+    try {
+      made = await change(
+        "/schedule",
+        asked,
+        (now) => now.schedule_version,
+        "The plan changed in the meantime, so yours was not saved. Look at the newer one, and press again if you still want yours.",
+        { method: "PUT", at },
+      );
+    } catch (e) {
+      if (!(e instanceof NoAnswer)) sentPlan.current = null;
+      else if (arrived()) {
+        settlePlan(sent);
+        return true;
+      } else sent.lost = true;
+      throw e;
+    }
+    sentPlan.current = null;
     const { state, schedule_version } = known.current!;
     if (made && state === "active")
       tell(
         at,
         schedule_version === made.schedule_version
-          ? "The plan is saved."
+          ? PLAN_SAVED
           : "Your plan had been saved, and another one replaced it since.",
       );
     return !!made;
@@ -660,6 +720,8 @@ export function useCookSession(id: string, onMissing: () => void) {
     message,
     /** What a change came to that says so beside its own control. */
     said,
+    /** Something else is typed or chosen there by now, so it is no longer said. */
+    unsay: (at: Place) => setSaid((now) => (now?.at === at ? null : now)),
     /** Why the plan on screen changed without a press here. */
     news: news?.words ?? "",
     busy: main.busy,

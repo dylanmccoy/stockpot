@@ -127,15 +127,17 @@ export function PlanOutcome({
   const [title, words] = headline();
   const passed =
     over || standing.unstarted || standing.behind || standing.tooLate;
-  const late = finish
-    ? late_minutes && duration(late_minutes)
-    : outcome === "impossible" && earliest_finish_at && ready_by_at
-      ? inWords(
-          Math.floor(
-            (Date.parse(earliest_finish_at) - Date.parse(ready_by_at)) / 1000,
-          ),
-        )
-      : null;
+  const late = paused
+    ? null
+    : finish
+      ? late_minutes && duration(late_minutes)
+      : outcome === "impossible" && earliest_finish_at && ready_by_at
+        ? inWords(
+            Math.floor(
+              (Date.parse(earliest_finish_at) - Date.parse(ready_by_at)) / 1000,
+            ),
+          )
+        : null;
   const conflicts = schedule.conflicts.length;
   return (
     <>

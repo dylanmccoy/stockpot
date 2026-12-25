@@ -164,7 +164,7 @@ function Shown({
   const cook = {
     ...{ said, offset, changeTask },
     ...{ session: { schedule }, saveSchedule: save, scheduleBehind: behind },
-    ...{ news: "", behind: "" },
+    ...{ news: "", behind: "", unsay: () => undefined },
   };
   const session = {
     ...{ id: "cook", schedule, guidance, task_progress: progress },
@@ -1145,6 +1145,13 @@ test("a finished dish is still in the plan", () => {
   );
   expect(page).toHaveTextContent("Start at 5:50 PM to be ready at 6:30 PM");
   expect(rows()[1]).toMatch(/^6:15 PM to 6:25 PM · Finished \| Chop/);
+  // What was to start first is finished, so the rest starts with Chop.
+  const rest = saysAt("17:51", supper(), { finished: ["rice"] });
+  expect(rest).not.toHaveTextContent(/passed/);
+  expect(rest).toHaveTextContent("Start at 6:15 PM to be ready at 6:30 PM");
+  expect(saysAt("18:16", supper(), { finished: ["rice"] })).toHaveTextContent(
+    "The start at 6:15 PM has passed",
+  );
 });
 
 test("a task without minutes", () => {
@@ -1209,15 +1216,26 @@ test("what the plan counts on", () => {
 });
 
 test("a paused plan calls nothing late", () => {
-  for (const time of ["17:55", "18:40"]) {
-    const page = saysAt(time, supper(), { paused: true });
+  const late = supper({
+    late_minutes: "80",
+    dishes: [{ dish_id: "rice", ready_at: at("18:30"), hold_minutes: "0" }].map(
+      (each) => ({ ...each, behind_minutes: "10" }),
+    ),
+    tasks: [{ ...RICE[0], behind_minutes: "10" }, CHOP, RICE[1]],
+  });
+  for (const [time, plan] of [
+    ["17:55", supper()],
+    ["18:40", supper()],
+    ["17:00", late],
+  ] as const) {
+    const page = saysAt(time, plan, { paused: true });
     expect(page).toHaveTextContent(
       "The times are planned again when you press “Resume cooking”.",
     );
     expect(page).toHaveTextContent(
       "Before the pause it was to be ready at 6:30 PM",
     );
-    expect(page).not.toHaveTextContent(/passed|late\.|behind/);
+    expect(page).not.toHaveTextContent(/passed|\blate|later than|behind/);
   }
 });
 

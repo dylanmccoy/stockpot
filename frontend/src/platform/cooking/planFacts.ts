@@ -133,7 +133,7 @@ export type Standing = {
   left: ScheduledTask[];
   /** Something was marked as started or done. */
   begun: boolean;
-  /** When the first task starts. `start_at` can be of a dish recorded since. */
+  /** When the first task that is left starts. `start_at` can be of a dish recorded since. */
   first: string | null;
   /** No recipe says how long anything takes. */
   timeless: boolean;
@@ -160,7 +160,7 @@ export function standingOf(
   const left = leftOf(schedule, recorded);
   const begun = tasks.some((task) => task.started_at || task.completed_at);
   const first = tasks.length
-    ? tasks.reduce<string | null>(
+    ? left.reduce<string | null>(
         (found, { start_at: at }) =>
           at && (!found || Date.parse(at) < Date.parse(found)) ? at : found,
         null,

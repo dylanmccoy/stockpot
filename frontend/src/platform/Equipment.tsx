@@ -64,6 +64,7 @@ function questionsOf(schedule: Schedule, chosen: string[]): Question[] {
 export function useEquipmentAnswers(
   schedule: Schedule | null,
   save: ReturnType<typeof useCookSession>["saveSchedule"],
+  onChoose: () => void,
 ) {
   const { run, busy, error, setError } = usePanelRequest();
   const [chosen, setChosen] = useState<Record<string, Choice>>({});
@@ -84,9 +85,13 @@ export function useEquipmentAnswers(
     setChosen((all) => unsaved({ ...all, [key]: choice }));
     // It was about what was chosen before.
     setError("");
+    onChoose();
   }
-  // A choice made while a save was on its way stays.
-  useEffect(() => setChosen(unsaved), [schedule]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A choice made while a save was on its way stays. One that is saved by now needs no answer.
+  useEffect(() => {
+    setChosen(unsaved);
+    if (!Object.keys(unsaved(chosen)).length) setError("");
+  }, [schedule]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function submit(questions: Question[], toolOf: (id: string) => string) {
     if (busy || !schedule) return;

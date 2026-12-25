@@ -1,5 +1,9 @@
-import { useRef, useState, type FormEvent } from "react";
-import type { Schedule, ScheduleRequest } from "./cookSessionApi";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  minutesOf,
+  type Schedule,
+  type ScheduleRequest,
+} from "./cookSessionApi";
 import { sameValue } from "./draftMerge";
 import { Button } from "./parts/Button";
 import { Input } from "./parts/Field";
@@ -29,12 +33,20 @@ const typedFrom = (saved: Schedule | null): Typed => ({
   plating: saved?.plating_minutes ?? "0",
 });
 
+/** Whether both ask for the same plan. The server writes 5.0 minutes as 5. */
+const asksSame = (typed: Typed, saved: Typed) =>
+  typed.mode === saved.mode &&
+  (typed.mode === "start_now" || typed.readyBy === saved.readyBy) &&
+  (typed.plating === saved.plating ||
+    minutesOf(typed.plating) === minutesOf(saved.plating));
+
 /** Asks when to cook. What was typed stays until it is saved. */
 export function ScheduleForm({
   schedule,
   behind,
   zone: named,
   save,
+  onType,
   onSaved,
 }: {
   schedule: Schedule | null;
@@ -44,6 +56,7 @@ export function ScheduleForm({
   zone: string | null;
   /** Whether it was saved. */
   save: ReturnType<typeof useCookSession>["saveSchedule"];
+  onType: () => void;
   /** It was, and nothing was typed since. */
   onSaved: () => void;
 }) {
@@ -58,7 +71,15 @@ export function ScheduleForm({
     setTyped({ ...shown, ...change });
     // It was about what was typed before.
     setError("");
+    onType();
   };
+  // A read can show that a save without an answer did arrive.
+  useEffect(() => {
+    if (busy || !typed || !schedule || !asksSame(typed, saved)) return;
+    setTyped(null);
+    setError("");
+    onSaved();
+  }, [schedule]); // eslint-disable-line react-hooks/exhaustive-deps
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   // A time that was not changed keeps its instant, which its clock time alone does not tell when it comes twice.
@@ -118,7 +139,7 @@ export function ScheduleForm({
       {text}
     </Radio>
   );
-  const unsaved = !!typed && !sameValue(typed, saved) && !busy;
+  const unsaved = !!typed && !asksSame(typed, saved) && !busy;
   return (
     <form
       onSubmit={submit}

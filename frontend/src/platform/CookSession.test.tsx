@@ -2666,3 +2666,81 @@ test("each state of the schedule", async () => {
   await planText("The server gave no answer, so this plan may be old.");
   expect(plan()).toHaveTextContent("Boil");
 });
+
+test("a save without an answer that a read finds is settled", async () => {
+  // The first plan, and then another time on top of it.
+  const mine = (version: number, plating_minutes: string) =>
+    session({
+      version,
+      schedule: planned(version, { plating_minutes, time_zone: zone }),
+    });
+  let now = session();
+  const { calls, user } = await open({
+    [SCHEDULE]: inTurn(lost, lost, madeAt(4)),
+    [READ]: () => now,
+  });
+  await user.click(button("Save plan"));
+  await planText("No answer came, so it may or may not have been done.");
+  now = mine(2, "0");
+  goesOn();
+  await planText("The plan is saved.");
+  expect(plan()).not.toHaveTextContent(/No answer came|Someone|not saved yet/);
+  await user.click(screen.getByText("Change the plan"));
+  await user.clear(plating());
+  await user.type(plating(), "9.0");
+  expect(plan()).not.toHaveTextContent("The plan is saved.");
+  await user.click(button("Save a new plan"));
+  await planText("No answer came, so it may or may not have been done.");
+  now = mine(3, "9");
+  goesOn();
+  await planText("The plan is saved.");
+  expect(plan()).not.toHaveTextContent(/No answer came|Someone/);
+  expect(sent(calls, SCHEDULE)).toHaveLength(2);
+});
+
+test("what was said of a save goes when it is no longer so", async () => {
+  let now = session();
+  const { user } = await open({
+    [READ]: () => now,
+    [SCHEDULE]: madeAt(2),
+  });
+  await user.click(button("Save plan"));
+  await planText("The plan is saved.");
+  now = session({
+    version: 3,
+    schedule: planned(3, { plating_minutes: "7" }),
+  });
+  goesOn();
+  await planText("The plan changed. Someone saved another one.");
+  expect(plan()).not.toHaveTextContent("The plan is saved.");
+});
+
+test("a refused plan leaves the focus in its section", async () => {
+  const slow = held();
+  const { user } = await open({
+    [READ]: inTurn(session({ version: 2, schedule: planned(2) }), slow.route),
+    [SCHEDULE]: moved(scheduled(3, 3)),
+  });
+  await user.click(button("Plan the rest again"));
+  await planText("the newest one is not on this page yet");
+  expect(title()).toHaveFocus();
+  await slow.answer(session({ version: 3, schedule: planned(3) }));
+  await planText("yours was not saved");
+  expect(title()).toHaveFocus();
+});
+
+test("a mark that a reply told of before its plan", async () => {
+  const theirs = guided(3, started);
+  const { user } = await open({
+    [READ]: inTurn(session(guided(2, {}, null)), session(theirs)),
+    [CHECK]: {
+      ...progress(3, step("s1")),
+      ...{ task_progress: theirs.task_progress, schedule_version: 3 },
+      guidance: "guided",
+    },
+  });
+  await user.click(box(melt));
+  await planText(
+    "The times changed, because of what someone marked on a task.",
+  );
+});

@@ -27,7 +27,6 @@ import {
   type TaskMemory,
 } from "./TaskActions";
 import type { Said, TaskAction } from "./useCookSession";
-import { useFocusLost } from "./useFocusLost";
 
 const REASONS: Record<NoTime, string> = {
   not_worked_out: "There is no worked out method for it in this cook.",
@@ -158,7 +157,6 @@ export function Timeline({
   nameOf,
   fullName,
   onOpenRecipe,
-  onGone,
 }: {
   schedule: Schedule;
   clock: PlanClock;
@@ -180,10 +178,7 @@ export function Timeline({
   /** The task with its dish. */
   fullName: (task: ScheduledTask) => string;
   onOpenRecipe: (recipeId: string) => void;
-  /** It left the screen while something in it had focus. */
-  onGone: () => void;
 }) {
-  const list = useFocusLost<HTMLOListElement>(onGone);
   const around = useMemo(() => aroundEach(schedule), [schedule]);
   const reported = new Map(progress.map((said) => [said.task_id, said]));
   const recipes = new Map(
@@ -203,7 +198,7 @@ export function Timeline({
         ? "Finished"
         : task.started_at && "Running";
     const recipe = lacksTime(task) && recipes.get(task.scope_id ?? "");
-    const late = later(task.behind_minutes);
+    const late = !paused && later(task.behind_minutes);
     const beside = around.get(task.id)!;
     return {
       key: task.id,
@@ -306,7 +301,7 @@ export function Timeline({
     order(a.at) === order(b.at) ? 0 : order(a.at) - order(b.at),
   );
   return (
-    <ol ref={list} aria-label="Tasks in time order" className="grid w-full">
+    <ol aria-label="Tasks in time order" className="grid w-full">
       {ordered.map(({ key, row }) => (
         <li
           key={key}
