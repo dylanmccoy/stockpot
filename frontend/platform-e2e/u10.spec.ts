@@ -58,7 +58,8 @@ const stopRice = async (page: Page, then?: string) => {
   const stop = button(bar(page), "Stop Rice");
   await expect(stop).toBeVisible();
   await expect(async () => {
-    if (await stop.count()) await stop.click();
+    // It can go between the two.
+    if (await stop.count()) await stop.click({ timeout: 500 });
     if (then) await expect(bar(page)).toContainText(then, { timeout: 500 });
     else await expect(stop).toHaveCount(0, { timeout: 500 });
   }).toPass();
@@ -221,7 +222,9 @@ test("one press cooks at the shown servings", async ({ page }) => {
   await expect(cook(page)).toHaveCount(0);
   // Just after it was Cook it does nothing, so a second tap leaves no page.
   await expect(async () => {
-    await finish(page).click();
+    // A slow page may open after the last look.
+    if (!page.url().includes("/cooking/"))
+      await finish(page).click({ timeout: 500 });
     await expect(page).toHaveURL(/\/cooking\/.+#finish$/, { timeout: 500 });
   }).toPass();
   await expect(
@@ -240,11 +243,10 @@ test("a time starts the cook", async ({ page }) => {
   );
   const [running, ...others] = await cooks(page);
   expect([running.timers.length, others]).toEqual([1, []]);
-  // Later it is another pot.
-  await expect(async () => {
-    await eight(page).click();
-    expect((await cooks(page))[0].timers).toHaveLength(2);
-  }).toPass({ intervals: [1100] });
+  // Over a second later it is another pot.
+  await expect(bar(page)).toContainText(/Cook onion 7:(5[0-8]|[0-4]\d)/);
+  await eight(page).click();
+  await expect.poll(async () => (await cooks(page))[0].timers.length).toBe(2);
 });
 
 test("a reload while cooking", async ({ page }) => {
@@ -279,19 +281,33 @@ test("a cook from the saved plan", async ({ page }) => {
   expect(await cooks(page)).toHaveLength(1);
 });
 
+/**
+ * Keeps the list of cooks from a page until the result is called. The route stays, because taking
+ * it away can leave a poll on its way without any answer.
+ */
+async function hideCooks(page: Page) {
+  let hidden = true;
+  await page.route("**/api/cook-sessions", (route) =>
+    hidden && route.request().method() === "GET"
+      ? route.abort()
+      : route.fallback(),
+  );
+  return () => {
+    hidden = false;
+  };
+}
+
 test("someone else cooks for 4", async ({ browser, page }) => {
   const other = await twoDevices(browser, page);
   const made = await makeRecipe(page, curry());
   await open(other, made);
   // Its page has not heard of the cook yet.
-  await other.route("**/api/cook-sessions", (route) =>
-    route.request().method() === "GET" ? route.abort() : route.fallback(),
-  );
+  const showCooks = await hideCooks(other);
   await start(page, made);
   for (let press = 0; press < 4; press++)
     await button(other, "More servings").click();
   await servings(other, "8 servings");
-  await other.unroute("**/api/cook-sessions");
+  showCooks();
   await expect(panel(other)).toBeVisible();
   await expect(
     other.getByText("You are cooking for 4 servings."),
@@ -420,9 +436,11 @@ test("lost replies make one cook and one timer", async ({ page }) => {
   await open(page, made);
   const bodies: Array<Record<string, unknown>> = [];
   let lose = true;
+  let hidden = true;
   await page.route("**/api/cook-sessions**", async (route) => {
     const request = route.request();
-    if (request.method() === "GET") return route.abort();
+    if (request.method() === "GET")
+      return hidden ? route.abort() : route.fallback();
     bodies.push(request.postDataJSON() as Record<string, unknown>);
     if (!lose) return route.fallback();
     await route.fetch();
@@ -439,7 +457,7 @@ test("lost replies make one cook and one timer", async ({ page }) => {
   await eight(page).click();
   await expect.poll(() => bodies.length).toBe(2);
   expect(bodies[1]).toEqual(bodies[0]);
-  await page.unroute("**/api/cook-sessions**");
+  hidden = false;
   await atStep(page, 4);
   await expect(page.getByText(QUESTION)).toHaveCount(0);
   const [running, ...others] = await cooks(page);
@@ -547,11 +565,11 @@ test("a phone that slept", async ({ page }) => {
   await open(page, made);
   await expect(bar(page)).toContainText(/Rice (8:00|7:5\d)/);
   // No reply comes, so only the clock of the device tells.
-  await page.route("**/api/cook-sessions", (route) => route.abort());
+  const showCooks = await hideCooks(page);
   await page.clock.fastForward("03:00");
   await expect(bar(page)).toContainText(/Rice (5:00|4:[45]\d)/);
   await expect(bar(page)).toContainText("this may be out of date");
-  await page.unroute("**/api/cook-sessions");
+  showCooks();
   // The server's clock did not jump.
   await expect(bar(page)).toContainText(/Rice (8:00|7:[345]\d)/);
 });
