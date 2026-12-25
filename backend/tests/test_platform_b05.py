@@ -690,6 +690,36 @@ def test_an_invented_scaling_never_reaches_a_plan(bench, claim, scale, planned):
     assert [need["amount"]["value"] for need in preview.json()["requirements"]] == [planned]
 
 
+@pytest.mark.parametrize("named", [
+    "Bake at 220°C", "Simmer 7 minutes", "Simmer seven minutes", "Simmer for twenty minutes", "Add ½ cup sugar",
+    "Rest an hour", "Bake at 220", "Stir in half of the milk", "Bake at 180°C"])
+def test_a_name_with_a_number_gives_way_to_the_step(bench, named):
+    """Nothing looks whether the step says it, because “5 to 7 minutes” has the words of “7 minutes” too."""
+    recipe = bench.imported("Baked sauce", page("Baked sauce", [*STEPS[:2], "Bake at 180°C for 5 to 7 minutes."]))
+    draft = bench.draft(recipe)
+    answer = e03a3.graph(draft)
+    answer["engineering"]["actions"][2].update(
+        label=named, outputs=[{"id": "sauce", "label": "Sauce, 500 g"}, {"id": "crust", "label": "Golden crust"}])
+    bench.submit()
+    bench.answer(answer)
+    assert bench.listed(recipe)[0]["doubt_count"] == 0
+    assert bench.accept(bench.view(draft)).status_code == 200
+    actions = bench.latest(recipe["id"])["document"]["engineering"]["actions"]
+    said = "Bake at 180°C for 5 to 7 minutes."
+    assert [action["label"] for action in actions] == ["Melt", "Stir", said]
+    assert [output["label"] for output in actions[2]["outputs"]] == ["Result of: " + said, "Golden crust"]
+
+
+@pytest.mark.parametrize("step,name", [
+    ("Bake [B] at 180°C.", "Bake at 180°C."),
+    ("Stir the sauce " + "slowly " * 12 + "for 1 1/2 minutes.", "Stir the sauce " + "slowly " * 11 + "slowly…"),
+    ("Stir " + "slowly " * 30, "Stir " + "slowly " * 12 + "slowly…"),
+    ("x" * 300, "x" * 99 + "…"), ("[B]", "Step")])
+def test_the_words_of_a_step_as_a_name(step, name):
+    """A cut never ends in a number, which could be half of one."""
+    assert conversion_generate._words_of(step) == name and len(name) <= 100
+
+
 def test_whether_a_model_can_make_one(bench):
     recipe = bench.recipe()
     local = bench.listing(recipe)["local"]

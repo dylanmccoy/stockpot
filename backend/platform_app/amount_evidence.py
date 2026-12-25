@@ -7,7 +7,7 @@ The automatic reading refuses an amount when anything in its sentence or step co
 A marked passage is judged only beside its amount: the reviewer answers for the rest.
 Anything neither can read stays unsupported.
 
-Conversion reviews call only `unsupported_shares` and `stated_numbers`.
+Conversion reviews call only `unsupported_shares`, `stated_numbers` and `has_number`.
 """
 from collections import Counter
 from fractions import Fraction
@@ -236,6 +236,11 @@ def stated_numbers(text):
         if hours:
             found.add(amount * 60)
     return found
+
+
+def has_number(text):
+    """Whether the words hold any number, also a written one."""
+    return bool(re.search(r"[\d¼½¾⅓⅔⅛⅜⅝⅞]", _all_digits(text)))
 
 
 def _name(food):
