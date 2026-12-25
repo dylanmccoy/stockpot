@@ -9,7 +9,7 @@ import hashlib
 import re
 from typing import Literal, NamedTuple
 
-from platform_app import card_lines, page_lines, step_details
+from platform_app import card_lines, line_parts, page_lines, step_details
 from platform_app.cards import LABELS, STEP_LABEL
 from platform_app.ingredient_parser import interpret
 from platform_app.persistence import encode, uid
@@ -249,8 +249,7 @@ def reasons(draft, evidence, media_type, *, earlier):
     chosen = candidates[evidence.get("selected", 0)] if candidates else {}
     look = next((code for name, code in (("regeneration", "regeneration"), ("refresh_of", "refresh"),
                                          ("recheck_of", "recheck")) if evidence.get(name)), None)
-    lines = [line["text"] for field in FIELDS for line in draft[field]]
-    page = media_type == "text/html"  # Pasted text is read as before.
+    lines = reason_lines(draft, evidence, media_type)
     found = {
         "several_recipes": len(candidates) > 1 or bool(chosen.get("two_recipes")) or (media_type == "text/plain" and _starts_again(evidence)),
         "title_missing": draft["title"].strip().casefold() == "untitled import" or (
@@ -263,19 +262,51 @@ def reasons(draft, evidence, media_type, *, earlier):
         "lines_left_out": bool(evidence.get("unassigned")) if media_type == "text/plain" else bool(chosen.get("lines_missing")) or _lists_more(chosen, evidence),
         "no_page_data": media_type == "text/html" and not chosen.get("structured_source"),
         "no_amounts": bool(draft["ingredients"]) and not any(card_lines.numbers(line["text"]) for line in draft["ingredients"]),
-        "line_without_words": not all(_WORD.search(text) for text in lines) or any(
-            _only_an_amount(line["text"]) for line in draft["ingredients"]) or any(
-            page and _ONLY_A_TIME.fullmatch(line["text"]) for line in draft["steps"]) or any(
-            page and _NOTHING.match(line["text"]) for line in draft["ingredients"]),
-        "heading_as_line": any(_is_heading(text) for text in lines) or any(
-            page and _LEADS_ON.fullmatch(line["text"]) for line in draft["steps"]) or page and any(map(_POINTS.search, lines)),
-        "tools_among_ingredients": page and (any(map(page_lines.names_tools, _sections(draft))) or any(
-            card_lines.key(line["text"]) in (chosen.get("perhaps_tools") or ()) for line in draft["ingredients"])),
-        "numbers_before_steps": page and page_lines.perhaps_numbered(draft["steps"], [line["text"] for line in draft["ingredients"]]),
-        "steps_run_together": bool(chosen.get("steps_run_together")) and len(draft["steps"]) == 1,
-        "repeated_lines": any(_repeats(draft[field]) > 1 for field in FIELDS),
+        **{code: code in lines for code in LINE_REASONS},
     }
     return [code for code, holds in found.items() if holds]
+
+
+LINE_REASONS = ("line_without_words", "heading_as_line", "tools_among_ingredients", "numbers_before_steps", "steps_run_together",
+                "repeated_lines")
+
+
+def reason_lines(draft, evidence, media_type):
+    """The IDs of the lines behind each reason that is about lines of the draft, in their order. A reason that does not
+    hold is not in it."""
+    candidates = evidence.get("candidates") or []
+    chosen = candidates[evidence.get("selected", 0)] if candidates else {}
+    page = media_type == "text/html"  # Pasted text is read as before.
+    ingredients, steps = draft["ingredients"], draft["steps"]
+    groups = {group["id"]: group["title"] for group in draft.get("ingredient_groups") or []}
+
+    def wordless(line, field):
+        text = line["text"]
+        if not _WORD.search(text):
+            return True
+        if field == "steps":
+            return page and bool(_ONLY_A_TIME.fullmatch(text))
+        return _only_an_amount(text) or page and bool(_NOTHING.match(text))
+
+    def heading(line, field):
+        text = line["text"]
+        return _is_heading(text) or page and bool(field == "steps" and _LEADS_ON.fullmatch(text) or _POINTS.search(text))
+
+    def tool(line):
+        # A draft that is not saved yet has the name of the section on the line.
+        section = groups.get(line.get("group"), line.get("group"))
+        return bool(section and page_lines.names_tools(section)) or card_lines.key(line["text"]) in (chosen.get("perhaps_tools") or ())
+    every = [(line, field) for field in FIELDS for line in draft[field]]
+    numbered = page and page_lines.perhaps_numbered(steps, [line["text"] for line in ingredients])
+    found = {
+        "line_without_words": [line for line, field in every if wordless(line, field)],
+        "heading_as_line": [line for line, field in every if heading(line, field)],
+        "tools_among_ingredients": [line for line in ingredients if page and tool(line)],
+        "numbers_before_steps": page_lines.numbered(steps) if numbered else [],
+        "steps_run_together": steps if chosen.get("steps_run_together") and len(steps) == 1 else [],
+        "repeated_lines": [line for field in FIELDS if len(again := _repeats(draft[field])) > 1 for line in again],
+    }
+    return {code: [line.get("id") for line in found[code]] for code in LINE_REASONS if found[code]}
 
 
 def _named_after_a_line(draft, evidence):
@@ -330,15 +361,29 @@ def _is_heading(text):
         text.rstrip().endswith(":") or bool(STEP_LABEL.fullmatch(text) or _HEADING.fullmatch(text.strip(" *#-–—."))))
 
 
-def _sections(draft):
-    """The section names of the ingredients. A draft that is not saved yet has them on its lines."""
-    names = {group["id"]: group["title"] for group in draft.get("ingredient_groups") or []}
-    return {names.get(line["group"], line["group"]) for line in draft["ingredients"] if line.get("group")}
-
-
 def _repeats(lines):
-    """How many lines say what another line of their section says."""
-    return sum(count - 1 for count in Counter((line.get("group"), card_lines.key(line["text"])) for line in lines).values())
+    """The lines that say what a line before them in their section says."""
+    seen, again = set(), []
+    for line in lines:
+        said = line.get("group"), card_lines.key(line["text"])
+        if said in seen:
+            again.append(line)
+        seen.add(said)
+    return again
+
+
+def held(found, original, draft, document):
+    """Which of these doubts about `draft` a document that a person made of it did not settle."""
+    typed = _typed_in(found, original, draft, document)
+    from_lines = {doubt.identity for doubt in _unused(document) + _several_foods(document)}
+    return [doubt for n, doubt in enumerate(found) if n not in typed and (
+        doubt.identity in from_lines if doubt.rule in ("no_step_uses", "two_foods") else _unchanged(doubt, draft, document))]
+
+
+def split_lines(found, draft):
+    """The lines that each line with several foods can be split into, by the ID of its doubt, or None."""
+    texts = {line["id"]: line["text"] for line in draft["ingredients"]}
+    return {doubt.identity: line_parts.separate(texts[doubt.lines[0]]) for doubt in found if doubt.rule == "two_foods"}
 
 
 def with_open_doubts(document, original, draft, open_doubts, added):

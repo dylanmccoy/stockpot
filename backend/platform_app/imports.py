@@ -76,6 +76,11 @@ class Correction(Review):
     document: WholeDocument
 
 
+class Edited(StrictModel):
+    """A draft as a person changed it so far."""
+    document: WholeDocument
+
+
 def now():
     return datetime.now(timezone.utc)
 
@@ -145,14 +150,43 @@ def read_import(connection, actor, import_id):
 def for_review(engine, actor, view):
     """An import as every reply gives it, with what a person should look at. Working that out can take a second for a
     long recipe, so nothing is locked."""
+    from platform_app import recipe_drawings  # It imports `recipe_pictures`, which imports this module.
+    drawn = {**view, "drawing": recipe_drawings.draw(view["document"], {})}
     if view["state"] != "review":
-        return {**view, "doubts": [], "review_reasons": []}
-    with read_transaction(engine) as connection:
-        checked, earlier = finished(connection, actor, view["id"]), _pasted_before(connection, actor, view["id"])
+        return {**drawn, "doubts": [], "split_lines": {}, "review_reasons": [], "reason_lines": {}}
+    checked, earlier = _looked_up(engine, actor, view)
     found = doubts_of(view, checked)
-    return {**view, "doubts": import_doubts.shown(found, view["original_document"], view["document"]),
-            "review_reasons": import_doubts.reasons(view["document"], view["evidence"], view["source"]["media_type"],
-                                                    earlier=earlier)}
+    return {**drawn, "doubts": import_doubts.shown(found, view["original_document"], view["document"]),
+            "split_lines": import_doubts.split_lines(found, view["document"]), **_reasons_of(view, view["document"], earlier)}
+
+
+def reasons_now(engine, actor, import_id, document):
+    """What still needs a look in a document that a person made of the draft. Nothing is stored.
+
+    Lines are named as `document` names them.
+    """
+    with read_transaction(engine) as connection:
+        view = read_import(connection, actor, import_id)
+    if view["state"] != "review":
+        return {"review_reasons": [], "reason_lines": {}, "doubt_ids": []}
+    checked, earlier = _looked_up(engine, actor, view)
+    edited = normalize(document, view["document"])
+    sent = {line["id"]: own.id for field in import_doubts.FIELDS for line, own in zip(edited[field], getattr(document, field))}
+    told = _reasons_of(view, edited, earlier)
+    held = import_doubts.held(doubts_of(view, checked), view["original_document"], view["document"], edited)
+    return {**told, "reason_lines": {code: [sent[line] for line in lines if sent[line]] for code, lines in told["reason_lines"].items()},
+            "doubt_ids": [doubt.identity for doubt in held]}
+
+
+def _looked_up(engine, actor, view):
+    """The answer of the latest finished local AI check, and whether this source was imported before."""
+    with read_transaction(engine) as connection:
+        return finished(connection, actor, view["id"]), _pasted_before(connection, actor, view["id"])
+
+
+def _reasons_of(view, document, earlier):
+    about = document, view["evidence"], view["source"]["media_type"]
+    return {"review_reasons": import_doubts.reasons(*about, earlier=earlier), "reason_lines": import_doubts.reason_lines(*about)}
 
 
 def doubts_of(view, checked):
@@ -419,9 +453,65 @@ class ImportSource(TypedDict):
     captured_at: str
 
 
+class ShownDoubt(TypedDict):
+    id: str
+    rule: Literal["no_step_uses", "two_foods", "texts_differ", "local_check"]
+    field: Literal["ingredients", "steps"]
+    line_id: str | None
+    more_line_ids: list[str]
+    after_line_id: str | None
+    page_text: str | None
+    data_text: str | None
+    answers: list[import_doubts.Answer]
+
+
+class DrawingWords(TypedDict):
+    dish_type: str
+    color: str
+    ingredients: list[str]
+
+
+class SourceText(TypedDict):
+    locator: int
+    kind: str
+    text: str
+    level: NotRequired[int | None]
+    list: NotRequired[int | None]
+    item: NotRequired[int | None]
+
+
+class SourceRecipe(TypedDict):
+    title: str
+    document: dict[str, Any]
+    locators: NotRequired[list[Any]]
+    conflicts: NotRequired[list[dict[str, Any]]]
+    structured_source: NotRequired[dict[str, Any] | None]
+    two_recipes: NotRequired[bool]
+    lines_missing: NotRequired[bool]
+    perhaps_tools: NotRequired[list[str]]
+    steps_run_together: NotRequired[bool]
+
+
+class ImportEvidence(TypedDict):
+    version: str
+    spans: list[SourceText]
+    ingredients: list[Any]
+    steps: list[Any]
+    unassigned: list[int]
+    warnings: list[str]
+    candidates: NotRequired[list[SourceRecipe]]
+    selected: NotRequired[int]
+    structured_sources: NotRequired[list[Any]]
+    snapshot: NotRequired[str]
+    url_identity: NotRequired[dict[str, Any]]
+    recheck_of: NotRequired[str]
+    refresh_of: NotRequired[str]
+    regeneration: NotRequired[dict[str, Any]]
+
+
 class CapturedImport(TypedDict):
     id: str
-    state: Literal["review", "approved"]
+    state: Literal["review", "approved", "rejected"]
     draft_id: str
     recipe_id: str | None
     recipe_removed: bool
@@ -429,10 +519,19 @@ class CapturedImport(TypedDict):
     original_document: dict[str, Any]
     original_revision: str
     source: ImportSource
-    evidence: dict[str, Any]
-    doubts: list[dict[str, Any]]
+    evidence: ImportEvidence
+    drawing: DrawingWords | None
+    doubts: list[ShownDoubt]
+    split_lines: Annotated[dict[str, list[str] | None], Field(description="By the ID of a doubt about several foods.")]
     review_reasons: list[str]
+    reason_lines: Annotated[dict[str, list[str]], Field(description="The IDs of the lines that a reason is about.")]
     unmatched_food_count: NotRequired[int]
+
+
+class ReasonsNow(TypedDict):
+    review_reasons: list[str]
+    reason_lines: dict[str, list[str]]
+    doubt_ids: Annotated[list[str], Field(description="The doubts of the saved draft that still hold.")]
 
 
 def list_imports(connection, actor):
