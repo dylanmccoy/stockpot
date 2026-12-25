@@ -4084,6 +4084,26 @@ export interface components {
             /** Run Id */
             run_id: string;
         };
+        /** AppliedAnswer */
+        AppliedAnswer: {
+            /** Attempt */
+            attempt: number;
+            /** Graph */
+            graph: {
+                [key: string]: unknown;
+            };
+            /** Input Version */
+            input_version: number;
+            /** Job Id */
+            job_id: string;
+            requested: components["schemas"]["AskedOf"];
+            /** Source Digest */
+            source_digest: string;
+            /** Versions */
+            versions: {
+                [key: string]: string;
+            };
+        };
         /** Approve */
         Approve: {
             /** Base Revision */
@@ -4135,6 +4155,18 @@ export interface components {
             terms: components["schemas"]["ApprovedTerm"][];
             /** Unresolved */
             unresolved: string[];
+        };
+        /**
+         * AskedOf
+         * @description `automatic` marks a request that the app made by itself.
+         */
+        AskedOf: {
+            /** Automatic */
+            automatic?: boolean;
+            /** Model Policy */
+            model_policy: string;
+            /** Priority */
+            priority: number;
         };
         /** AssignFamily */
         AssignFamily: {
@@ -4484,6 +4516,18 @@ export interface components {
             state: "review" | "approved" | "rejected";
             /** Unmatched Food Count */
             unmatched_food_count?: number;
+        };
+        /** CarriedPart */
+        CarriedPart: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "action" | "allocation" | "passage";
+            /** Label */
+            label: string;
         };
         /** CaseChange */
         CaseChange: {
@@ -5509,6 +5553,53 @@ export interface components {
             /** Widths */
             widths: {
                 [key: string]: number;
+            };
+        };
+        /**
+         * DiagramMaker
+         * @description Whether a new draft of the recipe could be sent to the model, and why not.
+         */
+        DiagramMaker: {
+            /** Configured */
+            configured: boolean;
+            /** Reason */
+            reason: string | null;
+            worker: components["schemas"]["WorkerSeen"];
+        };
+        /** DiagramRequest */
+        DiagramRequest: {
+            /** Attempt */
+            attempt: number;
+            /** Cancelling */
+            cancelling: boolean;
+            /** Done */
+            done: boolean;
+            execution: components["schemas"]["QueueReport"] | null;
+            /** Input Version */
+            input_version: number;
+            /** Job Id */
+            job_id: string;
+            /** Outcome */
+            outcome: ("applied" | "abstained") | null;
+            /** Problem */
+            problem: string | null;
+            /** Provider Status */
+            provider_status: string | null;
+            /** Reason */
+            reason: string | null;
+            requested: components["schemas"]["AskedOf"] | null;
+            /** Retries Left */
+            retries_left: number;
+            /** Source Digest */
+            source_digest: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "sending" | "submitted" | "uncertain" | "needs_attention" | "complete" | "failed" | "cancelled" | "superseded";
+            /** Versions */
+            versions: {
+                [key: string]: string;
             };
         };
         /** DinnerIdea */
@@ -7265,6 +7356,31 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** ListedReview */
+        ListedReview: {
+            /** Answer Ready */
+            answer_ready: boolean;
+            /** Base Revision */
+            base_revision: string;
+            /** Doubt Count */
+            doubt_count: number | null;
+            /** Id */
+            id: string;
+            /** Origin Engineering Conversion Id */
+            origin_engineering_conversion_id: string | null;
+            provenance: components["schemas"]["ReviewOrigin"];
+            /** Recipe Id */
+            recipe_id: string;
+            /** Stale */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved" | "rejected" | "cancelled";
+            /** Version */
+            version: number;
+        };
         /** ListedRun */
         ListedRun: {
             /** Baseline */
@@ -7350,6 +7466,15 @@ export interface components {
             baseline_only: number[];
             /** Model Only */
             model_only: number[];
+        };
+        /** MarkedPassage */
+        MarkedPassage: {
+            /** Ingredient Id */
+            ingredient_id: string;
+            /** Line Id */
+            line_id: string;
+            /** Text */
+            text: string;
         };
         /**
          * MealPreview
@@ -8503,6 +8628,25 @@ export interface components {
             /** Workflow */
             workflow: string | null;
         };
+        /** QueueReport */
+        QueueReport: {
+            /** Compute Seconds */
+            compute_seconds: number | null;
+            /** Executed Model */
+            executed_model: null;
+            /** Fingerprint */
+            fingerprint: string | null;
+            /** Model Revision */
+            model_revision: string | null;
+            /** Queue Seconds */
+            queue_seconds: number | null;
+            /** Reported Model */
+            reported_model: string | null;
+            /** Runtime Build */
+            runtime_build: string | null;
+            /** Sha256 */
+            sha256: string | null;
+        };
         /** QueueWorker */
         QueueWorker: {
             /** Alive */
@@ -8631,6 +8775,60 @@ export interface components {
             id: string | null;
             /** Optional */
             optional: boolean;
+        };
+        /** ReadReview */
+        ReadReview: {
+            /** Allocations */
+            allocations: components["schemas"]["ReviewShare"][];
+            /** Answer Ready */
+            answer_ready: boolean;
+            /** Applied Revision */
+            applied_revision: string | null;
+            /** Base Revision */
+            base_revision: string;
+            /** Blockers */
+            blockers: string[];
+            /** Conflicts */
+            conflicts: components["schemas"]["ReviewConflict"][];
+            /** Current Revision */
+            current_revision: string;
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Doubt Count */
+            doubt_count: number | null;
+            /** Exchange Id */
+            exchange_id: string | null;
+            generated: components["schemas"]["AppliedAnswer"] | null;
+            generation: components["schemas"]["DiagramRequest"] | null;
+            /** Id */
+            id: string;
+            local: components["schemas"]["ReviewQueue"];
+            /** Origin Engineering Conversion Id */
+            origin_engineering_conversion_id: string | null;
+            /** Passages */
+            passages: components["schemas"]["MarkedPassage"][];
+            provenance: components["schemas"]["ReviewOrigin"];
+            /** Recipe Id */
+            recipe_id: string;
+            /** Source */
+            source: {
+                [key: string]: unknown;
+            };
+            /** Stale */
+            stale: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved" | "rejected" | "cancelled";
+            /** Unlinked Components */
+            unlinked_components: components["schemas"]["UnlinkedUse"][];
+            /** Version */
+            version: number;
+            /** Warnings */
+            warnings: components["schemas"]["ReviewWarning"][];
         };
         /** ReadTimer */
         ReadTimer: {
@@ -9220,6 +9418,132 @@ export interface components {
             operation_id: string;
             /** Term */
             term: number;
+        };
+        /**
+         * ReviewConflict
+         * @description What a transfer or a later answer could not settle. `id` starts with `kind`, or with `generated:`.
+         */
+        ReviewConflict: {
+            /** Beside */
+            beside?: boolean;
+            /** Current */
+            current: unknown;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "action" | "allocation" | "passage";
+            /** Label */
+            label: string;
+            /** Previous */
+            previous: unknown;
+            /** Reason */
+            reason: string;
+            /** Resolution */
+            resolution: ("repaired" | "discarded") | null;
+        };
+        /** ReviewList */
+        ReviewList: {
+            /** Engineering Conversions */
+            engineering_conversions: components["schemas"]["ListedReview"][];
+            local: components["schemas"]["DiagramMaker"];
+        };
+        /**
+         * ReviewOrigin
+         * @description Where a draft came from. The later parts depend on how it was opened and on the source of its recipe.
+         */
+        ReviewOrigin: {
+            /** Approved Revision */
+            approved_revision?: string | null;
+            /** Attribution */
+            attribution?: string | null;
+            /** Automatic */
+            automatic?: boolean;
+            /** Captured At */
+            captured_at?: string;
+            /** Exchange Id */
+            exchange_id?: string;
+            /** Image Digest */
+            image_digest?: string;
+            /** Import Method */
+            import_method?: string;
+            /**
+             * Method
+             * @enum {string}
+             */
+            method: "manual" | "automatic" | "manual_exchange" | "transfer";
+            /** Origin */
+            origin?: string | null;
+            /** Origin Engineering Conversion Id */
+            origin_engineering_conversion_id?: string;
+            /** Prompt Sha256 */
+            prompt_sha256?: string;
+            /** Prompt Version */
+            prompt_version?: string;
+            /** Response Digest */
+            response_digest?: string;
+            /** Revision Number */
+            revision_number: number;
+            /** Source Image Id */
+            source_image_id?: string;
+            /** Source Import Id */
+            source_import_id?: string;
+            /** Source Revision Id */
+            source_revision_id: string;
+            /** Transcript Id */
+            transcript_id?: string;
+            /** Transcript Version */
+            transcript_version?: number | null;
+        };
+        /**
+         * ReviewQueue
+         * @description Whether this draft could be sent now, and why not.
+         */
+        ReviewQueue: {
+            /** Can Generate */
+            can_generate: boolean;
+            /** Configured */
+            configured: boolean;
+            /** Destination */
+            destination: string | null;
+            /** Reason */
+            reason: string | null;
+            worker: components["schemas"]["WorkerSeen"];
+        };
+        /** ReviewShare */
+        ReviewShare: {
+            /** Action Id */
+            action_id: string;
+            /** Quantity */
+            quantity: string | null;
+            /** Remainder */
+            remainder: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "ingredient" | "output";
+            /** Source Id */
+            source_id: string;
+        };
+        /**
+         * ReviewWarning
+         * @description `field` says where, such as `actions.<id>.inputs.0`.
+         */
+        ReviewWarning: {
+            /** Field */
+            field: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "reading" | "allocation" | "dependency" | "duration" | "yield";
+            /** Message */
+            message: string;
+            /** Subject */
+            subject: string;
         };
         /** ReviewableLine */
         ReviewableLine: {
@@ -10826,6 +11150,27 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** TransferComparison */
+        TransferComparison: {
+            /** Conflicts */
+            conflicts: components["schemas"]["ReviewConflict"][];
+            /** Corrected */
+            corrected: {
+                [key: string]: unknown;
+            };
+            /** Latest */
+            latest: {
+                [key: string]: unknown;
+            };
+            /** Matches */
+            matches: components["schemas"]["CarriedPart"][];
+            /** Preview Digest */
+            preview_digest: string;
+            /** Source */
+            source: {
+                [key: string]: unknown;
+            };
+        };
         /** TransferPreview */
         TransferPreview: {
             /** Target Revision */
@@ -10892,6 +11237,13 @@ export interface components {
             id: string;
             /** State */
             state: string;
+        };
+        /** UnlinkedUse */
+        UnlinkedUse: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
         };
         /** UnmeasuredTopic */
         UnmeasuredTopic: {
@@ -11097,6 +11449,11 @@ export interface components {
                 [key: string]: string;
             };
             worker: components["schemas"]["AiWorker"];
+        };
+        /** WorkerSeen */
+        WorkerSeen: {
+            /** Alive */
+            alive: boolean;
         };
         /** WorkerStatus */
         WorkerStatus: {
@@ -13833,7 +14190,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
@@ -13870,7 +14227,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
@@ -13907,7 +14264,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
@@ -13981,7 +14338,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
@@ -14018,7 +14375,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
@@ -14055,7 +14412,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
@@ -14092,7 +14449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
@@ -14129,7 +14486,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
@@ -14166,7 +14523,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TransferComparison"];
                 };
             };
             /** @description Validation Error */
@@ -19415,7 +19772,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReviewList"];
                 };
             };
             /** @description Validation Error */
@@ -19452,7 +19809,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ReadReview"];
                 };
             };
             /** @description Validation Error */
