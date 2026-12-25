@@ -37,6 +37,7 @@ FIELDS = {
 LINES = {"ingredients": ("ingredients", "ingredient_groups"), "steps": ("steps", "instruction_groups")}
 LIST_KEYS = {"ingredient_groups", "ingredients", "instruction_groups", "steps"}
 CONVENTIONS = {"us_customary": "US customary", "metric": "Metric", "uk": "UK imperial"}
+UNMEASURED = {"to_taste": "to taste", "as_needed": "as needed"}
 DEFAULTS = {"unchanged": "household", "household": "household", "same": "household",
             "incoming": "incoming", "conflict": None}
 
@@ -152,13 +153,22 @@ def display(document, field):
     return [str(value)]
 
 
+def _amount(amount) -> str:
+    """A measured amount. A counted food, such as 2 eggs, has no unit that a cook would say."""
+    if amount.get("sum"):
+        return " + ".join(map(_amount, amount["sum"]))
+    count = amount.get("value") or "–".join(filter(None, (amount.get("min"), amount.get("max"))))
+    unit = amount.get("unit") if count and amount.get("unit") != "unit" else None
+    return " ".join(filter(None, (amount.get("approximate") and count and "about", count, unit)))
+
+
 def _reading(line):
     """The foods and amounts that a person settled for a line, in words."""
     needs = (line.get("interpretation") or {}).get("requirements") or []
 
     def taken(choice):
         amount = choice.get("amount") or {}
-        return " ".join(filter(None, (amount.get("value"), amount.get("value") and amount.get("unit"), choice["food"])))
+        return " ".join(filter(None, (_amount(amount), choice["food"], UNMEASURED.get(amount.get("kind", "")))))
 
     return " and ".join(" or ".join(map(taken, need["choices"])) for need in needs)
 

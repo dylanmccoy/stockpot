@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, test } from "vitest";
+import { afterEach, expect, it, test, vi } from "vitest";
 import type { Document, Recipe, Reply } from "./api";
 import { App } from "./App";
 import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
@@ -157,6 +157,14 @@ it.each([
       after: line("3 cans beans", { interpretation: orange("Beans", "720") }),
     },
     "“3 cans beans” is now read as 720 g Beans",
+  ],
+  [
+    {
+      ...{ kind: "replaced", field: "ingredients" },
+      before: line("some eggs", { interpretation: orange("Egg", "2", "unit") }),
+      after: line("some eggs", { interpretation: orange("Egg", "3", "unit") }),
+    },
+    "“some eggs” is now read as 3 Egg",
   ],
   [
     {
@@ -660,6 +668,25 @@ test("the history of a recipe that is gone", async () => {
   await screen.findByText("This recipe is gone already.");
   await press("Open Recipes");
   await waitFor(() => expect(address()).toBe("/recipes"));
+});
+
+test("a variant may use the recipe too", async () => {
+  const problems = vi.spyOn(console, "error");
+  await open({
+    ...archived,
+    "POST /recipes/r/purge/preview": preview(
+      {
+        variants: ["s"],
+        dependent_recipes: [{ id: "s", title: "Stew", current: true }],
+      },
+      "Something needs it",
+    ),
+  });
+  expect(await within(removal()).findByText(/^The variant/)).toBeVisible();
+  expect(within(removal()).getByText(/links to it/)).toBeVisible();
+  // React reports two items with one key.
+  expect(problems).not.toHaveBeenCalled();
+  problems.mockRestore();
 });
 
 test("a saved plan may be of a recipe that uses this one", async () => {

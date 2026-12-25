@@ -240,9 +240,9 @@ def test_a_web_page_check_names_what_differs_behind_the_same_words(world):
 def test_each_detail_of_a_line_has_words():
     from platform_app.refresh import compare
 
-    def reading(food, value="2", kind="measured", **extra):
+    def reading(food, automatic=False, **amount):
         return {"requirements": [{"id": "r", "choices": [
-            {"id": "c", "food": food, "amount": {"kind": kind, "value": value, "unit": "g"}}]}], **extra}
+            {"id": "c", "food": food, "amount": {"kind": "measured", **amount}}]}], "automatic": automatic}
 
     def words(**mine):
         document = {"title": "Cake", "steps": [], "ingredients": [{"id": "i", "text": "2 onions", **mine}],
@@ -253,10 +253,19 @@ def test_each_detail_of_a_line_has_words():
         return lines["incoming"][0], lines["household"][0]
 
     assert words(group="g") == ("2 onions (under no heading)", "2 onions (under “Sauce”)")
-    assert words(interpretation=reading("Yellow onion")) == ("2 onions (no food chosen)", "2 onions (read as 2 g Yellow onion)")
-    assert words(interpretation=reading("Salt", None, "to_taste")) == ("2 onions (no food chosen)", "2 onions (read as Salt)")
+    for food, amount, said in (
+        ("Yellow onion", {"value": "2", "unit": "g"}, "2 g Yellow onion"),
+        ("Egg", {"value": "2", "unit": "unit"}, "2 Egg"),
+        ("Milk", {"min": "3", "max": "4", "unit": "cup"}, "3–4 cup Milk"),
+        ("Milk", {"value": "3", "unit": "cup", "approximate": True}, "about 3 cup Milk"),
+        ("Milk", {"sum": [{"value": "1", "unit": "cup"}, {"value": "2", "unit": "tbsp"}]}, "1 cup + 2 tbsp Milk"),
+        ("Salt", {"kind": "to_taste"}, "Salt to taste"),
+        ("Salt", {"kind": "as_needed"}, "Salt as needed"),
+        ("Salt", {"kind": "unspecified"}, "Salt"),
+    ):
+        assert words(interpretation=reading(food, **amount)) == ("2 onions (no food chosen)", f"2 onions (read as {said})")
     # What the app matched by itself is nobody's edit.
-    assert words(interpretation=reading("Onion", automatic=True)) == ("2 onions", "2 onions")
+    assert words(interpretation=reading("Onion", automatic=True, value="2")) == ("2 onions", "2 onions")
 
 
 def test_every_reason_to_refuse_is_in_the_preview():

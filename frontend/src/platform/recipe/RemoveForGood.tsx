@@ -334,7 +334,7 @@ function InTheWay({
       </>
     ),
     ...data.variants.map((id) => (
-      <Fragment key={id}>
+      <Fragment key={"variant " + id}>
         The variant{" "}
         <InlineLink to={recipePage(id)}>
           {related.find((each) => each.id === id)?.title ?? "of this recipe"}
@@ -343,14 +343,14 @@ function InTheWay({
       </Fragment>
     )),
     ...(data.dependent_recipes ?? []).map(({ id, title: name, current }) => (
-      <Fragment key={id}>
+      <Fragment key={"uses " + id}>
         <InlineLink to={recipePage(id)}>{name}</InlineLink>{" "}
         {current ? "links to it" : "linked to it in an earlier version"}. Its
         history needs this recipe, so it has to be removed for good first.
       </Fragment>
     )),
     ...(data.dependent_meals ?? []).map(({ id, name }) => (
-      <Fragment key={id}>
+      <Fragment key={"meal " + id}>
         The saved meal{" "}
         <InlineLink to={"/meals/" + encodeURIComponent(id)}>{name}</InlineLink>.
         Change or delete it in Meals.
@@ -367,7 +367,12 @@ function InTheWay({
       </>
     ),
     ...(data.grocery_lists ?? []).map((list) => (
-      <OldList key={list.id} list={list} title={title} onChanged={onChanged} />
+      <OldList
+        key={"list " + list.id}
+        list={list}
+        title={title}
+        onChanged={onChanged}
+      />
     )),
     others > 0 && (
       <>
