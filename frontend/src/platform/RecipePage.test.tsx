@@ -1,7 +1,14 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RequestError, type Recipe, type StepDetails } from "./api";
+import { drawnBy, listOf, reviewOf } from "./diagramCheck/review.fixture";
 import { renderPanel, scripted } from "./fakeServer";
 import {
   dishOf,
@@ -944,4 +951,106 @@ test("Recipe and Diagram switch in place and save nothing", async () => {
   await user.click(tab("Recipe"));
   expect(words("Ingredients")).toHaveLength(2);
   expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
+});
+
+test("the line about a diagram", async () => {
+  const ready = reviewOf();
+  let list = listOf([ready]);
+  const onCheckDiagram = vi.fn();
+  const serveList = () => {
+    world.answer = ({ path }) =>
+      path === "/recipes/r1/engineering-conversions" ? list : undefined;
+  };
+  serveList();
+  const words = "A diagram is ready to check";
+  const { user, again, unmount } = await open({ onCheckDiagram });
+  // Above both tabs.
+  const line = screen.getByText(words);
+  expect(
+    line.compareDocumentPosition(screen.getByRole("tabpanel")) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  await user.click(tab("Diagram"));
+  expect(screen.getByText(words)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Make a diagram" })).toBeNull();
+  await user.click(button("Check it"));
+  expect(onCheckDiagram).toHaveBeenCalledWith("d1");
+  again({ kitchen: true, onCheckDiagram });
+  expect(screen.queryByText(words)).toBeNull();
+  unmount();
+  // A draft that a transfer opened has no answer of its own.
+  list = listOf([
+    reviewOf({ id: "d3", answer_ready: false }),
+    reviewOf({
+      ...{ id: "d2", answer_ready: false, stale: true },
+      origin_engineering_conversion_id: "d0",
+    }),
+    ready,
+  ]);
+  const stale = await open({ onCheckDiagram });
+  expect(
+    screen.getByText("The recipe changed after someone worked on its diagram"),
+  ).toBeVisible();
+  await stale.user.click(button("Look at it"));
+  expect(onCheckDiagram).toHaveBeenLastCalledWith("d2");
+  stale.unmount();
+  world.recipe = toast({ archived: true });
+  await open();
+  expect(screen.queryByRole("button", { name: "Look at it" })).toBeNull();
+});
+
+test("without the list of diagrams only the Diagram tab says so", async () => {
+  world.answer = ({ path }) => {
+    if (path === "/recipes/r1/engineering-conversions")
+      throw new RequestError("Out of order", 500);
+  };
+  const { user, unmount } = await open();
+  expect(screen.queryByText("Out of order")).toBeNull();
+  await user.click(tab("Diagram"));
+  expect(screen.getByText("Out of order")).toBeVisible();
+  unmount();
+  // Also below a diagram that the recipe has, where it moves nothing.
+  world.recipe.document.engineering = drawnBy().engineering;
+  world.recipe.document.ingredients = drawnBy().ingredients;
+  world.recipe.document.steps = drawnBy().steps;
+  world.recipe.document.engineering!.complete = true;
+  renderPanel(
+    recipePage({ recipe: world.recipe, onDiagram: true }),
+    undefined,
+    "chef",
+  );
+  expect(await screen.findByText("Out of order")).toBeVisible();
+  expect(screen.getByRole("article", { name: "Melt" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Make a diagram" })).toBeNull();
+});
+
+test("a recipe opens on the diagram that was just accepted", async () => {
+  world.recipe.document.engineering = drawnBy([]).engineering;
+  world.recipe.document.engineering!.complete = true;
+  const { user } = await open({ onDiagram: true });
+  expect(tab("Diagram")).toHaveAttribute("aria-selected", "true");
+  await user.click(tab("Recipe"));
+  expect(tab("Recipe")).toHaveAttribute("aria-selected", "true");
+});
+
+test("a line that comes late waits for a press on a tab", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    world.answer = ({ path }) =>
+      path === "/recipes/r1/engineering-conversions"
+        ? listOf([reviewOf()])
+        : undefined;
+    const list = hold(({ path }) => path.endsWith("/engineering-conversions"));
+    const words = "A diagram is ready to check";
+    renderPanel(recipePage({ recipe: world.recipe }), undefined, "chef");
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    await list.send(0);
+    expect(screen.queryByText(words)).toBeNull();
+    fireEvent.click(tab("Diagram"));
+    expect(await screen.findByText(words)).toBeVisible();
+    fireEvent.click(tab("Recipe"));
+    expect(screen.getByText(words)).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
