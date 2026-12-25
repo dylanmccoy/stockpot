@@ -163,6 +163,13 @@ class Stocked:
             self._modes[food_id] = self.tracking.choose(food_id)["value"]
         return self._modes[food_id]
 
+    def holds(self, food_id):
+        """Whether there certainly is some of a food, by the way it is tracked now."""
+        known = [row for row in self.balances.get(food_id, ()) if not row["stale"]]
+        if self.mode(food_id) == "presence":
+            return any(row["value"] in ("low", *stock.ON_HAND) for row in known if row["unit"] == "presence")
+        return self.mode(food_id) == "quantity" and any(F(row["value"]) > 0 for row in known if row["unit"] != "presence")
+
     def less(self, taken):
         """The same stock without these amounts, by balance. None may be more than there is."""
         balances = {**self.balances}
