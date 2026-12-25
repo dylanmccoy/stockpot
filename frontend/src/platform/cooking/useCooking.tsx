@@ -183,7 +183,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           setSaid((all) => ({
             ...all,
             [without[0].recipe]:
-              `“${without[0].timer}” was not started. Someone else started this cook.`,
+              `“${without[0].timer}” is not running. Tap the time again to start it.`,
           }));
       }
       return found;

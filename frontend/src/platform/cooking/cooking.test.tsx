@@ -180,7 +180,7 @@ test("a cook of someone else does not answer for a timer", async () => {
   await pass(3.1);
   expect(page()).not.toHaveTextContent(QUESTION);
   expect(page()).toHaveTextContent(
-    "“Cook onion” was not started. Someone else started this cook.",
+    "“Cook onion” is not running. Tap the time again to start it.",
   );
   expect(sent()).toHaveLength(1);
 });

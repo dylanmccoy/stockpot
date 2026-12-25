@@ -104,6 +104,7 @@ function useEndedElsewhere(recipeId: string, cook: Cook | null) {
   }, [cook, cooks, dropped, read, recipeId, say, tell]);
 }
 
+const RETRY_MS = 5000;
 /**
  * Whether the recipe on the page is the newest one, for a cook of another revision. A page that was
  * left open can be the old one itself, and then it is read again. Null until that is known.
@@ -118,24 +119,28 @@ function useNewest(
   const about =
     cooked && cooked !== revision_id ? `${cooked} ${revision_id}` : null;
   const [answer, setAnswer] = useState<string | null>(null);
+  const [tries, setTries] = useState(0);
   const latest = useRef(reload);
   latest.current = reload;
   useEffect(() => {
     if (!about) return;
     let current = true;
+    let again: ReturnType<typeof setTimeout>;
     read<Recipe>("/recipes/" + encodeURIComponent(id)).then(
       (now) => {
         if (!now || !current) return;
         if (now.revision_id !== revision_id) latest.current();
         else setAnswer(about);
       },
-      // The next cook or visit asks again. Until then nothing is said about it.
-      () => undefined,
+      () => {
+        if (current) again = setTimeout(() => setTries((n) => n + 1), RETRY_MS);
+      },
     );
     return () => {
       current = false;
+      clearTimeout(again);
     };
-  }, [read, id, revision_id, about]);
+  }, [read, id, revision_id, about, tries]);
   return !about || answer === about || null;
 }
 
