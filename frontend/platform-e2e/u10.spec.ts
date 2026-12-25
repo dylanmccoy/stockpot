@@ -602,6 +602,33 @@ test.describe("on a phone", () => {
       await inOrder(message, page.locator("[data-cook-bar]"));
     });
 
+  test("beside the editor with 200% text", async ({ page }) => {
+    const [, , newest] = await busyStove(page);
+    await open(page, newest);
+    await fromMenu(page, "Edit recipe", tap);
+    const save = page.locator("[data-top-bar]");
+    await expect(save).toBeVisible();
+    await expect(rows(page)).toHaveCount(3);
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty("font-size", "200%"),
+    );
+    // The field in use shows between what stays at the top and at the bottom.
+    const field = page.getByRole("textbox", { name: "Step 1", exact: true });
+    await field.focus();
+    await expect(async () => {
+      const [top, at, below] = await Promise.all(
+        [save, field, bar(page)].map((part) => part.boundingBox()),
+      );
+      const ends = (box: typeof top) => box!.y + box!.height;
+      expect(below!.y - ends(top)).toBeGreaterThan(100);
+      expect(ends(at)).toBeGreaterThan(ends(top) + 40);
+      expect(at!.y).toBeLessThan(below!.y - 40);
+    }).toPass({ timeout: 10_000 });
+    await expect(
+      page.getByRole("navigation", { name: "Pages" }),
+    ).toBeInViewport({ ratio: 1 });
+  });
+
   test("by touch", async ({ page }) => journey(page, tap));
 });
 
