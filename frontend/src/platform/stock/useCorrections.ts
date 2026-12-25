@@ -99,6 +99,42 @@ function saved({ saves, food }: Change, all: Entries) {
   return edited(all, food, next);
 }
 
+/**
+ * The entries of a food whose change was refused. The last press is what stays, also one that
+ * filled nothing in, such as “None left”.
+ */
+function refusedIn(all: Entries, change: Change, conflict: boolean): Entries {
+  const { food, body, saves } = change;
+  const entry = all[food] as Entry | undefined;
+  const { version } = body;
+  const place = placeOfBody(change);
+  const next: Partial<Entry> = { change: undefined };
+  if (conflict && saves.kind !== "undo") next.refused = seenAs(place, version);
+  if (saves.kind === "level") next.level = { value: saves.value, version };
+  if (saves.kind === "typed")
+    next.typed = {
+      ...entry?.typed,
+      [saves.key]: { ...place, value: String(body.amount), version },
+    };
+  if (saves.kind === "exact" && !entry?.exact && !isPart(change))
+    next.exact = {
+      version,
+      fields: {
+        ...place,
+        action: body.action as Exact["action"],
+        amount: String(body.amount ?? ""),
+        size: "",
+        level: String(body.presence ?? ""),
+        estimated: !!body.estimated,
+        reason: String(body.reason ?? ""),
+      },
+    };
+  return edited(all, food, next);
+}
+
+/** Whether it sets a part of a package, which one press does without a field. */
+const isPart = ({ body }: Change) => "fraction" in body;
+
 export const NOT_UNDONE =
   "was not undone, because its stock was changed, counted or merged since. Set a new level or amount to put it right.";
 
@@ -152,10 +188,17 @@ export function useCorrections(
   const send = useCallback(
     async (change: Change) => {
       const { food, name, path, body, saves } = change;
-      if (underWay.current.has(food)) return;
-      const before = latest()[food]?.change;
+      const keeps = () => latest()[food]?.change?.body.operation_id;
       // Another one of this food has to be settled first.
-      if (before && before.body.operation_id !== body.operation_id) return;
+      if (keeps() && keeps() !== body.operation_id) {
+        if (saves.kind === "undo")
+          say(
+            `${name} was not undone yet, because another change of it has no answer.`,
+            () => void (stockPage.current?.send ?? send)(change),
+          );
+        return;
+      }
+      if (underWay.current.has(food)) return;
       underWay.current.add(food);
       setSending(new Set(underWay.current));
       tell(food, "");
@@ -165,11 +208,10 @@ export function useCorrections(
         await write<Reply<"StockChanged">>(path, "POST", body, (found) => {
           if (owner !== tabToken()) return;
           reply = found;
-          // A second visit of the page can have sent the same.
-          const first = latest()[food]?.change?.body.operation_id;
+          // Another visit of the page sent the same and was answered. What is kept is newer.
+          if (keeps() !== body.operation_id) return;
           // Also after the page was left.
           keep((all) => saved(change, all));
-          if (first !== body.operation_id) return;
           const undo: Change = {
             food,
             name,
@@ -218,21 +260,18 @@ export function useCorrections(
           if (e instanceof RequestError) tell(food, sentence(errorText(e)));
           return;
         }
-        const why = whyRefused(e);
-        keep((all) => {
-          const entry = all[food];
-          const next: Partial<Entry> = { change: undefined };
-          if (why?.code === "stock_changed" && saves.kind !== "undo")
-            next.refused = seenAs(placeOfBody(change), body.version);
-          if (saves.kind === "level" && !entry?.level)
-            next.level = { value: saves.value, version: body.version };
-          return edited(all, food, { ...entry, ...next });
-        });
+        if (keeps() !== body.operation_id) return;
+        const conflict = whyRefused(e)?.code === "stock_changed";
+        keep((all) => refusedIn(all, change, conflict));
         refresh();
         if (saves.kind === "undo") say(`${name} ${NOT_UNDONE}`);
         // Its stock or its tracking can be another by now.
         await again();
-        if (saves.kind === "undo" || why?.code === "stock_changed") return;
+        if (conflict && isPart(change) && !latest()[food]?.exact)
+          say(
+            `Nothing was saved for ${name}, because its stock was changed meanwhile.`,
+          );
+        if (saves.kind === "undo" || conflict) return;
         const mode = foods.current?.find(({ id }) => id === food)?.mode;
         const sentFor =
           placeOfBody(change).unit === "presence" ? "presence" : "quantity";
@@ -246,7 +285,7 @@ export function useCorrections(
         underWay.current.delete(food);
         setSending(new Set(underWay.current));
         if (stockPage.current && stockPage.current.send !== send)
-          stockPage.current.look();
+          stockPage.current.look([food]);
       }
     },
     [
@@ -266,9 +305,10 @@ export function useCorrections(
   useEffect(() => {
     const page = {
       send,
-      look: () => {
+      look: (foods: string[]) => {
         refresh();
         void again();
+        changed.current(foods);
       },
     };
     stockPage.current = page;

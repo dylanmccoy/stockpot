@@ -13,7 +13,15 @@ import {
 } from "./fixtures";
 import { housemate, said } from "./shopping";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
-import { change, cookedUp, counted, dinner, kept, level } from "./pantry";
+import {
+  change,
+  cookedUp,
+  counted,
+  dinner,
+  historyLine,
+  kept,
+  level,
+} from "./pantry";
 
 type Act = (control: Locator) => Promise<void>;
 const SOY = "food:soy-sauce";
@@ -383,12 +391,19 @@ test("offline", async ({ page, context }) => {
 });
 
 test("no ID in chef mode", async ({ page }) => {
-  await openStock(page, () => household(page));
+  await openStock(page, async () => {
+    await household(page);
+    // A cook writes its ID in the history.
+    await cookedUp(
+      page,
+      await dinner(page, "Omelette", 0, [EGG, "egg", "1", "unit"]),
+    );
+  });
   await expect(soon(page, "Egg")).toBeVisible();
   await row(page, "Egg").click();
   for (const part of ["Exact change", "History", "How it is tracked"])
     await page.getByText(part, { exact: true }).click();
-  await expect(page.getByRole("list", { name: /^History of/ })).toBeVisible();
+  await expect(historyLine(page, / · Cook$/)).toBeVisible();
   // The person of this test has a name that looks like an ID.
   const words = (await page.locator("main").innerText()).replace(
     /fixture_[0-9a-f-]+/g,

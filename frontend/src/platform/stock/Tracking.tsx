@@ -47,25 +47,27 @@ function useTracking(onTracked: Tracked) {
   };
   const save = async (asked: Asked, shown: Preview) => {
     try {
-      const done = await write("/stock/settings", "POST", {
-        ...asked,
-        preview_digest: shown.preview_digest,
-      });
-      if (!done) return;
+      await write(
+        "/stock/settings",
+        "POST",
+        { ...asked, preview_digest: shown.preview_digest },
+        // Also once this is closed, because the page shows it too.
+        () => {
+          setPreview(null);
+          onTracked(
+            shown.affected
+              .filter(({ mode, next_mode }) => mode !== next_mode)
+              .map(({ id }) => id),
+          );
+        },
+      );
     } catch (e) {
       if (!whyRefused(e)?.stale) throw e;
       await look(asked);
       setNotice(
         "Something changed meanwhile, so nothing was saved. Look again.",
       );
-      return;
     }
-    setPreview(null);
-    onTracked(
-      shown.affected
-        .filter(({ mode, next_mode }) => mode !== next_mode)
-        .map(({ id }) => id),
-    );
   };
   const act = (action: () => Promise<unknown>) =>
     run(async () => {

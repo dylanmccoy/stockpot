@@ -20,6 +20,7 @@ import { useStock, type Kind } from "../stock/useStock";
 import { isListed, type StockedFood } from "../stock/words";
 import { drawInPlace } from "../steadyPage";
 import { usePageTitle } from "./address";
+import { useVisit } from "./visit";
 
 const ALL = "";
 const OTHER = "other";
@@ -100,6 +101,7 @@ export function Stock() {
   const { check } = buying;
   const corrections = useCorrections(stock, (changed) => void check(changed));
   const { entries, sending } = corrections;
+  const { stockPage } = useVisit();
 
   const search = typed.trim();
   const { total, chips } = useKinds(foods, kinds);
@@ -165,10 +167,8 @@ export function Stock() {
   };
   const adding = useNewFood(openFound);
 
-  const onTracked = (changed: string[]) => {
-    void again();
-    void check(changed);
-  };
+  // The page that is open by then, which can be a later visit.
+  const onTracked = (changed: string[]) => stockPage.current?.look(changed);
   const notes = Object.fromEntries(
     Object.entries(entries).map(([id, entry]) => [
       id,
@@ -211,7 +211,12 @@ export function Stock() {
       </Band>
       <div ref={room} />
       <div className="mx-auto grid max-w-page gap-6 px-4 py-5 md:px-6">
-        <Unsaved corrections={corrections} open={open} onOpen={show} />
+        <Unsaved
+          corrections={corrections}
+          open={openFood?.id ?? null}
+          isGone={(id) => !!foods && !byId.has(id)}
+          onOpen={show}
+        />
         {kinds && <NewFoodForm adding={adding} kinds={kinds} />}
         <BuySoon buying={buying} hidden={!!search} />
         <section aria-labelledby="everything" className="grid gap-3">

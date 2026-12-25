@@ -9,6 +9,8 @@ import { unitName } from "./units";
 export const entryNote = ({ change }: Entry, sending: boolean) =>
   change ? (sending ? "Saving…" : "Not certain") : "Not saved";
 
+const NOTHING = { level: undefined, typed: undefined, exact: undefined };
+
 function keptWords({ change, level, typed, exact }: Entry) {
   if (change) return "sent, but no answer came";
   const chosen = [
@@ -25,12 +27,15 @@ function keptWords({ change, level, typed, exact }: Entry) {
 
 /** What this tab still keeps of the foods that are closed, apart from what the server has. */
 export function Unsaved({
-  corrections: { entries, sending },
+  corrections: { entries, sending, edit, send },
   open,
+  isGone,
   onOpen,
 }: {
   corrections: Corrections;
   open: string | null;
+  /** Whether the food is no longer there to be opened, for example after a merge. */
+  isGone: (id: string) => boolean;
   onOpen: (id: string) => void;
 }) {
   const waiting = Object.entries(entries).filter(
@@ -53,10 +58,21 @@ export function Unsaved({
           >
             <span>
               {entry.name}: {keptWords(entry)}
+              {isGone(id) && ". It is no longer one of your foods"}
             </span>
-            <Button onClick={() => onOpen(id)}>
-              Look<span className="sr-only"> at {entry.name}</span>
-            </Button>
+            {!isGone(id) ? (
+              <Button onClick={() => onOpen(id)}>
+                Look<span className="sr-only"> at {entry.name}</span>
+              </Button>
+            ) : entry.change ? (
+              <Button onClick={() => void send(entry.change!)}>
+                Try again<span className="sr-only">: {entry.name}</span>
+              </Button>
+            ) : (
+              <Button onClick={() => edit(id, entry.name, NOTHING)}>
+                Discard<span className="sr-only">: {entry.name}</span>
+              </Button>
+            )}
           </li>
         ))}
       </ul>

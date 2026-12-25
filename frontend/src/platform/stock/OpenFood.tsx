@@ -383,7 +383,7 @@ function Amount({
         if (!lacks && !held && !unread) save(value.trim());
       }}
     >
-      {nowWords && !moved && (others || balance?.stale) && <p>{nowWords}</p>}
+      {nowWords && !moved && (others || !!balance?.stale) && <p>{nowWords}</p>}
       {(moved || unread) && !held && (
         <Moved
           now={

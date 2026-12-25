@@ -42,7 +42,10 @@ type Library = {
 };
 
 /** The Stock page while it is open, for an Undo or a save that ends after its own visit. */
-type StockPage = { send: (change: Change) => Promise<void>; look: () => void };
+type StockPage = {
+  send: (change: Change) => Promise<void>;
+  look: (foods: string[]) => void;
+};
 
 type Visit = Shown & {
   update: (change: Partial<Shown>) => void;

@@ -2,7 +2,13 @@ import { expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { call, make, type Seeded } from "./cooking";
 import { register, test, openLibrary } from "./fixtures";
-import { fillExact, openFood, saveChange } from "./pantry";
+import {
+  fillExact,
+  historyLine,
+  openFood,
+  openPart,
+  saveChange,
+} from "./pantry";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
 
@@ -114,6 +120,7 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
 
   await openSauce(page);
   await expect(page.getByText(/130 g/).first()).toBeVisible();
-  await expect(page.getByText(/Cook [0-9a-f-]{36}/)).toBeVisible();
+  await openPart(page, "History", pressEnter);
+  await expect(historyLine(page, /Cook [0-9a-f-]{36}/)).toBeVisible();
   await page.screenshot({ path: "shots/cook-prepared-stock-phone.png" });
 });

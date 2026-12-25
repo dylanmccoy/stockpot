@@ -7,7 +7,12 @@ import { useSteadyLoad } from "../recipes/useSteadyLoad";
 import { placeOf, type Balance, type StockedFood } from "./words";
 
 export type Kind = Reply<"SavedCategory">;
-type Loaded = { foods: StockedFood[]; kinds: Kind[] };
+type Loaded = {
+  foods: StockedFood[];
+  kinds: Kind[];
+  /** What was confirmed before this was read, so it knows of it. */
+  known: Patch[];
+};
 /** What the server just confirmed of one balance. It has no level, which only a read knows. */
 type Confirmed = Pick<
   Reply<"StockChanged">,
@@ -62,21 +67,22 @@ export function useStock(room: RefObject<HTMLElement | null>) {
       const id = (item: { id: string }) => item.id;
       const foods = keepEqual(shown?.foods ?? null, stock.foods, id);
       const kinds = keepEqual(shown?.kinds ?? null, found.categories, id);
-      if (known.length)
-        setPatches((now) => now.filter((patch) => !known.includes(patch)));
-      return shown?.foods === foods && shown.kinds === kinds
+      return shown?.foods === foods &&
+        shown.kinds === kinds &&
+        shown.known === known
         ? shown
-        : { foods, kinds };
+        : { foods, kinds, known };
     },
     { key: key + " " + here, room },
   );
-  const foods = useMemo(
-    () =>
-      data && patches.length
-        ? data.foods.map((food) => patched(food, patches))
-        : (data?.foods ?? null),
-    [data, patches],
-  );
+  const foods = useMemo(() => {
+    if (!data) return null;
+    // A read that was overtaken is never shown, so what it knew still counts here.
+    const since = patches.filter((patch) => !data.known.includes(patch));
+    return since.length
+      ? data.foods.map((food) => patched(food, since))
+      : data.foods;
+  }, [data, patches]);
   const confirm = useCallback(
     (patch: Patch) => setPatches((now) => [...now, patch]),
     [],

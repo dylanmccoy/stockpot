@@ -1,4 +1,5 @@
 import type { Reply } from "../api";
+import { useMode } from "../mode";
 import { useLoad } from "../pages/useLoad";
 import { Button } from "../parts/Button";
 import { Failed, Loading } from "../parts/States";
@@ -39,9 +40,14 @@ const valueWords = (entry: Entry, value: string, estimated: number) =>
     ? (MODES[value] ?? value)
     : balanceWords({ ...entry, value, estimated });
 
+/** The server ends the reason of a cook or a purchase with its ID. */
+const withoutId = (reason: string) =>
+  reason.replace(/ [0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, "");
+
 /** Every change to the stock of a food, newest first, each with a way to take it back. */
 export function FoodHistory(fix: Fix) {
   const { food, corrections } = fix;
+  const { dev } = useMode();
   const { state, data, error, again } = useLoad(
     async (read) =>
       (
@@ -112,7 +118,8 @@ export function FoodHistory(fix: Fix) {
                   </p>
                   <p className="text-sm text-quiet">
                     {entry.actor}, {when.format(new Date(entry.created_at))}
-                    {entry.reason && ` · ${entry.reason}`}
+                    {entry.reason &&
+                      ` · ${dev ? entry.reason : withoutId(entry.reason)}`}
                     {entry.reversed_by && " · Taken back"}
                   </p>
                 </div>
