@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import {
   ConversionReview,
@@ -1289,6 +1290,14 @@ test("a closed review is listed and read only", async () => {
   expect(
     screen.queryByRole("group", { name: "Engineering actions" }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Final actions" }),
+  ).toHaveTextContent("Stir");
+  await user.click(screen.getByRole("button", { name: "Back to new draft" }));
+  expect(
+    screen.getByRole("button", { name: "Start conversion draft" }),
+  ).toBeEnabled();
+  expect(screen.queryByText("Draft approved · read only")).toBeNull();
 });
 
 test("a comparison that went out of date has to be made again", async () => {
@@ -1426,4 +1435,143 @@ test("a dialog asks before edits go", async () => {
     reason: "missing_content",
   });
   expect(box).not.toHaveBeenCalled();
+});
+
+test("a draft saved elsewhere can take the place of the edits", async () => {
+  const other = {
+    ...conversion,
+    version: 2,
+    document: { ...proposal, title: "Brown butter sauce" },
+  };
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
+    "PATCH /engineering-conversions/c": () =>
+      refuse(409, {
+        code: "engineering_conversion_changed",
+        message: "x",
+        version: 2,
+      }),
+    "GET /engineering-conversions/c": () => other,
+  });
+  const user = userEvent.setup();
+  show();
+  await screen.findByRole("region", { name: "Source" });
+  await user.type(screen.getAllByLabelText("label")[0], " gently");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Use the saved draft" }),
+  );
+  expect(elsewhere()).toBeNull();
+  expect(screen.getAllByLabelText("label")[0]).toHaveValue("Melt");
+  expect(screen.getByText("Draft · saved version 2")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+});
+
+test("a conflict is marked repaired by hand, and nothing else changes", async () => {
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [transferred],
+    }),
+    "PATCH /engineering-conversions/t": (body) => ({
+      ...transferred,
+      version: 2,
+      document: (body as { document: Document }).document,
+      conflicts: [{ ...conflict, resolution: "repaired" }],
+    }),
+  });
+  const user = userEvent.setup();
+  show();
+  const conflicts = await screen.findByRole("region", { name: "Conflicts" });
+  await user.click(
+    screen.getByRole("button", { name: "Mark repaired 100 g butter" }),
+  );
+  expect(conflicts).toHaveTextContent("Marked repaired.");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByText("Draft saved.");
+  expect(calls("PATCH")[0].body).toMatchObject({
+    document: transferred.document,
+    resolutions: { "allocation:butter": "repaired" },
+  });
+});
+
+test("closing changes nothing", async () => {
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
+  });
+  const onClose = vi.fn();
+  const user = userEvent.setup();
+  show({ onClose });
+  await screen.findByRole("region", { name: "Source" });
+  await user.click(
+    screen.getByRole("button", { name: "Close engineering conversion" }),
+  );
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(calls("POST")).toEqual([]);
+  expect(calls("PATCH")).toEqual([]);
+});
+
+test.each([
+  ["the prompt exchange, if no draft hides it", [], "tool"],
+  ["the title, while a draft is open", [conversion], "title"],
+])("the menu leads to %s", async (_, drafts, place) => {
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: drafts,
+    }),
+  });
+  const titleRef = createRef<HTMLHeadingElement>();
+  renderPanel(
+    <>
+      <h1 ref={titleRef} tabIndex={-1}>
+        Convert a recipe
+      </h1>
+      <ConversionReview
+        recipe={recipe}
+        prompt
+        titleRef={titleRef}
+        onClose={vi.fn()}
+        onApproved={vi.fn()}
+      />
+    </>,
+  );
+  const comesBack =
+    /prompt exchange .* comes back once this draft is approved, rejected or cancelled/;
+  await waitFor(() =>
+    expect(
+      place === "title"
+        ? titleRef.current
+        : screen.queryByRole("heading", {
+            name: "Use an outside tool by hand",
+          }),
+    ).toHaveFocus(),
+  );
+  expect(screen.queryAllByText(comesBack)).toHaveLength(
+    place === "title" ? 1 : 0,
+  );
+});
+
+test("drafts that could not be read are asked for again", async () => {
+  let fail = true;
+  serve({
+    "GET /recipes/r/engineering-conversions": () => {
+      if (fail) throw new TypeError("offline");
+      return { engineering_conversions: [conversion] };
+    },
+  });
+  const user = userEvent.setup();
+  show();
+  await screen.findByRole("alert");
+  expect(
+    screen.queryByRole("button", { name: "Start conversion draft" }),
+  ).toBeNull();
+  fail = false;
+  await user.click(
+    screen.getByRole("button", { name: "Load the drafts again" }),
+  );
+  expect(await screen.findByRole("region", { name: "Source" })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
