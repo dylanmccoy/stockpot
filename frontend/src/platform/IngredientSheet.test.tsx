@@ -229,6 +229,8 @@ test("a question before the save", async () => {
   expect(question).toHaveTextContent(`The page says “${TEXT}”`);
   expect(question).toHaveTextContent("Its data says “100 g cooking onion”");
   expect(question).toHaveTextContent("Nobody was sure about this line");
+  // Without an amount it stays "Not sure", so nothing promises that it counts.
+  expect(question).not.toHaveTextContent("then it counts");
   expect(question).toHaveTextContent(
     "“1 cooking” is not an amount Stockpot can read",
   );
@@ -240,6 +242,28 @@ test("a question before the save", async () => {
   expect(sent(calls, SAVE)[0].body).toMatchObject({
     reviewed_line: true,
     reviewed_amount: true,
+  });
+});
+
+test("the food that an unsure line has already can be confirmed", async () => {
+  const unsure = foodsWith({ unsure: true }, { food: KEPT, stock: COUNTED });
+  const { calls, user } = open(
+    {
+      [LOOK]: inTurn(unsure, afterSave()),
+      [SAVE]: recipeWith("v2", savedLine),
+    },
+    {},
+    recipeWith("v1", { ...savedLine, unresolved: true }),
+  );
+  await user.click(await button(/^Change food/));
+  await user.click(await button(YELLOW));
+  const question = screen.getByRole("group", { name: "Save Yellow onion?" });
+  expect(question).toHaveTextContent("then it counts");
+  await user.click(await button("Save Yellow onion"));
+  expect(await screen.findByText("Saved: Yellow onion")).toBeVisible();
+  expect(sent(calls, SAVE)[0].body).toMatchObject({
+    food_id: KEPT.id,
+    reviewed_line: true,
   });
 });
 
@@ -257,7 +281,7 @@ test("only what was shown is answered", async () => {
   await user.click(await button(YELLOW));
   await user.click(await button("Save Yellow onion"));
   expect(
-    await screen.findByText(/^Nobody was sure about this line. Saving/),
+    await screen.findByText("Nobody was sure about this line."),
   ).toBeVisible();
   await user.click(await button("Save Yellow onion"));
   await screen.findByText("Saved: Yellow onion");
@@ -379,6 +403,26 @@ test.each([
     /^Someone changed this ingredient in the meantime, so nothing was saved/,
   ],
   ["got a food", savedLine, /^Someone changed this ingredient/],
+  [
+    "got a food at another place",
+    lineWith(undefined, {
+      interpretation: {
+        ...lineWith().interpretation!,
+        requirements: [
+          {
+            ...lineWith().interpretation!.requirements[0],
+            choices: [wanted(), wanted({ id: "c2", food_id: "food:zaatar" })],
+          },
+        ],
+      },
+    }),
+    /^Someone changed this ingredient/,
+  ],
+  [
+    "is marked not sure",
+    lineWith(undefined, { unresolved: true }),
+    /^Someone changed this ingredient/,
+  ],
 ])("the line changed meanwhile: it %s", async (_, line, words) => {
   const { calls, user } = open({
     [LOOK]: inTurn(foodsWith(), afterSave()),
@@ -402,6 +446,7 @@ test("a lost reply is sent again as it was, and then the newest recipe shows", a
     "Yellow onion may be saved already",
   );
   expect(screen.queryByText("Saved: Yellow onion")).toBeNull();
+  expect(screen.queryByText("Yellow onion is not saved yet")).toBeNull();
   await user.click(await button("Save Yellow onion"));
   expect(await screen.findByText("Saved: Yellow onion")).toBeVisible();
   const [first, second] = sent(calls, SAVE).map(({ body }) => body);
@@ -722,7 +767,7 @@ test("one level deeper", async () => {
   ).toBeVisible();
   expect(screen.getByText("It does not count “sifted twice”.")).toBeVisible();
   expect(
-    screen.getByText("The recipe says 200 g of cooking onion."),
+    screen.getByText("This line is read as 200 g of cooking onion."),
   ).toBeVisible();
   expect(screen.getByText(/^All of this line was read/)).toBeVisible();
   const trust = await screen.findByLabelText("Trust estimated deductions");
@@ -733,6 +778,48 @@ test("one level deeper", async () => {
   expect(
     sent(calls, "POST /preferences/trusted-estimates")[0].body,
   ).toMatchObject({ enabled: true });
+});
+
+test("where an amount comes from with a substitute and without an amount", async () => {
+  const amount = (value: string | null) => ({
+    ...wanted().amount,
+    ...(value
+      ? { value }
+      : { kind: "unspecified" as const, value, unit: null }),
+  });
+  const butter = lineWith(
+    wanted({
+      food: "Margarine",
+      amount: amount("75"),
+      substitution: {
+        ...{ relation_id: null, requested_food: "Butter" },
+        ...{ requested_amount: amount("100"), quantity_factor: "3/4" },
+      },
+    }),
+  );
+  const { lines, ...rest } = measured({ mode: "original", scale: "1" });
+  const margarine = { ...lines.l1[0], food: "Margarine", text: "75 g" };
+  const { user, unmount } = open(
+    { [UNITS]: { ...rest, lines: { l1: [margarine] } } },
+    {},
+    recipeWith("v1", butter),
+  );
+  await button(YELLOW);
+  await user.click(screen.getByText("More"));
+  expect(
+    await screen.findByText(
+      "The recipe asks for 100 g of Butter. This line uses 75 g of Margarine instead.",
+    ),
+  ).toBeVisible();
+  unmount();
+  open({}, {}, recipeWith("v1", lineWith(wanted({ amount: amount(null) }))));
+  await button(YELLOW);
+  await user.click(screen.getByText("More"));
+  expect(
+    await screen.findByText(
+      "No amount of cooking onion is saved for this line.",
+    ),
+  ).toBeVisible();
 });
 
 test.each([

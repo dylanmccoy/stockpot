@@ -162,7 +162,7 @@ def install(app, authenticate, engine):
     def unarchive_recipe(recipe_id: str, payload: lifecycle.Action, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "unarchive", payload)
 
-    @app.post("/api/recipes/{recipe_id}/restore")
+    @app.post("/api/recipes/{recipe_id}/restore", responses={200: {"model": RevisedRecipe}})
     def restore_revision(recipe_id: str, payload: lifecycle.Restore, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "restore", payload)
 

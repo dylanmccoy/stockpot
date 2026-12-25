@@ -114,8 +114,12 @@ export function FoodChoice({
             searching={searching}
             onSearch={() => setSearching(true)}
             onPick={(id, name, searched) => {
-              // Pressing the food that the line has already goes back to it.
-              if (id === food?.id && !line.interpretation?.automatic)
+              // Pressing the food that the line has already goes back to it, unless saving it settles something.
+              if (
+                id === food?.id &&
+                !line.interpretation?.automatic &&
+                !found.unsure
+              )
                 setChanging(false);
               else foods.pick({ ...place, food_id: id, name, searched });
               if (id === food?.id) toHeading();

@@ -403,13 +403,18 @@ def _target(line, position):
     return reading, saves_reading, at
 
 
-def _conflict(connection, household, recipe_id, wording):
-    """What the source page and its metadata each said, when only one of them had this line."""
-    return source_conflict(connection, household, recipe_id, wording)[0]
+def open_comparisons(connection, household, recipe, line):
+    """The open food comparisons of a line, by their place in it."""
+    rows = execute(connection, """SELECT * FROM food_proposals WHERE household_id = :h AND recipe_id = :recipe
+        AND occurrence_id = :line AND task = :task AND state = 'open'""", h=household, recipe=recipe["id"],
+        line=line["id"], task=TASK).mappings()
+    return {(row["requirement"], row["choice"]): row for row in rows}
 
 
 def source_conflict(connection, household, recipe_id, wording):
-    """The same, and whether the recipe's page was checked again since its import, which asks about no line."""
+    """What the source page and its metadata each said, when only one of them had this line.
+
+    Also whether the page was checked again since the import, which asks about no line."""
     run = one(connection, """SELECT r.evidence FROM imports i JOIN import_runs r ON r.import_id = i.id
         WHERE i.recipe_id = :recipe AND i.household_id = :h ORDER BY i.rowid DESC LIMIT 1""",
         recipe=recipe_id, h=household)
@@ -767,7 +772,7 @@ def _create_review(connection, actor, recipe, payload, provider):
     frozen = {
         "proposal_id": proposal_id, "recipe_id": recipe["id"], "revision_id": recipe["revision_id"],
         "occurrence_id": line["id"], "actor": actor["id"], "versions": span_resolution.VERSIONS, "text": line["text"],
-        "conflict": _conflict(connection, actor["household_id"], recipe["id"], line["text"]),
+        "conflict": source_conflict(connection, actor["household_id"], recipe["id"], line["text"])[0],
         "source_family": family, "source_digest": page,
     }
     row = _insert(connection, actor, recipe, line, proposal_id, frozen, span_resolution.TASK)
@@ -807,7 +812,7 @@ def create(engine, actor, recipe_id, payload, provider):
                              for index, other in enumerate(reading["requirements"][requirement]["choices"])
                              if index != position],
             **shortlist(connection, actor["household_id"], asks_for(reading, requirement, position)),
-            "conflict": _conflict(connection, actor["household_id"], recipe_id, line["text"]),
+            "conflict": source_conflict(connection, actor["household_id"], recipe_id, line["text"])[0],
         }
         row = _insert(connection, actor, recipe, line, proposal_id, frozen, TASK, (requirement, position))
         if payload.rank and not no_ranking(provider, frozen):

@@ -298,6 +298,12 @@ class SumRequest(BaseModel):
     target: str = Field(min_length=1, max_length=80)
 
 
+# What a converted temperature replies. It only documents, as in measurement_evidence.py.
+class ShownTemperature(TypedDict):
+    text: str
+    estimated: bool
+
+
 def present_temperature(payload):
     if not re.fullmatch(r"-?[0-9]+(?:\.[0-9]+|/[0-9]+)?", payload.value):
         raise ValueError("Provide a number or fraction")
@@ -335,6 +341,11 @@ def remember_personal_units(engine, actor, payload):
 class TrustedEstimates(BaseModel):
     model_config = ConfigDict(extra="forbid")
     operation_id: str = Field(min_length=1, max_length=128)
+    enabled: bool
+
+
+# What both routes of the policy reply. It only documents, as in measurement_evidence.py.
+class EstimateTrust(TypedDict):
     enabled: bool
 
 

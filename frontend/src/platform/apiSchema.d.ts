@@ -3914,6 +3914,29 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /** AffectedFood */
+        AffectedFood: {
+            /** Balance Count */
+            balance_count: number;
+            /** Id */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "quantity" | "presence" | "always" | "untracked";
+            /** Name */
+            name: string;
+            /**
+             * Next Mode
+             * @enum {string}
+             */
+            next_mode: "quantity" | "presence" | "always" | "untracked";
+            /** Origin */
+            origin: string;
+            /** Overridden */
+            overridden: boolean;
+        };
         /**
          * AiAttempt
          * @description The latest time that the local AI was asked.
@@ -4337,6 +4360,24 @@ export interface components {
             index: number;
             /** Operation Id */
             operation_id: string;
+        };
+        /** CandidateList */
+        CandidateList: {
+            /** Candidates */
+            candidates: components["schemas"]["EvidenceCandidate"][];
+        };
+        /** CandidateSource */
+        CandidateSource: {
+            /** Choice Id */
+            choice_id: string | null;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Revision Id */
+            revision_id: string;
+            /** Source */
+            source: string;
+            /** Title */
+            title: string;
         };
         /** CapturedImport */
         CapturedImport: {
@@ -5405,6 +5446,11 @@ export interface components {
              */
             use: "exclusive" | "shared";
         };
+        /** EstimateTrust */
+        EstimateTrust: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /** EvaluationBundle */
         EvaluationBundle: {
             /** Attachments */
@@ -5502,6 +5548,49 @@ export interface components {
              * @default
              */
             state?: string;
+        };
+        /** EvidenceCandidate */
+        EvidenceCandidate: {
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "purchase" | "consumption" | "usable";
+            /** Context */
+            context: string;
+            /** Convention */
+            convention: ("us_customary" | "metric" | "uk") | null;
+            /** Evidence State */
+            evidence_state: string;
+            /** Family */
+            family: string;
+            /** Food */
+            food: string;
+            /** Food Id */
+            food_id: string | null;
+            /** Form */
+            form: string;
+            /** From Amount */
+            from_amount: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Preparation */
+            preparation: string[];
+            /**
+             * Provenance
+             * @constant
+             */
+            provenance: "candidate";
+            /** Sources */
+            sources: components["schemas"]["CandidateSource"][];
+            /** State */
+            state: string;
+            /** To Amount */
+            to_amount: {
+                [key: string]: unknown;
+            };
         };
         /** EvidenceList */
         EvidenceList: {
@@ -7398,6 +7487,19 @@ export interface components {
             operation_id: string;
             /** Url */
             url: string;
+        };
+        /** PersonalDisplay */
+        PersonalDisplay: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "original" | "metric" | "us" | "weight_first";
+            /**
+             * Scoped
+             * @constant
+             */
+            scoped?: true;
         };
         /** PersonalUnits */
         PersonalUnits: {
@@ -9399,6 +9501,13 @@ export interface components {
             /** Step Details */
             step_details: components["schemas"]["StepDetails"][];
         };
+        /** ShownTemperature */
+        ShownTemperature: {
+            /** Estimated */
+            estimated: boolean;
+            /** Text */
+            text: string;
+        };
         /** SourceConflict */
         SourceConflict: {
             /** Structured */
@@ -9806,6 +9915,15 @@ export interface components {
             quantity: string;
             /** Unit */
             unit: string;
+        };
+        /** TrackingPreview */
+        TrackingPreview: {
+            /** Affected */
+            affected: components["schemas"]["AffectedFood"][];
+            /** Current */
+            current: ("quantity" | "presence" | "always" | "untracked") | null;
+            /** Preview Digest */
+            preview_digest: string;
         };
         /** TrainingCase */
         TrainingCase: {
@@ -16887,7 +17005,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CandidateList"];
                 };
             };
             /** @description Validation Error */
@@ -17025,7 +17143,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ShownTemperature"];
                 };
             };
             /** @description Validation Error */
@@ -17337,7 +17455,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PersonalDisplay"];
                 };
             };
             /** @description Validation Error */
@@ -17372,7 +17490,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PersonalDisplay"];
                 };
             };
             /** @description Validation Error */
@@ -17669,7 +17787,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["EstimateTrust"];
                 };
             };
             /** @description Validation Error */
@@ -17704,7 +17822,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["EstimateTrust"];
                 };
             };
             /** @description Validation Error */
@@ -19375,7 +19493,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RevisedRecipe"];
                 };
             };
             /** @description Validation Error */
@@ -20151,7 +20269,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TrackingPreview"];
                 };
             };
             /** @description Validation Error */

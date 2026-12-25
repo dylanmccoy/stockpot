@@ -41,6 +41,16 @@ export const samePlace = (a: Place, b: Place) =>
 const foodAt = ({ interpretation }: Line, { requirement, choice }: Place) =>
   interpretation?.requirements[requirement]?.choices[choice]?.food_id ?? null;
 
+/** Whether two revisions hold the same line, whatever the order of its fields. */
+const sameLine = (a: unknown, b: unknown): boolean => {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object")
+    return (a ?? null) === (b ?? null);
+  const [one, other] = [a, b] as Array<Record<string, unknown>>;
+  return Object.keys({ ...one, ...other }).every((key) =>
+    sameLine(one[key], other[key]),
+  );
+};
+
 const CHANGED =
   "Someone changed this ingredient in the meantime, so nothing was saved. This is how it is now.";
 
@@ -143,7 +153,9 @@ export function useLineFood({
     const same =
       !latest.archived &&
       line?.text === before.text &&
-      foodAt(line, chosen) === foodAt(before, chosen);
+      foodAt(line, chosen) === foodAt(before, chosen) &&
+      // Their own save can have changed another place in it.
+      (!!own || sameLine(line, before));
     if (same) return setTrouble({ kind: "changed", own });
     setPicked(null);
     setTrouble(null);
@@ -250,17 +262,22 @@ export function useLineFood({
       if (!saved) return;
       setUndoError("");
       try {
-        const reply = await write<Recipe>(address + "/restore", "POST", {
-          base_revision: saved.after,
-          revision_id: saved.before,
-        });
+        const reply = await write<Reply<"RevisedRecipe">>(
+          address + "/restore",
+          "POST",
+          {
+            base_revision: saved.after,
+            revision_id: saved.before,
+          },
+        );
         if (!reply) return;
+        const shown = reply as unknown as Recipe;
         setSaved(null);
         setNotice("Undone. The line is as it was before.");
         const again = undone.current;
         undone.current = null;
-        if (again) await showNewest(reply);
-        else now.current.onChange(reply);
+        if (again) await showNewest(shown);
+        else now.current.onChange(shown);
       } catch (e) {
         if (e instanceof RequestError && e.status === 401) throw e;
         if (!isFinal(e)) {

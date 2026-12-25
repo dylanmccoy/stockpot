@@ -132,6 +132,8 @@ test("a chosen food stays when the amount is edited", async ({ page }) => {
   await button(sheet, "Review ingredient").click();
   await page.getByLabel("Ingredient 1").fill("250 g cooking onion");
   await button(page, "Save recipe").click();
+  // The editor has an "Ingredients" list with this line too, so the page has to be back first.
+  await recipeLoaded(page);
   const now = await openLine(page, "250 g cooking onion");
   await expect(chosen(now, "Yellow onion")).toBeVisible();
   await expect(now.getByText("250 g · about 8.82 oz")).toBeVisible();

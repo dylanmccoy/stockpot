@@ -16,6 +16,8 @@ import { Checkbox } from "./parts/Checkbox";
 import { Select } from "./parts/Field";
 import { Problem } from "./parts/Section";
 import { Failed, Loading } from "./parts/States";
+import { CONVENTIONS } from "./recipe/line/HowWorkedOut";
+import { Disagreement } from "./recipe/line/Question";
 import {
   errorText,
   isFinal,
@@ -128,11 +130,6 @@ function currentReading(line: Line) {
   return stale ? undefined : reading;
 }
 
-const CONVENTIONS: Array<[Convention, string]> = [
-  ["us_customary", "US customary"],
-  ["metric", "Metric"],
-  ["uk", "UK imperial"],
-];
 /** How a food is tracked, in the words of a cook. */
 const TRACKED: Record<string, string> = {
   quantity: "by amount",
@@ -346,10 +343,10 @@ export function SpanReviewPanel({
 
   const previewTracking = () =>
     run(async () => {
-      const result = await read<{
-        preview_digest: string;
-        affected: Array<{ mode: string; next_mode: string }>;
-      }>("/stock/settings/preview", tracking());
+      const result = await read<Reply<"TrackingPreview">>(
+        "/stock/settings/preview",
+        tracking(),
+      );
       if (result)
         setPreview({
           digest: result.preview_digest,
@@ -485,14 +482,7 @@ export function SpanReviewPanel({
                   <legend className="float-left font-semibold">
                     The web page and its data disagree
                   </legend>
-                  <p>The page says “{view.frozen.conflict.visible}”.</p>
-                  <p>
-                    Its data says{" "}
-                    {view.frozen.conflict.structured
-                      .map((text) => "“" + text + "”")
-                      .join(", ")}
-                    .
-                  </p>
+                  <Disagreement {...view.frozen.conflict} />
                   <Checkbox
                     checked={reviewed}
                     onChange={(e) => setReviewed(e.target.checked)}
@@ -621,11 +611,13 @@ export function SpanReviewPanel({
                               setConvention(e.target.value as Convention)
                             }
                           >
-                            {CONVENTIONS.map(([value, name]) => (
-                              <option key={value} value={value}>
-                                {name}
-                              </option>
-                            ))}
+                            {Object.entries(CONVENTIONS).map(
+                              ([value, name]) => (
+                                <option key={value} value={value}>
+                                  {name}
+                                </option>
+                              ),
+                            )}
                           </Select>
                         )}
                         {estimated === view.id ? (

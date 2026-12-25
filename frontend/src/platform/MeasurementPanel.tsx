@@ -76,7 +76,7 @@ export function MeasurementPanel({
   const [tempResult, setTempResult] = useState("");
   useEffect(() => {
     let active = true;
-    void read<{ mode: Personal; scoped?: boolean }>("/preferences/display")
+    void read<Reply<"PersonalDisplay">>("/preferences/display")
       .then((saved) => {
         if (
           active &&
@@ -97,7 +97,7 @@ export function MeasurementPanel({
     };
   }, [read]);
   async function loadPersonal() {
-    const saved = await read<{ mode: Personal }>("/preferences/display");
+    const saved = await read<Reply<"PersonalDisplay">>("/preferences/display");
     if (!saved) return;
     setPersonal(saved.mode);
     setPersonalLoaded(true);
@@ -372,7 +372,7 @@ export function MeasurementPanel({
         onSubmit={(e) => {
           e.preventDefault();
           void perform(async () => {
-            const r = await read<{ text: string; estimated: boolean }>(
+            const r = await read<Reply<"ShownTemperature">>(
               "/measurements/temperature",
               { value: temperature, from, to: from === "F" ? "C" : "F" },
             );

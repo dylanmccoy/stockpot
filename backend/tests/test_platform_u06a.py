@@ -12,7 +12,9 @@ from tests.test_platform_p22a2 import (GREEN_ONION, ONION, RED_ONION, YELLOW_ONI
 COOKING = "200 g cooking onion"
 UNREAD = "1 cooking onion"
 SHEET = ("/api/recipes/{recipe_id}/line-food", "/api/recipes/{recipe_id}/measurements", "/api/recipes/{recipe_id}/food-proposals",
-         "/api/food-proposals/")
+         "/api/food-proposals/", "/api/recipes/{recipe_id}/restore", "/api/preferences/display",
+         "/api/preferences/trusted-estimates", "/api/measurements/candidates", "/api/measurements/temperature",
+         "/api/stock/settings/preview")
 
 
 def look(bench, recipe, index=0, client=None, **params):
@@ -131,6 +133,13 @@ def test_a_save_asks_first(bench):
     saved = chosen(bench, recipe, YELLOW_ONION, reviewed_line=True)
     assert saved["document"]["ingredients"][0]["unresolved"] is False
     assert shown(bench, saved)["unsure"] is False
+    # The same goes for the food that an unsure line has already.
+    open_again = done(bench.alice.put(f"/api/recipes/{saved['id']}", json={
+        "operation_id": bench.key(), "base_revision": saved["revision_id"], "document": {
+            **saved["document"], "ingredients": [{**line, "unresolved": True} for line in saved["document"]["ingredients"]]}}))
+    asks(bench, put(bench, open_again, YELLOW_ONION), unsure=True)
+    confirmed = chosen(bench, open_again, YELLOW_ONION, reviewed_line=True)["document"]["ingredients"][0]
+    assert (confirmed["unresolved"], choice_of(confirmed)["food_id"]) == (False, YELLOW_ONION)
 
 
 def test_an_unread_amount_is_left_out_after_the_question(bench):
@@ -487,12 +496,26 @@ def test_the_replies_are_described(bench):
     done(bench.cancel(closed))
     fixtures.measurement(bench.alice, {"id": "food:butter", "name": "Butter"}, bench.key())
     plain = chosen(bench, bench.recipe("2 cups butter", "1 cup flour (120 g)", "2 eggs"), "food:butter")
-    plain = chosen(bench, plain, "food:flour", 1)
+    before, plain = plain, chosen(bench, plain, "food:flour", 1)
+    plain = done(bench.alice.post(f"/api/recipes/{plain['id']}/restore", json={
+        "operation_id": bench.key(), "base_revision": plain["revision_id"], "revision_id": before["revision_id"]}))
     butter = plain["document"]["ingredients"][0]["id"]
     for body in ({}, {"mode": "us", "scale": "2"}, {"mode": "weight_first"}, {"basis": "usable"}, {"mode": "metric", "override": "uk"}):
         done(bench.alice.post(f"/api/recipes/{plain['id']}/measurements", json=body))
     amounts = done(bench.alice.post(f"/api/recipes/{plain['id']}/measurements", json={}))["lines"][butter]
     done(bench.alice.post(f"/api/recipes/{plain['id']}/measurements", json={"units": {amounts[0]["id"]: "g"}}))
+    bench.recipe(("1 cup flour (120 g)", reading("flour", amount={"value": "1", "unit": "cup"},
+                                                equivalents=[{"amount": {"value": "120", "unit": "g"}}])))
+    [candidate] = done(bench.alice.get("/api/measurements/candidates"))["candidates"]
+    assert candidate["to_amount"]["value"] == "120"
+    done(bench.alice.get("/api/preferences/display"))
+    done(bench.alice.post("/api/preferences/display", json={"operation_id": bench.key(), "mode": "metric"}))
+    for enabled in (True, False):
+        done(bench.alice.post("/api/preferences/trusted-estimates", json={"operation_id": bench.key(), "enabled": enabled}))
+        done(bench.alice.get("/api/preferences/trusted-estimates"))
+    done(bench.alice.post("/api/measurements/temperature", json={"value": "350", "from": "F", "to": "C"}))
+    for mode in ("presence", None):
+        done(bench.alice.post("/api/stock/settings/preview", json={"scope": "food", "target": "food:flour", "mode": mode}))
 
     checked = set()
     for route in bench.platform.app.routes:
@@ -508,4 +531,8 @@ def test_the_replies_are_described(bench):
     assert checked == {
         ("GET", recipe_url + "/line-food"), ("POST", recipe_url + "/line-food"), ("POST", recipe_url + "/measurements"),
         ("GET", recipe_url + "/food-proposals"), ("POST", recipe_url + "/food-proposals"), ("GET", proposal),
+        ("POST", recipe_url + "/restore"), ("GET", "/api/preferences/display"), ("POST", "/api/preferences/display"),
+        ("GET", "/api/preferences/trusted-estimates"), ("POST", "/api/preferences/trusted-estimates"),
+        ("GET", "/api/measurements/candidates"), ("POST", "/api/measurements/temperature"),
+        ("POST", "/api/stock/settings/preview"),
         *(("POST", f"{proposal}/{action}") for action in ("rank", "approve", "retry-term", "approve-terms", "cancel"))}

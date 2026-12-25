@@ -16,7 +16,7 @@ from platform_app.food_resolution import ELIGIBLE, Foods, Write, choices_of, sho
 from platform_app.ingredient_backup import read_line
 from platform_app.line_foods import asks_for
 from platform_app.recipe_routes import RevisedRecipe
-from platform_app.recipes import Document, execute, normalize, persist_document, promote_group_labels, read_recipe
+from platform_app.recipes import Document, normalize, persist_document, promote_group_labels, read_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
 
@@ -126,14 +126,6 @@ def _questions(connection, household, recipe_id, line):
 
 # --- Reading -----------------------------------------------------------------
 
-def _comparisons(connection, household, recipe, line):
-    """The open food comparisons of a line, by their place in it."""
-    rows = execute(connection, """SELECT * FROM food_proposals WHERE household_id = :h AND recipe_id = :recipe
-        AND occurrence_id = :line AND task = :task AND state = 'open'""", h=household, recipe=recipe["id"],
-        line=line["id"], task=food_resolution.TASK).mappings()
-    return {(row["requirement"], row["choice"]): row for row in rows}
-
-
 def shown(connection, actor, recipe_id, ingredient_id, provider):
     household = actor["household_id"]
     recipe = read_recipe(connection, actor, recipe_id)
@@ -147,7 +139,7 @@ def shown(connection, actor, recipe_id, ingredient_id, provider):
     except HTTPException as unreadable:
         return {**view, "problem": unreadable.detail}
     foods, tracking = Foods(connection, household), stock.tracking_preferences(connection, household)
-    open_ones = _comparisons(connection, household, recipe, line)
+    open_ones = food_resolution.open_comparisons(connection, household, recipe, line)
     listed = []
     for place, choice in choices.items():
         asked = _asked(line, reading, place, read_line)
@@ -246,7 +238,7 @@ def save(engine, actor, recipe_id, payload):
         saved = line["interpretation"] = deepcopy(reading)
         saved.pop("automatic", None)
         line["unresolved"] = False
-        row = _comparisons(connection, household, recipe, before).get(place)
+        row = food_resolution.open_comparisons(connection, household, recipe, before).get(place)
         current = row is not None and row["revision_id"] == recipe["revision_id"]
         ranked = food_resolution.ranked_foods(connection, foods, row) if current else []
         _put(foods, saved["requirements"][place[0]]["choices"][place[1]], food_id, kind, relation,

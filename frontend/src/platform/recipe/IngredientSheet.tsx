@@ -136,8 +136,8 @@ function AboutLine({
   if (gone)
     return (
       <p role="status">
-        Someone took this ingredient out of the recipe in the meantime. Nothing
-        was saved.
+        Someone took this ingredient out of the recipe in the meantime, so no
+        food can be saved for it.
       </p>
     );
   return (

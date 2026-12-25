@@ -5,13 +5,12 @@ import { FoodPicker } from "./Catalog";
 import { EstimatePolicy } from "./EstimatePolicy";
 import {
   type Basis,
-  type Candidate,
   type Convention,
   type Evidence,
   type EvidenceInput,
   type Provenance,
 } from "./measurementApi";
-import type { Body } from "./api";
+import type { Body, Reply } from "./api";
 import { useMode } from "./mode";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
@@ -21,7 +20,7 @@ import { More } from "./parts/More";
 import { Problem } from "./parts/Section";
 import { Failed, Loading } from "./parts/States";
 import { amountWords } from "./recipe/amountWords";
-import { CONVENTIONS } from "./recipe/line/HowWorkedOut";
+import { CONVENTIONS, said } from "./recipe/line/HowWorkedOut";
 import { Later } from "./recipe/line/Later";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
@@ -80,27 +79,30 @@ export function MeasurementEvidencePanel() {
 
 function FoodEvidence() {
   const [entries, setEntries] = useState<Evidence[] | null>(null);
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [candidates, setCandidates] = useState<
+    Reply<"CandidateList">["candidates"]
+  >([]);
   const [failed, setFailed] = useState("");
   const [form, setForm] = useState(initial);
   const [message, setMessage] = useState("");
   const { read, write, run, busy, error } = usePanelRequest();
   const { dev } = useMode();
   const top = useRef<HTMLFormElement>(null);
-  const reload = useCallback(async () => {
-    const [recorded, suggested] = await Promise.all([
-      read<{ evidence: Evidence[] }>("/measurements/evidence"),
-      read<{ candidates: Candidate[] }>("/measurements/candidates"),
-    ]);
-    if (!recorded) return;
-    setEntries(recorded.evidence);
-    setCandidates(suggested?.candidates ?? []);
-  }, [read]);
-  const load = useCallback(() => {
+  const load = useCallback(async () => {
     setFailed("");
-    reload().catch((e) => setFailed(errorText(e)));
-  }, [reload]);
-  useEffect(() => load(), [load]);
+    try {
+      const [recorded, suggested] = await Promise.all([
+        read<Reply<"EvidenceList">>("/measurements/evidence"),
+        read<Reply<"CandidateList">>("/measurements/candidates"),
+      ]);
+      if (!recorded) return;
+      setEntries(recorded.evidence);
+      setCandidates(suggested?.candidates ?? []);
+    } catch (e) {
+      setFailed(errorText(e));
+    }
+  }, [read]);
+  useEffect(() => void load(), [load]);
 
   const text = (
     label: string,
@@ -134,13 +136,7 @@ function FoodEvidence() {
             if (!(await write("/measurements/evidence", "POST", form))) return;
             setForm(initial());
             setMessage("Evidence saved.");
-            try {
-              await reload();
-            } catch {
-              setMessage(
-                "Evidence saved. Could not refresh the list. Reopen it to try again.",
-              );
-            }
+            await load();
           });
         }}
       >
@@ -302,7 +298,7 @@ function FoodEvidence() {
                 {[
                   c.food,
                   c.state,
-                  `${amountWords(c.from_amount)} = ${amountWords(c.to_amount)}`,
+                  `${said(c.from_amount)} = ${said(c.to_amount)}`,
                   c.form,
                   c.evidence_state,
                   c.convention && CONVENTIONS[c.convention],
@@ -324,7 +320,7 @@ function FoodEvidence() {
         </More>
       )}
       {failed && (
-        <Failed title="The list could not load." onRetry={load}>
+        <Failed title="The list could not load." onRetry={() => void load()}>
           <p>{failed}</p>
         </Failed>
       )}

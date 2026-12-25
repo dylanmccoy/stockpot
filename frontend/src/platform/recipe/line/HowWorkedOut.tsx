@@ -1,5 +1,5 @@
 import type { Line, Reply } from "../../api";
-import type { Amount } from "../../IngredientReview";
+import type { Amount, Choice } from "../../IngredientReview";
 import { amountWords } from "../amountWords";
 import type { LineAmounts } from "./useLineAmounts";
 
@@ -24,7 +24,7 @@ const STATUS: Record<Way["status"], string> = {
 };
 
 /** The server leaves out what a source does not say. */
-const said = (amount: unknown) => amountWords(amount as Amount);
+export const said = (amount: unknown) => amountWords(amount as Amount);
 
 /** How an amount came to its unit, with every source that it rests on. */
 export function Evidence({ way }: { way: Way }) {
@@ -51,6 +51,18 @@ export function Evidence({ way }: { way: Way }) {
   );
 }
 
+/** What is saved for a food of a line, before any other unit. */
+function readAs(food: string, choice: Choice | undefined) {
+  const amount = choice && amountWords(choice.amount);
+  if (!amount) return `No amount of ${food} is saved for this line`;
+  if (!choice.substitution) return `This line is read as ${amount} of ${food}`;
+  const { requested_amount, requested_food } = choice.substitution;
+  const asked = [amountWords(requested_amount), requested_food]
+    .filter(Boolean)
+    .join(" of ");
+  return `The recipe asks for ${asked}. This line uses ${amount} of ${food} instead`;
+}
+
 /** Where the amounts of a line come from. */
 export function HowWorkedOut({
   line,
@@ -72,9 +84,7 @@ export function HowWorkedOut({
         return (
           <div key={each.id} className="grid gap-1">
             <p>
-              The recipe says{" "}
-              {(written && amountWords(written.amount)) || "no amount"} of{" "}
-              {each.food}
+              {readAs(each.food, written)}
               {written?.basis && written.basis !== "consumption"
                 ? `, ${written.basis === "purchase" ? "as bought" : "the usable part"}`
                 : ""}

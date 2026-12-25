@@ -4,6 +4,19 @@ import { Card } from "../../parts/Card";
 import { Problem } from "../../parts/Section";
 import type { Doubts, Picked, Trouble } from "./useLineFood";
 
+/** What the web page and its data each said of a line. */
+export function Disagreement({
+  visible,
+  structured,
+}: NonNullable<Doubts["conflict"]>) {
+  return (
+    <>
+      <p>The page says “{visible}”.</p>
+      <p>Its data says {structured.map((text) => `“${text}”`).join(", ")}.</p>
+    </>
+  );
+}
+
 /** Why a line is asked about before its food is saved. */
 function Doubt({ conflict, unsure, unread_amount }: Doubts) {
   return (
@@ -14,17 +27,15 @@ function Doubt({ conflict, unsure, unread_amount }: Doubts) {
             The web page and its data disagree about this line, and nobody has
             looked at that yet.
           </p>
-          <p>The page says “{conflict.visible}”.</p>
-          <p>
-            Its data says{" "}
-            {conflict.structured.map((text) => `“${text}”`).join(", ")}.
-          </p>
+          <Disagreement {...conflict} />
         </div>
       )}
       {unsure && (
         <p>
-          Nobody was sure about this line. Saving the food says that the line is
-          right, and then it counts.
+          Nobody was sure about this line.
+          {/* Without an amount it stays “Not sure”. */}
+          {!unread_amount &&
+            " Saving the food says that the line is right, and then it counts."}
         </p>
       )}
       {unread_amount && (
@@ -71,7 +82,9 @@ export function Question({
       tone="notice"
       className="grid gap-3 p-4"
     >
-      <p className="font-bold">{name} is not saved yet</p>
+      <p className="font-bold">
+        {kind === "lost" ? `Was ${name} saved?` : `${name} is not saved yet`}
+      </p>
       {trouble?.kind === "ask" && <Doubt {...trouble.doubts} />}
       {trouble?.kind === "changed" && (
         <Problem>

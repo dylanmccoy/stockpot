@@ -236,11 +236,16 @@ test("a successful evidence save survives failed refresh", async () => {
   request
     .mockResolvedValueOnce({})
     .mockRejectedValueOnce(new Error("Offline"))
-    .mockResolvedValueOnce({ candidates: [] });
+    .mockResolvedValueOnce({ candidates: [] })
+    .mockResolvedValue({ evidence: [], candidates: [] });
   await user.click(evidence);
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "Evidence saved. Could not refresh",
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The list could not load.",
   );
+  expect(screen.getByRole("status")).toHaveTextContent("Evidence saved.");
+  // Closing the part keeps it, so the way to read the list again is here.
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(screen.getByLabelText("Food")).toHaveValue("");
   expect(submissions("evidence")).toHaveLength(1);
 });
