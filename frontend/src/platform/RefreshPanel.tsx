@@ -48,6 +48,7 @@ export function RefreshPanel({
   const [doing, setDoing] = useState<"check" | "apply" | "cancel" | "again">();
   const { read, write, run, busy, error, setError } = usePanelRequest();
   const said = useRef<HTMLDivElement>(null);
+  const moves = useRef(false);
   const base = "/recipes/" + encodeURIComponent(recipe.id);
 
   const load = useCallback(() => read<Loaded>(base + "/refresh"), [read, base]);
@@ -89,8 +90,14 @@ export function RefreshPanel({
   /** The control that was pressed is gone, so the focus goes to what this says. */
   function settle(words: string) {
     setMessage(words);
-    said.current?.focus();
+    moves.current = true;
   }
+  // Only once the words are there. Without any, nothing here can take the focus.
+  useEffect(() => {
+    if (!message || !moves.current) return;
+    moves.current = false;
+    said.current?.focus();
+  }, [message]);
 
   const check = () =>
     act("check", async () => {
@@ -142,16 +149,22 @@ export function RefreshPanel({
       } catch (e) {
         const why = whyRefused(e);
         if (why?.stale) onRefresh();
+        let read = true;
         // A closed or blocked proposal reads differently once reloaded, too.
         if (
           why?.stale ||
           why?.code === "already_closed" ||
           why?.code === "blocked"
         )
-          await load().then(adopt, () => undefined);
+          await load().then(adopt, () => {
+            read = false;
+          });
         if (why?.code === "recipe_changed")
           throw new Error(
-            "Someone changed this recipe meanwhile, so nothing was applied. This compares with their version. Your choices are kept.",
+            "Someone changed this recipe meanwhile, so nothing was applied. Your choices are kept. " +
+              (read
+                ? "This compares with their version."
+                : "Their version could not load yet, so this still compares with the old one."),
           );
         throw e;
       }

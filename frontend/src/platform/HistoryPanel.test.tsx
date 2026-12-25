@@ -588,3 +588,63 @@ test("what goes could not load", async () => {
   await press("Try again");
   await within(removal()).findByText("What goes");
 });
+
+test("someone changed an archived recipe before it is unarchived", async () => {
+  const { calls } = await open({
+    "GET /recipes/r": inTurn(
+      soup({ archived: true }),
+      soup({ archived: true, revision_id: "v3", number: 3 }),
+    ),
+    "POST /recipes/r/unarchive": inTurn(
+      refuse(409, { code: "recipe_changed", message: "Recipe changed" }),
+      soup({ revision_id: "v3", number: 3 }),
+    ),
+  });
+  await press("Unarchive");
+  await screen.findByText(/^Someone changed this recipe meanwhile/);
+  await waitFor(() => expect(sent(calls, "GET /recipes/r")).toHaveLength(2));
+  await press("Unarchive");
+  await screen.findByRole("button", { name: "Archive" });
+  expect(
+    sent(calls, "POST /recipes/r/unarchive").map(
+      ({ body }) => (body as { base_revision: string }).base_revision,
+    ),
+  ).toEqual(["v2", "v3"]);
+});
+
+test("a removal that changed, and could not load again", async () => {
+  await open({
+    ...archived,
+    "POST /recipes/r/purge/preview": inTurn(
+      preview(),
+      lost,
+      preview({ planned_meal_count: 1, preview_digest: "two" }),
+    ),
+    "POST /recipes/r/purge": refuse(409, {
+      ...{ code: "preview_changed", message: "Dependencies changed." },
+    }),
+  });
+  await within(removal()).findByText("What goes");
+  await tick();
+  await press("Remove for good");
+  await screen.findByText(/^This may be out of date/);
+  await press("Try again");
+  await screen.findByText("1 planned meal");
+  expect(screen.queryByText(/^This may be out of date/)).toBeNull();
+});
+
+test("a question opened again says nothing of the last try", async () => {
+  await open({
+    "POST /recipes/r/restore": refuse(503, "The database is busy"),
+  });
+  await press("Bring back version 1");
+  const dialog = () => within(screen.getByRole("dialog"));
+  await userEvent.type(dialog().getByLabelText("Why (optional)"), "Less salt");
+  await userEvent.click(dialog().getByRole("button", { name: "Bring back" }));
+  await dialog().findByRole("alert");
+  await userEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await press("Bring back version 1");
+  expect(dialog().queryByRole("alert")).toBeNull();
+  expect(dialog().getByLabelText("Why (optional)")).toHaveValue("Less salt");
+});

@@ -523,3 +523,50 @@ it("loading, empty, failed and offline", async () => {
   await slow.answer({ outcome: "unchanged" });
   await screen.findByText("The web page is still the same.");
 });
+
+it("a line that stands twice on one side is shown", async () => {
+  const twice = {
+    incoming: ["oil", "3 eggs", "oil"],
+    household: ["oil", "2 eggs"],
+  };
+  serve({
+    [LOAD]: about(
+      field("ingredients", twice),
+      field("steps", { incoming: ["Stir"], household: ["Stir", "Stir"] }),
+    ),
+  });
+  renderPanel(<RefreshPanel {...props} />, undefined, "chef");
+  expect(await group("Ingredients")).toHaveTextContent(
+    "Take the web page3 eggsoilKeep yours2 eggs1 other line is the same.",
+  );
+  expect(await group("Steps")).toHaveTextContent(
+    "Take the web pageLeaves this outKeep yoursStir1 other line is the same.",
+  );
+});
+
+it("someone else saved, and their version could not load", async () => {
+  serve({
+    [LOAD]: inTurn(about(field("servings", { incoming: ["4"] })), lost),
+    [MERGE]: refuse(409, { code: "recipe_changed", message: "Changed" }),
+  });
+  renderPanel(<RefreshPanel {...props} />, undefined, "chef");
+  await group("Servings");
+  fireEvent.click(screen.getByRole("button", { name: "Apply the changes" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Their version could not load yet, so this still compares with the old one.",
+  );
+});
+
+it("the focus goes to what it says when the pressed button goes", async () => {
+  serve({
+    [LOAD]: about(field("servings", { incoming: ["4"] })),
+    "POST /imports/p/reject": { state: "rejected" },
+  });
+  renderPanel(<RefreshPanel {...props} />, undefined, "chef");
+  await group("Servings");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  const said = await screen.findByText(
+    "Cancelled. Your recipe stays as it was.",
+  );
+  await waitFor(() => expect(said.parentElement).toHaveFocus());
+});

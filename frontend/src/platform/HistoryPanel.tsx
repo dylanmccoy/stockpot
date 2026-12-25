@@ -253,7 +253,7 @@ function Archive({
   onChange: (recipe: Recipe) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const { unarchive, busy, error } = useUnarchive(onChange);
+  const { unarchive, busy, error } = useUnarchive(onChange, onReload);
   const button = useRef<HTMLButtonElement>(null);
   const words: ReactNode = recipe.archived
     ? "This recipe is in the archive. It is not in your recipes or new meals."
@@ -270,7 +270,7 @@ function Archive({
       >
         {recipe.archived ? "Unarchive" : "Archive"}
       </Button>
-      {error && <Problem>{error}</Problem>}
+      {recipe.archived && error && <Problem>{error}</Problem>}
       <ArchiveDialog
         recipe={recipe}
         open={open}

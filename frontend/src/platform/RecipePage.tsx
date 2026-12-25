@@ -157,7 +157,7 @@ function Page({
     wasKitchen.current = kitchen;
   }, [kitchen]);
 
-  const unarchive = useUnarchive(onChange);
+  const unarchive = useUnarchive(onChange, onReload);
   const toMenu = () => menuButton.current;
   const question = { recipe, onReload, returnTo: toMenu };
   const edit = () => onEdit();

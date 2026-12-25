@@ -26,14 +26,17 @@ const archivePath = (recipe: Recipe, action: string) =>
 /**
  * Sends one change of a recipe. `problem` says why it did not work, and offers the latest recipe if
  * someone else changed it. The question about one `version` holds for any later recipe, so then the
- * page behind reads that by itself and one more press is enough.
+ * page behind reads that by itself and one more press is enough. Opened again, it starts clean.
  */
 function useChange(
-  { recipe, onReload }: Pick<Question, "recipe" | "onReload">,
+  { recipe, open, onReload }: Pick<Question, "recipe" | "open" | "onReload">,
   version?: Version,
 ) {
   const { write, run, busy, error, setError } = usePanelRequest();
   const [stale, setStale] = useState(false);
+  useEffect(() => {
+    if (open) setError("");
+  }, [open, setError]);
   const send = (
     action: string,
     fields: object,
@@ -62,9 +65,8 @@ function useChange(
   if (error && stale)
     problem = version ? (
       <Problem>
-        Someone changed this recipe meanwhile, so nothing was done. The page
-        behind shows it as it is now. Press again to go on with version{" "}
-        {version.number}.
+        Someone changed this recipe meanwhile, so nothing was done. Press again
+        to go on with version {version.number}.
       </Problem>
     ) : (
       <div className="grid justify-items-start gap-2">
@@ -75,20 +77,34 @@ function useChange(
   return { send, busy, error, setError, problem };
 }
 
-/** Takes a recipe back out of the archive. `run` keeps the reason if that did not work. */
-export function useUnarchive(onChange: (recipe: Recipe) => void) {
+/**
+ * Takes a recipe back out of the archive. `run` keeps the reason if that did not work. If someone
+ * changed it meanwhile, the page reads that, and one more press is enough.
+ */
+export function useUnarchive(
+  onChange: (recipe: Recipe) => void,
+  onReload: () => void,
+) {
   const { write, run, busy, error } = usePanelRequest();
   return {
     busy,
     error,
     unarchive: (recipe: Recipe) =>
       run(async () => {
-        const next = await write<Recipe>(
-          archivePath(recipe, "unarchive"),
-          "POST",
-          { base_revision: recipe.revision_id },
-        );
-        if (next) onChange(next);
+        try {
+          const next = await write<Recipe>(
+            archivePath(recipe, "unarchive"),
+            "POST",
+            { base_revision: recipe.revision_id },
+          );
+          if (next) onChange(next);
+        } catch (e) {
+          if (!whyRefused(e)?.stale) throw e;
+          onReload();
+          throw new Error(
+            "Someone changed this recipe meanwhile, so nothing was done. Press again to unarchive it.",
+          );
+        }
       }),
   };
 }
@@ -103,7 +119,7 @@ export function ArchiveDialog({
   onArchived,
 }: Question & { onArchived: (recipe: Recipe) => void }) {
   const { read } = usePanelRequest();
-  const change = useChange({ recipe, onReload });
+  const change = useChange({ recipe, open, onReload });
   const { busy, error, setError } = change;
   const [uses, setUses] = useState<Dependencies | null>(null);
   useEffect(() => {
@@ -184,7 +200,10 @@ export function VariantDialog({
   version?: Version;
   onMade: (recipe: Recipe) => void;
 }) {
-  const { send, busy, problem } = useChange({ recipe, onReload }, version);
+  const { send, busy, problem } = useChange(
+    { recipe, open, onReload },
+    version,
+  );
   const [title, setTitle] = useState("");
   const [reason, setReason] = useState("");
   const off = !!version && !!recipe.archived;
@@ -268,7 +287,10 @@ export function BringBackDialog({
   returnTo,
   onBack,
 }: Question & { version: Version; onBack: (recipe: Recipe) => void }) {
-  const { send, busy, problem } = useChange({ recipe, onReload }, version);
+  const { send, busy, problem } = useChange(
+    { recipe, open, onReload },
+    version,
+  );
   const [reason, setReason] = useState("");
   return (
     <Dialog

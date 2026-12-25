@@ -164,9 +164,15 @@ function FieldChoice({
   );
 }
 
-/** The lines that the other side does not have. */
-const differing = (lines: string[], other: string[]) =>
-  lines.filter((line) => !other.includes(line));
+/** The lines that the other side does not have. A line that stands twice here needs two there. */
+function differing(lines: string[], other: string[]) {
+  const left = [...other];
+  return lines.filter((line) => {
+    const at = left.indexOf(line);
+    if (at >= 0) left.splice(at, 1);
+    return at < 0;
+  });
+}
 
 const Lines = ({ children }: { children: ReactNode }) => (
   <ul className="grid gap-1 wrap-anywhere">

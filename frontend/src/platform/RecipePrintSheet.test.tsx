@@ -651,3 +651,32 @@ test("the two formats have the names of the tabs", async () => {
     formats.getAllByRole("option").map((each) => each.textContent),
   ).toEqual(["Recipe", "Diagram"]);
 });
+
+test("the other food of a line that names a size keeps its amount", async () => {
+  const recipe = pie();
+  const [crust] = recipe.document.ingredients;
+  crust.text = "9-inch pie crust and 1 egg";
+  crust.interpretation!.requirements.push({
+    ...{ id: "need-egg", optional: false, divided: false },
+    choices: [
+      {
+        ...{ id: "e", food: "egg", preparation: [], equivalents: [] },
+        amount: { kind: "measured", value: "1", unit: "unit" },
+      },
+    ],
+  } as never);
+  const plan = {
+    ...doubledPie,
+    requirements: [
+      { ...requirement("crust", "pie crust", "18"), id: "need-crust" },
+      { ...requirement("crust", "egg", "2"), id: "need-egg" },
+    ],
+  };
+  mockServer("traditional", plan);
+  const { sheet } = await printed(recipe, plan);
+  expect(sheet).toHaveTextContent(
+    "9-inch pie crust and 1 egg (only partly scaled)",
+  );
+  expect(sheet).toHaveTextContent(/2 (unit )?egg/);
+  expect(sheet).not.toHaveTextContent("18");
+});

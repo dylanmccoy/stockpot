@@ -126,7 +126,7 @@ function Archived({
           );
         setTicked("");
         onNews(
-          "Something changed meanwhile, so nothing was removed. This is how it is now.",
+          "Something changed meanwhile, so nothing was removed. Look again before you do.",
         );
         title()?.focus();
         // Someone may have taken it out of the archive, which leaves the preview as it was.
@@ -136,7 +136,14 @@ function Archived({
     });
   return (
     <>
-      {error && <Problem>{error}</Problem>}
+      {error && (
+        <Failed
+          title="This may be out of date, because it could not load again."
+          onRetry={() => void again()}
+        >
+          <p>{error}</p>
+        </Failed>
+      )}
       <Part title="In the way">
         {held && (
           <InTheWay

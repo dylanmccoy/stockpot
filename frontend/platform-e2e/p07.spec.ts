@@ -43,13 +43,16 @@ test("refresh proposal keeps a household edit and applies only the source step c
   await expect(
     review.getByRole("group", { name: "Ingredients" }),
   ).toContainText("Only your household changed this, so it stays.");
+  // The pressed button is gone, so what it says has the focus. The same after Apply.
+  const said = (words: string) =>
+    page.getByRole("status").filter({ hasText: words });
   await expect(
-    page.getByText("The web page changed. Choose what to take over."),
-  ).toBeVisible();
+    said("The web page changed. Choose what to take over."),
+  ).toBeFocused();
   await pressEnter(review.getByRole("button", { name: "Apply the changes" }));
   await expect(
-    page.getByText("The changes are in your recipe, as a new version."),
-  ).toBeVisible();
+    said("The changes are in your recipe, as a new version."),
+  ).toBeFocused();
 
   await page.reload();
   await openLibrary(page, pressEnter);

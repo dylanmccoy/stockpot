@@ -183,7 +183,7 @@ function around(text: string, { start, unitEnd }: Found): [number, number] {
 }
 
 /** The server read the size of one piece as how many there are, as in “9-inch pie crust”. */
-function readsSize(text: string, { amount }: Choice) {
+export function readsSize(text: string, { amount }: Choice) {
   if (amount.unit && amount.unit !== "unit") return false;
   const end = amount.value ?? amount.max;
   if (isNone(end)) return false;
@@ -192,12 +192,6 @@ function readsSize(text: string, { amount }: Choice) {
     spots.length > 0 && spots.every((each) => LENGTH.test(text.slice(each.end)))
   );
 }
-
-/** Whether the number of a line is the size of one piece, so that no other size of the recipe changes it. */
-export const namesSize = ({ text, interpretation }: Line) =>
-  !!interpretation?.requirements.some(({ choices }) =>
-    choices.some((choice) => readsSize(text, choice)),
-  );
 
 /** Whether a number in the words is the size of a package or a piece, which stays at any scale. */
 function sizesOf(text: string, choice: Choice) {

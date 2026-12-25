@@ -10,7 +10,7 @@ import {
 import { planNotes } from "./planNotes";
 import { Button } from "./parts/Button";
 import { Select } from "./parts/Field";
-import { namesSize } from "./recipe/lineWords";
+import { readsSize } from "./recipe/lineWords";
 import { sameScale, servingsText } from "./recipe/servings";
 import { stepSentence, stepsAt } from "./recipe/stepsAt";
 import { STALE_PLAN, type AmountsOnPage } from "./recipe/useAmounts";
@@ -22,6 +22,8 @@ import {
   type RecipeFormatName as Format,
 } from "./RecipeProse";
 import "./RecipePrintSheet.css";
+
+type Line = Document["ingredients"][number];
 
 const STAGES_PER_PART = 3;
 
@@ -183,23 +185,44 @@ function onPaper(
   { document }: Recipe,
   { plan, scale }: AmountsOnPage["shown"],
 ) {
-  const lines = document.ingredients.filter(namesSize);
-  const sizes = new Set(lines.flatMap(({ id }) => id ?? []));
+  const picked = new Map(
+    plan?.requirements?.map(({ id, selection }) => [id, selection.choice_id]),
+  );
+  /** For each food of a line, by its ID, whether its number is a size. */
+  const read = ({ text, interpretation }: Line) =>
+    (interpretation?.requirements ?? []).map(({ id, choices }) => {
+      const taken = choices.find((each) => each.id === picked.get(id));
+      return { id, size: readsSize(text ?? "", taken ?? choices[0]) };
+    });
+  const needs = new Set(
+    document.ingredients
+      .flatMap(read)
+      .flatMap((each) => (each.size ? each.id : [])),
+  );
+  const sizes = new Set(
+    document.ingredients
+      .filter((line) => read(line).some(({ size }) => size))
+      .flatMap(({ id }) => id ?? []),
+  );
   const own = sameScale(scale, "1");
+  const unscaled = (line: Line) =>
+    read(line).every(({ size }) => size)
+      ? " (not scaled)"
+      : " (only partly scaled)";
   return {
     sizes,
     doc: {
       ...document,
       ingredients: document.ingredients.map((line) =>
-        !own && lines.includes(line)
-          ? { ...line, text: line.text + " (not scaled)" }
+        !own && line.id && sizes.has(line.id)
+          ? { ...line, text: line.text + unscaled(line) }
           : line,
       ),
     },
     plan: plan && {
       ...plan,
       requirements: plan.requirements?.map((each) =>
-        sizes.has(each.ingredient_id) ? { ...each, display: "" } : each,
+        needs.has(each.id) ? { ...each, display: "" } : each,
       ),
     },
   };
