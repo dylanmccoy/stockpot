@@ -133,11 +133,17 @@ async function record(page: Page, id: string, scope_id: string) {
     at + "/cook-reviews",
     { version },
   );
-  const made = await call<{ id: string }>(page, "POST", at + "/complete", {
-    ...{ version, review_id: review.id, deduct: false, edits: [] },
-    dishes: [{ scope_id, rating: null, note: "" }],
-  });
-  return () => call(page, "POST", `/cook-records/meals/${made.id}/undo`, {});
+  const made = await call<{ cook_record: { id: string } }>(
+    page,
+    "POST",
+    at + "/complete",
+    {
+      ...{ version, review_id: review.id, deduct: false, edits: [] },
+      dishes: [{ scope_id, rating: null, note: "" }],
+    },
+  );
+  return () =>
+    call(page, "POST", `/cook-records/meals/${made.cook_record.id}/undo`, {});
 }
 
 /** Stands in for Web Audio before the page loads, and counts the tones. `press` waits for one. */
@@ -257,6 +263,7 @@ test("a cook from the saved plan", async ({ page }) => {
   const plan = page.getByRole("group", { name: "Cooking plan" });
   await expect(plan).toBeFocused();
   await button(page, "Save cooking plan").click();
+  await expect(plan.getByText("Cooking plan saved.")).toBeVisible();
   await button(page, "Review before cooking").click();
   await button(page, "Start cooking").click();
   await expect(page).toHaveURL(/\/cooking\//);
@@ -490,7 +497,9 @@ test.describe("on a phone", () => {
     await expect(rows(page)).toHaveCount(3);
     await fromMenu(page, "Archive", tap);
     await tap(
-      page.getByRole("alertdialog").getByRole("button", { name: "Archive" }),
+      page
+        .getByRole("dialog", { name: "Archive this recipe?" })
+        .getByRole("button", { name: "Archive" }),
     );
     const undo = button(page, "Undo");
     await expect(undo).toBeVisible();
@@ -716,7 +725,14 @@ async function inState(page: Page, state: (typeof STATES)[number]) {
   else
     await start(page, made, {
       step: 4,
-      timers: state === "forgotten" ? {} : { "Cook onion": 480, Rice: 1 },
+      timers:
+        state === "forgotten"
+          ? {}
+          : {
+              "Cook onion": 480,
+              ...(state === "timer" && { Beans: 600 }),
+              Rice: 1,
+            },
     });
   if (state === "forgotten" || state === "drop") await forgotten(page);
   if (state === "changed")
@@ -748,7 +764,8 @@ async function inState(page: Page, state: (typeof STATES)[number]) {
     await settingsLoaded(page);
   }
   if (state === "timer") {
-    await button(bar(page), /^Cook onion/).click();
+    // axe takes no page for covered when the button of an open menu lies at certain points.
+    await button(bar(page), /^Beans/).click();
     await expect(page.getByRole("menuitem", { name: "Pause" })).toBeVisible();
   }
   if (state === "changed")
@@ -823,6 +840,10 @@ for (const state of STATES) {
         0,
       );
       mkdirSync("shots/u10/after", { recursive: true });
+      // The whole page at once, so that the bar stands at its end.
+      const height = await page.evaluate(() => document.body.scrollHeight);
+      await page.setViewportSize({ ...viewport, height });
+      await page.evaluate(() => scrollTo(0, 0));
       const path = (scheme: string) =>
         `shots/u10/after/${state}-${viewport.width}-${scheme}.png`;
       await page.screenshot({ path: path("light"), fullPage: true });
@@ -842,14 +863,16 @@ async function journey(page: Page, act: (control: Locator) => Promise<void>) {
   await atStep(page, 4);
   await act(eight(page));
   const timer = button(bar(page), /^Cook onion/);
-  await act(timer);
-  await act(page.getByRole("menuitem", { name: "Pause" }));
+  const menu = async (item: string) => {
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await act(timer);
+    await act(page.getByRole("menuitem", { name: item }));
+  };
+  await menu("Pause");
   await expect(timer).toContainText("paused");
-  await act(timer);
-  await act(page.getByRole("menuitem", { name: "Resume" }));
+  await menu("Resume");
   await expect(timer).not.toContainText("paused");
-  await act(timer);
-  await act(page.getByRole("menuitem", { name: "Cancel this timer" }));
+  await menu("Cancel this timer");
   await expect(timer).toHaveCount(0);
   const [{ id }] = await cooks(page);
   await call(page, "POST", `/cook-sessions/${id}/timers`, {
