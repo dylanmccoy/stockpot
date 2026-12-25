@@ -87,7 +87,7 @@ def test_a_list_summarises_records_the_get_route_returns_whole(platform, unread_
         assert saved.status_code == 201, saved.text
         [listed] = alice.get(f"{base}/{path}").json()[name]
         whole = alice.get(f"/api/{path}/{listed['id']}").json()
-        assert listed.items() <= whole.items() and len(listed) <= 9 < len(whole), name
+        assert listed.items() <= whole.items() and len(listed) <= 10 < len(whole), name
 
     fork = alice.post(base + "/variants", json={"operation_id": "fork", "base_revision": soup["revision_id"],
                                             "revision_id": soup["revision_id"]}).json()

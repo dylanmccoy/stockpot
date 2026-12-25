@@ -21,13 +21,15 @@ from platform_app.engineering import resolved_inputs, validate_graph
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
-from platform_app.observations import Observation, record
+from platform_app.observations import Choice, Observation, record
 from platform_app.recipes import (Document, StrictModel, canonical_document, encode, with_empty_fields, execute,
     normalize, persist_document, read_recipe, uid)
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed, stale_edit
 
 ENGINEERING_VERSION = "engineering-exchange/1"
+INCOMPLETE = "Tick Complete graph when every link is reviewed."
+DOUBTED = ("reading", "allocation", "dependency")  # Unknown times and yields are ordinary.
 
 
 def response_digest(format, response):
@@ -82,6 +84,11 @@ class Transfer(TransferPreview):
 class Decision(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
+
+
+class Acceptance(Decision):
+    """With `complete` the person also says that every link of the graph is there."""
+    complete: bool = False
 
 
 class Rejection(review_records.Reason, Decision):
@@ -284,7 +291,7 @@ def blockers(source, document, passages):
     if not graph or not graph["actions"]:
         return found + ["Add at least one action."]
     if not graph["complete"]:
-        found.append("Tick Complete graph when every link is reviewed.")
+        found.append(INCOMPLETE)
     found.extend(f"Step {number}: {amount} is not stated in the source step. Use the source's amounts, "
                  "mark the passage that states it, or use a remainder."
                  for _, _, number, amount in unsupported_shares(source, graph, passages))
@@ -385,41 +392,62 @@ def merge_base(bases, version):
     return next((item["record"] for item in reversed(bases) if item["from"] <= version), None)
 
 
+def _readiness(row, problems, warnings):
+    """Whether an open draft holds an answer, and in how many places a person should look before accepting it."""
+    if row["state"] != "review":
+        return {"answer_ready": False, "doubt_count": None}
+    return {"answer_ready": row["generated"] is not None,
+            "doubt_count": sum(problem != INCOMPLETE for problem in problems)
+            + sum(warning["kind"] in DOUBTED for warning in warnings)}
+
+
+def _problems(row, source, document):
+    """What keeps this open draft from being approved."""
+    return _open_conflicts(json.loads(row["conflicts"])) + blockers(source, document, json.loads(row["passages"]))
+
+
 def read(connection, actor, conversion_id):
     row = _row(connection, actor, conversion_id)
     current = read_recipe(connection, actor, row["recipe_id"])
     source = _source(connection, row["base_revision"])
     document, passages = json.loads(row["document"]), json.loads(row["passages"])
-    conflicts = json.loads(row["conflicts"])
+    warnings = json.loads(row["warnings"])
+    problems = _problems(row, source, document) if row["state"] == "review" else []
     return {"id": row["id"], "recipe_id": row["recipe_id"], "state": row["state"], "version": row["version"],
             "base_revision": row["base_revision"], "current_revision": current["revision_id"],
             "stale": row["base_revision"] != current["revision_id"], "source": source,
             "provenance": json.loads(row["provenance"]), "document": document, "passages": passages,
-            "warnings": json.loads(row["warnings"]),
-            "blockers": (_open_conflicts(conflicts) + blockers(source, document, passages)
-                         if row["state"] == "review" else []),
+            "warnings": warnings, "blockers": problems, **_readiness(row, problems, warnings),
             "allocations": allocations(source, document, passages), "applied_revision": row["applied_revision"],
             "exchange_id": row["exchange_id"], "origin_engineering_conversion_id": row["origin_conversion_id"],
-            "conflicts": conflicts, "unlinked_components": unlinked_uses(document),
+            "conflicts": json.loads(row["conflicts"]), "unlinked_components": unlinked_uses(document),
             "generated": merge_base(merge_bases(row), row["version"]),
             "generation": conversion_jobs.view(connection, actor["household_id"], conversion_id)}
 
 
 def listing(connection, actor, recipe_id):
     current = read_recipe(connection, actor, recipe_id)
-    rows = execute(connection, """SELECT id, recipe_id, state, version, base_revision, provenance,
-        origin_conversion_id AS origin_engineering_conversion_id
-        FROM conversions WHERE recipe_id = :id AND household_id = :household ORDER BY rowid DESC""",
-        id=recipe_id, household=actor["household_id"]).mappings().all()
-    return [{**row, "stale": row["base_revision"] != current["revision_id"],
-             "provenance": json.loads(row["provenance"])} for row in rows]
+    rows = execute(connection, f"""SELECT * FROM conversions WHERE recipe_id = :id AND household_id = :household
+        AND {conversion_jobs.SEEN} ORDER BY rowid DESC""",
+        id=recipe_id, household=actor["household_id"]).mappings()
+    found = []
+    for row in rows:
+        problems = (_problems(row, _source(connection, row["base_revision"]), json.loads(row["document"]))
+                    if row["state"] == "review" else [])
+        found.append({**{name: row[name] for name in ("id", "recipe_id", "state", "version", "base_revision")},
+                      "origin_engineering_conversion_id": row["origin_conversion_id"],
+                      "stale": row["base_revision"] != current["revision_id"],
+                      "provenance": json.loads(row["provenance"]),
+                      **_readiness(row, problems, json.loads(row["warnings"]))})
+    return found
 
 
-def _observe(connection, actor, operation_id, name, conversion_id, revision, context=None):
+def _observe(connection, actor, operation_id, name, conversion_id, revision, context=None,
+             choice: Choice = "deliberate"):
     record(connection, operation_id, "conversion." + name, Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=datetime.now(timezone.utc),
         action="conversion." + name, source=conversion_id, revision=revision, result=name,
-        choice="deliberate", context=context))
+        choice=choice, context=context))
 
 
 def _provenance(connection, actor, recipe):
@@ -464,7 +492,10 @@ def _linked(connection, actor, recipe, payload):
 
 def _insert(connection, *, household, recipe_id, base, actor_id, provenance, document, passages, source,
             exchange_id=None, origin=None, conflicts=()):
-    """The one place a review is written. It starts at version 1 and owns no revision."""
+    """The one place a review is written. It starts at version 1 and owns no revision.
+
+    Without `source` its lines are not read for warnings, because nobody sees the review before it has an answer.
+    """
     conversion_id, now = uid(), datetime.now(timezone.utc).isoformat()
     execute(connection, """INSERT INTO conversions
         (id, household_id, recipe_id, base_revision, actor_id, state, version, provenance, document, passages,
@@ -473,7 +504,7 @@ def _insert(connection, *, household, recipe_id, base, actor_id, provenance, doc
                 :warnings, :exchange, :origin, :conflicts, :now, :now)""",
         id=conversion_id, household=household, recipe=recipe_id, base=base, actor=actor_id,
         provenance=encode(provenance), document=encode(document), passages=encode(passages),
-        warnings=encode(field_warnings(source, document, passages)), exchange=exchange_id, origin=origin,
+        warnings=encode(field_warnings(source, document, passages) if source else []), exchange=exchange_id, origin=origin,
         conflicts=encode(list(conflicts)), now=now)
     return conversion_id
 
@@ -499,6 +530,7 @@ def create(engine, actor, recipe_id, payload):
             provenance.update(method="manual_exchange", exchange_id=exchange["id"],
                               prompt_version=exchange["prompt_version"], prompt_sha256=exchange["prompt_sha256"],
                               response_digest=payload.response_digest)
+        conversion_jobs.close_suggestion(connection, actor, payload.operation_id, recipe_id)
         conversion_id = _insert(connection, household=actor["household_id"], recipe_id=recipe_id,
             base=recipe["revision_id"], actor_id=actor["id"], provenance=provenance, document=document,
             passages=passages, source=recipe["document"], exchange_id=exchange["id"] if exchange else None)
@@ -514,6 +546,20 @@ def _open_row(connection, actor, conversion_id, version):
     if row["version"] != version:
         raise stale_edit("engineering_conversion_changed", "This draft changed elsewhere.", version=row["version"])
     return row
+
+
+def take_over(connection, row):
+    """A person works on this draft from now on, so nothing closes, hides or replaces it by itself any more."""
+    provenance = json.loads(row["provenance"])
+    if provenance.pop("automatic", None) is None:
+        return
+    warnings = row["warnings"]
+    if row["generated"] is None:  # See `_insert`.
+        warnings = encode(field_warnings(_source(connection, row["base_revision"]), json.loads(row["document"]),
+                                         json.loads(row["passages"])))
+    execute(connection, "UPDATE conversions SET provenance = :provenance, warnings = :warnings WHERE id = :id",
+            provenance=encode(provenance), warnings=warnings, id=row["id"])
+    conversion_jobs.adopt(connection, row["household_id"], row["id"])
 
 
 def change(engine, actor, conversion_id, payload):
@@ -540,6 +586,7 @@ def change(engine, actor, conversion_id, payload):
             bases.append({"from": row["version"] + 1, "record": base})
         if (rebased or with_empty_fields(document) != with_empty_fields(held) or passages != marked
                 or conflicts != json.loads(row["conflicts"])):
+            take_over(connection, row)
             execute(connection, """UPDATE conversions SET document = :document, passages = :passages,
                 warnings = :warnings, conflicts = :conflicts, generated = :generated, version = version + 1,
                 updated_at = :now WHERE id = :id""",
@@ -626,16 +673,18 @@ def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "
             if row["state"] == "approved" and decision == "approve":
                 return read(connection, actor, conversion_id)
             raise refuse(409, "already_closed", f"This draft is already {row['state']}.")
+        take_over(connection, row)
         applied = None
+        document = json.loads(row["document"])
         if decision == "approve":
             recipe = read_recipe(connection, actor, row["recipe_id"])
             if recipe.get("archived"):
                 raise refuse(409, "recipe_archived", "Unarchive the recipe before approving")
             if recipe["revision_id"] != row["base_revision"]:
                 raise recipe_changed(recipe)
-            document = json.loads(row["document"])
-            problems = (_open_conflicts(json.loads(row["conflicts"]))
-                        + blockers(recipe["document"], document, json.loads(row["passages"])))
+            if getattr(payload, "complete", False) and document.get("engineering"):
+                document["engineering"]["complete"] = True
+            problems = _problems(row, recipe["document"], document)
             if problems:
                 raise HTTPException(422, {"message": problems[0], "blockers": problems})
             saved = persist_document(connection, actor, recipe["id"], recipe,
@@ -643,8 +692,8 @@ def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "
                 payload.operation_id, action="recipe.conversion_approved")
             applied = saved["revision_id"]
         state = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}[decision]
-        execute(connection, """UPDATE conversions SET state = :state, applied_revision = :applied,
-            updated_at = :now WHERE id = :id""", state=state, applied=applied,
+        execute(connection, """UPDATE conversions SET state = :state, applied_revision = :applied, document = :document,
+            updated_at = :now WHERE id = :id""", state=state, applied=applied, document=encode(document),
             now=datetime.now(timezone.utc).isoformat(), id=conversion_id)
         conversion_jobs.stop(connection, actor["household_id"], conversion_id)
         _observe(connection, actor, payload.operation_id, state, conversion_id, applied or row["base_revision"],
@@ -658,9 +707,11 @@ def decide(engine, actor, conversion_id, payload, decision: Literal["approve", "
 
 
 def naming(connection, household, wanted):
-    """Every engineering conversion that names a wanted food or relationship. Only an open one can change."""
-    rows = execute(connection, """SELECT id, state, version, document, json_extract(document, '$.title') AS title
-        FROM conversions WHERE household_id = :household ORDER BY state != 'review', rowid DESC""",
+    """Every engineering conversion that a person can find and that names a wanted food or relationship. Only an open
+    one can change."""
+    rows = execute(connection, f"""SELECT id, state, version, document, json_extract(document, '$.title') AS title
+        FROM conversions WHERE household_id = :household AND {conversion_jobs.SEEN}
+        ORDER BY state != 'review', rowid DESC""",
         household=household).mappings()
     for row, uses in reading(rows, wanted, "document"):
         yield Use("engineering_conversion", EDITABLE if row["state"] == "review" else IMMUTABLE, row["id"], row["title"],
