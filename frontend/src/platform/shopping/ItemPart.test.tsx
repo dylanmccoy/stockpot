@@ -47,7 +47,7 @@ const rye = { id: "food:rye", name: "Rye", category: null };
 /** What the list says can be set, and is read again on `show`. */
 async function start(patch: unknown, of: Item = flour, more: object = {}) {
   let now = list([of]);
-  const { user, calls } = await open({
+  const { user, calls, unmount } = await open({
     [LIST]: () => now,
     [PATCH]: patch,
     "GET /catalog/foods/food%3Aflour": FOOD,
@@ -80,7 +80,7 @@ async function start(patch: unknown, of: Item = flour, more: object = {}) {
       expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull(),
     );
   };
-  return { user, calls, show, press, patches, tried, close };
+  return { user, calls, show, press, patches, tried, close, unmount };
 }
 type Started = Awaited<ReturnType<typeof start>>;
 const packs = async (
@@ -499,5 +499,90 @@ describe("the usual size", () => {
     await s.press();
     await waitFor(() => expect(sent(s.calls, SIZE)).toHaveLength(1));
     await waitFor(() => expect(screen.queryByText(MARK)).toBeNull());
+  });
+});
+
+/** The list answers for a removal, whatever becomes of the sheet or the page. */
+describe("removing an item with an unsaved edit", () => {
+  const DELETE = "DELETE /shopping-list/items/" + flour.id;
+  const lostEdit = () =>
+    screen.queryByRole("group", { name: "Your change of 500 g flour" });
+  const removing = async (reply: unknown) => {
+    const s = await start(lost, flour, { [DELETE]: reply });
+    await type(s.user, "Amount", "700");
+    await s.press("Remove 500 g flour");
+    await s.user.click(await screen.findByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(sent(s.calls, DELETE)).toHaveLength(1));
+    return s;
+  };
+  test("the list is read before the reply: “Removed” and nobody is blamed", async () => {
+    const gone = held();
+    const s = await removing(gone.route);
+    await s.show([]);
+    expect(lostEdit()).toBeNull();
+    expect(screen.queryByText(/^Removed/)).toBeNull();
+    await gone.answer({ id: flour.id, deleted: true });
+    await says("Removed 500 g flour");
+    expect(lostEdit()).toBeNull();
+    await s.show([]);
+    expect(lostEdit()).toBeNull();
+  });
+  test("without an answer it is sent again with its key, and never shown as done", async () => {
+    const gone = held();
+    const s = await removing(inTurn(lost, gone.route));
+    await screen.findByText(/Your last change of the list is not saved yet/);
+    expect(lostEdit()).toBeNull();
+    expect(screen.queryByText(/^Removed/)).toBeNull();
+    await s.show([]);
+    await waitFor(() => expect(sent(s.calls, DELETE)).toHaveLength(2));
+    await gone.answer({ id: flour.id, deleted: true });
+    await says("Removed 500 g flour");
+    const [first, again] = sent(s.calls, DELETE).map(({ body }) => body);
+    expect(again).toEqual(first);
+    expect(lostEdit()).toBeNull();
+  });
+  test("a removal answered just before a reload blames nobody after it", async () => {
+    const gone = held();
+    const s = await removing(gone.route);
+    s.unmount();
+    const waits = (kind: string) =>
+      Object.keys(sessionStorage).filter((key) => key.includes(kind));
+    expect(waits("shopping-edits")).toHaveLength(1);
+    const again = await open({
+      [LIST]: list([]),
+      [DELETE]: { id: flour.id, deleted: true },
+    });
+    await says("Removed 500 g flour");
+    expect(sent(again.calls, DELETE)[0].body).toEqual(
+      sent(s.calls, DELETE)[0].body,
+    );
+    expect(lostEdit()).toBeNull();
+  });
+  test("refused after a change: it is back with the edit, and a message says why", async () => {
+    const s = await removing(
+      refuse(409, { code: "shopping_item_changed", message: "Changed." }),
+    );
+    await says(
+      "“500 g flour” was not removed, because someone changed it since.",
+    );
+    await s.show([v(2, { amount: "900" })]);
+    await screen.findByText(MARK);
+    await s.user.click(button(/^Details of/));
+    await waitFor(() => expect(card()).toHaveTextContent("Yours: 700 g flour"));
+  });
+  test("someone else removed it first: a message says so", async () => {
+    await removing(refuse(404, "Shopping item not found"));
+    await says("“500 g flour” was already off the list.");
+    expect(lostEdit()).toBeNull();
+  });
+  test("someone else removes it, and this cook did not: the page says so", async () => {
+    const s = await start(lost);
+    await type(s.user, "Amount", "700");
+    await s.show([]);
+    await waitFor(() =>
+      expect(lostEdit()).toHaveTextContent(
+        "“500 g flour” is no longer on the list. Your change was not saved: 700 g flour.",
+      ),
+    );
   });
 });

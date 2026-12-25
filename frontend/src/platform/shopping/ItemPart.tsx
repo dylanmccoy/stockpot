@@ -455,13 +455,7 @@ export function ItemPart({
         )}
         {error && <Problem>{error}</Problem>}
         <div className="flex flex-wrap justify-between gap-2">
-          <RemoveItem
-            item={item}
-            title={title}
-            me={me}
-            onRemoved={() => onEdit(null)}
-            onDone={onDone}
-          />
+          <RemoveItem item={item} title={title} me={me} onDone={onDone} />
           <Button
             look="main"
             type="submit"
@@ -496,50 +490,21 @@ function RemoveItem({
   item,
   title,
   me,
-  onRemoved,
   onDone,
 }: {
   item: ShownItem;
   title: string;
   me: string;
-  /** Its changes go with it. */
-  onRemoved: () => void;
   onDone: () => void;
 }) {
-  const { look } = useShoppingList();
-  const { write, run, busy, error, setError } = usePanelRequest();
+  const { remove } = useShoppingList();
   const [open, setOpen] = useState(false);
-  const remove = () =>
-    run(async () => {
-      try {
-        const body: Body<"Versioned"> = { version: item.version };
-        const gone = await write(
-          "/shopping-list/items/" + item.id,
-          "DELETE",
-          body,
-        );
-        if (!gone) return;
-      } catch (e) {
-        if (whyRefused(e)?.code !== "not_found") {
-          await look();
-          throw e;
-        }
-      }
-      say(`Removed ${titleOf([item])}`);
-      onRemoved();
-      setOpen(false);
-      await look();
-      onDone();
-    });
   return (
     <Dialog
       title={`Remove ${title}?`}
       description={`${reasonOf(item, me)}. This cannot be undone.`}
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        setError("");
-      }}
+      onOpenChange={setOpen}
       trigger={
         <Button look="danger" aria-label={"Remove " + title}>
           Remove
@@ -552,15 +517,16 @@ function RemoveItem({
           </Close>
           <Button
             look="danger"
-            busy={busy && "Removing…"}
-            onClick={() => void remove()}
+            onClick={() => {
+              // Its edit waits with it, because a refusal brings both back.
+              remove(item);
+              onDone();
+            }}
           >
             Remove
           </Button>
         </>
       }
-    >
-      {error && <Problem>{error}</Problem>}
-    </Dialog>
+    />
   );
 }

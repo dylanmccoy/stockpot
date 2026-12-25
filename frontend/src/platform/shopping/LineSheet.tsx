@@ -25,9 +25,10 @@ export function LineSheet({
   onClose: () => void;
   returnTo: () => HTMLElement | null;
 }) {
-  const { items } = useShoppingList();
+  const { items, leaving } = useShoppingList();
   const parts = (line?.items ?? []).filter(
-    ({ id }) => edits[id] || items?.some((item) => item.id === id),
+    ({ id }) =>
+      items?.some((item) => item.id === id) || (edits[id] && !leaving.has(id)),
   );
   const room = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -84,10 +85,11 @@ export function LostEdits({
   /** Takes the focus from a change that was dealt with. */
   title: RefObject<HTMLElement | null>;
 }) {
-  const { items } = useShoppingList();
+  const { items, leaving } = useShoppingList();
   if (!items) return null;
+  // The answer to a removal of this cook decides what becomes of its edit.
   const lost = Object.keys(edits).filter(
-    (id) => !items.some((item) => item.id === id),
+    (id) => !leaving.has(id) && !items.some((item) => item.id === id),
   );
   if (!lost.length) return null;
   return (

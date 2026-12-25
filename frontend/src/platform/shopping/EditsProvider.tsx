@@ -27,14 +27,14 @@ const NOTHING: Edits = {};
  * save that the list has shown once is done, whatever happens to the item afterwards.
  */
 export function EditsProvider({ children }: { children: ReactNode }) {
-  const { items, bought } = useShoppingList();
+  const { items, bought, removed } = useShoppingList();
   const { shown: edits, change } = useKept("shopping-edits", NOTHING);
   const [typing, setTyping] = useState(false);
   useLayoutEffect(() => {
     if (!items) return;
-    const next = (now: Edits) => settle(now, items, bought, typing);
+    const next = (now: Edits) => settle(now, items, bought, removed, typing);
     if (next(edits) !== edits) change(next);
-  }, [edits, items, bought, typing, change]);
+  }, [edits, items, bought, removed, typing, change]);
   const set = useCallback(
     (id: string, edit: Edit | null) =>
       change(({ [id]: _before, ...others }) =>

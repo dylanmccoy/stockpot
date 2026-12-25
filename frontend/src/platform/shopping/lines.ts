@@ -182,15 +182,29 @@ export function lineName({ food, items }: Pick<Line, "food" | "items">) {
 }
 
 /**
- * A thing without a food, by the words it came with, and then how much. Those words can say an
- * amount too, and at another scale a different one, so `verb` then says what this one is.
+ * A thing without a food, by the words it came with, and how much of it. Those words can say an
+ * amount too, and at another scale a different one. Then only the one to buy stands on its own.
  */
-export const ownWords = (name: string, amount: string, verb = "buy") =>
-  !amount
-    ? name
-    : wordsIn(name).some((word) => /^\d/.test(word))
-      ? `${name}, ${verb} ${amount}`
-      : `${name}, ${amount}`;
+export function ownWords(
+  { name, added_from }: Pick<Item, "name" | "added_from">,
+  amount: string,
+) {
+  const words = wordsIn(name);
+  if (!amount || saysOnly(words, wordsIn(amount))) return name;
+  if (!words.some(isNumber)) return `${name}, ${amount}`;
+  return `${amount} for ${added_from === "recipe" ? "the recipe's " : ""}“${name}”`;
+}
+
+const isNumber = (word: string) => /^\d/.test(word);
+/** Whether the words begin with this amount and say no other. “2 cans of soup” does not say 2. */
+function saysOnly(words: string[], amount: string[]) {
+  const rest = words.slice(amount.length);
+  return (
+    amount.every((word, i) => words[i] === word) &&
+    !rest.some(isNumber) &&
+    (amount.length > 1 || !rest[0] || !unitNamed(rest[0]))
+  );
+}
 
 /**
  * What a line asks for, such as “3 lemons” or “500 g dry rice + 200 g cooked”. Without an amount
@@ -199,7 +213,7 @@ export const ownWords = (name: string, amount: string, verb = "buy") =>
 export function titleOf(items: Item[]): string {
   const [first] = items;
   const { food } = first;
-  if (!food) return ownWords(first.name, itemAmount(first));
+  if (!food) return ownWords(first, itemAmount(first));
   const name = plainName(food.name);
   const packed = items.length === 1 && !!first.packages;
   const { parts, some } = partsOf(items);
