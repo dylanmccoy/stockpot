@@ -1,10 +1,18 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the fake server takes any request body */
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  renderHook,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RequestError } from "./api";
 import { Addressed, renderPanel, scripted } from "./fakeServer";
 import { clearPrivateDrafts } from "./draftStorage";
+import { CookingContext, useCooking } from "./cooking/useCooking";
 import { VisitProvider } from "./pages/visit";
 import { MealEditor } from "./MealEditor";
 import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
@@ -332,15 +340,19 @@ afterEach(() => vi.restoreAllMocks());
 type Props = Omit<Parameters<typeof MealEditor>[0], "id" | "onOpen">;
 /** The Meals page opens an unsaved one-off at once, and otherwise the list. */
 const Meals = (props: Props) => (
-  <Addressed
-    start={drafts.oneOff() && drafts.isUnsaved(drafts.oneOff()!) ? "new" : null}
-  >
-    {(id, onOpen) => (
-      <VisitProvider signOut={vi.fn()}>
-        <MealEditor id={id} onOpen={onOpen} {...props} />
-      </VisitProvider>
-    )}
-  </Addressed>
+  <MemoryRouter>
+    <Addressed
+      start={
+        drafts.oneOff() && drafts.isUnsaved(drafts.oneOff()!) ? "new" : null
+      }
+    >
+      {(id, onOpen) => (
+        <VisitProvider signOut={vi.fn()}>
+          <MealEditor id={id} onOpen={onOpen} {...props} />
+        </VisitProvider>
+      )}
+    </Addressed>
+  </MemoryRouter>
 );
 
 function mount() {
@@ -2870,4 +2882,53 @@ test("a meal deleted elsewhere is gone, and unsaved work on it can become a new 
   await click(view, "Delete meal");
   await click(view, "Confirm delete meal");
   await screen.findByText("“Steak dinner!” was already deleted.");
+});
+
+test("unsaved changes, another version and a one-off meal cannot finish together", async () => {
+  const startMeal = vi.fn(async () => null);
+  const cooking = { ...renderHook(useCooking).result.current, startMeal };
+  const props = {
+    ...{ onMissing: vi.fn(), onClose: vi.fn() },
+    ...{ onOpenRecipe: vi.fn(), onCook: vi.fn() },
+  };
+  const user = userEvent.setup();
+  renderPanel(
+    <CookingContext.Provider value={cooking}>
+      <Meals {...props} />
+    </CookingContext.Provider>,
+  );
+  const press = () => screen.getByRole("button", { name: "Finish together" });
+  await user.click(await screen.findByRole("button", { name: "New meal" }));
+  await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
+  expect(press()).toBeDisabled();
+  expect(press()).toHaveAccessibleDescription("Save the meal first.");
+  const differ = /“Start cooking” always starts another one/;
+  expect(screen.queryByText(differ)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Discard changes" }));
+  if (!screen.queryByRole("button", { name: /Steak dinner/ }))
+    await user.click(screen.getByRole("button", { name: "All meals" }));
+  await user.click(await screen.findByRole("button", { name: /Steak dinner/ }));
+  await waitFor(() => expect(press()).toBeEnabled());
+  expect(screen.getByText(differ)).toBeVisible();
+  await user.click(press());
+  expect(startMeal).toHaveBeenCalledWith("dinner", expect.any(Function));
+  const [, titleOf] = startMeal.mock.calls[0] as unknown as [
+    string,
+    (id: string) => string | undefined,
+  ];
+  expect([titleOf("b"), titleOf("new")]).toEqual(["Mash", undefined]);
+  await user.click(
+    screen.getByRole("button", { name: "Move up dish 2: Mash" }),
+  );
+  expect(press()).toHaveAccessibleDescription(
+    "Save or discard your changes first.",
+  );
+  meals = [{ ...meals[0], version: 2, name: "Sunday" }];
+  await user.click(screen.getByRole("button", { name: "Save meal" }));
+  await screen.findByRole("region", { name: "Saved version" });
+  expect(press()).toBeDisabled();
+  expect(press()).toHaveAccessibleDescription(
+    "Choose between the two versions first.",
+  );
+  expect(startMeal).toHaveBeenCalledTimes(1);
 });

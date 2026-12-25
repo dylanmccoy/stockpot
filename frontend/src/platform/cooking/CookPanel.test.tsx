@@ -172,3 +172,14 @@ test("the screen may sleep, and only a running timer needs to know", async () =>
   await pass(3.1);
   expect(panel()).toHaveTextContent(words);
 });
+
+test("the ways to the cook's own page", async () => {
+  household({ cooks: [listedCook()] });
+  await openPage();
+  const link = (name: string) => within(panel()!).getByRole("link", { name });
+  expect(link("Checks and timers")).toHaveAttribute("href", "/cooking/c1");
+  expect(link("Finish together")).toHaveAttribute(
+    "href",
+    "/cooking/c1#schedule",
+  );
+});

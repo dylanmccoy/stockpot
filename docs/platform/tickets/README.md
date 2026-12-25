@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `0ad37d8`, **132 of 152 tickets merged**. None is in progress, 13 tickets are planned and seven are deferred. **[U05B](U05B.md), [U11B](U11B.md), [U13](U13.md), [U11A](U11A.md), [U17C](U17C.md), [U19](U19.md) and [T03](T03.md) are ready.**
+At `origin/main` `60cb537`, **133 of 152 tickets merged**. None is in progress, 12 tickets are planned and seven are deferred. **[U05B](U05B.md), [U13](U13.md), [U11A](U11A.md), [U17C](U17C.md), [U19](U19.md) and [T03](T03.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -229,7 +229,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U17B — Dev mode: cases, training and challenges](U17B.md) | U17A | Merged · #430 · `89a7de1` |
 | [U08B — Checking an import from a picture](U08B.md) | U08A | Merged · #442 · `3b8752d` |
 | [U09B — Checking a suggested diagram](U09B.md) | U09A, B05 | Merged · #444 · `8a9d922` |
-| [U11B — Finish together](U11B.md) | U10 | Planned |
+| [U11B — Finish together](U11B.md) | U10 | Merged · #449 · `60cb537` |
 | [U12 — After dinner](U12.md) | U10, B10B | Merged · #440 · `de76412` |
 | [U13 — Meals](U13.md) | U04B, U10, U14, B11A, B11B, H06 | Planned |
 | [U11A — Change what is used](U11A.md) | U10, U12, U14 | Planned |

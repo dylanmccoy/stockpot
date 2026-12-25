@@ -173,7 +173,7 @@ type Session = { id: string; version: number; schedule: object | null };
 export const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
 export const plan = (page: Page) =>
-  page.getByRole("region", { name: "Schedule" });
+  page.getByRole("region", { name: "Finish together" });
 
 export const action = (
   id: string,
@@ -234,3 +234,6 @@ export const fits = async (page: Page) =>
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(page.viewportSize()!.width);
+/** Whether each task of the plan has buttons to mark it. */
+export const guidedCooking = (page: Page) =>
+  page.getByRole("checkbox", { name: "Guided cooking" });

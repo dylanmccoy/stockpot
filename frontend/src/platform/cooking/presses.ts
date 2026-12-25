@@ -16,7 +16,10 @@ export type NewTimer = {
 export type Press = {
   /** Two presses with the same name ask for the same. */
   name: string;
-  /** The recipe on whose page it was made, or the plan of the week (`saidOf`). */
+  /**
+   * The recipe on whose page it was made, the plan of the week (`saidOf`) or the saved meal
+   * (`saidOfMeal`).
+   */
   recipe: string;
   kind: "start" | "timer" | "move";
   path: string;
@@ -37,6 +40,12 @@ export const urlOf = (cookId: string) =>
 export const planOfPress = ({ body }: Pick<Press, "body">) =>
   body.planned_meal_id as string | undefined;
 
+const MEAL = "meal:";
+/** Where a press on a saved meal is kept, and what it came to. No recipe has such an ID. */
+export const saidOfMeal = (mealId: string) => MEAL + mealId;
+/** The same for the cook's own page, which says how it was opened. */
+export const saidOfCook = (cookId: string) => "cook:" + cookId;
+
 /**
  * Whether what the household cooks now answers the question that a press left. Someone else may
  * have done the same meanwhile. That settles it too, or the next press would do it twice. A cook
@@ -45,6 +54,9 @@ export const planOfPress = ({ body }: Pick<Press, "body">) =>
  * Cook on a planned meal is settled only by that plan, because the same recipe can be cooked for
  * another one. `planned` is the cook that the plan has by now, empty once the plan is gone, and
  * undefined while it has none.
+ *
+ * The start of a saved meal is never settled here, because the list names meals without their ID
+ * and two can have one name. Only the same press can tell.
  */
 export function settled(
   press: Press,
@@ -83,9 +95,13 @@ export function settled(
 
 /** What was pressed, for “Press it again to make sure”. */
 const PRESSED = { start: "Cook", timer: "the time", move: "the step" };
-export const question = ({ kind, timer, arrived }: Press) =>
+export const question = ({ kind, timer, arrived, recipe }: Press) =>
   arrived
     ? "Your press arrived, but this page could not load what came of it."
     : `No answer came, so your last press may not have arrived. Press ${
-        timer ? PRESSED.timer : PRESSED[kind]
+        recipe.startsWith(MEAL)
+          ? "“Finish together”"
+          : timer
+            ? PRESSED.timer
+            : PRESSED[kind]
       } again to make sure.`;

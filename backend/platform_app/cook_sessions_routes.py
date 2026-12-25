@@ -7,6 +7,7 @@ from platform_app.database import read_transaction
 
 def install(app, authenticate, engine, clock):
     saved = {200: {"model": cook_replies.SavedCook}}
+    planned = {200: {"model": cook_replies.ScheduledCook}}
 
     @app.get("/api/cook-sessions", responses={200: {"model": cook_replies.CookList}})
     def list_cook_sessions(actor=Depends(authenticate)):
@@ -47,23 +48,23 @@ def install(app, authenticate, engine, clock):
     def keep_cooking(cook_session_id: str, payload: cook_sessions.StillCooking, actor=Depends(authenticate)):
         return cook_sessions.still_cooking(engine, actor, cook_session_id, payload, clock)
 
-    @app.put("/api/cook-sessions/{cook_session_id}/schedule")
+    @app.put("/api/cook-sessions/{cook_session_id}/schedule", responses=planned)
     def schedule_cook_session(cook_session_id: str, payload: cook_sessions.Schedule, actor=Depends(authenticate)):
         return cook_sessions.schedule(engine, actor, cook_session_id, payload, clock)
 
-    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/start")
+    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/start", responses=planned)
     def start_task(cook_session_id: str, task_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
         return cook_sessions.change_task(engine, actor, cook_session_id, task_id, payload, "start", clock)
 
-    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/complete")
+    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/complete", responses=planned)
     def complete_task(cook_session_id: str, task_id: str, payload: cook_sessions.Change, actor=Depends(authenticate)):
         return cook_sessions.change_task(engine, actor, cook_session_id, task_id, payload, "complete", clock)
 
-    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/delay")
+    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/delay", responses=planned)
     def delay_task(cook_session_id: str, task_id: str, payload: cook_sessions.Delay, actor=Depends(authenticate)):
         return cook_sessions.change_task(engine, actor, cook_session_id, task_id, payload, "delay", clock)
 
-    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/undo")
+    @app.post("/api/cook-sessions/{cook_session_id}/tasks/{task_id}/undo", responses=planned)
     def undo_task(cook_session_id: str, task_id: str, payload: cook_sessions.Undo, actor=Depends(authenticate)):
         return cook_sessions.change_task(engine, actor, cook_session_id, task_id, payload, "undo", clock)
 

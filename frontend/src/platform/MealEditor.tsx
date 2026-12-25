@@ -23,6 +23,7 @@ import {
   type ReviewedDish,
 } from "./mealApi";
 import * as drafts from "./mealDrafts";
+import { FinishTogether } from "./cooking/FinishTogether";
 import { DeleteMeal } from "./DeleteMeal";
 import { MealReference } from "./MealReference";
 import { MealTotals } from "./MealTotals";
@@ -1191,6 +1192,13 @@ export function MealEditor({
                   Try again
                 </Button>
               )}
+              {!!draft.dishes.length && work.base && (
+                <p>
+                  “Finish together” goes on with a cook of this meal, if there
+                  is one. “Start cooking” always starts another one, with the
+                  totals above.
+                </p>
+              )}
               {!!draft.dishes.length && (
                 <div data-old>
                   <StartCooking
@@ -1209,6 +1217,25 @@ export function MealEditor({
                     onStarted={onCook}
                   />
                 </div>
+              )}
+              {!!draft.dishes.length && (
+                <FinishTogether
+                  key={"together:" + openKey}
+                  mealId={work.base?.id ?? null}
+                  blocked={
+                    conflict
+                      ? "Choose between the two versions first."
+                      : !work.base
+                        ? "Save the meal first."
+                        : dirty
+                          ? "Save or discard your changes first."
+                          : ""
+                  }
+                  dishTitle={(dishId) => {
+                    const at = draft.dishes.findIndex((d) => d.id === dishId);
+                    return at < 0 ? undefined : title(draft.dishes[at]);
+                  }}
+                />
               )}
               <div className="flex flex-wrap gap-2">
                 <Button

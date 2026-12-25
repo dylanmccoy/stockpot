@@ -2,7 +2,7 @@ import {
   useEffect,
   useRef,
   useState,
-  type ComponentPropsWithRef,
+  type ComponentProps,
   type FormEvent,
   type ReactNode,
 } from "react";
@@ -11,20 +11,17 @@ import {
   type ScheduledTask,
   type TaskProgress,
 } from "./cookSessionApi";
-import { inWords } from "./cooking/time";
+import { duration, inWords } from "./cooking/time";
+import { Button } from "./parts/Button";
+import { Input } from "./parts/Field";
+import { Problem } from "./parts/Section";
 import type { TaskAction } from "./useCookSession";
 import { useFocusLost } from "./useFocusLost";
 import { usePanelRequest } from "./usePanelRequest";
+import { useSeconds } from "./cooking/useCooking";
 import { useTurned, type Turned } from "./useTurned";
-import "./TaskActions.css";
 
 const MOST = 10_080;
-
-/** Exact minutes, such as 5 or 5/2, as 5 minutes or 2 minutes 30 seconds. */
-export function duration(minutes: string) {
-  const seconds = Math.round(minutesOf(minutes) * 60);
-  return seconds ? inWords(seconds) : "0 minutes";
-}
 
 /** What was typed about one task, and whether it was refused since. */
 export type TypedDelay = {
@@ -66,16 +63,10 @@ function SinceNote({
   now: ReactNode;
   past: (ago: string) => ReactNode;
 }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const every = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(every);
-  }, []);
+  useSeconds(true);
   const minutes = Math.floor((Date.now() + offset - at) / 60_000);
   if (minutes < 0) return null;
-  return (
-    <p className="cook-flag">{minutes ? past(inWords(minutes * 60)) : now}</p>
-  );
+  return <p>{minutes ? past(inWords(minutes * 60)) : now}</p>;
 }
 
 /** Says that an unstarted task should be going on. */
@@ -180,6 +171,8 @@ export function TaskActions({
   change: (task: ScheduledTask, action: TaskAction) => Promise<boolean>;
 }) {
   const { run, busy, error, setError } = usePanelRequest();
+  /** Which of the controls was pressed last. */
+  const [pressed, setPressed] = useState("");
   const main = useRef<HTMLButtonElement>(null);
   const toMain = () => main.current?.focus();
   const { started_at, completed_at } = task;
@@ -191,24 +184,45 @@ export function TaskActions({
     setError("");
   }, [progress, setError]);
 
-  const act = (action: TaskAction) => {
-    if (!justTurned()) void run(async () => void (await change(task, action)));
+  const act = (what: string, action: TaskAction) => {
+    if (busy || justTurned()) return;
+    setPressed(what);
+    void run(async () => void (await change(task, action)));
   };
-  const undo = (action: "start" | "complete" | "delay") =>
-    act({ what: "undo", fields: { action } });
-  // Disabling a button would drop keyboard focus. A second press does nothing meanwhile.
+  // The one that was pressed says what it does. No other takes a press meanwhile, and none loses the focus.
   const button = (
     text: string,
+    doing: string,
     onClick: () => void,
-    more: ComponentPropsWithRef<"button"> = {},
-  ) => (
-    <button type="button" aria-disabled={busy} onClick={onClick} {...more}>
-      {text}
-      <span className="visually-hidden"> {name}</span>
-    </button>
-  );
-  const passing = (text: string, onClick: () => void) => (
-    <Passing onGone={toMain}>{button(text, onClick)}</Passing>
+    more: ComponentProps<typeof Button> = {},
+  ) => {
+    const working = busy && pressed === text;
+    return (
+      <Button
+        busy={working && doing}
+        disabled={busy}
+        focusableWhenDisabled
+        aria-label={`${working ? doing : text} ${name}`}
+        onClick={onClick}
+        {...more}
+      >
+        {text}
+      </Button>
+    );
+  };
+  const undo = (text: string, action: "start" | "complete" | "delay") =>
+    [
+      text,
+      "Undoing…",
+      () => act(text, { what: "undo", fields: { action } }),
+    ] as const;
+  const done = [
+    "Done",
+    "Marking as done…",
+    () => act("Done", { what: "complete" }),
+  ] as const;
+  const passing = (...of: readonly [string, string, () => void]) => (
+    <Passing onGone={toMain}>{button(...of)}</Passing>
   );
 
   const typed = memory.delays[task.id];
@@ -243,6 +257,7 @@ export function TaskActions({
       );
       return;
     }
+    setPressed("Save delay");
     void run(async () => {
       const saved = await change(task, { what: "delay", fields });
       if (latest.current === typed)
@@ -251,79 +266,82 @@ export function TaskActions({
   }
   const minutesField = (part: keyof typeof can, label: string) =>
     can[part] && (
-      <label>
-        {label}
-        <input
-          inputMode="decimal"
-          maxLength={16}
-          value={typed?.[part] ?? ""}
-          onChange={(e) =>
-            memory.type(task.id, {
-              ...EMPTY,
-              ...typed,
-              refused: false,
-              [part]: e.target.value,
-            })
-          }
-        />
-      </label>
+      <Input
+        label={label}
+        inputMode="decimal"
+        maxLength={16}
+        value={typed?.[part] ?? ""}
+        onChange={(e) =>
+          memory.type(task.id, {
+            ...EMPTY,
+            ...typed,
+            refused: false,
+            [part]: e.target.value,
+          })
+        }
+      />
     );
   return (
-    <div role="group" aria-label={name}>
-      <div className="task-actions">
+    <div role="group" aria-label={name} className="grid gap-3">
+      <div className="flex flex-wrap gap-2">
         {/* One button that changes, so it keeps the focus. */}
         {completed_at
-          ? button("Undo done", () => undo("complete"), { ref: main })
+          ? button(...undo("Undo done", "complete"), { ref: main })
           : started_at
-            ? button("Done", () => act({ what: "complete" }), { ref: main })
-            : button("Start", () => act({ what: "start" }), { ref: main })}
-        {!started_at &&
-          !completed_at &&
-          passing("Done", () => act({ what: "complete" }))}
+            ? button(...done, { ref: main })
+            : button(
+                "Start",
+                "Marking as started…",
+                () => act("Start", { what: "start" }),
+                { ref: main },
+              )}
+        {!started_at && !completed_at && passing(...done)}
         {delayable && (
           <Passing onGone={toMain}>
-            {button("Delay", () => memory.type(task.id, typed ? null : EMPTY), {
-              "aria-expanded": !!typed,
-            })}
+            {button(
+              "Delay",
+              "",
+              () => memory.type(task.id, typed ? null : EMPTY),
+              { "aria-expanded": !!typed },
+            )}
           </Passing>
         )}
         {!completed_at &&
           isReported(said) &&
-          passing("Undo delay", () => undo("delay"))}
-        {!completed_at &&
-          started_at &&
-          passing("Undo start", () => undo("start"))}
+          passing(...undo("Undo delay", "delay"))}
+        {!completed_at && started_at && passing(...undo("Undo start", "start"))}
       </div>
       {delayable && typed && (
         <Passing onGone={toMain}>
           <form
             aria-label={`Delay ${name}`}
-            className="task-delay"
+            className="grid justify-items-start gap-3"
             onSubmit={submit}
             noValidate
           >
             <p>
-              Added to what was reported before. Only this task changes, and the
-              rest of the plan follows it.
+              This adds to what was reported before. Only this task changes, and
+              the rest of the plan follows it.
             </p>
             {minutesField("later", "Start later by (min)")}
             {minutesField("active", "More hands-on time (min)")}
             {minutesField("passive", "More unattended time (min)")}
-            <button type="submit" aria-disabled={busy}>
-              Save delay
-              <span className="visually-hidden"> of {name}</span>
-            </button>
+            {button("Save delay", "Saving…", () => undefined, {
+              type: "submit",
+            })}
             {typed.refused && (
-              <p role="alert">
+              <Problem>
                 This delay is not in the plan, which has changed. Look at the
                 newer plan and save it again if you still want it.
-              </p>
+              </Problem>
             )}
           </form>
         </Passing>
       )}
-      {busy && <p role="status">Sending…</p>}
-      {error && <p role="alert">{error}</p>}
+      <p role="status" className="sr-only">
+        {busy && "Sending…"}
+      </p>
+      {error && <Problem>{error}</Problem>}
     </div>
   );
 }

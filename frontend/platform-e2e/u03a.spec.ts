@@ -782,7 +782,7 @@ test.describe("on a phone", () => {
     await expect(list(page)).toBeVisible();
     await button(page, "Close").tap();
     await cooking(page).getByRole("link", { name: /Soup/ }).tap();
-    await page.getByRole("link", { name: "Checks and schedule" }).tap();
+    await page.getByRole("link", { name: "Checks and timers" }).tap();
     await expect(heading(page, "Cooking Soup")).toBeVisible();
     for (const name of PLACES) {
       await place(page, name).tap();

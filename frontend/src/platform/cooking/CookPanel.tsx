@@ -15,6 +15,7 @@ import {
   type Cook,
   type CookPart,
   pageOf,
+  scheduleOf,
 } from "./cooks";
 import type { NewTimer, Step } from "./presses";
 import { dinnerIn } from "./time";
@@ -227,7 +228,10 @@ export function CookPanel({
           </Button>
         )}
         <Link to={pageOf(cook)} className={buttonLook({ look: "bar" })}>
-          Checks and schedule
+          Checks and timers
+        </Link>
+        <Link to={scheduleOf(cook)} className={buttonLook({ look: "bar" })}>
+          Finish together
         </Link>
       </div>
     </section>

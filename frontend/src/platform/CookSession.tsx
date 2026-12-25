@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { Link, useLocation } from "react-router-dom";
 import type { Line } from "./api";
 import { CookingPart } from "./CookingPart";
 import { keyOf, partsOf, startedAt, type CheckKind } from "./cookSessionApi";
@@ -48,6 +48,34 @@ function useFollowed(id: string, cook: ReturnType<typeof useCookSession>) {
   }, [version, state, look]);
 }
 
+/**
+ * Goes to a heading that the address names, once it is there. It leaves someone alone who has
+ * pressed or scrolled meanwhile, and nothing later moves the page.
+ */
+function useOpenedAt(
+  hash: string,
+  heading: RefObject<HTMLHeadingElement | null>,
+  loaded: boolean,
+) {
+  const wanted = useRef(useLocation().hash === hash);
+  useEffect(() => {
+    const leave = () => {
+      wanted.current = false;
+    };
+    const events = ["pointerdown", "keydown", "wheel"];
+    for (const type of events) window.addEventListener(type, leave, true);
+    return () => {
+      for (const type of events) window.removeEventListener(type, leave, true);
+    };
+  }, []);
+  useEffect(() => {
+    if (!loaded || !wanted.current) return;
+    wanted.current = false;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView?.({ block: "start" });
+  }, [loaded, heading]);
+}
+
 /** The old panels around the diagram, which is made of parts and so stands outside them. */
 const OLD = "grid justify-items-start gap-3 px-4 md:px-6 ";
 
@@ -92,6 +120,8 @@ export function CookSession({
   }, [ended]); // eslint-disable-line react-hooks/exhaustive-deps
   const wake = useKeepAwake(active);
   useFollowed(id, cook);
+  const planned = useRef<HTMLHeadingElement>(null);
+  useOpenedAt("#schedule", planned, active);
 
   const parts = shown ? partsOf(shown) : [];
   const records = shown?.cook_records ?? [];
@@ -246,14 +276,19 @@ export function CookSession({
                   forget={cook.forgetStart}
                 />
               )}
-              {active && (
-                <CookSchedule
-                  cook={cook}
-                  session={shown}
-                  parts={parts}
-                  onOpenRecipe={onOpenRecipe}
-                />
-              )}
+            </>
+          )}
+        </div>
+        {active && (
+          <CookSchedule
+            {...{ cook, session: shown, parts, names, onOpenRecipe }}
+            headingRef={planned}
+            onGone={() => heading.current?.focus()}
+          />
+        )}
+        <div data-old className={OLD + "py-3"}>
+          {shown && part && (
+            <>
               {conflict && (
                 <section aria-label="Changed on another device">
                   <p role="alert">

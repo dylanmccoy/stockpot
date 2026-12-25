@@ -12,6 +12,10 @@ export type ReadCook = Reply<"ReadCook">;
 export const pageOf = ({ id }: Pick<Cook, "id">) =>
   "/cooking/" + encodeURIComponent(id);
 
+/** The part of it that says when to start each dish. */
+export const scheduleOf = (cook: Pick<Cook, "id">) =>
+  pageOf(cook) + "#schedule";
+
 /** Where it is finished: how it was, what ran out and what leaves stock. */
 export const finishOf = (cook: Pick<Cook, "id">) => pageOf(cook) + "/finish";
 

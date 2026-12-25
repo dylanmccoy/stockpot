@@ -27,6 +27,8 @@ import { cookOf, partOf, type Cook, type CookTimer } from "./cooks";
 import { planFrom, saidOf, type Plan } from "./planned";
 import {
   planOfPress,
+  saidOfCook,
+  saidOfMeal,
   settled,
   START,
   urlOf,
@@ -96,6 +98,15 @@ const NOBODY = {
   opened: null as unknown,
   /** Settles each lost Cook of a plan that these say is cooking or cooked. */
   settlePlans: (() => undefined) as (plans: Plan[]) => void,
+  /**
+   * Cooks a saved meal as it was saved, or goes on with the cook of it that someone has started.
+   * The ID of that cook, or null when none came of it.
+   */
+  startMeal: (async () => null) as (
+    mealId: string,
+    /** Names the dish that was refused. */
+    dishTitle: (dishId: string) => string | undefined,
+  ) => Promise<string | null>,
   /** Starts a timer. `step` is null for one that the cook does not have. */
   startTimer: (async () => undefined) as (
     recipeId: string,
@@ -473,37 +484,78 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       return cook ? { cook, reused: !!reply.reused } : null;
     };
 
-    const startPlan: Cooking["startPlan"] = async (plan, dishTitle) => {
-      const { id, recipe_id, meal_id } = plan;
-      // No scale, because it would replace the one that was planned.
-      const fields = {
-        planned_meal_id: id,
-        ...(recipe_id ? { recipe_id } : { meal_id }),
-      };
-      const about = saidOf(plan);
+    /**
+     * Cooks what the household has saved, or goes on with the cook of it. No scale goes along,
+     * because it would replace the one that was saved.
+     */
+    const startSaved = async (
+      about: string,
+      fields: object,
+      {
+        dishTitle,
+        gone,
+        hint = "",
+      }: {
+        dishTitle?: (dishId: string) => string | undefined;
+        /** What to say when it is no longer there, if the server says too little. */
+        gone?: string;
+        /** What to do once its cook has ended. */
+        hint?: string;
+      },
+    ) => {
       const made = await send<Reply<"StartedCook">>(
         {
           ...{ name: nameOf("start", fields), recipe: about, fields },
           ...{ kind: "start", path: START },
         },
-        (_, message, why) => {
+        (code, message, why) => {
+          if (gone && code === "not_found") return "Nothing started. " + gone;
           const dish = why?.dish_id && dishTitle?.(why.dish_id);
           return `Nothing started. ${dish ? dish + ": " : ""}${message}`;
         },
       );
       if (!made) return null;
-      const { reply, cooks, repeated } = made;
-      const cook = cooks?.find((each) => each.id === reply.id);
-      if (repeated && cooks && !cook) {
-        say(about, "That cook had started, and has ended since.");
+      const { reply, cooks } = made;
+      const cook = cooks?.find(({ id }) => id === reply.id);
+      // The answer to a repeated press is the first one, whatever became of that cook since.
+      if (cooks && !cook) {
+        say(about, "That cook had started, and has ended since." + hint);
         return null;
       }
+      return { ...{ reply, cooks }, by: reply.reused && cook?.started_by };
+    };
+
+    const startPlan: Cooking["startPlan"] = async (plan, dishTitle) => {
+      const { id, recipe_id, meal_id } = plan;
+      const fields = {
+        planned_meal_id: id,
+        ...(recipe_id ? { recipe_id } : { meal_id }),
+      };
+      const made = await startSaved(saidOf(plan), fields, { dishTitle });
+      if (!made) return null;
+      const { reply, cooks, by } = made;
       return {
         cookId: reply.id,
         onRecipe:
           !!recipe_id && (!cooks || cookOf(cooks, recipe_id)?.id === reply.id),
-        startedBy: reply.reused ? (cook?.started_by ?? null) : null,
+        startedBy: by || null,
       };
+    };
+
+    const startMeal: Cooking["startMeal"] = async (mealId, dishTitle) => {
+      const made = await startSaved(
+        saidOfMeal(mealId),
+        { meal_id: mealId },
+        {
+          dishTitle,
+          gone: "The meal or a recipe in it was removed.",
+          hint: " Press “Finish together” again to start a new one.",
+        },
+      );
+      if (!made) return null;
+      const { reply, by } = made;
+      if (by) say(saidOfCook(reply.id), `Already cooking, started by ${by}`);
+      return reply.id;
     };
 
     const startTimer: Cooking["startTimer"] = async (
@@ -612,7 +664,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       }
     }
     return {
-      ...{ say, start, startPlan, startTimer, move, changeTimer },
+      ...{ say, start, startPlan, startMeal, startTimer, move, changeTimer },
       stillCooking: (cook: Cook) =>
         tell(cook, "/still-cooking", {
           // A new one each time, or a much later answer would be taken for this one.
