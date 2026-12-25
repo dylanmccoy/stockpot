@@ -959,10 +959,24 @@ test("without the list of diagrams only the Diagram tab says so", async () => {
     if (path === "/recipes/r1/engineering-conversions")
       throw new RequestError("Out of order", 500);
   };
-  const { user } = await open();
+  const { user, unmount } = await open();
   expect(screen.queryByText("Out of order")).toBeNull();
   await user.click(tab("Diagram"));
   expect(screen.getByText("Out of order")).toBeVisible();
+  unmount();
+  // Also below a diagram that the recipe has, where it moves nothing.
+  world.recipe.document.engineering = drawnBy().engineering;
+  world.recipe.document.ingredients = drawnBy().ingredients;
+  world.recipe.document.steps = drawnBy().steps;
+  world.recipe.document.engineering!.complete = true;
+  renderPanel(
+    recipePage({ recipe: world.recipe, onDiagram: true }),
+    undefined,
+    "chef",
+  );
+  expect(await screen.findByText("Out of order")).toBeVisible();
+  expect(screen.getByRole("article", { name: "Melt" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Make a diagram" })).toBeNull();
 });
 
 test("a recipe opens on the diagram that was just accepted", async () => {

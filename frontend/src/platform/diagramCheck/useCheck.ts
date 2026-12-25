@@ -5,12 +5,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { RequestError, type Document } from "../api";
-import {
-  dropUnlinkedReferences,
-  putBack,
-  type Conflict,
-} from "../ConversionReview";
+import { RequestError, type Document, type Reply } from "../api";
+import { dropUnlinkedReferences, type Conflict } from "../ConversionReview";
 import { sameValue } from "../draftMerge";
 import { usePanelRequest, whyRefused } from "../usePanelRequest";
 import { useRecoverableDraft } from "../useRecoverableDraft";
@@ -21,44 +17,16 @@ import {
   unfollow,
   waitsForItself,
 } from "./happensAfter";
-import { pathOf, type Reason, type Review } from "./review";
+import { settledWith } from "./leftOut";
+import { NO_ANSWER, pathOf, type Reason, type Review } from "./review";
 
 /** One step whose “Happens after” is not saved yet. */
 type Change = { document: Document; step: string | null };
 const unchanged = ({ document }: Review): Change => ({ document, step: null });
 
-const NO_ANSWER = "No answer came. Press again to find out.";
 export const LOOP = "This step would wait for itself";
 const AGAIN =
   "The recipe changed again. Press “Use the latest recipe” once more.";
-
-/** Without the links to what the draft does not hold. */
-function withoutGone(document: Document, source: Document): Document {
-  const graph = document.engineering;
-  if (!graph) return document;
-  const actions = new Set(graph.actions.map((action) => action.id));
-  const outputs = new Set(
-    graph.actions.flatMap((action) => action.outputs.map(({ id }) => id)),
-  );
-  const next = {
-    ...document,
-    engineering: {
-      ...graph,
-      actions: graph.actions.map((action) => ({
-        ...action,
-        prerequisites: action.prerequisites.filter((id) => actions.has(id)),
-        inputs: action.inputs.filter(
-          (input) => input.source !== "output" || outputs.has(input.source_id),
-        ),
-      })),
-    },
-  };
-  return dropUnlinkedReferences(next, source);
-}
-
-/** What “Put it back” would save, or null where nothing can. */
-export const restored = (conflict: Conflict, review: Review) =>
-  putBack(conflict, review.document, review.passages, review.source);
 
 /**
  * One diagram while a cook checks it: what the server has, the change to one step that is not saved
@@ -210,6 +178,8 @@ export function useCheck(first: Review) {
     /** The document with the change, also while it cannot be drawn. */
     edited: closed || newer ? seen.document : change.document,
     blockers: refused ?? seen.blockers,
+    /** The server refused Accept for what this page did not know. */
+    refused: !!refused,
     changedBy,
     /** Someone saved another version while this one has a change. */
     newer,
@@ -265,12 +235,7 @@ export function useCheck(first: Review) {
     /** Settles what did not carry over from an earlier recipe. */
     settle: (conflict: Conflict, back: boolean) =>
       act(async () => {
-        const kept = back
-          ? restored(conflict, seen)
-          : {
-              document: withoutGone(seen.document, seen.source),
-              passages: seen.passages,
-            };
+        const kept = settledWith(conflict, seen, back);
         if (!kept) return;
         const next = await write<Review>(path, "PATCH", {
           version: seen.version,
@@ -291,7 +256,7 @@ export function useCheck(first: Review) {
           target_revision: from.current_revision,
         };
         try {
-          const preview = await read<{ preview_digest: string }>(
+          const preview = await read<Reply<"TransferComparison">>(
             path + "/transfer/preview",
             target,
           );

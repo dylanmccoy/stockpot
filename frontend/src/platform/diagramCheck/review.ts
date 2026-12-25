@@ -33,3 +33,13 @@ export const endedText = ({ state, stale }: Pick<Review, "state" | "stale">) =>
       : stale
         ? "The recipe changed, so this diagram no longer fits."
         : "This diagram was closed.";
+
+export const NO_ANSWER = "No answer came. Press again to find out.";
+
+/** The number of a step, as the recipe shows it. */
+export const stepNumber = ({ steps }: Pick<Document, "steps">, id: string) =>
+  steps.findIndex((line) => line.id === id) + 1;
+
+/** The model's own answer against a correction, and not something that the recipe changed. */
+export const isModels = ({ id }: Pick<Conflict, "id">) =>
+  id.startsWith("generated:");

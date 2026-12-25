@@ -4,7 +4,8 @@ import { isNone } from "../recipe/exact";
 import { listed } from "../recipe/shoppingWords";
 import { typedAmount } from "../readableAmount";
 import { happensAfter } from "./happensAfter";
-import type { Review } from "./review";
+import { openConflicts } from "./leftOut";
+import { isModels, stepNumber, type Review } from "./review";
 
 /** Where the page shows something: an ingredient or a step, by its ID. */
 export type Place = { kind: "ingredient" | "step"; id: string };
@@ -46,8 +47,6 @@ type Kind =
   | "gone"
   | "reading";
 
-const generated = (conflict: Conflict) => conflict.id.startsWith("generated:");
-
 function placeOf(conflict: Conflict, doc: Document): Place[] {
   const at = (kind: Place["kind"], id: string | undefined): Place[] =>
     (kind === "step" ? doc.steps : doc.ingredients).some(
@@ -72,12 +71,12 @@ function placeOf(conflict: Conflict, doc: Document): Place[] {
 
 /** Everything that a cook should look at, what holds Accept back first. */
 export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
-  const { document: doc, warnings, conflicts } = review;
+  const { document: doc, warnings } = review;
   const graph = doc.engineering ?? { totals: [], actions: [] };
   const { actions } = graph;
   const sentences = blockers.flatMap((sentence) => {
     const kind = SENTENCES.find(([words]) => words.test(sentence))?.[1];
-    return kind === "never" ? [] : [kind ?? null];
+    return kind === "never" ? [] : [(kind ?? null) as Kind | null];
   });
   const refused = sentences.length > 0;
   const told = new Set<Kind>();
@@ -87,10 +86,10 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
     doubt: Pick<Doubt, "id" | "places" | "words"> & Partial<Doubt>,
   ) => {
     if (kind) told.add(kind);
-    found.push({ blocks: !!kind && refused, fixable: false, ...doubt });
+    const blocks = !!kind && sentences.includes(kind);
+    found.push({ blocks, fixable: false, ...doubt });
   };
-  const number = (id: string) =>
-    doc.steps.findIndex((line) => line.id === id) + 1;
+  const number = (id: string) => stepNumber(doc, id);
   const line = (id: string) => doc.ingredients.find((each) => each.id === id);
   const measured = (id: string) =>
     graph.totals.some((total) => total.ingredient_id === id);
@@ -155,12 +154,17 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
         places,
         words: `${about}The step does not say ${typedAmount(amount)} for ${food}.`,
       });
-    } else
-      add("share", {
+    } else {
+      // Only a food that several uses share has to say how much goes where.
+      const uses = actions
+        .flatMap((each) => each.inputs)
+        .filter((each) => each.source_id === input?.source_id).length;
+      add(uses > 1 ? "share" : null, {
         id: key,
         places,
         words: `${about}Nothing says how much ${food} goes in here.`,
       });
+    }
   }
 
   // What the server tells only as a sentence. It has a place here, if this finds the reason.
@@ -215,18 +219,17 @@ export function doubtsOf(review: Review, blockers = review.blockers): Doubt[] {
       }
   }
 
-  for (const conflict of conflicts)
-    if (!conflict.resolution)
-      add("conflict", {
-        id: "conflict:" + conflict.id,
-        places: placeOf(conflict, doc),
-        words: generated(conflict)
-          ? "The model has another answer here: " + conflict.label
-          : "The recipe changed here, so this was left out: " + conflict.label,
-        fixable: true,
-        blocks: true,
-        conflict,
-      });
+  for (const conflict of openConflicts(review))
+    add("conflict", {
+      id: "conflict:" + conflict.id,
+      places: placeOf(conflict, doc),
+      words: isModels(conflict)
+        ? "The model has another answer here: " + conflict.label
+        : "The recipe changed here, so this was left out: " + conflict.label,
+      fixable: true,
+      blocks: true,
+      conflict,
+    });
 
   if (sentences.some((kind) => !kind || !told.has(kind)))
     add(null, {

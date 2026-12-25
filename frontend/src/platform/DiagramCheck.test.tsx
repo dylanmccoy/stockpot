@@ -143,11 +143,10 @@ test("each doubt has its words and place", () => {
       }),
     ),
   ).toEqual([
-    ["butter", "There is more than one food on this line.", "blocks"],
     ["s3", "Serve: It needs something that is gone.", "blocks"],
     ["s1", "The step does not say 60 for 100 g butter.", "blocks"],
-    ["s1", "Nothing says how much salt goes in here.", "blocks"],
     ["salt", "It has no exact amount.", ""],
+    ["butter", "There is more than one food on this line.", ""],
     ["salt", "No step of the diagram uses it.", ""],
     ["s2", "The diagram leaves this step out.", ""],
     [
@@ -155,6 +154,38 @@ test("each doubt has its words and place", () => {
       "Nothing says what this waits for, so it can start at any time.",
       "",
     ],
+    ["s1", "Nothing says how much salt goes in here.", ""],
+  ]);
+  // Salt in two steps is what the server refuses. Salt in one is not.
+  const unknown = "The amount for this use is unknown.";
+  const salted = (ids: string[]) =>
+    words(
+      reviewOf({
+        document: drawnBy(
+          sharedBase().map((action) => ({
+            ...action,
+            inputs: [
+              ...action.inputs.filter(({ source_id }) => source_id !== "salt"),
+              ...(ids.includes(action.id)
+                ? [{ source: "ingredient" as const, source_id: "salt" }]
+                : []),
+            ],
+          })),
+        ),
+        warnings: ids.map((id) =>
+          warn("allocation", `actions.${id}.inputs.1`, unknown),
+        ),
+        blockers: [NEVER, SHARED],
+      }),
+    ).map(([place, , how]) => [place, how]);
+  expect(salted(["melt"])).toEqual([
+    ["s2,s3", "fixable"],
+    ["s1", ""],
+  ]);
+  expect(salted(["melt", "rest"])).toEqual([
+    ["s1", "blocks"],
+    ["s3", "blocks"],
+    ["s2,s3", "fixable"],
   ]);
   const later = ACTIONS.map((action) =>
     action.id === "melt" ? { ...action, prerequisites: ["rest"] } : action,
@@ -743,4 +774,114 @@ test("signing out takes the change out of the browser", async () => {
     await screen.findByRole("button", { name: "Sign out" }),
   );
   await waitFor(() => expect(stored()).not.toContain("Rest the sauce"));
+});
+
+/** The recipe changed at the steps named, so what the draft had there was left out. */
+function carriedWithout(...ids: string[]) {
+  const reasons: Record<string, [string, string]> = {
+    melt: ["Melt", "An earlier action is missing."],
+    stir: ["Stir", "An earlier action is missing."],
+  };
+  return reviewOf({
+    ...{ answer_ready: false, origin_engineering_conversion_id: "d0" },
+    document: drawnBy(ACTIONS.filter((action) => !ids.includes(action.id))),
+    conflicts: ids.map((id) =>
+      conflictOf({
+        ...{ id: "action:" + id, label: reasons[id][0] },
+        previous: ACTIONS.find((action) => action.id === id),
+      }),
+    ),
+    warnings: ACTIONS.filter(
+      (action) =>
+        !ids.includes(action.id) &&
+        action.prerequisites.some((id) => ids.includes(id)),
+    ).map((action) =>
+      warn(
+        "dependency",
+        `actions.${action.id}.prerequisites`,
+        "An earlier action is missing.",
+      ),
+    ),
+    blockers: [
+      NEVER,
+      ...ids.map((id) => `Resolve the conflict in ${reasons[id][0]}: x`),
+      "Unknown prerequisite",
+    ],
+  });
+}
+
+test("a carried draft whose result is gone still draws", async () => {
+  // Stir takes the base that Melt makes, and Melt was left out.
+  open(carriedWithout("melt"));
+  await loaded();
+  expect(screen.queryByText("Something went wrong")).toBeNull();
+  expect(step(2).getByText("something that is gone")).toBeVisible();
+  expect(button("Put it back: Melt")).toBeVisible();
+  expect(button("Reject")).toBeVisible();
+});
+
+test("what was left out can be settled, so nothing says otherwise", async () => {
+  open(carriedWithout("stir"));
+  await loaded();
+  await press("Accept");
+  const list = screen.getByRole("region", {
+    name: "Before you can accept this",
+  });
+  expect(list).toHaveTextContent("this was left out: Stir");
+  expect(list).not.toHaveTextContent("This cannot be fixed here");
+});
+
+test("a link stays while what it points to can still be put back", async () => {
+  const both = carriedWithout("melt", "stir");
+  const { calls } = open(both, {
+    ["PATCH " + DRAFT]: inTurn(
+      { ...both, version: 3, conflicts: both.conflicts.slice(1) },
+      reviewOf({ version: 4 }),
+    ),
+  });
+  await loaded();
+  await press("Leave it out: Melt");
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Leave it out: Melt" }),
+    ).toBeNull(),
+  );
+  await press("Put it back: Stir");
+  await waitFor(() => expect(sent(calls, "PATCH " + DRAFT)).toHaveLength(2));
+  const [out, back] = sent(calls, "PATCH " + DRAFT).map(
+    ({ body }) =>
+      (body as { document: ReturnType<typeof drawnBy> }).document.engineering!
+        .actions,
+  );
+  // Rest waits for Stir, which can still come back.
+  expect(out.map((a) => [a.id, a.prerequisites])).toEqual([["rest", ["stir"]]]);
+  // Stir comes back without what it had from Melt.
+  const stir = back.find((action) => action.id === "stir")!;
+  expect(stir.prerequisites).toEqual([]);
+  expect(stir.inputs.map((input) => input.source_id)).toEqual(["butter"]);
+});
+
+test("a refusal that only the server knew leads to the list", async () => {
+  open(reviewOf(), {
+    [`POST ${DRAFT}/approve`]: refuse(422, {
+      ...{ message: "x", blockers: ["Remainder must be positive"] },
+    }),
+  });
+  await loaded();
+  await press("Accept");
+  const list = await screen.findByRole("region", {
+    name: "Before you can accept this",
+  });
+  await waitFor(() => expect(within(list).getByRole("heading")).toHaveFocus());
+});
+
+test("a diagram that did not load can be asked for again", async () => {
+  open(reviewOf(), {
+    ["GET " + DRAFT]: inTurn(refuse(500, "Out of order"), reviewOf()),
+  });
+  expect(
+    await screen.findByText("The diagram could not be loaded"),
+  ).toBeVisible();
+  await press("Try again");
+  expect(await loaded()).toBeVisible();
 });

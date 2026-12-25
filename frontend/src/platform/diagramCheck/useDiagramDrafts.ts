@@ -8,9 +8,14 @@ import {
   whyRefused,
 } from "../usePanelRequest";
 import { usePoll } from "../usePoll";
-import { pathOf, type Listed, type Review, type ReviewList } from "./review";
+import {
+  NO_ANSWER,
+  pathOf,
+  type Listed,
+  type Review,
+  type ReviewList,
+} from "./review";
 
-const NO_ANSWER = "No answer came. Press again to find out.";
 const CHANGED =
   "The recipe changed. This is the latest one. Press again if you still want a diagram of it.";
 

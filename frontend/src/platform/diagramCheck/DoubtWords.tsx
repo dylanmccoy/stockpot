@@ -1,7 +1,9 @@
 import { Button } from "../parts/Button";
 import { Tag } from "../parts/Tag";
 import type { Doubt } from "./doubts";
-import { restored, type Check } from "./useCheck";
+import { settledWith } from "./leftOut";
+import { isModels } from "./review";
+import type { Check } from "./useCheck";
 
 /** What stands at the place of a doubt, with the answers if a new version of the recipe left it out. */
 export function DoubtWords({
@@ -17,10 +19,10 @@ export function DoubtWords({
   why: string;
 }) {
   const { closed, newer, busy, seen, settle } = check;
-  const generated = conflict?.id.startsWith("generated:");
-  const names = generated
-    ? ["Use it", "Keep it as it is"]
-    : ["Put it back", "Leave it out"];
+  const names =
+    conflict && isModels(conflict)
+      ? ["Use it", "Keep it as it is"]
+      : ["Put it back", "Leave it out"];
   return (
     <div className="grid justify-items-start gap-1 border-l-4 border-accent pl-3">
       <p id={"doubt-" + id}>
@@ -35,7 +37,7 @@ export function DoubtWords({
         <>
           <div className="flex flex-wrap gap-2">
             {names.map((name, n) =>
-              n || restored(conflict, seen) ? (
+              settledWith(conflict, seen, !n) ? (
                 <Button
                   key={name}
                   aria-label={`${name}: ${conflict.label}`}

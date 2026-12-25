@@ -8,7 +8,7 @@ const ASLEEP = "The model is not running right now.";
 
 /**
  * What a recipe without a diagram says in its place: that the model can make one, that it works on
- * one, or why there is none.
+ * one, or why there is none. With a diagram it only says that the list did not load.
  */
 export function MakeDiagram({
   recipe,
@@ -48,7 +48,13 @@ export function MakeDiagram({
         <Button onClick={drafts.look}>Try again</Button>
       </>
     );
-  else if (ready || !local || reading) says = null;
+  else if (
+    ready ||
+    !local ||
+    reading ||
+    recipe.document.engineering?.actions.length
+  )
+    says = null;
   else if (generation && !generation.done)
     says = (
       <>
@@ -105,7 +111,7 @@ export function MakeDiagram({
     <div
       ref={place}
       tabIndex={-1}
-      className="grid justify-items-start gap-3 focus-visible:outline-none"
+      className="grid justify-items-start gap-3 empty:hidden focus-visible:outline-none"
     >
       {says}
       {error && <Problem>{error}</Problem>}

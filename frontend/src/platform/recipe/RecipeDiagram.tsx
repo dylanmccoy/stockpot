@@ -68,7 +68,7 @@ export function RecipeDiagram({
   amounts: Pick<AmountsOnPage, "shown" | "loading" | "retry">;
   /** Kitchen view shows the saved arrangement without its controls. */
   kitchen: boolean;
-  /** Offers to make a diagram, or says how that goes. Null where nobody can. */
+  /** Offers to make a diagram, or says how that goes. Null where nobody can. It is empty beside a diagram that nothing is wrong with. */
   making: ReactNode;
   /** Opens the editor at the diagram. Absent for an archived recipe. */
   onRepair?: () => void;
@@ -99,6 +99,8 @@ export function RecipeDiagram({
           <UnfinishedDiagram dev={dev} onRepair={onRepair} />
           {summary}
         </div>
+        {/* Below what is there, so that it moves nothing. */}
+        {!!graph.actions.length && making}
       </div>
     );
 
@@ -208,6 +210,7 @@ export function RecipeDiagram({
         ownDiagram
       )}
       {open && <div data-old>{summary}</div>}
+      {making}
     </div>
   );
 }

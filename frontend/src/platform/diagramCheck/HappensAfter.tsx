@@ -5,14 +5,12 @@ import { Problem } from "../parts/Section";
 import { listed } from "../recipe/shoppingWords";
 import type { Document } from "../api";
 import { canFollow, happensAfter, type Earlier } from "./happensAfter";
+import { stepNumber } from "./review";
 import { LOOP, type Check } from "./useCheck";
-
-const numberOf = (doc: Document, id: string) =>
-  doc.steps.findIndex((line) => line.id === id) + 1;
 
 /** “step 1 (takes Stock)” */
 const entryWords = (doc: Document, { step, takes }: Earlier) =>
-  `step ${numberOf(doc, step)}` +
+  `step ${stepNumber(doc, step)}` +
   (takes.length ? ` (takes ${listed(takes.map(({ label }) => label))})` : "");
 
 export const afterWords = (doc: Document, all: Earlier[]) =>
@@ -51,7 +49,7 @@ export function HappensAfter({
     pressed.current = false;
   });
   const { edited, busy } = check;
-  const number = numberOf(edited, step);
+  const number = stepNumber(edited, step);
   const all = happensAfter(open ? edited : check.drawn, step);
   if (!open)
     return (
@@ -102,7 +100,7 @@ export function HappensAfter({
                   look="link"
                   disabled={busy}
                   focusableWhenDisabled
-                  aria-label={`Remove step ${numberOf(edited, each.step)} from what step ${number} happens after`}
+                  aria-label={`Remove step ${stepNumber(edited, each.step)} from what step ${number} happens after`}
                   onClick={() => {
                     pressed.current = true;
                     check.remove(step, each.step);
@@ -130,7 +128,7 @@ export function HappensAfter({
         >
           <option value="">Choose a step</option>
           {more.map((each) => {
-            const at = numberOf(edited, each);
+            const at = stepNumber(edited, each);
             return (
               <option key={each} value={each}>
                 {at}. {edited.steps[at - 1].text}

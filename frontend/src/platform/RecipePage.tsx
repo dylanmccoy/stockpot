@@ -138,7 +138,7 @@ function Page({
   const arrangement = useDiagramLayout(recipe);
   const drafts = useDiagramDrafts(recipe, onReload);
   /** Nobody works on the diagram of a recipe that is put away or on the stove. */
-  const settled = archived || kitchen || !!here.cook;
+  const noChecking = archived || kitchen || !!here.cook;
   const ready = drafts.ready?.id ?? null;
   /** The draft whose line has its place. One that comes late waits for a press on a tab. */
   const [placed, setPlaced] = useState<string | null>(null);
@@ -274,7 +274,7 @@ function Page({
           {!kitchen && (
             <Strip recipe={recipe} amounts={amounts} shopping={shopping} />
           )}
-          {!settled && drafts.ready && ready === placed && (
+          {!noChecking && drafts.ready && ready === placed && (
             <DiagramLine ready={drafts.ready} onCheck={onCheckDiagram} />
           )}
           {/* Both hold controls, so Tab does not stop at the panel itself. */}
@@ -325,7 +325,9 @@ function Page({
               amounts={amounts}
               kitchen={kitchen}
               making={
-                settled ? null : <MakeDiagram recipe={recipe} drafts={drafts} />
+                noChecking ? null : (
+                  <MakeDiagram recipe={recipe} drafts={drafts} />
+                )
               }
               onRepair={archived ? undefined : edit}
               onRefresh={onReload}

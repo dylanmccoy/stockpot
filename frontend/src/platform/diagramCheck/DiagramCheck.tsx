@@ -1,4 +1,10 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Document, Line, Recipe } from "../api";
 import { useDiagramReading } from "../diagramReading";
 import { EngineeringTable, type ScaledInput } from "../EngineeringTable";
@@ -12,11 +18,10 @@ import { actionWords } from "./actionWords";
 import { doubtsOf, type Doubt, type Place } from "./doubts";
 import { DoubtWords } from "./DoubtWords";
 import { afterWords, HappensAfter } from "./HappensAfter";
-import { endedText, WHY, type Reason, type Review } from "./review";
+import { openConflicts, withoutGone } from "./leftOut";
+import { stepNumber, endedText, WHY, type Reason, type Review } from "./review";
 import { ARCHIVED, type Check } from "./useCheck";
 
-const numberOf = (doc: Document, id: string) =>
-  doc.steps.findIndex((line) => line.id === id) + 1;
 const placeId = ({ kind, id }: Place) => `${kind}-${id}`;
 const isAt = (doubt: Doubt, at: Place) =>
   doubt.places.some((each) => placeId(each) === placeId(at));
@@ -28,7 +33,7 @@ function Actions({ document: doc, step }: { document: Document; step: Line }) {
   );
   return (
     <ul
-      aria-label={`What the diagram does in step ${numberOf(doc, step.id!)}`}
+      aria-label={`What the diagram does in step ${stepNumber(doc, step.id!)}`}
       className="grid gap-2 empty:hidden"
     >
       {actions.map((action) => {
@@ -70,14 +75,16 @@ function Actions({ document: doc, step }: { document: Document; step: Line }) {
 /** The diagram as the recipe would show it. */
 function Drawing({ review, drawn }: { review: Review; drawn: Document }) {
   const reading = useDiagramReading(true);
-  const graph = drawn.engineering;
+  // It can still have links to what a new version of the recipe left out.
+  const whole = withoutGone(drawn, drawn, []);
+  const graph = whole.engineering;
   if (!graph?.actions.length) return null;
   const amounts: ScaledInput[] = review.allocations.map(
     ({ quantity, ...share }) => ({ ...share, resolved_quantity: quantity }),
   );
   const props = {
     // It draws only a finished one.
-    document: { ...drawn, engineering: { ...graph, complete: true } },
+    document: { ...whole, engineering: { ...graph, complete: true } },
     tools: false,
     lineAt: (line: Line) => ({ ...lineWords(line, null, "1"), notes: [] }),
     scaled: amounts.length ? amounts : null,
@@ -94,12 +101,15 @@ function Drawing({ review, drawn }: { review: Review; drawn: Document }) {
 /** The list of what to look at. A press goes to the place. */
 function Things({
   title,
+  asked,
   doubts,
   hopeless,
   doc,
   onShow,
 }: {
   title: string;
+  /** Accept was pressed, so this says what holds it back. */
+  asked: boolean;
   doubts: Doubt[];
   /** Something in it cannot be settled on this page. */
   hopeless: boolean;
@@ -109,7 +119,7 @@ function Things({
   const where = ({ places }: Doubt) =>
     places.map(({ kind, id }) =>
       kind === "step"
-        ? `Step ${numberOf(doc, id)}`
+        ? `Step ${stepNumber(doc, id)}`
         : (doc.ingredients.find((line) => line.id === id)?.text ?? ""),
     )[0];
   const list = (all: Doubt[]) => (
@@ -146,14 +156,14 @@ function Things({
       <h2 id="things" tabIndex={-1} className="text-xl font-bold">
         {title}
       </h2>
-      {list(title === ASKED ? holding : doubts)}
-      {hopeless && title === ASKED && (
+      {list(asked ? holding : doubts)}
+      {hopeless && asked && (
         <p className="px-2">
           This cannot be fixed here. Reject it and make a new one, or change it
           in dev mode, which is in Settings.
         </p>
       )}
-      {title === ASKED && rest.length > 0 && (
+      {asked && rest.length > 0 && (
         <>
           <h3 className="font-bold">Also worth a look</h3>
           {list(rest)}
@@ -162,7 +172,6 @@ function Things({
     </Card>
   );
 }
-const ASKED = "Before you can accept this";
 
 /** One line about what holds the page up, with the ways out. */
 const Notice = ({
@@ -214,7 +223,7 @@ export function DiagramCheck({
   const holding = doubts.filter((doubt) => doubt.blocks);
   const open = step ?? editing;
   const unsaved = step
-    ? `Save or cancel your change to step ${numberOf(doc, step)} first.`
+    ? `Save or cancel your change to step ${stepNumber(doc, step)} first.`
     : "";
   const undecided = newer
     ? "Choose what to do with your change first."
@@ -236,6 +245,12 @@ export function DiagramCheck({
       target.current = "things";
     } else void check.accept(seen.version, onAccepted);
   }
+  const { refused: found } = check;
+  useEffect(() => {
+    if (!found) return;
+    setAsked(true);
+    target.current = "things";
+  }, [found]);
   const at = (place: Place) =>
     doubts
       .filter((doubt) => isAt(doubt, place))
@@ -254,17 +269,17 @@ export function DiagramCheck({
       : "";
   const elsewhere = doubts.filter((doubt) => !doubt.places.length);
   const mine = step
-    ? `Step ${numberOf(doc, step)} happens after: ${afterWords(doc, check.mine)}`
+    ? `Step ${stepNumber(doc, step)} happens after: ${afterWords(doc, check.mine)}`
     : "";
   const replaces =
     !!recipe.document.engineering?.complete &&
     "Accepting this replaces the diagram it has now.";
-  const title =
-    asked && holding.length
-      ? ASKED
-      : doubts.length === 1
-        ? "1 thing to look at"
-        : doubts.length + " things to look at";
+  const refused = asked && holding.length > 0;
+  const title = refused
+    ? "Before you can accept this"
+    : doubts.length === 1
+      ? "1 thing to look at"
+      : doubts.length + " things to look at";
 
   return (
     <div className="mx-auto grid max-w-page gap-8 px-4 py-5 md:px-6">
@@ -305,8 +320,13 @@ export function DiagramCheck({
       {doubts.length > 0 && (
         <Things
           title={title}
+          asked={refused}
           doubts={doubts}
-          hopeless={holding.some((doubt) => !doubt.fixable)}
+          // While something is left out, that can be the reason for the others too.
+          hopeless={
+            !openConflicts(seen).length &&
+            holding.some((doubt) => !doubt.fixable)
+          }
           doc={doc}
           onShow={show}
         />

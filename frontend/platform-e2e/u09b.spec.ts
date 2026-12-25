@@ -260,6 +260,37 @@ test("corrections go to the latest recipe", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("what a new version left out comes back with its result", async ({
+  page,
+}) => {
+  await register(page, { chef: true });
+  // Steps 2 and 3 take the base that step 1 makes. A cook leaves it to step 2.
+  const { recipe } = await check(page, "Shared sauce");
+  await button(page, change(3)).click();
+  await button(page, remove(1, 3)).click();
+  await button(page, "Save step").click();
+  await expect(button(page, change(3))).toBeVisible();
+  const now = await call<Seeded>(page, "GET", recipe);
+  const steps = now.document.steps as Array<{ text: string }>;
+  steps[0].text = "Melt 60 g butter in a small pan.";
+  await call(page, "PUT", recipe, {
+    base_revision: now.revision_id,
+    document: now.document,
+  });
+  await button(page, "Accept").click();
+  await button(page, "Use the latest recipe").click();
+  await expect(step(page, 1)).toContainText("in a small pan");
+  await expect(step(page, 2)).toContainText("something that is gone");
+  await button(page, "Accept").click();
+  const asked = region(page, "Before you can accept this");
+  await expect(asked).toContainText("this was left out: Melt");
+  await expect(asked).not.toContainText("This cannot be fixed here");
+  await button(page, "Put it back: Melt").click();
+  await expect(step(page, 2)).toContainText("Base from step 1");
+  await button(page, "Accept").click();
+  await expect(page.getByText("The diagram is saved")).toBeVisible();
+});
+
 test("reject in one press, with a reason", async ({ page }) => {
   await register(page, { chef: true });
   const { recipe, path } = await check(page, "butter sauce");

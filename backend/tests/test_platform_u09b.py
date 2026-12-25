@@ -160,6 +160,13 @@ def test_the_sentences_that_the_check_page_explains(bench):
         for action in actions:
             action["inputs"] = []
 
+    def lose(actions):
+        actions[1]["prerequisites"] = ["not-there"]
+
+    assert "Add at least one action." in blocked(lambda actions: actions.clear())[0]
+    sentences, warnings = blocked(lose)
+    assert sentences == [never, "Unknown prerequisite"]
+    assert any(field.endswith(".prerequisites") and message == "An earlier action is missing." for field, message in warnings)
     assert blocked(share)[0] == [never, "Shared allocations require quantities or an explicit remainder"]
     assert blocked(swap)[0] == [never, "Prose order violates an action dependency"]
     sentences, warnings = blocked(amount)
