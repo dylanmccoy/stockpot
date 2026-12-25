@@ -10,11 +10,13 @@ from threading import Event, Thread
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import TypeAdapter
 from sqlalchemy.exc import IntegrityError
 
 from platform_app import imports, import_routes, public_url, selection, stages
 from platform_app.main import create_app
 from platform_app.queue_client import Provider
+from platform_app.refresh import PageProposals
 from platform_app.selection_benchmark import replay
 from platform_app.worker_ticks import Worker
 from tests.platform_fixtures import fail_after_write, purge_preview, race_writes, restore_backup
@@ -119,6 +121,7 @@ def lines(document):
 def refreshes(client, auth, recipe_id):
     response = client.get(f"/api/recipes/{recipe_id}/refresh", headers=auth)
     assert response.status_code == 200, response.text
+    TypeAdapter(PageProposals).validate_python(response.json(), strict=True, extra="forbid")
     return response.json()
 
 

@@ -136,12 +136,12 @@ def install(app, authenticate, engine):
     def edit_recipe(recipe_id: str, payload: Replace, actor=Depends(authenticate)):
         return save_recipe(engine, actor, payload, recipe_id)
 
-    @app.get("/api/recipes/{recipe_id}/history")
+    @app.get("/api/recipes/{recipe_id}/history", responses={200: {"model": lifecycle.RecipeHistory}})
     def recipe_history(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return lifecycle.history(connection, actor, recipe_id)
 
-    @app.get("/api/recipes/{recipe_id}/compare")
+    @app.get("/api/recipes/{recipe_id}/compare", responses={200: {"model": lifecycle.RecipeChanges}})
     def compare_revisions(recipe_id: str, before: str, after: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             read_recipe(connection, actor, recipe_id)
@@ -170,7 +170,7 @@ def install(app, authenticate, engine):
     def fork_revision(recipe_id: str, payload: lifecycle.Fork, actor=Depends(authenticate)):
         return lifecycle.operation(engine, actor, recipe_id, "fork", payload)
 
-    @app.post("/api/recipes/{recipe_id}/purge/preview")
+    @app.post("/api/recipes/{recipe_id}/purge/preview", responses={200: {"model": lifecycle.RemovalPreview}})
     def preview_purge(recipe_id: str, payload: lifecycle.PurgePreview, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return lifecycle.purge_preview(connection, actor, recipe_id, payload)

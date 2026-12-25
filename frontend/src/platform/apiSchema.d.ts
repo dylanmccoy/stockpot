@@ -4985,6 +4985,29 @@ export interface components {
             step_precision: components["schemas"]["PooledMetric"];
             step_recall: components["schemas"]["PooledMetric"];
         };
+        /** ComparedField */
+        ComparedField: {
+            /** Choices */
+            choices: ("incoming" | "household")[];
+            /** Default */
+            default: ("incoming" | "household") | null;
+            /**
+             * Field
+             * @enum {string}
+             */
+            field: "title" | "servings" | "total_minutes" | "convention" | "ingredients" | "steps" | "engineering";
+            /** Household */
+            household: string[];
+            /** Incoming */
+            incoming: string[];
+            /** Previous */
+            previous: string[];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "unchanged" | "household" | "same" | "incoming" | "conflict";
+        };
         /**
          * ComparedFoods
          * @description What was asked, as it was then.
@@ -6725,6 +6748,31 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * HoldingList
+         * @description An old list that keeps its recipe from being removed. A recipe's own list has no meal.
+         */
+        HoldingList: {
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            meal: components["schemas"]["HoldingMeal"] | null;
+            /**
+             * Received
+             * @description It has a received purchase, so it stays for good.
+             */
+            received: boolean;
+            /** Version */
+            version: number;
+        };
+        /** HoldingMeal */
+        HoldingMeal: {
+            /** Dish Titles */
+            dish_titles: string[];
+            /** Name */
+            name: string | null;
+        };
         /** HouseholdSettings */
         HouseholdSettings: {
             /**
@@ -8224,6 +8272,67 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /**
+         * MergedImport
+         * @description The recipe is missing once it was removed for good.
+         */
+        MergedImport: {
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Doubts */
+            doubts: components["schemas"]["ShownDoubt"][];
+            /** Draft Id */
+            draft_id: string;
+            drawing: components["schemas"]["DrawingWords"] | null;
+            evidence: components["schemas"]["ImportEvidence"];
+            /** Id */
+            id: string;
+            /** Original Document */
+            original_document: {
+                [key: string]: unknown;
+            };
+            /** Original Revision */
+            original_revision: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "merged" | "unchanged";
+            /**
+             * Reason Lines
+             * @description The IDs of the lines that a reason is about.
+             */
+            reason_lines: {
+                [key: string]: string[];
+            };
+            /** Recipe */
+            recipe?: {
+                [key: string]: unknown;
+            };
+            /** Recipe Id */
+            recipe_id: string | null;
+            /** Recipe Removed */
+            recipe_removed: boolean;
+            /** Review Reasons */
+            review_reasons: string[];
+            source: components["schemas"]["ImportSource"];
+            /**
+             * Split Lines
+             * @description By the ID of a doubt about several foods.
+             */
+            split_lines: {
+                [key: string]: string[] | null;
+            };
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved" | "rejected";
+            /** Unmatched Food Count */
+            unmatched_food_count?: number;
+        };
         /** MissingFood */
         MissingFood: {
             /** Food Id */
@@ -8596,6 +8705,25 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PageCheck */
+        PageCheck: {
+            import?: components["schemas"]["ProposalHead"];
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "unchanged" | "no_source_change" | "proposed";
+            preview?: components["schemas"]["PageComparison"];
+        };
+        /** PageComparison */
+        PageComparison: {
+            /** Base Revision */
+            base_revision: string;
+            /** Conflicts */
+            conflicts: string[];
+            /** Fields */
+            fields: components["schemas"]["ComparedField"][];
+        };
         /** PageDecision */
         PageDecision: {
             /**
@@ -8626,6 +8754,16 @@ export interface components {
             region: components["schemas"]["PageRegion"];
             /** Uncertain */
             uncertain: boolean;
+        };
+        /** PageProposal */
+        PageProposal: {
+            import: components["schemas"]["ProposalHead"];
+            preview: components["schemas"]["PageComparison"];
+        };
+        /** PageProposals */
+        PageProposals: {
+            proposal: components["schemas"]["PageProposal"] | null;
+            regenerated?: components["schemas"]["RegeneratedProposal"];
         };
         /** PageReading */
         PageReading: {
@@ -9413,6 +9551,18 @@ export interface components {
             /** Preview Digest */
             preview_digest: string;
         };
+        /** ProposalHead */
+        ProposalHead: {
+            /** Draft Id */
+            draft_id: string;
+            /** Id */
+            id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved" | "rejected";
+        };
         /** ProposalList */
         ProposalList: {
             /** Line */
@@ -9837,6 +9987,31 @@ export interface components {
                 [key: string]: components["schemas"]["platform_app__plan_lines__Selection"];
             };
         };
+        /** RecipeChange */
+        RecipeChange: {
+            /** After */
+            after?: unknown;
+            /** Before */
+            before?: unknown;
+            /** Field */
+            field?: string;
+            /** From */
+            from?: number;
+            /** Id */
+            id?: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "added" | "removed" | "replaced" | "moved" | "quantity" | "title";
+            /** To */
+            to?: number;
+        };
+        /** RecipeChanges */
+        RecipeChanges: {
+            /** Changes */
+            changes: components["schemas"]["RecipeChange"][];
+        };
         /**
          * RecipeDependencies
          * @description What still uses a recipe. It only documents, as in measurement_evidence.py. What nothing uses is left out.
@@ -9888,6 +10063,18 @@ export interface components {
             shopping_item_count?: number;
             /** Variants */
             variants: string[];
+        };
+        /**
+         * RecipeHistory
+         * @description `related` holds the recipe itself too.
+         */
+        RecipeHistory: {
+            /** Current */
+            current: string;
+            /** Related */
+            related: components["schemas"]["RelatedRecipe"][];
+            /** Revisions */
+            revisions: components["schemas"]["ShownRevision"][];
         };
         /** RecipeList */
         RecipeList: {
@@ -10056,6 +10243,13 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** RegeneratedProposal */
+        RegeneratedProposal: {
+            /** Blocked Reason */
+            blocked_reason: string | null;
+            import: components["schemas"]["ProposalHead"];
+            preview: components["schemas"]["PageComparison"];
+        };
         /** Registration */
         Registration: {
             /** Join Code */
@@ -10075,6 +10269,15 @@ export interface components {
             reason: string;
             /** Version */
             version: string;
+        };
+        /** RelatedRecipe */
+        RelatedRecipe: {
+            /** Archived */
+            archived: boolean;
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
         };
         /** RelationCreate */
         RelationCreate: {
@@ -10108,6 +10311,63 @@ export interface components {
             unit: string;
             /** Version */
             version: number;
+        };
+        /** RemovalPreview */
+        RemovalPreview: {
+            /** Abandoned Cook Session Count */
+            abandoned_cook_session_count?: number;
+            /** Blocked Reason */
+            blocked_reason: string | null;
+            /** Challenge Candidate Count */
+            challenge_candidate_count?: number;
+            /** Challenge Review Count */
+            challenge_review_count?: number;
+            /** Dependent Cook Record Count */
+            dependent_cook_record_count?: number;
+            /** Dependent Cook Review Count */
+            dependent_cook_review_count?: number;
+            /** Dependent Cook Session Count */
+            dependent_cook_session_count?: number;
+            /** Dependent Cooking Plan Count */
+            dependent_cooking_plan_count?: number;
+            /** Dependent Engineering Conversion Count */
+            dependent_engineering_conversion_count?: number;
+            /** Dependent Grocery List Count */
+            dependent_grocery_list_count?: number;
+            /** Dependent Meals */
+            dependent_meals?: components["schemas"]["DependentMeal"][];
+            /** Dependent Prompt Exchanges */
+            dependent_prompt_exchanges: components["schemas"]["UnfinishedExchange"][];
+            /** Dependent Recipes */
+            dependent_recipes?: components["schemas"]["DependentRecipe"][];
+            /** Finished Prompt Exchange Count */
+            finished_prompt_exchange_count?: number;
+            /** Food Proposal Count */
+            food_proposal_count?: number;
+            /** Grocery Lists */
+            grocery_lists?: components["schemas"]["HoldingList"][];
+            /** Head */
+            head: string;
+            /** Picture */
+            picture?: {
+                [key: string]: unknown;
+            };
+            /** Planned Meal Count */
+            planned_meal_count?: number;
+            /** Preserved Image Count */
+            preserved_image_count?: string[];
+            /** Preserved Imports */
+            preserved_imports: string[];
+            /** Preview Digest */
+            preview_digest: string;
+            /** Private Grocery List Count */
+            private_grocery_list_count?: number;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Shopping Item Count */
+            shopping_item_count?: number;
+            /** Variants */
+            variants: string[];
         };
         /** Remove */
         Remove: {
@@ -11447,6 +11707,27 @@ export interface components {
             source_revision_id?: string;
             /** Step Details */
             step_details: components["schemas"]["StepDetails"][];
+        };
+        /** ShownRevision */
+        ShownRevision: {
+            /** Actor */
+            actor: string;
+            /** Created At */
+            created_at: string;
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Parent Id */
+            parent_id: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Summary */
+            summary: components["schemas"]["RecipeChange"][];
         };
         /** ShownTemperature */
         ShownTemperature: {
@@ -18344,7 +18625,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["MergedImport"];
                 };
             };
             /** @description Validation Error */
@@ -20865,7 +21146,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeChanges"];
                 };
             };
             /** @description Validation Error */
@@ -21393,7 +21674,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeHistory"];
                 };
             };
             /** @description Validation Error */
@@ -21969,7 +22250,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RemovalPreview"];
                 };
             };
             /** @description Validation Error */
@@ -22002,7 +22283,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PageProposals"];
                 };
             };
             /** @description Validation Error */
@@ -22039,7 +22320,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PageCheck"];
                 };
             };
             /** @description Validation Error */

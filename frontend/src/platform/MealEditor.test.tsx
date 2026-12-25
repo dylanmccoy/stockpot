@@ -2630,7 +2630,7 @@ test("reading, kitchen view and print do not unlock Start", async () => {
   const view = await openDinner();
   await click(view, "Read the meal");
   await screen.findByRole("table");
-  await click(view, "Traditional");
+  await click(view, "Recipe");
   inKitchen(view);
   act(() => void window.dispatchEvent(new Event("beforeprint")));
   expect(document.querySelector("[data-print-sheet]")).toHaveTextContent(
@@ -2708,9 +2708,9 @@ test("a late preview or default format reaches no other meal, account or choice"
     screen.getByRole("button", { name }).getAttribute("aria-pressed");
   let release = holdNext("/preferences/recipe-view");
   await click(view, "Read the meal");
-  await click(view, "Traditional");
+  await click(view, "Recipe");
   await release();
-  expect(format("Traditional")).toBe("true");
+  expect(format("Recipe")).toBe("true");
 
   // Closed and opened again, the first answer belongs to nobody.
   await click(view, "Read the meal");
@@ -2723,7 +2723,7 @@ test("a late preview or default format reaches no other meal, account or choice"
   request.mockImplementation(fake);
   await click(view, "Read the meal");
   await release();
-  expect(format("Traditional")).toBe("true");
+  expect(format("Recipe")).toBe("true");
 
   await click(view, "Read the meal");
   usual = "engineering";
@@ -2731,7 +2731,7 @@ test("a late preview or default format reaches no other meal, account or choice"
   await click(view, "Read the meal");
   sessionStorage.setItem("platform-token", "bob");
   await release();
-  expect(format("Traditional")).toBe("true");
+  expect(format("Recipe")).toBe("true");
   expect(view.signOut).not.toHaveBeenCalled();
 });
 

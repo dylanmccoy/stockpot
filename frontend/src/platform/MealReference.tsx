@@ -109,7 +109,7 @@ export function MealReference({
       </Chips>
       {failed && (
         <p role="status">
-          Your default format could not load, so this opens in Traditional.
+          Your default could not load, so this opens as the recipe.
         </p>
       )}
       <MealPrint

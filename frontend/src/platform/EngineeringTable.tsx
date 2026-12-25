@@ -239,6 +239,8 @@ export type EngineeringReadingProps = {
   quantityControl?: (line: Line, index: number) => ReactNode;
   /** A step for the servings shown. Left out, the steps are as the author wrote them. */
   stepText?: (step: Line) => string;
+  /** Lines whose number is the size of one piece, by ID. It is no amount, so none is shown. */
+  sizes?: ReadonlySet<string>;
   /** Paper has no controls, and the sheet prints full steps once, below. */
   print?: boolean;
   /** Whose table this is. Its header row repeats on every page, and so does this. */
@@ -275,6 +277,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     print,
     rowOrder,
     scope,
+    sizes,
   } = props;
   const unknown = print ? UNRESOLVED : "amount unknown";
   const graph: Engineering | undefined = doc.engineering ?? undefined;
@@ -406,6 +409,10 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     input: EngineeringInput,
     position: number,
   ): string | null {
+    if (sizes?.has(input.source_id))
+      return input.fraction !== undefined
+        ? typedAmount(input.fraction) + " of total"
+        : null;
     const written =
       input.source === "output" && scaleOf(input.source_id) === null;
     if (scaled && !written) {
@@ -433,6 +440,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   ): string | null {
     const shown = amount(action, input, position);
     if (shown && shown !== unknown) return shown;
+    if (sizes?.has(input.source_id)) return null;
     // The plan could not settle this line, so its authored amount would mislead.
     if (scaled && input.source === "ingredient") return null;
     if (input.quantity !== undefined)

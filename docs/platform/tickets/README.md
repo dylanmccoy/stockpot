@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `8a9d922`, **131 of 152 tickets merged**. None is in progress, 14 tickets are planned and seven are deferred. **[U05B](U05B.md), [U06B](U06B.md), [U11B](U11B.md), [U13](U13.md), [U11A](U11A.md), [U17C](U17C.md), [U19](U19.md) and [T03](T03.md) are ready.**
+At `origin/main` `0ad37d8`, **132 of 152 tickets merged**. None is in progress, 13 tickets are planned and seven are deferred. **[U05B](U05B.md), [U11B](U11B.md), [U13](U13.md), [U11A](U11A.md), [U17C](U17C.md), [U19](U19.md) and [T03](T03.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -221,7 +221,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U05B — Change picture](U05B.md) | U05A, H05 | Planned |
 | [B15 — Reading odd ingredient lines](B15.md) | None | Merged · #439 · `84cc678` |
 | [U06A — Tapping an ingredient](U06A.md) | U05A | Merged · #438 · `d4cd43f` |
-| [U06B — Kitchen view, print and history](U06B.md) | U05A | Planned |
+| [U06B — Kitchen view, print and history](U06B.md) | U05A | Merged · #448 · `0ad37d8` |
 | [U07 — Editing a recipe](U07.md) | U05A, B02, B03A | Merged · #436 · `1b48fbc` |
 | [U08A — Checking an import from a link or text](U08A.md) | U04B, B03B | Merged · #426 · `5fe363d` |
 | [U09A — Reading the diagram](U09A.md) | U05A | Merged · #434 · `0373589` |

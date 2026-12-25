@@ -148,7 +148,7 @@ for (const [screen, viewport] of Object.entries(SCREENS))
         "Simmer",
         "Top with basil",
       ]);
-      await press("View import evidence");
+      await press("Open the import");
       await openTools(page);
       await expect(
         page.getByText("Origin · https://example.com/soup-night"),

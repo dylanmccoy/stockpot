@@ -178,7 +178,7 @@ test("print waits for the plan on screen, and the browser command never prints a
   expect(document.querySelector("[data-print-sheet]")).toBeNull();
 });
 
-test("Engineering print keeps plain dishes and every step", async () => {
+test("a printed diagram keeps plain dishes and every step", async () => {
   const main = lasagna();
   main.document.steps.push({ id: "loose", text: "Warm the plates." });
   const mash = plainMash();
@@ -286,7 +286,7 @@ test("batch problems, unsettled uses and the use limit print their reason", asyn
     expect(sheet(kind)).toHaveTextContent("Sauce: not worked out.");
   }
   act(() => void window.dispatchEvent(new Event("afterprint")));
-  for (const name of ["Traditional", "Engineering"]) {
+  for (const name of ["Recipe", "Diagram"]) {
     await userEvent.click(screen.getByRole("button", { name }));
     expect(
       screen.getByRole("article", { name: /Toss|Written recipe/ }),
@@ -332,14 +332,23 @@ test("stock states stay off paper, and stored portions say nothing is taken", as
   expect(sheet()).not.toHaveTextContent("reserved");
 });
 
-test("Engineering print says that no dish has a complete graph", async () => {
+test("print says that no dish has a finished diagram", async () => {
   format = "engineering";
   await open(planOf([plainMash()]));
   expect(list()).toHaveValue("traditional");
-  expect(screen.getByRole("option", { name: "Engineering" })).toBeDisabled();
+  expect(screen.getByRole("option", { name: "Diagram" })).toBeDisabled();
   expect(
     screen.getByText(
-      "Engineering print needs a dish with a complete engineering graph.",
+      "No dish has a finished diagram, so only the recipes can be printed.",
     ),
   ).toBeVisible();
+});
+
+test("the two formats have the names of the tabs", async () => {
+  await open(planOf([lasagna()]));
+  const formats = within(list()).getAllByRole("option");
+  expect(formats.map((each) => each.textContent)).toEqual([
+    "Recipe",
+    "Diagram",
+  ]);
 });

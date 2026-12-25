@@ -369,7 +369,7 @@ test("the diagram on a dark device", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await page.goto("/meals/" + meal.id);
   await button(page, "Read the meal").click();
-  await button(page, "Engineering").click();
+  await button(page, "Diagram").click();
   await expect(button(page, "Diagram options")).toHaveAttribute(
     "aria-expanded",
     "false",

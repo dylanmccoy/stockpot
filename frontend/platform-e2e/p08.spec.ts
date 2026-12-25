@@ -161,7 +161,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   await openLibrary(page);
   await page.getByRole("button", { name: "Simple Soup" }).click();
   await expect(
-    page.getByRole("button", { name: "View import evidence" }),
+    page.getByRole("button", { name: "Open the import" }),
   ).toBeVisible();
 
   // Verify malformed explicit YAML scalar tag preserves input in preview
@@ -207,7 +207,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
 
   // Immediate save retains P02 source evidence button and grouped content
   await expect(
-    page.getByRole("button", { name: "View import evidence" }),
+    page.getByRole("button", { name: "Open the import" }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sauce" })).toBeVisible();
   await expect(page.getByRole("button", { name: "1 tsp salt" })).toHaveCount(2);
@@ -218,7 +218,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
   await openLibrary(page);
   await page.getByRole("button", { name: "Simple Soup" }).click();
   await expect(
-    page.getByRole("button", { name: "View import evidence" }),
+    page.getByRole("button", { name: "Open the import" }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sauce" })).toBeVisible();
 
@@ -230,7 +230,7 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
     page.getByRole("heading", { name: "Simple Soup Updated" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "View import evidence" }),
+    page.getByRole("button", { name: "Open the import" }),
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "Sauce" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Cook" })).toBeVisible();
