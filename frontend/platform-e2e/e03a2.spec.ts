@@ -386,7 +386,7 @@ test("two devices share the saved response and keep unsaved corrections", async 
   const context = await browser.newContext();
   const other = await context.newPage();
   await signIn(other, username);
-  await pressEnter(other.getByRole("button", { name: "Shared butter" }));
+  await pressEnter(other.getByRole("link", { name: "Shared butter" }));
   await other.getByRole("button", { name: "Convert to engineering" }).click();
   await expect(other.getByLabel("Pasted response")).toHaveValue(
     /"engineering"/,

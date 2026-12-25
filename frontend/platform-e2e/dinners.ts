@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
+import { expectFocusShown } from "./keyboard";
 import { tabToken, place } from "./fixtures";
 
 export type Seeded = {
@@ -236,14 +237,7 @@ export async function tabTo(page: Page, target: Locator) {
     if (
       await target.evaluate((node) => node === node.ownerDocument.activeElement)
     ) {
-      // A card shows the focus of the link in it.
-      expect(
-        await target.evaluate((node) =>
-          [node, node.closest("li > [data-ui]")].some(
-            (each) => each && getComputedStyle(each).outlineStyle !== "none",
-          ),
-        ),
-      ).toBe(true);
+      await expectFocusShown(target);
       return;
     }
     await page.keyboard.press("Tab");

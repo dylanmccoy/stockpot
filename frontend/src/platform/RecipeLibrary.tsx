@@ -112,11 +112,12 @@ function Cards({
   const grid = useRef<HTMLUListElement>(null);
   const lines = useFoodLines(recipes, grid);
   return (
-    // One column where two would leave no room for the words, as with large text.
+    // Fewer columns where more would leave no room for the words, as with large text. On a phone
+    // the margins and paddings do not grow with the text, because it needs that room.
     <ul
       ref={grid}
       aria-label="Recipes"
-      className="relative grid grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] md:gap-5 lg:grid-cols-4"
+      className="relative mx-[calc(min(1rem,5vw)-1rem)] grid grid-cols-[repeat(auto-fill,minmax(min(100%,10.75rem),1fr))] gap-3 md:mx-0 md:grid-cols-[repeat(auto-fill,minmax(min(100%,max(13rem,22%)),1fr))] md:gap-5"
     >
       {recipes.map((recipe) => (
         <li
@@ -148,7 +149,7 @@ function OneCard({ recipe, food }: { recipe: ShownRecipe; food: string }) {
       <div className="h-28 overflow-hidden md:h-40">
         <DishDrawing words={drawing} className="ml-[16%] w-full max-w-none" />
       </div>
-      <div className="grid gap-1 p-3 max-md:px-2.5">
+      <div className="grid gap-1 p-3 max-md:px-[min(0.625rem,2.6vw)]">
         <h2 className="text-lg leading-snug wrap-anywhere">
           <CardLink {...link}>{title}</CardLink>
         </h2>

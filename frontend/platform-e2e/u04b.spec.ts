@@ -134,6 +134,7 @@ for (const [name, viewport, size] of [
   ["390 px", SCREENS.phone, 100],
   ["1280 px", SCREENS.desktop, 100],
   ["390 px with 200% text", SCREENS.phone, 200],
+  ["1280 px with 200% text", SCREENS.desktop, 200],
 ] as const)
   test(`cards of a row are equally high, and the food line fits · ${name}`, async ({
     page,
@@ -146,7 +147,7 @@ for (const [name, viewport, size] of [
       .getByRole("list", { name: "Recipes", exact: true })
       .evaluate(async (list) => {
         const found = [];
-        for (const item of list.children) {
+        for (const item of list.children as HTMLCollectionOf<HTMLElement>) {
           // The browser gives a card its real height once it is seen.
           item.scrollIntoView();
           await new Promise((done) =>
@@ -171,11 +172,10 @@ for (const [name, viewport, size] of [
       });
     for (const { line, lines, cut } of cards)
       expect([line, lines, cut]).toEqual([line, 1, false]);
-    const rows = Map.groupBy(cards, ({ row }) => row);
-    for (const row of rows.values())
-      expect(new Set(row.map(({ height }) => height)).size).toBe(1);
+    for (const { row, height } of cards)
+      expect(height).toBe(cards.find((first) => first.row === row)!.height);
     const columns = new Set(cards.map(({ left }) => left)).size;
-    expect(columns).toBe(size === 200 ? 1 : viewport.width === 390 ? 2 : 4);
+    expect(columns).toBe((viewport.width === 390 ? 2 : 4) / (size / 100));
     const said = cards.map(({ line }) => line);
     expect(said[0]).toBe("You have everything");
     expect(said[2]).toBe("Missing 11 of 12");
@@ -551,6 +551,8 @@ for (const [name, viewport] of Object.entries({
   tablet: { width: 768, height: 1024 },
 }))
   test(`readable, reachable and not sideways · ${name}`, async ({ page }) => {
+    // Colors that fade in a card out of view would stand still halfway.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize(viewport);
     await register(page, { chef: name === "phone" });
     await linksAre(page, {
