@@ -30,7 +30,7 @@ export function LineText({ field, text }: { field: Field; text: string }) {
   const [amount, rest] = amountOf(text);
   return (
     <span className="wrap-anywhere">
-      {amount && <b className="mr-1 font-bold text-accent">{amount}</b>}
+      {amount && <b className="mr-2 font-bold text-accent">{amount}</b>}
       {rest}
     </span>
   );
@@ -350,8 +350,8 @@ export function EditedLines({
                     type="button"
                     id={lineId(id)}
                     className={
-                      "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 py-1 text-left hover:bg-hover " +
-                      (field === "steps" ? "text-lg" : "")
+                      "flex min-h-11 w-full items-center gap-3 rounded-lg px-2 text-left hover:bg-hover " +
+                      (field === "steps" ? "py-2 text-lg" : "py-1")
                     }
                     onClick={() => ways.openBox(id)}
                   >

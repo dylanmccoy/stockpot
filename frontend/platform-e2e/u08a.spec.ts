@@ -677,7 +677,10 @@ test("two devices · changed elsewhere", async ({ page }) => {
   await correctLine(page, /^Edit 2 cups flour/, "Mine");
   const buns = await importOf(page, at(page).split("/")[2]);
   buns.document.title = "Theirs";
-  await call(page, "PUT", "/imports/" + buns.id, buns);
+  await call(page, "PUT", "/imports/" + buns.id, {
+    draft_id: buns.draft_id,
+    document: buns.document,
+  });
   await button(page, "Save recipe").click();
   await button(page, "Use the newer version").click();
   await expect(title(page, "Theirs")).toBeVisible();
