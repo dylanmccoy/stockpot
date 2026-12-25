@@ -15,11 +15,18 @@ import { useLoad } from "../pages/useLoad";
 import { useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
 import { useKept } from "../recipes/useKept";
-import { isFinal, usePanelRequest, whyRefused } from "../usePanelRequest";
+import {
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+  type Refusal,
+} from "../usePanelRequest";
 import { POLL_MS, usePoll } from "../usePoll";
 import { useAlarm, type Due, type Sound } from "./alarm";
 import { cookOf, partOf, type Cook, type CookTimer } from "./cooks";
+import { planFrom, saidOf, type Plan } from "./planned";
 import {
+  planOfPress,
   settled,
   START,
   urlOf,
@@ -73,6 +80,20 @@ const NOBODY = {
     scale: string,
     timer?: NewTimer,
   ) => Promise<{ cook: Cook; reused: boolean } | null>,
+  /** Cooks a plan of the week as it was planned, or goes on with its cook. Null when nothing came of it. */
+  startPlan: (async () => null) as (
+    plan: Plan,
+    /** Names the dish of a saved meal that was refused. */
+    dishTitle?: (dishId: string) => string | undefined,
+  ) => Promise<{
+    cookId: string;
+    /** Whether the page of its recipe follows this cook, and not a newer one. */
+    onRecipe: boolean;
+    /** Who had started it before, if anyone. */
+    startedBy: string | null;
+  } | null>,
+  /** Settles each lost Cook of a plan that these say is cooking or cooked. */
+  settlePlans: (() => undefined) as (plans: Plan[]) => void,
   /** Starts a timer. `step` is null for one that the cook does not have. */
   startTimer: (async () => undefined) as (
     recipeId: string,
@@ -106,6 +127,12 @@ export const useCooking = () => useContext(CookingContext);
 /** How the words of a press begin that found its cook gone. */
 export const HAS_ENDED = "This cook has ended";
 export const NO_TIMER = HAS_ENDED + ". No timer started.";
+/** Why a plan cannot be cooked any more. The recipe then cooks without it. */
+const WITHOUT_PLAN: Array<string | undefined> = [
+  "not_found",
+  "wrong_state",
+  "invalid_request",
+];
 const sentence = (words: string) =>
   /[.!?]$/.test(words) ? words : words + ".";
 const dueOf = (cooks: Cook[], silenced: ReadonlySet<string>): Due[] =>
@@ -117,6 +144,21 @@ const dueOf = (cooks: Cook[], silenced: ReadonlySet<string>): Due[] =>
     ),
   );
 
+/** The cook that a plan has by now, "" once the plan is gone, or undefined while nobody knows. */
+async function cookOfPlan(
+  read: ReturnType<typeof usePanelRequest>["read"],
+  id: string,
+) {
+  try {
+    const plan = await read<Plan>("/planned-meals/" + encodeURIComponent(id));
+    return !plan || plan.status === "planned"
+      ? undefined
+      : (plan.cook_session_id ?? "");
+  } catch (e) {
+    return isFinal(e) ? "" : undefined;
+  }
+}
+
 /**
  * Follows what the household cooks, above every page, and sends each press about it. It asks every
  * few seconds while the page can be seen, on each page change, and at once when the device wakes.
@@ -127,7 +169,9 @@ const dueOf = (cooks: Cook[], silenced: ReadonlySet<string>): Due[] =>
  */
 export function CookingProvider({ children }: { children: ReactNode }) {
   const { read, write } = usePanelRequest();
-  const { key } = useLocation();
+  const { key, state: opened } = useLocation();
+  const from = useRef(opened);
+  from.current = opened;
   const { looks, keepAwake, update } = useVisit();
   const visible = useVisible();
   const [cooks, setCooks] = useState<Cook[] | null>(null);
@@ -175,11 +219,23 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       setCooks((before) =>
         before && sameValue(before, found) ? before : found,
       );
+      const planned = new Map<string, string>();
+      for (const press of latest()) {
+        const plan = planOfPress(press);
+        if (!plan || press.arrived || inFlight.current.has(press.name))
+          continue;
+        const cook = await cookOfPlan(by, plan);
+        if (cook !== undefined) planned.set(press.name, cook);
+      }
       // This was asked after the answer to a press that arrived, so what became of it shows now.
       const answers = latest()
         .filter(({ name, arrived }) => arrived || !inFlight.current.has(name))
         .map(
-          (press) => [press, press.arrived || settled(press, found)] as const,
+          (press) =>
+            [
+              press,
+              press.arrived || settled(press, found, planned.get(press.name)),
+            ] as const,
         )
         .filter(([, answer]) => answer);
       if (answers.length) {
@@ -250,6 +306,21 @@ export function CookingProvider({ children }: { children: ReactNode }) {
     },
   });
 
+  const settlePlans = useCallback(
+    (plans: Plan[]) => {
+      const cooked = new Set(
+        plans.flatMap(({ id, status }) => (status === "planned" ? [] : [id])),
+      );
+      const isOver = (press: Press) =>
+        cooked.has(planOfPress(press) ?? "") &&
+        !press.body.timer &&
+        !inFlight.current.has(press.name);
+      if (latest().some(isOver))
+        change((all) => all.filter((press) => !isOver(press)));
+    },
+    [latest, change],
+  );
+
   const versions = useRef(new Map<string, Known>());
   const learn = useCallback((cookId: string, known: Known) => {
     const { version, checks_version } = known;
@@ -277,7 +348,11 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         /** Two quick taps on this are one, whatever the first one has changed by then. */
         tap?: string;
       },
-      refused: (code: string | undefined, message: string) => string,
+      refused: (
+        code: string | undefined,
+        message: string,
+        why: Refusal | null,
+      ) => string,
       /** What to send instead after a refusal of `body`, if anything. */
       again?: (e: unknown, body: Press["body"]) => object | null,
     ): Promise<{ reply: T; cooks: Cook[] | null; repeated: boolean } | null> {
@@ -339,7 +414,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         }
       } catch (e) {
         const why = whyRefused(e);
-        say(recipe, refused(why?.code, sentence(why?.message ?? "")));
+        say(recipe, refused(why?.code, sentence(why?.message ?? ""), why));
         await look();
         return null;
       } finally {
@@ -359,8 +434,10 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       nameOf("time", recipeId, step, seconds);
 
     const start: Cooking["start"] = async (recipeId, scale, timer) => {
+      const plan = planFrom(from.current, recipeId);
       const fields = {
         ...{ recipe_id: recipeId, scale },
+        ...(plan && { planned_meal_id: plan.id }),
         ...(timer && {
           timer: { ...toldOf(timer), step: { step_id: timer.step_id } },
         }),
@@ -372,6 +449,12 @@ export function CookingProvider({ children }: { children: ReactNode }) {
           tap: timer && tapOf(recipeId, timer.step_id, timer.duration_seconds),
         },
         (_, message) => "Nothing started. " + message,
+        (e, body) => {
+          const { operation_id: _, planned_meal_id, ...bare } = body;
+          return planned_meal_id && WITHOUT_PLAN.includes(whyRefused(e)?.code)
+            ? bare
+            : null;
+        },
       );
       if (!made) return null;
       const { reply, cooks, repeated } = made;
@@ -386,6 +469,39 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       )
         say(recipeId, goneSince(timer.label));
       return cook ? { cook, reused: !!reply.reused } : null;
+    };
+
+    const startPlan: Cooking["startPlan"] = async (plan, dishTitle) => {
+      const { id, recipe_id, meal_id } = plan;
+      // No scale, because it would replace the one that was planned.
+      const fields = {
+        planned_meal_id: id,
+        ...(recipe_id ? { recipe_id } : { meal_id }),
+      };
+      const about = saidOf(plan);
+      const made = await send<Reply<"StartedCook">>(
+        {
+          ...{ name: nameOf("start", fields), recipe: about, fields },
+          ...{ kind: "start", path: START },
+        },
+        (_, message, why) => {
+          const dish = why?.dish_id && dishTitle?.(why.dish_id);
+          return `Nothing started. ${dish ? dish + ": " : ""}${message}`;
+        },
+      );
+      if (!made) return null;
+      const { reply, cooks, repeated } = made;
+      const cook = cooks?.find((each) => each.id === reply.id);
+      if (repeated && cooks && !cook) {
+        say(about, "That cook had started, and has ended since.");
+        return null;
+      }
+      return {
+        cookId: reply.id,
+        onRecipe:
+          !!recipe_id && (!cooks || cookOf(cooks, recipe_id)?.id === reply.id),
+        startedBy: reply.reused ? (cook?.started_by ?? null) : null,
+      };
     };
 
     const startTimer: Cooking["startTimer"] = async (
@@ -494,7 +610,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       }
     }
     return {
-      ...{ say, start, startTimer, move, changeTimer },
+      ...{ say, start, startPlan, startTimer, move, changeTimer },
       stillCooking: (cook: Cook) =>
         tell(cook, "/still-cooking", {
           // A new one each time, or a much later answer would be taken for this one.
@@ -516,6 +632,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Cooking>(
     () => ({
       ...{ cooks, old, now, sinceRead, look, learn, said, sending, dropped },
+      settlePlans,
       ...{ presses, sound: due.length ? sound : null, keepAwake },
       setKeepAwake: (keep) => update({ keepAwake: keep }),
       ...actions,
@@ -530,6 +647,7 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       said,
       sending,
       dropped,
+      settlePlans,
       presses,
       due.length,
       sound,

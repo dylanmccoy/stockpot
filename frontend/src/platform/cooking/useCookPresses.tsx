@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import type { Line, Recipe } from "../api";
 import type { CookState } from "../recipe/PageBand";
 import { sameScale, servingsText } from "../recipe/servings";
@@ -8,6 +9,7 @@ import type { AmountsOnPage } from "../recipe/useAmounts";
 import { useTurned } from "../useTurned";
 import type { StartTimer } from "./CookPanel";
 import { partName, partOf, timerName } from "./cooks";
+import { planFrom } from "./planned";
 import type { NewTimer } from "./presses";
 import { TimeButton } from "./TimeButton";
 import type { CookHere } from "./useCookHere";
@@ -35,7 +37,12 @@ export function useCookPresses({
   const open = presses.find(
     ({ kind, recipe: of }) => kind === "start" && of === recipe.id,
   );
-  const [lost] = useState(open?.body.scale as string | undefined);
+  // One that was opened from its plan has the servings of that plan.
+  const planned = planFrom(useLocation().state, recipe.id);
+  const [lost] = useState(
+    (open?.body.scale as string | undefined) ??
+      (cook ? undefined : (planned?.scale ?? undefined)),
+  );
   useEffect(() => {
     if (lost) change(lost);
   }, [lost, change]);

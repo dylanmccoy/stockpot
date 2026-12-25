@@ -9401,7 +9401,7 @@ export interface components {
             /** Recipe Id */
             recipe_id: string;
             /** Requirements */
-            requirements: components["schemas"]["platform_app__plan_replies__ReviewedLine"][];
+            requirements: components["schemas"]["ReviewedRequirement"][];
             reviewed: components["schemas"]["NamedRevision"] | null;
             /** Revision Id */
             revision_id: string;
@@ -9409,6 +9409,13 @@ export interface components {
             selections: {
                 [key: string]: components["schemas"]["PlannedSelection"];
             };
+        };
+        /** ReviewedLine */
+        ReviewedLine: {
+            /** Group */
+            group: string | null;
+            /** Text */
+            text: string;
         };
         /** ReviewedLink */
         ReviewedLink: {
@@ -9440,11 +9447,24 @@ export interface components {
          */
         ReviewedRecipe: {
             /** Ingredients */
-            ingredients: components["schemas"]["platform_app__evaluation_bundle__ReviewedLine"][];
+            ingredients: components["schemas"]["ReviewedLine"][];
             /** Steps */
-            steps: components["schemas"]["platform_app__evaluation_bundle__ReviewedLine"][];
+            steps: components["schemas"]["ReviewedLine"][];
             /** Title */
             title: string;
+        };
+        /** ReviewedRequirement */
+        ReviewedRequirement: {
+            /** Choices */
+            choices: components["schemas"]["PlannedChoice"][];
+            /** Id */
+            id: string;
+            /** Included */
+            included: boolean;
+            /** Optional */
+            optional: boolean;
+            /** Original */
+            original: string;
         };
         /** ReviewedWording */
         ReviewedWording: {
@@ -11589,13 +11609,6 @@ export interface components {
              */
             reviewed_import_ids?: string[];
         };
-        /** ReviewedLine */
-        platform_app__evaluation_bundle__ReviewedLine: {
-            /** Group */
-            group: string | null;
-            /** Text */
-            text: string;
-        };
         /** Selection */
         platform_app__evaluation_bundle__Selection: {
             /** Case Ids */
@@ -11970,19 +11983,6 @@ export interface components {
              * @default 1
              */
             substitution_factor?: string;
-        };
-        /** ReviewedLine */
-        platform_app__plan_replies__ReviewedLine: {
-            /** Choices */
-            choices: components["schemas"]["PlannedChoice"][];
-            /** Id */
-            id: string;
-            /** Included */
-            included: boolean;
-            /** Optional */
-            optional: boolean;
-            /** Original */
-            original: string;
         };
         /** Add */
         platform_app__planned_meals__Add: {

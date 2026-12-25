@@ -217,8 +217,14 @@
     --default-transition-duration: 150ms;
     --default-transition-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
     --transition-duration-slow: 260ms;
+    --animate-turn: turn 7s linear;
     --animate-wait: wait 1s ease-in-out infinite alternate;
 
+    @keyframes turn {
+      from {
+        transform: scaleX(0);
+      }
+    }
     @keyframes wait {
       to {
         opacity: 0.45;

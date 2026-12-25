@@ -260,7 +260,7 @@ class NamedRevision(TypedDict):
     title: str
 
 
-class ReviewedLine(TypedDict):
+class ReviewedRequirement(TypedDict):
     id: str
     original: str
     optional: bool
@@ -275,7 +275,7 @@ class ReviewedDish(MealDish):
     flags: list[Literal["missing", "changed", "archived"]]
     reviewed: NamedRevision | None
     current: NamedRevision | None
-    requirements: list[ReviewedLine]
+    requirements: list[ReviewedRequirement]
     incompatible: list[str]
     incompatible_components: list[list[str]]
 

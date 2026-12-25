@@ -2,18 +2,11 @@ import { type RefObject } from "react";
 import { useLocation } from "react-router-dom";
 import type { Reply } from "../api";
 import { sameValue } from "../draftMerge";
+import { dayOf } from "../meals/days";
 import { useOnline, useVisible } from "../pages/useOnline";
 import { useSteadyLoad } from "../recipes/useSteadyLoad";
 
 export type Offers = Reply<"ShoppingOffers">;
-
-/** The day here, such as "2026-12-24". */
-function dayOf(now: Date) {
-  const two = (part: number) => String(part).padStart(2, "0");
-  return [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join(
-    "-",
-  );
-}
 
 type Shown =
   | { state: "loading"; data: null; error: "" }
@@ -33,8 +26,11 @@ type Shown =
 export function useOffers({
   changed = "",
   wait = false,
+  visit,
   room,
 }: {
+  /** For a page whose own addresses are no other visit. It then asks for none of them. */
+  visit?: string;
   /** Says what the list or the stock on screen holds, such as its IDs and versions. */
   changed?: string;
   /** Asks nothing yet, for a page that does not know `changed` before its first answer. */
@@ -60,7 +56,7 @@ export function useOffers({
       const found = await read<Offers>("/shopping-offers?" + asked);
       return found && shown && sameValue(shown, found) ? shown : found;
     },
-    { key: [key, here, changed].join(" "), room },
+    { key: [visit ?? key, here, changed].join(" "), room },
   );
   if (data) return { state: "ready", data, error, again };
   return error

@@ -12,11 +12,20 @@ export const plainName = (name: string) =>
     ? name
     : name.charAt(0).toLocaleLowerCase() + name.slice(1);
 
-const mostlyMissing = ({ missing_count, food_count }: ShownRecipe) =>
+/** What a recipe, or a plan of the week, says about its foods. */
+type Lacking = Pick<
+  ShownRecipe,
+  "status" | "food_count" | "missing_count" | "unsure_count"
+> & { missing: Array<{ name: string }> };
+
+const mostlyMissing = ({
+  missing_count,
+  food_count,
+}: Pick<Lacking, "missing_count" | "food_count">) =>
   missing_count >= 3 && missing_count * 2 > food_count;
 
 /** The names that `foodLine` may show, for whoever measures them. */
-export const shownNames = (recipe: ShownRecipe) =>
+export const shownNames = (recipe: Lacking) =>
   recipe.status !== "missing" || mostlyMissing(recipe)
     ? []
     : recipe.missing.map((food) => plainName(food.name));
@@ -25,7 +34,7 @@ export const shownNames = (recipe: ShownRecipe) =>
 export type Fits = (names: string[], others: number) => boolean;
 
 /** One line about what a recipe lacks. */
-export function foodLine(recipe: ShownRecipe, fits: Fits = () => true) {
+export function foodLine(recipe: Lacking, fits: Fits = () => true) {
   const { status, missing_count, food_count, unsure_count } = recipe;
   if (status === "ready") return "You have everything";
   if (status === "unsure")

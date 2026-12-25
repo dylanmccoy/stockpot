@@ -11,6 +11,7 @@ import { request, revokeSignIn, SessionChangedError } from "./api";
 import { CookingProvider } from "./cooking/useCooking";
 import { clearPrivateDrafts } from "./draftStorage";
 import { forgetMealDrafts } from "./mealDrafts";
+import { PlansProvider } from "./meals/Plans";
 import { Frame } from "./pages/Frame";
 import { ModeProvider } from "./pages/mode";
 import { Pages } from "./pages/Pages";
@@ -89,9 +90,11 @@ export function App() {
               <CookingProvider>
                 <ShoppingListProvider>
                   <EditsProvider>
-                    <Frame>
-                      <Pages />
-                    </Frame>
+                    <PlansProvider>
+                      <Frame>
+                        <Pages />
+                      </Frame>
+                    </PlansProvider>
                   </EditsProvider>
                 </ShoppingListProvider>
               </CookingProvider>
