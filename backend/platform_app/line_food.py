@@ -15,7 +15,7 @@ from platform_app.food_replies import AiWorker, OfferedFood, SourceConflict, Sub
 from platform_app.food_resolution import ELIGIBLE, Foods, Write, choices_of, shortlist
 from platform_app.ingredient_backup import read_line
 from platform_app.line_foods import asks_for
-from platform_app.recipe_routes import SavedRecipe
+from platform_app.recipe_routes import RevisedRecipe
 from platform_app.recipes import Document, execute, normalize, persist_document, promote_group_labels, read_recipe
 from platform_app.refusals import refuse
 from platform_app.stale import recipe_changed
@@ -274,6 +274,6 @@ def install(app, authenticate, engine, provider, worker_status):
         with read_transaction(engine) as connection:
             return {**shown(connection, actor, recipe_id, ingredient_id, provider), "worker": worker_status()}
 
-    @app.post("/api/recipes/{recipe_id}/line-food", responses={200: {"model": SavedRecipe}})
+    @app.post("/api/recipes/{recipe_id}/line-food", responses={200: {"model": RevisedRecipe}})
     def save_line_food(recipe_id: str, payload: SaveFood, actor=Depends(authenticate)):
         return save(engine, actor, recipe_id, payload)

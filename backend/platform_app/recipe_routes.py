@@ -52,8 +52,8 @@ class ShownRecipe(TypedDict):
     step_details: list[step_details.StepDetails]
 
 
-# What a save replies. An edit that changes nothing replies the same.
-class SavedRecipe(TypedDict):
+# What any write of a recipe replies.
+class RevisedRecipe(TypedDict):
     id: str
     revision_id: str
     number: int
@@ -62,6 +62,10 @@ class SavedRecipe(TypedDict):
     source_revision_id: NotRequired[str]
     source_import_id: NotRequired[str]
     source_image_id: NotRequired[str]
+
+
+# What a save replies. An edit that changes nothing replies the same.
+class SavedRecipe(RevisedRecipe):
     unmatched_food_count: int
 
 

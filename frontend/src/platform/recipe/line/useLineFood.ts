@@ -177,7 +177,7 @@ export function useLineFood({
             reviewed_amount: !!looked?.unread_amount,
           };
       try {
-        const reply = await write<Reply<"SavedRecipe">>(
+        const reply = await write<Reply<"RevisedRecipe">>(
           address + "/line-food",
           "POST",
           body,

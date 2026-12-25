@@ -8730,6 +8730,27 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** RevisedRecipe */
+        RevisedRecipe: {
+            /** Archived */
+            archived?: boolean;
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Revision Id */
+            revision_id: string;
+            /** Source Image Id */
+            source_image_id?: string;
+            /** Source Import Id */
+            source_import_id?: string;
+            /** Source Revision Id */
+            source_revision_id?: string;
+        };
         /** RevokeRequest */
         RevokeRequest: {
             /** Case Id */
@@ -18780,7 +18801,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SavedRecipe"];
+                    "application/json": components["schemas"]["RevisedRecipe"];
                 };
             };
             /** @description Validation Error */
