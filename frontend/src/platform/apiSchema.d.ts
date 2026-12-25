@@ -4829,10 +4829,77 @@ export interface components {
             /** Revision Id */
             revision_id: string;
         };
+        /** CookRecordLine */
+        CookRecordLine: {
+            /** Actual */
+            actual: string;
+            /** Changes */
+            changes: components["schemas"]["RecordedTaking"][];
+            /** Estimate Accepted */
+            estimate_accepted: boolean;
+            /** Estimated */
+            estimated: boolean;
+            /** Food */
+            food: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "prepared" | "raw";
+            /** Line Id */
+            line_id: string;
+            /** Note */
+            note: string;
+            /** Optional */
+            optional: boolean;
+            /** Original */
+            original: string;
+            /** Reason */
+            reason: string;
+            /** Requested */
+            requested: string | null;
+            /** Unit */
+            unit: string | null;
+            /** Unused */
+            unused: components["schemas"]["UnusedStock"][];
+        };
         /** CookRecordList */
         CookRecordList: {
             /** Cook Records */
             cook_records: components["schemas"]["ListedCookRecord"][];
+        };
+        /**
+         * CookRecordPart
+         * @description `output` is null for a dish, and for a batch whose output nobody told.
+         */
+        CookRecordPart: {
+            /** Batch Id */
+            batch_id: string | null;
+            /** Dish Id */
+            dish_id: string;
+            /** Dish Number */
+            dish_number: number;
+            /** Dish Title */
+            dish_title: string;
+            /** Fresh */
+            fresh: components["schemas"]["BatchPortion"][];
+            /** Lines */
+            lines: components["schemas"]["CookRecordLine"][];
+            /** Note */
+            note?: string | null;
+            output: components["schemas"]["MadeOutput"] | null;
+            /** Rating */
+            rating?: (5 | 3 | 1) | null;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string | null;
+            /** Scope Id */
+            scope_id: string;
+            /** Title */
+            title: string;
         };
         /** CookRecordParts */
         CookRecordParts: {
@@ -4840,6 +4907,93 @@ export interface components {
             id: string;
             /** Scope Ids */
             scope_ids: string[];
+        };
+        /**
+         * CookReviewFood
+         * @description A food that can have run out, with its stock now.
+         */
+        CookReviewFood: {
+            /** Id */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "untracked" | "always" | "presence" | "quantity";
+            /** Name */
+            name: string;
+            /** Stock */
+            stock: components["schemas"]["TrackedStock"][];
+        };
+        /**
+         * CookReviewLine
+         * @description `taken` is what Done takes if nobody changes a line. `available` is null when nothing can be taken for it.
+         */
+        CookReviewLine: {
+            /** Actual */
+            actual: string;
+            /** Available */
+            available: string | null;
+            /** Changes */
+            changes: components["schemas"]["PlannedTaking"][];
+            /** Estimated */
+            estimated: boolean;
+            /** Food */
+            food: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "prepared" | "raw";
+            /** Line Id */
+            line_id: string;
+            /** Needs Approval */
+            needs_approval: boolean;
+            /** On Hand */
+            on_hand: components["schemas"]["HeldStock"][];
+            /** Optional */
+            optional: boolean;
+            /** Original */
+            original: string;
+            /** Reason */
+            reason: string;
+            /** Requested */
+            requested: string | null;
+            /** Taken */
+            taken: string;
+            /** Unit */
+            unit: string | null;
+            /** Unused */
+            unused: components["schemas"]["UnusedStock"][];
+        };
+        /**
+         * CookReviewPart
+         * @description `output` is null for a dish.
+         */
+        CookReviewPart: {
+            /** Batch Id */
+            batch_id: string | null;
+            /** Dish Id */
+            dish_id: string;
+            /** Dish Number */
+            dish_number: number;
+            /** Dish Title */
+            dish_title: string;
+            /** Fresh */
+            fresh: components["schemas"]["BatchPortion"][];
+            /** Lines */
+            lines: components["schemas"]["CookReviewLine"][];
+            output: components["schemas"]["PlannedOutput"] | null;
+            /** Recipe Id */
+            recipe_id: string;
+            /** Revision Id */
+            revision_id: string;
+            /** Scale */
+            scale: string | null;
+            /** Scope Id */
+            scope_id: string;
+            /** Title */
+            title: string;
         };
         /**
          * CookScope
@@ -7011,7 +7165,7 @@ export interface components {
             /** Recorded By */
             recorded_by: string;
             /** Scopes */
-            scopes: components["schemas"]["platform_app__cook_record_replies__RecordedPart"][];
+            scopes: components["schemas"]["CookRecordPart"][];
             undone?: components["schemas"]["UndoneCook"];
             /** Warnings */
             warnings: {
@@ -7024,7 +7178,7 @@ export interface components {
             cook_session_id: string;
             expansion: components["schemas"]["CookExpansion"];
             /** Foods */
-            foods: components["schemas"]["ReviewedFood"][];
+            foods: components["schemas"]["CookReviewFood"][];
             /** Id */
             id: string;
             /** Meal Name */
@@ -7036,7 +7190,7 @@ export interface components {
             /** Reviewed By */
             reviewed_by: string;
             /** Scopes */
-            scopes: components["schemas"]["ReviewedPart"][];
+            scopes: components["schemas"]["CookReviewPart"][];
             /** Warnings */
             warnings: {
                 [key: string]: unknown;
@@ -8516,44 +8670,25 @@ export interface components {
             /** Reason */
             reason: string;
         };
-        /** RecordedLine */
-        RecordedLine: {
-            /** Actual */
-            actual: string;
-            /** Changes */
-            changes: components["schemas"]["RecordedTaking"][];
-            /** Estimate Accepted */
-            estimate_accepted: boolean;
-            /** Estimated */
-            estimated: boolean;
-            /** Food */
-            food: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "prepared" | "raw";
-            /** Line Id */
-            line_id: string;
-            /** Note */
-            note: string;
-            /** Optional */
-            optional: boolean;
-            /** Original */
-            original: string;
+        /** RecordedPart */
+        RecordedPart: {
+            /** End */
+            end: number;
+            /** Field */
+            field: string;
+            /** Kind */
+            kind: string;
             /** Reason */
-            reason: string;
-            /** Requested */
-            requested: string | null;
-            /** Unit */
-            unit: string | null;
-            /** Unused */
-            unused: components["schemas"]["UnusedStock"][];
+            reason: string | null;
+            /** Start */
+            start: number;
+            /** Value */
+            value: string | null;
         };
         /** RecordedParts */
         RecordedParts: {
             /** Terms */
-            terms: components["schemas"]["platform_app__challenges__RecordedPart"][];
+            terms: components["schemas"]["RecordedPart"][];
         };
         /** RecordedTaking */
         RecordedTaking: {
@@ -8872,22 +9007,12 @@ export interface components {
             /** Term */
             term: number;
         };
-        /**
-         * ReviewedFood
-         * @description A food that can have run out, with its stock now.
-         */
-        ReviewedFood: {
-            /** Id */
-            id: string;
-            /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "untracked" | "always" | "presence" | "quantity";
-            /** Name */
-            name: string;
-            /** Stock */
-            stock: components["schemas"]["TrackedStock"][];
+        /** ReviewedLine */
+        ReviewedLine: {
+            /** Group */
+            group: string | null;
+            /** Text */
+            text: string;
         };
         /** ReviewedLink */
         ReviewedLink: {
@@ -8902,35 +9027,6 @@ export interface components {
         ReviewedLinks: {
             /** Links */
             links: components["schemas"]["ReviewedLink"][];
-        };
-        /**
-         * ReviewedPart
-         * @description `output` is null for a dish.
-         */
-        ReviewedPart: {
-            /** Batch Id */
-            batch_id: string | null;
-            /** Dish Id */
-            dish_id: string;
-            /** Dish Number */
-            dish_number: number;
-            /** Dish Title */
-            dish_title: string;
-            /** Fresh */
-            fresh: components["schemas"]["BatchPortion"][];
-            /** Lines */
-            lines: components["schemas"]["platform_app__cook_record_replies__ReviewedLine"][];
-            output: components["schemas"]["PlannedOutput"] | null;
-            /** Recipe Id */
-            recipe_id: string;
-            /** Revision Id */
-            revision_id: string;
-            /** Scale */
-            scale: string | null;
-            /** Scope Id */
-            scope_id: string;
-            /** Title */
-            title: string;
         };
         /**
          * ReviewedParts
@@ -8948,9 +9044,9 @@ export interface components {
          */
         ReviewedRecipe: {
             /** Ingredients */
-            ingredients: components["schemas"]["platform_app__evaluation_bundle__ReviewedLine"][];
+            ingredients: components["schemas"]["ReviewedLine"][];
             /** Steps */
-            steps: components["schemas"]["platform_app__evaluation_bundle__ReviewedLine"][];
+            steps: components["schemas"]["ReviewedLine"][];
             /** Title */
             title: string;
         };
@@ -10698,21 +10794,6 @@ export interface components {
             /** Reviewed Challenge Ids */
             reviewed_challenge_ids: string[];
         };
-        /** RecordedPart */
-        platform_app__challenges__RecordedPart: {
-            /** End */
-            end: number;
-            /** Field */
-            field: string;
-            /** Kind */
-            kind: string;
-            /** Reason */
-            reason: string | null;
-            /** Start */
-            start: number;
-            /** Value */
-            value: string | null;
-        };
         /** Selection */
         platform_app__challenges__Selection: {
             /** Challenge Ids */
@@ -10778,80 +10859,6 @@ export interface components {
             job_id: string;
             /** Operation Id */
             operation_id: string;
-        };
-        /**
-         * RecordedPart
-         * @description `output` is null for a dish, and for a batch whose output nobody told.
-         */
-        platform_app__cook_record_replies__RecordedPart: {
-            /** Batch Id */
-            batch_id: string | null;
-            /** Dish Id */
-            dish_id: string;
-            /** Dish Number */
-            dish_number: number;
-            /** Dish Title */
-            dish_title: string;
-            /** Fresh */
-            fresh: components["schemas"]["BatchPortion"][];
-            /** Lines */
-            lines: components["schemas"]["RecordedLine"][];
-            /** Note */
-            note?: string | null;
-            output: components["schemas"]["MadeOutput"] | null;
-            /** Rating */
-            rating?: (5 | 3 | 1) | null;
-            /** Recipe Id */
-            recipe_id: string;
-            /** Revision Id */
-            revision_id: string;
-            /** Scale */
-            scale: string | null;
-            /** Scope Id */
-            scope_id: string;
-            /** Title */
-            title: string;
-        };
-        /**
-         * ReviewedLine
-         * @description `taken` is what Done takes if nobody changes a line. `available` is null when nothing can be taken for it.
-         */
-        platform_app__cook_record_replies__ReviewedLine: {
-            /** Actual */
-            actual: string;
-            /** Available */
-            available: string | null;
-            /** Changes */
-            changes: components["schemas"]["PlannedTaking"][];
-            /** Estimated */
-            estimated: boolean;
-            /** Food */
-            food: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "prepared" | "raw";
-            /** Line Id */
-            line_id: string;
-            /** Needs Approval */
-            needs_approval: boolean;
-            /** On Hand */
-            on_hand: components["schemas"]["HeldStock"][];
-            /** Optional */
-            optional: boolean;
-            /** Original */
-            original: string;
-            /** Reason */
-            reason: string;
-            /** Requested */
-            requested: string | null;
-            /** Taken */
-            taken: string;
-            /** Unit */
-            unit: string | null;
-            /** Unused */
-            unused: components["schemas"]["UnusedStock"][];
         };
         /** Complete */
         platform_app__cook_records__Complete: {
@@ -11015,13 +11022,6 @@ export interface components {
              * @default []
              */
             reviewed_import_ids?: string[];
-        };
-        /** ReviewedLine */
-        platform_app__evaluation_bundle__ReviewedLine: {
-            /** Group */
-            group: string | null;
-            /** Text */
-            text: string;
         };
         /** Selection */
         platform_app__evaluation_bundle__Selection: {

@@ -37,7 +37,7 @@ class RecordedTaking(PlannedTaking):
     id: str
 
 
-class _CookedLine(TypedDict):
+class _StockLine(TypedDict):
     line_id: str
     kind: Literal["prepared", "raw"]
     original: str
@@ -51,7 +51,7 @@ class _CookedLine(TypedDict):
     reason: str
 
 
-class ReviewedLine(_CookedLine):
+class CookReviewLine(_StockLine):
     """`taken` is what Done takes if nobody changes a line. `available` is null when nothing can be taken for it."""
     available: str | None
     on_hand: list[HeldStock]
@@ -60,7 +60,7 @@ class ReviewedLine(_CookedLine):
     changes: list[PlannedTaking]
 
 
-class RecordedLine(_CookedLine):
+class CookRecordLine(_StockLine):
     changes: list[RecordedTaking]
     note: str
     estimate_accepted: bool
@@ -122,15 +122,15 @@ class _CookedPart(CookScope):
     fresh: list[BatchPortion]
 
 
-class ReviewedPart(_CookedPart):
+class CookReviewPart(_CookedPart):
     """`output` is null for a dish."""
-    lines: list[ReviewedLine]
+    lines: list[CookReviewLine]
     output: PlannedOutput | None
 
 
-class RecordedPart(_CookedPart):
+class CookRecordPart(_CookedPart):
     """`output` is null for a dish, and for a batch whose output nobody told."""
-    lines: list[RecordedLine]
+    lines: list[CookRecordLine]
     output: MadeOutput | None
     rating: NotRequired[Face | None]
     note: NotRequired[str | None]
@@ -154,7 +154,7 @@ class TrackedStock(UnusedStock):
     version: int
 
 
-class ReviewedFood(TypedDict):
+class CookReviewFood(TypedDict):
     """A food that can have run out, with its stock now."""
     id: str
     name: str
@@ -165,8 +165,8 @@ class ReviewedFood(TypedDict):
 class MealCookReview(_CookedMeal):
     reviewed_by: str
     reviewed_at: str
-    scopes: list[ReviewedPart]
-    foods: list[ReviewedFood]
+    scopes: list[CookReviewPart]
+    foods: list[CookReviewFood]
 
 
 class EmptiedStock(TypedDict):
@@ -201,7 +201,7 @@ class MealCookRecord(_CookedMeal):
     recorded_by: str
     created_at: str
     deducted: bool
-    scopes: list[RecordedPart]
+    scopes: list[CookRecordPart]
     ran_out: NotRequired[list[RanOut]]
     leftovers: NotRequired[list[PlannedLeftovers]]
     answers: NotRequired[SavedAnswers]
