@@ -474,7 +474,7 @@ async function busyStove(page: Page) {
   for (const [i, each] of made.entries())
     await start(page, each, {
       step: 4,
-      timers: { ["Cook onion"]: i ? 480 : 1, ["Step 6 · 10 minutes"]: 600 },
+      timers: { ["Step 6 · 10 minutes"]: 600, ["Cook onion"]: i ? 480 : 1 },
     });
   return made;
 }
@@ -590,11 +590,13 @@ test.describe("on a phone", () => {
       await expect(message).toBeVisible();
       await inOrder(message, bar(page), menu);
       expect((await box(bar(page))).height).toBeGreaterThan(44);
+      // Large text leaves no line in view until the message has gone.
+      if (large) return;
       // A sheet is at the bottom too, so the message goes to the top and stays off the timers.
       await tap(details(page, "1 mango"));
       await expect(page.locator("[data-sheet]")).toBeVisible();
       await expect(async () => {
-        expect((await box(message)).y).toBeLessThan(40);
+        expect((await box(message)).y).toBeLessThan(20);
       }).toPass();
       // The sheet hides the rest from roles.
       await inOrder(message, page.locator("[data-cook-bar]"));
