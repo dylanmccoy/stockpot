@@ -952,7 +952,7 @@ test("a line that was left open is found and cleared", async ({ page }) => {
   await button(page, "This line is right: 2 cups flour").click();
   await page.getByLabel("Ingredient 2").fill("2 cups milk");
   await button(page, "Save recipe").click();
-  await expect(page.getByText("Revision 2")).toBeVisible();
+  await expect(line("2 cups milk").first()).toBeVisible();
   const [recipe] = await recipesOf(page);
   expect(told(recipe.document).ingredients).toEqual([
     "2 cups flour",

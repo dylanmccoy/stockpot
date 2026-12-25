@@ -3,7 +3,6 @@ import { IngredientReview } from "../IngredientReview";
 import { groupTitle, type Document, type Line } from "../api";
 import { Button } from "../parts/Button";
 import { Input, TextArea } from "../parts/Field";
-import { lineWords } from "../recipe/lineWords";
 import { Words } from "../recipe/Words";
 import { DoubtCheck, isTogether, ReasonCheck, type Ways } from "./Check";
 import {
@@ -18,6 +17,7 @@ import {
   wordsOf,
   type Field,
 } from "./draft";
+import { lineParts } from "./lineParts";
 import { reasonOf, shortened } from "./words";
 
 export const lineId = (id: string) => "line " + id;
@@ -30,14 +30,10 @@ const LABELS = {
 };
 const ONE = { ingredients: "an ingredient", steps: "a step" };
 
-/** The words of a line. An ingredient has the amounts that were read in it marked, as in a recipe. */
+/** The words of a line. An ingredient has its amount marked, as in a recipe. */
 const LineText = ({ field, line }: { field: Field; line: Line }) => (
   <span className="wrap-anywhere">
-    {field === "steps" ? (
-      line.text
-    ) : (
-      <Words parts={lineWords(line, null, "1").parts} />
-    )}
+    {field === "steps" ? line.text : <Words parts={lineParts(line)} />}
   </span>
 );
 
@@ -287,7 +283,10 @@ export function EditedLines({
           <div className="rounded-xl border-2 border-dashed border-edge bg-notice">
             <p className="px-2 pt-2 text-sm font-bold">Not in the recipe yet</p>
             <p className="min-h-11 px-2 py-2">
-              <span className="wrap-anywhere">{wordsOf(doubt)}</span>
+              <LineText
+                field={field}
+                line={{ id: null, text: wordsOf(doubt) }}
+              />
             </p>
             <DoubtCheck doubt={doubt} ways={ways} />
           </div>

@@ -18,6 +18,7 @@ import {
   type Draft,
   type Field,
 } from "./review/draft";
+import { lineParts } from "./review/lineParts";
 import {
   dal,
   FLOUR,
@@ -399,4 +400,22 @@ test("a reason goes once each of its lines is gone or fine", () => {
   const both = { ...one, document: without(one.document, ["i2"]) };
   expect(open(both).map(({ code }) => code)).toEqual(["no_amounts"]);
   expect(open({ ...both, fine: [...both.fine, "no_amounts"] })).toEqual([]);
+});
+
+test.each([
+  ["1 1/2 tsp kosher salt", "1½ tsp"],
+  ["1 can (14 oz) crushed tomatoes", "1 can"],
+  ["2-3 cloves garlic", "2-3 cloves"],
+  ["about 2 cups flour", "about 2 cups"],
+  ["240ml milk", "240ml"],
+  ["1 yellow onion", "1"],
+  ["80/20 ground beef", ""],
+  ["2% milk", ""],
+  ["9-inch pie crust", ""],
+  ["Salt, 1 tsp", ""],
+  ["Salt and pepper, to taste", ""],
+])("the amount that “%s” starts with", (text, amount) => {
+  const parts = lineParts({ id: null, text });
+  const marked = parts.filter(({ kind }) => kind === "amount");
+  expect(marked.map((part) => part.text).join()).toBe(amount);
 });
