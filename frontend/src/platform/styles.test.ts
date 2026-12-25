@@ -264,7 +264,7 @@ const NEW_PANELS = [
 ];
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking)\/.*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|editor|foods|recipes?|review|cooking|stock)\/.*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );
