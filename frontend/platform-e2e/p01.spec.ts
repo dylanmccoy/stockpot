@@ -20,7 +20,8 @@ test("signed-in recipe survives reload and preserves duplicate line identities",
   await page.getByRole("button", { name: "Soup" }).click();
   await page.getByRole("button", { name: "Edit recipe" }).click();
   await page.getByLabel("Ingredient 2").fill("Pepper");
-  await page.getByRole("button", { name: "Move up" }).nth(1).click();
+  await page.getByRole("button", { name: "Details of Pepper" }).click();
+  await page.getByRole("button", { name: "Move up: Pepper" }).click();
   await expect(page.getByLabel("Ingredient 1")).toHaveValue("Pepper");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await expect(page.getByText("Revision 2")).toBeVisible();

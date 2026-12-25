@@ -63,7 +63,7 @@ test("sum terms survive review and can be edited", () => {
   fireEvent.click(
     screen.getByRole("button", { name: "Review interpretation" }),
   );
-  const values = screen.getAllByLabelText("value", { exact: true });
+  const values = screen.getAllByLabelText("How much");
   fireEvent.change(values[1], { target: { value: "3" } });
   fireEvent.click(screen.getByRole("button", { name: "Apply interpretation" }));
   expect(apply).toHaveBeenCalledWith(

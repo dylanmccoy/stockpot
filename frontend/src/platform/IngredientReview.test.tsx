@@ -95,12 +95,14 @@ describe("ingredient review", () => {
       screen.getByRole("button", { name: "Review interpretation" }),
     );
     await screen.findByLabelText("Food");
-    fireEvent.click(screen.getByRole("button", { name: "Add requirement" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Add a food to this line" }),
+    );
     expect(
-      screen.getByLabelText("Unresolved evidence (one item per line)"),
+      screen.getByLabelText("Words that were not read, one per line"),
     ).toHaveValue("for garnish");
     fireEvent.click(
-      screen.getAllByRole("button", { name: "Remove requirement" })[1],
+      screen.getAllByRole("button", { name: "Remove this food" })[1],
     );
     fireEvent.click(
       screen.getByRole("button", { name: "Apply interpretation" }),
@@ -191,7 +193,7 @@ it("clears physical evidence when the food changes", async () => {
     target: { value: "Oil" },
   });
   expect(
-    screen.getByText(/Food or amount changed. Review package sizes/),
+    screen.getByText(/The food or amount changed. Check its preparation/),
   ).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Apply interpretation" }));
   expect(apply).toHaveBeenCalledWith(
@@ -330,10 +332,9 @@ it("clears absolute equivalents when the source amount changes", async () => {
     screen.getByRole("button", { name: "Review interpretation" }),
   );
   const amountGroup = await screen.findByRole("group", { name: "Amount" });
-  fireEvent.change(
-    within(amountGroup).getByLabelText("value", { exact: true }),
-    { target: { value: "2" } },
-  );
+  fireEvent.change(within(amountGroup).getByLabelText("How much"), {
+    target: { value: "2" },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Apply interpretation" }));
   expect(apply).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -363,7 +364,7 @@ it("shows a refusal and signs out when the session has ended", async () => {
 
 describe("typed preparation and unresolved evidence", () => {
   const PREPARATION = "Preparation, comma separated";
-  const UNRESOLVED = "Unresolved evidence (one item per line)";
+  const UNRESOLVED = "Words that were not read, one per line";
 
   function reading(preparations: string[][], unresolved: string[] = []) {
     return {
@@ -491,19 +492,20 @@ describe("typed preparation and unresolved evidence", () => {
     expect(values()).toEqual(["peeled, ", "sliced thin, ", ""]);
     await user.type(boxes()[2], "torn up");
     await user.click(
-      screen.getAllByRole("button", { name: "Remove requirement" })[0],
+      screen.getAllByRole("button", { name: "Remove this food" })[0],
     );
     expect(values()).toEqual(["sliced thin, ", "torn up"]);
-    await user.click(
-      screen.getAllByRole("button", { name: "Remove choice" })[0],
-    );
+    await user.click(screen.getByRole("button", { name: "Remove choice 1" }));
     expect(values()).toEqual(["torn up"]);
-    await press("Add requirement");
+    await press("Add a food to this line");
     expect(values()).toEqual(["torn up", ""]);
     await user.type(boxes()[1], "very cold");
     // Another food clears what was typed for the last one.
     await user.click(screen.getAllByText("Select fixture flour")[0]);
     expect(values()).toEqual(["", "very cold"]);
+    // The new food needs a name before all of it can be applied.
+    await user.type(screen.getAllByLabelText("Food")[1], "Ice");
+    await user.type(boxes()[1], "very cold");
     expect((await apply()).preparation).toEqual([[[]], [["very cold"]]]);
   });
 

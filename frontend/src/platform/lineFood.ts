@@ -70,7 +70,7 @@ export function clearFoodEvidence(choice: Choice): Choice {
 }
 
 /** The draft lists hold what is typed, so spaces and blank entries go only when applied. */
-function withoutBlanks(draft: Interpretation): Interpretation {
+export function withoutBlanks(draft: Interpretation): Interpretation {
   const clean = (list: string[]) =>
     list.map((entry) => entry.trim()).filter(Boolean);
   return {

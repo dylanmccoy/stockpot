@@ -144,7 +144,10 @@ test("a late reply stays on its page", async () => {
   });
   await user.type(await screen.findByLabelText("Title"), " verde");
   await press("Save recipe");
-  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Saving…" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
   // The menu and the fields still work.
   await user.type(screen.getByLabelText("Title"), "!");
   expect(screen.getByLabelText("Title")).toHaveValue("Soup verde!");
@@ -384,9 +387,10 @@ test("lines pasted while it saves keep the editor open", async () => {
     await press("Paste ingredients");
     await user.type(screen.getByLabelText("One item per line"), "1 onion");
     await save.answer(recipe("soup", "Soup verde", 2));
-    expect(await screen.findByText("Recipe saved.")).toBeVisible();
-    expect(screen.getByLabelText("One item per line")).toHaveValue("1 onion");
-    await press("Insert lines");
+    await waitFor(() => expect(address()).toBe("/recipes/soup/edit"));
+    expect(await screen.findByLabelText("One item per line")).toHaveValue(
+      "1 onion",
+    );
     await press("Save recipe");
     await waitFor(() =>
       expect(sent(calls, "PUT /recipes/soup").pop()?.body).toMatchObject({

@@ -1,4 +1,5 @@
 """Authenticated catalog HTTP boundary."""
+import json
 from typing import Annotated, Literal, TypedDict
 
 from fastapi import Depends, Query
@@ -10,7 +11,6 @@ from platform_app.groceries import PackageSize, defaults
 from platform_app.lists import capped
 from platform_app.measurement_evidence import AccountingUnit, SavedEvidence, list_evidence
 from platform_app.recipes import execute
-import json
 
 
 # What a route replies. These only document, as in measurement_evidence.py.
@@ -19,16 +19,7 @@ class FoodName(TypedDict):
     name: str
 
 
-class FoodRelation(TypedDict):
-    id: str
-    household_id: str | None
-    source_id: str
-    target_id: str
-    kind: Literal["satisfies", "substitute"]
-    note: str
-    quantity_factor: str | None
-    requested_unit: str | None
-    substitute_unit: str | None
+class FoodRelation(catalog.SavedRelation):
     source_name: str
     target_name: str
 
@@ -84,7 +75,7 @@ class FoodDetail(TypedDict):
 
 
 def install(app, authenticate, engine):
-    @app.get("/api/catalog/search")
+    @app.get("/api/catalog/search", responses={200: {"model": catalog.FoodResults}})
     def search(q: str = Query(min_length=1, max_length=300), actor=Depends(authenticate)):
         with read_transaction(engine) as c:
             found = catalog.search(c, actor["household_id"], q, catalog.SEARCH_LIMIT + 1)

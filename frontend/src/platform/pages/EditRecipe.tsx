@@ -1,17 +1,21 @@
 import { useEffect, useState } from "react";
-import { useInside } from "./address";
-import { Old } from "./Old";
+import { Band } from "../parts/Band";
+import { useDeviceTheme } from "../parts/useDeviceTheme";
+import { useInside, usePageTitle } from "./address";
 import { useRecipe } from "./Recipe";
 import { RecipeDraft } from "./RecipeDraft";
 
 export function EditRecipe() {
+  useDeviceTheme();
+  usePageTitle("Edit a recipe");
   const { leave } = useInside();
   const { recipe, show, reload, request, setRequest } = useRecipe();
   const [first] = useState(request);
   // Only once, or the next edit would start with it again.
   useEffect(() => setRequest(null), [setRequest]);
   return (
-    <Old title="Edit a recipe">
+    <main data-ui>
+      <Band title="Edit recipe" />
       <RecipeDraft
         recipe={recipe}
         request={first}
@@ -22,6 +26,6 @@ export function EditRecipe() {
           leave("/recipes/" + recipe.id);
         }}
       />
-    </Old>
+    </main>
   );
 }
