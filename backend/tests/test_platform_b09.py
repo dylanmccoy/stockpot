@@ -515,6 +515,7 @@ def test_odd_signs_and_names_break_nothing(platform):
     assert [of(alice, each)["status"] for each in made] == ["unsure"] * len(made)
 
 
+@pytest.mark.alone
 @pytest.mark.parametrize("start, again, end", [
     ("about 2 ", "chopped ", "x"), ("cut into ", "half ", "x"), ("into ", "1 inch ", "x"), ("", "leaves and ", "x"), ("1 whole", " and 1 whole", " x"),
     ("plus more ", "chopped ", "x"), ("plus 2 ", "cut into cubes ", "x"), ("cut into ", "1 inch thick ", "x")])
