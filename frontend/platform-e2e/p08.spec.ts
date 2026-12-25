@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { openLibrary, devMode } from "./fixtures";
+import { saveImport } from "./imports";
 
 const CORE_YAML = `version: 1
 title: Herb omelet fixture
@@ -156,9 +157,8 @@ test("add Sauce group in one edit, keep P02 import evidence, and round-trip ordi
       "<html><h1>Simple Soup</h1><h2>Ingredients</h2><ul><li>1 tsp salt</li><li>1 tsp salt</li></ul><h2>Directions</h2><ol><li>Simmer.</li><li>Serve.</li></ol></html>",
     );
   await page.getByRole("button", { name: "Capture for review" }).click();
-  await page.getByRole("button", { name: "Approve and save recipe" }).click();
-  await expect(page.getByText("Status · approved")).toBeVisible();
-  await page.getByRole("button", { name: "Back to library" }).click();
+  await saveImport(page);
+  await openLibrary(page);
   await page.getByRole("button", { name: "Simple Soup" }).click();
   await expect(
     page.getByRole("button", { name: "View import evidence" }),

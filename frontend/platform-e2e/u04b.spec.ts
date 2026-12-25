@@ -217,7 +217,7 @@ test("an import goes on while its page is left", async ({ page }) => {
   await page.reload();
   await expect(card(page, "Coconut dal is saved")).toBeVisible();
   await card(page, "Beef stew").getByRole("link").click();
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Beef stew");
+  await expect(page.getByRole("heading", { name: "Beef stew" })).toBeVisible();
   expect(at(page)).toMatch(/^\/imports\/.+/);
 });
 
@@ -242,7 +242,7 @@ test("a pasted text saves itself or opens its check", async ({ page }) => {
   await expect(
     page
       .getByText("Pan bread is saved")
-      .or(page.getByLabel("Reviewed title"))
+      .or(page.getByRole("heading", { name: "Pan bread" }))
       .first(),
   ).toBeVisible();
   await openLibrary(page);
@@ -258,7 +258,7 @@ test("a pasted text saves itself or opens its check", async ({ page }) => {
     ),
   });
   await button(page, "Import").click();
-  await expect(page.getByLabel("Reviewed title")).toHaveValue("Bread");
+  await expect(page.getByRole("heading", { name: "Bread" })).toBeVisible();
   await page.goBack();
   await expect(card(page, "Bread")).toContainText("Waiting to be checked");
 });

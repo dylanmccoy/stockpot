@@ -43,6 +43,23 @@ export function useGo() {
 }
 
 /**
+ * Leaves what was just removed, whichever page asked for that. It moves nobody who is on another
+ * address by now.
+ */
+export function useLeaveRemoved() {
+  const navigate = useNavigate();
+  return (removed: string[], address: string) => {
+    const { pathname } = window.location;
+    if (
+      removed.some(
+        (each) => pathname === each || pathname.startsWith(each + "/"),
+      )
+    )
+      navigate(address, { replace: true });
+  };
+}
+
+/**
  * For a panel that opens records of its own, such as an import from its list. `open` goes to one
  * and leaves the panel as it is. Any other way to a page, such as Back, changes `key`, so give it
  * to the panel. It then starts anew, and a late reply for the last record finds nobody.

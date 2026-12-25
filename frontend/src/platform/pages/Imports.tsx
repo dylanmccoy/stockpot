@@ -1,34 +1,52 @@
-import { useState } from "react";
 import { useParams } from "react-router-dom";
-import { ImportWorkspace } from "../ImportWorkspace";
-import { Loading } from "../parts/States";
-import { useGo, useOwnPanel } from "./address";
-import { useModeOnPage } from "./mode";
+import { Band } from "../parts/Band";
+import { Failed, Loading } from "../parts/States";
+import { useDeviceTheme } from "../parts/useDeviceTheme";
+import type { Import } from "../review/draft";
+import { ImportReview } from "../review/ImportReview";
+import { ImportSources } from "../review/ImportSources";
+import { usePageTitle } from "./address";
+import { DevPage, useModeOnPage } from "./mode";
 import { NotFound } from "./NotFound";
-import { Old } from "./Old";
+import { useLoad } from "./useLoad";
 
+/** The import at an address. Without one, a technical tool that takes sources and lists them all. */
 export function Imports() {
-  const go = useGo();
-  const panel = useOwnPanel();
-  const { id = null } = useParams();
+  const { id } = useParams();
+  return id ? (
+    // Another import starts anew, so a late reply never shows on it.
+    <OneImport key={id} id={id} />
+  ) : (
+    <DevPage title="Imports">
+      <ImportSources />
+    </DevPage>
+  );
+}
+
+function OneImport({ id }: { id: string }) {
+  usePageTitle("Check an import");
+  useDeviceTheme();
   const { waiting } = useModeOnPage();
-  const [missing, setMissing] = useState<string | null>(null);
-  if (id && missing === id) return <NotFound />;
-  if (waiting)
-    return (
-      <Old title="Imports">
-        <Loading words="Loading this page…" />
-      </Old>
-    );
+  const { state, data, error, again } = useLoad((read) =>
+    read<Import>("/imports/" + encodeURIComponent(id)),
+  );
+  if (state === "missing") return <NotFound />;
+  if (state === "ready" && !waiting) return <ImportReview item={data} />;
   return (
-    <Old title="Imports">
-      <ImportWorkspace
-        key={panel.key}
-        id={id}
-        onOpen={(next) => panel.open("/imports" + (next ? "/" + next : ""))}
-        onMissing={() => setMissing(id)}
-        onClose={() => go("/recipes")}
-      />
-    </Old>
+    <main data-ui>
+      <Band title="Check an import" />
+      <div className="mx-auto max-w-page px-4 py-5 md:px-6">
+        {state === "failed" ? (
+          <Failed
+            title="This import could not load."
+            onRetry={() => void again()}
+          >
+            <p>{error}</p>
+          </Failed>
+        ) : (
+          <Loading words="Loading the import…" />
+        )}
+      </div>
+    </main>
   );
 }
