@@ -680,7 +680,7 @@ test("a kept drawing keeps its version", async () => {
   expect(screen.queryByText(/from before/)).toBeNull();
 });
 
-test("a kept drawing outlives a read that failed", async () => {
+test("a kept drawing outlives a broken read", async () => {
   const { user, unmount } = await open();
   await user.click(
     await screen.findByRole("button", { name: "Pick a drawing" }),
