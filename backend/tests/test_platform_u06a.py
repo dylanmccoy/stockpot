@@ -1,18 +1,18 @@
 """U06A: what the sheet of one ingredient shows, and the one press that saves its food."""
-from copy import deepcopy
 import json
 
 from pydantic import TypeAdapter
 import pytest
 
-from platform_app.stock import LEVELS
 from tests import platform_fixtures as fixtures
 from tests.platform_fixtures import clock, queue, unread_lines
 from tests.test_platform_b03b import card, done, opened, save as save_import
-from tests.test_platform_p22a2 import (GREEN_ONION, ONION, RED_ONION, WHITE_ONION, YELLOW_ONION, bench, choice_of, reading)
+from tests.test_platform_p22a2 import (GREEN_ONION, ONION, RED_ONION, YELLOW_ONION, bench, choice_of, reading)
 
 COOKING = "200 g cooking onion"
 UNREAD = "1 cooking onion"
+SHEET = ("/api/recipes/{recipe_id}/line-food", "/api/recipes/{recipe_id}/measurements", "/api/recipes/{recipe_id}/food-proposals",
+         "/api/food-proposals/")
 
 
 def look(bench, recipe, index=0, client=None, **params):
@@ -444,3 +444,68 @@ def test_a_finished_diagram_can_refuse_a_food(bench):
     detail = refusal(put(bench, recipe, "food:rice", reviewed_amount=True))
     assert detail["code"] == "diagram_does_not_fit" and detail["message"]
     assert everything(bench) == before
+
+
+# --- The replies that the sheet reads ----------------------------------------
+
+def test_the_replies_are_described(bench):
+    """Real replies of each kind have exactly the fields that the client's types name."""
+    line = "🍋 1 cup flour (120 g)"
+    recipe, comparison = bench.propose(COOKING)
+    models = {}
+    bench.alice.event_hooks["response"].append(lambda response: response.read() and models.setdefault(
+        (response.request.method, response.request.url.path), []).append((response.status_code, response.json())))
+    shown(bench, recipe)
+    bench.ranked(comparison, YELLOW_ONION, ONION)
+    other = bench.recipe("1 onion or 2 shallots", line, "2 eggs")
+    wording = done(bench.post(other, 1, task="measurement-spans"), 201)
+    worker = bench.worker()
+    bench.submit(worker)
+    at = {word: (line.index(word), line.index(word) + len(word)) for word in ("🍋", "1", "cup", "flour", "120 g")}
+
+    def term(word, field, kind, value=None, reason=None):
+        return dict(zip(("start", "end"), at[word]), field=field, kind=kind, value=value, reason=reason)
+    bench.answer({"terms": [
+        term("1", "quantity", "number", "3"), term("cup", "unit", "unit", "cup"), term("flour", "food", "words"),
+        term("120 g", "equivalent", "conversion", "120 g"), term("🍋", "other", "unknown", reason="unfamiliar")]}, worker)
+    assert len(bench.view(wording)["review"]["terms"]) == 5
+    retried = done(bench.send(wording, "retry-term", job_id=bench.job_id(wording, 1), term=0))
+    bench.submit(worker)
+    bench.answer({"terms": [term("1", "quantity", "number", "1")]}, worker)
+    offered = bench.view(retried)["suggestions"]
+    assert offered["knowledge"]["to_amount"]["value"] == "120"
+    done(bench.send(wording, "approve-terms", base_revision=other["revision_id"], terms=[2]))
+    for index, task in ((0, "food-rank"), (1, "measurement-spans"), (None, "food-rank")):
+        params = {"task": task, **({} if index is None else {"ingredient_id": other["document"]["ingredients"][index]["id"]})}
+        done(bench.alice.get(f"/api/recipes/{other['id']}/food-proposals", params=params))
+    saved = chosen(bench, recipe, YELLOW_ONION)
+    chosen(bench, saved, RED_ONION)
+    _, again = bench.propose(COOKING, rank=False)
+    bench.rank(again, 0)
+    done(bench.approve(again, ONION))
+    _, closed = bench.propose("1 shallot onion")
+    done(bench.cancel(closed))
+    fixtures.measurement(bench.alice, {"id": "food:butter", "name": "Butter"}, bench.key())
+    plain = chosen(bench, bench.recipe("2 cups butter", "1 cup flour (120 g)", "2 eggs"), "food:butter")
+    plain = chosen(bench, plain, "food:flour", 1)
+    butter = plain["document"]["ingredients"][0]["id"]
+    for body in ({}, {"mode": "us", "scale": "2"}, {"mode": "weight_first"}, {"basis": "usable"}, {"mode": "metric", "override": "uk"}):
+        done(bench.alice.post(f"/api/recipes/{plain['id']}/measurements", json=body))
+    amounts = done(bench.alice.post(f"/api/recipes/{plain['id']}/measurements", json={}))["lines"][butter]
+    done(bench.alice.post(f"/api/recipes/{plain['id']}/measurements", json={"units": {amounts[0]["id"]: "g"}}))
+
+    checked = set()
+    for route in bench.platform.app.routes:
+        described = getattr(route, "responses", {})
+        for (method, path), replies in models.items():
+            if not described or method not in route.methods or not route.path_regex.fullmatch(path):
+                continue
+            for status, reply in replies:
+                if status in described and route.path.startswith(SHEET):
+                    TypeAdapter(described[status]["model"]).validate_python(reply, strict=True, extra="forbid")
+                    checked.add((method, route.path))
+    recipe_url, proposal = "/api/recipes/{recipe_id}", "/api/food-proposals/{proposal_id}"
+    assert checked == {
+        ("GET", recipe_url + "/line-food"), ("POST", recipe_url + "/line-food"), ("POST", recipe_url + "/measurements"),
+        ("GET", recipe_url + "/food-proposals"), ("POST", recipe_url + "/food-proposals"), ("GET", proposal),
+        *(("POST", f"{proposal}/{action}") for action in ("rank", "approve", "retry-term", "approve-terms", "cancel"))}

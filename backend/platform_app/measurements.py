@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, localcontext
 from fractions import Fraction as F
 import re
-from typing import Literal
+from typing import Any, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -127,6 +127,63 @@ class Presentation(BaseModel):
     basis: Literal["purchase", "consumption", "usable"] = "consumption"
     context: str = Field(default="", max_length=300)
     accounting: bool = False
+
+
+# What `present` replies. It only documents, as in measurement_evidence.py.
+class ConversionFact(TypedDict):
+    """What one step of a conversion rests on."""
+    id: str
+    source: str
+    certainty: Literal["exact", "estimated"]
+    context: NotRequired[str]
+    from_amount: NotRequired[dict[str, Any]]
+    to_amount: NotRequired[dict[str, Any]]
+
+
+class AmountResolution(TypedDict):
+    """How an amount came to its unit, or why it did not."""
+    status: Literal["exact", "estimated", "conflict", "unavailable"]
+    reason: NotRequired[str]
+    amount: NotRequired[dict[str, Any]]
+    path: NotRequired[list[str]]
+    paths: NotRequired[list[list[str]]]
+    evidence: NotRequired[list[ConversionFact]]
+    version: NotRequired[str]
+    basis: NotRequired[Literal["purchase", "consumption", "usable"]]
+    state: NotRequired[str]
+
+
+class FurtherAmount(TypedDict):
+    purpose: str
+    text: str
+    units: list[str]
+    estimated: bool
+
+
+class AmountSubjects(TypedDict):
+    """What a person can save a unit for here."""
+    food: str
+    category: NotRequired[str]
+
+
+class ShownAmount(TypedDict):
+    id: str
+    food: str
+    requirement_id: str | None
+    optional: bool
+    additional: list[FurtherAmount]
+    display_subjects: AmountSubjects
+    text: str
+    units: list[str]
+    estimated: bool
+    resolution: NotRequired[AmountResolution]
+
+
+class ShownMeasurements(TypedDict):
+    version: str
+    convention: Convention
+    basis: Literal["override", "source", "fallback"]
+    lines: dict[str, list[ShownAmount]]
 
 
 def scale_factor(raw):

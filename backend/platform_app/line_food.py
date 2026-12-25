@@ -4,13 +4,14 @@ A comparison (`food_resolution`) freezes a list for the local AI to rank. This r
 anything, also for a choice that has its food already.
 """
 from copy import deepcopy
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import Field
 
 from platform_app import food_resolution, operations, stock
 from platform_app.database import read_transaction
+from platform_app.food_replies import AiWorker, OfferedFood, SourceConflict, SubstituteFood, UnsuitableFood
 from platform_app.food_resolution import ELIGIBLE, Foods, Write, choices_of, shortlist
 from platform_app.ingredient_backup import read_line
 from platform_app.line_foods import asks_for
@@ -37,38 +38,6 @@ class SaveFood(Write):
 
 
 # What the two routes reply. It only documents, as in measurement_evidence.py.
-class SourceConflict(TypedDict):
-    visible: str
-    structured: list[str]
-
-
-class OfferedFood(TypedDict):
-    food_id: str
-    name: str
-    form: str | None
-    state: str
-    match: Literal["exact", "satisfies", "similar"]
-    relation_id: str | None
-
-
-class UnsuitableFood(TypedDict):
-    food_id: str
-    name: str
-    form: str | None
-    reason: Literal["form", "broader", "different"]
-    message: str
-
-
-class SubstituteFood(TypedDict):
-    food_id: str
-    name: str
-    form: str | None
-    relation_id: str
-    quantity_factor: str | None
-    requested_unit: str | None
-    substitute_unit: str | None
-
-
 class HeldStock(TypedDict):
     unit: str
     state: str
@@ -102,10 +71,6 @@ class LineChoice(TypedDict):
     can_rank: bool
     ranking_blocked: str | None
     proposal_id: str | None
-
-
-class AiWorker(TypedDict):
-    alive: bool
 
 
 class LineFoods(TypedDict):

@@ -7,7 +7,7 @@ from platform_app.measurement_evidence import (
     AccountingList, AccountingPreference, EvidenceList, ObservationInput, SavedAccounting, SavedEvidence,
     list_evidence, recipe_candidates, save_accounting, save_evidence, usable_evidence,
 )
-from platform_app.measurements import Presentation, SumRequest, Temperature, present, present_temperature
+from platform_app.measurements import Presentation, ShownMeasurements, SumRequest, Temperature, present, present_temperature
 from platform_app.preference_subjects import PERSONAL_UNITS
 from platform_app.recipes import read_recipe
 from platform_app.stale import recipe_changed
@@ -52,7 +52,7 @@ def install(app, authenticate, engine):
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @app.post("/api/recipes/{recipe_id}/measurements")
+    @app.post("/api/recipes/{recipe_id}/measurements", responses={200: {"model": ShownMeasurements}})
     def recipe_measurements(recipe_id: str, payload: Presentation, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)

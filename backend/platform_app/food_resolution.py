@@ -20,6 +20,7 @@ from platform_app import (card_lines, catalog, challenge_decisions, food_redirec
                           span_resolution)
 from platform_app.catalog_values import counted, key, plurals, same_but_for_number
 from platform_app.database import one, read_transaction
+from platform_app.food_replies import FoodComparison, ProposalList, WordingReview
 from platform_app.food_uses import IMMUTABLE, PINNED, Use, reading
 from platform_app.ingredient_backup import read_line
 from platform_app.ingredient_parser import (COUNTED, DESCRIPTIONS, INFORMAL, JOINED_NAMES, MEASURES, NUMBER_WORDS,
@@ -1102,36 +1103,36 @@ def install(app, authenticate, engine, provider, worker_status):
         return {**view, "configured": provider is not None and provider.verification != "disabled",
                 "worker": worker_status()}
 
-    @app.post("/api/recipes/{recipe_id}/food-proposals", status_code=201)
+    @app.post("/api/recipes/{recipe_id}/food-proposals", status_code=201, responses={201: {"model": FoodComparison | WordingReview}})
     def create_food_proposal(recipe_id: str, payload: Create, actor=Depends(authenticate)):
         return live(create(engine, actor, recipe_id, payload, provider))
 
-    @app.get("/api/recipes/{recipe_id}/food-proposals")
+    @app.get("/api/recipes/{recipe_id}/food-proposals", responses={200: {"model": ProposalList}})
     def list_food_proposals(recipe_id: str, ingredient_id: str | None = None,
                             task: Literal["food-rank", "measurement-spans"] = TASK, actor=Depends(authenticate)):
         return listing(engine, actor, recipe_id, provider, ingredient_id, task)
 
-    @app.get("/api/food-proposals/{proposal_id}")
+    @app.get("/api/food-proposals/{proposal_id}", responses={200: {"model": FoodComparison | WordingReview}})
     def read_food_proposal(proposal_id: str, actor=Depends(authenticate)):
         return live(read(engine, actor, proposal_id, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/rank")
+    @app.post("/api/food-proposals/{proposal_id}/rank", responses={200: {"model": FoodComparison | WordingReview}})
     def rank_food_proposal(proposal_id: str, payload: Rank, actor=Depends(authenticate)):
         return live(rank(engine, actor, proposal_id, payload, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/approve")
+    @app.post("/api/food-proposals/{proposal_id}/approve", responses={200: {"model": FoodComparison}})
     def approve_food_proposal(proposal_id: str, payload: Approve, actor=Depends(authenticate)):
         return live(approve(engine, actor, proposal_id, payload, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/retry-term")
+    @app.post("/api/food-proposals/{proposal_id}/retry-term", responses={200: {"model": WordingReview}})
     def retry_food_proposal_term(proposal_id: str, payload: RetryTerm, actor=Depends(authenticate)):
         return live(retry_term(engine, actor, proposal_id, payload, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/approve-terms")
+    @app.post("/api/food-proposals/{proposal_id}/approve-terms", responses={200: {"model": WordingReview}})
     def approve_food_proposal_terms(proposal_id: str, payload: ApproveTerms, actor=Depends(authenticate)):
         return live(approve_terms(engine, actor, proposal_id, payload, provider))
 
-    @app.post("/api/food-proposals/{proposal_id}/cancel")
+    @app.post("/api/food-proposals/{proposal_id}/cancel", responses={200: {"model": FoodComparison | WordingReview}})
     def cancel_food_proposal(proposal_id: str, payload: Write, actor=Depends(authenticate)):
         return live(cancel(engine, actor, proposal_id, payload, provider))
 
