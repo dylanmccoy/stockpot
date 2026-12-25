@@ -81,7 +81,7 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await press(page, stock(page));
   await expect(line(page, FIRST)).toContainText("Butter 50 g");
   await expect(line(page, SECOND)).toContainText("Butter 30 g");
-  await expect(line(page, SECOND)).toContainText("all that this can use");
+  await expect(line(page, SECOND)).toContainText("all there was");
 
   // The answers are there again after a reload.
   await press(page, line(page, FIRST));

@@ -15,6 +15,7 @@ import {
   listOf,
   placeWords,
   portionsWords,
+  whyWords,
   type CookRecord,
 } from "./words";
 
@@ -61,8 +62,8 @@ export function FreshPortions({
       {fresh.map((each, index) => (
         <li key={index}>
           <span className="font-bold">{each.label}</span>{" "}
-          {measured(each.amount, each.unit)} from {nameOf(each.batch_id)} of
-          this meal, so nothing leaves stock for it.
+          {measured(each.amount, each.unit)} comes from {nameOf(each.batch_id)},
+          made in this cook, so nothing leaves stock for it.
         </li>
       ))}
     </ul>
@@ -85,9 +86,12 @@ export const namesIn = ({ scopes }: Pick<CookRecord, "scopes">) =>
 export function RecordView({
   record,
   names = namesIn(record),
+  answers = true,
 }: {
   record: CookRecord;
   names?: Record<string, string>;
+  /** Whether to say how each dish was. */
+  answers?: boolean;
 }) {
   const nameOf = (scope: string) => names[scope] ?? "another part of this meal";
   const today = dayOf(Date.now());
@@ -105,8 +109,8 @@ export function RecordView({
           {several && (
             <h3 className="text-lg font-bold">{nameOf(scope.scope_id)}</h3>
           )}
-          {scope.rating && <p>{FACES[scope.rating]}</p>}
-          {scope.note && <p>Note: {scope.note}</p>}
+          {answers && scope.rating && <p>{FACES[scope.rating]}</p>}
+          {answers && scope.note && <p>Note: {scope.note}</p>}
           {scope.lines.length ? (
             <ul className="divide-y divide-line">
               {scope.lines.map((line) => (
@@ -173,7 +177,7 @@ function Recorded({ line }: { line: RecordLine }) {
             {measured(change.after, change.unit)}
           </p>
         ))}
-        {short && <p>{line.reason}</p>}
+        {short && <p>{whyWords(line.reason)}</p>}
         {line.unused.length > 0 && <p>{unusedText(line)}</p>}
         {note && <p>Note: {note}</p>}
       </div>
@@ -211,10 +215,12 @@ const whatOf = (
 export function RecordOf({
   id,
   names,
+  answers,
   said = false,
 }: {
   id: string;
   names?: Record<string, string>;
+  answers?: boolean;
   said?: boolean;
 }) {
   const { state, data, error, again } = useLoad((read) =>
@@ -229,7 +235,7 @@ export function RecordOf({
             {cookedOn(data.created_at, dayOf(Date.now()))}
           </p>
         )}
-        <RecordView record={data} names={names} />
+        <RecordView record={data} names={names} answers={answers} />
       </div>
     );
   if (state === "loading") return <Loading words="Loading what was used…" />;

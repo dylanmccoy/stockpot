@@ -14,7 +14,7 @@ import {
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
 const PIZZA = "Pizza";
-const DOUGH = "Dough";
+const DOUGH = "Dough for Pizza";
 const done = (page: Page) =>
   page.getByRole("button", { name: "Done", exact: true });
 /** The line just above Done. It opens the list. */
@@ -28,11 +28,13 @@ const record = (page: Page, name: string) =>
 const part = (page: Page, name: string) =>
   page.getByRole("checkbox", { name, exact: true });
 const telling = (page: Page) =>
-  page.getByRole("checkbox", { name: "Add what you kept to stock of Dough" });
+  page.getByRole("checkbox", {
+    name: `Add what you kept to stock of ${DOUGH}`,
+  });
 const entry = (page: Page, name: string) =>
   page.getByRole("textbox", { name: `${name} (g) of ${DOUGH}` });
 const credit = (page: Page) =>
-  page.getByRole("combobox", { name: "Keep it as of Dough" });
+  page.getByRole("combobox", { name: `Keep it as of ${DOUGH}` });
 
 type Food = { id: string; name: string; balances: Array<{ value: string }> };
 /** What is counted of a food, or nothing. */
@@ -176,12 +178,12 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await press(page, stock(page));
   await expect(part(page, PIZZA)).toBeChecked();
   await expect(lines(page, PIZZA)).toContainText(
-    "400 g from Dough of this meal",
+    "Base 400 g comes from Dough for Pizza",
   );
   await toggle(part(page, PIZZA));
   await expect(part(page, PIZZA)).not.toBeChecked();
   await expect(
-    page.getByText("Done saves Dough. Pizza stays open, with your answers."),
+    page.getByText(`Done saves ${DOUGH}. Pizza stays open, with your answers.`),
   ).toBeVisible();
   await expect(lines(page, DOUGH)).toContainText("700 g");
   await toggle(telling(page));
@@ -224,11 +226,11 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   expect(await held(page, "Wheat flour")).toBe("300");
   await press(page, page.getByRole("link", { name: "Finish", exact: true }));
   await press(page, stock(page));
-  await expect(page.getByText("Dough is finished already")).toBeVisible();
+  await expect(page.getByText(`${DOUGH} is finished already`)).toBeVisible();
   await expect(part(page, DOUGH)).toHaveCount(0);
 
   // The 400 g of the pizza came fresh from the batch.
-  await expect(lines(page, PIZZA)).toContainText("400 g from");
+  await expect(lines(page, PIZZA)).toContainText("Base 400 g comes from");
   const at = page.url();
   await press(page, done(page));
   await expect(page).toHaveURL("/meals");

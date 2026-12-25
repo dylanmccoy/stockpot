@@ -175,7 +175,7 @@ test("the list says what each line takes and why it is less", async () => {
   });
   await open();
   expect(main()).toContain("Butter 20 g");
-  expect(main()).toContain("That is all that this can use");
+  expect(main()).toContain("That is all there was");
   expect(main()).toContain("None in stock");
   expect(main()).toContain("Not tracked in stock");
   expect(stock()).toContain("1 amount leaves stock");

@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, test, vi } from "vitest";
 import { CookingContext, useCooking } from "./cooking/useCooking";
@@ -18,6 +18,13 @@ import type {
 } from "./cookSessionApi";
 import { clearPrivateDrafts } from "./draftStorage";
 import { inTurn, lost, refuse, renderPanel, sent, serve } from "./fakeServer";
+import { VisitProvider } from "./pages/visit";
+
+const Around = ({ children }: { children: ReactNode }) => (
+  <MemoryRouter>
+    <VisitProvider signOut={vi.fn()}>{children}</VisitProvider>
+  </MemoryRouter>
+);
 
 const chosen = {
   choice_id: "c",
@@ -180,9 +187,9 @@ async function open(routes: Record<string, unknown>) {
     onClose: vi.fn(),
   };
   const view = renderPanel(
-    <MemoryRouter>
+    <Around>
       <CookSession id="k" {...props} />
-    </MemoryRouter>,
+    </Around>,
   );
   await screen.findByText(/^Started /);
   return { calls, props, user: userEvent.setup(), ...view };
@@ -263,9 +270,9 @@ test("an unsaved check survives a reload and is sent only when applied", async (
     [CHECK]: progress(4, step("s1"), step("s1", "two")),
   });
   renderPanel(
-    <MemoryRouter>
+    <Around>
       <CookSession id="k" {...props} />
-    </MemoryRouter>,
+    </Around>,
   );
   expect(await conflict()).toHaveTextContent("Check “Melt it” in Dish 1: Mash");
   expect(sent(calls, CHECK)).toHaveLength(1);
@@ -353,9 +360,9 @@ test("a late reply reaches no other account or cook session", async () => {
   unmount();
   serve({ "GET /cook-sessions/other": session({ id: "other" }) });
   renderPanel(
-    <MemoryRouter>
+    <Around>
       <CookSession id="other" {...props} />
-    </MemoryRouter>,
+    </Around>,
   );
   await screen.findByText(/^Started /);
   expect(box(melt)).not.toBeChecked();
@@ -1302,9 +1309,9 @@ test("a late timer reply reaches no other account or cook session", async () => 
   unmount();
   serve({ "GET /cook-sessions/other": session({ id: "other" }) });
   renderPanel(
-    <MemoryRouter>
+    <Around>
       <CookSession id="other" {...props} />
-    </MemoryRouter>,
+    </Around>,
   );
   expect(await screen.findByText("No timers.")).toBeVisible();
 });
@@ -1366,9 +1373,9 @@ async function cookInTab(routes: Record<string, unknown> = {}) {
     ...routes,
   });
   const view = renderPanel(
-    <MemoryRouter>
+    <Around>
       <Tab />
-    </MemoryRouter>,
+    </Around>,
   );
   await screen.findByText(/^Started /);
   const user = userEvent.setup();
@@ -2011,9 +2018,9 @@ test("late replies and closed cook sessions show no answers", async () => {
       }),
     });
     const view = renderPanel(
-      <MemoryRouter>
+      <Around>
         <CookSession id="k" {...props} />
-      </MemoryRouter>,
+      </Around>,
     );
     await user.click(await screen.findByRole("radio", { name: /^One/ }));
     await user.click(saveAnswers());
@@ -2051,9 +2058,9 @@ test("late replies and closed cook sessions show no schedule form", async () => 
       }),
     });
     const view = renderPanel(
-      <MemoryRouter>
+      <Around>
         <CookSession id="k" {...props} />
-      </MemoryRouter>,
+      </Around>,
     );
     await user.click(await screen.findByText("Plan the times"));
     await user.click(button("Save schedule"));
@@ -2367,9 +2374,9 @@ test("a late reply shows no task progress elsewhere", async () => {
     }),
   });
   renderPanel(
-    <MemoryRouter>
+    <Around>
       <CookSession id="other" {...props} />
-    </MemoryRouter>,
+    </Around>,
   );
   await planText("12:00 PM to 12:05 PM");
   expect(plan()).not.toHaveTextContent("Running");

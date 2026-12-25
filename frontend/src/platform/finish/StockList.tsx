@@ -15,6 +15,7 @@ import {
 } from "./answers";
 import { KeptOutput } from "./KeptOutput";
 import { FreshPortions, TooManyLinks, unusedText } from "./RecordView";
+import { ALL, whyWords } from "./words";
 
 /** Every amount that leaves stock, with what can be changed about it. */
 export function StockList({
@@ -88,12 +89,12 @@ function whyLess(line: ReviewLine, taking: Taking, answer?: LineAnswer) {
   const asked = answer?.amount?.trim() ?? line.requested!;
   if (toNumber(taking.amount) >= toNumber(asked)) return "";
   // The server's own reason can be that nobody approved an estimate yet, and Done does that.
-  const own = !line.needs_approval && line.reason;
+  const own = !line.needs_approval && line.taken !== line.requested;
   const words =
-    own && line.taken !== line.requested
-      ? own
+    own && line.reason
+      ? whyWords(line.reason)
       : toNumber(line.available)
-        ? "That is all that this can use"
+        ? ALL
         : "None in stock";
   return line.unused.length ? `${words}. ${unusedText(line)}` : words;
 }

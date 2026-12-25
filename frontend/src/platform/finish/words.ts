@@ -50,6 +50,15 @@ export function questionOf(titles: string[], others: string[]) {
   return `How ${many ? "were" : "was"} the ${dish}?`;
 }
 
+export const ALL = "That is all there was";
+const WHY: Record<string, string> = {
+  "Current stock limited deduction": ALL,
+  "Current stock is estimated; approval required":
+    "It is an estimate that nobody accepted",
+};
+/** The server's reason for an amount. Records keep the words from when they were made. */
+export const whyWords = (reason: string) => WHY[reason] ?? reason;
+
 const DAY_MS = 86_400_000;
 const utc = (day: string) => Date.parse(day + "T00:00:00Z");
 /** The day where this device is, such as 2026-12-25. */

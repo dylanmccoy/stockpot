@@ -98,6 +98,13 @@ type Record = {
 const records = async (page: Page) =>
   (await call<{ cook_records: Record[] }>(page, "GET", "/cook-records/meals"))
     .cook_records;
+/** What there is of a food, also when that is nothing. */
+async function balance(page: Page, food: string) {
+  const { foods } = await call<{
+    foods: Array<{ id: string; balances: Array<{ value: string }> }>;
+  }>(page, "GET", "/stock?view=all");
+  return foods.find(({ id }) => id === food)?.balances[0]?.value;
+}
 /** Tomorrow's lunch as the page says it, such as “Saturday lunch”. */
 const lunch = (page: Page) =>
   page.evaluate(() => {
@@ -105,9 +112,17 @@ const lunch = (page: Page) =>
     day.setDate(day.getDate() + 1);
     return day.toLocaleDateString("en-GB", { weekday: "long" }) + " lunch";
   });
+/** A picture of the whole page, as high as it is, so that nothing at the bottom covers it. */
 const shot = async (page: Page, name: string) => {
   mkdirSync("shots/u12", { recursive: true });
-  await page.screenshot({ path: `shots/u12/${name}.png`, fullPage: true });
+  const size = page.viewportSize()!;
+  const height = await page.evaluate(() => {
+    scrollTo(0, 0);
+    return document.documentElement.scrollHeight;
+  });
+  await page.setViewportSize({ ...size, height });
+  await page.screenshot({ path: `shots/u12/${name}.png` });
+  await page.setViewportSize(size);
 };
 /** Loses the reply to the first Done. The server does it if it `arrives`. */
 async function loseDone(page: Page, arrives: boolean) {
@@ -156,7 +171,7 @@ test("ran out and leftovers", async ({ page }) => {
   await expect(said(page, "Butter added to Shopping")).toBeVisible();
   await expect(said(page, "Garlic is already on the list")).toBeVisible();
   await expect(said(page, "2 portions go to " + when)).toBeVisible();
-  expect(await inStockNow(page, BUTTER[1]!)).toBe("0");
+  expect(await balance(page, BUTTER[1]!)).toBe("0");
   const { items } = await listed(page);
   expect(items.map(({ name }) => name.toLowerCase()).sort()).toEqual([
     "butter",
@@ -187,7 +202,7 @@ test("without lowering stock", async ({ page }) => {
   await done(page).click();
   await expect(said(page, /^Saved/)).toBeVisible();
   expect(await inStockNow(page, BUTTER[1]!)).toBe("500");
-  expect(await inStockNow(page, "food:garlic")).toBe("0");
+  expect(await balance(page, "food:garlic")).toBe("0");
 });
 
 test("every Finish opens the page, and Back does not", async ({ page }) => {
@@ -387,7 +402,7 @@ test("stock changed on the other device", async ({ page }) => {
   await expect(said(page, /^Saved/)).toBeVisible();
   expect(await inStockNow(page, "food:garlic")).toBe("535");
   expect(await inStockNow(page, "food:olive-oil")).toBe("570");
-  expect(await inStockNow(page, BUTTER[1]!)).toBe("0");
+  expect(await balance(page, BUTTER[1]!)).toBe("0");
 });
 
 test("a lost Done and a reload make one record", async ({ page }) => {
@@ -493,7 +508,7 @@ test("past cooks of a recipe and a meal", async ({ page }) => {
   await expect(page.getByText("Butter 50 g")).toBeVisible();
 
   await page.goto("/meals/" + meal.id);
-  await page.getByRole("link", { name: "Past cooks" }).click();
+  await button(page, "Past cooks").click();
   await expect(page).toHaveURL(`/meals/${meal.id}/cooks`);
   await page.locator("summary").filter({ hasText: "What was used" }).click();
   await button(page, "Undo the cook of Sunday dinner").click();
@@ -567,7 +582,8 @@ for (const [device, viewport] of Object.entries(SCREENS))
     const { made, cook } = await kitchen(page);
     const shots = async (name: string) => {
       for (const colorScheme of ["light", "dark"] as const) {
-        await page.emulateMedia({ colorScheme });
+        // Nothing fades then, so no color is caught halfway.
+        await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
         await shot(page, `after-${name}-${viewport.width}-${colorScheme}`);
       }
     };

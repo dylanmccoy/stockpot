@@ -89,6 +89,7 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   await pressEnter(page.getByRole("button", { name: "Save cooking plan" }));
   await expect(page.getByText("Cooking plan saved.")).toBeVisible();
 
+  await pressEnter(page.getByRole("button", { name: "Review before cooking" }));
   await pressEnter(page.getByRole("button", { name: "Start cooking" }));
   await pressEnter(page.getByRole("link", { name: "Finish", exact: true }));
   await pressEnter(
@@ -96,10 +97,10 @@ test("a recorded cook takes its prepared sauce out of stock", async ({
   );
   const stock = page.getByRole("region", { name: "Stock for Dinner" });
   await expect(stock).toContainText("Red sauce 120 g");
-  await expect(stock).toContainText("Broth 200 g from Broth of this meal");
+  await expect(stock).toContainText(/Broth 200 g comes from .*Broth/);
   await expectNoSideways(page);
   await pressEnter(page.getByRole("button", { name: "Done", exact: true }));
-  await expect(page.getByText(/^Saved/)).toBeVisible();
+  await expect(page).toHaveURL("/meals");
 
   await openSauce(page);
   await expect(page.getByText(/130 g/).first()).toBeVisible();

@@ -5,7 +5,6 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Link } from "react-router-dom";
 import { RequestError, type Body, type RecipeSummary } from "./api";
 import {
   dinnerName,
@@ -78,6 +77,7 @@ export function MealEditor({
   onClose,
   onOpenRecipe,
   onCook,
+  onPastCooks,
   kitchen = false,
   onReading,
 }: {
@@ -91,6 +91,8 @@ export function MealEditor({
   onOpenRecipe: (id: string) => void;
   /** Opens the cook session that was just started. */
   onCook: (id: string) => void;
+  /** Opens the past cooks of this saved meal. */
+  onPastCooks?: (id: string) => void;
   /** Kitchen view hides every control but those for reading. They stay mounted with their work. */
   kitchen?: boolean;
   /** Names the meal that is open to read, or null once none is. */
@@ -690,8 +692,14 @@ export function MealEditor({
             <h3 hidden={kitchen}>
               {work?.base ? "Saved meal" : "One-off meal"}
             </h3>
-            {work?.base && !kitchen && (
-              <Link to={`/meals/${work.base.id}/cooks`}>Past cooks</Link>
+            {work?.base && onPastCooks && (
+              <button
+                type="button"
+                hidden={kitchen}
+                onClick={() => onPastCooks(work.base!.id)}
+              >
+                Past cooks
+              </button>
             )}
             {unsaved && <p>{unsavedText}</p>}
             {!stored && work && drafts.isUnsaved(work) && (

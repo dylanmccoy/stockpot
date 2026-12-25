@@ -341,7 +341,7 @@ const guidedCook = async (page: Page, other: Page) => {
   await button(page, "Resume cooking").tap();
   await page.getByRole("link", { name: "Finish", exact: true }).tap();
   await button(page, "Done").tap();
-  await expect(page.getByText(/^Saved/)).toBeVisible();
+  await expect(page).toHaveURL("/meals");
   const { cook_records } = await call<{ cook_records: Array<{ id: string }> }>(
     page,
     "GET",

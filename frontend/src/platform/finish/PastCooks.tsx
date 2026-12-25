@@ -9,7 +9,7 @@ import { Empty, Failed, Loading } from "../parts/States";
 import { measured } from "../readableAmount";
 import { usePanelRequest } from "../usePanelRequest";
 import { RecordOf, UndoCook } from "./RecordView";
-import { cookedOn, dayOf, FACES, listOf } from "./words";
+import { cookedOn, dayOf, FACES, listOf, whyWords } from "./words";
 
 type Listed = Reply<"ListedCookRecord">;
 type Single = Reply<"SingleCookRecord">;
@@ -166,7 +166,7 @@ function Cooked({ cook, recipeId }: { cook: Listed; recipeId?: string }) {
       by={cook.recorded_by}
       details={
         <>
-          <RecordOf id={cook.id} />
+          <RecordOf id={cook.id} answers={own.length < cook.dishes.length} />
           <UndoCook id={cook.id} name={name} />
         </>
       }
@@ -248,7 +248,7 @@ function OldCook({
                       {measured(change.after, change.unit)}
                     </p>
                   ))}
-                  <p>{effect.reason}</p>
+                  <p>{whyWords(effect.reason)}</p>
                   {effect.note && <p>Note: {effect.note}</p>}
                 </div>
               </li>

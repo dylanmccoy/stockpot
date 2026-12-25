@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { Line } from "./api";
 import { CookingPart } from "./CookingPart";
 import { keyOf, partsOf, startedAt, type CheckKind } from "./cookSessionApi";
-import { finishOf } from "./cooking/cooks";
+import { finishOf, partName } from "./cooking/cooks";
 import { CookSchedule } from "./cooking/CookSchedule";
 import { DropCook } from "./cooking/DropCook";
 import { useCooking } from "./cooking/useCooking";
@@ -119,13 +119,17 @@ export function CookSession({
     return `${changes[key] ? "Check" : "Uncheck"} “${text}” in ${at?.name}`;
   };
 
+  const scopes = parts.map(({ scope }) => scope);
   const names = Object.fromEntries(
-    parts.map(({ scope, name }) => [scope.scope_id, name]),
+    scopes.map((scope) => [scope.scope_id, partName(scopes, scope)]),
   );
   /** What was recorded so far. After an undo it is no longer so. */
   const history = !shown?.undone && !!records.length && (
-    <section aria-label="What was recorded" className="contents">
-      <h3>What was recorded</h3>
+    <section
+      aria-label="What was recorded"
+      className="mx-auto grid max-w-page gap-4 px-4 py-5 md:px-6"
+    >
+      <h2 className="text-xl leading-snug font-bold">What was recorded</h2>
       {records.map(({ id }) => (
         <RecordOf key={id} id={id} names={names} said />
       ))}
@@ -151,6 +155,8 @@ export function CookSession({
           )}
         </div>
       </Band>
+      {/* Outside the old box, which would restyle it. */}
+      {!active && history}
       <div
         data-old
         className="mx-auto grid max-w-page justify-items-start gap-3 px-4 py-5 md:px-6"
@@ -211,7 +217,6 @@ export function CookSession({
                   " What was recorded stays recorded, with its stock changes. The rest was not recorded."}
               </p>
             )}
-            {!active && history}
             {active && (
               <div role="group" aria-label="While cooking">
                 <button
@@ -406,7 +411,6 @@ export function CookSession({
                 >
                   Refresh progress
                 </button>
-                {history}
                 <Button
                   look="danger"
                   disabled={busy || checks.saving}
@@ -419,6 +423,7 @@ export function CookSession({
           </>
         )}
       </div>
+      {active && history}
       <DropCook
         name={title ?? "this cook"}
         recorded={!!records.length}
