@@ -11,7 +11,9 @@ from tests.test_platform_e05a import edit, rows
 from tests.test_platform_e05b import BUTTER, butter
 from tests.test_platform_e07a import abandon, check, opened, pasta, step
 from tests.test_platform_e07b import on, write
-from tests.test_platform_e08a1b import put as schedule
+from tests.test_platform_e08a1b import UNTIMED, cooking, put as schedule
+from tests.test_platform_e08a2 import answer, baked
+from tests.test_platform_e08b import amounts, task
 from tests.test_platform_e09b import review
 from tests.test_platform_e04c import count
 
@@ -48,10 +50,6 @@ def described(app, reply):
     route = next(route for route in app.routes if method in route.methods and route.path_regex.fullmatch(path))
     model = route.responses.get(reply.status_code, {}).get("model")
     return route.path.removeprefix(URL), model and TypeAdapter(model)
-
-
-# U11B describes the schedule.
-NOT_YET = {("PUT", "/{cook_session_id}/schedule")}
 
 
 @pytest.fixture
@@ -101,17 +99,25 @@ def cook_everything(client, noon):
     body = {"dishes": [dish_of(made, id="a")], "multiplier": "1"}
     digest = client.post("/api/meals/preview", json=body).json()["preview_digest"]
     assert "reused" not in press(client, "plan", **body, preview_digest=digest).json()
+    # Two ovens that nobody was asked about yet, two that take turns, and a dish without minutes.
+    bakes, _ = cooking(client, baked(), baked("220 °C"), baked(), baked(None), UNTIMED)
+    assert schedule(client, bakes, 1, "bakes", equipment_answers=[answer("mash", "sauce")], ready_by_at="2030-01-01T18:30:00Z").status_code == 200
+    bake = "mash:action:bake"
+    for version, (what, fields) in enumerate((("delay", amounts("5", "5/2")), ("start", {}), ("complete", {}),
+                                              ("undo", {"action": "complete"})), 2):
+        assert task(client, bakes, bake, what, version, **fields).status_code == 200
+    opened(client, bakes)
 
 
 def test_the_described_replies_are_the_real_ones(kitchen, replies, noon):
     client, found = replies
     cook_everything(client, noon)
-    assert {asked for asked, kept in found.items() if kept[0][0] is None} == NOT_YET
-    assert found.keys() - NOT_YET == {
+    assert not {asked for asked, kept in found.items() if kept[0][0] is None}
+    assert found.keys() == {
         (method, route.path.removeprefix(URL)) for route in kitchen.app.routes if route.path.startswith(URL)
         for method in route.methods if any("model" in said for said in route.responses.values())}
-    for asked, kept in found.items():
-        for model, reply in kept if asked not in NOT_YET else ():
+    for kept in found.values():
+        for model, reply in kept:
             model.validate_python(reply, strict=True, extra="forbid")
             for changed in ({**reply, "more": 1}, *({**reply, name: object()} for name in reply)):
                 with pytest.raises(ValidationError):
