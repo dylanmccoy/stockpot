@@ -111,12 +111,20 @@ export function Week({
         </p>
       )}
       {dishes.problem && (
-        <p className="flex flex-wrap items-center gap-x-3 text-sm text-quiet">
-          Some dishes could not load, so not everything about them shows.
-          <Button look="link" onClick={dishes.retry}>
+        <div className="flex flex-wrap items-center gap-x-3 text-sm text-quiet">
+          <p role="status">
+            Some dishes could not load, so not everything about them shows.
+          </p>
+          <Button
+            look="link"
+            disabled={offline}
+            focusableWhenDisabled
+            aria-describedby={offline ? why : undefined}
+            onClick={dishes.retry}
+          >
             Try again
           </Button>
-        </p>
+        </div>
       )}
       {!plans && problem ? (
         <Failed title="These days could not load." onRetry={onRetry}>
