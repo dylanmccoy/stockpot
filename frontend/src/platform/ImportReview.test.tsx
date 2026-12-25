@@ -1443,3 +1443,73 @@ test("Undo of what a reason offers brings back no box over a later edit", async 
     "2 eggs",
   ]);
 });
+
+test("a line typed in while corrections are on their way is kept", async () => {
+  const item = imported();
+  const keeps = held();
+  const { calls } = visit(item, { "PUT /imports/i": keeps.route }, "dev");
+  await ready();
+  const type = (value: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: /ingredient/i }), {
+      target: { value },
+    });
+  await userEvent.click(
+    screen.getAllByRole("button", { name: "Add an ingredient" })[0],
+  );
+  type("1 tbsp oil");
+  await press("Done");
+  await userEvent.click(screen.getByText("Tools"));
+  await press("Save corrections");
+  await press(/^Edit 1 tbsp oil/);
+  type("2 tbsp oil");
+  // The server gives the new line an ID of its own.
+  const [put] = calls.filter(({ method }) => method === "PUT");
+  const document = put.body.document as typeof dal;
+  const kept = {
+    ...document,
+    ingredients: document.ingredients.map((line, at) => ({
+      ...line,
+      id: "i" + (at + 1),
+    })),
+  };
+  await keeps.answer({ ...item, draft_id: "two", document: kept });
+  await press("Keep my edits");
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(textsOf(documentOf(calls).ingredients)).toEqual([
+    "2 cups flour",
+    "Salt and pepper, to taste",
+    "2 tbsp oil",
+  ]);
+});
+
+test("a name that was only opened follows a newer version", async () => {
+  const item = imported();
+  const newer = {
+    ...item,
+    draft_id: "two",
+    document: { ...dal, title: "Red dal" },
+  };
+  const saving = held();
+  const { calls } = visit(item, {
+    [ONE]: inTurn(item, newer),
+    [SAVE]: inTurn(saving.route, saved(newer)),
+  });
+  await ready();
+  await edit(/^Edit step 1/, "Rinse them.");
+  await press("Save recipe");
+  await press("Change the name");
+  await saving.answer(
+    refuse(409, { code: "import_changed", message: "Import changed" }),
+  );
+  await userEvent.click(
+    await screen.findByRole("button", { name: "Keep my edits" }),
+  );
+  expect(screen.getByLabelText("Name of the recipe")).toHaveValue("Red dal");
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(2));
+  expect(documentOf(calls, 1)).toMatchObject({
+    title: "Red dal",
+    steps: [{ text: "Rinse them." }, {}],
+  });
+});

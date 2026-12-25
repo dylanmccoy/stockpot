@@ -564,6 +564,36 @@ test("edits moved onto a newer version keep the answers that still count", () =>
   expect(next.document.ingredients[1].id).toBe(addedFor(MILK));
 });
 
+test("an open box goes along to a newer version", () => {
+  const grouped = {
+    ...dal,
+    ingredient_groups: [{ id: "g", title: "Dough" }],
+    ingredients: lines("i", ["2 cups flour", "g"], "1 egg"),
+  };
+  const from = untouched(imported({ document: grouped }));
+  const newer = {
+    ...grouped,
+    title: "Red dal",
+    ingredient_groups: [{ id: "g", title: "Base" }],
+    ingredients: grouped.ingredients.map((line, at) =>
+      at === 1 ? { ...line, id: null } : line,
+    ),
+  };
+  const latest = imported({ draft_id: "two", document: newer });
+  const after = (at: string, text: string, section = "") =>
+    movedOnto({ ...from, box: { at, text, section } }, latest, newer);
+  // Only opened, so it shows what is there now.
+  expect(after("title", "Coconut dal").box?.text).toBe("Red dal");
+  expect(after("title", "Dal").box?.text).toBe("Dal");
+  const flour = after("i1", "3 cups flour", "Dough");
+  expect(texts(closeBox(flour).document)[0]).toBe("Base: 3 cups flour");
+  const egg = after("i2", "2 eggs");
+  expect(egg.box?.at).toBe("temp:i2");
+  expect(texts(closeBox(egg).document)[1]).toBe("2 eggs");
+  const adding = after("new:steps", "Eat it.");
+  expect(adding.box?.text).toBe("Eat it.");
+});
+
 test("a reason goes once each of its lines is gone or fine", () => {
   const item = imported({
     review_reasons: ["heading_as_line", "no_amounts"],

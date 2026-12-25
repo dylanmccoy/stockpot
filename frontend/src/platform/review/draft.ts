@@ -489,7 +489,7 @@ export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
   // The box that the change closed, unless its line was changed since.
   const { box } = before;
   const mine = ({ document }: Draft) =>
-    box && (lineOf(document, box.at) ?? document.title);
+    box && (box.at === "title" ? document.title : lineOf(document, box.at));
   const shut = !after.box && sameValue(mine(now), mine(after)) ? box : null;
   return inStep(now, {
     ...now,
@@ -501,24 +501,39 @@ export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
     box: held(now.box, doc) ?? held(shut, doc),
   });
 }
+/** What the box of the title or a line shows when it opens. */
+function boxAt(doc: Document, at: string): Box | null {
+  if (at === "title") return { at, text: doc.title, section: "" };
+  const line = lineOf(doc, at);
+  return line ? openLine(doc, line) : null;
+}
+/** Shows in the open box what stands there now, except for what was typed. */
+const follow = (box: Box, from: Box, to: Box): Box => ({
+  at: to.at,
+  text: box.text === from.text ? to.text : box.text,
+  section: box.section === from.section ? to.section : box.section,
+});
 /**
- * After a change of the recipe, the open box shows its line as it is now, except for what was typed.
- * Closing it would undo that change otherwise.
+ * Keeps the open box in step with a change of the recipe, or closing it would undo that change.
+ * A box that the change itself wrote in stays.
  */
 export function inStep(before: Draft, after: Draft): Draft {
-  const { box: old } = before;
   const { box } = after;
-  const was = old && lineOf(before.document, old.at);
-  const now = box && lineOf(after.document, box.at);
-  if (!old || !was || !now || old.at !== box.at) return after;
-  const from = openLine(before.document, was);
-  const to = openLine(after.document, now);
-  const kept = (name: "text" | "section") =>
-    old[name] === from[name] && box[name] === old[name] ? to[name] : box[name];
-  return {
-    ...after,
-    box: { ...box, text: kept("text"), section: kept("section") },
-  };
+  if (!box || !sameValue(box, before.box)) return after;
+  const from = boxAt(before.document, box.at);
+  const to = boxAt(after.document, box.at);
+  return from && to ? { ...after, box: follow(box, from, to) } : after;
+}
+/** The draft with the same lines as the server has them, some under another ID. The open box goes along. */
+export function carried(draft: Draft, document: Document): Draft {
+  const { box, document: old } = draft;
+  const from = box && boxAt(old, box.at);
+  if (!box || !from) return { ...draft, document };
+  const field = fieldOf(old, box.at);
+  const at = field && old[field].findIndex(({ id }) => id === box.at);
+  const id = field ? document[field][at!]?.id : box.at;
+  const to = id ? boxAt(document, id) : null;
+  return { ...draft, document, box: to && follow(box, from, to) };
 }
 const held = (box: Box | null, doc: Document) =>
   box &&
@@ -599,19 +614,12 @@ export function movedOnto(draft: Draft, latest: Import, doc: Document): Draft {
     doc,
   );
   return {
-    document: canonicalizeDraftGroups(named),
+    ...carried(draft, canonicalizeDraftGroups(named)),
     answers: Object.fromEntries(
       Object.entries(draft.answers).filter(([id]) =>
         latest.doubts.some((doubt) => doubt.id === id),
       ),
     ),
-    fine: draft.fine,
-    box:
-      draft.box &&
-      !lineOf(named, draft.box.at) &&
-      lineOf(draft.document, draft.box.at)
-        ? { ...draft.box, at: "temp:" + draft.box.at }
-        : draft.box,
     sent: null,
   };
 }

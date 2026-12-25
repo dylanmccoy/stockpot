@@ -21,6 +21,7 @@ import { useRecoverableDraft } from "../useRecoverableDraft";
 import {
   answersToSend,
   canTakeBack,
+  carried,
   closeBox,
   inStep,
   movedOnto,
@@ -61,10 +62,11 @@ export function useReview(first: Import) {
       const closed = closeBox(draft);
       return { ...closed, document: prepareDraft(closed.document) };
     },
-    adopt: (draft, sent, saved) => ({
-      ...draft,
-      document: adoptIdentities(draft.document, sent.document, saved.document),
-    }),
+    adopt: (draft, sent, saved) =>
+      carried(
+        draft,
+        adoptIdentities(draft.document, sent.document, saved.document),
+      ),
     merge: (draft, latest, base) =>
       movedOnto(
         draft,
@@ -256,7 +258,7 @@ export function useReview(first: Import) {
         say("Nothing was changed, because you made another change meanwhile.");
       else if (!ids.length)
         say("Nothing was changed. This is not true of these lines any more.");
-      else {
+      else if (!unread()) {
         // The very lines that the server was asked about. Closing the box again makes other IDs.
         change(() => settled);
         changeWithUndo(words(settled.document), (now) => ({
