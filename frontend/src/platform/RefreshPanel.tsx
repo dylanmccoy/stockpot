@@ -233,6 +233,7 @@ export function RefreshPanel({
             choices={page.choices}
             onChoose={(choices) => setPage({ ...page, choices })}
             busy={words("apply", "cancel")}
+            waits={busy && !words("apply", "cancel")}
             onApply={() => apply(page, "apply", () => setPage(null))}
             onCancel={() => cancel(page, "cancel", () => setPage(null))}
           />
@@ -255,6 +256,7 @@ export function RefreshPanel({
             choices={regenerated.choices}
             onChoose={(choices) => setRegenerated({ ...regenerated, choices })}
             busy={words("applyAgain", "cancelAgain")}
+            waits={busy && !words("applyAgain", "cancelAgain")}
             onApply={() =>
               apply(regenerated, "applyAgain", () => setRegenerated(null))
             }

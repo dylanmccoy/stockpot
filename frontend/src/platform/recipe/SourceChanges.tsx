@@ -38,7 +38,10 @@ type Props = {
   fields: Compared[];
   choices: Choices;
   onChoose: (choices: Choices) => void;
+  /** What this form does now, such as “Applying…”. */
   busy: string | false;
+  /** Something else on the page works, so nothing here can start. */
+  waits: boolean;
   onApply: () => void;
   onCancel: () => void;
 };
@@ -49,6 +52,7 @@ export function SourceChanges({
   choices,
   onChoose,
   busy,
+  waits,
   onApply,
   onCancel,
 }: Props) {
@@ -77,14 +81,14 @@ export function SourceChanges({
         <Button
           type="submit"
           look="main"
-          disabled={missing.length > 0}
+          disabled={missing.length > 0 || waits}
           focusableWhenDisabled
           aria-describedby={missing.length ? "refresh-missing" : undefined}
           busy={busy}
         >
           Apply the changes
         </Button>
-        <Button disabled={!!busy} onClick={onCancel}>
+        <Button disabled={!!busy || waits} onClick={onCancel}>
           Cancel
         </Button>
       </div>
@@ -187,6 +191,7 @@ export function RegeneratedChanges({
   choices,
   onChoose,
   busy,
+  waits,
   onApply,
   onCancel,
   blocked,
@@ -274,7 +279,7 @@ export function RegeneratedChanges({
         <Button
           type="submit"
           look="main"
-          disabled={missing.length > 0 || !!blocked}
+          disabled={missing.length > 0 || !!blocked || waits}
           focusableWhenDisabled
           aria-describedby={
             blocked
@@ -287,7 +292,7 @@ export function RegeneratedChanges({
         >
           Apply regenerated fields
         </Button>
-        <Button disabled={!!busy} onClick={onCancel}>
+        <Button disabled={!!busy || waits} onClick={onCancel}>
           Cancel regeneration proposal
         </Button>
       </div>

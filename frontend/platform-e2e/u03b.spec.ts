@@ -129,8 +129,13 @@ async function waysIn(page: Page, soup: string, draft: string, dev: boolean) {
   await expect(page.getByText("⋯ Advanced import")).toHaveCount(count);
   await page.goto("/recipes/" + soup);
   await recipeLoaded(page);
-  await expect(button(page, "Convert to engineering")).toHaveCount(count);
-  await expect(page.getByText("⋯ More recipe actions")).toHaveCount(count);
+  await button(page, "More actions").click();
+  await expect(page.getByRole("menuitem", { name: "History" })).toBeVisible();
+  for (const name of [
+    ...["Convert to engineering", "Prompt exchange", "Edit YAML / JSON"],
+    ...["Export YAML", "Export JSON"],
+  ])
+    await expect(page.getByRole("menuitem", { name })).toHaveCount(count);
   await page.goto("/recipes/" + draft);
   await recipeLoaded(page);
   await page.getByRole("tab", { name: "Diagram" }).click();
@@ -505,7 +510,7 @@ const LATE = [
     "/recipes/ID",
     "The buttons appear when",
     "Cook",
-    "Convert to engineering",
+    "History and lifecycle",
   ],
   [
     "the editor",

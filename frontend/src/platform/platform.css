@@ -58,10 +58,6 @@ fieldset {
   min-width: 0;
 }
 
-.source-digest {
-  overflow-wrap: anywhere;
-}
-
 select {
   display: block;
   font: inherit;
@@ -69,52 +65,10 @@ select {
   margin-top: 0.25rem;
 }
 
-.interchange-editor {
-  width: 100%;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.9rem;
-  line-height: 1.4;
-}
-
-.interchange-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem;
-  margin-top: 0.75rem;
-}
-
-.interchange-errors,
-.interchange-conflict {
-  border-left: 4px solid #9b1c1c;
-  background: #fef2f2;
-  padding: 0.75rem;
-  margin: 0.75rem 0;
-}
-
-.interchange-hint {
-  display: block;
-  color: #4b5563;
-  font-size: 0.9rem;
-}
-
-.interchange-preview {
-  border-left: 4px solid #285b9e;
-  background: #eff6ff;
-  padding: 0.75rem;
-  margin: 0.75rem 0;
-}
-
 .unresolved-tag,
 .optional-tag {
   font-size: 0.85rem;
   color: #4b5563;
-}
-
-.conversion-flag {
-  border-inline-start: 4px solid #8a5a00;
-  padding-inline-start: 0.5rem;
-  margin: 0.25rem 0;
-  font-size: 0.9rem;
 }
 
 /* Contextual controls remain usable with touch, keyboard and browser zoom. */
@@ -242,28 +196,11 @@ label:has(input[type="radio"]) {
   display: none !important;
 }
 
-/* Text shown exactly as it leaves Stockpot, in a prompt. */
-.exact-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 20rem;
-  overflow: auto;
-  border: 1px solid #8884;
-  padding: 0.5rem;
-}
-
 /* The words show at once. A control waits until nothing above it can still move it
    (steadyPage.ts). Its room is kept, and it takes neither taps nor focus. */
 .controls-later
   :is(a, button, input, label, select, summary, textarea, [tabindex="0"]) {
   visibility: hidden;
-}
-
-/* A result links to the step that makes it. */
-#engineering-actions a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
 }
 
 /* A line that the plan leaves out. */

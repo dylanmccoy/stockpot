@@ -191,9 +191,16 @@ export function Titled({ name, title }: { name: string; title: string }) {
   );
 }
 
-export function Facts({ rows }: { rows: Array<[string, string]> }) {
+export function Facts({
+  rows,
+  label,
+}: {
+  rows: Array<[string, string]>;
+  /** What they are about, if nothing above them says so. */
+  label?: string;
+}) {
   return (
-    <dl className="grid gap-x-6 gap-y-2 md:grid-cols-2">
+    <dl aria-label={label} className="grid gap-x-6 gap-y-2 md:grid-cols-2">
       {rows.map(([name, value]) => (
         <div key={name}>
           <dt className="font-semibold">{name}</dt>

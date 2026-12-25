@@ -269,3 +269,18 @@ test("a recipe without a graph shows no connection editor", () => {
   setup({ version: 1, title: "Toast", ingredients: [], steps: [] });
   expect(screen.queryByRole("region", { name: "Edit connections" })).toBeNull();
 });
+
+test("the rest of a line is connected as the rest, not as an amount", async () => {
+  const start = carbonara();
+  inputs(start, "loosen")[0].quantity = "50";
+  const { user, doc } = setup(start);
+  await user.selectOptions(source(), "80 g egg yolks");
+  await user.selectOptions(target(), "Finish pasta");
+  await user.click(screen.getByLabelText("Connect the rest"));
+  await user.click(screen.getByRole("button", { name: "Apply connection" }));
+  expect(inputs(doc(), "finish")).toContainEqual({
+    source: "ingredient",
+    source_id: "yolks",
+    remainder: true,
+  });
+});

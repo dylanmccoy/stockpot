@@ -17,7 +17,7 @@ from platform_app import automatic_foods, conversion_jobs, operations, review_re
 from platform_app.amount_evidence import MARKER, stated_numbers, unsupported_shares
 from platform_app.conversion_transfer import merge, placed
 from platform_app.database import one, read_transaction
-from platform_app.engineering import resolved_inputs, validate_graph
+from platform_app.engineering import resolved_inputs, states_no_amount, validate_graph
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.ingredient_parser import interpret
 from platform_app.interchange import unlinked_uses
@@ -264,7 +264,10 @@ def field_warnings(source, document, passages):
             if (action["id"], index) in unstated:
                 flag("allocation", field, subject, f"{amount} is not stated in the source step.")
             elif uses[key] > 1 and amount is None and not item.get("remainder"):
-                flag("allocation", field, subject, "The amount for this use is unknown.")
+                # Only the second one can be approved. See `validate_graph`.
+                unknown = not states_no_amount(line) or any(t["ingredient_id"] == key[1] for t in graph["totals"])
+                flag("allocation", field, subject, "The amount for this use is unknown." if unknown else
+                     "The recipe gives no amount for this use.")
         for output in action["outputs"]:
             field = f"{base}.outputs.{output['id']}"
             quantity = output.get("quantity")

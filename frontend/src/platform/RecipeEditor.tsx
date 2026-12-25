@@ -151,11 +151,15 @@ export function RecipeEditor({
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        // The old tools of the diagram leave this to the browser.
-        const old = e.currentTarget.querySelector<HTMLInputElement>(
-          "[data-old] :is(input,select,textarea):invalid",
+        // The tools of the diagram leave this to the browser. A field of theirs that belongs to
+        // another form is no part of this one.
+        const wrong = [...e.currentTarget.elements].find((each) =>
+          each.matches(
+            "[data-diagram-tools] :is(input,select,textarea):invalid",
+          ),
         );
-        if (old && !problemOf(draft, saved)) old.reportValidity();
+        if (wrong && !problemOf(draft, saved))
+          (wrong as HTMLInputElement).reportValidity();
         else onSave();
       }}
     >
@@ -293,14 +297,14 @@ export function RecipeEditor({
         )}
         {/* The draft keeps the diagram whole, also while its tools are hidden. */}
         {dev && (
-          <div data-old>
+          <div data-diagram-tools className="grid gap-6">
             <DiagramConnections
               document={document}
               saved={recipe?.document}
               onChange={setDocument}
             />
             <EngineeringEditor document={document} onChange={setDocument} />
-            <fieldset disabled={busy}>{promote}</fieldset>
+            {promote}
           </div>
         )}
         <More title="More about this recipe">

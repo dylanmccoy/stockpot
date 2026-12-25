@@ -2,9 +2,12 @@ import { useEffect, useState } from "react";
 import type { Document } from "./api";
 import type { Conflict, Conversion } from "./ConversionReview";
 import { actionText } from "./conversionText";
+import { Points } from "./Points";
+import { Button } from "./parts/Button";
+import { Problem, Section } from "./parts/Section";
+import { Loading } from "./parts/States";
 import { typedAmount } from "./readableAmount";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
-import "./ConversionTransfer.css";
 
 type Comparison = {
   source: Document;
@@ -26,24 +29,27 @@ function Version({
 }) {
   const graph = document.engineering;
   return (
-    <section aria-label={name}>
-      <h4>{name}</h4>
+    <section
+      aria-label={name}
+      className="grid content-start gap-2 border-t border-line pt-3"
+    >
+      <h3 className="text-lg font-bold">{name}</h3>
       <p>{document.title}</p>
-      <h5>Ingredients</h5>
-      <ul>
+      <h4 className="font-bold">Ingredients</h4>
+      <Points>
         {document.ingredients.map((line) => (
           <li key={line.id}>{line.text}</li>
         ))}
-      </ul>
-      <h5>Steps</h5>
-      <ol>
+      </Points>
+      <h4 className="font-bold">Steps</h4>
+      <ol className="grid list-decimal gap-1 pl-6">
         {document.steps.map((line) => (
           <li key={line.id}>{line.text}</li>
         ))}
       </ol>
-      <h5>Totals and actions</h5>
+      <h4 className="font-bold">Totals and actions</h4>
       {graph?.actions.length ? (
-        <ul>
+        <Points>
           {graph.totals.map((total) => (
             <li key={total.ingredient_id}>
               Total {typedAmount(total.quantity, total.unit)} {total.unit} of{" "}
@@ -55,7 +61,7 @@ function Version({
           {graph.actions.map((action) => (
             <li key={action.id}>{actionText(action, document, wider)}</li>
           ))}
-        </ul>
+        </Points>
       ) : (
         <p>No actions.</p>
       )}
@@ -125,72 +131,78 @@ export function ConversionTransfer({
   }
 
   return (
-    <section aria-label="Carry corrections to the latest revision">
-      <h3>Carry corrections to the latest revision</h3>
-      {error && <p role="alert">{error}</p>}
-      <fieldset disabled={busy} className="session">
-        {shown && (
-          <>
-            <div className="transfer-columns">
-              <Version
-                name="Pinned source"
-                document={shown.source}
-                wider={shown.corrected}
-              />
-              <Version
-                name="Your corrections"
-                document={shown.corrected}
-                wider={shown.source}
-              />
-              <Version
-                name="Latest revision"
-                document={shown.latest}
-                wider={shown.source}
-              />
-            </div>
-            <h4>Carried over unchanged</h4>
-            {shown.matches.length ? (
-              <ul>
-                {shown.matches.map((item) => (
-                  <li key={item.kind + item.id}>{item.label}</li>
-                ))}
-              </ul>
-            ) : (
-              <p>Nothing carries over on its own.</p>
-            )}
-            <h4>Conflicts to resolve in the new draft</h4>
-            {shown.conflicts.length ? (
-              <ul>
-                {shown.conflicts.map((item) => (
-                  <li key={item.id}>
-                    Conflict · {item.label}: {item.reason}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>No conflicts.</p>
-            )}
-          </>
-        )}
-        <button
-          type="button"
-          disabled={!shown}
+    <Section title="Carry corrections to the latest revision">
+      {error && <Problem>{error}</Problem>}
+      {!shown && busy && <Loading words="Comparing the versions…" />}
+      {shown && (
+        <>
+          <div className="grid w-full gap-4 md:grid-cols-3">
+            <Version
+              name="Pinned source"
+              document={shown.source}
+              wider={shown.corrected}
+            />
+            <Version
+              name="Your corrections"
+              document={shown.corrected}
+              wider={shown.source}
+            />
+            <Version
+              name="Latest revision"
+              document={shown.latest}
+              wider={shown.source}
+            />
+          </div>
+          <h3 className="text-lg font-bold">Carried over unchanged</h3>
+          {shown.matches.length ? (
+            <Points>
+              {shown.matches.map((item) => (
+                <li key={item.kind + item.id}>{item.label}</li>
+              ))}
+            </Points>
+          ) : (
+            <p>Nothing carries over on its own.</p>
+          )}
+          <h3 className="text-lg font-bold">
+            Conflicts to resolve in the new draft
+          </h3>
+          {shown.conflicts.length ? (
+            <Points>
+              {shown.conflicts.map((item) => (
+                <li key={item.id}>
+                  Conflict · {item.label}: {item.reason}
+                </li>
+              ))}
+            </Points>
+          ) : (
+            <p>No conflicts.</p>
+          )}
+        </>
+      )}
+      {!shown && !busy && (
+        <p>Transfer needs a comparison of the newest versions first.</p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          look="main"
+          disabled={busy || !shown}
+          busy={!!shown && busy && "Opening the new draft…"}
           onClick={() => void run(confirm)}
         >
           Transfer to a new draft
-        </button>
+        </Button>
         {!shown && (
-          <button type="button" onClick={() => void run(() => compare(target))}>
+          <Button
+            disabled={busy}
+            onClick={() => void run(() => compare(target))}
+          >
             Compare again
-          </button>
+          </Button>
         )}
-        {!shown && (
-          <p>Transfer needs a comparison of the newest versions first.</p>
-        )}
-        <button type="button" onClick={onCancel}>
+        <Button disabled={busy} onClick={onCancel}>
           Keep this draft
-        </button>
-      </fieldset>
-    </section>
+        </Button>
+      </div>
+    </Section>
   );
 }
