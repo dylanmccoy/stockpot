@@ -64,8 +64,8 @@ export function Shopping() {
       <Band title="Shopping" titleRef={title}>
         <AddBox />
       </Band>
+      <div ref={room} />
       <div className="mx-auto grid max-w-list gap-5 px-4 py-4 md:py-5">
-        <div ref={room} className="-mb-5" />
         <OnTheirWay />
         <NeedsCount />
         {!opened?.open && <LostEdits kept={kept} me={me} />}
