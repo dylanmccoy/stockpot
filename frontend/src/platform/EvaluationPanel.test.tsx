@@ -1734,7 +1734,7 @@ test("only a changed case is marked", async () => {
   ).toHaveLength(1);
 });
 
-test("what is not known never looks bad", async () => {
+test("unknown values and open states look plain", async () => {
   const user = userEvent.setup();
   serveLive("cancelled", {
     attempts: [
