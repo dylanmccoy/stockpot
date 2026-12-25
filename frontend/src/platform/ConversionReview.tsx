@@ -8,6 +8,7 @@ import {
 import { read as readAmount } from "./connections";
 import { ConversionTransfer } from "./ConversionTransfer";
 import { actionText, amountText, type Share } from "./conversionText";
+import { WHY, type Reason } from "./diagramCheck/review";
 import { sameValue } from "./draftMerge";
 import {
   EngineeringEditor,
@@ -20,6 +21,8 @@ import {
   type Generation,
   type LocalQueue,
 } from "./LocalConversionPanel";
+import { Button } from "./parts/Button";
+import { Close, Dialog } from "./parts/Dialog";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
 import { typedAmount } from "./readableAmount";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
@@ -700,6 +703,9 @@ export function ConversionReview({
   /** An unconfirmed save is being settled, so there is no draft to show yet. */
   const [opening, setOpening] = useState(false);
   const [status, setStatus] = useState("");
+  const [why, setWhy] = useState<Reason | "">("");
+  /** What would throw the unsaved edits away, while the dialog asks about it. */
+  const [asking, setAsking] = useState<"reject" | "cancel" | null>(null);
   const {
     read,
     write,
@@ -931,15 +937,17 @@ export function ConversionReview({
   }
 
   async function decide(decision: "approve" | "reject" | "cancel") {
-    if (dirty && !window.confirm("Unsaved edits will be discarded. Continue?"))
-      return;
     const next = await write<Conversion>(
       "/engineering-conversions/" + review!.id + "/" + decision,
       "POST",
-      { version: review!.version },
+      {
+        version: review!.version,
+        ...(decision === "reject" && why && { reason: why }),
+      },
     );
     if (!next) return;
     draft.discard();
+    setWhy("");
     setReviews((items) =>
       items.map((item) => (item.id === next.id ? next : item)),
     );
@@ -963,6 +971,10 @@ export function ConversionReview({
       );
     }
   }
+
+  /** Ends the draft, but asks first if that throws edits away. */
+  const end = (decision: "reject" | "cancel") =>
+    dirty ? setAsking(decision) : void run(() => decide(decision));
 
   const source = review?.source;
   const flagged = (field: string) =>
@@ -1565,16 +1577,24 @@ export function ConversionReview({
               >
                 Approve and save recipe
               </button>
-              <button
-                type="button"
-                onClick={() => void run(() => decide("reject"))}
-              >
+              <label>
+                Why (optional)
+                <select
+                  value={why}
+                  onChange={(e) => setWhy(e.target.value as typeof why)}
+                >
+                  <option value="">No reason</option>
+                  {WHY.map(([reason, words]) => (
+                    <option key={reason} value={reason}>
+                      {words}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" onClick={() => end("reject")}>
                 Reject draft
               </button>
-              <button
-                type="button"
-                onClick={() => void run(() => decide("cancel"))}
-              >
+              <button type="button" onClick={() => end("cancel")}>
                 Cancel draft
               </button>
               {whyNotApproved && <p>Approval unavailable: {whyNotApproved}</p>}
@@ -1582,6 +1602,31 @@ export function ConversionReview({
           )}
         </fieldset>
       )}
+      <Dialog
+        open={asking !== null}
+        onOpenChange={(open) => open || setAsking(null)}
+        title={
+          asking === "cancel" ? "Cancel this draft?" : "Reject this draft?"
+        }
+        description="Your unsaved edits go with it."
+        actions={
+          <>
+            <Close>
+              <Button>Keep the draft</Button>
+            </Close>
+            <Button
+              look="danger"
+              onClick={() => {
+                const decision = asking!;
+                setAsking(null);
+                void run(() => decide(decision));
+              }}
+            >
+              {asking === "cancel" ? "Cancel draft" : "Reject draft"}
+            </Button>
+          </>
+        }
+      />
     </section>
   );
 }

@@ -151,6 +151,12 @@ async function addresses(page: Page) {
   const { soup, meal, cook } = await household(page);
   const session = await cook();
   const { source, card } = await sources(page);
+  const { id: draft } = await call<{ id: string }>(
+    page,
+    "POST",
+    `/recipes/${soup.id}/engineering-conversions`,
+    { base_revision: soup.revision_id, document: soup.document },
+  );
   const recipe = "/recipes/" + soup.id;
   const groups: Record<(typeof GROUPS)[number], Address[]> = {
     recipes: [
@@ -164,6 +170,7 @@ async function addresses(page: Page) {
       [recipe + "/history", (on) => on.getByLabel("Variant title")],
       [recipe + "/cooks", (on) => heading(on, "Past cooks")],
       [recipe + "/convert", (on) => heading(on, "Convert Soup")],
+      [recipe + "/diagram/" + draft, (on) => button(on, "Accept")],
       [
         recipe + "/edit-text?format=json",
         (on) => on.getByLabel("Recipe JSON document"),

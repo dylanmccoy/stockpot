@@ -56,6 +56,8 @@ type Visit = Shown & {
   saved: RefObject<Recipe | null>;
   library: RefObject<Library>;
   stockPage: RefObject<StockPage | null>;
+  /** The recipe that opens on its diagram next, because that was just accepted. */
+  diagramOf: RefObject<string>;
   /** The address of the evaluation tool that was just closed, for the focus on its button. */
   closedTool: RefObject<string>;
   /** Imports of evaluation cases without an answer. Sent again with its key, none is saved twice. */
@@ -97,6 +99,7 @@ export function VisitProvider({
     look: null,
   });
   const stockPage = useRef<StockPage | null>(null);
+  const diagramOf = useRef("");
   const closedTool = useRef("");
   const unsettledImports = useRef<Unsettled[]>([]);
   const update = useCallback(
@@ -116,6 +119,7 @@ export function VisitProvider({
       saved,
       library,
       stockPage,
+      diagramOf,
       closedTool,
       unsettledImports,
       signOut,
