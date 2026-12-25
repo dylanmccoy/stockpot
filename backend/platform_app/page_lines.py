@@ -18,7 +18,7 @@ from platform_app.card_lines import key, numbers, wording
 from platform_app.text_repair import repaired
 
 NEAR = 8  # Spans between two lines of one list, such as a heading, a picture's text and an advertisement.
-WORK = 300_000  # Comparisons for one page, so that a hostile page cannot take minutes.
+WORK = 300_000  # Comparisons in one search of a page, so that a hostile page cannot take minutes.
 # A text that is only an amount, such as "2 1/2 cups", "ca. 200 g" or "1 can (400 g)".
 AMOUNT = re.compile(r"(?:(?:ca|about|approx|circa)\W+)?\d[\d\s/.,x–-]*(?:[^\W\d_]+(?:\([^()]*\))?[\s.,]*){0,2}(?:\([^()]*\))?\W*")
 # "Step 1", "Schritt 01" and "Étape 2:", or only a number.
@@ -840,13 +840,15 @@ def left_out(before, after, *, tools):
         words, amounts = set(card_lines.tokens(text)), set(numbers(text))
         return key(text) in everything or any(words <= line and amounts <= own for line, own in said)
     before = [text[lead.end():] or text if (lead := NAME.match(text)) and not is_there(text) else text for text in before]
-    return any(not (is_none(text) or key(text) in tools or is_there(text)) for text in before)
+    return any(not (surely_no_line(text) or key(text) in tools or is_there(text)) for text in before)
 
 
 def beside(spans, own, others, *, steps):
-    """The texts that stand where the page has the lines of this field: between two of them, or next to them in the same
-    kind of block, up to a heading of their level. What they say does not count, only their place. List items with an amount
-    count up to the first step, also under a further heading.
+    """The texts that stand where the page has the lines of this field, each with whether it is one of the lines.
+
+    Between two of the lines it is any text, whatever it says. Around them it is a text in the same kind of block, up to
+    a heading of their level, and other text that reads like a line. List items with an amount count further, under other
+    headings too: down to the first step, and up to the first text that is in no list.
 
     `own` are the locators of these lines, and `others` those of the other field, where the look around ends.
     """
@@ -878,15 +880,23 @@ def beside(spans, own, others, *, steps):
                 if steps else FOOD.fullmatch(card_lines.plain(text[:200]).strip()))
             if alike or other:
                 yield span
-    # A further section of ingredients can stand under a heading of its own, before the steps.
-    until = next((n for n in sorted(others) if n > last), last) if not steps else last
-    further = [span for span in spans[last + 1:until] if span["kind"] == "item" and wording(span["text"][:200])
+    # Another section of ingredients can stand under a heading of its own.
+    further = [] if steps else spans[last + 1:next((n for n in sorted(others) if n > last), last)]
+    section = []
+    for span in reversed(spans[:first]) if not steps else ():
+        if span["kind"] == "text" or span["locator"] in others:
+            break
+        section.append(span)
+        if span["kind"] == "heading":
+            further, section = further + ([] if heads_tools(span["text"]) else section), []
+    further += section
+    further = [span for span in further if span["kind"] == "item" and wording(span["text"][:200])
                and FOOD.fullmatch(card_lines.plain(span["text"][:200]).strip())]
-    around = {span["locator"]: span for span in (
+    near = {span["locator"]: span for span in (
         *next_to(range(first - 1, max(-1, first - 1 - NEAR), -1), False), *spans[first:last + 1],
         *next_to(range(last + 1, min(len(spans), last + 1 + NEAR)), True), *further)}
-    return [(span["text"][:card_lines.LONGEST], place in own | others) for place, span in sorted(around.items())
-            if span["kind"] != "heading" and not span.get("button") and not (span.get("caption") and not first < place < last)]
+    return [(span["text"][:card_lines.LONGEST], place in own | others) for place, span in sorted(near.items())
+            if span["kind"] != "heading" and (first < place < last or not span.get("button") and not span.get("caption"))]
 
 
 def lacks(found, lines, names):
@@ -915,7 +925,7 @@ def lacks(found, lines, names):
     def is_part(n):
         return any(is_said(" ".join(text for text, _ in found[start:end])) for start in range(max(0, n - 3), n + 1)
                    for end in range(n + 1, start + 5) if all(len(text) <= 300 for text, _ in found[start:end]))
-    return any(not (known or is_none(text) or not _letters(MINUTES.sub("", text)) or is_said(text)
+    return any(not (known or surely_no_line(text) or not _letters(MINUTES.sub("", text)) or is_said(text)
                     or is_said(LINE_NUMBER.sub("", GLUED_NUMBER.sub("", text), count=1)) or is_part(n))
                for n, (text, known) in enumerate(found))
 
@@ -926,10 +936,15 @@ def lost_amount(spans, each):
     return bool(_amounts(shown).keys() - _amounts(each.text).keys())
 
 
-def is_none(text):
+# FURNITURE takes any words behind these, but "Print the template and cut it out." is a step.
+BUTTON = re.compile(r"(?:cook mode|jump to|print)\b(?!.*\bscreen\b)", re.S)
+
+
+def surely_no_line(text):
     """Whether a text is surely no line of a recipe, such as "Step 2" or "Advertisement"."""
+    said = card_lines.plain(text).strip()
     return (is_step_number(text) or not _letters(text) or ADVERTISEMENT.fullmatch(text) or OF_THE_LIST.fullmatch(text)
-            or METHOD.fullmatch(text.strip(" :")) or card_lines.FURNITURE.fullmatch(card_lines.plain(text).strip()))
+            or METHOD.fullmatch(text.strip(" :")) or card_lines.FURNITURE.fullmatch(said) and not (BUTTON.match(said) and len(said.split()) > 3))
 
 
 # "2 eggs", "150 g cream" and "Olive oil (1 tbsp)". "Serves 4" and "Calories 193kcal" are none.

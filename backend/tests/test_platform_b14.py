@@ -280,6 +280,24 @@ def test_a_further_section_that_the_data_lacks_makes_the_import_wait():
         assert not Import(page(data(MORE, METHOD), foods, METHOD, heads=("Zutaten", "Zubereitung"))).clear
 
 
+def test_a_sentence_that_starts_like_a_button_is_a_step():
+    for extra in ("Print the template and cut it out.", "Jump to the next bowl.", "Cook mode for the oven on."):
+        for steps in (items([METHOD[0], extra, *METHOD[1:]]), "".join(f"<p>{each}</p>" for each in [METHOD[0], extra, *METHOD[1:]])):
+            assert not Import(page(data(MORE, METHOD), MORE, steps)).clear
+    for button in ("Print", "Print recipe", "Jump to recipe", "Cook Mode Prevent your screen from going dark"):
+        assert Import(page(data(MORE, METHOD), MORE, "".join(f"<p>{each}</p>" for each in [METHOD[0], button, *METHOD[1:]]))).clear
+
+
+def test_a_button_or_an_earlier_section_with_an_amount_makes_the_import_wait():
+    def reads(foods):
+        return Import(page(data(MORE, METHOD), foods, METHOD, heads=("Zutaten", "Zubereitung")))
+    loose = [f"<p>{each}</p>" for each in MORE]
+    assert not reads(loose[0] + items(["<button>2 eggs</button>"]) + "".join(loose[1:])).clear
+    assert reads(f"<h3>Teig</h3>{items(MORE)}").clear
+    assert not reads(f"<h3>Teig</h3>{items(['2 eggs'])}<h3>Belag</h3>{items(MORE)}").clear
+    assert reads(f"<h3>Equipment</h3>{items(['2 bowls'])}<h3>Belag</h3>{items(MORE)}").clear
+
+
 def test_a_line_before_the_list_or_below_a_smaller_heading_makes_the_import_wait():
     def reads(foods, steps):
         return Import(page(data(MORE, METHOD), foods, steps, heads=("Zutaten", "Zubereitung")))
