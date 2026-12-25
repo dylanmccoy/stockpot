@@ -158,7 +158,7 @@ export function CropPhoto({
             src={photo.url}
             alt=""
             draggable={false}
-            className="pointer-events-none absolute top-1/2 left-1/2 max-w-none"
+            className="pointer-events-none absolute top-1/2 left-1/2 max-w-none bg-paper"
             style={{
               width: percent(photo.size.width / size.width),
               height: percent(photo.size.height / size.height),

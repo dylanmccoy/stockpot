@@ -193,7 +193,7 @@ test("the menu in chef and dev mode", async () => {
   expect(names()).toEqual([
     ...["Edit recipe", "Print", "Kitchen view", "Cooking plan"],
     ...["Units and measurements", "Past cooks", "History"],
-    ...["Make a variant", "Archive"],
+    ...["Change picture", "Make a variant", "Archive"],
   ]);
   unmount();
 
@@ -210,6 +210,7 @@ test("the menu in chef and dev mode", async () => {
       "How this recipe opens",
       "Past cooks",
       "History",
+      "Change picture",
       "Make a variant",
     ],
     ...["Check the web page again", "Where it came from", "Archive"],
@@ -1053,4 +1054,81 @@ test("a line that comes late waits for a press on a tab", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+/** The page after the cook removed the photo of a recipe in the sheet. */
+async function photoRemoved() {
+  const none = summaryOf().picture;
+  let there: Summary["picture"] = {
+    ...{ ...none, kind: "photo", version: 41 },
+    photo: { media_type: "image/jpeg", width: 1600, height: 900, origin: null },
+  };
+  Object.assign(URL, {
+    createObjectURL: () => "blob:photo",
+    revokeObjectURL: vi.fn(),
+  });
+  world.summary = () => ({ picture: there, drawing: null });
+  const { user } = await open();
+  await openMenu(user);
+  await user.click(screen.getByRole("menuitem", { name: "Change picture" }));
+  return {
+    user,
+    /** What the server has from the next save on. */
+    next: (picture: Partial<typeof there>) => {
+      there = { ...none, ...picture };
+      return there;
+    },
+  };
+}
+
+test("a saved picture that cannot be read again", async () => {
+  const { user, next } = await photoRemoved();
+  world.answer = ({ path, method }) => {
+    if (path.endsWith("/picture") && method === "DELETE") return next({});
+    if (path.startsWith("/recipe-summaries/r1?") && !broken.over)
+      throw new RequestError("The server is busy.", 503);
+  };
+  const broken = { over: false };
+  await user.click(await screen.findByRole("button", { name: "Remove photo" }));
+  await user.click(await screen.findByRole("button", { name: "Remove" }));
+  await screen.findByText("Photo removed");
+  await screen.findByText("What is missing could not be worked out.");
+  const band = screen.getByRole("article").querySelector("header")!;
+  expect(band.querySelector("img")).toBeNull();
+  expect(within(band).getByText("servings")).toBeInTheDocument();
+  broken.over = true;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await screen.findByText("You have everything");
+});
+
+test("a new photo that does not load", async () => {
+  const photo = {
+    media_type: "image/jpeg",
+    ...{ width: 1600, height: 900, origin: null },
+  };
+  const page = (version: number) => ({
+    picture: {
+      ...{ kind: "photo" as const, version, drawing: null, photo },
+      updated_at: null,
+    },
+  });
+  Object.assign(URL, {
+    createObjectURL: () => "blob:photo",
+    revokeObjectURL: vi.fn(),
+  });
+  let version = 41;
+  world.summary = () => page(version);
+  world.answer = ({ path }) => {
+    if (path.endsWith("/picture/photo") && version === 97)
+      throw new RequestError("Gone", 404);
+    if (path.endsWith("/picture/photo")) return "photo";
+  };
+  const { user } = await open();
+  const band = screen.getByRole("article").querySelector("header")!;
+  await waitFor(() => expect(band.querySelector("img")).not.toBeNull());
+  // Somebody else saved another one, and other servings read that.
+  version = 97;
+  await user.click(screen.getByRole("button", { name: "More servings" }));
+  await waitFor(() => expect(band.querySelector("img")).toBeNull());
+  expect(band.querySelector("svg")).not.toBeNull();
 });
