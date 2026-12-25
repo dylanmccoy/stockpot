@@ -5,6 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { Reply } from "./api";
 import { QualificationReport } from "./QualificationReport";
 import {
   awaitingCancel,
@@ -14,10 +15,6 @@ import {
   ran,
   requestedModel,
   workflowNames,
-  type Identity,
-  type PolicyChoice,
-  type Queued,
-  type WorkflowChoice,
 } from "./QueuedRun";
 import { BundleImport } from "./BundleImport";
 import { BundlePanel } from "./BundlePanel";
@@ -33,32 +30,16 @@ import { TrainingExport } from "./TrainingExport";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 
-type State = "pending" | "running" | "complete" | "failed" | "cancelled";
-type Summary = {
-  run_id: string;
-  kind: "offline" | "queued";
-  manifest_id: string;
-  baseline: string;
-  state: State;
-  started_at: string;
-  finished_at: string | null;
-  /** The name an exact run asked for. */
-  model?: string | null;
-};
-type Listing = {
-  manifest_ids: string[];
-  baselines: string[];
-  runs: Summary[];
-  runs_truncated: boolean;
-  workflows: WorkflowChoice[];
-  model_policies: PolicyChoice[];
-  eligible_cases: Record<string, number | null>;
-  configured: boolean;
-  worker: { alive: boolean };
-};
-type Check = { status: string; reason: string };
-type Checks = { units: Check; dom_location: Check };
-type Metric = { hits: number; total: number; value: number | null };
+type Listing = Reply<"EvaluationRunList">;
+type Run = Reply<"EvaluationRun">;
+type State = Run["state"];
+type Summary = Reply<"ListedRun">;
+type Checks = Reply<"ScoreChecks">;
+type Metric = Reply<"PooledMetric">;
+type MetricName = keyof Reply<"PooledMetrics">;
+type CaseSide = Reply<"ComparedCaseSide">;
+type Provenance = Reply<"RunProvenance">;
+type Comparison = Reply<"RunComparison">;
 const metrics = [
   ["ingredient_precision", "Ingredient precision"],
   ["ingredient_recall", "Ingredient recall"],
@@ -66,62 +47,6 @@ const metrics = [
   ["step_recall", "Step recall"],
   ["group_retention", "Group retention"],
 ] as const;
-type MetricName = (typeof metrics)[number][0];
-type Metrics = Record<MetricName, Metric>;
-type ReportCase = {
-  id: string;
-  split: string;
-  elapsed_ms: number;
-  error: string | null;
-  score: Record<MetricName, number | null> & {
-    passed: boolean;
-    denominators: Record<string, number>;
-  };
-  checks: Checks;
-};
-type CaseSide = Metrics & {
-  passed: boolean | null;
-  error: string | null;
-  elapsed_ms: number | null;
-  checks: Checks;
-};
-type Provenance = {
-  kind: "offline" | "queued";
-  workflow: string;
-  versions: Record<string, string>;
-  identity: Identity | null;
-};
-type Comparison = {
-  prior_run_id: string;
-  status: "compared" | "manifest_mismatch" | "unavailable";
-  reason: string | null;
-  result: { changed_cases: string[] } | null;
-  cases: Array<{
-    id: string;
-    split: string;
-    changed: boolean;
-    repetition?: number;
-    prior: CaseSide | null;
-    current: CaseSide | null;
-  }>;
-  splits: Record<string, { prior: Metrics; current: Metrics }>;
-  passes_compared?: number;
-  provenance?: { prior: Provenance; current: Provenance };
-};
-type Run = Summary & {
-  manifest: {
-    synthetic: boolean;
-    dataset_version: string;
-    manifest_sha256: string;
-    inputs: Array<{ id: string; input_sha256: string }>;
-    exclusions: Array<{ id: string; split: string; reason: string }>;
-    versions: Record<string, string>;
-  };
-  report: { code_version: string; cases: ReportCase[] } | null;
-  error: { code: string; message: string } | null;
-  comparison?: Comparison;
-  queued?: Queued;
-};
 
 const stateWords: Record<State, string> = {
   pending: "Waiting to start",
@@ -144,7 +69,7 @@ const moving = (run: Run) =>
     awaitingCancel(run.queued));
 
 // Each scored ratio beside the denominator it was divided by.
-const denominators: Record<MetricName, string> = {
+const denominators: Record<MetricName, keyof Reply<"ScoreDenominators">> = {
   ingredient_precision: "actual_ingredients",
   ingredient_recall: "expected_ingredients",
   step_precision: "actual_steps",
@@ -155,7 +80,7 @@ const denominators: Record<MetricName, string> = {
 const counted = (metric: Metric) =>
   metric.value === null ? "Unavailable" : `${metric.hits}/${metric.total}`;
 
-const checkWords = (check: Check) =>
+const checkWords = (check: Reply<"ScoreCheck">) =>
   (check.status === "unscorable" ? "Unscorable" : "Missing") +
   ` (${check.reason.replace(/_/g, " ")})`;
 
@@ -590,7 +515,7 @@ export function EvaluationPanel({
       const chosen = ++choice.current;
       setError("");
       try {
-        const started = await write<{ run_id: string }>(path, "POST", body);
+        const started = await write<Reply<"StartedRun">>(path, "POST", body);
         if (started) await openStarted(started.run_id, chosen);
       } catch (e) {
         const said = `${context} ${errorText(e)}`;

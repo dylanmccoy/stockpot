@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { Job } from "./api";
+import type { Reply } from "./api";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Checkbox } from "./parts/Checkbox";
@@ -8,18 +8,8 @@ import { More } from "./parts/More";
 import { Tag } from "./parts/Tag";
 import { usePanelRequest } from "./usePanelRequest";
 
-export type Reason = { code: string; message: string };
-export type WorkflowChoice = {
-  id: string;
-  label: string;
-  available: boolean;
-  reason: string | null;
-};
-export type PolicyChoice = {
-  id: string;
-  available: boolean;
-  reasons: Reason[];
-};
+type WorkflowChoice = Reply<"LiveWorkflow">;
+type PolicyChoice = Reply<"ModelPolicy">;
 export type LiveSelection = {
   manifest_id: string;
   workflow: string;
@@ -29,86 +19,10 @@ export type LiveSelection = {
   /** Only an exact run names its model. */
   model?: string;
 };
-export type Identity = {
-  requested: { model_policy: string; model?: string; priority: number };
-  reported_models: string[];
-  /** Null unless the queue's own report agrees for every request. */
-  executed_model: string | null;
-  sha256: string | null;
-  exact: { supported: boolean; reasons: Reason[] };
-};
-export type Spread = {
-  known: number;
-  unknown: number;
-  median: number | null;
-  p95: number | null;
-};
-type Attempt = {
-  id: string;
-  case_id: string;
-  repetition: number;
-  state: "pending" | "active" | "complete" | "failed" | "cancelled";
-  outcome: string | null;
-  raw: string | null;
-  output: object | null;
-  review: Record<
-    "ingredients" | "steps",
-    { model_only: number[]; baseline_only: number[] }
-  > | null;
-  score: {
-    passed: boolean;
-    ingredient_recall: number | null;
-    ingredient_precision: number | null;
-    step_recall: number | null;
-    step_precision: number | null;
-    group_retention: number | null;
-  } | null;
-  error: Reason | null;
-  cached_from: { run_id: string; attempt_id: string } | null;
-  job: (Job & { remote_id: string | null; calls: number }) | null;
-  active_seconds: number | null;
-  queue_seconds: number | null;
-};
-export type Queued = {
-  settings: {
-    workflow: string;
-    repetitions: number;
-    uncached: boolean;
-    model_policy: string;
-  };
-  progress: {
-    total: number;
-    pending: number;
-    active: number;
-    complete: number;
-    failed: number;
-    cancelled: number;
-  };
-  attention: {
-    attempt_id: string;
-    case_id: string;
-    repetition: number;
-    message: string;
-  } | null;
-  cases: Array<{
-    id: string;
-    split: string;
-    versions: Record<string, string>;
-    messages: Array<{ role: string; content: string }>;
-    blocked: string | null;
-    independent: number;
-    consistency: "same" | "changed" | "not_measured";
-  }>;
-  attempts: Attempt[];
-  measurements: {
-    independent: number;
-    calls: number;
-    failures: number;
-    active: Spread;
-    queue: Spread;
-  };
-  identity: Identity;
-};
+type Identity = Reply<"ModelIdentity">;
+type Spread = Reply<"TimeSpread">;
+type Queued = Reply<"QueuedRun">;
+type Attempt = Reply<"RunAttempt">;
 
 export const workflowNames: Record<string, string> = {
   "constrained-selection": "Constrained selection",

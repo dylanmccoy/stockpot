@@ -23,7 +23,7 @@ import subprocess
 import sys
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Literal, TypedDict
 from uuid import uuid4
 
 from recipe_scrapers import scrape_html
@@ -65,6 +65,89 @@ _WS_RE = re.compile(r"\s+")
 _NET_LOCK = threading.Lock()
 _NET_DEPTH = 0
 _ORIG_NET: dict[str, Any] = {}
+
+
+# What `replay_manifest` and `score_case` return, as the replies describe it. These only document: nothing checks a
+# report against them but tests/test_platform_u17a.py. A part that no screen reads is `dict[str, Any]`.
+# `lines` is left out: no run of a household has line cases, only a replay from the command line.
+class ScoreCheck(TypedDict):
+    status: str
+    reason: str
+
+
+class ScoreChecks(TypedDict):
+    units: ScoreCheck
+    dom_location: ScoreCheck
+
+
+class ScoreDenominators(TypedDict):
+    expected_ingredients: int
+    actual_ingredients: int
+    expected_steps: int
+    actual_steps: int
+    expected_groups: int
+
+
+class CountedLines(TypedDict):
+    count: int
+    items: list[str]
+
+
+class CountedMistakes(TypedDict):
+    count: int
+    items: list[dict[str, Any]]
+
+
+class RecipeScore(TypedDict):
+    passed: bool
+    ingredient_precision: float | None
+    ingredient_recall: float | None
+    step_precision: float | None
+    step_recall: float | None
+    group_retention: float | None
+    denominators: ScoreDenominators
+    missing_ingredients: CountedLines
+    extra_ingredients: CountedLines
+    duplicate_ingredient_errors: CountedMistakes
+    missing_steps: CountedLines
+    extra_steps: CountedLines
+    wrong_numbers: CountedMistakes
+    step_order_violations: CountedMistakes
+
+
+class ReplayedCase(TypedDict):
+    id: str
+    split: str
+    source_family: str
+    input_sha256: str
+    elapsed_ms: float
+    error: str | None
+    score: RecipeScore
+    checks: ScoreChecks
+
+
+class ExcludedCase(TypedDict):
+    id: str
+    split: str
+    reason: str
+
+
+class ReplayReport(TypedDict):
+    schema_version: Literal[1]
+    run_id: str
+    dataset_version: str
+    manifest_sha256: str
+    baseline: str
+    baseline_version: str
+    code_version: str
+    python_version: str
+    recipe_scrapers_version: str
+    offline: Literal[True]
+    sealed_mode: bool
+    included_splits: list[str]
+    cases: list[ReplayedCase]
+    excluded: list[ExcludedCase]
+    splits: dict[str, dict[str, Any]]
 
 
 def _sha256(data: bytes) -> str:

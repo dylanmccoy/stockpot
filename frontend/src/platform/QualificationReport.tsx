@@ -1,12 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  CaseRow,
-  consistencyWords,
-  seconds,
-  workflowNames,
-  type Reason,
-  type Spread,
-} from "./QueuedRun";
+import type { Reply } from "./api";
+import { CaseRow, consistencyWords, seconds, workflowNames } from "./QueuedRun";
 import { Button } from "./parts/Button";
 import { Card, CardButton } from "./parts/Card";
 import { Select, TextArea } from "./parts/Field";
@@ -16,98 +10,17 @@ import { Empty, Failed, Loading } from "./parts/States";
 import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 
 type SideName = "baseline" | "candidate";
-type Verdict =
-  | "insufficient_evidence"
-  | "blocked"
-  | "needs_rationale"
-  | "eligible_for_review";
-type Link = { run_id: string; repetition: number; attempt_id: string };
-type Finding = { kind: string; reason: string };
-type Count = { hits: number; total: number };
+export type Report = Reply<"QualificationReport">;
+type Verdict = Report["verdict"];
+type Link = Reply<"AnswerLink">;
+type Finding = Reply<"RecordedFinding">;
+type Count = Reply<"PassedCount">;
 /** One reason. It is about a run, a case or neither, and links to the answers behind it. */
-type Item = Reason &
-  Partial<Link> & {
-    side?: SideName | null;
-    run_id?: string | null;
-    case_id?: string;
-    split?: string;
-    line?: string;
-    reason?: string;
-    reasons?: Reason[];
-    evidence?: Link[];
-  };
-type Scores = Record<"passed" | (typeof metrics)[number][0], Count>;
-type Scored = { case_count: number; baseline: Scores; candidate: Scores };
-type CaseSide = {
-  passed: Count;
-  consistency: keyof typeof consistencyWords;
-  evidence: Array<Link & { passed: boolean }>;
-};
-type RunSet = {
-  model: { alias: string; revision: string; sha256: string } | null;
-  runtime_builds: string[];
-  runs: Array<{
-    run_id: string;
-    state: string;
-    requested_model: string | null;
-    verified: boolean;
-    reasons: Reason[];
-  }>;
-  measurements: {
-    independent_pass_count: number;
-    independent_answer_count: number;
-    saved_answer_count: number;
-    call_count: number;
-    failures: { rejected: number; no_answer: number; not_sent: number };
-    active: Spread;
-    queue: Spread;
-    correction_effort: number | null;
-  };
-};
-export type Report = Record<SideName, RunSet> & {
-  verdict: Verdict;
-  rules: string;
-  dataset: {
-    manifest_id: string;
-    dataset_version: string;
-    manifest_sha256: string;
-  } | null;
-  workflow: string | null;
-  versions: Record<string, string> | null;
-  failed_prerequisites: Item[];
-  blockers: Item[];
-  drops: Item[];
-  findings: Finding[];
-  cautions: Reason[];
-  not_measured: Array<{ code: string; label: string }>;
-  not_sent: Array<{ case_id: string; split: string; reason: string }>;
-  cases: Array<
-    { id: string; split: string; changed: boolean } & Record<SideName, CaseSide>
-  >;
-  splits: Record<
-    string,
-    Scored & {
-      sources: Array<
-        Scored & { source_family: string; changed_cases: string[] }
-      >;
-    }
-  > | null;
-};
-type Saved = {
-  qualification_id: string;
-  verdict: Verdict;
-  created_at: string;
-  baseline_run_ids: string[];
-  candidate_run_ids: string[];
-};
-type Qualification = {
-  qualification_id: string;
-  created_at: string;
-  created_by: string;
-  rationale: string | null;
-  saved: { verdict: Verdict; rules: string };
-  report: Report;
-};
+type Item = Reply<"ReportReason">;
+type Scored = Reply<"SplitReport"> | Reply<"SourceScores">;
+type RunSet = Reply<"JudgedSet">;
+type Saved = Reply<"ListedQualification">;
+type Qualification = Reply<"OpenedQualification">;
 type RunChoice = { run_id: string; name: string; state: string };
 
 const sides = ["baseline", "candidate"] as const;
@@ -558,10 +471,9 @@ export function QualificationReport({
   const load = useCallback(async () => {
     const ticket = ++latestList.current;
     try {
-      const reply = await read<{
-        qualifications: Saved[];
-        qualifications_truncated: boolean;
-      }>("/evaluation-qualifications");
+      const reply = await read<Reply<"QualificationList">>(
+        "/evaluation-qualifications",
+      );
       if (!reply || ticket !== latestList.current) return;
       setSaved(reply.qualifications);
       setTruncated(reply.qualifications_truncated);
@@ -665,7 +577,7 @@ export function QualificationReport({
     saving.run(async () => {
       const ticket = choice.current;
       const result = await saving
-        .write<{ qualification_id: string }>(
+        .write<Reply<"StoredQualification">>(
           "/evaluation-qualifications",
           "POST",
           { ...body, ...(needsReason && { rationale }) },
@@ -759,7 +671,9 @@ export function QualificationReport({
                   <Select
                     label={`Kind of finding ${index + 1}`}
                     value={finding.kind}
-                    onChange={(e) => change({ kind: e.target.value })}
+                    onChange={(e) =>
+                      change({ kind: e.target.value as Finding["kind"] })
+                    }
                   >
                     {findingKinds.map(([kind, label]) => (
                       <option key={kind} value={kind}>
