@@ -161,6 +161,7 @@ STALE = {
     "POST /api/foods/merges": {"preview_digest": "preview_changed"},
     "POST /api/foods/merges/{merge_id}/undo": {"preview_digest": "preview_changed"},
     "POST /api/foods/merges/{merge_id}/split": {"preview_digest": "preview_changed"},
+    "POST /api/recipes/{recipe_id}/line-food": {"base_revision": "recipe_changed"},
     "POST /api/food-proposals/{proposal_id}/rank": {"job_id": "proposal_changed"},
     "POST /api/food-proposals/{proposal_id}/approve": {"base_revision": "recipe_changed"},
     "POST /api/food-proposals/{proposal_id}/retry-term": {"job_id": "proposal_changed"},
@@ -1188,6 +1189,14 @@ def _(k):
     body = {"base_revision": recipe["revision_id"], "ingredient_id": recipe["document"]["ingredients"][0]["id"],
             "choice": None, "rank": True}
     return {"recipe_id": recipe["id"]}, body, {"choice": {"requirement": 0, "choice": 0}, "rank": False}
+
+
+@sample("POST /api/recipes/{recipe_id}/line-food")
+def _(k):
+    recipe = k.send("POST", "/api/recipes", {"document": {"title": "Soup", "ingredients": [{"text": "200 g cooking onion"}]}})
+    body = {"base_revision": recipe["revision_id"], "ingredient_id": recipe["document"]["ingredients"][0]["id"],
+            "requirement": 0, "choice": 0, "food_id": "food:yellow-onion", "reviewed_line": False, "reviewed_amount": False}
+    return {"recipe_id": recipe["id"]}, body, {"food_id": "food:onion"}
 
 
 def comparison(k, rank):

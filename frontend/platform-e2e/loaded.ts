@@ -51,6 +51,19 @@ export async function openLine(
   return sheet;
 }
 
+/** The title of something that is one level deeper. A press on it shows what it holds. */
+export const deeper = (part: Page | Locator, title: string | RegExp) =>
+  part.locator("summary").filter({ hasText: title });
+
+/** Opens the units of the whole recipe from the menu of its page. */
+export async function openUnits(
+  page: Page,
+  press = (control: Locator) => control.click(),
+) {
+  await recipeLoaded(page);
+  await fromMenu(page, "Units and measurements", press);
+}
+
 /** Wait until kitchen view is open with its saved settings. */
 export async function settingsLoaded(page: Page) {
   await expect(

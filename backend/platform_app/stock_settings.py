@@ -26,6 +26,7 @@ class Preview(BaseModel):
     mode: Mode | None
 
 
+# What a preview replies. It only documents, as in measurement_evidence.py.
 class AffectedFood(TypedDict):
     id: str
     name: str
