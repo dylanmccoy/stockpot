@@ -75,6 +75,12 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await pressEnter(page.getByRole("button", { name: "Close" }));
+  // The sheet gives the focus back once it is gone, and the next press would then open it again.
+  await expect(
+    page
+      .getByRole("region", { name: "Ingredients" })
+      .getByRole("button", { name: "1 cup milk" }),
+  ).toBeFocused();
   await expect(
     checklist.getByRole("checkbox", { name: "1 cup milk" }),
   ).toBeChecked();
