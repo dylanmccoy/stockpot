@@ -207,7 +207,8 @@ export function DiagramCheck({
   const { seen, closed, drawn, newer, step, busy, error } = check;
   const [editing, setEditing] = useState<string | null>(null);
   const [marked, setMarked] = useState<string | null>(null);
-  const [asked, setAsked] = useState(false);
+  /** How often Accept led to what holds it back. Each time is drawn, so that the focus follows. */
+  const [asked, setAsked] = useState(0);
   const [why, setWhy] = useState<Reason | "">("");
   /** Where the focus goes once the page shows it. */
   const target = useRef<string | null>(null);
@@ -241,14 +242,14 @@ export function DiagramCheck({
     if (undecided) check.setError(undecided);
     else if (archived) check.setError(ARCHIVED);
     else if (holding.length) {
-      setAsked(true);
+      setAsked((times) => times + 1);
       target.current = "things";
     } else void check.accept(seen.version, onAccepted);
   }
   const { refused: found } = check;
   useEffect(() => {
     if (!found) return;
-    setAsked(true);
+    setAsked((times) => times + 1);
     target.current = "things";
   }, [found]);
   const at = (place: Place) =>
@@ -274,7 +275,7 @@ export function DiagramCheck({
   const replaces =
     !!recipe.document.engineering?.complete &&
     "Accepting this replaces the diagram it has now.";
-  const refused = asked && holding.length > 0;
+  const refused = asked > 0 && holding.length > 0;
   const title = refused
     ? "Before you can accept this"
     : doubts.length === 1

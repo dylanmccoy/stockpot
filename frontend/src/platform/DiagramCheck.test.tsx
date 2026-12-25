@@ -875,6 +875,31 @@ test("a refusal that only the server knew leads to the list", async () => {
   await waitFor(() => expect(within(list).getByRole("heading")).toHaveFocus());
 });
 
+test("a second refusal leads to the list again", async () => {
+  // Step 1 waits for step 3, and once that is gone the server finds something else.
+  const later = ACTIONS.map((action) => ({
+    ...action,
+    ...{ inputs: [], prerequisites: action.id === "melt" ? ["rest"] : [] },
+  }));
+  open(reviewOf({ document: drawnBy(later), blockers: [NEVER, ORDER] }), {
+    ["PATCH " + DRAFT]: reviewOf({ version: 3 }),
+    [`POST ${DRAFT}/approve`]: refuse(422, {
+      ...{ message: "x", blockers: ["Remainder must be positive"] },
+    }),
+  });
+  await loaded();
+  await press("Accept");
+  await press("Change what step 1 happens after");
+  await press("Remove step 3 from what step 1 happens after");
+  await press("Save step");
+  await waitFor(() => expect(screen.queryByText(/Before you can/)).toBeNull());
+  await press("Accept");
+  const list = await screen.findByRole("region", {
+    name: "Before you can accept this",
+  });
+  await waitFor(() => expect(within(list).getByRole("heading")).toHaveFocus());
+});
+
 test("a diagram that did not load can be asked for again", async () => {
   open(reviewOf(), {
     ["GET " + DRAFT]: inTurn(refuse(500, "Out of order"), reviewOf()),
