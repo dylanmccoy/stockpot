@@ -140,7 +140,7 @@ export function Ideas({
               {...turning.hover}
             >
               {ideas.map(({ recipe }, i) => (
-                <li key={recipe.id} className="w-1/5 md:w-auto">
+                <li key={recipe.id} className="w-1/5 md:w-16">
                   <button
                     type="button"
                     aria-label={recipe.title}

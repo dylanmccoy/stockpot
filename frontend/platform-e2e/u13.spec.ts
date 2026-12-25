@@ -96,9 +96,10 @@ test("a turn moves nothing below it", async ({ page }) => {
       .getByRole("main")
       .locator("[aria-label='All ideas'] li, #week, [id^=day-], [href$=saved]")
       .evaluateAll((all) =>
-        all.map((each) =>
-          Math.round(each.getBoundingClientRect().top + window.scrollY),
-        ),
+        all.map((each) => {
+          const { left, top } = each.getBoundingClientRect();
+          return [left, top + window.scrollY].map(Math.round);
+        }),
       );
   const large = { ...SCREENS.phone, text: "200%" };
   for (const { text = "100%", ...viewport } of [

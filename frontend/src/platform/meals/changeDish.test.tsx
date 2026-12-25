@@ -131,6 +131,7 @@ test("another dish that was deleted meanwhile", async () => {
   world.recipes = world.recipes.filter(({ id }) => id !== "curry");
   await swap();
   expect(sheet()).toHaveTextContent("Curry is no longer there.");
+  expect(within(sheet()).queryByRole("button", { name: "Curry" })).toBeNull();
   // It still changes the soup, in its place.
   await press("Tacos", sheet());
   await press("Change dish", sheet());

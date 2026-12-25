@@ -1,4 +1,11 @@
-import { useId, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import type { Reply } from "../api";
 import { DishDrawing } from "../dish/DishDrawing";
@@ -114,6 +121,12 @@ function Form({
   const saving = jobs.some(
     (job) => job.choice?.id === choice.id && job.state === "sending",
   );
+  const { retryList } = dishes;
+  const isDeleted = problem?.code === NO_DISH;
+  // Or it would be offered again.
+  useEffect(() => {
+    if (isDeleted) void retryList();
+  }, [isDeleted, retryList]);
   const counted = countedIn(choice);
   // It only chooses the words. `mode` and `plan` say what is sent.
   const gone = problem?.code === "gone";
@@ -199,7 +212,7 @@ function Form({
               </p>
             </Card>
           )}
-          {problem.code === NO_DISH && <p>Pick another dish.</p>}
+          {isDeleted && <p>Pick another dish.</p>}
           {gone && pick && <p>You can plan it anew, as you picked it here.</p>}
           {problem.code === "recipe_archived" && pick?.recipe_id && (
             <Link
@@ -364,25 +377,26 @@ function Finder({
         ? saved
         : [...saved, ...recipes];
   }, [list, meals.data, kind]);
-  const sources = !isLeft
-    ? []
-    : (cooked.data?.plans ?? [])
-        .filter((plan) => plan.kind === "cook")
-        .reverse()
-        .map((plan): Found => ({
-          key: "plan:" + plan.id,
-          pick: {
-            ...{ recipe_id: plan.recipe_id, meal_id: plan.meal_id },
-            ...{ title: plan.title, servings: null, from: plan.id },
-          },
-          line: "Planned " + whenText(plan, today),
-          drawing: plan.recipe_id && (
-            <DishDrawing
-              words={recipe(plan.recipe_id)?.drawing}
-              className="w-12"
-            />
-          ),
-        }));
+  const sources =
+    !isLeft || isOld
+      ? []
+      : (cooked.data?.plans ?? [])
+          .filter((plan) => plan.kind === "cook")
+          .reverse()
+          .map((plan): Found => ({
+            key: "plan:" + plan.id,
+            pick: {
+              ...{ recipe_id: plan.recipe_id, meal_id: plan.meal_id },
+              ...{ title: plan.title, servings: null, from: plan.id },
+            },
+            line: "Planned " + whenText(plan, today),
+            drawing: plan.recipe_id && (
+              <DishDrawing
+                words={recipe(plan.recipe_id)?.drawing}
+                className="w-12"
+              />
+            ),
+          }));
   const found = [...sources, ...all].filter(({ pick }) => matches(pick.title));
   const failed =
     (kind !== "meal" && !list && listProblem) ||

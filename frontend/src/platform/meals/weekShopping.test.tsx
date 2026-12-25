@@ -227,7 +227,7 @@ test("what nobody can work out stays left out without new offers", async () => {
     ],
   });
   const added = () =>
-    (asked(ADD).at(-1)!.body.recipes as Array<{ recipe_id: string }>).map(
+    (asked(ADD).slice(-1)[0].body.recipes as Array<{ recipe_id: string }>).map(
       ({ recipe_id }) => recipe_id,
     );
   await open();

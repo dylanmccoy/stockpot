@@ -344,7 +344,9 @@ test("midnight with an open sheet", async () => {
 
 test("nothing about food that was worked out for another amount", async () => {
   const soup = planOf();
-  const { world } = kitchen({ plans: [soup], lacks: [lacksOf(soup)] });
+  const { world, hold } = kitchen({
+    ...{ plans: [soup], lacks: [lacksOf(soup)] },
+  });
   await open();
   expect(day("Today")).toHaveTextContent("You have everything");
   world.routes["GET /shopping-offers"] = () => refuse(500, "Down");
@@ -359,6 +361,14 @@ test("nothing about food that was worked out for another amount", async () => {
   world.routes = {};
   await visibility("hidden");
   await visibility("visible");
+  expect(day("Today")).toHaveTextContent("You have everything");
+  // Someone doubles it, and the new offers are on their way.
+  const go = hold("GET /shopping-offers");
+  world.plans = [{ ...world.plans[0], version: 9, scale: "8" }];
+  await pass(4);
+  expect(day("Today")).toHaveTextContent("Soup × 8");
+  expect(day("Today")).not.toHaveTextContent("You have everything");
+  await go();
   expect(day("Today")).toHaveTextContent("You have everything");
 });
 
