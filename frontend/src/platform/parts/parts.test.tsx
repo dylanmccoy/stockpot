@@ -27,7 +27,7 @@ const later = (ms: number) =>
 it("a toast with Undo stays for 10 seconds, and longer under the pointer or focus", async () => {
   vi.useFakeTimers();
   render(<Toaster />);
-  act(() => say("Soup removed", () => {}));
+  act(() => void say("Soup removed", () => {}));
   await later(9_900);
   const words = screen.getByText("Soup removed");
   const messages = screen.getByRole("region", { name: "Notifications" });
@@ -123,7 +123,7 @@ it("a toast and an error are announced", async () => {
     "Your recipes did not load",
   );
   expect(screen.getByRole("status")).toHaveTextContent("Loading your recipes…");
-  act(() => say("Heard by everyone"));
+  act(() => void say("Heard by everyone"));
   const words = await screen.findAllByText("Heard by everyone");
   expect(words.some((word) => word.closest('[aria-live="polite"]'))).toBe(true);
   expect(document.body).toHaveFocus();

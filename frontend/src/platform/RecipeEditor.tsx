@@ -62,12 +62,29 @@ export function RecipeEditor({
     index: number,
     value: string,
   ) {
+    const saved = recipe?.document[field].find(
+      (line) => line.id && line.id === document[field][index].id,
+    );
     onChange({
       ...document,
-      [field]: document[field].map((line, i) =>
-        i === index ? { ...line, text: value } : line,
+      [field]: document[field].map((line, i) => {
+        if (i !== index) return line;
+        const next = { ...line, text: value };
+        // Nobody was sure about the old words, which says nothing about others.
+        return saved?.unresolved
+          ? { ...next, unresolved: value === saved.text }
+          : next;
+      }),
+    });
+  }
+  function confirmLine(index: number) {
+    onChange({
+      ...document,
+      ingredients: document.ingredients.map((line, i) =>
+        i === index ? { ...line, unresolved: false } : line,
       ),
     });
+    window.document.getElementById("ingredient-edit-" + index)?.focus();
   }
   function reviewBlocksChange() {
     if (!window.document.querySelector("[data-ingredient-review-open]"))
@@ -160,6 +177,18 @@ export function RecipeEditor({
                   onChange={(e) => changeLine(field, index, e.target.value)}
                 />
               </label>
+              {field === "ingredients" && line.unresolved && (
+                <p>
+                  Nobody was sure about this line, so it counts for nothing.{" "}
+                  <button
+                    type="button"
+                    aria-label={"This line is right: " + line.text}
+                    onClick={() => confirmLine(index)}
+                  >
+                    This line is right
+                  </button>
+                </p>
+              )}
               <label>
                 Group (optional)
                 <input

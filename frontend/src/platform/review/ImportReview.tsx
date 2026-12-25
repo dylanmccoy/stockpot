@@ -1,0 +1,433 @@
+import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import type { Reply } from "../api";
+import { DishDrawing } from "../dish/DishDrawing";
+import { useMode } from "../mode";
+import { useGo } from "../pages/address";
+import { useOnline, useVisible } from "../pages/useOnline";
+import { Band } from "../parts/Band";
+import { Button, buttonLook } from "../parts/Button";
+import { Card } from "../parts/Card";
+import { Input } from "../parts/Field";
+import { Problem } from "../parts/Section";
+import { Loading } from "../parts/States";
+import { Tag } from "../parts/Tag";
+import { say } from "../parts/Toast";
+import { minutesText } from "../recipes/words";
+import { useSavedToast } from "../recipes/useSavedToast";
+import { drawInPlace } from "../steadyPage";
+import { usePanelRequest } from "../usePanelRequest";
+import { usePoll } from "../usePoll";
+import { ReasonCheck, type Ways } from "./Check";
+import {
+  closeBox,
+  lineOf,
+  openLine,
+  type Box,
+  type Field,
+  type Import,
+} from "./draft";
+import { Earlier } from "./Earlier";
+import { ImportTools } from "./ImportTools";
+import { EditedLines, PlainLines } from "./Lines";
+import { Original } from "./Original";
+import { Reject } from "./Reject";
+import { SamePage } from "./SamePage";
+import { useReview, type Review } from "./useReview";
+import { useThings } from "./useThings";
+import { LeftOver, Newer } from "./Versions";
+import {
+  cameFrom,
+  endedText,
+  nameOf,
+  openOnes,
+  reasonOf,
+  shortened,
+  things,
+} from "./words";
+
+type Heard = Pick<NonNullable<Reply<"ImportCheck">["check"]>, "done"> | null;
+
+/**
+ * Waits for the server's own check of an import and then shows what it found. The panel in dev mode
+ * asks for itself, so there the page only listens.
+ */
+function useServerCheck(
+  { newest, closed, view, setFresh }: Review,
+  room: { current: HTMLElement | null },
+  dev: boolean,
+) {
+  const { read } = usePanelRequest();
+  const paused = [!useOnline(), !useVisible()].includes(true);
+  const running = useRef(false);
+  const hear = (check: Heard) => {
+    const over = running.current && check?.done !== false;
+    running.current = check?.done === false;
+    if (over && !closed)
+      read<Import>("/imports/" + newest.id).then(
+        (item) => {
+          // Anything else that changed is told when the cook saves, not under their fingers.
+          if (item?.state === "review" && item.draft_id === view.draft_id)
+            drawInPlace(() => setFresh(item), room.current);
+        },
+        () => undefined,
+      );
+    return running.current;
+  };
+  usePoll({
+    watch: dev || closed || paused ? null : newest.id,
+    now: true,
+    ask: () => read<Reply<"ImportCheck">>(`/imports/${newest.id}/check`),
+    show: ({ check }) => hear(check),
+  });
+  return { hear, paused };
+}
+
+/** Changes the title in place, as a line does. */
+function TitleBox({
+  review: { draft, change },
+  problem,
+  onDone,
+}: {
+  review: Review;
+  problem: string;
+  onDone: () => void;
+}) {
+  return (
+    <form
+      id="box title"
+      className="grid max-w-dialog gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        change(closeBox);
+        onDone();
+      }}
+    >
+      <Input
+        label="Name of the recipe"
+        maxLength={300}
+        error={problem}
+        value={draft!.box!.text}
+        onChange={(e) =>
+          change((now) => ({
+            ...now,
+            box: { at: "title", text: e.target.value, section: "" },
+          }))
+        }
+      />
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit">Done</Button>
+        <Button
+          onClick={() => {
+            change((now) => ({ ...now, box: null }));
+            onDone();
+          }}
+        >
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** What saving does with what is still open. */
+function OpenOnes({ review }: { review: Review }) {
+  const words = openOnes(review.found);
+  if (!words.length) return null;
+  return (
+    <ul aria-label="If you save now" className="max-w-text text-sm">
+      {words.map((each) => (
+        <li key={each}>{each}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** One import: as the recipe it will be, with each thing to check at its place, or as it ended. */
+export function ImportReview({ item }: { item: Import }) {
+  const review = useReview(item);
+  const { dev } = useMode();
+  const go = useGo();
+  const sayHow = useSavedToast();
+  const page = useRef<HTMLElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
+  const room = useRef<HTMLDivElement>(null);
+  const shower = useRef<HTMLButtonElement>(null);
+  const { next, focusOn } = useThings(page, title);
+  const { hear, paused } = useServerCheck(review, room, dev);
+  const [original, setOriginal] = useState(false);
+  const [earlier, setEarlier] = useState(false);
+  const [tapped, setTapped] = useState<string | null>(null);
+  const [nameless, setNameless] = useState(false);
+
+  const { draft, newest, newer, closed, found, busy, error } = review;
+  const { change, changeWithUndo } = review;
+  const { evidence } = newest;
+  const recipe = evidence.refresh_of;
+
+  function openBox(at: string, text?: string) {
+    if (draft && lineOf(draft.document, at)) setTapped(at);
+    change((now) => {
+      const settled = closeBox(now);
+      const { document: doc } = settled;
+      const line = lineOf(doc, at);
+      const box: Box | null = line
+        ? openLine(doc, line)
+        : at.startsWith("new:")
+          ? { at, text: "", section: "" }
+          : at === "title"
+            ? { at, text: doc.title, section: "" }
+            : null;
+      return { ...settled, box: box && { ...box, text: text ?? box.text } };
+    });
+    focusOn("box " + at);
+  }
+  const ways: Ways = {
+    review,
+    openBox,
+    showOriginal: () => setOriginal(true),
+    showEarlier: () => setEarlier(true),
+    openRecipe: () => go("/recipes/" + recipe),
+  };
+
+  function saved(made: Import) {
+    if (recipe) say(nameOf(made.document.title) + " is saved");
+    else sayHow(made);
+    // A page with another recipe stays, so that one can be checked next.
+    if ((evidence.candidates?.length ?? 0) < 2 && made.recipe_id)
+      go("/recipes/" + made.recipe_id, { replace: true });
+  }
+  function save() {
+    if (!draft) return;
+    const empty = !closeBox(draft).document.title.trim();
+    setNameless(empty);
+    if (empty) openBox("title");
+    else void review.save(saved);
+  }
+  const add = (field: Field, text: string) =>
+    changeWithUndo("Added: " + shortened(text), (now) => ({
+      ...now,
+      document: {
+        ...now.document,
+        [field]: [
+          ...now.document[field],
+          { id: "temp:" + crypto.randomUUID(), text, group: null },
+        ],
+      },
+    }));
+
+  if (!draft)
+    return (
+      <main data-ui ref={page} className="mx-auto max-w-page px-4 py-5 md:px-6">
+        <Loading words="Loading the import…" />
+      </main>
+    );
+
+  const shown = closed ? newest.document : draft.document;
+  const count = found.doubts.length + found.reasons.length;
+  const facts = [
+    shown.servings && "Serves " + shown.servings,
+    minutesText(shown.total_minutes ?? null),
+  ].filter(Boolean);
+  const reasonsAt = (place: string) =>
+    found.reasons.filter(({ code }) => reasonOf(code, newest).place === place);
+  const showOriginal = (
+    <Button
+      aria-expanded={original}
+      onClick={() => setOriginal(!original)}
+      ref={shower}
+    >
+      {original ? "Hide original" : "Show original"}
+    </Button>
+  );
+
+  return (
+    <main data-ui ref={page}>
+      <Band
+        over={"New recipe " + cameFrom(newest)}
+        title={nameOf(shown.title)}
+        titleRef={title}
+        drawn
+        picture={
+          <DishDrawing words={newest.drawing} className="w-full max-w-none" />
+        }
+      >
+        {closed || newer ? (
+          <p>{facts.join(" · ")}</p>
+        ) : draft.box?.at === "title" ? (
+          <TitleBox
+            review={review}
+            problem={
+              nameless && !draft.box.text.trim()
+                ? "Give the recipe a name, then save it."
+                : ""
+            }
+            onDone={() => focusOn("change-name")}
+          />
+        ) : (
+          <div className="flex flex-wrap items-center gap-x-3">
+            {facts.length > 0 && <p>{facts.join(" · ")}</p>}
+            <Button
+              id="change-name"
+              look="link"
+              className="-ml-2"
+              onClick={() => openBox("title")}
+            >
+              Change the name
+            </Button>
+          </div>
+        )}
+        {!closed &&
+          reasonsAt("title").map((reason) => (
+            <div
+              key={reason.code}
+              className="justify-self-start rounded-xl bg-notice p-1"
+            >
+              <ReasonCheck reason={reason} ways={ways} />
+            </div>
+          ))}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          {!closed && !newer && (
+            <Button look="main" busy={busy && "Saving…"} onClick={save}>
+              Save recipe
+            </Button>
+          )}
+          {closed && newest.recipe_id && !newest.recipe_removed && (
+            <Link
+              to={"/recipes/" + newest.recipe_id}
+              className={buttonLook({ look: "main" })}
+            >
+              Open the recipe
+            </Link>
+          )}
+          {showOriginal}
+          {!closed && !newer && (
+            <p role="status">
+              {count ? (
+                <Button look="link" className="-ml-2" onClick={next}>
+                  {things(count, "thing")} to check
+                </Button>
+              ) : (
+                "Nothing left to check"
+              )}
+            </p>
+          )}
+        </div>
+        {!closed && !newer && <OpenOnes review={review} />}
+        {error && <Problem>{error}</Problem>}
+      </Band>
+      <div ref={room} />
+      <div className="mx-auto grid max-w-page gap-6 px-4 py-6 md:px-6">
+        {!review.stored && (
+          <Problem>
+            This browser could not keep your last edits. Save before you leave
+            this page.
+          </Problem>
+        )}
+        {closed && (
+          <Card
+            role="status"
+            tone={newest.state === "approved" ? "good" : "notice"}
+            className="p-4"
+          >
+            <p className="font-bold">
+              {review.late
+                ? "The recipe was saved without your last edits. Make them in the recipe itself."
+                : endedText(newest)}
+            </p>
+          </Card>
+        )}
+        <SamePage review={review} ways={ways} />
+        {!closed && !newer && reasonsAt("above").length > 0 && (
+          <div className="grid gap-1 rounded-xl bg-notice p-2">
+            {reasonsAt("above").map((reason) => (
+              <ReasonCheck key={reason.code} reason={reason} ways={ways} />
+            ))}
+          </div>
+        )}
+        <div
+          className={
+            original
+              ? "grid items-start gap-6 md:grid-cols-2 lg:grid-cols-3"
+              : "grid"
+          }
+        >
+          <div className={"grid gap-8 " + (original ? "lg:col-span-2" : "")}>
+            {newer && !closed ? (
+              <Newer review={review} />
+            ) : (
+              <div
+                className={
+                  original
+                    ? "grid gap-8 lg:grid-cols-2"
+                    : "grid gap-8 md:grid-cols-5 lg:gap-12"
+                }
+              >
+                <div className={original ? "" : "md:col-span-2"}>
+                  {closed ? (
+                    <PlainLines
+                      document={shown}
+                      field="ingredients"
+                      note={(line) =>
+                        dev && line.interpretation?.needs_review ? (
+                          <Tag>Its reading needs review</Tag>
+                        ) : null
+                      }
+                    />
+                  ) : (
+                    <EditedLines
+                      field="ingredients"
+                      ways={ways}
+                      dev={dev}
+                      focusOn={focusOn}
+                    />
+                  )}
+                </div>
+                <div className={original ? "" : "md:col-span-3"}>
+                  {closed ? (
+                    <PlainLines document={shown} field="steps" />
+                  ) : (
+                    <EditedLines
+                      field="steps"
+                      ways={ways}
+                      dev={dev}
+                      focusOn={focusOn}
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+            {closed && <LeftOver review={review} />}
+            {!closed && !newer && (
+              <div>
+                <Button onClick={() => setOriginal(!original)}>
+                  {original ? "Hide original" : "Show original"}
+                </Button>
+              </div>
+            )}
+          </div>
+          <Original
+            item={closed || newer ? newest : review.view}
+            tapped={tapped}
+            open={original}
+            onClose={() => {
+              setOriginal(false);
+              shower.current?.focus();
+            }}
+            returnTo={() => shower.current}
+            onAdd={closed || newer ? undefined : add}
+          />
+        </div>
+        {!closed && !newer && <Reject review={review} />}
+        {dev && <ImportTools review={review} onCheck={hear} paused={paused} />}
+      </div>
+      {evidence.recheck_of && (
+        <Earlier
+          id={evidence.recheck_of}
+          open={earlier}
+          onClose={() => setEarlier(false)}
+        />
+      )}
+    </main>
+  );
+}
