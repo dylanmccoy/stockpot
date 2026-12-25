@@ -1,4 +1,10 @@
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { held, lost, refuse } from "../fakeServer";
 import { fakeAudio } from "./audio.fixture";

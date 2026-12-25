@@ -998,10 +998,7 @@ test("a start that did arrive clears its form as soon as its timer shows", async
   setClock("12:00");
   const second = timer({ id: "t2" });
   const { calls, user } = await open({
-    [TIMERS]: inTurn(
-      lost,
-      { ...timed(4, [timer(), second]), timer_id: "t2" },
-    ),
+    [TIMERS]: inTurn(lost, { ...timed(4, [timer(), second]), timer_id: "t2" }),
     [CHECK]: inTurn(moved(timed(2, [timer()])), {
       ...progress(3, step("s1")),
       timers: [timer()],
@@ -1023,10 +1020,7 @@ test("a start that did arrive clears its form as soon as its timer shows", async
   await waitFor(() =>
     expect(screen.getAllByText("10:00 left")).toHaveLength(2),
   );
-  expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([
-    [1, 3],
-    2,
-  ]);
+  expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([[1, 3], 2]);
 });
 
 test("an unanswered timer action is repeated unchanged, unless the timer moved", async () => {
