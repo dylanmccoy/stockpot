@@ -2,7 +2,7 @@
 
 [Planning index](../README.md) · [Dependency graph](dependency-graph.html) · [Parallel plan](parallel-plan.md) · [Implementation](../implementation.md) · [Testing](../testing.md) · [Acceptance criteria](../acceptance.md) · [Decisions and gaps](../followups.md)
 
-At `origin/main` `5ad0f59`, **112 of 150 tickets merged**. None is in progress, 31 tickets are planned and seven are deferred. **[B11B](B11B.md), [B05](B05.md), [B10B](B10B.md), [B11A](B11A.md), [U04B](U04B.md), [U05A](U05A.md) and [U17A](U17A.md) are ready.**
+At `origin/main` `343c9c1`, **113 of 150 tickets merged**. None is in progress, 30 tickets are planned and seven are deferred. **[B11B](B11B.md), [B05](B05.md), [B11A](B11A.md), [U04B](U04B.md), [U05A](U05A.md) and [U17A](U17A.md) are ready.**
 
 Merged records a landed PR or merge commit. Check the linked handoffs for unfinished acceptance, including [P07 limitations](P07.md#limitations). `E02A` merge `056b8b7` added legacy/v1 coverage only (`frontend/src/pages/` and `frontend/e2e/`); platform slices [E02A1](E02A1.md) to [E02A4](E02A4.md) have since merged. Ready means all direct prerequisites merged. Deferred rows require their individual triggers. On merge the [ticket sync](../testing.md#after-a-merge) updates the ticket header, its row, the snapshot SHA, the counts, the ready list and the [graph data](dependency-graph.html).
 
@@ -211,7 +211,7 @@ Dylan approved these on 2026-12-23. They rebuild every screen, and add the work 
 | [U03B — Settings and dev mode](U03B.md) | U03A, B01 | Merged · #409 · `591dfa6` |
 | [U16 — Foods](U16.md) | U03A | Merged · #410 · `376ebc6` |
 | [B05 — Suggest a diagram after each new recipe](B05.md) | B03B, B04 | Planned |
-| [B10B — Take Done back](B10B.md) | B10A | Planned |
+| [B10B — Take Done back](B10B.md) | B10A | Merged · #419 · `343c9c1` |
 | [B11A — Dinner ideas](B11A.md) | B02, B09, B10A, H06 | Planned |
 | [U04B — The recipe list](U04B.md) | U03B, U04A, B04, B09 | Planned |
 | [U05A — The recipe page](U05A.md) | U03B, U04A, B02, B06, B09, B10A, H05, H08 | Planned |
