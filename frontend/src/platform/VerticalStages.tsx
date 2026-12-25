@@ -22,7 +22,7 @@ export function VerticalStages(props: EngineeringReadingProps) {
   const { document, rowOrder, scope, tools = true } = props;
   const r = useEngineeringRenderer(props);
   if (!r.graph?.complete || !r.layout) return null;
-  const lanes = lanesOf(document, rowOrder);
+  const lanes = lanesOf(document, rowOrder, scope?.before);
   const { places, joins, deepest } = placesOf(lanes);
   const names = laneNames(
     document,

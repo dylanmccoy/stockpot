@@ -263,6 +263,48 @@ test("what the plan changes", async () => {
   );
 });
 
+test("a share of a food that the plan only estimates", async () => {
+  const plan = eight();
+  const [butter] = plan.requirements;
+  Object.assign(butter, { display: "150 g", food: "oil", estimated: true });
+  butter.selection = {
+    ...butter.selection,
+    ...{ substitute: "oil", substitution_factor: "3/4" },
+  };
+  server.plan = plan;
+  await open("chef", { recipe: pasta() });
+  expect(step("Toss")).toHaveTextContent(
+    "Plan: 45 g of approximately 150 g oil (substitute)",
+  );
+});
+
+test("a conflict shows after “…” is closed", async () => {
+  let answer!: (reason: unknown) => void;
+  server.answer = (path, method) =>
+    method === "PUT" && path.startsWith("/preferences/diagram-layout")
+      ? new Promise((_, reject) => (answer = reject))
+      : undefined;
+  const { user } = await open("chef");
+  await user.click(await options());
+  const press = (name: string) =>
+    user.click(within(diagram()).getByRole("button", { name }));
+  await press("Adjust layout");
+  await press("Move branch Simmer up");
+  await press("Save layout");
+  await user.click(await options());
+  const detail = { code: "layout_changed", message: "Layout changed" };
+  await act(async () => answer(new RequestError("Changed", 409, detail)));
+  expect(within(diagram()).getByRole("alert")).toHaveTextContent(
+    "Your layout was saved elsewhere. Your arrangement is kept here.",
+  );
+  expect(buttons()).toEqual([
+    ...["Diagram options", "Load the saved layout", "Save mine instead"],
+  ]);
+  // It says so once, also where the arrangement is open.
+  await user.click(await options());
+  expect(within(diagram()).getAllByRole("alert")).toHaveLength(1);
+});
+
 test("a late reply for another recipe", async () => {
   let answer!: (reply: object) => void;
   server.answer = (path) =>

@@ -122,18 +122,22 @@ function LineTaken({
   action,
   input,
   position,
+  alone,
 }: Drawn & {
   line: Line;
   action: EngineeringAction;
   input: EngineeringInput;
   position: number;
+  /** Nothing else on the page says more about the line. */
+  alone: boolean;
 }) {
   if (props.lineAt) {
     const share = r.shareOf(action, input, position);
     const { added, notes } = props.lineAt(line);
     // A share of another food is measured in that food.
+    const changes = props.notes?.get(line.id!) ?? [];
     const swapped =
-      !!share?.amount && !!props.notes?.get(line.id!)?.some(({ food }) => food);
+      !!share?.amount && changes.length === 1 && !!changes[0].food;
     return (
       <>
         <LineWords
@@ -153,17 +157,19 @@ function LineTaken({
         ))}
         {notes.map((text) => (
           <Note key={text}>
-            {swapped ? `${share.amount} of ${text}` : text}
+            {swapped
+              ? `${share.amount} of ${text.replace(/^Approximately/, "approximately")}`
+              : text}
           </Note>
         ))}
       </>
     );
   }
-  // The planned amount stands beside the words of the recipe.
-  const note =
-    (line.interpretation?.requirements.length ?? 0) > 1
-      ? undefined
-      : props.notes?.get(line.id!)?.[0];
+  // The planned amount stands beside the words of the recipe. A line of several foods has a note
+  // for each, which its row or the list below has already unless the step is all there is.
+  const all = props.notes?.get(line.id!) ?? [];
+  const several = (line.interpretation?.requirements.length ?? 0) > 1;
+  const note = several ? undefined : all[0];
   const amount = r.displayQty(
     r.amount(action, input, position),
     line.text,
@@ -179,6 +185,36 @@ function LineTaken({
       )}
       <LineWords {...{ r, props, line }} />
       {note && <Note>{note.text}</Note>}
+      {alone &&
+        several &&
+        all.map(({ text }) => <Note key={text}>{text}</Note>)}
+      {alone && <Stock {...{ props, line }} />}
+    </>
+  );
+}
+
+/** What stock covers of a line, while the reader asks for it. */
+const Stock = ({ props, line }: { props: Drawn["props"]; line: Line }) =>
+  props.scope?.stock
+    ?.get(line.id!)
+    ?.map((text, i) => <StockLine key={i} words={text} />);
+
+/** What the servings add to the words of a line, and what the cook's plan changes. */
+function Changes({ props, line }: { props: Drawn["props"]; line: Line }) {
+  const { added, notes } = props.lineAt?.(line) ?? {
+    added: [],
+    notes: (props.notes?.get(line.id!) ?? []).map(({ text }) => text),
+  };
+  return (
+    <>
+      {added.map((text) => (
+        <span key={text} className="block text-sm font-semibold">
+          {text}
+        </span>
+      ))}
+      {notes.map((text) => (
+        <Note key={text}>{text}</Note>
+      ))}
     </>
   );
 }
@@ -260,7 +296,10 @@ function needsOf(
         <>
           <div className={BESIDE}>
             <span>
-              <LineTaken {...{ r, props, line, action, input, position }} />
+              <LineTaken
+                {...{ r, props, line, action, input, position }}
+                alone={!tools && !inTable}
+              />
             </span>
             {tools && (
               <Chip
@@ -287,7 +326,8 @@ function needsOf(
       need(
         "after:" + id,
         `After ${r.labelOf(id, action.id)}${step(id)}`,
-        told(id),
+        // The rows of a table lead from step to step only where food does.
+        inTable ? "apart" : told(id),
       ),
     );
   const remarks = (props.scope?.remarks.get(action.id) ?? []).map((text, i) =>
@@ -458,31 +498,16 @@ export function RowHeader({
   props,
   row,
 }: Drawn & { row: Layout["rows"][number] }) {
-  const { document: doc, scope, tools = true } = props;
+  const { document: doc, tools = true } = props;
   const ownerOf = (id: string) =>
     r.ownerOf(id) && <span className="block text-sm">{r.ownerOf(id)}</span>;
-  const about = (line: Line) => {
-    const { added, notes } = props.lineAt?.(line) ?? {
-      added: [],
-      notes: (props.notes?.get(line.id!) ?? []).map(({ text }) => text),
-    };
-    return (
-      <>
-        {ownerOf(line.id!)}
-        {scope?.stock?.get(line.id!)?.map((text, i) => (
-          <StockLine key={i} words={text} />
-        ))}
-        {added.map((text) => (
-          <span key={text} className="block text-sm font-semibold">
-            {text}
-          </span>
-        ))}
-        {notes.map((text) => (
-          <Note key={text}>{text}</Note>
-        ))}
-      </>
-    );
-  };
+  const about = (line: Line) => (
+    <>
+      {ownerOf(line.id!)}
+      <Stock {...{ props, line }} />
+      <Changes {...{ props, line }} />
+    </>
+  );
   const trace = (line: Line, press: (id: string) => void) =>
     tools && (
       <Chip
@@ -607,12 +632,8 @@ export function NotDrawn({ r, props }: Drawn) {
                 {r.ownerOf(line.id!) && (
                   <span className="block text-sm">{r.ownerOf(line.id!)}</span>
                 )}
-                {(
-                  props.lineAt?.(line).notes ??
-                  props.notes?.get(line.id!)?.map(({ text }) => text)
-                )?.map((text) => (
-                  <Note key={text}>{text}</Note>
-                ))}
+                {props.tools === false && <Stock {...{ props, line }} />}
+                <Changes {...{ props, line }} />
               </li>
             ))}
           </ul>

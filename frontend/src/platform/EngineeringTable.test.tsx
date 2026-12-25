@@ -2,6 +2,7 @@ import { pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Document, EngineeringAction } from "./api";
+import { shaped } from "./lanes.fixture";
 import { EngineeringTable, type PlanNote } from "./EngineeringTable";
 import { VerticalStages } from "./VerticalStages";
 
@@ -773,4 +774,23 @@ test("saved widths size their stage's header and cells, but never paper", () => 
   expect(widthOf(header("Phase 1"))).toBe("");
   rerender(<EngineeringTable document={pancakes()} widths={widths} print />);
   expect(container.querySelector("[style], [data-sized]")).toBeNull();
+});
+
+test("a cell says which step to wait for when no food comes from it", () => {
+  render(
+    <EngineeringTable
+      document={shaped("Cake", [
+        { label: "Preheat the oven" },
+        { label: "Mix", lines: ["200 g flour"] },
+        { label: "Bake", takes: [2], after: [1] },
+      ])}
+      tools={false}
+    />,
+  );
+  const bake = within(screen.getByRole("article", { name: "Bake" }));
+  expect(bake.getByText("After Preheat the oven (step 1)")).not.toHaveClass(
+    "sr-only",
+  );
+  // The row of the flour leads from Mix to Bake.
+  expect(bake.getByText("Result 2 from Mix (step 2)")).toHaveClass("sr-only");
 });

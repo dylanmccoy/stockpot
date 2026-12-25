@@ -1,7 +1,7 @@
 import { alice, pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
-import type { Document, EngineeringAction } from "./api";
+import type { Document, EngineeringAction, Line } from "./api";
 import { curry, shaped } from "./lanes.fixture";
 import { VerticalStages } from "./VerticalStages";
 
@@ -540,4 +540,44 @@ test("nothing is left out", () => {
   expect(screen.getByRole("region", { name: "Other steps" })).toHaveTextContent(
     "Heat the oil.",
   );
+});
+
+test("what is said about a line shows without the tools too", () => {
+  const recipe = curry();
+  const [salt] = recipe.engineering!.actions[0].inputs;
+  recipe.ingredients.find(({ id }) => id === salt.source_id)!.interpretation = {
+    requirements: ["salt", "pepper"].map((food) => ({
+      choices: [{ food }],
+    })),
+  } as never;
+  recipe.ingredients.push({ id: "saffron", text: "a pinch of saffron" });
+  const shown = {
+    document: recipe,
+    notes: new Map([
+      [
+        salt.source_id,
+        [{ text: "Omitted pepper", omitted: true, factor: "1" }],
+      ],
+    ]),
+  };
+  const scope = {
+    ...{ owners: new Map(), scales: new Map(), points: new Set<string>() },
+    remarks: new Map(),
+    stock: new Map([[salt.source_id, ["Have 2 kg"]]]),
+  };
+  const { rerender } = render(
+    <VerticalStages {...shown} scope={scope} tools={false} />,
+  );
+  expect(closed("Season")).toContain("Plan: Omitted pepper");
+  expect(closed("Season")).toContain("Have 2 kg");
+
+  const lineAt = (line: Line) => ({
+    parts: [{ text: line.text }],
+    added: line.id === "saffron" ? ["For 8 servings: 2 pinches"] : [],
+    notes: [],
+  });
+  rerender(<VerticalStages {...shown} lineAt={lineAt} tools={false} />);
+  expect(
+    screen.getByRole("region", { name: "Not used in a step" }),
+  ).toHaveTextContent("a pinch of saffronFor 8 servings: 2 pinches");
 });

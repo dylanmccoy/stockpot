@@ -2,6 +2,8 @@ import { expect, test } from "vitest";
 import type { Document } from "./api";
 import { curry, shaped } from "./lanes.fixture";
 import { laneNames, lanesOf, placesOf, type Lane } from "./lanes";
+import { combineMeal } from "./mealGraph";
+import { dishOf, planOf, recipeOf } from "./mealGraph.fixture";
 import { alice, pancakes } from "./placements.fixture";
 
 const number = (id: string) => Number(id.slice(1));
@@ -241,4 +243,57 @@ test("a branch is set aside only while another goes on", () => {
   expect(waiting(shaped("Bake", [{}, {}, { takes: [2], after: [1] }]))).toEqual(
     [],
   );
+});
+
+test("a dish without a diagram keeps its place in the meal", () => {
+  const steak = recipeOf("Steak", { beef: "1 lb beef" }, ["Sear", "Rest"]);
+  const salad = recipeOf(
+    "Salad",
+    { leaf: "1 head lettuce" },
+    ["Toss"],
+    [],
+    false,
+  );
+  const read = (...dishes: Document[]) => {
+    const { document, scope } = combineMeal(
+      planOf(dishes.map((each, i) => dishOf("d" + i, each))),
+      {},
+      { by: "dish", serve: true },
+    );
+    const label = (id: string) =>
+      document.engineering!.actions.find((each) => each.id === id)!.label;
+    return lanesOf(document, [], scope.before).order.map(label);
+  };
+  const written = "Follow the written method";
+  expect(read(steak, salad)).toEqual([
+    "Sear",
+    "Rest",
+    written,
+    "Serving point",
+  ]);
+  expect(read(salad, steak)).toEqual([
+    written,
+    "Sear",
+    "Rest",
+    "Serving point",
+  ]);
+});
+
+test("a branch moves past one that shares its first ingredient", () => {
+  const recipe = shaped("Two sauces", [
+    { lines: ["100 g butter", "1 onion"] },
+    { lines: ["1 clove garlic"] },
+    { takes: [1, 2] },
+  ]);
+  const [butter, onion, garlic] = recipe.ingredients.map(({ id }) => id!);
+  recipe.engineering!.actions[1].inputs.push({
+    source: "ingredient",
+    source_id: butter,
+  });
+  const first = (rows: string[]) =>
+    lanesOf(recipe, rows)
+      .laneOf.get("a3")!
+      .from.map((lane) => lane.steps[0]);
+  expect(first([butter, onion, garlic])).toEqual(["a1", "a2"]);
+  expect(first([butter, garlic, onion])).toEqual(["a2", "a1"]);
 });

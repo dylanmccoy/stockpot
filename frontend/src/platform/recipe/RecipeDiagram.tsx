@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Line, Recipe } from "../api";
 import type { Selection } from "../diagram";
-import { DiagramLayout, LayoutNotice } from "../DiagramLayout";
+import { DiagramLayout, LayoutConflict, LayoutNotice } from "../DiagramLayout";
 import {
   GroupSwitch,
   LayoutSwitch,
@@ -148,12 +148,17 @@ export function RecipeDiagram({
         </LayoutSwitch>
       )}
       <LayoutNotice layout={arrangement} />
-      {open && adjusting && !kitchen && (
+      {open && adjusting && !kitchen ? (
         <DiagramLayout
           document={document}
           layout={arrangement}
           onRecipeRefresh={onRefresh}
         />
+      ) : (
+        // A save can meet someone else's after its controls are put away.
+        !kitchen && (
+          <LayoutConflict layout={arrangement} onRecipeRefresh={onRefresh} />
+        )
       )}
       {open && <GroupSwitch document={document} reading={own} />}
       <TraceStatus document={document} reading={own} />

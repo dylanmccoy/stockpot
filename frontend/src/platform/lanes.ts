@@ -42,6 +42,7 @@ export type Lanes = ReturnType<typeof lanesOf>;
 function readingOrder(
   { steps, engineering }: Document,
   parents: Map<string, string[]>,
+  before: Map<string, number> | undefined,
 ): string[] {
   const place = new Map(steps.map((step, i) => [step.id, i]));
   const left = [...engineering!.actions];
@@ -49,7 +50,7 @@ function readingOrder(
   const key = (action: EngineeringAction): number =>
     place.get(action.step_id) ??
     Math.max(
-      -1,
+      (before?.get(action.id) ?? 0) - 1,
       ...parents
         .get(action.id)!
         .map((id) => engineering!.actions.find((a) => a.id === id)!)
@@ -84,15 +85,22 @@ const takes = (later: EngineeringAction, earlier: EngineeringAction) =>
       earlier.outputs.some((output) => output.id === input.source_id),
   );
 
-/** The branches of a finished diagram. `rowOrder` is the reader's own order of the rows. */
-export function lanesOf(document: Document, rowOrder: string[] = []) {
+/**
+ * The branches of a finished diagram. `rowOrder` is the reader's own order of the rows, and `before`
+ * says how many steps come before an action that has no step of its own.
+ */
+export function lanesOf(
+  document: Document,
+  rowOrder: string[] = [],
+  before?: Map<string, number>,
+) {
   const graph = document.engineering!;
   const byId = new Map(graph.actions.map((action) => [action.id, action]));
   const analysis = analyzeGraph(
     graph,
     document.ingredients.flatMap(({ id }) => id ?? []),
   );
-  const order = readingOrder(document, analysis.parents);
+  const order = readingOrder(document, analysis.parents, before);
   const at = new Map(order.map((id, i) => [id, i]));
   /** What a step needs, apart from what would close a loop. */
   const needs = new Map(
@@ -102,18 +110,18 @@ export function lanesOf(document: Document, rowOrder: string[] = []) {
     ]),
   );
   /** Everything a step needs, also through others. */
-  const before = new Map<string, Set<string>>();
+  const earlier = new Map<string, Set<string>>();
   for (const id of order)
-    before.set(
+    earlier.set(
       id,
-      new Set(needs.get(id)!.flatMap((need) => [need, ...before.get(need)!])),
+      new Set(needs.get(id)!.flatMap((need) => [need, ...earlier.get(need)!])),
     );
   /** The step where the branch of each step goes on. */
   const next = new Map<string, string>();
   for (const id of order) {
     const later = order.filter((other) => needs.get(other)!.includes(id));
     const direct = later.filter(
-      (other) => !later.some((each) => before.get(other)!.has(each)),
+      (other) => !later.some((each) => earlier.get(other)!.has(each)),
     );
     const to =
       direct.find((other) => takes(byId.get(other)!, byId.get(id)!)) ??
@@ -137,22 +145,30 @@ export function lanesOf(document: Document, rowOrder: string[] = []) {
       }
   }
 
-  const rank = (lane: Lane): number => {
+  /** The rows of a branch, topmost first. */
+  const rowsOf = (lane: Lane): number[] => {
     const last = lane.steps[lane.steps.length - 1];
     const rows = [
       ...analysis.used.get(last)!,
-      ...[last, ...before.get(last)!].flatMap(
+      ...[last, ...earlier.get(last)!].flatMap(
         (id) => analysis.laneOf.get(id) ?? [],
       ),
     ].map((id) => rowOrder.indexOf(id));
-    return Math.min(...rows.map((row) => (row < 0 ? rowOrder.length : row)));
+    return [...new Set(rows)]
+      .map((row) => (row < 0 ? rowOrder.length : row))
+      .sort((a, b) => a - b);
+  };
+  /** By the topmost row, or by the first one that differs when they share an ingredient. */
+  const byRow = (a: Lane, b: Lane) => {
+    const [left, right] = [rowsOf(a), rowsOf(b)];
+    const i = left.findIndex((row, n) => row !== right[n]);
+    return i < 0 ? left.length - right.length : left[i] - (right[i] ?? -1);
   };
   const start = (lane: Lane): number =>
     Math.min(at.get(lane.steps[0])!, ...lane.from.map(start));
   const arrange = (some: Lane[]) =>
     some.sort(
-      (a, b) =>
-        (rowOrder.length ? rank(a) - rank(b) : 0) || start(a) - start(b),
+      (a, b) => (rowOrder.length ? byRow(a, b) : 0) || start(a) - start(b),
     );
   for (const lane of lanes) arrange(lane.from);
   const ends = arrange(lanes.filter((lane) => !lane.into));

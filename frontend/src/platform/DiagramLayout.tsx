@@ -69,6 +69,39 @@ export function LayoutNotice({ layout }: { layout: DiagramLayoutState }) {
   );
 }
 
+/** What to do when someone else changed the layout or the recipe, beside the controls or alone. */
+export function LayoutConflict({
+  layout,
+  onRecipeRefresh,
+}: {
+  layout: DiagramLayoutState;
+  onRecipeRefresh?: () => void;
+}) {
+  if (layout.conflict === "layout")
+    return (
+      <div role="alert" className="grid justify-items-start gap-2">
+        <p>Your layout was saved elsewhere. Your arrangement is kept here.</p>
+        <Button onClick={() => void layout.loadSaved()}>
+          Load the saved layout
+        </Button>
+        <Button disabled={layout.busy} onClick={layout.save}>
+          Save mine instead
+        </Button>
+      </div>
+    );
+  if (layout.conflict === "recipe")
+    return (
+      <div role="alert" className="grid justify-items-start gap-2">
+        <p>
+          This recipe changed. Your arrangement is kept. Reload the recipe, then
+          save again.
+        </p>
+        <Button onClick={onRecipeRefresh}>Reload recipe</Button>
+      </div>
+    );
+  return null;
+}
+
 function WidthField({
   stage,
   width,
@@ -223,28 +256,7 @@ export function DiagramLayout({
           </div>
           {layout.refusal && <Problem>{layout.refusal}</Problem>}
           {layout.dropped.length > 0 && <p>{droppedText(layout)}</p>}
-          {layout.conflict === "layout" && (
-            <div role="alert" className="grid justify-items-start gap-2">
-              <p>
-                Your layout was saved elsewhere. Your arrangement is kept here.
-              </p>
-              <Button onClick={() => void layout.loadSaved()}>
-                Load the saved layout
-              </Button>
-              <Button disabled={layout.busy} onClick={layout.save}>
-                Save mine instead
-              </Button>
-            </div>
-          )}
-          {layout.conflict === "recipe" && (
-            <div role="alert" className="grid justify-items-start gap-2">
-              <p>
-                This recipe changed. Your arrangement is kept. Reload the
-                recipe, then save again.
-              </p>
-              <Button onClick={onRecipeRefresh}>Reload recipe</Button>
-            </div>
-          )}
+          <LayoutConflict {...{ layout, onRecipeRefresh }} />
           <div className="flex flex-wrap gap-2">
             <Button disabled={layout.busy || unchanged} onClick={layout.save}>
               Save layout

@@ -192,6 +192,8 @@ export type ReadingScope = {
   scales: Map<string, string | null>;
   /** Actions that only show where work meets. No recipe gives them a time or a step. */
   points: Set<string>;
+  /** How many steps of the meal come before a recipe that is told in words. By its point. */
+  before?: Map<string, number>;
   /** Sentences to show under an action. */
   remarks: Map<string, string[]>;
   /** What the plan changes in the foods a step names, by step. */
