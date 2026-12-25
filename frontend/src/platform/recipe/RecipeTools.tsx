@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { Recipe } from "../api";
-import { ImageOrigin } from "../ImageReview";
+import { ImageOrigin } from "../images/ImageOrigin";
 import type { InterchangeFormat } from "../InterchangePanel";
 import { MeasurementPanel } from "../MeasurementPanel";
 import { useMode } from "../mode";

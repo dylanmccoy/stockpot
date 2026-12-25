@@ -42,6 +42,11 @@ export type DraftKind<Saved, Value> = {
   /** What a save keeps of the value. The rest is about the screen. Without it all is kept. */
   kept?: (value: Value) => unknown;
   /**
+   * The value is kept or replaced as a whole. So beside a newer version it is something to choose
+   * even if it was saved before, and this tab keeps it.
+   */
+  whole?: boolean;
+  /**
    * The screen completes each value before it is sent. So when a repeated save is refused, `save`
    * rethrows that and does not send the later edits by itself.
    */
@@ -108,6 +113,7 @@ export function dropConfirmed(scope: string, revision: string, id: string) {
  *   onto it or `start` takes it. Both give up on a save that is still unconfirmed.
  * - `spent` says another request has used the draft as it read then. This tab's copy goes,
  *   unless a later edit changed it, on this screen or on one opened since.
+ * - `touched` tells whether the draft holds an edit that a save would keep.
  * - `discard` drops the draft and this tab's copy. `close` only leaves it.
  *
  * What a refusal means is the screen's business: `save` rethrows it.
@@ -138,8 +144,8 @@ export function useRecoverableDraft<Saved, Value>(
       const next = { ...before, ...change };
       if (next.scope !== before.scope || next.revision !== before.revision)
         drop(before);
-      const { value, base, pending } = next;
-      if (!pending && sameValue(value, base)) {
+      const { value, base, pending, latest } = next;
+      if (!pending && !(latest && of().whole) && sameValue(value, base)) {
         drop(next);
         next.stored = true;
       } else
@@ -201,9 +207,15 @@ export function useRecoverableDraft<Saved, Value>(
       !sameValue(part(prepared(now.current!)), part(sent)) &&
       !sameValue(adopted(saved, sent), of().value(saved));
 
+    /** Whether a save would keep the same of the draft as of `value`. */
+    const keepsSame = (draft: Open, value: Value) => {
+      const all = (each: Value) =>
+        of().kept ? part(prepared({ ...draft, value: each })) : each;
+      return sameValue(all(draft.value), all(value));
+    };
     /** Whether the draft already reads as `record` does, so there is nothing to choose. */
     const says = (record: Saved) =>
-      sameValue(now.current?.value, of().value(record));
+      !!now.current && keepsSame(now.current, of().value(record));
 
     /** Settles a save whose reply was lost, when the record has moved since. */
     async function confirm(draft: Open, pending: PendingSave<Value>) {
@@ -243,7 +255,11 @@ export function useRecoverableDraft<Saved, Value>(
       const known = kept && value !== undefined && base !== undefined;
       const moved = !!kept && kept.revision !== draft.revision;
       // The record caught up with the copy, so there is nothing left to choose.
-      const done = moved && !pending && sameValue(value, draft.value);
+      const done =
+        moved &&
+        !pending &&
+        known &&
+        keepsSame({ ...draft, value }, draft.value);
       if (!known || done) {
         if (done) removePrivateDraft(draft.scope, kept.revision);
         set(draft);
@@ -329,6 +345,12 @@ export function useRecoverableDraft<Saved, Value>(
       change: (value: Value) => update({ value }),
       review: (record: Saved) => update({ latest: { record } }),
       unsent: () => update({ pending: null }),
+      touched() {
+        const draft = now.current;
+        if (!draft) return false;
+        const kept = (value: Value) => part(prepared({ ...draft, value }));
+        return !sameValue(kept(draft.value), kept(draft.base));
+      },
       discard: () => {
         if (now.current) drop(now.current);
         set(null);

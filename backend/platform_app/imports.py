@@ -168,14 +168,17 @@ def reasons_now(engine, actor, import_id, document):
     with read_transaction(engine) as connection:
         view = read_import(connection, actor, import_id)
     if view["state"] != "review":
-        return {"review_reasons": [], "reason_lines": {}, "doubt_ids": []}
+        return {"review_reasons": [], "reason_lines": {}, "doubt_ids": [], "doubt_lines": {}}
     checked, earlier = _looked_up(engine, actor, view)
     edited = normalize(document, view["document"])
     sent = {line["id"]: own.id for field in import_doubts.FIELDS for line, own in zip(edited[field], getattr(document, field))}
     told = _reasons_of(view, edited, earlier)
     held = import_doubts.held(doubts_of(view, checked), view["original_document"], view["document"], edited)
-    return {**told, "reason_lines": {code: [sent[line] for line in lines if sent[line]] for code, lines in told["reason_lines"].items()},
-            "doubt_ids": [doubt.identity for doubt in held]}
+
+    def as_sent(found):
+        return {code: [sent[line] for line in lines if sent[line]] for code, lines in found.items()}
+    return {**told, "reason_lines": as_sent(told["reason_lines"]), "doubt_ids": [doubt.identity for doubt in held],
+            "doubt_lines": as_sent(import_doubts.doubt_lines(edited))}
 
 
 def _looked_up(engine, actor, view):
@@ -534,6 +537,7 @@ class ReasonsNow(TypedDict):
     review_reasons: list[str]
     reason_lines: dict[str, list[str]]
     doubt_ids: Annotated[list[str], Field(description="The doubts of the saved draft that still hold.")]
+    doubt_lines: Annotated[dict[str, list[str]], Field(description="The lines of this document that no step uses or that name two foods, by the rule of the doubt. It says so of every line, also of those that the saved draft lacks.")]
 
 
 def list_imports(connection, actor):
