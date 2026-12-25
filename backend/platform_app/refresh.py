@@ -109,16 +109,18 @@ def _without_ids(value):
     return value
 
 
+def _lines(document, field) -> list[dict[str, Any]]:
+    """The ingredients or steps by meaning: without IDs or automatic readings, and with the title of the group."""
+    lines_key, groups_key = LINES[field]
+    titles = {group["id"]: group["title"] for group in document.get(groups_key, [])}
+    return [{**{key: _without_ids(value) for key, value in line.items() if key != "id"}, "group": titles.get(line.get("group"))}
+            for line in map(automatic_foods.as_unread, document.get(lines_key, []))]
+
+
 def canonical(document, field):
     """Compare meaning, not identity: a group reference is its title."""
     if field in LINES:
-        lines_key, groups_key = LINES[field]
-        titles = {group["id"]: group["title"] for group in document.get(groups_key, [])}
-        return {
-            "groups": [group["title"] for group in document.get(groups_key, [])],
-            "lines": [{**_without_ids(line), "group": titles.get(line.get("group"))}
-                      for line in map(automatic_foods.as_unread, document.get(lines_key, []))],
-        }
+        return {"groups": [group["title"] for group in document.get(LINES[field][1], [])], "lines": _lines(document, field)}
     return _without_ids(document.get(FIELDS[field][0]))
 
 
@@ -176,11 +178,11 @@ def _beside(document, other, field):
     """The words of one side. A line that differs from the other side only in its details names them."""
     if field not in LINES:
         return display(document, field)
-    theirs = {}
-    for line in canonical(other, field)["lines"]:
+    theirs: dict[str, dict[str, Any]] = {}
+    for line in _lines(other, field):
         theirs.setdefault(line["text"], line)
     found = []
-    for line in canonical(document, field)["lines"]:
+    for line in _lines(document, field):
         details = list(_details(line, theirs[line["text"]])) if line["text"] in theirs else []
         found.append(f"{line['text']} ({', '.join(details)})" if details else line["text"])
     return found
