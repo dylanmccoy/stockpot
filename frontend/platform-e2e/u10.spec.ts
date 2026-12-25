@@ -54,13 +54,15 @@ const atStep = (page: Page, step: number) =>
 const servings = (page: Page, words: string) =>
   expect(page.getByRole("status").filter({ hasText: words })).toBeVisible();
 /** Just after it was a running timer, Stop does nothing. */
-const stopRice = (page: Page, then?: string) =>
-  expect(async () => {
-    const stop = button(bar(page), "Stop Rice");
+const stopRice = async (page: Page, then?: string) => {
+  const stop = button(bar(page), "Stop Rice");
+  await expect(stop).toBeVisible();
+  await expect(async () => {
     if (await stop.count()) await stop.click();
     if (then) await expect(bar(page)).toContainText(then, { timeout: 500 });
     else await expect(stop).toHaveCount(0, { timeout: 500 });
   }).toPass();
+};
 const QUESTION = /No answer came, so your last press may not have arrived/;
 
 const open = async (page: Page, { id }: { id: string }) => {
@@ -151,8 +153,14 @@ async function fakeAudio(page: Page, { press = false } = {}) {
   await page.addInitScript((waits) => {
     const audio = { tones: 0, allowed: !waits };
     Object.assign(window, { audio });
-    for (const type of ["pointerup", "keydown"])
-      window.addEventListener(type, () => (audio.allowed = true), true);
+    const allow = () => (audio.allowed = true);
+    window.addEventListener("pointerup", allow, true);
+    // Reaching the button with Tab leaves it there to press.
+    window.addEventListener(
+      "keydown",
+      ({ key }) => key !== "Tab" && allow(),
+      true,
+    );
     const node = () => ({
       connect: (next: unknown) => next,
       frequency: { value: 0 },
@@ -882,8 +890,9 @@ async function journey(page: Page, act: (control: Locator) => Promise<void>) {
   await recipeLoaded(page);
   await act(button(bar(page), "Tap to turn on sound"));
   await expect(button(bar(page), "Tap to turn on sound")).toHaveCount(0);
+  const stop = button(bar(page), "Stop Rice");
+  await expect(stop).toBeVisible();
   await expect(async () => {
-    const stop = button(bar(page), "Stop Rice");
     if (await stop.count()) await act(stop);
     await expect(stop).toHaveCount(0, { timeout: 500 });
   }).toPass();

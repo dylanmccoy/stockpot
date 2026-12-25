@@ -74,6 +74,8 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   });
   const revised = await changes(page);
 
+  // The other device does not know of it yet when its cook checks something.
+  await other.route("**/api/cook-sessions", (route) => route.abort());
   await box(page, melt).focus();
   await page.keyboard.press("Space");
   await expect(button(page, "Dish 1: Mash · 1 of 3 checked")).toBeVisible();
@@ -89,6 +91,7 @@ test("two devices cook one dinner by keyboard, and the losing check is applied a
   await expect(box(other, melt)).toBeChecked();
   await expect(box(other, rest)).not.toBeChecked();
   await other.screenshot({ path: "shots/e07a/conflict.png", fullPage: true });
+  await other.unroute("**/api/cook-sessions");
   await other.reload();
   await resume(other);
   await expect(conflict).toContainText("Check “Let it rest.” in Dish 1: Mash");
