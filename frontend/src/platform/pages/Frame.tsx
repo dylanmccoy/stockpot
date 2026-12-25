@@ -161,8 +161,8 @@ export function Frame({ children }: { children: ReactNode }) {
       <div
         ref={bottom}
         data-stays
-        // With large text the timers give way first, because they scroll.
-        className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col print:hidden"
+        // With large text the timers give way first, because they scroll. The menu always stays.
+        className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col justify-end print:hidden"
       >
         <div id={BELOW} className="shrink-0" />
         <CookBar />

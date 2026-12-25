@@ -576,6 +576,13 @@ test.describe("on a phone", () => {
       await tap(tick(page, "3 lemons"));
       await inOrder(inStock(page), bar(page), menu);
       expect((await box(bar(page))).height).toBeGreaterThan(44);
+      // The bar can have less room now, and still shows the last timer, which has ended.
+      const stop = button(bar(page), "Stop Cook onion");
+      await expect(stop).toBeInViewport({ ratio: 0.9 });
+      await page.setViewportSize({ ...SCREENS.phone, height: 568 });
+      await expect(menu).toBeInViewport({ ratio: 1 });
+      await page.setViewportSize(SCREENS.phone);
+      await expect(stop).toBeInViewport({ ratio: 0.9 });
       await tap(tick(page, "2 limes"));
       await tap(inStock(page));
       const message = said(page, "Bought 2 things");

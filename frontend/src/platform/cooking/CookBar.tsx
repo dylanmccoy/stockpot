@@ -70,12 +70,21 @@ function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
   const row = useFocusLost<HTMLLIElement>(keepFocus);
   useLayoutEffect(() => {
     // Only the bar scrolls. The page stays where the cook reads.
-    const bar = row.current?.closest("[data-cook-bar]");
-    if (!ended || !row.current || !bar) return;
-    const at = row.current.getBoundingClientRect();
-    const box = bar.getBoundingClientRect();
-    if (at.top < box.top || at.bottom > box.bottom)
-      bar.scrollTop += at.top - box.top;
+    const chip = row.current;
+    const bar = chip?.closest("[data-cook-bar]");
+    if (!ended || !chip || !bar) return;
+    const show = () => {
+      const at = chip.getBoundingClientRect();
+      const box = bar.getBoundingClientRect();
+      if (at.top < box.top || at.bottom > box.bottom)
+        bar.scrollTop += at.top - box.top;
+    };
+    show();
+    // Another button at the bottom of the page can leave the bar less room.
+    if (typeof ResizeObserver === "undefined") return;
+    const resized = new ResizeObserver(show);
+    resized.observe(bar);
+    return () => resized.disconnect();
   }, [ended, row]);
 
   return (
@@ -263,7 +272,7 @@ export function CookBar() {
       data-cook-bar
       tabIndex={-1}
       aria-label="Cooking now"
-      className="relative max-h-[50dvh] overflow-y-auto overscroll-contain border-t border-bar-edge bg-bar px-3 py-1 text-on-bar md:px-10"
+      className="relative max-h-[50dvh] min-h-12 overflow-y-auto overscroll-contain border-t border-bar-edge bg-bar px-3 py-1 text-on-bar md:px-10"
     >
       {old && (
         <p role="status" className="py-1 text-sm">
