@@ -769,7 +769,7 @@ def test_decision_table(kind, reading, uncertain, needed):
     assert found["needs_decision"] is needed
 
 
-# The same cases as "the parts … read as one line" in RecognitionPanel.test.tsx.
+# The same cases as "the parts … read as one line" in PageReading.test.tsx.
 @pytest.mark.parametrize(("words", "line"), [
     (["Simmer for", "35 minutes", ", then drain."], "Simmer for 35 minutes, then drain."),
     (["soften the leeks for", "12 minutes", "."], "soften the leeks for 12 minutes."),
