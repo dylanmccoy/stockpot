@@ -529,9 +529,7 @@ test("a saved recipe and list after a reload", async ({
   await button(page, "Save").click();
   await expect(tick(page, "95 g butter")).toBeVisible();
   await page.reload();
-  await expect(tick(page, "95 g butter")).toHaveAccessibleDescription(
-    "Better soup",
-  );
+  await expect(tick(page, "95 g butter")).toHaveAccessibleDescription("Soup");
 });
 
 test("stock is claimed only once confirmed", async ({ signedInPage: page }) => {

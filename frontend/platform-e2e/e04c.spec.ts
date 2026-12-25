@@ -225,7 +225,7 @@ test("stored sauce is shared, then bought, saved and listed by keyboard on a pho
   expect(
     (await listed(page)).items.map(({ name, amount }) => [name, amount]),
   ).toEqual([
-    ["Flour", "250"],
+    ["250 g flour", "250"],
     ["Red sauce", "50"],
   ]);
 

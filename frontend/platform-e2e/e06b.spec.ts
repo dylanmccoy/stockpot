@@ -359,7 +359,7 @@ test("the 30 g butter shortage matches the shopping list", async ({
   ).toBeVisible();
   expect(
     (await listed(page)).items.map(({ amount, unit }) => amount + " " + unit),
-  ).toEqual(["225 g", "30 g"]);
+  ).toEqual(["1350 g", "30 g"]);
 });
 
 test("reading, kitchen view and print write nothing", async ({

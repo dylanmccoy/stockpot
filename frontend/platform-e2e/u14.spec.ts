@@ -79,7 +79,8 @@ async function loseReplies(page: Page, path: RegExp, times = 1) {
     keys.push(
       (route.request().postDataJSON() as { operation_id: string }).operation_id,
     );
-    if (keys.length > times) return route.continue();
+    // A reload can end the request first.
+    if (keys.length > times) return route.continue().catch(() => undefined);
     await route.fetch();
     await route.abort("failed");
   });
@@ -702,6 +703,8 @@ test.describe("readable, reachable and not sideways", () => {
       if (page.viewportSize()!.width < 700) expect(over).toBe(false);
       await button(page, "Close message").click();
       await expect(said(page, /^Bought/)).toHaveCount(0);
+      // High enough that the bar at the bottom covers no words behind the sheet.
+      await page.setViewportSize({ ...page.viewportSize()!, height: 1400 });
       await check();
       expect(await page.evaluate(() => document.getAnimations().length)).toBe(
         0,

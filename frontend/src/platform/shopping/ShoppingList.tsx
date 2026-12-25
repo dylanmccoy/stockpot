@@ -124,7 +124,7 @@ const CHANGES_LIST =
  */
 export function ShoppingListProvider({ children }: { children: ReactNode }) {
   const { read, write } = usePanelRequest();
-  const { looks, update: updateVisit } = useVisit();
+  const { looks } = useVisit();
   const { key: at } = useLocation();
   const online = useOnline();
   const visible = useVisible();
@@ -194,16 +194,14 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         if (since !== changes.current) continue;
         show(next);
         setProblem("");
-        updateVisit({ cutOff: false });
         resend.current();
       } catch (e) {
         if (mine !== turn.current) return;
-        if (e instanceof TypeError) updateVisit({ cutOff: true });
         setProblem(errorText(e));
       }
       return;
     }
-  }, [readList, show, updateVisit]);
+  }, [readList, show]);
 
   /** Says why something was refused, where it was pressed or else in a message. */
   const refused = useCallback((id: string, why: string) => {
