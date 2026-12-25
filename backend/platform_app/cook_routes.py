@@ -1,7 +1,7 @@
 """Cook plan, grocery creation, cook review and completed cook routes."""
 from fastapi import Depends
 
-from platform_app import cook_plan, cook_records, groceries, plan_replies
+from platform_app import cook_plan, cook_record_replies as replies, cook_records, groceries, plan_replies
 from platform_app.database import read_transaction
 
 
@@ -32,7 +32,7 @@ def install(app, authenticate, engine):
     def review_cook(recipe_id: str, payload: cook_records.Review, actor=Depends(authenticate)):
         return cook_records.review(engine, actor, recipe_id, payload)
 
-    @app.get("/api/recipes/{recipe_id}/cook-reviews")
+    @app.get("/api/recipes/{recipe_id}/cook-reviews", responses={200: {"model": replies.SingleCookReviews}})
     def pending_cook_reviews(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"cook_reviews": cook_records.pending(connection, actor, recipe_id)}
@@ -45,12 +45,12 @@ def install(app, authenticate, engine):
     def complete_cook(payload: cook_records.Complete, actor=Depends(authenticate)):
         return cook_records.complete(engine, actor, payload)
 
-    @app.get("/api/cook-records/{record_id}/proposal")
+    @app.get("/api/cook-records/{record_id}/proposal", responses={200: {"model": replies.RecipeProposal}})
     def propose_cook(record_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return cook_records.proposal(connection, actor, record_id)
 
-    @app.get("/api/recipes/{recipe_id}/cook-records")
+    @app.get("/api/recipes/{recipe_id}/cook-records", responses={200: {"model": replies.SingleCookRecords}})
     def cook_history(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"cook_records": cook_records.history(connection, actor, recipe_id)}

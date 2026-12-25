@@ -11,6 +11,7 @@ export type MenuActions = {
   onKitchen: () => void;
   /** Opens a tool below the recipe. */
   onTool: (tool: ToolName) => void;
+  onPastCooks: () => void;
   onHistory: () => void;
   onVariant: () => void;
   onArchive: () => void;
@@ -26,6 +27,7 @@ export function RecipeMenu({
   onEdit,
   onKitchen,
   onTool,
+  onPastCooks,
   onHistory,
   onVariant,
   onArchive,
@@ -63,6 +65,7 @@ export function RecipeMenu({
           How this recipe opens
         </MenuItem>
       )}
+      <MenuItem onClick={onPastCooks}>Past cooks</MenuItem>
       <MenuItem onClick={onHistory}>History</MenuItem>
       <MenuItem disabled={archived} onClick={onVariant}>
         Make a variant

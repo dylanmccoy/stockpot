@@ -12,6 +12,9 @@ export type ReadCook = Reply<"ReadCook">;
 export const pageOf = ({ id }: Pick<Cook, "id">) =>
   "/cooking/" + encodeURIComponent(id);
 
+/** Where it is finished: how it was, what ran out and what leaves stock. */
+export const finishOf = (cook: Pick<Cook, "id">) => pageOf(cook) + "/finish";
+
 const isOf = (recipeId: string) => (part: CookPart) =>
   part.recipe_id === recipeId && !part.batch_id && !part.recorded;
 
@@ -27,9 +30,10 @@ export const cookOf = (cooks: Cook[], recipeId: string) =>
 export const partOf = (cook: Cook, recipeId: string) =>
   cook.parts.find(isOf(recipeId)) ?? null;
 
+type NamedPart = Pick<CookPart, "batch_id" | "dish_id" | "title">;
 /** “Soup, 1 of 2” for the first pot of two, and “Red sauce for Pasta” for a linked batch. */
-export function partName(parts: CookPart[], part: CookPart): string {
-  const name = ({ batch_id, dish_id, title }: CookPart) => {
+export function partName(parts: NamedPart[], part: NamedPart): string {
+  const name = ({ batch_id, dish_id, title }: NamedPart) => {
     const dish = parts.find((p) => p.dish_id === dish_id && !p.batch_id);
     return batch_id && dish ? `${title} for ${dish.title}` : title;
   };

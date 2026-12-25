@@ -43,6 +43,15 @@ export function useGo() {
 }
 
 /**
+ * Opens a page for something above all pages, such as Undo in a message. Someone asked for it, so it
+ * moves them wherever they are by now.
+ */
+export function useOpen() {
+  const navigate = useNavigate();
+  return (address: string) => navigate(address);
+}
+
+/**
  * Leaves what was just removed, whichever page asked for that. It moves nobody who is on another
  * address by now.
  */
