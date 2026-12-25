@@ -328,11 +328,11 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
   const producerOf = new Map<string, string>();
   for (const a of graph?.actions ?? [])
     for (const o of a.outputs) producerOf.set(o.id, a.id);
-  const stepText = (id: string) =>
+  const writtenStep = (id: string) =>
     doc.steps.find((s) => s.id === id)?.text ?? "Missing step";
   const shownStep = (id: string) => {
     const step = doc.steps.find((s) => s.id === id);
-    return step && props.stepText ? props.stepText(step) : stepText(id);
+    return step && props.stepText ? props.stepText(step) : writtenStep(id);
   };
   const lineIndex = (id: string) =>
     doc.ingredients.findIndex((l) => l.id === id);
@@ -464,7 +464,7 @@ export function useEngineeringRenderer(props: EngineeringReadingProps) {
     const own = (a: EngineeringAction) =>
       restInstruction(a.label) ?? restInstruction(a.cue ?? "");
     const sharing = graph!.actions.filter((a) => a.step_id === action.step_id);
-    const written = restInstruction(stepText(action.step_id));
+    const written = restInstruction(writtenStep(action.step_id));
     const marked = own(action);
     if (marked)
       return { sentence: written ?? action.cue ?? marked, isRest: true };

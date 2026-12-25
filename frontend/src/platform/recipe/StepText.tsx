@@ -27,8 +27,9 @@ export function StepText({
           <Tag>Optional</Tag>
         </>
       )}
-      {notes.map((note) => (
-        <span key={note} className="block">
+      {notes.map((note, i) => (
+        // Two lines of salt can have the same note.
+        <span key={i} className="block">
           <PlanNote>{note}</PlanNote>
         </span>
       ))}
