@@ -23,16 +23,16 @@ export function Band({
         {picture && (
           <div
             className={
-              "overflow-hidden md:order-2 md:h-auto md:max-h-72 md:w-96 md:flex-none " +
+              "overflow-hidden md:order-2 md:h-auto md:max-h-72 md:w-96 md:max-w-2/5 md:flex-none " +
               (drawn
-                ? "max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:h-44"
+                ? "max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:h-37"
                 : "h-52")
             }
           >
             <div
               className={
                 drawn
-                  ? "max-md:-mt-11 max-md:-mr-14 max-md:ml-auto max-md:w-3/5 max-md:max-w-55"
+                  ? "max-md:-mt-14 max-md:-mr-14 max-md:ml-auto max-md:w-3/5 max-md:max-w-55"
                   : "h-full"
               }
             >
@@ -43,7 +43,7 @@ export function Band({
         <div
           className={
             "relative grid flex-1 gap-3 px-4 pb-5 md:px-0 md:pt-7 md:pb-7 " +
-            (picture && drawn ? "pt-27 " : "pt-5 ") +
+            (picture && drawn ? "pt-28 " : "pt-5 ") +
             // Without a picture, what to do sits beside the name on a desktop.
             (picture
               ? "content-start"

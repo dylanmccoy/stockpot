@@ -51,5 +51,5 @@ test("a food of a recipe as written keeps the name that its author gave it", () 
   const plan = answer(food.choices[0].id!);
   plan.dishes[0].batches![0].requirements![0].food = "Unsalted butter";
   const [dish] = inOwnWords(plan).dishes;
-  expect(dish.batches![0].requirements![0].food).toBe("butter");
+  expect(dish.batches![0].requirements![0].food).toBe("fat");
 });

@@ -133,7 +133,7 @@ test("amounts against the real server", async ({ page }) => {
       { text: "1 (14 oz) can black beans" },
       { text: "salt, to taste" },
     ],
-    steps: [{ text: "Beat 2 eggs for 25 minutes. Add 2 glugs oil." }],
+    steps: [{ text: "Beat 2 eggs for 25 minutes. Add 1/2 tsp pepper." }],
   });
   await open(page, made);
   const all = ingredients(page).getByRole("listitem");
@@ -161,7 +161,7 @@ test("amounts against the real server", async ({ page }) => {
       "salt, to taste",
     ]);
   await expect(steps(page)).toContainText("Beat 1½ eggs for 25 minutes.");
-  await expect(steps(page)).toContainText("Add 2 glugs oil (not scaled).");
+  await expect(steps(page)).toContainText("Add ½ tsp (not scaled) pepper.");
 });
 
 test("servings change what is missing", async ({ page }) => {
@@ -214,6 +214,7 @@ test("cook at the shown servings", async ({ page }) => {
     "3/2",
   );
   await button(page, "Save cooking plan").click();
+  await button(page, "Review before cooking").click();
   await button(page, "Start cooking").click();
   await expect(page).toHaveURL(/\/cook/);
   const { cook_sessions } = await call<{
@@ -675,13 +676,16 @@ test("the page follows the device", async ({ page }) => {
 for (const state of STATES) {
   test(`does not scroll sideways · ${state}`, async ({ page }) => {
     await inState(page, state);
+    // An open menu finds its new place a moment later.
+    const fits = () =>
+      expect(() => expectNoSideways(page)).toPass({ timeout: 3000 });
     for (const width of [390, 768, 1280]) {
       await page.setViewportSize({ width, height: 844 });
-      await expectNoSideways(page);
+      await fits();
     }
     await page.setViewportSize(SCREENS.phone);
     await page.addStyleTag({ content: "html { font-size: 200%; }" });
-    await expectNoSideways(page);
+    await fits();
   });
 
   for (const [device, viewport] of Object.entries(SCREENS))

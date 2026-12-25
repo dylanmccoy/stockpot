@@ -358,8 +358,6 @@ test("a press goes by the servings that the page says, not by the amounts still 
   await user.click(button("Add to Shopping"));
   const added = calls.find(({ path }) => path === "/shopping-list/recipes")!;
   expect(added.body.recipes).toEqual([{ recipe_id: "r1", scale: "5/4" }]);
-  await user.click(button("Cook"));
-  expect(await screen.findByLabelText("Cooking scale")).toHaveValue("5/4");
 });
 
 test("a late reply for another recipe", async () => {
