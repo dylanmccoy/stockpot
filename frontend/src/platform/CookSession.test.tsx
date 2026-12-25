@@ -32,7 +32,7 @@ import {
   sent,
   serve,
 } from "./fakeServer";
-import { ModeContext } from "./mode";
+import type { Mode } from "./mode";
 import { VisitProvider } from "./pages/visit";
 import { POLL_MS } from "./usePoll";
 
@@ -209,6 +209,7 @@ async function open(
   routes: Record<string, unknown>,
   address?: string,
   around?: Partial<ReturnType<typeof useCooking>>,
+  mode?: Mode,
 ) {
   const calls = serve({
     [READ]: session(),
@@ -225,6 +226,8 @@ async function open(
     <Around {...{ address, around }}>
       <CookSession id="k" {...props} />
     </Around>,
+    undefined,
+    mode,
   );
   await screen.findByText(/^Started /);
   return { calls, props, user: userEvent.setup(), ...view };
@@ -2797,9 +2800,12 @@ test("the words in chef mode", async () => {
     ...forTwo,
     ingredients: [{ id: "i1", text: "50 g butter", interpretation: read }],
   };
-  await open({
-    [READ]: session({}, { ...alone, dishes: [{ ...part, document }] }),
-  });
+  await open(
+    { [READ]: session({}, { ...alone, dishes: [{ ...part, document }] }) },
+    undefined,
+    undefined,
+    "chef",
+  );
   expect(screen.getByText("For 4 servings")).toBeVisible();
   expect(screen.getByText(/^Started/)).toHaveTextContent(
     /^Started Dec 23, 2026, \d+:00\s[AP]M by alice\. It follows/,
@@ -2844,44 +2850,28 @@ test("opens on the first dish that is not recorded, and stays there", async () =
   expect(place()).toHaveTextContent("Mash, 1 of 2");
 });
 
-test.each([false, true])(
-  "the tabs and their options, dev mode %s",
-  async (dev) => {
+test.each(["chef", "dev"] as const)(
+  "the tabs and their options in %s mode",
+  async (mode) => {
+    const dev = mode === "dev";
     const drawn = { ...alone.dishes[0], dish_id: "two" };
-    serve({
-      [READ]: session(
-        {},
-        {
-          ...{ scopes: [scope("one"), scope("two"), scope("three", "Rice")] },
-          dishes: [
-            alone.dishes[0],
-            drawn,
-            dish("three", { ...mash, title: "Rice" }),
-          ],
-        },
-      ),
-    });
-    const nothing = vi.fn();
-    renderPanel(
-      <ModeContext value={{ dev, waiting: false }}>
-        <Around>
-          <CookSession
-            id="k"
-            onOpenRecipe={nothing}
-            onList={nothing}
-            onMissing={nothing}
-            onEnded={nothing}
-            onClose={nothing}
-          />
-        </Around>
-      </ModeContext>,
+    const rice = dish("three", { ...mash, title: "Rice" });
+    const { user } = await open(
+      {
+        [READ]: session(
+          {},
+          {
+            scopes: [scope("one"), scope("two"), scope("three", "Rice")],
+            dishes: [alone.dishes[0], drawn, rice],
+          },
+        ),
+      },
+      undefined,
+      undefined,
+      mode,
     );
-    const user = userEvent.setup();
     const tab = (name: string) => screen.getByRole("tab", { name });
-    expect(await screen.findByRole("tab", { name: "Recipe" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
+    expect(tab("Recipe")).toHaveAttribute("aria-selected", "true");
     await user.click(tab("Diagram"));
     const options = button("Diagram options");
     expect(options).toHaveAttribute("aria-expanded", String(dev));
@@ -2934,13 +2924,23 @@ test.each([
     await first.user.click(box(rest));
     await screen.findByRole("button", { name: "Save checks again" });
     first.unmount();
-    const { calls } = await open({ [READ]: session({ version: 2, state }) });
+    // The same request again is the only way to learn whether it had arrived.
+    const { calls } = await open({
+      [READ]: session({ version: 2, state }),
+      [CHECK]: refuse(409, {
+        code: "already_closed",
+        message: "Closed",
+        state,
+      }),
+    });
     expect(
       await screen.findByText(
-        `This cook was already ${word}. This may not have been saved: Check “Rest it” in Mash, 1 of 2.`,
+        `This cook was already ${word}. This was not saved: Check “Rest it” in Mash, 1 of 2.`,
       ),
     ).toBeVisible();
-    expect(sent(calls, CHECK)).toEqual([]);
+    expect(sent(calls, CHECK).map(({ body }) => body)).toEqual([
+      sent(first.calls, CHECK)[0].body,
+    ]);
     expect(JSON.stringify(sessionStorage)).not.toContain("cook-session");
   },
 );
@@ -3025,7 +3025,7 @@ test("a timer that Sam starts while the question is open stops the drop", async 
   });
   await user.click(button("Drop this cook"));
   show("visible");
-  await waitFor(() => expect(sent(calls, READ)).toHaveLength(2));
+  await screen.findByText("7:00");
   await user.click(button("Yes, drop it"));
   expect(
     await screen.findByText(/^The timers changed, so it was not dropped/),
