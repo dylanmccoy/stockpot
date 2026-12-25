@@ -163,11 +163,14 @@ def worktrees(root: Path) -> list[Worktree]:
 
 
 def main_roadmap(root: Path, prs: list[dict]) -> Roadmap:
-    """The roadmap on origin/main, with merged PRs it has not recorded yet."""
+    """The roadmap on origin/main, with merged PRs it has not recorded yet.
+
+    It needs the whole tree. A sync writes nothing while a link has no file.
+    """
     with tempfile.TemporaryDirectory() as folder:
         copy = Path(folder)
         archive = copy / "main.tar"
-        git(root, "archive", "-o", str(archive), MAIN, "docs/platform")
+        git(root, "archive", "-o", str(archive), MAIN)
         with tarfile.open(archive) as tar:
             tar.extractall(copy, filter="data")
         (copy / "prs.json").write_text(json.dumps(prs), encoding="utf-8")
