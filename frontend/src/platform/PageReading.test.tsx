@@ -258,7 +258,7 @@ test("an image of the largest size is not called too large", async () => {
   expect(button("Read it for me")).toBeEnabled();
 });
 
-test("typing goes on after a failed reading", async () => {
+test("typing goes on after a reading that read nothing", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   const typed = CURRY.slice(0, 20);
   const { calls } = visit({
