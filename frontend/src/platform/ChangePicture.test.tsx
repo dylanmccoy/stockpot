@@ -267,6 +267,10 @@ test("a refused file keeps the one before", async () => {
   await choose("big.jpg");
   expect(screen.getByRole("alert")).toHaveTextContent("This file is too big.");
   expect(crop()).toBe("125%");
+  // A chooser that was closed gives no file.
+  const input = document.querySelector<HTMLInputElement>("input[type=file]")!;
+  fireEvent.change(input, { target: { files: [] } });
+  expect(crop()).toBe("125%");
   // Of two files the last one shows, also when the first opens later.
   let late = (_: unknown) => {};
   files.open.mockReturnValueOnce(new Promise((resolve) => (late = resolve)));
@@ -333,6 +337,11 @@ test("a lost reply sends the same bytes", async () => {
   await press("Save photo");
   const maybe = /may be saved already. Press “Save photo” again to find out/;
   await screen.findByText(maybe);
+  await press("Close");
+  expect(await question("Close now?")).toHaveTextContent(
+    "may be saved already",
+  );
+  await press("Keep it open");
   // An arrow at the edge, and one step there and back, change nothing.
   (await frame()).focus();
   await userEvent.keyboard("{ArrowLeft}{ArrowDown}{ArrowUp}");

@@ -225,6 +225,8 @@ test.describe("on a phone", () => {
     await openSheet(page, tap);
     await choose(page, await photo(page));
     await expect(frame(page)).toBeVisible();
+    // So low that the sheet scrolls.
+    await page.setViewportSize({ width: 390, height: 560 });
     const touch = await page.context().newCDPSession(page);
     const finger = (type: string, ...points: number[][]) =>
       touch.send("Input.dispatchTouchEvent", {
@@ -249,12 +251,21 @@ test.describe("on a phone", () => {
       .poll(() => style("top"))
       .toBeCloseTo(top + (20 / box.height) * 100, 0);
     // Nothing behind the finger scrolled.
-    expect((await frame(page).boundingBox())!.y).toBe(box.y);
+    const scrolled = () => sheet(page).evaluate((node) => node.scrollTop);
+    expect(await scrolled()).toBe(0);
     await finger("touchStart", [x - 40, y], [x + 40, y]);
     await finger("touchMove", [x - 60, y], [x + 60, y]);
     await finger("touchMove", [x - 80, y], [x + 80, y]);
     await finger("touchEnd");
     await expect.poll(() => style("width")).toBeCloseTo(200, 0);
+    // A drag beside the frame does scroll.
+    expect(await scrolled()).toBe(0);
+    const below = box.y + box.height + 40;
+    await finger("touchStart", [x, below]);
+    for (const by of [20, 40, 60, 80])
+      await finger("touchMove", [x, below - by]);
+    await finger("touchEnd");
+    await expect.poll(scrolled).toBeGreaterThan(20);
     for (const name of ["Smaller", "Larger", "Turn"])
       await tap(button(sheet(page), name));
     await tap(button(sheet(page), "Save photo"));
@@ -551,6 +562,9 @@ test("Back closes the sheet once", async ({ page }) => {
   await page.goBack();
   await expect(sheet(page)).toHaveCount(0);
   expect(page.url()).toBe(there);
+  await openSheet(page);
+  await page.mouse.click(5, 400);
+  await expect(sheet(page)).toHaveCount(0);
   // With something unsaved it asks, and Back again answers “no”.
   await openSheet(page);
   await choose(page, await photo(page));
