@@ -8,6 +8,7 @@ household head decide what is automatic and what needs a choice.
 
 import hashlib
 import json
+import re
 from typing import Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
@@ -38,6 +39,7 @@ LINES = {"ingredients": ("ingredients", "ingredient_groups"), "steps": ("steps",
 LIST_KEYS = {"ingredient_groups", "ingredients", "instruction_groups", "steps"}
 CONVENTIONS = {"us_customary": "US customary", "metric": "Metric", "uk": "UK imperial"}
 UNMEASURED = {"to_taste": "to taste", "as_needed": "as needed"}
+METRIC_UNIT = re.compile(r"g|kg|mg|ml|l|grams?|kilograms?|millilit(er|re)s?|lit(er|re)s?", re.IGNORECASE)
 DEFAULTS = {"unchanged": "household", "household": "household", "same": "household",
             "incoming": "incoming", "conflict": None}
 
@@ -153,13 +155,28 @@ def display(document, field):
     return [str(value)]
 
 
+def _typed(raw, unit) -> str:
+    """The exact decimal behind a saved fraction, as `typedAmount` in the frontend: 3/2 is 1.5. Parts such as 1/2 cup stay."""
+    top, _, over = raw.partition("/")
+    if not over or 10**9 % int(over):
+        return raw
+    if int(top) < int(over) <= 16 and not METRIC_UNIT.fullmatch(unit or ""):
+        return raw
+    digits = str(int(top) * 10**9 // int(over)).zfill(10)
+    return f"{digits[:-9]}.{digits[-9:]}".rstrip("0").rstrip(".")
+
+
 def _amount(amount) -> str:
     """A measured amount. A counted food, such as 2 eggs, has no unit that a cook would say."""
+    unit = amount.get("unit")
     if amount.get("sum"):
-        return " + ".join(map(_amount, amount["sum"]))
-    count = amount.get("value") or "–".join(filter(None, (amount.get("min"), amount.get("max"))))
-    unit = amount.get("unit") if count and amount.get("unit") != "unit" else None
-    return " ".join(filter(None, (amount.get("approximate") and count and "about", count, unit)))
+        said = " + ".join(map(_amount, amount["sum"]))
+    else:
+        numbers = [amount["value"]] if amount.get("value") else filter(None, (amount.get("min"), amount.get("max")))
+        said = "–".join(_typed(number, unit) for number in numbers)
+        if said and unit and unit != "unit":
+            said += f" {unit}"
+    return f"about {said}" if said and amount.get("approximate") else said
 
 
 def _reading(line):

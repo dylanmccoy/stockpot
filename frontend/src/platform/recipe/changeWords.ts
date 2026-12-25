@@ -34,8 +34,9 @@ function amountOf(amount: Counted): string {
   if (amount.sum) return amount.sum.map(amountOf).join(" + ");
   const { value, min, max, unit } = amount;
   const count = value
-    ? typedAmount(value)
-    : min && typedAmount(min) + "–" + typedAmount(max ?? "");
+    ? typedAmount(value, unit ?? "")
+    : min &&
+      typedAmount(min, unit ?? "") + "–" + typedAmount(max ?? "", unit ?? "");
   const kind = amount.kind === "unspecified" ? null : amount.kind;
   // A counted food, such as 2 eggs, has no unit that a cook would say.
   return [count || kind?.replace(/_/g, " "), unit === "unit" ? null : unit]
@@ -101,9 +102,11 @@ function lineWords(before: Line, after: Line, part: string): string[] {
 /** An output or a linked recipe, with its amount. */
 const namedWords = ({ label = "", amount, unit, yield: made }: Named) => {
   const measure = made ?? (amount ? { amount, unit: unit ?? "" } : null);
-  return measure
-    ? `${typedAmount(measure.amount, measure.unit)} ${measure.unit} of ${quoted(label)}`
-    : quoted(label);
+  if (!measure) return quoted(label);
+  const count = typedAmount(measure.amount, measure.unit);
+  return measure.unit === "unit"
+    ? `${count} ${quoted(label)}`
+    : `${count} ${measure.unit} of ${quoted(label)}`;
 };
 
 function changeWords(change: Change): string[] {

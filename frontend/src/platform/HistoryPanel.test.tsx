@@ -168,6 +168,14 @@ it.each([
   ],
   [
     {
+      ...{ kind: "replaced", field: "ingredients" },
+      before: line("saffron", { interpretation: orange("Saffron", "1") }),
+      after: line("saffron", { interpretation: orange("Saffron", "1/2") }),
+    },
+    "“saffron” is now read as 0.5 g Saffron",
+  ],
+  [
+    {
       ...{ kind: "replaced", field: "steps" },
       ...{ before: line("Stir"), after: line("Stir", { optional: true }) },
     },
@@ -194,6 +202,14 @@ it.each([
       after: { id: "o", label: "Tray", yield: { amount: "2", unit: "kg" } },
     },
     "Now makes 2 kg of “Tray”",
+  ],
+  [
+    {
+      kind: "added",
+      field: "outputs",
+      after: { id: "o", label: "Cake", yield: { amount: "1", unit: "unit" } },
+    },
+    "Now makes 1 “Cake”",
   ],
   [
     {
