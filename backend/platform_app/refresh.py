@@ -8,7 +8,8 @@ household head decide what is automatic and what needs a choice.
 
 import hashlib
 import json
-from typing import Literal
+import re
+from typing import Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -16,7 +17,7 @@ from pydantic import Field
 from platform_app import automatic_foods, import_decisions, operations
 from platform_app.cards import fingerprint
 from platform_app.database import one, read_transaction, write_transaction
-from platform_app.imports import (capture, extract_document, fresh_copy, normalized_candidate, now, operation,
+from platform_app.imports import (CapturedImport, capture, extract_document, fresh_copy, normalized_candidate, now, operation,
                                   origin_url, read_import, record_url_failure)
 from platform_app.observations import Observation, record
 from platform_app.persistence import encode, execute
@@ -36,6 +37,9 @@ FIELDS = {
 }
 LINES = {"ingredients": ("ingredients", "ingredient_groups"), "steps": ("steps", "instruction_groups")}
 LIST_KEYS = {"ingredient_groups", "ingredients", "instruction_groups", "steps"}
+CONVENTIONS = {"us_customary": "US customary", "metric": "Metric", "uk": "UK imperial"}
+UNMEASURED = {"to_taste": "to taste", "as_needed": "as needed"}
+METRIC_UNIT = re.compile(r"g|kg|mg|ml|l|grams?|kilograms?|millilit(er|re)s?|lit(er|re)s?", re.IGNORECASE)
 DEFAULTS = {"unchanged": "household", "household": "household", "same": "household",
             "incoming": "incoming", "conflict": None}
 
@@ -54,6 +58,52 @@ class Merge(StrictModel):
     choices: dict[str, Literal["incoming", "household"]] = Field(default_factory=dict, max_length=len(FIELDS))
 
 
+# What the check of a web page replies. It only documents, as in measurement_evidence.py.
+class ComparedField(TypedDict):
+    field: Literal["title", "servings", "total_minutes", "convention", "ingredients", "steps", "engineering"]
+    status: Literal["unchanged", "household", "same", "incoming", "conflict"]
+    default: Literal["incoming", "household"] | None
+    choices: list[Literal["incoming", "household"]]
+    previous: list[str]
+    incoming: list[str]
+    household: list[str]
+
+
+class PageComparison(TypedDict):
+    base_revision: str
+    fields: list[ComparedField]
+    conflicts: list[str]
+
+
+class ProposalHead(TypedDict):
+    id: str
+    draft_id: str
+    state: Literal["review", "approved", "rejected"]
+
+
+PageProposal = TypedDict("PageProposal", {"import": ProposalHead, "preview": PageComparison})
+
+
+class RegeneratedProposal(PageProposal):
+    blocked_reason: str | None
+
+
+class PageProposals(TypedDict):
+    proposal: PageProposal | None
+    regenerated: NotRequired[RegeneratedProposal]
+
+
+PageCheck = TypedDict("PageCheck", {
+    "outcome": Literal["unchanged", "no_source_change", "proposed"],
+    "import": NotRequired[ProposalHead], "preview": NotRequired[PageComparison]})
+
+
+class MergedImport(CapturedImport):
+    """The recipe is missing once it was removed for good."""
+    outcome: Literal["merged", "unchanged"]
+    recipe: NotRequired[dict[str, Any]]
+
+
 def _without_ids(value):
     if isinstance(value, dict):
         return {key: _without_ids(item) for key, item in value.items() if key != "id"}
@@ -62,20 +112,33 @@ def _without_ids(value):
     return value
 
 
+def _lines(document, field) -> list[dict[str, Any]]:
+    """The ingredients or steps by meaning: without IDs or automatic readings, and with the title of the group."""
+    lines_key, groups_key = LINES[field]
+    titles = {group["id"]: group["title"] for group in document.get(groups_key, [])}
+    return [{**{key: _without_ids(value) for key, value in line.items() if key != "id"}, "group": titles.get(line.get("group"))}
+            for line in map(automatic_foods.as_unread, document.get(lines_key, []))]
+
+
 def canonical(document, field):
     """Compare meaning, not identity: a group reference is its title."""
     if field in LINES:
-        lines_key, groups_key = LINES[field]
-        titles = {group["id"]: group["title"] for group in document.get(groups_key, [])}
-        return {
-            "groups": [group["title"] for group in document.get(groups_key, [])],
-            "lines": [{**_without_ids(line), "group": titles.get(line.get("group"))}
-                      for line in map(automatic_foods.as_unread, document.get(lines_key, []))],
-        }
+        return {"groups": [group["title"] for group in document.get(LINES[field][1], [])], "lines": _lines(document, field)}
     return _without_ids(document.get(FIELDS[field][0]))
 
 
+def _step_words(document):
+    """Each step of the diagram with what goes in, by name."""
+    graph = document[FIELDS["engineering"][0]]
+    names = {("ingredient", line["id"]): line["text"] for line in document.get("ingredients", [])}
+    names |= {("output", output["id"]): output["label"] for action in graph["actions"] for output in action["outputs"]}
+    for action in graph["actions"]:
+        used = [names[key] for item in action["inputs"] if (key := (item["source"], item["source_id"])) in names]
+        yield f"{action['label']}: {', '.join(used)}" if used else action["label"]
+
+
 def display(document, field):
+    """One field in words, for the cook who chooses between two of them."""
     if field in LINES:
         return [line["text"] for line in document.get(LINES[field][0], [])]
     value = document.get(FIELDS[field][0])
@@ -85,7 +148,71 @@ def display(document, field):
         return [value]
     if field == "total_minutes":
         return [f"{value} min"]
-    return [json.dumps(value, sort_keys=True, ensure_ascii=False)]
+    if field == "convention":
+        return [CONVENTIONS[value]]
+    if field == "engineering":
+        return list(_step_words(document))
+    return [str(value)]
+
+
+def _typed(raw, unit) -> str:
+    """The exact decimal behind a saved fraction, as `typedAmount` in the frontend: 3/2 is 1.5. Parts such as 1/2 cup stay."""
+    top, _, over = raw.partition("/")
+    if not over or 10**9 % int(over):
+        return raw
+    if int(top) < int(over) <= 16 and not METRIC_UNIT.fullmatch(unit or ""):
+        return raw
+    digits = str(int(top) * 10**9 // int(over)).zfill(10)
+    return f"{digits[:-9]}.{digits[-9:]}".rstrip("0").rstrip(".")
+
+
+def _amount(amount) -> str:
+    """A measured amount. A counted food, such as 2 eggs, has no unit that a cook would say."""
+    unit = amount.get("unit")
+    if amount.get("sum"):
+        said = " + ".join(map(_amount, amount["sum"]))
+    else:
+        numbers = [amount["value"]] if amount.get("value") else filter(None, (amount.get("min"), amount.get("max")))
+        said = "–".join(_typed(number, unit) for number in numbers)
+        if said and unit and unit != "unit":
+            said += f" {unit}"
+    return f"about {said}" if said and amount.get("approximate") else said
+
+
+def _reading(line):
+    """The foods and amounts that a person settled for a line, in words."""
+    needs = (line.get("interpretation") or {}).get("requirements") or []
+
+    def taken(choice):
+        amount = choice.get("amount") or {}
+        return " ".join(filter(None, (_amount(amount), choice["food"], UNMEASURED.get(amount.get("kind", "")))))
+
+    return " and ".join(" or ".join(map(taken, need["choices"])) for need in needs)
+
+
+def _details(line, other):
+    """What a line says beside its words, where another one with the same words says something else."""
+    if bool(line.get("optional")) != bool(other.get("optional")):
+        yield "optional" if line.get("optional") else "not optional"
+    if line["group"] != other["group"]:
+        yield f"under “{line['group']}”" if line["group"] else "under no heading"
+    mine, theirs = _reading(line), _reading(other)
+    if mine != theirs:
+        yield f"read as {mine}" if mine else "no food chosen"
+
+
+def _beside(document, other, field):
+    """The words of one side. A line that differs from the other side only in its details names them."""
+    if field not in LINES:
+        return display(document, field)
+    theirs: dict[str, dict[str, Any]] = {}
+    for line in _lines(other, field):
+        theirs.setdefault(line["text"], line)
+    found = []
+    for line in _lines(document, field):
+        details = list(_details(line, theirs[line["text"]])) if line["text"] in theirs else []
+        found.append(f"{line['text']} ({', '.join(details)})" if details else line["text"])
+    return found
 
 
 def classify(baseline, incoming, household):
@@ -109,7 +236,7 @@ def compare(baseline, incoming, household):
         status = classify(canonical(baseline, field), canonical(incoming, field), canonical(household, field))
         fields.append({"field": field, "status": status, "default": DEFAULTS[status],
                        "choices": allowed_choices(status), "previous": display(baseline, field),
-                       "incoming": display(incoming, field), "household": display(household, field)})
+                       "incoming": _beside(incoming, household, field), "household": _beside(household, incoming, field)})
     return {"fields": fields, "conflicts": [item["field"] for item in fields if item["status"] == "conflict"]}
 
 
@@ -260,7 +387,7 @@ def refresh(engine, actor, recipe_id, payload, *, fetch, inference=None):
             raise refuse(409, "recipe_archived", "Unarchive the recipe before refreshing")
         baseline = _baseline(connection, actor, recipe_id)
     if baseline is None or baseline["source"]["method"] != "url":
-        raise HTTPException(422, "Only a recipe saved from a public URL can be refreshed")
+        raise HTTPException(422, "This recipe did not come from a web page, so there is no page to check.")
     url = baseline["source"]["origin"]
     identity = ["url", url, "recheck"]
     with read_transaction(engine) as connection:

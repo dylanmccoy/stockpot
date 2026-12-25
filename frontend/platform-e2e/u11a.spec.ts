@@ -304,7 +304,7 @@ test("the choices of one person, and the cook of both", async ({
   await button(strip(other), /^Add to Shopping/).click();
   await expect
     .poll(async () => (await listed(other)).items)
-    .toMatchObject([{ name: "olive oil", amount: "25" }]);
+    .toMatchObject([{ name: "Olive oil", amount: "25" }]);
   await other.context().close();
 });
 

@@ -10,7 +10,7 @@ import {
   type Plan,
 } from "./choices";
 import { pasta, picked, planOfWork } from "./plan.fixture";
-import { plannedAmount } from "./Row";
+import { isSize, plannedAmount } from "./Row";
 
 const oil = { ...picked("oil"), explicit: true };
 const plan = (selections: object = {}, over: object = {}) =>
@@ -131,4 +131,23 @@ test("an estimate says that it is one", () => {
   expect(plannedAmount("100 g", true)).toBe("about 100 g");
   expect(plannedAmount("100 g", false)).toBe("100 g");
   expect(plannedAmount("about 100 g", true)).toBe("about 100 g");
+});
+
+test("the size of one piece is no amount", () => {
+  const read = (text: string, value: string) => {
+    const amount = { kind: "measured", value, unit: "unit" };
+    const line = {
+      ...{ id: "line-fat", text },
+      interpretation: {
+        requirements: [{ id: "fat", choices: [{ id: "butter", amount }] }],
+      },
+    };
+    const recipe = {
+      ...pasta,
+      document: { ...pasta.document, ingredients: [line] },
+    } as unknown as typeof pasta;
+    return isSize(recipe, plan().requirements[0]);
+  };
+  expect(read("9-inch pie crust", "9")).toBe(true);
+  expect(read("9 pie crusts", "9")).toBe(false);
 });

@@ -327,7 +327,7 @@ for (const screen of [
       await multiply("3");
       await expect(table).toContainText("375 g flour");
       await press(button("History and lifecycle"));
-      await press(button("Close history"));
+      await press(page.getByRole("link", { name: "Pancakes" }));
       await recipeLoaded(page);
       if (screen.touch) await press(button("Table"));
       await expect(table).toContainText("250 g flour");

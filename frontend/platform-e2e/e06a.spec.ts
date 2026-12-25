@@ -45,7 +45,7 @@ async function openMeal(
   act: (target: Locator) => Promise<void> = (target) => target.click(),
 ) {
   await openSaved(page, title, act);
-  await act(button(page, "Engineering"));
+  await act(button(page, "Diagram"));
 }
 const twice = (page: Page, recipe: Seeded) =>
   call(page, "PUT", `/recipes/${recipe.id}/cooking-plan`, {

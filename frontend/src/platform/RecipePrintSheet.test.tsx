@@ -525,3 +525,153 @@ test("engineering print follows the saved row order and ignores saved widths", a
   expect(document.querySelector("[data-sized]")).not.toBeNull();
   expect(request.mock.calls.filter((c) => c[1] === "PUT")).toHaveLength(0);
 });
+
+/** A pie whose crust was read as nine pieces, from a flat line or beside one that is. */
+function pie(): Recipe {
+  const read = (id: string, text: string, value: string, food: string) => ({
+    ...{ id, text },
+    interpretation: {
+      parser_version: "1",
+      needs_review: false,
+      unresolved: [],
+      requirements: [
+        {
+          ...{ id: "need-" + id, optional: false, divided: false },
+          choices: [
+            {
+              ...{ id: "c", food, preparation: [], equivalents: [] },
+              amount: { kind: "measured", value, unit: "unit" },
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const recipe = plain();
+  recipe.document.ingredients = [
+    read("crust", "9-inch pie crust", "9", "pie crust"),
+    read("small", "2 9-inch pie crusts", "2", "small crust"),
+    { id: "pasta", text: "200 g spaghetti" },
+  ] as unknown as Recipe["document"]["ingredients"];
+  recipe.document.engineering = {
+    complete: true,
+    totals: [
+      { ingredient_id: "crust", quantity: "9", unit: "unit" },
+      { ingredient_id: "small", quantity: "2", unit: "unit" },
+      { ingredient_id: "pasta", quantity: "200", unit: "g" },
+    ],
+    actions: [
+      {
+        ...{ id: "fill", step_id: "mix", label: "Fill the crusts" },
+        prerequisites: [],
+        inputs: ["crust", "small", "pasta"].map((source_id) => ({
+          ...{ source: "ingredient", source_id, remainder: true },
+        })),
+        outputs: [],
+      },
+    ],
+  } as unknown as Recipe["document"]["engineering"];
+  return recipe;
+}
+const doubledPie: CookPlanView = {
+  ...scaledTwice,
+  requirements: [
+    requirement("crust", "pie crust", "18"),
+    requirement("small", "small crust", "4"),
+    requirement("pasta", "spaghetti", "400 g"),
+  ].map((each) => ({ ...each, id: "need-" + each.ingredient_id })),
+  engineering_inputs: [
+    ["crust", "18"],
+    ["small", "4"],
+    ["pasta", "400"],
+  ].map(([source_id, resolved_quantity]) => ({
+    ...{ action_id: "fill", source: "ingredient", source_id },
+    resolved_quantity,
+  })) as CookPlanView["engineering_inputs"],
+};
+
+test.each(["traditional", "engineering"])(
+  "the size of a crust is no amount: %s",
+  async (format) => {
+    mockServer(format, doubledPie);
+    const twice = await printed(pie());
+    const words = twice.sheet.textContent!;
+    expect(words).toContain("9-inch pie crust (not scaled)");
+    expect(words).not.toMatch(/18|9(?!-inch)/);
+    // What was read as a number of pieces, and any other amount, is as before.
+    expect(words).toMatch(/Plan: 4 (unit )?small crust/);
+    expect(words).toContain("Plan: 400 g spaghetti");
+    twice.view.unmount();
+
+    mockServer(format);
+    const { sheet } = await printed(pie());
+    expect(sheet).toHaveTextContent("9-inch pie crust");
+    expect(sheet).not.toHaveTextContent("not scaled");
+    expect(sheet.textContent).not.toMatch(/9(?!-inch)/);
+  },
+);
+
+test("a crust that the plan swaps or leaves out says so without a number", async () => {
+  const swapped = (extra: object) => ({
+    ...doubledPie,
+    requirements: [
+      {
+        ...requirement("crust", "puff pastry", "18", extra),
+        id: "need-crust",
+      },
+    ],
+  });
+  const substitute = {
+    selection: {
+      ...{ choice_id: "c", substitute: "puff", substitution_factor: "1" },
+    },
+  };
+  mockServer("engineering", swapped(substitute));
+  const other = await printed(pie());
+  expect(other.sheet).toHaveTextContent("Plan: puff pastry (substitute)");
+  expect(other.sheet).not.toHaveTextContent("18");
+  other.view.unmount();
+  mockServer("engineering", swapped({ included: false }));
+  const { sheet } = await printed(pie());
+  expect(sheet).toHaveTextContent("Plan: Omitted");
+});
+
+test("the two formats have the names of the tabs", async () => {
+  mockServer("engineering");
+  const { sheet } = await printed(carbonara());
+  expect(within(sheet).getByRole("heading", { name: "Diagram" })).toBeVisible();
+  expect(sheet).not.toHaveTextContent(/Engineering|Traditional/);
+  const formats = within(screen.getByLabelText("Print format"));
+  expect(
+    formats.getAllByRole("option").map((each) => each.textContent),
+  ).toEqual(["Recipe", "Diagram"]);
+});
+
+test("the other food of a line that names a size keeps its amount", async () => {
+  const recipe = pie();
+  const [crust] = recipe.document.ingredients;
+  crust.text = "9-inch pie crust and 1 egg";
+  crust.interpretation!.requirements.push({
+    ...{ id: "need-egg", optional: false, divided: false },
+    choices: [
+      {
+        ...{ id: "e", food: "egg", preparation: [], equivalents: [] },
+        amount: { kind: "measured", value: "1", unit: "unit" },
+      },
+    ],
+  } as never);
+  const plan = {
+    ...doubledPie,
+    requirements: [
+      { ...requirement("crust", "pie crust", "18"), id: "need-crust" },
+      { ...requirement("crust", "egg", "2"), id: "need-egg" },
+    ],
+  };
+  mockServer("traditional", plan);
+  const { sheet } = await printed(recipe);
+  expect(sheet).toHaveTextContent(
+    "9-inch pie crust and 1 egg (only partly scaled)",
+  );
+  expect(sheet).toHaveTextContent(/2 (unit )?egg/);
+  expect(sheet).not.toHaveTextContent("18");
+});

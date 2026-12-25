@@ -158,9 +158,11 @@ export function PaperTable({
       action.inputs.flatMap((input, position) => {
         if (input.source !== "ingredient" || input.source_id !== id) return [];
         const link = r.linkForUse(action.id, position);
+        const amount = r.amount(action, input, position);
         return [
           <li key={action.id + ":" + position}>
-            {r.amount(action, input, position)} · {action.label}
+            {amount && amount + " · "}
+            {action.label}
             {link &&
               reference("source", link, { actionId: action.id, position })}
           </li>,
@@ -254,12 +256,11 @@ export function PaperTable({
     return <td key={column} />;
   };
 
+  // The sheet of a meal gets the new words with its page.
+  const name = scope ? "Engineering table" : "Diagram";
   return (
-    <section
-      aria-label="Engineering table"
-      className="engineering-table-section"
-    >
-      <h3>Engineering table</h3>
+    <section aria-label={name} className="engineering-table-section">
+      <h3>{name}</h3>
       {scaled && !scope && <p>Amounts for scale {scale ?? "1"}.</p>}
       <div className="engineering-table-scroll">
         <table className="engineering-table">

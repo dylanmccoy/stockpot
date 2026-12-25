@@ -566,8 +566,8 @@ onEachDevice(() => {
     await settingsLoaded(page);
     await page.getByText("Kitchen settings").tap();
     for (const [theme, background] of [
-      ["Light", "rgb(249, 250, 246)"],
-      ["Dark", "rgb(18, 22, 18)"],
+      ["Light", "rgb(255, 255, 255)"],
+      ["Dark", "rgb(27, 18, 12)"],
     ]) {
       await button(page, theme).tap();
       await expect(page.locator("body")).toHaveCSS(

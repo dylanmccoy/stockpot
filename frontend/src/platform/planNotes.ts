@@ -83,8 +83,8 @@ function changeOf(req: Requirement, document: Document) {
 const amountTaken = (req: Requirement) =>
   [
     (req.estimated ? "Approximately " : "") +
-      readableText(req.display) +
-      " " +
+      // Paper leaves out a number that is a size, see `onPaper`.
+      (req.display && readableText(req.display) + " ") +
       req.food +
       (req.selection.substitute ? " (substitute)" : ""),
     ...besides(req.details),

@@ -32,7 +32,8 @@ import { Steps } from "./recipe/Steps";
 import { Strip } from "./recipe/Strip";
 import { useAmounts } from "./recipe/useAmounts";
 import { useShopping } from "./recipe/useShopping";
-import { useRecipeView, VIEW_NAME } from "./recipe/useRecipeView";
+import { useRecipeView } from "./recipe/useRecipeView";
+import { FORMAT_LABEL } from "./RecipeProse";
 import { OpeningContext, useOpening, usePastLimit } from "./steadyPage";
 import { useDiagramLayout } from "./useDiagramLayout";
 
@@ -165,13 +166,13 @@ function Page({
       !document.activeElement?.closest("button")
     )
       (kitchen
-        ? document.querySelector<HTMLElement>(".kitchen-bar button")
+        ? document.querySelector<HTMLElement>("[data-kitchen-bar] button")
         : menuButton.current
       )?.focus();
     wasKitchen.current = kitchen;
   }, [kitchen]);
 
-  const unarchive = useUnarchive(onChange);
+  const unarchive = useUnarchive(onChange, onReload);
   const toMenu = () => menuButton.current;
   const question = { recipe, onReload, returnTo: toMenu };
   const edit = () => onEdit();
@@ -218,8 +219,8 @@ function Page({
             <TabList
               label="Show"
               tabs={[
-                { value: "recipe", name: VIEW_NAME.traditional },
-                { value: "diagram", name: VIEW_NAME.engineering },
+                { value: "recipe", name: FORMAT_LABEL.traditional },
+                { value: "diagram", name: FORMAT_LABEL.engineering },
               ]}
             />
           }

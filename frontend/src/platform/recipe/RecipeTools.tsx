@@ -5,6 +5,7 @@ import type { InterchangeFormat } from "../InterchangePanel";
 import { MeasurementPanel } from "../MeasurementPanel";
 import { useMode } from "../mode";
 import { Button } from "../parts/Button";
+import { More } from "../parts/More";
 import { RecipePrint } from "../RecipePrintSheet";
 import { RefreshPanel } from "../RefreshPanel";
 import { HowItOpens } from "./HowItOpens";
@@ -83,10 +84,14 @@ export function RecipeTools({
     name: ToolName,
     applies: boolean,
     content: ReactNode,
-    // One of the new parts, which opens alone in dev mode too.
-    fresh = false,
+    {
+      alone = false,
+    }: {
+      /** It opens from the menu alone, in dev mode too. */
+      alone?: boolean;
+    } = {},
   ) => {
-    const always = dev && !fresh;
+    const always = dev && !alone;
     return (
       applies &&
       (always || opened.includes(name)) && (
@@ -102,17 +107,15 @@ export function RecipeTools({
             "grid min-w-0 content-start gap-3" + (always ? "" : " min-h-dvh")
           }
         >
-          {!always && (
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-xl font-bold">{TITLES[name]}</h2>
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-xl font-bold">{TITLES[name]}</h2>
+            {!always && (
               <Button look="bare" className="flex-none" onClick={onClose}>
                 Close
               </Button>
-            </div>
-          )}
-          <div data-old={fresh ? undefined : ""} className="min-w-0">
-            {content}
+            )}
           </div>
+          <div className="min-w-0">{content}</div>
         </div>
       )
     );
@@ -127,7 +130,7 @@ export function RecipeTools({
   );
   return (
     <div hidden={hidden} className="grid gap-5">
-      {tool("cook", true, used, true)}
+      {tool("cook", true, used, { alone: true })}
       {/* The browser's own print command needs it too. */}
       {dev || opened.includes("print") ? (
         tool("print", true, print)
@@ -143,7 +146,7 @@ export function RecipeTools({
           scale={shown.scale}
           onRefresh={onRefresh}
         />,
-        true,
+        { alone: true },
       )}
       {tool(
         "opens",
@@ -157,16 +160,23 @@ export function RecipeTools({
           key={"refresh:" + recipe.id}
           recipe={recipe}
           onChange={onChange}
+          onRefresh={onRefresh}
         />,
       )}
       {tool(
         "source",
         !!source_import_id || !!source_image_id,
-        <>
+        <div className="grid justify-items-start gap-3">
           {source_import_id && (
-            <button type="button" onClick={() => onImport(source_import_id)}>
-              View import evidence
-            </button>
+            <>
+              <p>
+                It came from an import, which keeps the original text and what
+                was changed in it.
+              </p>
+              <Button onClick={() => onImport(source_import_id)}>
+                Open the import
+              </Button>
+            </>
           )}
           {source_image_id && (
             <ImageOrigin
@@ -175,45 +185,37 @@ export function RecipeTools({
               onOpen={() => onImage(source_image_id)}
             />
           )}
-        </>,
+        </div>,
       )}
       {dev && (
-        <div data-old className="min-w-0">
+        <div className="grid min-w-0 justify-items-start gap-2">
           <p>Revision {recipe.number}</p>
-          <button type="button" disabled={archived} onClick={onConvert}>
-            Convert to engineering
-          </button>
-          <button type="button" onClick={onHistory}>
-            History and lifecycle
-          </button>
-          <button type="button" disabled={archived} onClick={onEdit}>
-            <span aria-hidden="true">✎ </span>Edit recipe
-          </button>
-          <details>
-            <summary>⋯ More recipe actions</summary>
-            <button
-              type="button"
-              disabled={archived}
-              onClick={() => onInterchange("edit", "yaml")}
-            >
-              Edit YAML / JSON
-            </button>
-            <button
-              type="button"
-              onClick={() => onInterchange("export", "yaml")}
-            >
-              Export YAML
-            </button>
-            <button
-              type="button"
-              onClick={() => onInterchange("export", "json")}
-            >
-              Export JSON
-            </button>
-          </details>
-          <button type="button" onClick={onLibrary}>
-            Library
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={archived} onClick={onConvert}>
+              Convert to engineering
+            </Button>
+            <Button onClick={onHistory}>History and lifecycle</Button>
+            <Button disabled={archived} onClick={onEdit}>
+              <span aria-hidden="true">✎ </span>Edit recipe
+            </Button>
+            <Button onClick={onLibrary}>Library</Button>
+          </div>
+          <More title="⋯ More recipe actions">
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={archived}
+                onClick={() => onInterchange("edit", "yaml")}
+              >
+                Edit YAML / JSON
+              </Button>
+              <Button onClick={() => onInterchange("export", "yaml")}>
+                Export YAML
+              </Button>
+              <Button onClick={() => onInterchange("export", "json")}>
+                Export JSON
+              </Button>
+            </div>
+          </More>
         </div>
       )}
     </div>

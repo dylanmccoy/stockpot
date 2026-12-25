@@ -23,7 +23,7 @@ import { badFactor, halfTyped } from "./factors";
 import { LinkedRows } from "./LinkedRows";
 import { NeedSettings } from "./NeedSettings";
 import { PlanDetails, StockDetails } from "./PlanDetails";
-import { plannedAmount, Row, StatusWord } from "./Row";
+import { isSize, plannedAmount, Row, StatusWord } from "./Row";
 import { Lost, OldChoices, OtherChoices } from "./Settle";
 import type { Choices } from "./useChoices";
 import { useWorkedOut } from "./useWorkedOut";
@@ -317,10 +317,15 @@ export function ChangeWhatIUse({
               <Row
                 key={need.id}
                 food={line?.food ?? need.food}
-                amount={plannedAmount(
-                  line?.display ?? need.display,
-                  need.estimated,
-                )}
+                amount={
+                  // “9-inch pie crust” is one crust of 9 inches, and not nine of them.
+                  isSize(recipe, need)
+                    ? ""
+                    : plannedAmount(
+                        line?.display ?? need.display,
+                        need.estimated,
+                      )
+                }
                 status={
                   need.included
                     ? old

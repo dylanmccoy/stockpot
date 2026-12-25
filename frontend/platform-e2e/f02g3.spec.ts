@@ -285,7 +285,7 @@ async function readMeal(page: Page, hold: string, fail: boolean) {
   await page.getByRole("button", { name: /Friday/ }).click();
   await page.getByRole("button", { name: "Read the meal" }).click();
   await expect(
-    page.getByRole("button", { name: "Traditional", exact: true }),
+    page.getByRole("button", { name: "Recipe", exact: true }),
   ).toBeVisible();
 }
 

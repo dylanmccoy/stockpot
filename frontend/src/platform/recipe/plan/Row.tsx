@@ -1,6 +1,8 @@
 import { useId, type ReactNode } from "react";
 import { readableText } from "../../readableAmount";
-import type { Plan } from "./choices";
+import type { Recipe } from "../../api";
+import { readsSize } from "../lineWords";
+import type { Plan, PlannedNeed } from "./choices";
 
 /** What a line comes to. It is said in words, so the look is only an extra. */
 const STATUS = {
@@ -18,6 +20,23 @@ export function plannedAmount(
   const words = readableText(display ?? "").replace(/ units?$/, "");
   return estimated && /^\d/.test(words) ? "about " + words : words;
 }
+/** Whether the number that the server counts is the size of one piece. */
+export const isSize = (
+  { document }: Recipe,
+  { id, ingredient_id, selection }: PlannedNeed,
+) =>
+  document.ingredients.some(
+    (line) =>
+      line.id === ingredient_id &&
+      line.interpretation?.requirements.some(
+        (each) =>
+          each.id === id &&
+          each.choices.some(
+            (choice) =>
+              choice.id === selection.choice_id && readsSize(line.text, choice),
+          ),
+      ),
+  );
 export type Status = Plan["summary"]["lines"][number]["status"];
 
 export const StatusWord = ({ status }: { status: Status }) => (

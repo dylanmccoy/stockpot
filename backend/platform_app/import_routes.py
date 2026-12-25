@@ -32,16 +32,16 @@ class URLImport(StrictModel):
 def install(app, authenticate, engine, path, inference, clock):
     import_links.install(app, authenticate, engine, inference, clock, lambda url: fetch_public(url))
 
-    @app.post("/api/recipes/{recipe_id}/refresh")
+    @app.post("/api/recipes/{recipe_id}/refresh", responses={200: {"model": refresh.PageCheck}})
     def refresh_recipe(recipe_id: str, payload: refresh.Request, actor=Depends(authenticate)):
         return refresh.refresh(engine, actor, recipe_id, payload, fetch=fetch_public, inference=inference)
 
-    @app.get("/api/recipes/{recipe_id}/refresh")
+    @app.get("/api/recipes/{recipe_id}/refresh", responses={200: {"model": refresh.PageProposals}})
     def read_refresh(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return refresh.read_proposal(connection, actor, recipe_id)
 
-    @app.post("/api/imports/{import_id}/merge")
+    @app.post("/api/imports/{import_id}/merge", responses={200: {"model": refresh.MergedImport}})
     def merge_refresh(import_id: str, payload: refresh.Merge, actor=Depends(authenticate)):
         return refresh.merge(engine, actor, import_id, payload)
 

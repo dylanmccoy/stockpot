@@ -61,13 +61,8 @@ test("fills and saves both numbers by keyboard, and history names the change", a
   await button(page, "Cancel").click();
   await recipeLoaded(page);
   await button(page, "History and lifecycle").click();
-  await page.getByText(/^Revision 2 by/).click();
-  await expect(
-    page.getByText("added Servings 4", { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("added Total time 90 min", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Servings: 4, new")).toBeVisible();
+  await expect(page.getByText("Total time: 90 min, new")).toBeVisible();
   await page.screenshot({ path: shots + "history.png" });
 });
 

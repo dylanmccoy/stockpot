@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { RequestError } from "./api";
+import { Button } from "./parts/Button";
+import { Problem } from "./parts/Section";
 import { usePanelRequest } from "./usePanelRequest";
-import "./RegenerateStage.css";
 
 export type Stage = "extraction" | "source-selection" | "supplemental-notes";
 export type Regenerated = {
@@ -137,39 +138,47 @@ function StageRerun({ importId, draftId, stage, onRegenerated }: Props) {
     });
 
   const blocked = shown?.preview.blocked_reason ?? null;
+  const about = `regenerate-${stage}`;
   return (
-    <div className="regenerate-stage">
-      {removed ? (
-        <>
-          <button type="button" disabled>
-            Preview {name} regeneration
-          </button>
-          <p role="status">{REMOVED}</p>
-        </>
-      ) : (
-        !shown && (
-          <button type="button" disabled={busy} onClick={() => void preview()}>
-            Preview {name} regeneration
-          </button>
-        )
+    <div
+      data-ui
+      className="grid w-full min-w-0 justify-items-start gap-3 wrap-anywhere"
+    >
+      {!shown && (
+        <Button
+          disabled={removed || busy}
+          focusableWhenDisabled
+          aria-describedby={removed ? about : undefined}
+          onClick={() => void preview()}
+        >
+          Preview {name} regeneration
+        </Button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {removed && (
+        <p id={about} role="status">
+          {REMOVED}
+        </p>
+      )}
+      {error && <Problem>{error}</Problem>}
       {shown && (
-        <section aria-label={`Regenerate ${name}`}>
-          <h4>
+        <section
+          aria-label={`Regenerate ${name}`}
+          className="grid w-full justify-items-start gap-3"
+        >
+          <h4 className="font-bold">
             Regenerate {name} of “{shown.preview.selected.title}”
           </h4>
-          <dl>
-            <dt>Input digest</dt>
-            <dd>{shown.preview.input_digest}</dd>
-            <dt>Previous version</dt>
-            <dd>{versions(shown.preview.previous_version)}</dd>
-            <dt>Version to run</dt>
-            <dd>{versions(shown.preview.current_version)}</dd>
-            <dt>Previous result</dt>
-            <dd>
+          <dl className="grid gap-2">
+            <Fact name="Input digest">{shown.preview.input_digest}</Fact>
+            <Fact name="Previous version">
+              {versions(shown.preview.previous_version)}
+            </Fact>
+            <Fact name="Version to run">
+              {versions(shown.preview.current_version)}
+            </Fact>
+            <Fact name="Previous result">
               {resultLines(shown.preview.previous_result).length ? (
-                <ul>
+                <ul className="list-disc pl-5">
                   {resultLines(shown.preview.previous_result).map(
                     (text, index) => (
                       <li key={index}>{text}</li>
@@ -179,22 +188,37 @@ function StageRerun({ importId, draftId, stage, onRegenerated }: Props) {
               ) : (
                 "No result"
               )}
-            </dd>
+            </Fact>
           </dl>
           <p>{sentText(stage, shown.preview.selected.title)}</p>
-          <button
-            type="button"
-            disabled={busy || !!blocked}
-            onClick={() => void confirm()}
-          >
-            Regenerate {name}
-          </button>
-          {blocked && <p role="status">{blocked}</p>}
-          <button type="button" onClick={() => setShown(null)}>
-            Cancel {name} regeneration
-          </button>
+          {blocked && (
+            <p id={about} role="status">
+              {blocked}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              look="main"
+              disabled={busy || !!blocked}
+              focusableWhenDisabled
+              aria-describedby={blocked ? about : undefined}
+              onClick={() => void confirm()}
+            >
+              Regenerate {name}
+            </Button>
+            <Button onClick={() => setShown(null)}>
+              Cancel {name} regeneration
+            </Button>
+          </div>
         </section>
       )}
     </div>
   );
 }
+
+const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
+  <div>
+    <dt className="text-sm text-quiet">{name}</dt>
+    <dd>{children}</dd>
+  </div>
+);

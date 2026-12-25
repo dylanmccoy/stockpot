@@ -48,6 +48,11 @@
     --color-on-bar: light-dark(#ffffff, #ffeedd);
     --color-bar-accent: light-dark(#ffd3ae, #ffb27a);
 
+    /* What the browser prints. It has no dark side. */
+    --color-paper: #ffffff;
+    --color-on-paper: #000000;
+    --color-paper-line: #444444;
+
     /* Recipe cards. */
     --color-tint-peach: light-dark(#ffd3ae, #5a3218);
     --color-tint-yellow: light-dark(#fbe9a2, #4d3f12);
@@ -234,18 +239,28 @@
   }
 
   /* A finished screen marks the page with useDeviceTheme. Paper is always light, and kitchen view
-     has its own choice. */
+     has its own choice, on an old screen too. */
   @media screen {
     html[data-theme="device"]:not([data-kitchen-theme]) {
       color-scheme: light dark;
     }
+
+    html[data-kitchen-theme="dark"] {
+      color-scheme: dark;
+    }
+  }
+
+  html[data-kitchen-density="compact"] {
+    --leading-normal: 1.25;
   }
 }
 
 /* `dark:` follows the same rule. Colors need no `dark:`, because each already has both values. */
 @custom-variant dark {
-  html[data-kitchen-theme="dark"] & {
-    @slot;
+  @media screen {
+    html[data-kitchen-theme="dark"] & {
+      @slot;
+    }
   }
   @media screen and (prefers-color-scheme: dark) {
     html[data-theme="device"]:not([data-kitchen-theme]) & {
@@ -257,7 +272,7 @@
 /* The parts' own reset. It clears what the browser and the old sheets give plain elements, only
    inside [data-ui] and never inside [data-old]. :where() keeps it weak. */
 @layer parts {
-  html[data-theme="device"]:not([data-kitchen-theme]) body {
+  html:is([data-theme="device"], [data-kitchen-theme]) body {
     color: var(--color-ink);
     background: var(--color-page);
   }

@@ -154,24 +154,20 @@ for (const [screen, viewport] of Object.entries(SCREENS))
 
       await openRecipe(page, "Stew");
       await press(page, "History and lifecycle");
-      await page
-        .getByLabel("Compare from")
-        .selectOption({ label: "Revision 1" });
-      await press(page, "Compare revisions");
-      const comparison = page.getByLabel("Comparison");
+      await press(page, "Compare");
+      const comparison = page.getByRole("region", { name: "What changed" });
       await expect(comparison).toContainText("Simmer for an hour.");
       await expect(comparison).toContainText("Bake for an hour.");
-      await page
-        .getByLabel("Revision to use")
-        .selectOption({ label: "Revision 1" });
-      await press(page, "Restore selected revision");
+      await press(page, "Bring back version 1");
+      await press(page, "Bring back");
       await expect(page.getByText("Revision 3")).toBeVisible();
       // The cook goes on beside it, and its step is done.
       await expect(steps(page)).toHaveText(["Simmer for an hour. ✓ Done"]);
 
       await press(page, "History and lifecycle");
-      await page.getByLabel("Variant title").fill("Quick stew");
-      await press(page, "Create variant");
+      await press(page, "Make a variant from version 3");
+      await page.getByLabel("Its name").fill("Quick stew");
+      await press(page, "Make a variant");
       await expect(
         page.getByRole("heading", { name: "Quick stew" }),
       ).toBeVisible();
