@@ -1,7 +1,15 @@
 import { Menu as BaseMenu } from "@base-ui/react/menu";
-import type { ComponentProps, ReactElement, ReactNode } from "react";
+import {
+  useRef,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
-/** Things to do that are not worth a button each. Give the trigger a name. */
+/**
+ * Things to do that are not worth a button each. Give the trigger a name. The focus goes back to
+ * it, unless the choice has put the focus somewhere else on the page.
+ */
 export function Menu({
   trigger,
   children,
@@ -9,6 +17,7 @@ export function Menu({
   trigger: ReactElement;
   children: ReactNode;
 }) {
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <BaseMenu.Root>
       <BaseMenu.Trigger render={trigger} />
@@ -16,7 +25,14 @@ export function Menu({
         <BaseMenu.Positioner sideOffset={4} align="end" className="z-50">
           <BaseMenu.Popup
             data-ui
-            className="max-h-(--available-height) max-w-(--available-width) min-w-48 overflow-y-auto rounded-lg border border-edge bg-raised p-1 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0"
+            ref={popup}
+            finalFocus={() => {
+              const now = document.activeElement;
+              return (
+                !now || now === document.body || !!popup.current?.contains(now)
+              );
+            }}
+            className="max-h-(--available-height) max-w-(--available-width) overflow-y-auto rounded-lg border border-edge bg-raised p-1 shadow-raised motion-safe:transition motion-safe:data-ending-style:opacity-0 motion-safe:data-starting-style:opacity-0"
           >
             {children}
           </BaseMenu.Popup>

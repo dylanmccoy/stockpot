@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
 import { token } from "./cooking";
 import {
+  devMode,
   SCREENS,
   test,
   openLibrary,
@@ -19,6 +20,7 @@ const keepApart = async ({ page }: PlaywrightTestArgs) => {
     await page.getByLabel("Registration code").fill("p01-fixture");
     await page.getByRole("button", { name: "Register" }).click();
     await expect(place(page, "Recipes")).toBeVisible();
+    await devMode(page);
   };
   await register("alice_" + randomUUID());
   const headers = { Authorization: "Bearer " + (await token(page)) };
@@ -105,6 +107,7 @@ test("while it saves, nothing can take the save back or send it twice", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "New recipe" }).click();
   await page.getByLabel("Title").fill("Delayed");
   let release!: () => void;

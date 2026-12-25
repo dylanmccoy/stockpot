@@ -1,6 +1,5 @@
 import { readableText, toNumber } from "./readableAmount";
 import type {
-  ComponentUse,
   Document,
   EngineeringAction,
   EngineeringInput,
@@ -15,12 +14,10 @@ import {
   sharesResult,
   sumAmounts,
   unitIn,
-  UNRESOLVED,
   type PlanNote,
 } from "./EngineeringTable";
 import type { PlannedLine } from "./mealApi";
-import { amountNeeded } from "./PlanBatches";
-import type { CookPlanView } from "./RecipeFormat";
+import type { CookPlanView } from "./recipe/planView";
 
 type Requirement = NonNullable<CookPlanView["requirements"]>[number];
 
@@ -77,14 +74,52 @@ function changeOf(req: Requirement, document: Document) {
   )
     return null;
   return [
+    amountTaken(req),
+    ...unread.map((fragment) => `“${fragment}” is not scaled`),
+  ].join(", ");
+}
+
+/** What a plan takes for one requirement, such as “75 g oil (substitute)”. */
+const amountTaken = (req: Requirement) =>
+  [
     (req.estimated ? "Approximately " : "") +
       readableText(req.display) +
       " " +
       req.food +
-      (substitute ? " (substitute)" : ""),
+      (req.selection.substitute ? " (substitute)" : ""),
     ...besides(req.details),
-    ...unread.map((fragment) => `“${fragment}” is not scaled`),
   ].join(", ");
+
+/**
+ * What a plan changes besides the size, by ingredient line: another food, a food left out, or an
+ * amount with its own scaling. For a page that already shows every other amount at the plan's size.
+ * `inStep` says the same beside a step, which may take only a part of it.
+ */
+export function planChanges({
+  scale = "1",
+  requirements = [],
+}: Pick<CookPlanView, "scale" | "requirements">) {
+  const changes = new Map<string, Array<{ text: string; inStep: string }>>();
+  for (const req of requirements) {
+    const { included, ingredient_id, choices, selection, scale_factor } = req;
+    const ownSize =
+      (selection.scale_mode ?? "normal") !== "normal" &&
+      toNumber(scale_factor) !== toNumber(scale);
+    if (included && !foodOf(req) && !ownSize) continue;
+    const food = choices[0]?.food ?? req.food;
+    const several =
+      requirements.filter((r) => r.ingredient_id === ingredient_id).length > 1;
+    changes.set(ingredient_id, [
+      ...(changes.get(ingredient_id) ?? []),
+      included
+        ? { text: amountTaken(req), inStep: amountTaken(req) + " in all" }
+        : {
+            text: several ? "Omitted " + food : "Omitted",
+            inStep: "Omit " + food,
+          },
+    ]);
+  }
+  return changes;
 }
 
 /** What the reader's plan changes, by ingredient line. Unchanged lines have no entry. */
@@ -147,19 +182,6 @@ export function planNotes(
     }
   }
   return notes;
-}
-
-/**
- * How much of a linked recipe the reader's plan needs, or null when it keeps the amount as
- * written. The server works it out for every link, whatever its revision or source.
- */
-export function linkNote(
-  use: ComponentUse,
-  { scale = "1", uses = [] }: Pick<CookPlanView, "scale" | "uses">,
-) {
-  if (toNumber(scale) === 1) return null;
-  const planned = uses.find((u) => u.path.length === 1 && u.path[0] === use.id);
-  return planned ? `${amountNeeded(planned)} of ${use.label}` : UNRESOLVED;
 }
 
 const inputsOf = (document: Document) =>

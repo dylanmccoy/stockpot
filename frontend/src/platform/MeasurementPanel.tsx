@@ -55,10 +55,13 @@ const conventions: Array<[Convention, string]> = [
 export type MeasurementHandle = { openLine: (id: string) => void };
 export function MeasurementPanel({
   recipe,
+  scale: shown = "1",
   onRefresh,
   panelRef,
 }: {
   recipe: Recipe;
+  /** The scale on the page, which this one follows until the cook types another. */
+  scale?: string;
   onRefresh: () => void;
   panelRef?: RefObject<MeasurementHandle | null>;
 }) {
@@ -69,7 +72,8 @@ export function MeasurementPanel({
   const [personalLoaded, setPersonalLoaded] = useState(false);
   const [fallback, setFallback] = useState<Convention>("us_customary");
   const [override, setOverride] = useState<Convention | "">("");
-  const [scale, setScale] = useState("1");
+  const [typed, setScale] = useState<string | null>(null);
+  const scale = typed ?? shown;
   const [activity, setActivity] = useState<
     "cooking" | "shopping" | "inventory"
   >("cooking");

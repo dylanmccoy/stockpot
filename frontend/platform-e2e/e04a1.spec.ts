@@ -85,7 +85,7 @@ async function open(page: Page, title: string) {
   await openLibrary(page, (link) => enter(page, link));
   await enter(page, page.getByRole("button", { name: title, exact: true }));
   await expect(
-    page.getByRole("heading", { name: title, level: 2 }),
+    page.getByRole("heading", { name: title, level: 1 }),
   ).toBeVisible();
   await recipeLoaded(page);
 }
@@ -137,6 +137,7 @@ test("a cook names an output and links it into another recipe, by keyboard", asy
 test("a linked child output is reviewed again after the child changes, by keyboard", async ({
   page,
 }) => {
+  test.slow(); // It walks through five pages by Tab, which takes over 30 s on a busy machine.
   await page.setViewportSize({ width: 390, height: 844 });
   await register(page);
   const child = await seed(page, sauce("Simmer briefly.", "400"));
@@ -163,7 +164,7 @@ test("a linked child output is reviewed again after the child changes, by keyboa
   await expect(links).toContainText("Used by Layer");
   await enter(page, links.getByRole("button", { name: "Open Tomato sauce" }));
   await expect(
-    page.getByRole("heading", { name: "Tomato sauce", level: 2 }),
+    page.getByRole("heading", { name: "Tomato sauce", level: 1 }),
   ).toBeVisible();
   await enter(page, edit);
   await expect(page.getByText("Linked by Lasagna.")).toBeVisible();
@@ -219,7 +220,7 @@ test.describe("on a touch phone", () => {
       await openLibrary(page, tap);
       await page.getByRole("button", { name: "Lasagna", exact: true }).tap();
       await expect(
-        page.getByRole("heading", { name: "Lasagna", level: 2 }),
+        page.getByRole("heading", { name: "Lasagna", level: 1 }),
       ).toBeVisible();
       await recipeLoaded(page);
     };

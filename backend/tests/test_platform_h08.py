@@ -82,8 +82,8 @@ def test_only_what_stock_lacks_is_added(platform):
         "uncertain": False, "optional": False, "recipe": {"id": pie["id"], "revision_id": pie["revision_id"], "title": "Pie"},
         "added_from": "recipe", "added_by": "alice", "added_at": item["added_at"], "ticked_by": None, "ticked_at": None,
         "received_purchase_id": None, "received_by": None, "received_at": None, "received_amount": None, "received_unit": None,
-        "result": "added", "status": "missing", "earlier_amount": None}
-    assert listed(alice)["items"] == [{name: value for name, value in item.items() if name not in ("result", "status", "earlier_amount")}]
+        "result": "added", "status": "missing", "earlier_amount": None, "earlier_unit": None}
+    assert listed(alice)["items"] == [{name: value for name, value in item.items() if name not in ("result", "status", "earlier_amount", "earlier_unit")}]
     short, = [row for row in plan(alice, [dish_of(pie, "3")])["rows"] if row["shortfall"] != "0"]
     assert (short["food_id"], short["shortfall"]) == (BUTTER, item["amount"])
 
@@ -183,7 +183,7 @@ def test_an_ingredient_without_a_food_keeps_its_words(platform):
     # One is renamed by hand and keeps that name. The other follows the recipe.
     glug = done(change(alice, found[3], name="Sherry"))
     same = add(alice, asked(made, "2"), key="again")
-    assert same == [{**each, "result": "kept"} for each in [*found[:3], {**glug, "status": "unsure", "earlier_amount": None}, found[4]]]
+    assert same == [{**each, "result": "kept"} for each in [*found[:3], {**glug, "status": "unsure", "earlier_amount": None, "earlier_unit": None}, found[4]]]
     lines = made["document"]["ingredients"]
     edit(alice, made, lines[0] | {"text": "two glugs of the good stuff"}, {"id": lines[1]["id"], "text": "3 l gribiche", "interpretation": {
         "source_text": "3 l gribiche", "requirements": [{"choices": [choice("gribiche", None, "3", "l")]}]}}, *lines[2:])
@@ -353,7 +353,7 @@ def test_adding_again_updates_the_same_items(platform):
     [less] = add(mia, asked(pie, "3/4"), key="less")
     assert (less["amount"], less["earlier_amount"], less["result"], less["ticked_by"], less["version"]) == ("25", "50", "changed", "mia", 3)
     [more] = add(mia, asked(pie, "2"), key="more")
-    assert more == {**item, "amount": "150", "earlier_amount": "25", "result": "changed", "version": 4}
+    assert more == {**item, "amount": "150", "earlier_amount": "25", "earlier_unit": "g", "result": "changed", "version": 4}
     assert ticked["ticked_by"] == "mia" and more["ticked_by"] is None and more["added_by"] == "alice"
     count(alice, BUTTER, "500", version=1, operation="shopped")
     assert add(alice, pie, key="enough") == [] and only(listed(alice)["items"])["amount"] == "150"
@@ -488,6 +488,7 @@ def test_a_line_keeps_its_item_when_its_food_is_tracked_another_way(platform):
     quantity_mode(alice, BUTTER)
     [counted] = add(alice, pie, key="counted")
     assert (counted["id"], counted["amount"], counted["unit"], counted["ticked_by"]) == (item["id"], "140", "g", None)
+    assert (plain["earlier_unit"], counted["earlier_amount"], counted["earlier_unit"]) == ("g", None, None)
     done(undo(alice, add="counted"))
     assert without(only(listed(alice)["items"])) == {**without(plain), "version": 5}
 
@@ -561,7 +562,7 @@ def test_an_item_edited_by_hand_stands_for_its_needs(platform):
     assert item["amount"] == "140"
     edited = done(change(alice, item, amount="500"))
     [kept] = add(alice, asked(pie, "2"), key="again")
-    assert kept == {**edited, "result": "kept", "status": "missing", "earlier_amount": None}
+    assert kept == {**edited, "result": "kept", "status": "missing", "earlier_amount": None, "earlier_unit": None}
     lines = pie["document"]["ingredients"]
     edit(alice, pie, *lines, butter("25"))
     found = add(alice, pie, key="third line")
@@ -658,7 +659,7 @@ def test_several_open_items_for_one_food_count_each_need_once(platform):
 
 
 def without(item):
-    return {name: value for name, value in item.items() if name not in ("result", "status", "earlier_amount")}
+    return {name: value for name, value in item.items() if name not in ("result", "status", "earlier_amount", "earlier_unit")}
 
 
 def test_undo_puts_the_list_back(platform):

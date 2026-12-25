@@ -40,7 +40,7 @@ test("capture, correct, resume and approve inert pasted HTML", async ({
   await expect(page.getByText("Status · approved")).toBeVisible();
   await page.getByRole("button", { name: "Back to library" }).click();
   await page.getByRole("button", { name: "Soup" }).click();
-  await expect(page.getByText("Sea salt")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sea salt" })).toBeVisible();
 });
 
 test("phone keyboard upload rejects invalid input and preserves incomplete review", async ({

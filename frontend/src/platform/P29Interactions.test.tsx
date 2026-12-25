@@ -474,7 +474,7 @@ test("closing quantity details with Escape returns focus to the quantity control
     <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
   );
   const control = screen.getByRole("button", {
-    name: "Convert quantity for 1 cup milk (ingredient 1)",
+    name: /Convert quantity for 1 cup milk \(ingredient 1\)$/,
   });
   await user.click(control);
   expect(await screen.findByText("Milk · 250 ml")).toBeVisible();
@@ -535,7 +535,7 @@ test("a second Escape after closing quantity details leaves it closed", async ()
     <QuickQuantity line={line} index={0} recipe={recipe} onRefresh={vi.fn()} />,
   );
   const control = screen.getByRole("button", {
-    name: "Convert quantity for 1 cup milk (ingredient 1)",
+    name: /Convert quantity for 1 cup milk \(ingredient 1\)$/,
   });
   await user.click(control);
   expect(await screen.findByText("Milk · 250 ml")).toBeVisible();
@@ -594,7 +594,7 @@ test("a late conversion from a previous session does not update the current one"
   );
   await user.click(
     screen.getByRole("button", {
-      name: "Convert quantity for 1 cup milk (ingredient 1)",
+      name: /Convert quantity for 1 cup milk \(ingredient 1\)$/,
     }),
   );
   sessionStorage.setItem("platform-token", "bob");
