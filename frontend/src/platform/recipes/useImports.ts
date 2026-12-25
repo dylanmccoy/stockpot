@@ -10,7 +10,7 @@ import type { Reply } from "../api";
 import { sameValue } from "../draftMerge";
 import { useOnline, useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
-import { drawInPlace } from "../steadyPage";
+import { drawInPlace, pressOver } from "../steadyPage";
 import {
   errorText,
   isFinal,
@@ -18,7 +18,8 @@ import {
   whyRefused,
 } from "../usePanelRequest";
 import { usePoll } from "../usePoll";
-import { usePastes } from "./pastes";
+import { without, type Paste } from "./pastes";
+import { useKept } from "./useKept";
 import { linkWords, sentence, type ImportLink } from "./words";
 
 export type OpenImport = Reply<"ListedImport">;
@@ -48,6 +49,7 @@ export function keepEqual<T extends object>(
 }
 
 const linkId = (link: ImportLink) => link.link_id;
+const NO_PASTES: Paste[] = [];
 const unfinished = (link: ImportLink) =>
   !link.done || (link.stage === "ready_to_check" && link.doubt_count === null);
 
@@ -74,7 +76,13 @@ export function useImports({
   const { looks, update: updateVisit } = useVisit();
   const online = useOnline();
   const visible = useVisible();
-  const { pastes, latest, update, set, drop } = usePastes();
+  const {
+    shown: pastes,
+    latest,
+    keep,
+    change,
+    refresh,
+  } = useKept("pasted-links", NO_PASTES);
   const [found, setFound] = useState<Found>({
     links: null,
     linksProblem: "",
@@ -97,6 +105,14 @@ export function useImports({
         after.links = keepEqual(before.links, change.links, linkId);
       if (change.open)
         after.open = keepEqual(before.open, change.open, (item) => item.id);
+      // Only the links are read again, so they also say which import waits no more.
+      const closed = new Set(
+        after.links?.flatMap((link) =>
+          link.stage === "saved" ? [link.import_id] : [],
+        ),
+      );
+      if (after.open?.some(({ id }) => closed.has(id)))
+        after.open = after.open.filter(({ id }) => !closed.has(id));
       if (sameValue(before, after)) return;
       shown.current = after;
       drawInPlace(() => setFound(after), room.current);
@@ -173,10 +189,18 @@ export function useImports({
     [show],
   );
 
+  const showPastes = useCallback(
+    () => drawInPlace(refresh, room.current),
+    [refresh, room],
+  );
+  const drop = useCallback((id: string) => change(without(id)), [change]);
   const sending = useRef(false);
+  /** The connection came back while a request from before that was still on its way. */
+  const missed = useRef(false);
   const send = useCallback(async () => {
     if (sending.current) return;
     sending.current = true;
+    missed.current = false;
     try {
       for (;;) {
         const next = latest().find((paste) => paste.state === "sending");
@@ -186,15 +210,22 @@ export function useImports({
             "/imports/links",
             "POST",
             { operation_id: next.id, url: next.url },
-            () => drop(next.id),
+            () => keep(without(next.id)),
           );
-          if (link) put(link.link_id, link);
+          if (link) {
+            put(link.link_id, link);
+            showPastes();
+          }
           // The page was left and nobody knows the answer. The next visit sends it again.
           else if (latest().some((paste) => paste.id === next.id)) return;
         } catch (e) {
           if (!isFinal(e)) {
+            if (missed.current) {
+              missed.current = false;
+              continue;
+            }
             // The others wait too, because they would start in another order.
-            update((all) =>
+            keep((all) =>
               all.map((paste) =>
                 paste.state === "sending"
                   ? { ...paste, state: "unanswered" }
@@ -203,20 +234,26 @@ export function useImports({
             );
             return;
           }
-          set(next.id, {
-            state: whyRefused(e)?.code === "not_found" ? "gone" : "refused",
-            reason: errorText(e),
-          });
+          const state =
+            whyRefused(e)?.code === "not_found" ? "gone" : "refused";
+          const reason = errorText(e);
+          keep((all) =>
+            all.map((paste) =>
+              paste.id === next.id ? { ...paste, state, reason } : paste,
+            ),
+          );
+          showPastes();
         }
       }
     } finally {
       sending.current = false;
+      showPastes();
     }
-  }, [write, latest, update, set, drop, put]);
+  }, [write, latest, keep, put, showPastes]);
 
   const paste = useCallback(
     (urls: string[]) => {
-      update((all) => [
+      change((all) => [
         ...all,
         ...urls.map((url) => ({
           id: crypto.randomUUID(),
@@ -226,25 +263,30 @@ export function useImports({
       ]);
       void send();
     },
-    [update, send],
+    [change, send],
   );
   /** Sends again what got no answer, or only the one link. */
   const resend = useCallback(
-    (id?: string) => {
+    async (id?: string) => {
       if (
         !latest().some(({ state }) => ["sending", "unanswered"].includes(state))
       )
         return;
-      update((all) =>
+      missed.current = true;
+      if (pressOver()) await pressOver();
+      keep((all) =>
         all.map((each) =>
           each.state === "unanswered" && (!id || each.id === id)
             ? { ...each, state: "sending" }
             : each,
         ),
       );
+      // Not from within an effect, where nothing can be drawn at once.
+      await Promise.resolve();
+      showPastes();
       void send();
     },
-    [latest, update, send],
+    [latest, keep, showPastes, send],
   );
 
   // On arrival, on "Retry connection", and once the page is seen or connected again.
@@ -253,7 +295,7 @@ export function useImports({
     const visit = at + " " + looks;
     if (arrived.current === visit && !(online && visible)) return;
     arrived.current = visit;
-    resend();
+    void resend();
     void look();
   }, [at, looks, online, visible, look, resend]);
 
@@ -284,5 +326,17 @@ export function useImports({
     );
   }, [found.open, links]);
 
-  return { ...found, older, pastes, said, look, put, paste, resend, drop };
+  return {
+    ...found,
+    older,
+    pastes,
+    said,
+    look,
+    put,
+    paste,
+    resend,
+    drop,
+    keep,
+    showPastes,
+  };
 }

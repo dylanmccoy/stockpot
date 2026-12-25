@@ -489,6 +489,45 @@ test("a card that changes moves nothing under a finger", async ({ page }) => {
   await expect(page).toHaveURL(/made-up-1$/);
 });
 
+test("a pasted link that is taken moves nothing under a finger", async ({
+  page,
+}) => {
+  // A card under the pointer lifts, which is not what is measured.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(SCREENS.phone);
+  await register(page, { chef: true });
+  await linksAre(page, { links: [] as object[] });
+  await shows(page, EVERY_LINE);
+  let take = () => undefined as void;
+  const taken = new Promise<void>((resolve) => (take = resolve));
+  await page.route("**/api/imports/links", async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await taken;
+    return route.fulfill({ json: one() });
+  });
+  await paste(page, "https://example.com/dal");
+  await expect(card(page, /^Sending the link/)).toBeVisible();
+  const pressed = recipe(page, "B one");
+  await pressed.hover();
+  const place = async () => Math.round((await pressed.boundingBox())!.y);
+  const before = await place();
+  await page.mouse.down();
+  const answer = page.waitForResponse(
+    (reply) => reply.request().method() === "POST",
+  );
+  take();
+  await answer;
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+  expect(await place()).toBe(before);
+  await page.mouse.up();
+  await expect(page).toHaveURL(/made-up-1$/);
+});
+
 test("where the focus goes", async ({ page }) => {
   await register(page, { chef: true });
   const now = { links: [one()] as object[] };

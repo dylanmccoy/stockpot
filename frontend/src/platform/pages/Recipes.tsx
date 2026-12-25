@@ -20,11 +20,13 @@ import { ImportCards } from "../recipes/ImportCards";
 import { isLink, readPaste, typedLink } from "../recipes/links";
 import { ArchivedRecipes, MoreRecipes, Tools } from "../recipes/OtherRecipes";
 import {
+  draftName,
   PasteRecipe,
-  useTextDraft,
+  useTextDrafts,
   type Captured,
   type PanelFor,
 } from "../recipes/PasteRecipe";
+import { without } from "../recipes/pastes";
 import { keepEqual, useImports } from "../recipes/useImports";
 import { useSavedToast } from "../recipes/useSavedToast";
 import { byTitle, type ShownRecipe } from "../recipes/words";
@@ -125,7 +127,7 @@ export function Recipes() {
   const { recipes, state, error, again } = useRecipes(at, room);
   usePlace(at, !!recipes);
   const imports = useImports({ at, room, onRecipes: () => void again() });
-  const { put, drop } = imports;
+  const { put, keep, showPastes, look } = imports;
 
   // The list in full is asked for once someone looks at what else there is.
   const [more, setMore] = useState(false);
@@ -140,41 +142,60 @@ export function Recipes() {
     { key: [at, more || archived].join(" ") },
   );
 
-  const text = useTextDraft();
-  const [panel, setPanel] = useState(false);
-  const { draft, keep } = text;
+  const drafts = useTextDrafts();
+  const { set: setDraft, refresh: refreshDrafts } = drafts;
+  const [panel, setPanel] = useState<{ open: boolean; about: PanelFor }>({
+    open: false,
+    about: null,
+  });
+  const closePanel = () => setPanel(({ about }) => ({ open: false, about }));
   const openPanel = useCallback(
     (about: PanelFor, added = "") => {
       // What is in the panel already was not imported yet, so it stays.
-      const words = [draft.text, added].filter(Boolean).join("\n\n");
-      keep(
-        added
-          ? { text: words, about: draft.text ? draft.about : about }
-          : { ...draft, about: about ?? (draft.text ? draft.about : null) },
-      );
-      setPanel(true);
+      if (added)
+        setDraft(draftName(about), ({ text }) => ({
+          text: [text, added].filter(Boolean).join("\n\n"),
+        }));
+      setPanel({ open: true, about });
     },
-    [draft, keep],
+    [setDraft],
   );
   const pasteText = useCallback(
     (about: PanelFor) => openPanel(about),
     [openPanel],
   );
-  const sayHow = useSavedToast(() => void again());
+  const sayHow = useSavedToast();
+  useEffect(() => {
+    const visit = library.current;
+    const lookNow = () => {
+      refreshDrafts();
+      showPastes();
+      void again();
+      void look();
+    };
+    visit.look = lookNow;
+    return () => {
+      if (visit.look === lookNow) visit.look = null;
+    };
+  }, [library, refreshDrafts, showPastes, again, look]);
 
-  async function done(made: Captured, about: PanelFor) {
-    setPanel(false);
-    if (about && "paste" in about) drop(about.paste);
+  function textSaved(made: Captured) {
+    const { about } = panel;
+    if (made.state === "approved") sayHow(made);
+    if (about && "paste" in about) keep(without(about.paste));
     if (about && "link" in about)
       // The link failed and its text is in. If this fails too, its card stays.
       write(`/imports/links/${about.link}/dismiss`, "POST", {
         job_id: about.job,
       }).then(
-        (gone) => gone && put(about.link, null),
+        (gone) => (gone ? put(about.link, null) : library.current.look?.()),
         () => undefined,
       );
+  }
+  function textDone(made: Captured, more: boolean) {
+    if (!more) closePanel();
+    showPastes();
     if (made.state !== "approved") return go("/imports/" + made.id);
-    sayHow(made);
     void again();
   }
 
@@ -281,10 +302,13 @@ export function Recipes() {
         {dev && <Tools />}
       </div>
       <PasteRecipe
-        open={panel}
-        text={text}
-        onClose={() => setPanel(false)}
-        onDone={(made, about) => void done(made, about)}
+        key={draftName(panel.about)}
+        open={panel.open}
+        about={panel.about}
+        drafts={drafts}
+        onClose={closePanel}
+        onSaved={textSaved}
+        onDone={textDone}
         returnTo={() => box.current}
       />
     </main>

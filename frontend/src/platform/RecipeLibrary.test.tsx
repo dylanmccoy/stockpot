@@ -286,6 +286,27 @@ test("a new connection sends an unanswered paste again", async () => {
   online.mockRestore();
 });
 
+test("a connection that returns before the paste has failed", async () => {
+  const first = held();
+  let tries = 0;
+  const { calls } = visit({
+    ["GET " + LINKS]: () => links(...(tries > 1 ? [link("waiting")] : [])),
+    ["POST " + LINKS]: (body: object) =>
+      ++tries === 1 ? first.route(body as never) : link("waiting"),
+  });
+  await list();
+  paste(DAL);
+  await waitFor(() => expect(tries).toBe(1));
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await act(async () => void window.dispatchEvent(new Event("offline")));
+  online.mockReturnValue(true);
+  await act(async () => void window.dispatchEvent(new Event("online")));
+  await first.answer(Promise.reject(new TypeError("Failed to fetch")));
+  await card("Waiting to read example.com");
+  expect(asked(calls)).toHaveLength(2);
+  expect(asked(calls)[1]).toEqual(asked(calls)[0]);
+});
+
 test("a paste that was removed meanwhile", async () => {
   const { calls } = visit({
     ["POST " + LINKS]: inTurn(lost, refuse(404, "Import not found")),
@@ -413,6 +434,109 @@ test("a pasted text is kept", async () => {
   await send();
   await screen.findByText("Coconut dal is saved");
   expect(uploads()[0].headers["X-Operation-Key"]).toBe(keys[1]);
+});
+
+test("a chosen file is forgotten with the panel", async () => {
+  const { user } = visit({ "POST /imports": captured("review") });
+  const chosen = await openPanel();
+  await user.upload(
+    chosen.getByLabelText("Or a saved web page"),
+    file("<h1>Dal", "dal.html"),
+  );
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  paste("Stew\n1 cup beans\nBoil them.");
+  const again = within(await panel());
+  expect(again.getByRole("textbox")).toBeEnabled();
+  await user.click(again.getByRole("button", { name: "Import" }));
+  await waitFor(() => expect(uploads()).toHaveLength(1));
+  expect(uploads()[0]).toMatchObject({
+    text: "Stew\n1 cup beans\nBoil them.",
+    headers: { "Content-Type": "text/plain" },
+  });
+});
+
+const STEW = "Stew\n1 cup beans\nBoil them.";
+test("a text whose import ends after the page was left", async () => {
+  const upload = held();
+  const { user } = visit({
+    "POST /imports": upload.route,
+    "GET /settings": {},
+  });
+  const dialog = await openPanel();
+  await user.type(dialog.getByRole("textbox"), "Dal");
+  await user.click(dialog.getByRole("button", { name: "Import" }));
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("link", { name: "Settings" }));
+  await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
+  await act(async () => window.history.back());
+  // The next visit is on screen before the answer.
+  await list();
+  await upload.answer(captured("approved"));
+  expect(await screen.findByText("Coconut dal is saved")).toBeVisible();
+  paste(STEW);
+  expect(
+    within(await panel()).getByLabelText("Text of the recipe"),
+  ).toHaveValue(STEW);
+});
+
+test("a text pasted while another is imported", async () => {
+  const upload = held();
+  const { user } = visit({ "POST /imports": upload.route });
+  const dialog = await openPanel();
+  await user.type(dialog.getByRole("textbox"), "Dal");
+  await user.click(dialog.getByRole("button", { name: "Import" }));
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  paste(STEW);
+  expect(await screen.findByLabelText("Text of the recipe")).toHaveValue(
+    "Dal\n\n" + STEW,
+  );
+  await upload.answer(captured("approved"));
+  await screen.findByText("Coconut dal is saved");
+  expect(screen.getByLabelText("Text of the recipe")).toHaveValue(STEW);
+  await press("Import");
+  expect(uploads().map(({ text }) => text)).toEqual(["Dal", STEW]);
+  const [first, second] = uploads().map((each) => each.headers);
+  expect(second["X-Operation-Key"]).not.toBe(first["X-Operation-Key"]);
+});
+
+test("a text that fails after its panel was closed", async () => {
+  const upload = held();
+  const { user } = visit({ "POST /imports": upload.route });
+  const dialog = await openPanel();
+  await user.type(dialog.getByRole("textbox"), "Dal");
+  await user.click(dialog.getByRole("button", { name: "Import" }));
+  await user.keyboard("{Escape}");
+  await upload.answer(refuse(422, "No recipe was found"));
+  expect(
+    await screen.findByText(
+      "Your recipe was not imported. No recipe was found.",
+    ),
+  ).toBeVisible();
+});
+
+test("Undo on another visit of the page", async () => {
+  let there = true;
+  const { user } = visit({
+    "GET /recipe-summaries": () =>
+      recipes(...(there ? [recipe("Coconut dal")] : []), recipe("Soup")),
+    "POST /imports": captured("approved"),
+    "POST /imports/i9/undo": () => {
+      there = false;
+      return { deleted_import_id: "i9" };
+    },
+  });
+  const dialog = await openPanel();
+  await user.type(dialog.getByRole("textbox"), "Dal");
+  await user.click(dialog.getByRole("button", { name: "Import" }));
+  await screen.findByText("Coconut dal is saved");
+  await user.click(screen.getByRole("link", { name: "Settings" }));
+  await waitFor(() => expect(screen.queryByRole("searchbox")).toBeNull());
+  await act(async () => window.history.back());
+  await screen.findByRole("link", { name: "Coconut dal" });
+  await press("Undo");
+  await waitFor(() => expect(titles()).toEqual(["Soup"]));
 });
 
 // Cards of imports
@@ -657,6 +781,56 @@ test("one card for each import", async () => {
   await act(() => vi.advanceTimersByTimeAsync(3100));
   expect(await screen.findByText("Waiting to be checked")).toBeVisible();
   expect(screen.getAllByRole("group", { name: "Coconut dal" })).toHaveLength(1);
+});
+
+test("an import that was saved elsewhere does not come back", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const reading = link("reading", { link_id: "two" });
+  visit({
+    "GET /imports": { imports: [open("i1", "Coconut dal")] },
+    ["GET " + LINKS]: inTurn(
+      links(toCheck(1, []), reading),
+      links(saved, reading),
+    ),
+    [`POST ${LINKS}/one/dismiss`]: { removed_link_id: "one" },
+  });
+  await card("Coconut dal");
+  await act(() => vi.advanceTimersByTimeAsync(3100));
+  await card("Coconut dal is saved");
+  await press("Dismiss: Coconut dal");
+  await waitFor(() =>
+    expect(screen.queryByRole("group", { name: /Coconut dal/ })).toBeNull(),
+  );
+});
+
+test("each failed link has a text of its own", async () => {
+  const failed = (id: string) =>
+    link("failed", { link_id: id, job_id: "j" + id, site: id + ".example" });
+  const { calls, user } = visit({
+    ["GET " + LINKS]: links(failed("a"), failed("b")),
+    [`POST ${LINKS}/a/dismiss`]: { removed_link_id: "a" },
+    "POST /imports": captured("approved"),
+  });
+  await card("a.example could not be imported");
+  await press("Paste the text: a.example");
+  await user.type(within(await panel()).getByRole("textbox"), "Dal");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await press("Paste the text: b.example");
+  let dialog = await panel();
+  expect(within(dialog).getByRole("textbox")).toHaveValue("");
+  expect(dialog).toHaveTextContent("the page from b.example");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await press("Paste the text: a.example");
+  dialog = await panel();
+  expect(within(dialog).getByRole("textbox")).toHaveValue("Dal");
+  await user.click(within(dialog).getByRole("button", { name: "Import" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("group", { name: /^a.example/ })).toBeNull(),
+  );
+  expect(sent(calls, `POST ${LINKS}/a/dismiss`)).toHaveLength(1);
+  await card("b.example could not be imported");
 });
 
 // Reading again

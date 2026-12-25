@@ -36,6 +36,8 @@ type Library = {
   recipes: ShownRecipe[] | null;
   /** The recipe at the top of the screen and how far down that was, on which visit of the page. */
   place: { at: string; id: string; top: number } | null;
+  /** Reads the page on screen again, for a request that ended after its own page was left. */
+  look: (() => void) | null;
 };
 
 type Visit = Shown & {
@@ -79,6 +81,7 @@ export function VisitProvider({
     show: "",
     recipes: null,
     place: null,
+    look: null,
   });
   const update = useCallback(
     (change: Partial<Shown>) =>

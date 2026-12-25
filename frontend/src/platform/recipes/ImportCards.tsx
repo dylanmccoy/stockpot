@@ -213,7 +213,7 @@ function PasteCard({
           <Button
             look="main"
             aria-label={"Try again: " + site}
-            onClick={() => imports.resend(id)}
+            onClick={() => void imports.resend(id)}
           >
             Try again
           </Button>
@@ -240,7 +240,7 @@ function PasteCard({
           </Button>
           <Button
             aria-label={"Paste the text: " + site}
-            onClick={() => onPasteText({ paste: id })}
+            onClick={() => onPasteText({ paste: id, site })}
           >
             Paste the text
           </Button>
@@ -405,7 +405,7 @@ function LinkCard({
                 "main",
               )}
             {control("Paste the text", "", () =>
-              onPasteText({ link: link_id, job: job_id }),
+              onPasteText({ link: link_id, job: job_id, site }),
             )}
             {dismiss()}
           </>
