@@ -10,14 +10,14 @@ import { ComponentLinks } from "./ComponentLinks";
 import { DiagramConnections } from "./DiagramConnections";
 import { LayoutDiscards } from "./DiagramLayout";
 import {
-  factWords,
+  FACTS,
   problemOf,
   type EditorDraft,
   type LineField,
   type Problem,
 } from "./editor/draft";
 import { Lines, useLineKeys, type Place } from "./editor/Lines";
-import { useWords } from "./editor/useReading";
+import { useReadLine } from "./editor/useReading";
 import { EngineeringEditor } from "./EngineeringEditor";
 import { useMode } from "./mode";
 import { Button } from "./parts/Button";
@@ -54,8 +54,8 @@ type Props = {
 };
 
 const NUMBERS = [
-  { field: "servings", label: "Servings", max: 1000 },
-  { field: "total_minutes", label: "Total time (minutes)", max: 10080 },
+  { field: "servings", label: "Servings" },
+  { field: "total_minutes", label: "Total time (minutes)" },
 ] as const;
 
 const at = (name: string, value: string) =>
@@ -102,7 +102,7 @@ export function RecipeEditor({
   const { dev } = useMode();
   const { document } = draft;
   const saved = recipe?.document ?? null;
-  const words = useWords();
+  const readLine = useReadLine();
   const form = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const keyOf = useLineKeys(document.ingredients, document.steps);
@@ -216,7 +216,7 @@ export function RecipeEditor({
               setDocument({ ...document, title: e.target.value })
             }
           />
-          {NUMBERS.map(({ field, label, max }) => (
+          {NUMBERS.map(({ field, label }) => (
             <Input
               key={field}
               label={label}
@@ -224,12 +224,12 @@ export function RecipeEditor({
               type="number"
               inputMode="numeric"
               min={1}
-              max={max}
+              max={FACTS[field][0]}
               step={1}
               value={
                 Number.isNaN(document[field]) ? "" : (document[field] ?? "")
               }
-              error={wrongAt(field) && factWords(field)}
+              error={wrongAt(field) && FACTS[field][1]}
               onChange={(e) =>
                 setDocument({
                   ...document,
@@ -253,7 +253,7 @@ export function RecipeEditor({
               field={field}
               draft={draft}
               saved={saved}
-              words={words}
+              readLine={readLine}
               tried={!!found}
               problem={problem}
               open={open}

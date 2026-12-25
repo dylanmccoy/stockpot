@@ -1,37 +1,29 @@
 import { useEffect, useRef, useState } from "react";
-import type { Line, Reply } from "../api";
+import type { Body, Line, Reply } from "../api";
 import type { Interpretation } from "../IngredientReview";
-import { mergeReading, readingOf, type ReadWords } from "../lineReading";
+import { cached, mergeReading, readingOf, type ReadLine } from "../lineReading";
 import { errorText, usePanelRequest } from "../usePanelRequest";
 
-/** Asks the server once for the same words. What failed is asked again. */
-export function useWords(): ReadWords {
+/** Reads lines for the page, each of the same words once. */
+export function useReadLine(): ReadLine {
   const { read } = usePanelRequest();
-  const [words] = useState(() => {
-    const asked = new Map<string, Promise<Interpretation>>();
-    return (text: string, match: boolean) => {
-      const key = JSON.stringify([text, match]);
-      const before = asked.get(key);
-      if (before) return before;
-      const answer = readWords(read, text, match);
-      asked.set(key, answer);
-      answer.catch(() => asked.delete(key));
-      return answer;
-    };
-  });
-  return words;
+  const [readLine] = useState(() =>
+    cached((text, match) => askLine(read, text, match)),
+  );
+  return readLine;
 }
 
-/** Reads words as the server does. It stores nothing. */
-export async function readWords(
+/** Reads a line as the server does. It stores nothing. */
+export async function askLine(
   read: ReturnType<typeof usePanelRequest>["read"],
   text: string,
   match: boolean,
 ): Promise<Interpretation> {
-  const found = await read<Reply<"ReadLine">>("/ingredients/interpret", {
+  const body: Body<"IngredientPreview"> = {
     text,
     ...(match ? { match } : {}),
-  });
+  };
+  const found = await read<Reply<"ReadLine">>("/ingredients/interpret", body);
   // Only once the page was left or somebody else signed in.
   if (!found) throw new Error("Nobody waits for this reading.");
   return { ...(found as Interpretation), source_text: text };
@@ -58,7 +50,7 @@ export function useReading(
   saved: Line | undefined,
   /** A save would look for its foods. */
   match: boolean,
-  words: ReadWords,
+  readLine: ReadLine,
 ) {
   const own = line.interpretation ?? null;
   const todo = readingOf(line, text, saved);
@@ -81,7 +73,7 @@ export function useReading(
       try {
         const next: Shown =
           it.does === "merge"
-            ? await mergeReading(words, it.own, it.words, text).then(
+            ? await mergeReading(readLine, it.own, it.words, text).then(
                 ({ shown, lost, unmatched }) => ({
                   reading: shown,
                   lost,
@@ -89,7 +81,7 @@ export function useReading(
                 }),
               )
             : {
-                reading: await words(text, match),
+                reading: await readLine(text, match),
                 lost: [],
                 unmatched: false,
               };
@@ -107,7 +99,7 @@ export function useReading(
       current = false;
       clearTimeout(timer);
     };
-  }, [question, tries, words, text, match]);
+  }, [question, tries, readLine, text, match]);
 
   const answered = answer?.to === question ? answer : null;
   const error = asks && failed.to === question ? failed.error : "";

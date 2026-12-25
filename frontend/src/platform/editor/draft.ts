@@ -5,15 +5,16 @@ import {
   type Document,
   type Line,
 } from "../api";
-import { AMOUNT } from "../ComponentLinks";
+import { isAmount, NO_LABEL } from "../ComponentLinks";
 import { sameValue } from "../draftMerge";
 import type { Interpretation } from "../IngredientReview";
 import { withoutBlanks } from "../lineFood";
 import {
   decidedWords,
+  awaitsCheck,
   mergeReading,
   readingOf,
-  type ReadWords,
+  type ReadLine,
 } from "../lineReading";
 import { errorText } from "../usePanelRequest";
 import { faultsOf } from "./faults";
@@ -80,24 +81,31 @@ export const newLine = (text: string, group?: string | null): Line => ({
   ...(group ? { group } : {}),
 });
 
-const lineOf = (saved: Document | null, field: LineField, id: string | null) =>
-  id ? saved?.[field].find((line) => line.id === id) : undefined;
-export const savedLine = lineOf;
+export const savedLine = (
+  saved: Document | null,
+  field: LineField,
+  id: string | null,
+) => (id ? saved?.[field].find((line) => line.id === id) : undefined);
 
 /** The rows of a text that say something. Text without a break stays exactly as it is. */
 export const rowsOf = (text: string) =>
   text.split(/\r?\n/).filter((row) => row.trim());
 
-/** The lines that a save makes of one line. One saved with a line break stays one line. */
-export function rowsOfLine(
+/** Whether the line stays one line. One that was saved with a line break does. */
+const staysWhole = (
   draft: Pick<EditorDraft, "whole">,
   line: Line,
   saved?: Line,
-) {
-  const whole =
-    /\n/.test(saved?.text ?? "") || !!draft.whole?.includes(line.id ?? "");
-  return whole && line.text.trim() ? [line.text] : rowsOf(line.text);
-}
+) => /\n/.test(saved?.text ?? "") || !!draft.whole?.includes(line.id ?? "");
+/** The lines that a save makes of one line. */
+export const rowsOfLine = (
+  draft: Pick<EditorDraft, "whole">,
+  line: Line,
+  saved?: Line,
+) =>
+  staysWhole(draft, line, saved) && line.text.trim()
+    ? [line.text]
+    : rowsOf(line.text);
 
 const graphNames = ({ engineering: graph }: Document) =>
   new Set([
@@ -120,15 +128,14 @@ const isBlank = (line: Line, isNew: boolean, inGraph: Set<string>) =>
   !line.optional &&
   !inGraph.has(line.id ?? "");
 
-const amount = new RegExp("^(?:" + AMOUNT + ")$");
-const FACTS = {
+/** The most of each, and what to say about another number. */
+export const FACTS = {
   servings: [1000, "Servings is a whole number from 1 to 1,000."],
   total_minutes: [
     10_080,
     "Total time is a whole number of minutes from 1 to 10,080.",
   ],
 } as const;
-export const factWords = (field: keyof typeof FACTS) => FACTS[field][1];
 
 /** The first thing on the page that cannot be saved, from the top. */
 export function problemOf(
@@ -158,7 +165,7 @@ export function problemOf(
       `A recipe has at most ${LINES[field]} ${field}, and this one would have ${n}.`;
     const lines = document[field];
     for (const [i, line] of lines.entries()) {
-      const before = lineOf(saved, field, line.id);
+      const before = savedLine(saved, field, line.id);
       if (isBlank(line, !before, inGraph)) continue;
       const rows = rowsOfLine(draft, line, before);
       const at = { line: line.id ?? "" };
@@ -193,16 +200,15 @@ export function problemOf(
   }
   for (const { id, label, yield: made } of document.outputs ?? []) {
     const at = { entry: id };
-    if (!label.trim())
-      return { at, words: "Name what this recipe makes, or remove it." };
-    if (made && !(amount.test(made.amount) && made.unit.trim()))
+    if (!label.trim()) return { at, words: NO_LABEL };
+    if (made && !(isAmount(made.amount) && made.unit.trim()))
       return {
         at,
         words: `“${label}” needs an amount above zero and a unit, or neither.`,
       };
   }
   for (const use of document.components ?? [])
-    if (!(amount.test(use.amount) && use.unit.trim()))
+    if (!(isAmount(use.amount) && use.unit.trim()))
       return {
         at: { entry: use.id },
         words: `“${use.label}” needs an amount above zero and a unit.`,
@@ -216,7 +222,7 @@ function rowsToLines(draft: EditorDraft, saved: Document | null): Document {
   const inGraph = graphNames(document);
   const split = (field: LineField) => [
     ...document[field].flatMap((line) => {
-      const before = lineOf(saved, field, line.id);
+      const before = savedLine(saved, field, line.id);
       if (isBlank(line, !before, inGraph)) return [];
       const [first, ...others] = rowsOfLine(draft, line, before);
       return [
@@ -292,7 +298,7 @@ export function layOut(last: EditorDraft, saved: Document | null): EditorDraft {
 export async function complete(
   draft: EditorDraft,
   saved: Document | null,
-  read: ReadWords,
+  read: ReadLine,
 ): Promise<EditorDraft> {
   const { document } = draft;
   const decided = decidedWords(saved);
@@ -300,7 +306,7 @@ export async function complete(
   const made: NonNullable<EditorDraft["made"]> = {};
   const ingredients = await Promise.all(
     document.ingredients.map(async (line) => {
-      const before = lineOf(saved, "ingredients", line.id);
+      const before = savedLine(saved, "ingredients", line.id);
       const { text } = line;
       const own = line.interpretation;
       const untouched =
@@ -311,7 +317,14 @@ export async function complete(
       const todo = readingOf(now, text, before);
       const tell = (kind: Told["kind"], words: string) =>
         told.push({ line: line.id!, kind, words });
-      if (todo.does === "keep") return now;
+      if (todo.does === "keep") {
+        if (awaitsCheck(now, text, before))
+          tell(
+            "check",
+            `“${text}” does not count until someone presses “This is right” in its details.`,
+          );
+        return now;
+      }
       if (todo.does === "server") {
         if (decided.has(text))
           tell(
@@ -416,14 +429,14 @@ export function moveOnto(
   // A reading that nobody changed follows the latest revision.
   const { draft } = unmade(last);
   const has = (field: LineField, id: string | null) =>
-    !!lineOf(latest, field, id);
+    !!savedLine(latest, field, id);
   /** The lines whose reading does not follow the latest revision. */
   const kept = new Set<string>();
   const document: Document = {
     ...draft.document,
     ingredients: draft.document.ingredients.map((line) => {
-      const before = lineOf(base, "ingredients", line.id);
-      const now = lineOf(latest, "ingredients", line.id);
+      const before = savedLine(base, "ingredients", line.id);
+      const now = savedLine(latest, "ingredients", line.id);
       if (!before) return line;
       const own = line.interpretation ?? null;
       if (now && sameValue(own, before.interpretation ?? null)) {
@@ -458,8 +471,7 @@ export function moveOnto(
       const one = line.id ? line : { ...line, id: newLine("").id };
       if (
         !has(field, one.id) &&
-        rowsOfLine(draft, { ...was, text: "a\nb" }, lineOf(base, field, was.id))
-          .length === 1
+        staysWhole(draft, was, savedLine(base, field, was.id))
       )
         whole.push(one.id!);
       return one;

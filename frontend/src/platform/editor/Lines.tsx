@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { groupTitle, updateLineGroup, type Document, type Line } from "../api";
-import { decidedWords, type ReadWords } from "../lineReading";
+import { decidedWords, type ReadLine } from "../lineReading";
 import { Button } from "../parts/Button";
 import { Input, TextArea } from "../parts/Field";
 import {
@@ -60,7 +60,7 @@ export function Lines({
   field,
   draft,
   saved,
-  words,
+  readLine,
   tried,
   problem,
   open,
@@ -74,7 +74,7 @@ export function Lines({
   draft: EditorDraft;
   /** The recipe as last saved, or null for a new one. */
   saved: Document | null;
-  words: ReadWords;
+  readLine: ReadLine;
   tried: boolean;
   problem: Problem | null;
   /** The keys of the lines whose details are open. */
@@ -234,7 +234,7 @@ export function Lines({
                     text={rows[0] ?? ""}
                     saved={before}
                     match={!decided.has(rows[0] ?? "")}
-                    words={words}
+                    readLine={readLine}
                     tried={tried}
                     onChange={(interpretation, lost) =>
                       setLine(id, { interpretation }, false, lost)

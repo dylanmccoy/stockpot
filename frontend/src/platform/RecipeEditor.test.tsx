@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test } from "vitest";
-import type { Document, Recipe } from "./api";
+import type { Document, Line, Recipe } from "./api";
 import { writePrivateDraft } from "./draftStorage";
 import { carbonara } from "./connections.fixture";
 import { held, inTurn, openRecipes, refuse, sent, serve } from "./fakeServer";
@@ -452,7 +452,7 @@ test("open details follow the words, and a reply to earlier ones changes nothing
   await first.answer(readLine({ text: "1 onion", match: true }));
   expect(screen.queryByLabelText("Food")).toBeNull();
   expect(
-    await screen.findByText(/could not be read. The reader is away/),
+    await screen.findByText(/could not be read.*The reader is away/),
   ).toBeVisible();
   await user.type(boxes("Ingredient")[0], "{Backspace}");
   await press("Details of 2 egg");
@@ -690,29 +690,96 @@ test("a value that went is still named after another change in the details", asy
   expect(await screen.findByText(/^Recipe saved\..*120 g went/)).toBeVisible();
 });
 
-test("a late reading replaces no field that changed meanwhile", async () => {
+test("no field can change between the new words and their reading", async () => {
   const late = held();
   const { user, press, saved, reads } = await edit(
     soup(1, { ingredients: [readBefore("i1", "1 onion")] }),
-    { [READ]: inTurn(late.route, readLine) },
+    {
+      [READ]: inTurn(late.route, refuse(503, "The reader is away"), readLine),
+    },
   );
   await press("Details of 1 onion");
   await retype(user, boxes("Ingredient")[0], "2 onions");
   await screen.findByText("Reading the new words…");
   // Longer than the page waits before it asks.
   await waitFor(() => expect(reads()).toEqual(["2 onions"]));
-  await user.click(screen.getByLabelText("Optional"));
+  const fields = () =>
+    ["Food", "How much", "Optional"].map((label) =>
+      screen.getByLabelText(label),
+    );
+  fields().forEach((field) => expect(field).toBeDisabled());
   await late.answer(readLine);
-  expect(screen.getByLabelText("Optional")).toBeChecked();
+  fields().forEach((field) => expect(field).toBeEnabled());
+  // Neither while they could not be read.
+  await user.type(boxes("Ingredient")[0], "!");
+  await screen.findByText(/cannot be changed yet. The reader is away/);
+  fields().forEach((field) => expect(field).toBeDisabled());
+  await press("Try again");
+  await waitFor(() => expect(fields()[1]).toBeEnabled());
+  await retype(user, fields()[1], "3");
   expect((await saved()).ingredients[0].interpretation).toMatchObject({
-    source_text: "2 onions",
+    source_text: "2 onions!",
+    requirements: [{ choices: [{ amount: { value: "3" } }] }],
+  });
+});
+
+/** A line whose reading was set by hand from other words, before it was opened. */
+const outdated = (id: string, words: string, text: string): Line => {
+  const line = setByHand(id, words, {});
+  return {
+    ...line,
+    text,
+    interpretation: { ...line.interpretation!, needs_review: true },
+  };
+};
+
+test("a correction of a reading that does not fit stays, and counts once it is called right", async () => {
+  const { user, press, saved, save, reads } = await edit(
+    soup(1, {
+      ingredients: [
+        outdated("i1", "1 egg", "2 eggs"),
+        outdated("i2", "200 g flour", "200 g rye flour"),
+      ],
+    }),
+    {
+      [SAVE]: inTurn(refuse(503, "Later"), (body: { document: Document }) =>
+        soup(9, body.document),
+      ),
+    },
+  );
+  await press("Details of 2 eggs");
+  const eggs = details("2 eggs");
+  await retype(user, eggs.getByLabelText("How much"), "5");
+  await press("Details of 200 g rye flour");
+  const rye = details("200 g rye flour");
+  await retype(user, rye.getByLabelText("Food"), "Dark rye");
+  // Longer than the page waits before it reads a line.
+  await new Promise((go) => setTimeout(go, 400));
+  expect(eggs.getByLabelText("How much")).toHaveValue("5");
+  expect(eggs.getByText(/does not fit the words of the line/)).toBeVisible();
+  await user.click(rye.getByRole("button", { name: "This is right" }));
+  expect(rye.getByText("Someone checked this.")).toBeVisible();
+  await save();
+  await screen.findByText(/Later/);
+  const { ingredients } = await saved();
+  expect(reads()).toEqual([]);
+  expect(ingredients[0].interpretation).toMatchObject({
+    source_text: "1 egg",
+    needs_review: true,
+    requirements: [{ choices: [{ amount: { value: "5" } }] }],
+  });
+  expect(ingredients[1].interpretation).toMatchObject({
+    source_text: "200 g rye flour",
+    needs_review: false,
     requirements: [
-      {
-        optional: true,
-        choices: [{ food_id: "food:onion", amount: { value: "2" } }],
-      },
+      { choices: [{ food: "Dark rye", amount: { value: "200" } }] },
     ],
   });
+  const message = await screen.findByText(/^Recipe saved/);
+  expect(message).toHaveTextContent(
+    "“2 eggs” does not count until someone presses “This is right” in its details.",
+  );
+  expect(message).not.toHaveTextContent("went");
 });
 
 test("an offer of Undo ends when the page is left", async () => {
@@ -727,4 +794,19 @@ test("an offer of Undo ends when the page is left", async () => {
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull(),
   );
+});
+
+test("a diagram that someone leaves unfinished stays so after Undo of another line", async () => {
+  const { user, press, saved } = await edit(soup(1, abcd()));
+  await press("Details of 1 cup b");
+  await press("Remove: 1 cup b");
+  await undo(user, "Removed: 1 cup b" + UNFINISHED);
+  await user.click(screen.getByLabelText("Complete graph"));
+  await press("Details of 1 cup a");
+  await press("Remove: 1 cup a");
+  await undo(user, "Removed: 1 cup a");
+  expect((await saved()).engineering).toEqual({
+    ...abcd().engineering,
+    complete: false,
+  });
 });

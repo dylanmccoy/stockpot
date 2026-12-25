@@ -2,7 +2,7 @@ import type { Line } from "../api";
 import type { Interpretation } from "../IngredientReview";
 import { sameValue } from "../draftMerge";
 import { withoutBlanks } from "../lineFood";
-import type { ReadWords } from "../lineReading";
+import type { ReadLine } from "../lineReading";
 import { Button } from "../parts/Button";
 import { Problem } from "../parts/Section";
 import { Loading } from "../parts/States";
@@ -17,7 +17,7 @@ export function IngredientDetails({
   text,
   saved,
   match,
-  words,
+  readLine,
   tried,
   onChange,
   onBack,
@@ -28,7 +28,7 @@ export function IngredientDetails({
   saved: Line | undefined;
   /** A save would look for its foods. */
   match: boolean;
-  words: ReadWords;
+  readLine: ReadLine;
   /** A save was refused, so what is wrong shows. */
   tried: boolean;
   /** `lost` names what was set by hand and went with the words of before. */
@@ -41,7 +41,7 @@ export function IngredientDetails({
     text,
     saved,
     match,
-    words,
+    readLine,
   );
   const own = line.interpretation ?? null;
   const before = saved?.interpretation ?? null;
@@ -56,19 +56,28 @@ export function IngredientDetails({
     );
   const { reading, lost, unmatched } = shown;
   const old =
-    !!reading.needs_review ||
+    (!!reading.needs_review && !touched) ||
     (!!reading.source_text && reading.source_text !== text);
-  /** It becomes the cook's. Its words stay those it was read from. */
+  const unchecked = unmatched || (old && !waiting && !error && !!own);
+  /** What shows was read from other words, until the ones of now are read. */
+  const behind = waiting || !!error;
+  /**
+   * It becomes the cook's. Its words stay those it was read from. Changing one field of a reading
+   * that does not fit says nothing about the others, so that needs “This is right”.
+   */
   const byHand = ({ automatic: _mark, ...next }: Interpretation) => ({
     ...next,
-    needs_review: false,
+    needs_review: unchecked || behind,
     source_text: next.source_text ?? saved?.text ?? text,
   });
   const change = (next: Interpretation) =>
     onChange(next, lost.length ? lostWords(text, lost) : undefined);
   const right = () =>
-    change({ ...byHand(withoutBlanks(reading)), source_text: text });
-  const unchecked = unmatched || (old && !waiting && !error && !!own);
+    change({
+      ...byHand(withoutBlanks(reading)),
+      needs_review: false,
+      source_text: text,
+    });
   return (
     <div className="grid gap-4">
       <div role="status" className="grid gap-1">
@@ -87,15 +96,19 @@ export function IngredientDetails({
         {lost.length > 0 && <p>{lostWords(text, lost)}</p>}
       </div>
       {error && <NotRead error={error} again={again} />}
-      <ReadingFields
-        reading={reading}
-        faults={tried && own ? faultsOf(withoutBlanks(own)) : undefined}
-        onChange={(next) => change(byHand(next))}
-      />
+      {/* A field that changes now would be lost, or stay beside the words of before. */}
+      <fieldset
+        disabled={behind}
+        className={"min-w-0" + (error ? " opacity-60" : "")}
+      >
+        <ReadingFields
+          reading={reading}
+          faults={tried && own ? faultsOf(withoutBlanks(own)) : undefined}
+          onChange={(next) => change(byHand(next))}
+        />
+      </fieldset>
       <div className="flex flex-wrap gap-2">
-        {/* What shows was read from other words until the new ones are read. */}
-        {!waiting &&
-          !error &&
+        {!behind &&
           (unchecked ||
             reading.automatic ||
             !own ||
@@ -114,7 +127,9 @@ export function IngredientDetails({
 
 const NotRead = ({ error, again }: { error: string; again: () => void }) => (
   <div className="grid justify-items-start gap-2">
-    <Problem>This line could not be read. {error}</Problem>
+    <Problem>
+      This line could not be read, so its details cannot be changed yet. {error}
+    </Problem>
     <Button onClick={again}>Try again</Button>
   </div>
 );

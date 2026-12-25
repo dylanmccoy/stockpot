@@ -281,11 +281,24 @@ export function reread(
     : { ...told, reading, shown: reading };
 }
 
-/** Reads words. With `match` it also finds the foods, as a save would. */
-export type ReadWords = (
+/** Reads one line. With `match` it also finds the foods, as a save would. */
+export type ReadLine = (
   text: string,
   match: boolean,
 ) => Promise<Interpretation>;
+/** Asks once for the same words. What failed is asked again. */
+export function cached(read: ReadLine): ReadLine {
+  const asked = new Map<string, Promise<Interpretation>>();
+  return (text, match) => {
+    const key = JSON.stringify([text, match]);
+    const before = asked.get(key);
+    if (before) return before;
+    const answer = read(text, match);
+    asked.set(key, answer);
+    answer.catch(() => asked.delete(key));
+    return answer;
+  };
+}
 
 /** The words of saved lines whose foods the app never touches: someone chose or removed them. */
 export const decidedWords = (saved: Document | null) =>
@@ -296,9 +309,27 @@ export const decidedWords = (saved: Document | null) =>
   );
 
 /**
+ * Whether a cook changed a reading that does not fit the words of its line. Their values are newer
+ * than those words, so they stay as they are, and the line counts for nothing until someone says
+ * that it is right.
+ */
+export function awaitsCheck(
+  { interpretation: own }: Line,
+  text: string,
+  saved?: Line,
+) {
+  return (
+    !!own?.needs_review &&
+    own.source_text !== text &&
+    !sameValue(own, saved?.interpretation ?? null)
+  );
+}
+
+/**
  * What a save has to do about the reading of a line with this `text`.
  *
- * - `keep` · Nothing. Nobody changed the words, or it was read from them.
+ * - `keep` · Nothing. Nobody changed the words, or it was read from them. Or a cook corrected a
+ *   reading that does not fit them, and has not said that it is right: see `awaitsCheck`.
  * - `server` · The server reads the line, because no cook set anything in it.
  * - `merge` · A cook set something and the words are others since: see `reread`.
  */
@@ -311,12 +342,13 @@ export function readingOf(line: Line, text: string, saved?: Line) {
   const words = own.source_text ?? saved?.text ?? text;
   if (words === text) return { does: "keep" } as const;
   if (own.automatic) return { does: "server" } as const;
+  if (awaitsCheck(line, text, saved)) return { does: "keep" } as const;
   return { does: "merge", own, words } as const;
 }
 
 /** Reads what `readingOf` says to merge. */
 export async function mergeReading(
-  read: ReadWords,
+  read: ReadLine,
   own: Interpretation,
   words: string,
   text: string,

@@ -44,6 +44,9 @@ export const FLAGS: Record<string, string> = {
 // Above zero: a whole or decimal number, or a fraction of two of them.
 export const AMOUNT =
   "[0-9]*[1-9][0-9]*(\\.[0-9]+)?|[0-9]+\\.[0-9]*[1-9][0-9]*|[0-9]*[1-9][0-9]*/[0-9]*[1-9][0-9]*";
+const WHOLE_AMOUNT = new RegExp(`^(?:${AMOUNT})$`);
+export const isAmount = (value: string) => WHOLE_AMOUNT.test(value);
+export const NO_LABEL = "Name what this recipe makes, or remove it.";
 export const yieldText = (output: Pick<RecipeOutput, "yield">) =>
   output.yield
     ? typedAmount(output.yield.amount, output.yield.unit) +
@@ -402,7 +405,6 @@ const ENTRY = "grid min-w-0 gap-3 rounded-lg border border-line p-3";
 const PAIR = "grid items-start gap-3 md:grid-cols-2";
 /** What is wrong with an amount or a unit. */
 const faultOf = (words: string, wrong: boolean) => (wrong ? words : undefined);
-const isAmount = (value: string) => new RegExp(`^(?:${AMOUNT})$`).test(value);
 const NO_AMOUNT = "Write a number or a fraction above zero.";
 const NO_UNIT = "Write a unit, such as g.";
 
@@ -426,7 +428,7 @@ export function ComponentLinks({
   const uses = doc.components ?? [];
   const actions = doc.engineering?.actions ?? [];
   const [picking, setPicking] = useState("");
-  const [any] = useState(!!(outputs.length || uses.length));
+  const [startsOpen] = useState(!!(outputs.length || uses.length));
   const { error, stateOf } = useLinkStates(uses);
   // Only an output that was already saved when editing began can have recipes relying on it.
   const [published] = useState(() =>
@@ -479,7 +481,7 @@ export function ComponentLinks({
     };
   }
   return (
-    <More title="Outputs and linked recipes" open={any || undefined}>
+    <More title="Outputs and linked recipes" open={startsOpen || undefined}>
       <p>
         An output is what one batch makes. Other recipes can use it. Leave its
         amount and unit empty if nobody knows them.
@@ -507,10 +509,7 @@ export function ComponentLinks({
               label="Output label"
               maxLength={300}
               value={output.label}
-              error={faultOf(
-                "Name what this recipe makes, or remove it.",
-                bad && !output.label.trim(),
-              )}
+              error={faultOf(NO_LABEL, bad && !output.label.trim())}
               onChange={(e) =>
                 editOutput(output.id, (o) => ({ ...o, label: e.target.value }))
               }

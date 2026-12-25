@@ -82,8 +82,11 @@ export function useRemovals(
       finished.current &&
       sameValue({ ...graph, complete: true }, finished.current) &&
       [...graphNames(next)].every((id) => present.has(id))
-    )
+    ) {
       next.engineering = finished.current;
+      // From here on it is a diagram like any other, which someone can leave unfinished.
+      finished.current = null;
+    }
     latest.current.change(next);
     latest.current.focus(line.id!);
   }

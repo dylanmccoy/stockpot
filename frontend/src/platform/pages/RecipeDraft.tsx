@@ -21,8 +21,8 @@ import {
 } from "../editor/draft";
 import type { Place } from "../editor/Lines";
 import { useRemovals } from "../editor/useRemovals";
-import { readWords } from "../editor/useReading";
-import type { ReadWords } from "../lineReading";
+import { askLine } from "../editor/useReading";
+import { cached } from "../lineReading";
 import { Button } from "../parts/Button";
 import { Problem as Wrong } from "../parts/Section";
 import { Loading } from "../parts/States";
@@ -246,13 +246,11 @@ export function RecipeDraft({
     if (!newest.current) return null;
     const laid = layOut(newest.current, saved);
     set(laid);
-    const asked = new Map<string, ReturnType<ReadWords>>();
-    const done = await complete(laid, saved, (text, match) => {
-      const key = JSON.stringify([text, match]);
-      const answer = asked.get(key) ?? readWords(read, text, match);
-      asked.set(key, answer);
-      return answer;
-    });
+    const done = await complete(
+      laid,
+      saved,
+      cached((text, match) => askLine(read, text, match)),
+    );
     if (!open.current) return null;
     const now = newest.current;
     set(done);

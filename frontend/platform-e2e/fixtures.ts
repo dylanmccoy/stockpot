@@ -91,7 +91,7 @@ export const openMore = (
 export const openRarer = (page: Page) =>
   page.locator("summary").filter({ hasText: "More about this recipe" }).click();
 
-/** Opens the outputs and linked recipes in the editor, which are closed while there are none. */
+/** The control that opens or closes the outputs and linked recipes, closed while there are none. */
 export const linksInEditor = (page: Page) =>
   page.locator("summary").filter({ hasText: "Outputs and linked recipes" });
 

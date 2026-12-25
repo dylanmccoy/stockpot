@@ -338,6 +338,22 @@ describe("what a save does about a reading", () => {
       line("a", { ...chosen, source_text: "b" }),
       "keep",
     ],
+    [
+      "out of date and corrected",
+      line("a", { ...chosen, source_text: "b", needs_review: true }),
+      line("a", {
+        ...byHand("1 cup flour", bread),
+        source_text: "b",
+        needs_review: true,
+      }),
+      "keep",
+    ],
+    [
+      "out of date, other words",
+      line("c", { ...chosen, source_text: "b", needs_review: true }),
+      line("a", { ...chosen, source_text: "b", needs_review: true }),
+      "merge",
+    ],
     ["new", line("a"), undefined, "server"],
     ["never read, other words", line("b"), line("a"), "server"],
     ["never read, same words", line("a"), line("a"), "keep"],

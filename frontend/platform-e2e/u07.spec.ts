@@ -117,6 +117,25 @@ const WEIGHS = {
 const weighs = (line: Line) =>
   void Object.assign(first(line), { equivalents: [WEIGHS] });
 
+/** 75 g of olive oil in place of 100 g of butter. */
+const substituted = (relation: string) => (line: Line) => {
+  const choice = first(line);
+  const requested = {
+    requested_food: "butter",
+    requested_amount: choice.amount,
+  };
+  Object.assign(choice, {
+    food: "olive oil",
+    food_id: "food:olive-oil",
+    amount: { ...choice.amount, value: "75" },
+    substitution: {
+      relation_id: relation,
+      ...requested,
+      quantity_factor: "3/4",
+    },
+  });
+};
+
 const soup = () =>
   chain(
     "Soup",
@@ -189,6 +208,19 @@ test("values set by hand survive other words, or the page names them", async ({
   page,
 }) => {
   await register(page, { chef: true });
+  const { id } = await call<{ id: string }>(
+    page,
+    "POST",
+    "/catalog/foods/food:olive-oil/relations",
+    {
+      target_id: "food:butter",
+      kind: "substitute",
+      note: "Three quarters of it",
+      quantity_factor: "3/4",
+      requested_unit: "g",
+      substitute_unit: "g",
+    },
+  );
   const before = await byHand(page, [
     ["200 g flour", BREAD],
     ["1 onion", food("Yellow onion", "food:yellow-onion")],
@@ -203,6 +235,7 @@ test("values set by hand survive other words, or the page names them", async ({
       },
     ],
     ["300 g flour", food("flour", null as never)],
+    ["100 g butter", substituted(id)],
   ]);
   await edit(page, before);
   const words = [
@@ -212,6 +245,7 @@ test("values set by hand survive other words, or the page names them", async ({
     "2 cups flour",
     "1 cup rice",
     "350 g flour",
+    "200 g butter",
   ];
   for (const [i, text] of words.entries())
     await box(page, "Ingredient " + (i + 1)).fill(text);
@@ -223,7 +257,7 @@ test("values set by hand survive other words, or the page names them", async ({
   await expect(page.getByText(/1 cup rice.*Bread flour/)).toBeVisible();
   const { ingredients } = (await read(page, before)).document;
   expect(ingredients.map(({ text }) => text)).toEqual(words);
-  const [bread, onion, sifted, cups, rice, none] = ingredients.map(first);
+  const [bread, onion, sifted, cups, rice, none, oil] = ingredients.map(first);
   expect(bread).toMatchObject({
     food_id: "food:bread-flour",
     amount: { value: "250", unit: "g" },
@@ -243,6 +277,11 @@ test("values set by hand survive other words, or the page names them", async ({
   expect(rice.equivalents ?? []).toEqual([]);
   expect(none.food_id ?? null).toBeNull();
   expect(none).toMatchObject({ amount: { value: "350" } });
+  expect(oil).toMatchObject({
+    food_id: "food:olive-oil",
+    amount: { value: "150", unit: "g" },
+    substitution: { requested_amount: { value: "200", unit: "g" } },
+  });
   for (const { interpretation } of ingredients)
     expect(interpretation).toMatchObject({ needs_review: false });
 });
@@ -415,6 +454,52 @@ test("a line that nobody can be sure about says so", async ({ page }) => {
   expect(first(other).food_id).toBe("food:bread-flour");
 });
 
+test("a reading that fits no longer is corrected in place, and counts once it is called right", async ({
+  page,
+}) => {
+  await register(page, { chef: true });
+  const before = await byHand(page, [
+    [
+      "1 cup milk",
+      ({ interpretation }) => {
+        const { choices } = interpretation!.requirements[0];
+        const whole = { food: "Whole milk", food_id: "food:whole-milk" };
+        choices.push({ ...choices[0], ...whole, id: null });
+      },
+    ],
+  ]);
+  const amounts = async () => {
+    const [line] = (await read(page, before)).document.ingredients;
+    return line.interpretation!.requirements[0].choices.map(
+      ({ amount }) => amount.value,
+    );
+  };
+  const unsure = page.getByText("Not sure", { exact: true });
+  await edit(page, before);
+  await box(page, "Ingredient 1").fill("2 cups milk");
+  await save(page);
+  await expect(page.getByText(/does not count until someone/)).toBeVisible();
+  await expect(unsure).toHaveCount(1);
+  expect(await amounts()).toEqual(["1", "1"]);
+
+  await edit(page, before);
+  await button(page, "Details of 2 cups milk").click();
+  const much = details(page, "2 cups milk").getByLabel("How much");
+  await much.first().fill("2");
+  await save(page);
+  await expect(page.getByText(/until someone presses/)).toBeVisible();
+  await expect(unsure).toHaveCount(1);
+  expect(await amounts()).toEqual(["2", "1"]);
+
+  await edit(page, before);
+  await button(page, "Details of 2 cups milk").click();
+  await much.last().fill("2");
+  await button(page, "This is right").click();
+  await save(page);
+  await expect(unsure).toHaveCount(0);
+  expect(await amounts()).toEqual(["2", "2"]);
+});
+
 test("a removed line comes back at its place, with the diagram", async ({
   page,
 }) => {
@@ -437,16 +522,14 @@ test("a removed line comes back at its place, with the diagram", async ({
     ),
   ).toBeVisible();
   await remove("200 g milk");
-  expect(await shown(page)).toEqual(["50 g flour"]);
+  await expect.poll(() => shown(page)).toEqual(["50 g flour"]);
   await box(page, "Title").fill("Thick soup");
   await undo("100 g butter").click();
   await undo("200 g milk").click();
   await expect(box(page, "Ingredient 2")).toBeFocused();
-  expect(await shown(page)).toEqual([
-    "100 g butter",
-    "200 g milk",
-    "50 g flour",
-  ]);
+  await expect
+    .poll(() => shown(page))
+    .toEqual(["100 g butter", "200 g milk", "50 g flour"]);
   await expect(box(page, "Title")).toHaveValue("Thick soup");
   await box(page, "Title").fill("Soup");
   await save(page);
@@ -593,7 +676,7 @@ test("a line that cannot be read keeps everything here", async ({ page }) => {
   await box(page, "Ingredient 1").fill("250 g flour");
   await page.route("**/api/ingredients/interpret", (route) => route.abort());
   await button(page, "Details of 250 g flour").click();
-  await expect(page.getByText(/^This line could not be read\./)).toBeVisible();
+  await expect(page.getByText(/^This line could not be read/)).toBeVisible();
   await button(page, "Save recipe").click();
   await expect(
     page.getByText(/^Nothing was saved, because “250 g flour” could not/),
@@ -682,7 +765,7 @@ test.describe("by touch", () => {
     );
     await tap(button(page, "Move down: 200 g flour"));
     await tap(button(page, "Remove: 200 g flour"));
-    expect(await shown(page)).toEqual(["2 eggs", "Salt"]);
+    await expect.poll(() => shown(page)).toEqual(["2 eggs", "Salt"]);
     await tap(button(page, "Undo"));
     await expect(box(page, "Ingredient 3")).toHaveValue("200 g flour");
     await tap(button(page, "Paste ingredients"));
