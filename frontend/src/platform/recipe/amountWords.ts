@@ -20,14 +20,18 @@ const WORDS: Array<[unit: string, ...words: string[]]> = [
   ["oz", "ounce", "ounces"],
   ["lb", "pound", "pounds"],
 ];
+// On an ingredient line only. In a step such a word may be a tool, as in “2 sheets of baking paper”.
+const ON_LINES = [
+  ...["branch", "carton", "container", "dessertspoon", "ear", "envelope"],
+  ...["leaf", "loaf", "pod", "punnet", "rasher", "rib", "sachet", "scoop"],
+  ...["sheet", "stem", "strip", "tub"],
+];
 const COUNTED: Array<[one: string, many: string]> = [
   ...["clove", "can", "slice", "block", "bag", "bulb", "handful"],
   ...["head", "jar", "knob", "package", "sprig", "stalk", "stick"],
   ...["wineglass", "box", "bunch", "pinch", "dash", "splash"],
   ...["bottle", "packet", "piece", "drop", "glug", "dollop", "tin"],
-  ...["branch", "carton", "container", "dessertspoon", "ear", "envelope"],
-  ...["leaf", "loaf", "pod", "punnet", "rasher", "rib", "sachet", "scoop"],
-  ...["sheet", "stem", "strip", "tub"],
+  ...ON_LINES,
 ].map((one) => [
   one,
   /f$/.test(one)
@@ -60,6 +64,10 @@ const UNITS = new Map([
 const plain = (word: string) => word.toLowerCase().replace(/\.$/, "");
 /** What the server calls the unit that a word names, or null when it names none. */
 export const unitNamed = (word: string) => UNITS.get(plain(word)) ?? null;
+/** Whether a word is a unit wherever it stands, also in a step. */
+export const isStepUnit = (word: string) =>
+  isMeasure(word) ||
+  (!!unitNamed(word) && !ON_LINES.includes(unitNamed(word)!));
 /** More words for a weight or a volume that the server does not count in. */
 const OTHER_MEASURE =
   /^(?:fl(?:uid)?\.?\s*(?:oz|ounces?)|dl|cl|deci\w+|centilit\w+|pts?|qts?|gals?|kilos?|cc)$/;
