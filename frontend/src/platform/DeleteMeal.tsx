@@ -62,6 +62,7 @@ export function DeleteMeal({
     return (
       <Button
         look="danger"
+        className="justify-self-start"
         ref={(node) => void (control.current = node)}
         onClick={() => ask(true)}
       >

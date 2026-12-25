@@ -50,14 +50,25 @@ export function Ideas({
   if (ideas && !ideas.length) return <Heading />;
   const arrow = (by: 1 | -1) => (
     <Button
-      look="plain"
+      look="turn"
       icon
       aria-label={by === 1 ? "Next idea" : "Previous idea"}
       aria-controls={card}
-      className="my-auto h-24 bg-hover max-md:hidden"
+      className="my-auto h-24 max-md:hidden"
       onClick={() => tell(go(by))}
     >
-      {by === 1 ? "›" : "‹"}
+      <svg
+        viewBox="0 0 20 20"
+        aria-hidden="true"
+        className="size-6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d={by === 1 ? "M7 3l7 7-7 7" : "M13 3l-7 7 7 7"} />
+      </svg>
     </Button>
   );
   return (
@@ -125,11 +136,11 @@ export function Ideas({
           {several && (
             <ul
               aria-label="All ideas"
-              className="flex justify-between gap-2 md:justify-center md:gap-5"
+              className="flex justify-center md:gap-5"
               {...turning.hover}
             >
               {ideas.map(({ recipe }, i) => (
-                <li key={recipe.id} className="flex-1 md:flex-none">
+                <li key={recipe.id} className="w-1/5 md:w-auto">
                   <button
                     type="button"
                     aria-label={recipe.title}
@@ -192,8 +203,8 @@ function Heading({
   return (
     <header className="border-b border-line bg-band">
       <div className="mx-auto grid max-w-page gap-3 px-4 py-4 md:px-6">
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-4">
-          <h1 className="text-title leading-title font-heavy tracking-title text-balance">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2">
+          <h1 className="text-lead leading-title font-heavy tracking-title text-balance">
             What’s for dinner?
           </h1>
           {side}
@@ -299,21 +310,21 @@ function IdeaCard({
       }
     : {};
   return (
-    <Card className="grid shadow-lift max-md:grid-rows-[auto_1fr] md:grid-cols-[8fr_7fr]">
-      <Card
-        tone={dishTone(drawing)}
-        className="h-43 rounded-none md:h-full md:min-h-88"
-      >
+    <Card
+      tone={dishTone(drawing)}
+      className="grid shadow-lift max-md:grid-rows-[auto_1fr] md:grid-cols-[8fr_7fr]"
+    >
+      <div className="relative h-43 overflow-hidden md:h-full md:min-h-95">
         <DishDrawing
           words={drawing}
-          className="mx-auto w-2/3 max-w-none max-md:-mt-4 md:absolute md:inset-0 md:m-auto md:w-4/5"
+          className="mx-auto w-2/3 max-w-none max-md:-mt-4 md:absolute md:inset-x-0 md:top-0 md:w-5/6"
         />
-      </Card>
-      <div className="grid content-center justify-items-start gap-3 p-4 md:p-8">
+      </div>
+      <div className="grid bg-card content-center justify-items-start gap-3 p-4 md:p-8">
         <p className="rounded-round bg-notice px-3 py-1 text-sm font-bold">
           {label}
         </p>
-        <h2 className="text-title leading-title font-heavy tracking-title text-balance wrap-anywhere">
+        <h2 className="text-lead leading-title font-heavy tracking-title text-balance wrap-anywhere">
           <Link
             to={"/recipes/" + id}
             draggable={false}
@@ -333,8 +344,8 @@ function IdeaCard({
         {time.current && (
           // It keeps its room once the time has passed, so nothing moves up.
           <p className={"text-quiet " + (begin ? "" : "invisible")}>
-            Start by <b className="text-ink">{time.current.start}</b> to eat at{" "}
-            {time.current.dinner}
+            Start by <b className="font-bold text-ink">{time.current.start}</b>{" "}
+            to eat at {time.current.dinner}
           </p>
         )}
         <div className="flex flex-wrap gap-3">

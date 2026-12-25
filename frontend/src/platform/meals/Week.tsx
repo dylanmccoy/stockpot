@@ -286,7 +286,7 @@ function Day({
           id={"day-" + day}
           tabIndex={-1}
           aria-label={day === today ? "Today" : name}
-          className="flex min-h-11 items-center font-bold"
+          className="pt-2 font-bold"
         >
           {day === today ? "Today" : nearDay(day, today)}
         </h3>
@@ -358,7 +358,7 @@ function PickForMe({
         aria-label={"Pick for me, " + name}
         busy={busy && "Picking…"}
         onClick={onPick}
-        className="border-dashed"
+        look="empty"
       >
         Pick for me
       </Button>

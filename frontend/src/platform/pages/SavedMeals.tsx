@@ -14,7 +14,10 @@ export function SavedMeals() {
   const { id = null } = useParams();
   const [missing, setMissing] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const { kitchen, controls } = useReading(open && "meal:" + open);
+  const { kitchen, controls, enter } = useReading(
+    open && "meal:" + open,
+    false,
+  );
   if (id && missing === id) return <NotFound />;
   return (
     <main data-ui>
@@ -32,6 +35,7 @@ export function SavedMeals() {
         onCook={(session) => go("/cooking/" + session)}
         kitchen={kitchen}
         onReading={setOpen}
+        onKitchen={enter}
       />
     </main>
   );

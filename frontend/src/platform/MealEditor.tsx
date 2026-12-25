@@ -90,6 +90,7 @@ export function MealEditor({
   onCook,
   kitchen = false,
   onReading,
+  onKitchen,
 }: {
   /** The meal in the address, "new" for one that has no record yet, or null for the list. */
   id: string | null;
@@ -104,6 +105,8 @@ export function MealEditor({
   kitchen?: boolean;
   /** Names the meal that is open to read, or null once none is. */
   onReading?: (key: string | null) => void;
+  /** Opens kitchen view on the meal that is open to read. */
+  onKitchen?: () => void;
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
   const [listed, setListed] = useState(false);
@@ -261,6 +264,18 @@ export function MealEditor({
     onReading?.(openToRead);
     return () => onReading?.(null);
   }, [openToRead]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const kitchenButton = useRef<HTMLButtonElement>(null);
+  const wasKitchen = useRef(kitchen);
+  useEffect(() => {
+    // The control that opened or closed kitchen view is gone, so the focus goes to the other.
+    if (wasKitchen.current !== kitchen)
+      (kitchen
+        ? document.querySelector<HTMLElement>(".kitchen-bar button")
+        : kitchenButton.current
+      )?.focus();
+    wasKitchen.current = kitchen;
+  }, [kitchen]);
 
   const drawn =
     totals?.plan === plan && totals !== unrefreshed ? totals.result : null;
@@ -645,7 +660,6 @@ export function MealEditor({
       <Band
         title={draft ? mealName : id === null ? "Saved meals" : "Meal"}
         titleRef={heading}
-        over={draft && (work?.base ? "Saved meal" : "One-off meal")}
       >
         {!draft && id === null && (
           <div className="md:justify-self-end">
@@ -739,6 +753,9 @@ export function MealEditor({
         ) : (
           <div className="py-5">
             <div className={COLUMN}>
+              <p hidden={kitchen} className="text-quiet">
+                {work?.base ? "Saved meal" : "One-off meal"}
+              </p>
               {unsaved && <p>{unsavedText}</p>}
               {!stored && work && drafts.isUnsaved(work) && (
                 <Problem>
@@ -1074,6 +1091,11 @@ export function MealEditor({
                   >
                     Read the meal
                   </Button>
+                  {openToRead && onKitchen && (
+                    <Button ref={kitchenButton} onClick={onKitchen}>
+                      Kitchen view
+                    </Button>
+                  )}
                 </div>
               )}
               {totalled && working && (
