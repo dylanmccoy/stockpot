@@ -348,6 +348,68 @@ test("no answer", async () => {
   expect(new Set(keys).size).toBe(1);
 });
 
+test("a change taken back after no answer can still be settled", async () => {
+  const stirred = (after: string[], version: number) =>
+    reviewOf({
+      version,
+      document: drawnBy(
+        ACTIONS.map((a) =>
+          a.id === "rest" ? { ...a, prerequisites: after } : a,
+        ),
+      ),
+    });
+  const { calls } = open(reviewOf(), {
+    ["PATCH " + DRAFT]: inTurn(lost, stirred([], 3), stirred(["stir"], 4)),
+  });
+  await loaded();
+  await changeStep3();
+  await press("Save step");
+  await screen.findByText("No answer came. Press again to find out.");
+  // The server may have it, so taking it back is a change of its own.
+  await userEvent.selectOptions(screen.getByLabelText("Add a step"), "s2");
+  expect(button("Save step")).toBeEnabled();
+  await press("Accept");
+  expect(alerts()).toContain("Save or cancel your change to step 3 first.");
+  await press("Save step");
+  await waitFor(() =>
+    expect(button("Change what step 3 happens after")).toBeVisible(),
+  );
+  const [first, repeat, back] = sent(calls, "PATCH " + DRAFT);
+  expect(repeat.body).toEqual(first.body);
+  expect(back.body.version).toBe(3);
+  const { actions } = (back.body as { document: ReturnType<typeof drawnBy> })
+    .document.engineering!;
+  expect(actions[2].prerequisites).toEqual(["stir"]);
+});
+
+test("a save that arrived before someone else's leaves nothing to choose", async () => {
+  const { unmount } = open(reviewOf(), { ["PATCH " + DRAFT]: lost });
+  await loaded();
+  await changeStep3();
+  await press("Save step");
+  await screen.findByText("No answer came. Press again to find out.");
+  unmount();
+  // The server had it as version 3, and version 4 is someone else's.
+  const mine = drawnBy(
+    ACTIONS.map((a) => (a.id === "rest" ? { ...a, prerequisites: [] } : a)),
+  );
+  const theirs = drawnBy(
+    mine.engineering!.actions.map((a) =>
+      a.id === "melt" ? { ...a, label: "Warm" } : a,
+    ),
+  );
+  open(reviewOf({ version: 4, document: theirs }), {
+    ["PATCH " + DRAFT]: reviewOf({ version: 3, document: mine }),
+  });
+  await loaded();
+  expect(
+    await screen.findByRole("button", {
+      name: "Change what step 3 happens after",
+    }),
+  ).toBeVisible();
+  expect(step(1).getByText("Warm")).toBeVisible();
+});
+
 test("an Accept without an answer is sent again as it was", async () => {
   const { calls } = open(reviewOf(), {
     [`POST ${DRAFT}/approve`]: inTurn(lost, reviewOf({ state: "approved" })),

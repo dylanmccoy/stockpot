@@ -174,15 +174,22 @@ export function useCheck(first: Review) {
   const change = edit.value ?? unchanged(first);
   const closed = seen.state !== "review";
   const { changed, unconfirmed } = edit;
-  const newer = !closed && !!edit.latest;
   /** The step with a change that is not saved. */
   const step = changed || unconfirmed ? change.step : null;
+  const newer = !closed && !!edit.latest && !!step;
+  // All of the cook's was saved before the newer version, so there is nothing to choose.
+  const behind = !!edit.latest && !step;
+  useEffect(() => {
+    if (behind) start(newest.current);
+  }, [behind, start]);
   const loops = !!step && !newer && waitsForItself(change.document, step);
 
   function amend(at: string, document: Document) {
     setError("");
     const clean = dropUnlinkedReferences(document, seen.source);
-    edit.change(settled({ document: clean, step: at }, edit.record ?? seen));
+    const next = { document: clean, step: at };
+    // While a save has no answer, taking the change back is a change too.
+    edit.change(unconfirmed ? next : settled(next, edit.record ?? seen));
   }
   async function saveChange() {
     let outcome = await edit.save();

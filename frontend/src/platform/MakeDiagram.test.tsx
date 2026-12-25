@@ -261,3 +261,38 @@ test("Stop waiting after the answer came shows the diagram", async () => {
   await press("Stop waiting");
   expect(await screen.findByText("Ready d1")).toBeVisible();
 });
+
+test("a lost request after the draft opened makes no second draft", async () => {
+  const { calls } = open({
+    ["GET " + LIST]: inTurn(listOf(), listOf([working()])),
+    ["POST " + LIST]: empty(),
+    [`POST ${DRAFT}/generate`]: inTurn(lost, working()),
+    ["GET " + DRAFT]: working(),
+  });
+  await waitFor(() => expect(make()).toBeVisible());
+  await press("Make a diagram");
+  await screen.findByText("No answer came. Press again to find out.");
+  await press("Make a diagram");
+  expect(await screen.findByText(WORKING)).toBeVisible();
+  expect(sent(calls, "POST " + LIST)).toHaveLength(1);
+  const [one, two] = sent(calls, `POST ${DRAFT}/generate`);
+  expect(two.body).toEqual(one.body);
+});
+
+test("an answer shows although the list fails", async () => {
+  open({
+    ["GET " + LIST]: inTurn(listOf([working()]), refuse(500, "Out of order")),
+    ["GET " + DRAFT]: inTurn(
+      working(),
+      reviewOf({
+        generation: generationOf({
+          ...{ state: "complete", done: true, outcome: "applied" },
+        }),
+      }),
+    ),
+  });
+  expect(await screen.findByText("Ready d1")).toBeVisible();
+  await settle();
+  expect(screen.queryByText("The model gave no usable answer.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Leave it" })).toBeNull();
+});

@@ -48,11 +48,10 @@ export function useDiagramDrafts(recipe: Recipe, onReload: () => void) {
   }, [again, online, recipe.revision_id]);
   const found = list?.engineering_conversions ?? [];
   const open = found.filter((each) => each.state === "review");
-  const ready = open.find(holdsDiagram) ?? null;
-  /** The newest draft that holds no diagram yet. */
-  const waiting = ready ? null : (open[0] ?? null);
-
   const [draft, setDraft] = useState<Review | null>(null);
+  const listed = open.find(holdsDiagram) ?? null;
+  /** The newest draft that holds no diagram yet. */
+  const waiting = listed ? null : (open[0] ?? null);
   /** Goes up when the model is asked once more for the same draft. */
   const [asked, setAsked] = useState(0);
   const paused = [!online, !useVisible()].includes(true);
@@ -77,7 +76,12 @@ export function useDiagramDrafts(recipe: Recipe, onReload: () => void) {
       if (isFinal(e)) void again();
     },
   });
-  const current = draft?.id === id ? draft : null;
+  const known = draft?.id === id ? draft : null;
+  const current = known?.state === "review" ? known : null;
+  /** The answer can be here before the list says so. */
+  const ready = listed ?? (current && holdsDiagram(current) ? current : null);
+  /** Opened by a press here, until the model was asked for it. */
+  const opened = useRef<Review | null>(null);
 
   const act = (action: () => Promise<void>) =>
     run(async () => {
@@ -87,11 +91,13 @@ export function useDiagramDrafts(recipe: Recipe, onReload: () => void) {
         const why = whyRefused(e);
         if (!why) throw new Error(NO_ANSWER);
         if (why.code === "recipe_changed") {
+          opened.current = null;
           onReload();
           throw new Error(CHANGED);
         }
         // Someone else asked, took over or closed it. The page then says how it is now.
         if (why.stale || ["already_closed", "blocked"].includes(why.code)) {
+          opened.current = null;
           await again();
           setAsked((n) => n + 1);
           return;
@@ -106,6 +112,7 @@ export function useDiagramDrafts(recipe: Recipe, onReload: () => void) {
       version,
     });
     if (!next) return;
+    opened.current = null;
     setDraft(next);
     await again();
     setAsked((n) => n + 1);
@@ -119,25 +126,28 @@ export function useDiagramDrafts(recipe: Recipe, onReload: () => void) {
     reading: !!waiting && !current,
     local: list?.local ?? null,
     /** Why nothing is known at all. */
-    failed: list ? "" : failed,
+    failed: list && !(known && !current) ? "" : failed,
     look: () => void again(),
     busy,
     error,
     setError,
     make: () =>
       act(async () => {
-        const empty = current && !hasActions(current) ? current : null;
+        const last = current ?? opened.current;
+        const empty = last && !hasActions(last) ? last : null;
         if (empty && empty.base_revision === recipe.revision_id)
           return ask(empty);
         if (empty && !(await close(empty))) return;
-        const opened = await write<Review>(listPath, "POST", {
+        const made = await write<Review>(listPath, "POST", {
           base_revision: recipe.revision_id,
           document: {
             ...recipe.document,
             engineering: { complete: false, totals: [], actions: [] },
           },
         });
-        if (opened) await ask(opened);
+        if (!made) return;
+        opened.current = made;
+        await ask(made);
       }),
     askAgain: () =>
       act(async () => {
