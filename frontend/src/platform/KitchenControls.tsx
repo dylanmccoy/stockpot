@@ -1,4 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { Button } from "./parts/Button";
+import { Chip } from "./parts/Chip";
+import { More } from "./parts/More";
+import { Problem } from "./parts/Section";
 import { tabToken } from "./signIn";
 import { usePastLimit } from "./steadyPage";
 import { useKitchenSettings, type KitchenSettings } from "./useKitchenSettings";
@@ -42,6 +53,7 @@ function sizeText(size: string) {
 /**
  * The kitchen view toolbar. Fullscreen and the wake request last only while the
  * view is open. Display settings follow the signed-in reader.
+ * parts/theme.css has the colors of each theme.
  */
 export function KitchenControls({
   open,
@@ -58,6 +70,7 @@ export function KitchenControls({
   const [fullscreen, setFullscreen] = useState(false);
   const [refused, setRefused] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
+  const about = useRef<HTMLDivElement>(null);
   // Bumped when the view closes, so a late fullscreen grant is left again.
   const view = useRef(0);
   const { settings } = display;
@@ -143,48 +156,64 @@ export function KitchenControls({
     toggle.current?.focus();
   }
 
+  const ready = display.load === "ready";
   const option = <K extends keyof KitchenSettings>(
     key: K,
     value: KitchenSettings[K],
     label: string,
   ) => (
-    <button
+    <Chip
       key={label}
-      type="button"
-      aria-pressed={settings[key] === value}
-      disabled={display.load !== "ready"}
+      chosen={settings[key] === value}
+      disabled={!ready}
       onClick={() => display.change({ [key]: value })}
     >
       {label}
-    </button>
+    </Chip>
   );
+  /** Runs a button that goes away with what it does, so the focus moves to the words beside it. */
+  const andStay = (action: () => void) => () => {
+    about.current?.focus();
+    action();
+  };
 
   if (!open && !offer) return null;
   return (
     <>
       <div
+        data-ui
+        data-kitchen-bar
+        // The timers then take less room on a phone.
+        data-top-bar={open || undefined}
         className={
-          open ? "kitchen-bar" : offered ? undefined : "controls-later"
+          "flex flex-wrap items-center gap-2 px-4 py-2 md:px-6 " +
+          (open ? "sticky top-0 z-10 border-b border-line bg-page" : "")
         }
       >
-        <button ref={toggle} type="button" onClick={toggleView}>
+        <Button
+          ref={toggle}
+          className={open || offered ? "" : "invisible"}
+          onClick={toggleView}
+        >
           {open ? "Exit kitchen view" : "Kitchen view"}
-        </button>
+        </Button>
         {open && (
-          <button
-            type="button"
+          <Button
             disabled={!fullscreenSupported()}
             onClick={() =>
               fullscreen ? exitFullscreen() : void enterFullscreen()
             }
           >
             {fullscreen ? "Exit fullscreen" : "Fullscreen"}
-          </button>
+          </Button>
         )}
         {!open && !offered && <span role="status">Loading kitchen view…</span>}
       </div>
       {open && (
-        <div className="kitchen-settings">
+        <div
+          data-ui
+          className="mx-auto grid max-w-page justify-items-start gap-2 px-4 py-3 md:px-6"
+        >
           {!fullscreenSupported() && (
             <p>
               This browser cannot show fullscreen. Kitchen view works in the
@@ -196,60 +225,77 @@ export function KitchenControls({
               Fullscreen was refused. Kitchen view stays open in the page.
             </p>
           )}
-          <button
-            type="button"
-            aria-pressed={wake.requested}
+          <Chip
+            chosen={wake.requested}
             disabled={!wake.supported}
             onClick={wake.requested ? wake.withdraw : wake.request}
           >
             Keep screen awake
-          </button>
+          </Chip>
           {!wake.supported && <p>This browser cannot keep the screen awake.</p>}
           <p role="status">{WAKE_TEXT[wake.status]}</p>
-          <details>
-            <summary>Kitchen settings</summary>
-            <div role="group" aria-label="Density" className="layout-switch">
+          <More title="Kitchen settings">
+            <Setting name="Density">
               {option("density", "comfortable", "Comfortable")}
               {option("density", "compact", "Compact")}
-            </div>
-            <div role="group" aria-label="Text size" className="layout-switch">
+            </Setting>
+            <Setting name="Text size">
               {SIZES.map((size) => option("text_size", size, size + "%"))}
-            </div>
-            <div role="group" aria-label="Theme" className="layout-switch">
+            </Setting>
+            <Setting name="Theme">
               {option("theme", "device", "Same as device")}
               {option("theme", "light", "Light")}
               {option("theme", "dark", "Dark")}
-              <button
-                type="button"
-                aria-pressed={settings.monochrome}
-                disabled={display.load !== "ready"}
+              <Chip
+                chosen={settings.monochrome}
+                disabled={!ready}
                 onClick={() =>
                   display.change({ monochrome: !settings.monochrome })
                 }
               >
                 Monochrome
-              </button>
-            </div>
-          </details>
-          {display.load === "loading" && (
-            <p role="status">Loading your settings…</p>
-          )}
-          {display.load === "failed" && (
-            <p role="alert">
-              Saved settings could not load, so changes cannot be saved.{" "}
-              <button type="button" onClick={() => void display.reload()}>
-                Reload settings
-              </button>
-            </p>
-          )}
-          <p role="status">{SAVE_TEXT[display.status]}</p>
-          {(display.status === "failed" || display.status === "conflict") && (
-            <button type="button" onClick={display.retry}>
-              {display.status === "failed" ? "Retry save" : "Save again"}
-            </button>
-          )}
+              </Chip>
+            </Setting>
+          </More>
+          <div
+            ref={about}
+            tabIndex={-1}
+            className="grid justify-items-start gap-2"
+          >
+            {display.load === "loading" && (
+              <p role="status">Loading your settings…</p>
+            )}
+            {display.load === "failed" && (
+              <>
+                <Problem>
+                  Saved settings could not load, so changes cannot be saved.
+                </Problem>
+                <Button onClick={andStay(() => void display.reload())}>
+                  Reload settings
+                </Button>
+              </>
+            )}
+            <p role="status">{SAVE_TEXT[display.status]}</p>
+            {(display.status === "failed" || display.status === "conflict") && (
+              <Button onClick={andStay(display.retry)}>
+                {display.status === "failed" ? "Retry save" : "Save again"}
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </>
+  );
+}
+
+function Setting({ name, children }: { name: string; children: ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className="grid gap-1">
+      <p id={id} className="text-sm text-quiet">
+        {name}
+      </p>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </div>
   );
 }

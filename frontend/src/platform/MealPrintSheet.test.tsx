@@ -286,7 +286,7 @@ test("batch problems, unsettled uses and the use limit print their reason", asyn
     expect(sheet(kind)).toHaveTextContent("Sauce: not worked out.");
   }
   act(() => void window.dispatchEvent(new Event("afterprint")));
-  for (const name of ["Traditional", "Engineering"]) {
+  for (const name of ["Recipe", "Diagram"]) {
     await userEvent.click(screen.getByRole("button", { name }));
     expect(
       screen.getByRole("article", { name: /Toss|Written recipe/ }),
@@ -336,10 +336,19 @@ test("Engineering print says that no dish has a complete graph", async () => {
   format = "engineering";
   await open(planOf([plainMash()]));
   expect(list()).toHaveValue("traditional");
-  expect(screen.getByRole("option", { name: "Engineering" })).toBeDisabled();
+  expect(screen.getByRole("option", { name: "Diagram" })).toBeDisabled();
   expect(
     screen.getByText(
       "Engineering print needs a dish with a complete engineering graph.",
     ),
   ).toBeVisible();
+});
+
+test("the two formats have the names of the tabs", async () => {
+  await open(planOf([lasagna()]));
+  const formats = within(list()).getAllByRole("option");
+  expect(formats.map((each) => each.textContent)).toEqual([
+    "Recipe",
+    "Diagram",
+  ]);
 });

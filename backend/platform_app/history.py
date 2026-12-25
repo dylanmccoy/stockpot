@@ -5,13 +5,13 @@ from difflib import SequenceMatcher
 import hashlib
 import json
 import re
-from typing import Any, NotRequired, TypedDict
+from typing import Any, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import Field
 
 from platform_app import (
-    challenge_decisions, components, conversion_jobs, cook_sessions, food_resolution, grocery_meals, meal_completion, meals,
+    challenge_decisions, components, conversion_jobs, cook_sessions, food_resolution, groceries, grocery_meals, meal_completion, meals,
     operations, planned_meals, recipe_facts, recipe_pictures, shopping,
 )
 from platform_app.database import one
@@ -194,6 +194,40 @@ class _Named(TypedDict):
     title: str
 
 
+# What history and compare reply. They only document, as in measurement_evidence.py.
+# One difference between two versions. What it holds follows from its kind and its field.
+RecipeChange = TypedDict("RecipeChange", {
+    "kind": Literal["added", "removed", "replaced", "moved", "quantity", "title"],
+    "field": NotRequired[str], "id": NotRequired[str], "before": NotRequired[Any], "after": NotRequired[Any],
+    "from": NotRequired[int], "to": NotRequired[int]})
+
+
+class RecipeChanges(TypedDict):
+    changes: list[RecipeChange]
+
+
+class ShownRevision(TypedDict):
+    id: str
+    number: int
+    parent_id: str | None
+    actor: str
+    created_at: str
+    reason: str | None
+    document: dict[str, Any]
+    summary: list[RecipeChange]
+
+
+class RelatedRecipe(_Named):
+    archived: bool
+
+
+class RecipeHistory(TypedDict):
+    """`related` holds the recipe itself too."""
+    current: str
+    revisions: list[ShownRevision]
+    related: list[RelatedRecipe]
+
+
 class DependentRecipe(_Named):
     current: bool
 
@@ -294,6 +328,13 @@ def dependencies(connection, actor, recipe_id):
             "preserved_imports": imports, "dependent_prompt_exchanges": unfinished}
 
 
+class RemovalPreview(RecipeDependencies):
+    grocery_lists: NotRequired[list[groceries.HoldingList]]
+    private_grocery_list_count: NotRequired[int]
+    blocked_reason: str | None
+    preview_digest: str
+
+
 # What refuses a permanent removal, in the order it is reported.
 REMOVAL_BLOCKS = (
     ("variants", "Variants still depend on this recipe"),
@@ -321,7 +362,9 @@ def purge_preview(connection, actor, recipe_id, payload):
     # Plans and shopping items by ID, because swapping one for another leaves their count as it was.
     confirmed = {**found, "planned_meals": planned_meals.of_recipe(connection, recipe_id),
                  "shopping_items": shopping.of_recipe(connection, recipe_id)}
-    return {**found, "blocked_reason": blocked,
+    lists, private = groceries.holding(connection, actor, recipe_id)
+    return {**found, **({"grocery_lists": lists} if lists else {}),
+            **({"private_grocery_list_count": private} if private else {}), "blocked_reason": blocked,
             "preview_digest": hashlib.sha256(encode(confirmed).encode()).hexdigest()}
 
 

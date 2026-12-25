@@ -51,7 +51,7 @@ async function read(plan: Totals, called: Record<string, string> = names) {
       onRetry={() => undefined}
     />,
   );
-  await inFormat(format === "engineering" ? "Engineering" : "Traditional");
+  await inFormat(format === "engineering" ? "Diagram" : "Recipe");
   return userEvent.setup();
 }
 const row = (text: string | RegExp) =>
@@ -278,7 +278,7 @@ test("a changed dish keeps its results as written beside one that only scales", 
       "Pasta water from Boil · 150 ml" + said,
     );
   }
-  await user.click(button("Traditional"));
+  await user.click(button("Recipe"));
   expect(screen.getAllByText(said).length).toBe(2);
 });
 
@@ -853,12 +853,12 @@ test("a round trip keeps layout, trace, collapsed groups, grouping and availabil
   await user.click(button("dish 1: Lasagna (5)"));
   await user.click(button(/^Trace 200 g pasta .*Carbonara\)$/));
   await showStock(user);
-  await user.click(button("Traditional"));
+  await user.click(button("Recipe"));
   expect(screen.queryByRole("group", { name: "Layout" })).toBeNull();
   expect(availability()).toBeVisible();
   // It clears a trace only where the reader can see one.
   await user.keyboard("{Escape}");
-  await user.click(button("Engineering"));
+  await user.click(button("Diagram"));
   expect(pressed("Vertical")).toBe("true");
   expect(
     screen.getByRole("region", { name: "Steps from top to bottom" }),
@@ -874,8 +874,8 @@ test("a round trip keeps layout, trace, collapsed groups, grouping and availabil
   await user.click(button("Auto"));
   await user.click(button("Table"));
   await user.click(button("Group dishes"));
-  await user.click(button("Traditional"));
-  await user.click(button("Engineering"));
+  await user.click(button("Recipe"));
+  await user.click(button("Diagram"));
   expect(pressed("Table")).toBe("true");
   expect(pressed("Group dishes")).toBe("false");
   await user.click(button("Group dishes"));
@@ -889,7 +889,7 @@ test("a meal opens in the default format, or in Traditional without one", async 
   format = "traditional";
   let user = await read(dinner());
   expect(screen.queryByRole("table")).toBeNull();
-  await user.click(button("Engineering"));
+  await user.click(button("Diagram"));
   expect(screen.getByRole("table")).toBeVisible();
   cleanup();
 
@@ -898,8 +898,8 @@ test("a meal opens in the default format, or in Traditional without one", async 
   expect(
     await screen.findByText(/default format could not load/),
   ).toBeVisible();
-  expect(pressed("Traditional")).toBe("true");
-  await user.click(button("Engineering"));
+  expect(pressed("Recipe")).toBe("true");
+  await user.click(button("Diagram"));
   expect(screen.getByRole("table")).toBeVisible();
   expect(screen.queryByText(/could not load/)).toBeNull();
 });
@@ -1145,7 +1145,7 @@ test("a scaled recipe says that its steps are as written, whatever its lines", a
   const assembled = (scale: string) => planOf([dishOf("b", document, scale)]);
   let user = await read(assembled("2"), { b: "dish 1: Lasagna" });
   expect(card("Layer (dish 1: Lasagna)")).toHaveTextContent(AS_WRITTEN);
-  await user.click(button("Traditional"));
+  await user.click(button("Recipe"));
   expect(written("dish 1: Lasagna")).toHaveTextContent(AS_WRITTEN);
   cleanup();
   await read(assembled("1"), { b: "dish 1: Lasagna" });
@@ -1168,7 +1168,7 @@ test("a scaled recipe says that its steps are as written, whatever its lines", a
         batchOf("b", sauce(), [["sauce"]], "100", scale, over),
       ]),
     );
-    await user.click(button("Traditional"));
+    await user.click(button("Recipe"));
     expect(written("Red sauce for dish 1: Steak")).not.toHaveTextContent(
       AS_WRITTEN,
     );
@@ -1227,7 +1227,7 @@ test("a changed recipe says that its steps are as written, and one that waits gi
   // The pasta is made as written, so nothing needs saying.
   expect(written("dish 1: Steak")).not.toHaveTextContent(AS_WRITTEN);
   expect(document.body).not.toHaveTextContent("400 g");
-  await user.click(button("Engineering"));
+  await user.click(button("Diagram"));
   const stew = card("Stew (Red sauce for dish 1: Steak)");
   expect(stew).toHaveTextContent(said);
   expect(stew).toHaveTextContent(AS_WRITTEN);
@@ -1272,7 +1272,7 @@ test("a batch problem says why in both formats", async () => {
       ],
     ),
   );
-  for (const name of ["Engineering", "Traditional"]) {
+  for (const name of ["Diagram", "Recipe"]) {
     await user.click(button(name));
     expect(written("Red sauce for dish 1: Steak")).toHaveTextContent(
       "Not worked out. The recipe's fixed amounts exceed this batch size. Amounts are as the recipe writes them, not what to use here.",
@@ -1286,7 +1286,7 @@ test("a batch problem says why in both formats", async () => {
 test("two dishes of one recipe share no control name in either format", async () => {
   const user = await read(twice(), pair);
   await showStock(user);
-  for (const name of ["Engineering", "Traditional"]) {
+  for (const name of ["Diagram", "Recipe"]) {
     await user.click(button(name));
     const found = [
       ...document.querySelectorAll("button, summary, select, [role=article]"),
@@ -1316,8 +1316,17 @@ test("a reserve of a line that waits shows no authored amount", async () => {
     resolved_quantity: null,
   }));
   const user = await read(planOf([mash]), { a: "dish 1: Mash" });
-  for (const name of ["Traditional", "Engineering"]) {
+  for (const name of ["Recipe", "Diagram"]) {
     await user.click(button(name));
     expect(screen.queryByText(/80 g|40 g|120 g/)).toBeNull();
   }
+});
+
+test("the two formats have the names of the tabs", async () => {
+  await read(dinner());
+  expect(button("Recipe")).toBeVisible();
+  expect(button("Diagram")).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /Traditional|Engineering/ }),
+  ).toBeNull();
 });

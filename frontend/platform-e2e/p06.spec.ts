@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import {
   openRarer,
   SCREENS,
@@ -8,6 +8,18 @@ import {
   openMore,
 } from "./fixtures";
 import { pressEnter } from "./keyboard";
+
+/** Archives the recipe on its history page, which stays open. */
+async function archive(
+  page: Page,
+  press = (control: Locator) => control.click(),
+) {
+  await press(page.getByRole("button", { name: "Archive" }));
+  await press(
+    page.getByRole("dialog").getByRole("button", { name: "Archive" }),
+  );
+  await page.getByRole("button", { name: "Unarchive" }).waitFor();
+}
 
 const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await page.getByRole("button", { name: "New recipe" }).click();
@@ -23,24 +35,30 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   await page.getByLabel("Revision reason").fill("More servings");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await page.getByRole("button", { name: "History and lifecycle" }).click();
-  await page.getByLabel("Compare from").selectOption({ label: "Revision 1" });
-  await page.getByRole("button", { name: "Compare revisions" }).click();
-  await expect(page.getByLabel("Comparison")).toContainText("quantity");
-  await page
-    .getByLabel("Revision to use")
-    .selectOption({ label: "Revision 1" });
-  await page.getByRole("button", { name: "Restore selected revision" }).click();
+  // It starts with the version before the newest one.
+  await page.getByRole("button", { name: "Compare" }).click();
+  await expect(
+    page.getByRole("region", { name: "What changed" }),
+  ).toContainText("“1 cup salt” became “2 cup salt”");
+  await page.getByRole("button", { name: "Bring back version 1" }).click();
+  await page.getByLabel("Why (optional)").fill("Less salt");
+  await page.getByRole("button", { name: "Bring back", exact: true }).click();
+  await expect(page.getByText("Version 1 is back")).toBeVisible();
   await expect(page.getByText("Revision 3")).toBeVisible();
   await page.getByRole("button", { name: "History and lifecycle" }).click();
-  await page.getByLabel("Variant title").fill("Soup variant");
-  await page.getByRole("button", { name: "Create variant" }).click();
+  await page
+    .getByRole("button", { name: "Make a variant from version 1" })
+    .click();
+  await page.getByLabel("Its name").fill("Soup variant");
+  await page
+    .getByRole("button", { name: "Make a variant", exact: true })
+    .click();
   await expect(
     page.getByRole("heading", { name: "Soup variant" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "History and lifecycle" }).click();
-  await page.getByRole("button", { name: "Archive recipe" }).click();
-  await page.getByRole("button", { name: "Confirm archive" }).click();
-  await page.getByRole("button", { name: "Library", exact: true }).click();
+  await archive(page);
+  await openLibrary(page);
   await expect(page.getByRole("button", { name: "Soup variant" })).toHaveCount(
     0,
   );
@@ -54,10 +72,8 @@ const keepHistory = async ({ signedInPage: page }: { signedInPage: Page }) => {
   const restored = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url().endsWith("/unarchive"),
   );
-  await page.getByRole("button", { name: "Unarchive recipe" }).click();
+  await page.getByRole("button", { name: "Unarchive" }).click();
   expect((await restored).ok()).toBeTruthy();
-  // The page goes back to the recipe by itself, which would stop a reload that starts at once.
-  await expect(page).not.toHaveURL(/history$/);
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "Soup variant" }).click();
@@ -80,15 +96,11 @@ test("phone keyboard archive preview and confirmed removal", async ({
   await page.getByLabel("Title").fill("Temporary soup");
   await page.getByRole("button", { name: "Save recipe" }).click();
   await page.getByRole("button", { name: "History and lifecycle" }).click();
-  await pressEnter(page.getByRole("button", { name: "Archive recipe" }));
-  await page.getByRole("button", { name: "Confirm archive" }).click();
-  await page.getByRole("button", { name: "History and lifecycle" }).click();
-  await page.getByRole("button", { name: "Preview permanent removal" }).click();
-  await expect(
-    page.getByRole("button", { name: "Remove permanently" }),
-  ).toBeDisabled();
-  await page.getByLabel("Confirm permanent removal").check();
-  await page.getByRole("button", { name: "Remove permanently" }).click();
+  await archive(page, pressEnter);
+  const remove = page.getByRole("button", { name: "Remove for good" });
+  await expect(remove).toBeDisabled();
+  await page.getByLabel("I know that this cannot be undone").check();
+  await remove.click();
   await expect(
     page.getByRole("heading", { name: "Recipes", exact: true }),
   ).toBeVisible();
