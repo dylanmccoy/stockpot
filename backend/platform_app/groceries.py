@@ -505,6 +505,37 @@ def summaries(c, actor, recipe_id=None, kind=None):
     return found
 
 
+class HoldingMeal(TypedDict):
+    name: str | None
+    dish_titles: list[str]
+
+
+class HoldingList(TypedDict):
+    """An old list that keeps its recipe from being removed. A recipe's own list has no meal."""
+    id: str
+    version: int
+    created_at: str
+    meal: HoldingMeal | None
+    received: Annotated[bool, Field(description="It has a received purchase, so it stays for good.")]
+
+
+def holding(c, actor, recipe_id) -> tuple[list[HoldingList], int]:
+    """The lists for this recipe that the actor may remove, newest first, and how many only their maker may."""
+    held = execute(c, """SELECT id,actor_id,grocery_meal_id,version,created_at,data FROM grocery_lists
+        WHERE household_id=:h AND (recipe_id=:r OR grocery_meal_id IN (SELECT g.grocery_meal_id
+            FROM grocery_meal_revisions g JOIN revisions v ON v.id=g.revision_id WHERE v.recipe_id=:r))
+        ORDER BY created_at DESC,id""", h=actor["household_id"], r=recipe_id).mappings().all()
+    found: list[HoldingList] = []
+    for row in held:
+        meal = grocery_meals.summary(c, row["grocery_meal_id"]) if row["grocery_meal_id"] else None
+        if meal is None and row["actor_id"] != actor["id"]:
+            continue
+        found.append({"id": row["id"], "version": row["version"], "created_at": row["created_at"],
+                      "meal": {"name": meal["name"], "dish_titles": meal["dish_titles"]} if meal else None,
+                      "received": any(line.get("received_purchases") for line in json.loads(row["data"]))})
+    return found, len(held) - len(found)
+
+
 def naming(c, household, wanted):
     """Every list that names a wanted food. A recipe's list is its maker's alone."""
     rows = execute(c, """SELECT l.id,l.actor_id,l.version,l.data,l.revision_id,m.id AS meal,m.name,

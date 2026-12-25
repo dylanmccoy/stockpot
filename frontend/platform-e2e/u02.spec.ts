@@ -606,9 +606,9 @@ test("a chosen Light stays light on a dark device", async ({
       return getComputedStyle(document.documentElement).colorScheme;
     }, theme);
   expect(await kitchen("light")).toBe("normal");
-  expect(await background(page)).toBe("rgb(249, 250, 246)");
+  expect(await background(page)).toBe("rgb(255, 255, 255)");
   expect(await kitchen("dark")).toBe("dark");
-  expect(await background(page)).toBe("rgb(18, 22, 18)");
+  expect(await background(page)).toBe("rgb(27, 18, 12)");
 });
 
 test("a utility wins over an old rule", async ({ signedInPage: page }) => {

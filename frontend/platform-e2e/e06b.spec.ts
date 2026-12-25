@@ -71,14 +71,14 @@ test("every dish is named in each format at 390, 768 and 1280 px", async ({
   await button(page, "Kitchen view").click();
   for (const width of [390, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await button(page, "Traditional").click();
+    await button(page, "Recipe").click();
     for (const name of DISHES)
       await expect(
         written(page, name).getByRole("heading", { name }),
       ).toBeVisible();
     await noOverflow(page);
     await shot(page, `traditional-${width}`);
-    await button(page, "Engineering").click();
+    await button(page, "Diagram").click();
     for (const layout of ["Table", "Vertical"]) {
       await button(page, layout).click();
       await expect(
@@ -118,14 +118,14 @@ test("four steaks and six portions of mash survive each layout and a mash edit",
   await save(page, "Four", dish(steak, "4"), dish(mash, "6"));
   await openMeal(page, "Four (2 dishes)");
   const check = async (potatoes: string, factor: string) => {
-    await button(page, "Traditional").click();
+    await button(page, "Recipe").click();
     await expect(written(page, "dish 1: Steak")).toContainText(
       "Plan: 800 g steak",
     );
     await expect(written(page, "dish 2: Mash")).toContainText(
       `Plan: ${potatoes} potatoes`,
     );
-    await button(page, "Engineering").click();
+    await button(page, "Diagram").click();
     for (const layout of ["Table", "Vertical", "Auto"]) {
       await button(page, layout).click();
       await expect(amounts(page)).toContainText("dish 1: Steak · 4×");
@@ -145,7 +145,7 @@ async function lasagnaDinner(page: Page) {
   const { whole } = await lasagna(page);
   await save(page, "Lasagna night", dish(whole, "2"));
   await openMeal(page, "Lasagna night (1 dish)");
-  await button(page, "Engineering").click();
+  await button(page, "Diagram").click();
   await expect(action(page, `Knead the dough (${SHEETS})`)).toBeVisible();
 }
 
@@ -160,7 +160,7 @@ async function setReading(page: Page) {
   await button(page, "Show availability").click();
 }
 async function expectReading(page: Page) {
-  await pressed(page, "Engineering");
+  await pressed(page, "Diagram");
   await pressed(page, "Vertical");
   await closed(page, "Ragù (1)");
   await expect(page.getByText(/^Tracing 5 g basil/)).toBeVisible();
@@ -172,10 +172,10 @@ test("formats and kitchen view keep the reading state", async ({
 }) => {
   await lasagnaDinner(page);
   await setReading(page);
-  await button(page, "Traditional").click();
+  await button(page, "Recipe").click();
   await expect(page.getByText(/^Tracing/)).toHaveCount(0);
   await expect(written(page, "Ragù for dish 1: Lasagna")).toBeVisible();
-  await button(page, "Engineering").click();
+  await button(page, "Diagram").click();
   await expectReading(page);
   await button(page, "Kitchen view").click();
   await expectReading(page);
@@ -207,7 +207,7 @@ const largeText = async ({ signedInPage: page }: { signedInPage: Page }) => {
     .toBe("200%");
   await noOverflow(page);
   await shot(page, `200-traditional-${page.viewportSize()!.width}`);
-  await act(button(page, "Engineering"));
+  await act(button(page, "Diagram"));
   for (const layout of ["Table", "Vertical"]) {
     await act(button(page, layout));
     const step = page.locator("summary:visible", { hasText: "Full step" });
@@ -289,7 +289,7 @@ test("monochrome kitchen view and paper carry meaning in words", async ({
   for (const words of left)
     await expect(written(page, "dish 2: Steak")).toContainText(words);
   await shot(page, "mono-traditional");
-  await button(page, "Engineering").click();
+  await button(page, "Diagram").click();
   await expect(
     page.getByRole("button", { name: /^\[Grated cheese\] to Whisk/ }).first(),
   ).toBeVisible();
@@ -319,7 +319,7 @@ test("a refused wake lock leaves the whole dinner readable", async ({
     "Whisk the sauce.",
   ])
     await expect(view(page).getByText(text)).toBeVisible();
-  await button(page, "Engineering").click();
+  await button(page, "Diagram").click();
   for (const name of [
     "Sear the steak (dish 1: Steak)",
     "Baste it (dish 1: Steak)",
@@ -346,7 +346,7 @@ test("the 30 g butter shortage matches the shopping list", async ({
     exact: true,
   });
   await expect(availability).toContainText("Butter · Short 30 g");
-  await button(page, "Engineering").click();
+  await button(page, "Diagram").click();
   await expect(row(page, "30 g butter", "dish 3: Sauce")).toContainText(
     "Short · 30 g not covered",
   );
@@ -397,7 +397,7 @@ test("reading, kitchen view and print write nothing", async ({
   await expect(amounts(page)).toContainText("dish 1: Steak · 8×");
   await button(page, "Print").click();
   await button(page, "Kitchen view").click();
-  await button(page, "Engineering").click();
+  await button(page, "Diagram").click();
   await button(page, "Vertical").click();
   await button(page, "Show availability").click();
   await page
@@ -408,7 +408,7 @@ test("reading, kitchen view and print write nothing", async ({
     .getByRole("button", { name: /^Trace/ })
     .first()
     .click();
-  await button(page, "Traditional").click();
+  await button(page, "Recipe").click();
   await button(page, "Exit kitchen view").click();
   await printFormat(page).selectOption("engineering");
   await button(page, "Print").click();
@@ -608,13 +608,13 @@ async function journey(page: Page, act: (target: Locator) => Promise<void>) {
   await page.evaluate(() => {
     window.print = () => Object.assign(window, { printed: true });
   });
-  await act(button(page, "Engineering"));
+  await act(button(page, "Diagram"));
   await expect(action(page, "Sear the steak (dish 1: Steak)")).toBeVisible();
   await act(button(page, "Vertical"));
   await act(button(page, "Kitchen view"));
   await expect(button(page, "Exit kitchen view")).toBeFocused();
   await settingsLoaded(page);
-  await act(button(page, "Traditional"));
+  await act(button(page, "Recipe"));
   await expect(written(page, DISHES[0])).toBeVisible();
   await act(button(page, "Exit kitchen view"));
   await expect(button(page, "Kitchen view")).toBeFocused();
@@ -663,12 +663,12 @@ test("reload opens the saved meal in the default format", async ({
     format: "engineering",
   });
   await openMeal(page, DINNER);
-  await pressed(page, "Engineering");
+  await pressed(page, "Diagram");
   await button(page, "Vertical").click();
   await button(page, "Kitchen view").click();
   await openMeal(page, DINNER);
   await expect(button(page, "Exit kitchen view")).toHaveCount(0);
-  await pressed(page, "Engineering");
+  await pressed(page, "Diagram");
   await pressed(page, "Auto");
   await expect(page.getByLabel("Meal multiplier")).toBeVisible();
 });

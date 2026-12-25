@@ -132,7 +132,7 @@ export function useSteadyPage(reading: string | null) {
         height > 0 &&
         bottom > 0 &&
         top < window.innerHeight &&
-        !node.closest(".kitchen-bar, [data-stays]") &&
+        !node.closest("[data-kitchen-bar], [data-stays]") &&
         getComputedStyle(node).visibility === "visible"
       );
     };

@@ -328,23 +328,19 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
   await openRecipe(page, "Unanswered butter");
   const archive = async () => {
     await page.getByRole("button", { name: "History and lifecycle" }).click();
-    await page.getByRole("button", { name: "Archive recipe" }).click();
-    await page.getByRole("button", { name: "Confirm archive" }).click();
-    await page.getByRole("button", { name: "More actions" }).click();
-    await expect(
-      page.getByRole("menuitem", { name: "Convert to engineering" }),
-    ).toBeDisabled();
-    await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "History and lifecycle" }).click();
+    await page.getByRole("button", { name: "Archive" }).click();
     await page
-      .getByRole("button", { name: "Preview permanent removal" })
+      .getByRole("dialog")
+      .getByRole("button", { name: "Archive" })
       .click();
   };
   await archive();
   await expect(
-    page.getByText("Unfinished prompt exchanges block removal (1)."),
+    page.getByText("1 piece of open work on its diagram."),
   ).toContainText("Unarchive the recipe");
-  await page.getByRole("button", { name: "Unarchive recipe" }).click();
+  await page.getByRole("button", { name: "Unarchive" }).click();
+  await expect(page.getByRole("button", { name: "Archive" })).toBeVisible();
+  await page.getByRole("link", { name: "Unanswered butter" }).click();
   await fromMenu(page, "Convert to engineering");
   await pressEnter(discard);
   await expect(panel.getByRole("status")).toHaveText(
@@ -355,10 +351,10 @@ test("an exported prompt is discarded, then its recipe is removed", async ({
   await openRecipe(page, "Unanswered butter");
   await archive();
   await expect(
-    page.getByText("Its finished prompt exchanges are removed with it (2)."),
+    page.getByText("2 pieces of finished work on its diagram"),
   ).toBeVisible();
-  await page.getByLabel("Confirm permanent removal").check();
-  await page.getByRole("button", { name: "Remove permanently" }).click();
+  await page.getByLabel("I know that this cannot be undone").check();
+  await page.getByRole("button", { name: "Remove for good" }).click();
   await expect(
     page.getByRole("heading", { name: "Recipes", exact: true }),
   ).toBeVisible();

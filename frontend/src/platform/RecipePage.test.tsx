@@ -218,6 +218,48 @@ test("the menu in chef and dev mode", async () => {
   ]);
 });
 
+test("the tools in chef and dev mode", async () => {
+  world.recipe = toast({ source_import_id: "i", number: 3 });
+  world.recipe.document.engineering = {
+    ...{ complete: true, totals: [], actions: [] },
+  };
+  const TOOLS = [
+    ...["Print", "How this recipe opens", "Check the web page again"],
+    "Where it came from",
+  ];
+  const tools = () =>
+    TOOLS.flatMap((name) => screen.queryAllByRole("group", { name }));
+  const SHORTCUTS = [...["History and lifecycle", "✎ Edit recipe", "Library"]];
+  const chef = await open();
+  expect(tools()).toEqual([]);
+  for (const name of SHORTCUTS)
+    expect(screen.queryByText(name.replace("✎ ", ""))).toBeNull();
+  await openMenu(chef.user);
+  await chef.user.click(
+    screen.getByRole("menuitem", { name: "Check the web page again" }),
+  );
+  expect(await screen.findByText(/^This fetches the web page/)).toBeVisible();
+  expect(screen.queryByText("Preview extraction regeneration")).toBeNull();
+  chef.unmount();
+
+  await open({}, "dev");
+  expect(tools().map((tool) => tool.getAttribute("aria-label"))).toEqual(TOOLS);
+  for (const tool of tools()) {
+    expect(tool).toBeVisible();
+    expect(tool.querySelector("[data-old]")).toBeNull();
+    // They always stand here, so nothing closes them.
+    expect(within(tool).queryByRole("button", { name: "Close" })).toBeNull();
+  }
+  expect(screen.getByText("Preview extraction regeneration")).toBeVisible();
+  expect(screen.getByText("Revision 3").closest("[data-old]")).toBeNull();
+  for (const name of SHORTCUTS)
+    expect(
+      screen
+        .getAllByRole("button", { hidden: true })
+        .map((each) => each.textContent),
+    ).toContain(name);
+});
+
 test("a tool from the menu opens alone and takes the focus", async () => {
   const { user } = await open();
   expect(screen.queryByRole("group", { name: "Print" })).toBeNull();

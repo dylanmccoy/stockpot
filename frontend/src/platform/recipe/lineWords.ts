@@ -183,7 +183,7 @@ function around(text: string, { start, unitEnd }: Found): [number, number] {
 }
 
 /** The server read the size of one piece as how many there are, as in “9-inch pie crust”. */
-function readsSize(text: string, { amount }: Choice) {
+export function readsSize(text: string, { amount }: Choice) {
   if (amount.unit && amount.unit !== "unit") return false;
   const end = amount.value ?? amount.max;
   if (isNone(end)) return false;

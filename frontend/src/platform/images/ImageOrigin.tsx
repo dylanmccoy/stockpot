@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button } from "../parts/Button";
 import { usePanelRequest } from "../usePanelRequest";
 import { pathOf, whereFrom, type ImageSource } from "./image";
 
@@ -25,13 +26,14 @@ export function ImageOrigin({
   }, [id, read]);
   const from = source && whereFrom(source);
   return (
-    <section aria-label="Image source">
+    <section
+      aria-label="Image source"
+      className="grid justify-items-start gap-3"
+    >
       <p>
         {from ? "Attribution · " + from : "This recipe came from an image."}
       </p>
-      <button type="button" onClick={onOpen}>
-        View source image
-      </button>
+      <Button onClick={onOpen}>View source image</Button>
     </section>
   );
 }
