@@ -1069,7 +1069,7 @@ test("corrections after a lost save say what became of the recipe", async () => 
   await ready();
   await press("Save recipe");
   await screen.findByRole("alert");
-  await press("Tools");
+  await userEvent.click(screen.getByText("Tools"));
   await press("Save corrections");
   await waitFor(() => expect(window.location.pathname).toBe("/recipes/r"));
   expect(sent(calls, SAVE)).toHaveLength(2);

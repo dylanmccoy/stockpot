@@ -304,9 +304,9 @@ export function ImportReview({ item }: { item: Import }) {
           )}
           {showOriginal}
           {!closed && !newer && (
-            <p role="status">
+            <p role="status" className={count ? "-ml-2" : ""}>
               {count ? (
-                <Button look="link" className="-ml-2" onClick={next}>
+                <Button look="link" onClick={next}>
                   {things(count, "thing")} to check
                 </Button>
               ) : (
