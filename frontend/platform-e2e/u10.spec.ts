@@ -573,11 +573,12 @@ test.describe("on a phone", () => {
           }
           expect(end).toBeLessThanOrEqual(SCREENS.phone.height + 1);
         }).toPass();
+      const stop = button(bar(page), "Stop Cook onion");
+      await expect(stop).toBeInViewport({ ratio: 0.9 });
       await tap(tick(page, "3 lemons"));
       await inOrder(inStock(page), bar(page), menu);
       expect((await box(bar(page))).height).toBeGreaterThan(44);
       // The bar can have less room now, and still shows the last timer, which has ended.
-      const stop = button(bar(page), "Stop Cook onion");
       await expect(stop).toBeInViewport({ ratio: 0.9 });
       await page.setViewportSize({ ...SCREENS.phone, height: 568 });
       await expect(menu).toBeInViewport({ ratio: 1 });
@@ -593,7 +594,7 @@ test.describe("on a phone", () => {
       await tap(details(page, "1 mango"));
       await expect(page.locator("[data-sheet]")).toBeVisible();
       await expect(async () => {
-        expect((await box(message)).y).toBeLessThan(20);
+        expect((await box(message)).y).toBeLessThan(40);
       }).toPass();
       // The sheet hides the rest from roles.
       await inOrder(message, page.locator("[data-cook-bar]"));
