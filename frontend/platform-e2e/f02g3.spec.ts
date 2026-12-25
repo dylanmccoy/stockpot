@@ -450,6 +450,7 @@ for (const width of WIDTHS)
       await page.evaluate(() => window.probe.expire());
       await expect(history(page)).toBeVisible();
       await expect(panel).toHaveCount(0);
+      await settled(page);
       await plan.evaluate((node) =>
         node.scrollIntoView({ block: "center", behavior: "instant" }),
       );

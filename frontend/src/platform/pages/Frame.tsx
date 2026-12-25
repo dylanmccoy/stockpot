@@ -161,12 +161,13 @@ export function Frame({ children }: { children: ReactNode }) {
       <div
         ref={bottom}
         data-stays
-        className="sticky bottom-0 z-10 print:hidden"
+        // With large text the timers give way first, because they scroll.
+        className="sticky bottom-0 z-10 flex max-h-[75dvh] flex-col print:hidden"
       >
-        <div id={BELOW} />
+        <div id={BELOW} className="shrink-0" />
         <CookBar />
         {!kitchen && !desktop && (
-          <Places className="flex flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
+          <Places className="flex shrink-0 flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
         )}
       </div>
       <Toaster />

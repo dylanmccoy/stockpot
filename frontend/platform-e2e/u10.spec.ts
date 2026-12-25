@@ -558,7 +558,9 @@ test.describe("on a phone", () => {
         );
       await expect(rows(page)).toHaveCount(3);
       const menu = page.getByRole("navigation", { name: "Pages" });
-      await expect(menu).toContainText("3");
+      await expect(place(page, "Shopping")).toHaveAccessibleName(
+        "Shopping, 3 to buy",
+      );
       const box = async (part: Locator) => (await part.boundingBox())!;
       /** Each stands wholly below the one before it, once nothing moves. */
       const inOrder = (...parts: Locator[]) =>
@@ -573,18 +575,21 @@ test.describe("on a phone", () => {
         }).toPass();
       await tap(tick(page, "3 lemons"));
       await inOrder(inStock(page), bar(page), menu);
+      expect((await box(bar(page))).height).toBeGreaterThan(44);
       await tap(tick(page, "2 limes"));
       await tap(inStock(page));
       const message = said(page, "Bought 2 things");
       await expect(message).toBeVisible();
       await inOrder(message, bar(page), menu);
+      expect((await box(bar(page))).height).toBeGreaterThan(44);
       // A sheet is at the bottom too, so the message goes to the top and stays off the timers.
       await tap(details(page, "1 mango"));
       await expect(page.locator("[data-sheet]")).toBeVisible();
       await expect(async () => {
         expect((await box(message)).y).toBeLessThan(20);
       }).toPass();
-      await inOrder(message, bar(page), menu);
+      // The sheet hides the rest from roles.
+      await inOrder(message, page.locator("[data-cook-bar]"));
     });
 
   test("by touch", async ({ page }) => journey(page, tap));
