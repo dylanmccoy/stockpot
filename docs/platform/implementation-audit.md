@@ -85,6 +85,7 @@ The counts include the screen rules at the end of each screen ticket.
 | [U17C](tickets/U17C.md) · Dev mode: the recipe tools | Guided | 12 | Keep everything the full engineering editor can do. |
 | [U18](tickets/U18.md) · Motion and the final check | Expert | 12 | Automate the whole journey without dev mode, and tick each coverage line in the running app. |
 | [U19](tickets/U19.md) · Small faults before the final check | Guided | 12 | Reproduce each row first. Only reads get a time limit, because a write that is cut off may have been saved. |
+| [U20](tickets/U20.md) · The cook's own page | Guided | 17 | List every control and message first. Checks that are not saved keep their words, and a poll moves nothing. |
 
 ## Developer tools
 
