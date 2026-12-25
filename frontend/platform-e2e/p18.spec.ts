@@ -1,5 +1,12 @@
 import { expect, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, register, test, openLibrary, place } from "./fixtures";
+import {
+  SCREENS,
+  devMode,
+  register,
+  test,
+  openLibrary,
+  place,
+} from "./fixtures";
 import { button } from "./dinners";
 import { pressEnter } from "./keyboard";
 import { details, inStock, openShopping, said, tick } from "./shopping";
@@ -116,6 +123,7 @@ test("two cups read as 473 ml from plan to receipt and settle exactly", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
@@ -189,6 +197,7 @@ test("a pound reads as 454 g, plans without long fractions and can be removed", 
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),

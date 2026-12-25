@@ -1,12 +1,12 @@
 """Cook plan, grocery creation, cook review and completed cook routes."""
 from fastapi import Depends
 
-from platform_app import cook_plan, cook_records, groceries
+from platform_app import cook_plan, cook_records, groceries, plan_replies
 from platform_app.database import read_transaction
 
 
 def install(app, authenticate, engine):
-    @app.get("/api/recipes/{recipe_id}/cooking-plan")
+    @app.get("/api/recipes/{recipe_id}/cooking-plan", responses={200: {"model": plan_replies.CookingPlan}})
     def get_cook_plan(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return cook_plan.read_plan(connection, actor, recipe_id)

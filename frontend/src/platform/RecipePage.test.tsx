@@ -1,718 +1,893 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
-import type { EngineeringInput, Recipe } from "./api";
-import { renderPanel, serve } from "./fakeServer";
-import { dishOf, linkOf, recipeOf } from "./mealGraph.fixture";
-import type { PlanUse } from "./PlanBatches";
-import type { CookPlanView } from "./RecipeFormat";
-import { RecipePage } from "./RecipePage";
+import { RequestError, type Recipe, type StepDetails } from "./api";
+import { renderPanel, scripted } from "./fakeServer";
+import {
+  dishOf,
+  linkOf,
+  planOf,
+  previewOf,
+  recipeOf,
+} from "./mealGraph.fixture";
+import type { Mode } from "./mode";
+import { Toaster } from "./parts/Toast";
+import type { Summary } from "./recipe/useAmounts";
+import { pageOpened, recipePage, summaryOf, tab } from "./recipePage.fixture";
 
-const uses = [
-  { id: "sauce", label: "Red sauce", recipe_id: "sauce", amount: "100" },
-  { id: "stock", label: "Stock", recipe_id: "stock", amount: "1", unit: "cup" },
-];
-/** Links a sauce, which the last step takes, and a stock that no step names. */
-function dinner(graph: "none" | "draft" | "complete" = "none"): Recipe {
+/** Butter toast for 4 servings. Its first step names the butter. */
+function toast(over: Partial<Recipe> = {}): Recipe {
   const document = recipeOf(
-    "Dinner",
-    { flour: "125 g flour" },
-    ["Mix", "Bake"],
-    [{ ...uses[0], into: "Bake" }, uses[1]],
-    graph !== "none",
+    "Butter toast",
+    { butter: "100 g butter", bread: "200 g bread" },
+    ["Melt", "Toast"],
+    [],
+    false,
   );
-  document.outputs = [
-    { id: "o", label: "Tray", yield: { amount: "500", unit: "g" } },
-  ];
-  if (graph === "draft") document.engineering!.complete = false;
-  return { id: "r1", revision_id: "rev1", number: 1, document };
-}
-
-/** What the server says each link needs, as `component_batches` writes it. */
-const planned: PlanUse[] = [
-  linkOf(["sauce"], "b", { needed: "200", made: "200" }),
-  // A linked recipe's own sauce can carry the same name. It is not on this page.
-  linkOf(["sauce", "sauce"], "c", { needed: "70" }),
-  linkOf(
-    ["stock"],
-    "d",
-    { needed: "473176473/1000000", unit: "ml" },
-    { demand: "473176473/1000000", demand_unit: "ml" },
-  ),
-];
-const plan = (over: Partial<CookPlanView> = {}): CookPlanView => {
-  const { scale = "2" } = over;
+  document.servings = 4;
+  for (const { id, interpretation } of document.ingredients)
+    interpretation!.requirements[0].choices[0].food_id = "f-" + id;
+  document.steps[0].text = "Melt 100 g butter for 5 minutes.";
   return {
-    revision_id: "rev1",
-    scale,
-    uses: planned,
-    requirements: dishOf("d", dinner().document, scale).requirements,
-    ...over,
+    ...{ id: "r1", revision_id: "rev1", number: 1, document },
+    ...{ last_note: null, step_details: steps("100"), ...over },
   };
+}
+const steps = (grams: string): StepDetails[] => [
+  {
+    step_id: "s0",
+    times: [{ start: 22, end: 31, min_seconds: 300, max_seconds: 300 }],
+    written_amounts: [
+      {
+        ...{ start: 5, end: 10, as_written: false, ingredient_id: "butter" },
+        amount: {
+          ...{ kind: "measured", value: grams, unit: "g" },
+          ...{ min: null, max: null, approximate: false },
+        },
+      },
+    ],
+    ingredients: [{ ingredient_id: "butter", food_ids: [] }] as never,
+  },
+];
+
+const at = (ingredient_id: string | null, path: string[] = []) => ({
+  path,
+  ingredient_id,
+});
+const butter = { food_id: "f-butter", name: "Butter", lines: [at("butter")] };
+const lacksButter: Partial<Summary> = {
+  ...{ status: "missing", food_count: 2 },
+  ...{ missing: [butter], missing_count: 1 },
 };
 
-let saved: CookPlanView;
+type Sent = { path: string; method: string; body: Record<string, unknown> };
+/** What the server holds in a test. `answer` may take over any reply. */
+let world: {
+  recipe: Recipe;
+  plan: object;
+  view: string;
+  summary: (scale: string) => Partial<Summary>;
+  uses: Parameters<typeof dishOf>[3];
+  answer: (asked: Sent) => unknown;
+};
+let calls: Sent[];
+const request = scripted();
+const number = (scale: string) => {
+  const [over, under = "1"] = scale.split("/");
+  return String(Number(over) / Number(under));
+};
 beforeEach(() => {
-  saved = plan();
-  const states = uses.map(({ id }) => ({
-    id,
-    flags: [],
-    reviewed: null,
-    current: null,
-  }));
-  serve({
-    "GET /recipes/r1/cooking-plan": () => saved,
-    "GET /preferences/recipe-view?recipe_id=r1": {
-      version: 0,
-      format: "traditional",
-      effective: "traditional",
-      recipe_override: null,
-    },
-    "POST /components/review": { links: states },
-  });
-});
-
-function page(over: Partial<Parameters<typeof RecipePage>[0]> = {}) {
-  const does = vi.fn();
-  return (
-    <RecipePage
-      recipe={dinner()}
-      kitchen={false}
-      plan={null}
-      onPlan={does}
-      onCook={does}
-      onChange={does}
-      onReload={does}
-      onOpen={does}
-      onEdit={does}
-      onConvert={does}
-      onHistory={does}
-      onInterchange={does}
-      onImport={does}
-      onImage={does}
-      onLibrary={does}
-      {...over}
-    />
-  );
-}
-const linked = () =>
-  within(screen.getByRole("region", { name: "Outputs and linked recipes" }));
-/** The plan has loaded once Print stops waiting for it. */
-const loaded = async () => {
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Print" })).toBeEnabled(),
-  );
-  // The page outside the format hears of the plan in an effect.
-  await act(async () => {});
-};
-
-test.each(["none", "draft", "complete"] as const)(
-  "a saved plan's linked amounts stand beside the written ones, on the page and in kitchen view (graph: %s)",
-  async (graph) => {
-    const recipe = dinner(graph);
-    const view = renderPanel(page({ recipe }));
-    for (const kitchen of [false, true]) {
-      view.rerender(page({ recipe, kitchen }));
-      expect(await linked().findByText("Plan: 200 g of Red sauce")).toHaveClass(
-        "plan-note",
-      );
-      expect(linked().getByText("100 g of Red sauce")).toBeVisible();
-      expect(linked().getByText("1 cup of Stock")).toBeVisible();
-      expect(linked().getByText("Plan: 473 ml of Stock")).toBeVisible();
-      expect(linked().getAllByText(/^Plan:/)).toHaveLength(3);
-      expect(linked().getByText("Tray — 500 g")).toBeVisible();
-      expect(linked().getByText("Plan: 1000 g")).toHaveClass("plan-note");
-    }
-  },
-);
-
-test("a plan at the recipe's own size adds nothing", async () => {
-  saved = plan({
-    scale: "1",
-    uses: [
-      linkOf(["sauce"], "b", { needed: "100" }),
-      // Another unit is not another amount.
-      linkOf(["stock"], "d", { needed: "237", unit: "ml" }),
-    ],
-  });
-  renderPanel(page());
-  await loaded();
-  expect(linked().getByText("100 g of Red sauce")).toBeVisible();
-  expect(linked().queryByText(/^Plan:/)).toBeNull();
-});
-
-test("a previewed plan replaces the saved one before it is saved", async () => {
-  const view = renderPanel(page());
-  await linked().findByText("Plan: 200 g of Red sauce");
-  const preview = plan({
-    scale: "3",
-    uses: [linkOf(["sauce"], "b", { needed: "300" })],
-  });
-  view.rerender(page({ plan: preview }));
-  expect(await linked().findByText("Plan: 300 g of Red sauce")).toBeVisible();
-  expect(linked().queryByText(/200 g/)).toBeNull();
-});
-
-test("a plan for an earlier revision scales no linked amount", async () => {
-  saved = plan({ revision_id: "rev0" });
-  const view = renderPanel(page());
-  expect(
-    await screen.findByText(/^Your saved plan is for an earlier revision/),
-  ).toBeVisible();
-  expect(screen.queryByText(/^Plan:/)).toBeNull();
-
-  // Links keep their IDs, so the last plan must not reach a revision saved since.
-  saved = plan();
-  view.rerender(page({ recipe: { ...dinner(), revision_id: "rev2" } }));
-  await loaded();
-  expect(screen.queryByText(/^Plan:/)).toBeNull();
-});
-
-const blocked = { demand: null, demand_unit: null, batch_id: null };
-test.each([
-  [
-    "taken from prepared stock",
-    linkOf(["sauce"], null, { needed: "200", stored: "150", bought: "50" }),
-  ],
-  [
-    "whose recipe changed since its review",
-    linkOf(
-      ["sauce"],
-      null,
-      { needed: "200" },
-      { ...blocked, flags: ["changed"] },
-    ),
-  ],
-  [
-    "moved to another revision and output",
-    linkOf(
-      ["sauce"],
-      "b",
-      { needed: "200", made: "200" },
-      { revision_id: "v2", output_id: "o2" },
-    ),
-  ],
-  [
-    "that is no longer linked",
-    linkOf(
-      ["sauce"],
-      null,
-      { needed: "200" },
-      { ...blocked, flags: ["unlinked"] },
-    ),
-  ],
-])("a link %s shows what the plan needs of it", async (_, use) => {
-  saved = plan({ uses: [use] });
-  renderPanel(page());
-  expect(await linked().findByText("Plan: 200 g of Red sauce")).toBeVisible();
-});
-
-test("a scaled plan without an amount for a link says so", async () => {
-  // Past the path limit the server lists no use at all.
-  saved = plan({ uses: [] });
-  renderPanel(page());
-  expect(await linked().findAllByText("Plan: Amount unresolved")).toHaveLength(
-    2,
-  );
-});
-
-/**
- * A line's foods. Each lists the author's choices, as "80 g oats" or "80 g oats or 60 g rye".
- * Foods get the line's ID and a number, and choices another: "oats0" offers "oats00" and "oats01".
- */
-const lineOf = (id: string, text: string, foods: string[]) => ({
-  id,
-  text,
-  interpretation: {
-    requirements: foods.map((food, i) => ({
-      id: id + i,
-      optional: true,
-      choices: food.split(" or ").map((choice, n) => {
-        const [value, unit, name] = choice.split(" ");
-        return {
-          id: id + i + n,
-          food: name,
-          amount: { kind: "measured", value, unit, min: null, max: null },
-        };
-      }),
-    })),
-    unresolved: [],
-  } as never,
-});
-/**
- * Oats go in twice, by amount and as the rest. Nuts go in by halves. The server lets a graph
- * complete only when each total has one food and equal choices, so the others stay drafts.
- */
-function porridge(complete: boolean): Recipe {
-  const from = (source_id: string) => ({
-    source: "ingredient" as const,
-    source_id,
-  });
-  const act = (id: string, label: string, inputs: EngineeringInput[]) => ({
-    id,
-    label,
-    step_id: "s",
-    prerequisites: [],
-    inputs,
-    outputs: [
-      { id: "o-" + id, label: label + " bowl", quantity: "90", unit: "g" },
-    ],
-  });
-  return {
-    id: "r1",
-    revision_id: "rev1",
-    number: 1,
-    document: {
-      version: 1,
-      title: "Porridge",
-      ingredients: [
-        lineOf("oats", "80 g oats", [
-          complete ? "80 g oats or 80 g barley" : "80 g oats or 60 g rye",
-        ]),
-        complete
-          ? lineOf("nuts", "10 g walnuts", ["10 g walnuts"])
-          : lineOf("nuts", "5 g walnuts and 5 g pecans", [
-              "5 g walnuts",
-              "5 g pecans",
-            ]),
-      ],
-      steps: [{ id: "s", text: "Soak 30 g oats, then add the rest." }],
-      outputs: [
-        { id: "o", label: "Porridge", yield: { amount: "500", unit: "g" } },
-        { id: "u", label: "Skin" },
-      ],
-      engineering: {
-        complete,
-        totals: [
-          { ingredient_id: "oats", quantity: "80", unit: "g" },
-          { ingredient_id: "nuts", quantity: "10", unit: "g" },
-        ],
-        actions: [
-          act("soak", "Soak", [
-            { ...from("oats"), quantity: "30" },
-            { ...from("nuts"), fraction: "1/2" },
-          ]),
-          act("stir", "Stir", [
-            { ...from("oats"), remainder: true },
-            { source: "output", source_id: "o-soak", quantity: "60" },
-            { source: "output", source_id: "o-soak" },
-          ]),
-        ],
-      },
-    },
+  sessionStorage.setItem("platform-token", "alice");
+  calls = [];
+  world = {
+    ...{ recipe: toast(), plan: { version: 0, revision_id: "rev1" } },
+    ...{ view: "traditional", summary: () => ({}), uses: {} },
+    answer: () => undefined,
   };
-}
-type Row = NonNullable<CookPlanView["requirements"]>[number];
-type Change = Partial<Omit<Row, "selection">> & {
-  selection?: Partial<Row["selection"]>;
-};
-/**
- * The server's plan for a porridge. `amounts` are its five inputs in order. `results` is null
- * when it leaves the shares of a result unresolved.
- */
-function porridgePlan(
-  recipe: Recipe,
-  scale: string,
-  amounts: Array<string | null | "omitted">,
-  changes: Record<string, Change> = {},
-  results: string | null = scale,
-): CookPlanView {
-  const { ingredients, engineering } = recipe.document;
-  return {
-    revision_id: "rev1",
-    scale,
-    yield_scale: results,
-    changed_results: results ? [] : ["o-soak"],
-    uses: [],
-    engineering_inputs: engineering!.actions
-      .flatMap((a) => a.inputs.map((input) => ({ action_id: a.id, ...input })))
-      .map((input, i) => ({
-        ...input,
-        resolved_quantity:
-          amounts[i] === "omitted" || (!results && input.source === "output")
-            ? null
-            : amounts[i],
-        omitted: amounts[i] === "omitted",
-      })),
-    requirements: ingredients.flatMap((line) =>
-      line.interpretation!.requirements.map((r) => {
-        const { selection, ...over } = changes[r.id!] ?? {};
-        const [{ id, food, amount }] = r.choices;
-        return {
-          id: r.id!,
-          ingredient_id: line.id!,
-          food,
-          display: Number(amount.value) * Number(scale) + " g",
-          included: true,
-          scale_factor: scale,
-          choices: r.choices.map((c) => ({ id: c.id!, food: c.food })),
-          ...over,
-          selection: {
-            choice_id: id!,
-            substitute: null,
-            substitution_factor: "1",
-            ...selection,
+  request.mockImplementation(async (path, method = "GET", body) => {
+    const asked = { path, method, body: body as Sent["body"] };
+    calls.push(asked);
+    const own = await world.answer(asked);
+    if (own !== undefined) return own;
+    const { recipe } = world;
+    const scale = new URLSearchParams(path.split("?")[1]).get("scale") ?? "1";
+    if (path.startsWith("/recipe-summaries/"))
+      return summaryOf({ scale, ...world.summary(scale) });
+    if (path.includes("?scale="))
+      return { ...recipe, step_details: steps(String(100 * +number(scale))) };
+    if (path.endsWith("/cooking-plan")) return world.plan;
+    if (path === "/meals/preview") {
+      const { factor } = (body as { dishes: Array<{ factor: string }> })
+        .dishes[0];
+      return previewOf(
+        planOf([
+          {
+            ...dishOf(
+              "temp:recipe",
+              recipe.document,
+              number(factor),
+              world.uses,
+            ),
+            scale: factor,
           },
-        };
-      }),
-    ),
+        ]),
+      );
+    }
+    if (path.startsWith("/preferences/recipe-view"))
+      return {
+        ...{ version: 0, format: "traditional", recipe_override: null },
+        effective: world.view,
+      };
+    if (path.startsWith("/preferences/diagram-layout"))
+      return {
+        ...{ recipe_id: "r1", version: 0, source_revision: null },
+        ...{ rows: [], widths: {}, labels: {} },
+      };
+    if (path === "/components/review")
+      return {
+        links: (body as { components: Array<{ id: string }> }).components.map(
+          ({ id }) => ({ id, flags: [], reviewed: null, current: null }),
+        ),
+      };
+    return undefined;
+  });
+});
+
+type Props = Partial<Parameters<typeof recipePage>[0]>;
+async function open(over: Props = {}, mode: Mode = "chef") {
+  const draw = (props: Props = {}) => (
+    <>
+      {recipePage({ recipe: world.recipe, ...over, ...props })}
+      <Toaster />
+    </>
+  );
+  const view = renderPanel(draw(), undefined, mode);
+  await pageOpened();
+  return {
+    ...view,
+    user: userEvent.setup(),
+    again: (props: Props) => view.rerender(draw(props)),
   };
 }
-/** The inputs under the two actions, as the cook reads them. */
-const inputs = () =>
-  within(screen.getByRole("region", { name: "Engineering actions" }))
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const region = (name: string) => within(screen.getByRole("region", { name }));
+const words = (name: "Ingredients" | "Steps") =>
+  region(name)
     .getAllByRole("listitem")
-    .filter((item) => !item.id && !/^Result/.test(item.textContent!))
     .map((item) => item.textContent);
-const yields = () =>
-  linked()
-    .getAllByRole("listitem")
-    .map((i) => i.textContent);
-const written = ({ document }: Recipe) => [
-  "80 g oats 30",
-  document.ingredients[1].text + " 1/2 of total",
-  "80 g oats (remainder)",
-  "Soak bowl 60",
-  "Soak bowl ",
-];
-const DOUBLED = ["60", "10", "100", "120", null];
-const UNSCALED =
-  "Plan: Not worked out, because the plan does not simply scale the whole recipe";
-
-test.each([true, false])(
-  "actions and the yield follow the plan's scale beside what was written (complete: %s)",
-  async (complete) => {
-    const recipe = porridge(complete);
-    const lines = written(recipe);
-    saved = porridgePlan(recipe, "2", DOUBLED);
-    const view = renderPanel(page({ recipe }));
-    await loaded();
-    for (const kitchen of [false, true]) {
-      view.rerender(page({ recipe, kitchen }));
-      expect(inputs()).toEqual([
-        lines[0] + "Plan: 60 g",
-        lines[1] + (complete ? "Plan: 10 g" : "Plan: amount unknown"),
-        lines[2] + (complete ? "Plan: 100 g" : "Plan: amount unknown"),
-        lines[3] + "Plan: 120 g",
-        lines[4],
-      ]);
-      expect(yields()).toEqual([
-        "Porridge — 500 gPlan: 1000 g",
-        "Skin — yield unknown",
-      ]);
-      expect(
-        screen.getByRole("region", { name: "Engineering actions" }),
-      ).toHaveTextContent("Soak 30 g oats, then add the rest.");
-    }
-  },
-);
-
-type Case = {
-  graph: "complete" | "draft";
-  scale: string;
-  amounts: Array<string | null>;
-  changes?: Record<string, Change>;
-  /** The plan's notes on the two oats, the nuts between them and the measured bowl. */
-  notes: string[];
-  made: string;
-};
-const SAME = ["30", "5", "50", "60", null];
-const cases: Record<string, Case> = {
-  "at the recipe's own size": {
-    graph: "complete",
-    scale: "1",
-    amounts: SAME,
-    notes: ["", "", "", ""],
-    made: "",
-  },
-  "with a factor of its own for the oats": {
-    graph: "complete",
-    scale: "2",
-    amounts: ["90", "10", "150", "120", null],
-    changes: { oats0: { scale_factor: "3", display: "240 g" } },
-    notes: ["Plan: 90 g", "Plan: 10 g", "Plan: 150 g", UNSCALED],
-    made: UNSCALED,
-  },
-  "with oats that never scale": {
-    graph: "complete",
-    scale: "2",
-    amounts: ["30", "10", "50", "120", null],
-    changes: { oats0: { scale_factor: "1", display: "80 g" } },
-    notes: ["", "Plan: 10 g", "Plan: 50 g", UNSCALED],
-    made: UNSCALED,
-  },
-  "without the oats": {
-    graph: "complete",
-    scale: "1",
-    amounts: ["omitted", "5", "omitted", "60", null],
-    changes: { oats0: { included: false } },
-    notes: ["Plan: Omitted", "", "Plan: Omitted", UNSCALED],
-    made: UNSCALED,
-  },
-  "without one of two foods": {
-    graph: "draft",
-    scale: "1",
-    amounts: ["30", null, "50", "60", null],
-    changes: { nuts0: { included: false } },
-    notes: ["", "Plan: amount unknown", "", UNSCALED],
-    made: UNSCALED,
-  },
-  "with a stronger substitute": {
-    graph: "complete",
-    scale: "1",
-    amounts: SAME,
-    changes: {
-      oats0: {
-        food: "millet",
-        display: "120 g",
-        scale_factor: "3/2",
-        selection: { substitute: "millet", substitution_factor: "3/2" },
-      },
-    },
-    notes: [
-      "Plan: 45 g millet (substitute)",
-      "",
-      "Plan: 75 g millet (substitute)",
-      UNSCALED,
-    ],
-    made: UNSCALED,
-  },
-  "with an alternative the server found equal": {
-    graph: "complete",
-    scale: "2",
-    amounts: DOUBLED,
-    changes: {
-      oats0: { food: "barley", selection: { choice_id: "oats01" } },
-    },
-    notes: ["Plan: 60 g barley", "Plan: 10 g", "Plan: 100 g barley", UNSCALED],
-    made: UNSCALED,
-  },
-  "with an alternative nobody compared": {
-    graph: "draft",
-    scale: "1",
-    amounts: SAME,
-    changes: {
-      oats0: {
-        food: "rye",
-        display: "60 g",
-        selection: { choice_id: "oats01" },
-      },
-    },
-    notes: [
-      "Plan: rye, amount unknown",
-      "",
-      "Plan: rye, amount unknown",
-      UNSCALED,
-    ],
-    made: UNSCALED,
-  },
-  "with a substitute for one of two foods": {
-    graph: "draft",
-    scale: "1",
-    amounts: SAME,
-    changes: {
-      nuts1: { food: "almonds", selection: { substitute: "almonds" } },
-    },
-    notes: [
-      "",
-      "Plan: amount unknown, with almonds (substitute)",
-      "",
-      UNSCALED,
-    ],
-    made: UNSCALED,
-  },
-  "with a stronger substitute for one of two foods": {
-    graph: "draft",
-    scale: "1",
-    amounts: SAME,
-    changes: {
-      nuts1: {
-        food: "almonds",
-        scale_factor: "2",
-        selection: { substitute: "almonds", substitution_factor: "2" },
-      },
-    },
-    notes: [
-      "",
-      "Plan: amount unknown, with almonds (substitute)",
-      "",
-      UNSCALED,
-    ],
-    made: UNSCALED,
-  },
-};
-test.each(Object.entries(cases))(
-  "a plan %s reads true at every action and yield",
-  async (_, { graph, scale, amounts, changes, notes, made }) => {
-    const recipe = porridge(graph === "complete");
-    const results = made === UNSCALED ? null : scale;
-    saved = porridgePlan(recipe, scale, amounts, changes, results);
-    renderPanel(page({ recipe }));
-    await loaded();
-    expect(inputs()).toEqual(
-      written(recipe).map((text, i) => text + (notes[i] ?? "")),
-    );
-    expect(yields()[0]).toBe("Porridge — 500 g" + made);
-  },
-);
-
-test.each(["1", "2"])("part of a line is unread at scale %s", async (scale) => {
-  const recipe = porridge(false);
-  recipe.document.ingredients[0].interpretation!.unresolved = [
-    "plus 1 tbsp for greasing",
-  ];
-  const [amounts, results] = scale === "1" ? [SAME, "1"] : [DOUBLED, null];
-  saved = porridgePlan(recipe, scale, amounts, {}, results);
-  renderPanel(page({ recipe }));
-  await loaded();
-  const said = scale === "1" ? "" : UNSCALED;
-  expect(inputs()[3]).toBe(written(recipe)[3] + said);
-  expect(yields()[0]).toBe("Porridge — 500 g" + said);
-});
-
-test("a line nobody read keeps the yield from scaling", async () => {
-  const recipe = porridge(false);
-  saved = porridgePlan(recipe, "2", DOUBLED, {}, null);
-  // Added after the plan, since the server leaves a line it cannot read out of it.
-  recipe.document.ingredients.push({ id: "x", text: "a little of this" });
-  renderPanel(page({ recipe }));
-  await loaded();
-  expect(
-    screen.getByText("Plan: Not scaled, amount not recognised"),
-  ).toBeVisible();
-  expect(yields()[0]).toBe("Porridge — 500 g" + UNSCALED);
-});
-
-test("an action that takes a whole line says what the plan makes of the line", async () => {
-  const whole = { source: "ingredient" as const, source_id: "nuts" };
-  const recipe = porridge(true);
-  const [soak, stir] = recipe.document.engineering!.actions;
-  soak.inputs[1] = whole;
-  recipe.document.engineering!.totals.pop();
-  const amounts = ["60", null, "100", "120", null];
-  saved = porridgePlan(recipe, "2", amounts);
-  const view = renderPanel(page({ recipe }));
-  await loaded();
-  expect(inputs()[1]).toBe("10 g walnuts Plan: 20 g walnuts");
-
-  const without = { nuts0: { included: false } };
-  view.rerender(
-    page({ recipe, plan: porridgePlan(recipe, "2", amounts, without) }),
+const strip = () => screen.getByRole("region", { name: "What is missing" });
+const scalesAsked = () =>
+  calls.flatMap(({ path }) =>
+    path.startsWith("/recipe-summaries/")
+      ? [decodeURIComponent(path.split("scale=")[1])]
+      : [],
   );
-  await waitFor(() => expect(inputs()[1]).toBe("10 g walnuts Plan: Omitted"));
+/** Holds back every reply that `which` picks, until the test sends it. */
+function hold(which: (asked: Sent) => boolean) {
+  const waiting: Array<() => void> = [];
+  const others = world.answer;
+  world.answer = (asked) =>
+    which(asked)
+      ? new Promise((resolve) => waiting.push(() => resolve(others(asked))))
+      : others(asked);
+  return { waiting, send: (i: number) => act(async () => waiting[i]()) };
+}
 
-  // Two actions that both take the line cannot each have all of it.
-  stir.inputs[2] = whole;
-  view.rerender(page({ recipe, plan: porridgePlan(recipe, "2", amounts) }));
-  await waitFor(() =>
-    expect(inputs()[1]).toBe("10 g walnuts Plan: amount unknown"),
-  );
-});
-
-test("a line that has no amount to scale gets no note", async () => {
-  const recipe = porridge(true);
-  const taste = { food: "salt", display: "to taste" };
-  recipe.document.engineering!.actions[0].inputs[1] = {
-    source: "ingredient",
-    source_id: "nuts",
-  };
-  recipe.document.engineering!.totals.pop();
-  recipe.document.ingredients[1] = lineOf("nuts", "salt to taste", [
-    "0 g salt",
+/** Opens the menu, which is there a moment after the press. */
+const openMenu = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(button("More actions"));
+  await screen.findAllByRole("menuitem");
+};
+test("the menu in chef and dev mode", async () => {
+  const names = () =>
+    screen.getAllByRole("menuitem").map((item) => item.textContent);
+  const { user, unmount } = await open();
+  await openMenu(user);
+  expect(names()).toEqual([
+    ...["Edit recipe", "Print", "Kitchen view", "Units and measurements"],
+    ...["History", "Make a variant", "Archive"],
   ]);
-  saved = porridgePlan(recipe, "2", ["60", null, "100", "120", null], {
-    nuts0: taste,
-  });
-  renderPanel(page({ recipe }));
-  await loaded();
-  expect(inputs()[1]).toBe("salt to taste ");
-  expect(yields()[0]).toBe("Porridge — 500 gPlan: 1000 g");
+  unmount();
+
+  world.recipe = toast({ source_import_id: "i" });
+  world.recipe.document.engineering = {
+    ...{ complete: true, totals: [], actions: [] },
+  };
+  const dev = await open({}, "dev");
+  await openMenu(dev.user);
+  expect(names()).toEqual([
+    ...["Edit recipe", "Print", "Kitchen view", "Units and measurements"],
+    ...["How this recipe opens", "History", "Make a variant"],
+    ...["Check the web page again", "Where it came from", "Archive"],
+    ...["Convert to engineering", "Edit YAML / JSON"],
+    ...["Export YAML", "Export JSON"],
+  ]);
 });
 
-type Held = {
-  scale: string;
-  /** Which of the five inputs the recipe holds, and how. */
-  position: number;
-  share: Partial<EngineeringInput>;
-  amounts: string[];
-  notes: string[];
-};
-const holding: Record<string, Held> = {
-  "always takes 30 g of the oats": {
-    scale: "2",
-    position: 0,
-    share: { scale_mode: "fixed" },
-    amounts: ["30", "10", "130", "120"],
-    notes: ["", "Plan: 10 g", "Plan: 130 g", UNSCALED],
-  },
-  "always takes 60 g of the bowl": {
-    scale: "2",
-    position: 3,
-    share: { scale_mode: "fixed" },
-    amounts: ["60", "10", "100", "60"],
-    // The bowl still holds 180 g, so its shares are known.
-    notes: ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", ""],
-  },
-  "takes the bowl by a factor of its own": {
-    scale: "2",
-    position: 3,
-    share: { scale_mode: "custom", custom_factor: "3/2" },
-    amounts: ["60", "10", "100", "90"],
-    notes: ["Plan: 60 g", "Plan: 10 g", "Plan: 100 g", "Plan: 90 g"],
-  },
-  "doubles the nuts at its own size": {
-    scale: "1",
-    position: 1,
-    share: { scale_mode: "custom", custom_factor: "2" },
-    amounts: ["30", "10", "50", "60"],
-    notes: ["", "Plan: 10 g", "", UNSCALED],
-  },
-};
-test.each(Object.entries(holding))(
-  "a recipe that %s does not say what it makes",
-  async (_, { scale, position, share, amounts, notes }) => {
-    const recipe = porridge(true);
-    const lines = written(recipe);
-    const all = recipe.document.engineering!.actions.flatMap((a) => a.inputs);
-    Object.assign(all[position], share);
-    const results = notes[3] === UNSCALED ? null : scale;
-    saved = {
-      ...porridgePlan(recipe, scale, [...amounts, null], {}, results),
-      yield_scale: null,
-    };
-    renderPanel(page({ recipe }));
-    await loaded();
-    expect(inputs().slice(0, 4)).toEqual(
-      lines.slice(0, 4).map((text, i) => text + notes[i]),
+test("a tool from the menu opens alone and takes the focus", async () => {
+  const { user } = await open();
+  expect(screen.queryByRole("group", { name: "Print" })).toBeNull();
+  await openMenu(user);
+  await user.click(screen.getByRole("menuitem", { name: "Print" }));
+  const print = screen.getByRole("group", { name: "Print" });
+  await waitFor(() => expect(print).toHaveFocus());
+  await openMenu(user);
+  await user.click(
+    screen.getByRole("menuitem", { name: "Units and measurements" }),
+  );
+  const units = screen.getByRole("group", { name: "Units and measurements" });
+  await waitFor(() => expect(units).toHaveFocus());
+  expect(print).not.toBeVisible();
+  await user.click(within(units).getByRole("button", { name: "Close" }));
+  expect(units).not.toBeVisible();
+  expect(button("More actions")).toHaveFocus();
+});
+
+test("each state of the page", async () => {
+  world.recipe = toast({ last_note: "Less salt next time" });
+  const summaries = hold(({ path }) => path.startsWith("/recipe-summaries/"));
+  const { user } = await (async () => {
+    const view = renderPanel(
+      recipePage({ recipe: world.recipe }),
+      vi.fn(),
+      "chef",
     );
-    expect(yields()[0]).toBe("Porridge — 500 g" + UNSCALED);
-  },
-);
+    return { ...view, user: userEvent.setup() };
+  })();
+  // It reads before anything has arrived.
+  expect(words("Ingredients")).toEqual(["100 g butter", "200 g bread"]);
+  expect(screen.getByText("Looking at what you have…")).toBeVisible();
+  await waitFor(() => expect(summaries.waiting).toHaveLength(1));
+  world.answer = () => {
+    throw new RequestError("Too busy.", 503);
+  };
+  await summaries.send(0);
+  await pageOpened();
+  expect(screen.getByText("“Less salt next time”")).toBeVisible();
+  expect(strip()).toHaveTextContent("You have everything");
 
-test("a draft works nothing out from a total that may disagree with its line", async () => {
-  const recipe = porridge(false);
-  // The line grew after its total was written, so 100 g is not what is left of 200 g.
-  recipe.document.ingredients[0] = lineOf("oats", "100 g oats", ["100 g oats"]);
-  saved = porridgePlan(recipe, "2", DOUBLED);
-  renderPanel(page({ recipe }));
-  await loaded();
-  expect(inputs()[0]).toBe("100 g oats 30Plan: 60 g");
-  expect(inputs()[2]).toBe("100 g oats (remainder)Plan: amount unknown");
+  await user.click(button("More servings"));
+  expect(
+    await screen.findByText(
+      "The amounts for 5 servings could not be worked out. They are still for 4 servings.",
+    ),
+  ).toBeVisible();
 });
 
-test("actions follow a preview at once, and never a plan for an earlier revision", async () => {
-  const recipe = porridge(true);
-  const lines = written(recipe);
-  saved = { ...porridgePlan(recipe, "2", DOUBLED), revision_id: "rev0" };
-  const view = renderPanel(page({ recipe }));
-  await screen.findByText(/^Your saved plan is for an earlier revision/);
-  expect(inputs()).toEqual(lines);
-  expect(yields()[0]).toBe("Porridge — 500 g");
-  view.rerender(
-    page({
-      recipe,
-      plan: porridgePlan(recipe, "3", ["90", "15", "150", "180", null]),
+test("what is missing can be asked again after an error", async () => {
+  let down = true;
+  world.answer = ({ path }) => {
+    if (down && path.startsWith("/recipe-summaries/"))
+      throw new RequestError("Too busy.", 503);
+  };
+  const { user } = await open();
+  expect(
+    await screen.findByText("What is missing could not be worked out."),
+  ).toBeVisible();
+  expect(screen.getByText("Too busy.")).toBeVisible();
+  down = false;
+  await user.click(button("Try again"));
+  await waitFor(() => expect(strip()).toHaveTextContent("You have everything"));
+});
+
+test("no note shows when there is none", async () => {
+  await open();
+  expect(screen.queryByText("Last time")).toBeNull();
+});
+
+test("servings and batches", async () => {
+  const { user, unmount } = await open();
+  for (const [name, shown, butter] of [
+    ["Fewer servings", "3 servings", "75 g butter"],
+    ["More servings", "4 servings", "100 g butter"],
+    ["More servings", "5 servings", "125 g butter"],
+    ["More servings", "6 servings", "150 g butter"],
+  ]) {
+    await user.click(button(name));
+    expect(screen.getByText(shown.split(" ")[0])).toBeVisible();
+    await waitFor(() => expect(words("Ingredients")[0]).toBe(butter));
+  }
+  expect(words("Steps")[0]).toContain("Melt 150 g butter for 5 minutes.");
+  expect(scalesAsked()).toEqual(["1", "3/4", "1", "5/4", "3/2"]);
+  unmount();
+
+  calls = [];
+  world.recipe = toast();
+  delete world.recipe.document.servings;
+  const batch = await open();
+  const amount = () => button("More batches").parentElement!.textContent;
+  expect(amount()).toBe("−1 batch+");
+  await batch.user.click(button("Fewer batches"));
+  expect(amount()).toBe("−½ batch+");
+  expect(button("Fewer batches")).toHaveAttribute("aria-disabled", "true");
+  await batch.user.click(button("More batches"));
+  await batch.user.click(button("More batches"));
+  expect(amount()).toBe("−1½ batches+");
+  await batch.user.click(button("More batches"));
+  expect(amount()).toBe("−2 batches+");
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("200 g butter"));
+  expect(new Set(scalesAsked())).toEqual(new Set(["1", "1/2", "3/2", "2"]));
+});
+
+test("a refused scale keeps the old amounts", async () => {
+  let refuses = true;
+  world.answer = ({ path }) => {
+    if (refuses && path === "/meals/preview")
+      throw new RequestError("Scaled allocations exceed the total", 422);
+  };
+  const { user } = await open();
+  await user.click(button("Fewer servings"));
+  expect(
+    await screen.findByText(
+      "The amounts for 3 servings could not be worked out. They are still for 4 servings.",
+    ),
+  ).toBeVisible();
+  expect(words("Ingredients")).toEqual(["100 g butter", "200 g bread"]);
+  expect(words("Steps")[0]).toContain("Melt 100 g butter");
+  refuses = false;
+  await user.click(button("Try again"));
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("75 g butter"));
+  expect(screen.queryByText(/could not be worked out/)).toBeNull();
+});
+
+test("the last press wins", async () => {
+  world.summary = (scale) => (scale === "1" ? {} : lacksButter);
+  const { user } = await open();
+  const late = hold(({ path }) => path === "/meals/preview");
+  await user.click(button("More servings"));
+  await user.click(button("More servings"));
+  expect(screen.getByText("Amounts are still for 4 servings")).toBeVisible();
+  expect(words("Ingredients")[0]).toBe("100 g butter");
+  expect(words("Steps")[0]).toContain("Melt 100 g butter");
+  expect(strip()).toHaveTextContent("You have everything");
+  await late.send(1);
+  expect(words("Ingredients")[0]).toBe("150 g butterMissing");
+  expect(words("Steps")[0]).toContain("Melt 150 g butter");
+  expect(strip()).toHaveTextContent("Missing butter");
+  await late.send(0);
+  expect(words("Ingredients")[0]).toBe("150 g butterMissing");
+  expect(screen.queryByText(/Amounts are still for/)).toBeNull();
+});
+
+test("a press goes by the servings that the page says, not by the amounts still on it", async () => {
+  world.summary = () => lacksButter;
+  const { user } = await open();
+  hold(({ path }) => path === "/meals/preview");
+  await user.click(button("More servings"));
+  expect(screen.getByText("Amounts are still for 4 servings")).toBeVisible();
+  await user.click(button("Add to Shopping"));
+  const added = calls.find(({ path }) => path === "/shopping-list/recipes")!;
+  expect(added.body.recipes).toEqual([{ recipe_id: "r1", scale: "5/4" }]);
+});
+
+test("a late reply for another recipe", async () => {
+  const { user, again } = await open();
+  const late = hold(({ path }) => path.includes("/r1?scale="));
+  await user.click(button("More servings"));
+  world.recipe = toast({ id: "r2", revision_id: "rev2" });
+  world.recipe.document.title = "Garlic toast";
+  world.summary = () => ({ id: "r2", revision_id: "rev2" });
+  again({ recipe: world.recipe });
+  await pageOpened();
+  world.answer = () => undefined;
+  world.summary = () => lacksButter;
+  for (const i of late.waiting.keys()) await late.send(i);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+    "Garlic toast",
+  );
+  expect(words("Ingredients")).toEqual(["100 g butter", "200 g bread"]);
+  expect(strip()).toHaveTextContent("You have everything");
+});
+
+/** The cook's plan for a scale, with changes to its two lines. */
+const planned = (scale: string, over: object = {}, revision_id = "rev1") => ({
+  ...dishOf("d", world.recipe.document, scale),
+  ...{ version: 1, revision_id, ...over },
+});
+
+test("opens at the plan, and one press goes back", async () => {
+  world.plan = planned("2");
+  const { user } = await open();
+  expect(words("Ingredients")).toEqual(["200 g butter", "400 g bread"]);
+  expect(screen.getByText(/^From your cooking plan/)).toBeVisible();
+  await user.click(button("Back to 4 servings"));
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("100 g butter"));
+  expect(screen.queryByText(/^From your cooking plan/)).toBeNull();
+  expect(screen.getByText("Your cooking plan is for 8 servings")).toBeVisible();
+  expect(calls.filter(({ method }) => method !== "GET")).toEqual([
+    expect.objectContaining({ path: "/meals/preview" }),
+  ]);
+});
+
+test("an archived recipe goes back from its plan too", async () => {
+  world.recipe = toast({ archived: true });
+  world.plan = planned("2");
+  const { user } = await open();
+  expect(words("Ingredients")).toEqual(["200 g butter", "400 g bread"]);
+  await user.click(button("Back to 4 servings"));
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("100 g butter"));
+  expect(screen.queryByText(/could not be worked out/)).toBeNull();
+  expect(calls.some(({ path }) => path === "/meals/preview")).toBe(false);
+});
+
+test("a save by someone else never mixes two revisions", async () => {
+  const onReload = vi.fn();
+  const { user } = await open({ onReload });
+  await user.click(button("More servings"));
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("125 g butter"));
+  // The other revision needs saffron, which the lines on this page do not have.
+  world.summary = () => ({ ...lacksButter, revision_id: "rev2" });
+  await user.click(button("Fewer servings"));
+  expect(
+    await screen.findByText(
+      "Someone changed this recipe. This page still shows the earlier one, for 5 servings.",
+    ),
+  ).toBeVisible();
+  expect(strip()).toHaveTextContent("You have everything");
+  await user.click(button("Load the latest recipe"));
+  expect(onReload).toHaveBeenCalled();
+});
+
+test("a recipe that changed while it opened", async () => {
+  const onReload = vi.fn();
+  world.summary = () => ({ ...lacksButter, revision_id: "rev2" });
+  await open({ onReload });
+  expect(screen.queryByRole("region", { name: "What is missing" })).toBeNull();
+  expect(screen.getByText(/^Someone changed this recipe/)).toBeVisible();
+  expect(screen.queryByText(/could not be worked out/)).toBeNull();
+});
+
+test("a late plan", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    world.plan = planned("2");
+    const late = hold(({ path }) => path.endsWith("/cooking-plan"));
+    renderPanel(recipePage({ recipe: world.recipe }), undefined, "chef");
+    await act(async () => vi.advanceTimersByTime(2100));
+    await pageOpened();
+    await late.send(0);
+    expect(words("Ingredients")[0]).toBe("100 g butter");
+    expect(
+      await screen.findByText("Your cooking plan is for 8 servings"),
+    ).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a plan of an earlier revision", async () => {
+  world.plan = planned("2", {}, "rev0");
+  await open();
+  expect(words("Ingredients")).toEqual(["100 g butter", "200 g bread"]);
+  expect(screen.getByText(/plan is for an earlier revision/)).toBeVisible();
+});
+
+/** What the browser prints now. */
+function printed() {
+  act(() => void window.dispatchEvent(new Event("beforeprint")));
+  const sheet = document.querySelector("[data-print-sheet]")!.textContent;
+  act(() => void window.dispatchEvent(new Event("afterprint")));
+  return sheet;
+}
+
+test("print follows the servings on the page, beside a plan of an earlier revision too", async () => {
+  world.recipe.document.steps[1].text = "Toast in 2 glugs oil.";
+  world.plan = planned("3", {}, "rev0");
+  const { user } = await open();
+  await user.click(button("More servings"));
+  await waitFor(() => expect(scalesAsked()).toContain("5/4"));
+  await user.click(button("Fewer servings"));
+  await waitFor(() => expect(scalesAsked()).toContain("1"));
+  expect(printed()).toContain("For 4 servings");
+  for (let n = 0; n < 4; n++) await user.click(button("More servings"));
+  await waitFor(() => expect(words("Ingredients")[0]).toBe("200 g butter"));
+  const sheet = printed();
+  expect(sheet).toContain("For 8 servings");
+  expect(sheet).toContain("plan is for an earlier revision, so it is not used");
+  expect(sheet).toContain("Plan: 200 g");
+  expect(sheet).toContain("Melt 200 g butter for 5 minutes.");
+  expect(sheet).toContain("Toast in 2 glugs (not scaled) oil.");
+});
+
+test("each step in the diagram follows the servings on the page", async () => {
+  world.recipe.document = {
+    ...recipeOf("Butter toast", { butter: "100 g butter" }, ["Melt"]),
+    ...{ servings: 4 },
+  };
+  world.recipe.document.steps[0].text = "Melt 100 g butter for 5 minutes.";
+  world.recipe.document.steps.push({ id: "loose", text: "Add 2 glugs oil." });
+  world.plan = planned("2");
+  const { user } = await open();
+  await user.click(tab("Diagram"));
+  const diagram = screen.getByRole("tabpanel", { name: "Diagram" });
+  expect(within(diagram).queryByText(/Melt 100 g butter/)).toBeNull();
+  // In “Full step”, and in the list of actions.
+  expect(within(diagram).getAllByText(/Melt 200 g butter/)).toHaveLength(2);
+  expect(diagram).toHaveTextContent("Add 2 glugs (not scaled) oil.");
+});
+
+test("a step keeps the amount of a line that keeps its own", async () => {
+  const [, bread] = planned("2").requirements;
+  world.recipe.document.ingredients[0] = {
+    ...{ id: "butter", text: "100 dl butter", interpretation: null },
+  };
+  world.plan = planned("2", { requirements: [bread] });
+  await open();
+  expect(words("Ingredients")[0]).toBe("100 dl butter (not scaled)");
+  expect(words("Steps")[0]).toContain("Melt 100 g (not scaled) butter");
+});
+
+test("the page waits for what is above it", async () => {
+  const { again } = await open();
+  again({ waiting: true });
+  expect(screen.getByRole("article")).toHaveClass("controls-later");
+  again({ waiting: false });
+  expect(screen.getByRole("article")).not.toHaveClass("controls-later");
+});
+
+test("servings between two whole numbers", async () => {
+  world.plan = { ...planned("2"), scale: "1/3" };
+  const { user } = await open();
+  const shown = () => button("More servings").parentElement!.textContent;
+  expect(shown()).toBe("−1⅓ servings+");
+  await user.click(button("Fewer servings"));
+  expect(shown()).toBe("−1 serving+");
+  await waitFor(() => expect(scalesAsked()).toContain("1/4"));
+  expect(button("Fewer servings")).toHaveAttribute("aria-disabled", "true");
+  expect(await screen.findByText("1 serving is the least.")).toBeVisible();
+});
+
+test("the limits of the servings", async () => {
+  world.plan = { ...planned("1000") };
+  await open();
+  expect(button("More servings")).toHaveAttribute("aria-disabled", "true");
+  expect(screen.getByText("4000 servings is the most.")).toBeVisible();
+});
+
+test("a step with a food that the plan changes", async () => {
+  const [first, second] = planned("2").requirements;
+  const kept = {
+    ...first,
+    ...{ display: "100 g", scale_factor: "1" },
+    selection: { ...first.selection, scale_mode: "fixed" },
+  };
+  world.plan = planned("2", { requirements: [kept, second] });
+  await open();
+  expect(words("Ingredients")[0]).toBe("100 g butterPlan: 100 g butter");
+  expect(words("Steps")[0]).toContain("Melt 100 g (not scaled) butter");
+  expect(words("Steps")[0]).toContain("Plan: 100 g butter in all");
+  expect(document.body).not.toHaveTextContent("200 g butter");
+});
+
+test("the strip beside a changed plan", async () => {
+  const [first, second] = planned("1").requirements;
+  world.plan = planned("1", {
+    requirements: [{ ...first, included: false }, second],
+  });
+  world.summary = () => lacksButter;
+  await open();
+  expect(strip()).toHaveTextContent(
+    "For the recipe as written, without your plan's changes",
+  );
+  expect(words("Ingredients")[0]).toBe("100 g butterMissingPlan: Omitted");
+});
+
+const doubt = {
+  ...{ text: "200 g bread, plus 2 cups broth", lines: [at("bread")] },
+  remarks: ["plus 2 cups broth"],
+};
+test.each<[string, Partial<Summary>, string, boolean]>([
+  ["ready", {}, "You have everything", false],
+  [
+    "one missing",
+    lacksButter,
+    "Missing butterYou have the other oneAdd to Shopping",
+    true,
+  ],
+  [
+    "missing and unsure",
+    {
+      ...{ ...lacksButter, food_count: 3 },
+      ...{ unsure: [doubt], unsure_count: 1 },
+    },
+    "Missing butterYou have 2 othersNot sure about “200 g bread, plus 2 cups broth”Add to Shopping",
+    true,
+  ],
+  [
+    "all missing",
+    {
+      ...lacksButter,
+      missing: [
+        butter,
+        { food_id: "f-bread", name: "Bread", lines: [at("bread")] },
+      ],
+      missing_count: 2,
+    },
+    "Missing butter and breadAdd to Shopping",
+    true,
+  ],
+  [
+    "unsure",
+    { status: "unsure", unsure: [doubt], unsure_count: 1 },
+    "Not sure you have everythingNot sure about “200 g bread, plus 2 cups broth”Add to Shopping",
+    true,
+  ],
+  [
+    "nothing to check",
+    { status: "unsure", food_count: 0 },
+    "No ingredients to check",
+    false,
+  ],
+])("the strip for each status: %s", async (_, summary, text, adds) => {
+  world.summary = () => summary;
+  await open();
+  expect(strip().textContent).toBe(text);
+  expect(
+    screen.queryAllByRole("button", { name: "Add to Shopping" }),
+  ).toHaveLength(adds ? 1 : 0);
+});
+
+test("marks on lines and links", async () => {
+  world.recipe = toast();
+  world.recipe.document.components = [
+    { id: "u", label: "Red sauce", recipe_id: "sauce", amount: "1", unit: "g" },
+  ] as never;
+  const supply = {
+    ...{ needed: "5", coverage: "unknown", review: ["untracked"] },
+    food: { id: "f", name: "Red sauce" },
+  };
+  world.uses = { uses: [linkOf(["u"], null, supply as never)] };
+  world.summary = () => ({
+    ...lacksButter,
+    unsure: [
+      { text: "100 g butter", lines: [at("butter")], remarks: [] },
+      { text: "Red sauce", lines: [at(null, ["u"])], remarks: [] },
+    ],
+    unsure_count: 2,
+  });
+  await open();
+  expect(words("Ingredients")).toEqual([
+    "100 g butterMissingNot sure",
+    "200 g bread",
+  ]);
+  const links = region("Outputs and linked recipes");
+  expect(await links.findByText("Not sure")).toBeVisible();
+  const maybe = "You may have Red sauce, but it is not counted";
+  expect(links.getByText(maybe)).toBeVisible();
+  expect(strip()).toHaveTextContent(maybe);
+});
+
+const item = (name: string, over: object = {}) => ({
+  ...{ id: name, name, status: "missing", optional: false, result: "added" },
+  ...{ amount: "100", unit: "g", earlier_amount: null, earlier_unit: null },
+  ...over,
+});
+/** Answers adding with these items, one list for each press. */
+const adds = (...presses: object[][]) => {
+  const before = world.answer;
+  let press = 0;
+  world.answer = (asked) =>
+    asked.path === "/shopping-list/recipes"
+      ? { items: presses[Math.min(press++, presses.length - 1)] }
+      : before(asked);
+};
+const add = () => button("Add to Shopping");
+
+test("what one press says", async () => {
+  world.summary = () => ({
+    ...{ ...lacksButter, unsure: [doubt], unsure_count: 1 },
+  });
+  adds(
+    [
+      item("Butter"),
+      item("Bread", { status: "unsure" }),
+      item("Oil", { status: "low" }),
+      item("Parsley", { optional: true }),
+    ],
+    [item("Butter", { result: "kept" })],
+    [
+      item("Butter", {
+        ...{ result: "changed", amount: "200" },
+        ...{ earlier_amount: "100", earlier_unit: "g" },
+      }),
+    ],
+  );
+  const { user, unmount } = await open();
+  await user.click(add());
+  expect(
+    await screen.findByText(
+      "Added Butter. Not sure about Bread. Running low: Oil. Optional: Parsley. Not on the list: plus 2 cups broth",
+    ),
+  ).toBeVisible();
+  expect(strip()).toHaveTextContent("Not on the list: plus 2 cups broth");
+  expect(strip()).toHaveTextContent("On the shopping list");
+  expect(words("Ingredients")[0]).toBe("100 g butterMissing");
+  expect(calls.find(({ path }) => path === "/shopping-list/recipes")).toEqual(
+    expect.objectContaining({
+      body: {
+        operation_id: expect.any(String),
+        recipes: [{ recipe_id: "r1", scale: "1" }],
+      },
     }),
   );
-  await waitFor(() => expect(inputs()[0]).toBe(lines[0] + "Plan: 90 g"));
-  expect(yields()[0]).toBe("Porridge — 500 gPlan: 1500 g");
+  unmount();
+
+  const second = await open();
+  await second.user.click(add());
+  expect(await screen.findByText(/^Already on the list: Butter/)).toBeVisible();
+  await second.user.click(button("More servings"));
+  await second.user.click(add());
+  expect(
+    await screen.findByText(/^Butter: now 200 g, was 100 g/),
+  ).toBeVisible();
+});
+
+test("nothing added is not called added", async () => {
+  world.summary = () => ({
+    ...{ status: "unsure", unsure: [doubt], unsure_count: 1 },
+  });
+  adds([]);
+  const { user } = await open();
+  await user.click(add());
+  expect(
+    await screen.findByText(
+      "Nothing was added. Not on the list: plus 2 cups broth",
+    ),
+  ).toBeVisible();
+  expect(strip()).toHaveTextContent("Nothing was added");
+  expect(strip()).not.toHaveTextContent("On the shopping list");
+});
+
+test("a lost reply", async () => {
+  world.summary = () => lacksButter;
+  let lost = true;
+  adds([item("Butter")]);
+  const answers = world.answer;
+  world.answer = (asked) => {
+    if (lost && asked.path === "/shopping-list/recipes")
+      throw new TypeError("Failed to fetch");
+    return answers(asked);
+  };
+  const { user } = await open();
+  await user.click(add());
+  expect(await screen.findByText(/adds nothing twice/)).toBeVisible();
+  lost = false;
+  await user.click(button("Try again"));
+  expect(await screen.findByText("Added Butter")).toBeVisible();
+  const ids = calls
+    .filter(({ path }) => path === "/shopping-list/recipes")
+    .map(({ body }) => body.operation_id);
+  expect(ids).toHaveLength(2);
+  expect(ids[0]).toBe(ids[1]);
+});
+
+test("kitchen view keeps what a press did", async () => {
+  world.summary = () => lacksButter;
+  let lost = true;
+  adds([item("Butter")]);
+  const answers = world.answer;
+  world.answer = (asked) => {
+    if (lost && asked.path === "/shopping-list/recipes")
+      throw new TypeError("Failed to fetch");
+    return answers(asked);
+  };
+  const { user, again } = await open();
+  await user.click(add());
+  expect(await screen.findByText(/adds nothing twice/)).toBeVisible();
+  lost = false;
+  again({ kitchen: true });
+  expect(screen.queryByRole("region", { name: "What is missing" })).toBeNull();
+  again({ kitchen: false });
+  await user.click(button("Try again"));
+  expect(await screen.findByText("Added Butter")).toBeVisible();
+  const ids = calls
+    .filter(({ path }) => path === "/shopping-list/recipes")
+    .map(({ body }) => body.operation_id);
+  expect(ids).toEqual([ids[0], ids[0]]);
+});
+
+test("a refused Undo", async () => {
+  world.summary = () => lacksButter;
+  adds([item("Butter")]);
+  const answers = world.answer;
+  const refusal =
+    "Someone changed what this added, so it cannot be undone. Change the items themselves.";
+  world.answer = (asked) => {
+    if (asked.path.endsWith("/undo"))
+      throw new RequestError(refusal, 409, { code: "add_changed" });
+    return answers(asked);
+  };
+  const { user } = await open();
+  await user.click(add());
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(strip()).toHaveTextContent(refusal));
+  expect(strip()).toHaveTextContent("On the shopping list");
+});
+
+test("an Undo brings the button back", async () => {
+  world.summary = () => lacksButter;
+  adds([item("Butter")]);
+  const answers = world.answer;
+  world.answer = (asked) =>
+    asked.path.endsWith("/undo")
+      ? { removed: [], restored: [] }
+      : answers(asked);
+  const { user } = await open();
+  await user.click(add());
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(add()).toBeEnabled());
+  const [first, undo] = calls.filter(({ path }) =>
+    path.startsWith("/shopping-list/"),
+  );
+  expect(undo.body.add_operation_id).toBe(first.body.operation_id);
+});
+
+test("an archived recipe says what it cannot do", async () => {
+  world.recipe = toast({ archived: true });
+  world.summary = () => lacksButter;
+  const { user } = await open();
+  expect(screen.getByText("This recipe is archived")).toBeVisible();
+  expect(screen.getByText(/^Unarchive the recipe first/)).toBeVisible();
+  expect(button("Cook")).toBeDisabled();
+  expect(add()).toBeDisabled();
+  expect(button("More servings")).toHaveAttribute("aria-disabled", "true");
+  await openMenu(user);
+  for (const name of ["Edit recipe", "Make a variant"])
+    expect(screen.getByRole("menuitem", { name })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  expect(screen.queryByRole("menuitem", { name: "Archive" })).toBeNull();
+  expect(screen.getByRole("menuitem", { name: "Unarchive" })).toBeVisible();
+});
+
+test("archiving names what uses the recipe and can be undone", async () => {
+  const onChange = vi.fn();
+  const archived = toast({ archived: true, revision_id: "rev1" });
+  world.answer = ({ path }) =>
+    path.endsWith("/dependencies")
+      ? {
+          dependent_recipes: [{ title: "Lasagna" }],
+          dependent_meals: [{ name: "Friday" }, { name: "Sunday" }],
+          dependent_prompt_exchanges: [],
+        }
+      : path.endsWith("/archive")
+        ? archived
+        : path.endsWith("/unarchive")
+          ? toast()
+          : undefined;
+  const { user } = await open({ onChange });
+  await openMenu(user);
+  await user.click(screen.getByRole("menuitem", { name: "Archive" }));
+  expect(await screen.findByText(/^Lasagna links to it/)).toBeVisible();
+  expect(screen.getByText(/^Friday and Sunday use it/)).toBeVisible();
+  await user.click(button("Archive"));
+  await waitFor(() => expect(onChange).toHaveBeenCalledWith(archived));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+});
+
+test("a variant gets its name and opens", async () => {
+  const onOpen = vi.fn();
+  world.answer = ({ path }) =>
+    path.endsWith("/variants") ? toast({ id: "r9" }) : undefined;
+  const { user } = await open({ onOpen });
+  await openMenu(user);
+  await user.click(screen.getByRole("menuitem", { name: "Make a variant" }));
+  await user.type(await screen.findByLabelText("Its name"), "Vegan toast");
+  await user.click(button("Make a variant"));
+  await waitFor(() => expect(onOpen).toHaveBeenCalledWith("r9"));
+  expect(calls[calls.length - 1].body).toMatchObject({
+    ...{ base_revision: "rev1", revision_id: "rev1", title: "Vegan toast" },
+  });
+});
+
+test("Recipe and Diagram switch in place and save nothing", async () => {
+  const { user } = await open();
+  await user.click(tab("Diagram"));
+  expect(screen.getByText("This recipe has no diagram yet.")).toBeVisible();
+  expect(strip()).toBeVisible();
+  await user.click(tab("Recipe"));
+  expect(words("Ingredients")).toHaveLength(2);
+  expect(calls.filter(({ method }) => method !== "GET")).toEqual([]);
 });

@@ -264,8 +264,8 @@ test("a keyboard reader arranges, saves, resolves a conflict and resets", async 
 
   await press(page, "Vertical");
   await press(page, "Table");
-  await press(page, "Traditional");
-  await press(page, "Engineering");
+  await pressEnter(page.getByRole("tab", { name: "Recipe" }));
+  await pressEnter(page.getByRole("tab", { name: "Diagram" }));
   await expect.poll(() => width(page, 3)).toBeCloseTo(320, 0);
 
   await press(page, "Reset to automatic");

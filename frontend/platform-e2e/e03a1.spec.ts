@@ -107,6 +107,8 @@ test("a cook reviews, resumes and approves a conversion on a phone by keyboard",
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Butter sauce" }));
+  await page.getByRole("tab", { name: "Recipe" }).focus();
+  await page.keyboard.press("ArrowRight");
   await expect(page.getByLabel("Engineering actions")).toContainText(
     "100 g butter (remainder)",
   );

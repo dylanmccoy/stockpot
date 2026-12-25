@@ -28,7 +28,7 @@ Chef mode hides the technical tools. That is about looks. The server answers the
 | A control that only dev mode has | `const { dev } = useMode()` from [mode.ts](../mode.ts), then `{dev && …}` |
 | A page with such controls among others | `const { waiting } = useModeOnPage()` from [mode.tsx](mode.tsx) once in the page. While `waiting`, show that it loads. A later mode then moves no control in use |
 | A whole page that only dev mode has | `<DevPage title="…">` from [mode.tsx](mode.tsx) around it. In chef mode it says how to turn dev mode on, and nothing inside is made or asked for |
-| Words in place of a hidden tool | Say what cannot be done and that dev mode is in Settings, as [RecipeFormat.tsx](../RecipeFormat.tsx) does |
+| Words in place of a hidden tool | Say what cannot be done and that dev mode is in Settings, as [RecipeDiagram.tsx](../recipe/RecipeDiagram.tsx) does |
 
 - `dev` is false until the server said otherwise. Never say that dev mode is off while it is unknown ([U03B-D3](../../../../docs/platform/followups.md#decisions)).
 - Settings links to a tool that no other page opens.

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
 import { button } from "./dinners";
-import { openLibrary } from "./fixtures";
+import { devMode, openLibrary } from "./fixtures";
 import { details, openShopping, said, tick } from "./shopping";
 
 test("joint stock choices and editable grocery packages survive reload", async ({
@@ -14,6 +14,7 @@ test("joint stock choices and editable grocery packages survive reload", async (
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),

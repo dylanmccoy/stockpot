@@ -36,9 +36,12 @@ const SAVE_TEXT = {
  */
 export function KitchenControls({
   open,
+  offer = true,
   onOpenChange,
 }: {
   open: boolean;
+  /** Whether it shows its own button to open. Leave it out where a menu does that. */
+  offer?: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const display = useKitchenSettings();
@@ -142,6 +145,7 @@ export function KitchenControls({
     </button>
   );
 
+  if (!open && !offer) return null;
   return (
     <>
       <div

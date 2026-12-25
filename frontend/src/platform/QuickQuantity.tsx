@@ -129,6 +129,7 @@ export function QuickQuantity({
       if (id === sequence.current) setBusy(false);
     }
   }
+  const shown = amount ? readableText(amountLabel(amount)) : "Quantity";
   return (
     <div
       className="quick-quantity"
@@ -146,13 +147,7 @@ export function QuickQuantity({
         type="button"
         className="quantity-control"
         aria-expanded={open}
-        aria-label={
-          "Convert quantity for " +
-          line.text +
-          " (ingredient " +
-          (index + 1) +
-          ")"
-        }
+        aria-label={`${shown} · Convert quantity for ${line.text} (ingredient ${index + 1})`}
         onClick={() => {
           focusOnOpen.current = !open;
           setOpen(!open);
@@ -160,7 +155,7 @@ export function QuickQuantity({
           if (open) requestAnimationFrame(() => controlButton.current?.focus());
         }}
       >
-        {amount ? readableText(amountLabel(amount)) : "Quantity"} · Convert
+        {shown} · Convert
       </button>
       {open && (
         <section

@@ -1098,6 +1098,43 @@ test("cooking cannot start from unsaved plan changes or an older revision", asyn
   expect(start()).toHaveAccessibleDescription(/earlier recipe revision/);
 });
 
+test("the scale of Cook survives discarding a plan of an earlier revision", async () => {
+  const user = userEvent.setup();
+  const onPlan = vi.fn();
+  let gone = false;
+  request.mockImplementation((_path, method, body) => {
+    if (method === "DELETE") {
+      gone = true;
+      return {};
+    }
+    const { scale } = (body ?? { scale: "1" }) as { scale: string };
+    return gone
+      ? { ...plan, scale }
+      : { ...plan, version: 1, current_revision: "new" };
+  });
+  renderPanel(
+    <CookPlanPanel
+      recipe={recipe}
+      cook={{ scale: "2" }}
+      onPlan={onPlan}
+      onCook={vi.fn()}
+    />,
+  );
+  await screen.findByRole("button", { name: "Discard saved plan" });
+  onPlan.mockClear();
+  await user.click(screen.getByRole("button", { name: "Discard saved plan" }));
+  await user.click(
+    screen.getByRole("button", { name: "Confirm discard plan" }),
+  );
+  await waitFor(() =>
+    expect(screen.getByLabelText("Cooking scale")).toHaveValue("2"),
+  );
+  await waitFor(() => expect(onPlan).toHaveBeenCalled());
+  // The page never hears the defaults, which would set it back to its own servings.
+  for (const [shown] of onPlan.mock.calls)
+    expect(shown).toMatchObject({ scale: "2" });
+});
+
 test("a start with no answer is repeated, even after another review", async () => {
   const user = userEvent.setup();
   const onCook = vi.fn();

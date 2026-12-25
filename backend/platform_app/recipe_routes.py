@@ -1,6 +1,6 @@
 """Recipe, revision history, link review and ingredient reading routes."""
 import json
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, NotRequired, TypedDict
 
 from fastapi import Depends, Query
 from pydantic import Field
@@ -14,6 +14,22 @@ from platform_app.recipes import Replace, Save, StrictModel, execute, read_recip
 
 class IngredientPreview(StrictModel):
     text: str = Field(min_length=1, max_length=4000)
+
+
+# What one recipe replies. It only documents, as in measurement_evidence.py. The replies to a save lack the last four.
+class ShownRecipe(TypedDict):
+    id: str
+    revision_id: str
+    number: int
+    document: dict[str, Any]
+    archived: NotRequired[bool]
+    source_revision_id: NotRequired[str]
+    source_import_id: NotRequired[str]
+    source_image_id: NotRequired[str]
+    last_rating: int | None
+    last_note: str | None
+    scale: str
+    step_details: list[step_details.StepDetails]
 
 
 # What the list replies. It only documents, as in measurement_evidence.py.
@@ -61,12 +77,12 @@ def install(app, authenticate, engine):
         with read_transaction(engine) as connection:
             return {"recipes": recipe_summaries.read_all(connection, actor)}
 
-    @app.get("/api/recipe-summaries/{recipe_id}")
+    @app.get("/api/recipe-summaries/{recipe_id}", responses={200: {"model": recipe_summaries.ScaledSummary}})
     def get_summary(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {**recipe_summaries.read_one(connection, actor, recipe_id, scale), "scale": scale}
 
-    @app.get("/api/recipes/{recipe_id}")
+    @app.get("/api/recipes/{recipe_id}", responses={200: {"model": ShownRecipe}})
     def get_recipe(recipe_id: str, scale: Annotated[str, Query(max_length=20)] = "1", actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)
@@ -94,7 +110,7 @@ def install(app, authenticate, engine):
             b = lifecycle.revision(connection, recipe_id, after)
             return {"changes": lifecycle.compare(a["document"], b["document"])}
 
-    @app.get("/api/recipes/{recipe_id}/dependencies")
+    @app.get("/api/recipes/{recipe_id}/dependencies", responses={200: {"model": lifecycle.RecipeDependencies}})
     def recipe_dependencies(recipe_id: str, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return lifecycle.dependencies(connection, actor, recipe_id)

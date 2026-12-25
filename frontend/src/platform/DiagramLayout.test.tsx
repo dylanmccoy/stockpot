@@ -5,7 +5,7 @@ import { RequestError, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
 import { LayoutDiscards } from "./DiagramLayout";
 import { alice, pancakes, withAction, without } from "./placements.fixture";
-import { RecipeFormat } from "./RecipeFormat";
+import { pageReply, recipePage, tab } from "./recipePage.fixture";
 import type { StoredLayout } from "./useDiagramLayout";
 
 const request = scripted();
@@ -72,18 +72,15 @@ function server(initial: Partial<StoredLayout> = {}) {
         ? state.layout
         : stored({ recipe_id: id });
     }
-    throw new Error("unexpected " + path);
+    return pageReply(path, body);
   });
   return state;
 }
 
-const view = (props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) => (
-  <RecipeFormat recipe={recipe()} {...props}>
-    {() => <p>Prose</p>}
-  </RecipeFormat>
-);
+const view = (props: Partial<Parameters<typeof recipePage>[0]> = {}) =>
+  recipePage({ recipe: recipe(), ...props });
 
-async function open(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
+async function open(props: Partial<Parameters<typeof recipePage>[0]> = {}) {
   const user = userEvent.setup();
   const rendered = renderPanel(view(props));
   await user.click(
@@ -93,6 +90,8 @@ async function open(props: Partial<Parameters<typeof RecipeFormat>[0]> = {}) {
   return { user, ...rendered };
 }
 
+/** The page has notices of its own beside the diagram. */
+const diagram = () => within(screen.getByRole("tabpanel"));
 const panel = () => screen.getByRole("region", { name: "Arrange diagram" });
 const button = (name: string) => screen.getByRole("button", { name });
 const rowText = () =>
@@ -124,7 +123,7 @@ test("a branch moves by keyboard, keeps focus and writes nothing until saved", a
   await user.keyboard("{Enter}");
   expect(rowText()).toEqual(SWAPPED);
   expect(button("Move branch Whisk dry up")).toHaveFocus();
-  expect(screen.getByRole("status")).toHaveTextContent(
+  expect(diagram().getByRole("status")).toHaveTextContent(
     "Layout changes are not saved",
   );
   expect(state.saves).toHaveLength(0);
@@ -149,11 +148,11 @@ test("a refused move explains itself and leaves the order alone", async () => {
   server();
   const { user } = await open();
   await user.click(button("Move branch Slice lemon up"));
-  expect(screen.getByRole("alert")).toHaveTextContent(
+  expect(diagram().getByRole("alert")).toHaveTextContent(
     "Slice lemon needs Mix batter first, so it must stay below it.",
   );
   await user.click(button("Move 125 g flour (ingredient 3) up"));
-  expect(screen.getByRole("alert")).toHaveTextContent(
+  expect(diagram().getByRole("alert")).toHaveTextContent(
     "Whisk wet must keep its ingredients together.",
   );
   expect(rowText()).toEqual(AUTOMATIC);
@@ -169,7 +168,7 @@ test("a typed width applies on Enter and a narrow one is refused", async () => {
   expect(header.style.getPropertyValue("--stage-width")).toBe("14rem");
   await user.clear(field);
   await user.type(field, "5{Enter}");
-  expect(screen.getByRole("alert")).toHaveTextContent(
+  expect(diagram().getByRole("alert")).toHaveTextContent(
     "Phase 1 stays at 14. Enter a whole number from 12 to 40.",
   );
   expect(field).toHaveValue(14);
@@ -192,8 +191,8 @@ test("the saved layout survives switching format and layout", async () => {
   renderPanel(view());
   await waitFor(() => expect(rowText()[0]).toBe("lane"));
   await user.click(button("Vertical"));
-  await user.click(button("Traditional"));
-  await user.click(button("Engineering"));
+  await user.click(tab("Recipe"));
+  await user.click(tab("Diagram"));
   await user.click(button("Table"));
   expect(rowText()).toEqual([
     "lane",
@@ -236,7 +235,9 @@ test("a stale save keeps the arrangement and offers both versions", async () => 
     widths: { wet: 30 },
   });
   await user.click(button("Save layout"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("saved elsewhere");
+  expect(await diagram().findByRole("alert")).toHaveTextContent(
+    "saved elsewhere",
+  );
   expect(rowText()).toEqual(SWAPPED);
   await user.click(button("Save mine instead"));
   expect(state.saves[1]).toMatchObject({ version: 2, widths: {} });
@@ -272,8 +273,8 @@ test("loading the saved layout after a conflict discards the arrangement", async
 
 test("a changed recipe offers a reload and saves against the new revision", async () => {
   const state = server();
-  const onRecipeRefresh = vi.fn();
-  const { user, rerender } = await open({ onRecipeRefresh });
+  const onReload = vi.fn();
+  const { user, rerender } = await open({ onReload });
   await user.click(button("Move branch Whisk dry up"));
   state.saveFailures.push(
     new RequestError("Changed", 409, { code: "recipe_changed" }),
@@ -282,8 +283,8 @@ test("a changed recipe offers a reload and saves against the new revision", asyn
   await user.click(
     await screen.findByRole("button", { name: "Reload recipe" }),
   );
-  expect(onRecipeRefresh).toHaveBeenCalled();
-  rerender(view({ onRecipeRefresh, recipe: recipe("r1", "rev2") }));
+  expect(onReload).toHaveBeenCalled();
+  rerender(view({ onReload, recipe: recipe("r1", "rev2") }));
   expect(rowText()).toEqual(SWAPPED);
   expect(screen.queryByRole("button", { name: "Reload recipe" })).toBeNull();
   await user.click(button("Save layout"));
@@ -324,7 +325,7 @@ test("placements a revision lacks are named and removed by the next save", async
   });
   const notice =
     "Not used in this version: Heat pan · row position and phase width. Your next layout save removes them.";
-  expect(screen.getByRole("status")).toHaveTextContent(notice);
+  expect(diagram().getByRole("status")).toHaveTextContent(notice);
   expect(within(panel()).getByText(notice)).toBeInTheDocument();
   await user.click(button("Save layout"));
   expect(state.saves[0]).toMatchObject({
@@ -340,7 +341,7 @@ test("a saved position that now breaks a rule is dropped with its reason", async
   server({ version: 1, source_revision: "rev1", ...alice() });
   const document = withAction("dry", { prerequisites: ["wet"] });
   await open({ recipe: recipe("r1", "rev2", document) });
-  expect(screen.getByRole("status")).toHaveTextContent(
+  expect(diagram().getByRole("status")).toHaveTextContent(
     "125 g flour · row position (Whisk dry needs Whisk wet first)",
   );
 });
@@ -350,8 +351,9 @@ test("a layout that cannot load shows the automatic diagram and a retry", async 
   state.loadFailures.push(new RequestError("Down", 500));
   const user = userEvent.setup();
   const { rerender } = renderPanel(view());
+  await screen.findByRole("tabpanel", { name: "Diagram" });
   // Said with the panel closed, and in kitchen view, where the diagram is read.
-  expect(await screen.findByRole("alert")).toHaveTextContent(
+  expect(await diagram().findByRole("alert")).toHaveTextContent(
     "Your saved layout could not load, so the automatic layout is shown.",
   );
   rerender(view({ kitchen: true }));
@@ -472,7 +474,9 @@ test("a conflicting reset keeps the unsaved arrangement", async () => {
     widths: { wet: 20 },
   });
   await user.click(button("Reset to automatic"));
-  expect(await screen.findByRole("alert")).toHaveTextContent("saved elsewhere");
+  expect(await diagram().findByRole("alert")).toHaveTextContent(
+    "saved elsewhere",
+  );
   expect(rowText()).toEqual(SWAPPED);
 });
 
@@ -562,7 +566,8 @@ test("a layout reply for another account changes nothing", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const held = holdReply("GET", "/preferences/diagram-layout");
   renderPanel(view());
-  await screen.findByRole("table");
+  // The page waits two seconds for the layout, and then goes on without it.
+  await screen.findByRole("table", {}, { timeout: 4000 });
   sessionStorage.setItem("platform-token", "bob");
   await act(async () => held.answer(stored({ version: 1, ...alice() })));
   expect(rowText()).toEqual(AUTOMATIC);
@@ -606,7 +611,7 @@ test("moving back to what was saved is not an unsaved change", async () => {
   });
   const { user } = await open();
   await user.click(button("Move 250 ml milk (ingredient 2) up"));
-  expect(screen.getByRole("status")).toHaveTextContent("not saved");
+  expect(diagram().getByRole("status")).toHaveTextContent("not saved");
   await user.click(button("Move 250 ml milk (ingredient 2) down"));
   expect(screen.queryByText(/not saved/)).toBeNull();
 });

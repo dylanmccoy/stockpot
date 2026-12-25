@@ -9,12 +9,12 @@ from platform_app.measurements import (
 
 
 def install(app, authenticate, engine):
-    @app.get("/api/preferences/recipe-view")
+    @app.get("/api/preferences/recipe-view", responses={200: {"model": view_preferences.RecipeView}})
     def recipe_view_preference(recipe_id: str | None = Query(default=None, max_length=128), actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return view_preferences.read_view(connection, actor, recipe_id)
 
-    @app.patch("/api/preferences/recipe-view")
+    @app.patch("/api/preferences/recipe-view", responses={200: {"model": view_preferences.RecipeView}})
     def save_recipe_view_preference(payload: view_preferences.RecipeViewWrite, actor=Depends(authenticate)):
         return view_preferences.save_view(engine, actor, payload)
 

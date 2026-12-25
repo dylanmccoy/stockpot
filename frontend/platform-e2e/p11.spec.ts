@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary } from "./fixtures";
+import { devMode, openLibrary } from "./fixtures";
+import { openLine } from "./loaded";
 
 test("regional display and scaling preserve the saved recipe", async ({
   page,
@@ -11,6 +12,7 @@ test("regional display and scaling preserve the saved recipe", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   // A key press, unlike a click, does not wait for registration to re-enable this.
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   await pressEnter(page.getByRole("button", { name: "New recipe" }));
@@ -24,6 +26,7 @@ test("regional display and scaling preserve the saved recipe", async ({
   await page.getByLabel("Step 1").fill("Bake at 350 °F");
   await pressEnter(page.getByRole("button", { name: "Save recipe" }));
   await expect(page.getByText("Revision 1")).toBeVisible();
+  await openLine(page, "1 cup milk", pressEnter);
   await expect(
     page.getByRole("button", { name: /Convert quantity for/ }),
   ).toBeEnabled();
@@ -32,6 +35,7 @@ test("regional display and scaling preserve the saved recipe", async ({
   await pressEnter(page.getByRole("button", { name: /Convert quantity for/ }));
   // Closing returns focus on the next frame. Let it run, or it can take the Enter below.
   await page.evaluate(() => new Promise(requestAnimationFrame));
+  await pressEnter(page.getByRole("button", { name: "Close" }));
   await page.getByLabel("Display units").selectOption("metric");
   await page.getByLabel("Scale factor").fill("2");
   await pressEnter(page.getByRole("button", { name: "Update measurements" }));
@@ -45,7 +49,9 @@ test("regional display and scaling preserve the saved recipe", async ({
   await page.getByLabel("Display units").selectOption("original");
   await page.getByLabel("Scale factor").fill("1");
   await pressEnter(page.getByRole("button", { name: "Update measurements" }));
-  await expect(page.getByText("1 cup", { exact: true })).toBeVisible();
+  await expect(
+    page.getByLabel("Measurement display").getByText("1 cup", { exact: true }),
+  ).toBeVisible();
   await page
     .getByLabel("Unit for milk 1 cup (ingredient 1, choice 1)")
     .selectOption("ml");

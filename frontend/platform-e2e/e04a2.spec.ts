@@ -145,7 +145,7 @@ test("a group becomes a linked recipe that survives a relabel and needs relinkin
   await expect(links).toContainText("Used by Layer");
   await enter(page, button(page, "Open Make the sauce"));
   await expect(
-    page.getByRole("heading", { name: "Make the sauce", level: 2 }),
+    page.getByRole("heading", { name: "Make the sauce", level: 1 }),
   ).toBeVisible();
   await expect(page.getByRole("article")).toContainText("400 g tomatoes");
   await expect(page.getByRole("article")).toContainText(

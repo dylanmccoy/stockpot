@@ -9,7 +9,7 @@ import {
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
-import { openLibrary } from "./fixtures";
+import { devMode, openLibrary } from "./fixtures";
 import { openShopping } from "./shopping";
 
 const shots = process.env.E02A2_SHOTS;
@@ -168,6 +168,7 @@ async function signUp(page: Page, name: string) {
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   return page.evaluate(() => sessionStorage.getItem("platform-token"));
 }
@@ -180,12 +181,8 @@ async function openEngineering(page: Page, title = "Carbonara") {
   await expect(
     page.getByRole("button", { name: "Save for this recipe" }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Engineering", exact: true }),
-  ).toBeEnabled();
-  await pressEnter(
-    page.getByRole("button", { name: "Engineering", exact: true }),
-  );
+  await expect(page.getByRole("tab", { name: "Diagram" })).toBeEnabled();
+  await pressEnter(page.getByRole("tab", { name: "Diagram" }));
   await expect(page.getByRole("group", { name: "Layout" })).toBeVisible();
 }
 

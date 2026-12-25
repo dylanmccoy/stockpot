@@ -10,7 +10,7 @@ retry replays the first response and a changed payload under the same key confli
 """
 import json
 from datetime import datetime, timezone
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StringConstraints, field_validator
@@ -39,6 +39,15 @@ class RecipeViewWrite(BaseModel):
         if value is None:
             raise ValueError("Leave the default format out to keep it")
         return value
+
+
+# Documents the reply, as in measurement_evidence.py. The last three are there for a recipe.
+class RecipeView(TypedDict):
+    version: int
+    format: ViewFormat
+    recipe_id: NotRequired[str]
+    recipe_override: NotRequired[ViewFormat | None]
+    effective: NotRequired[ViewFormat]
 
 
 def read_view(connection, actor, recipe_id=None):

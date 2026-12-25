@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Document, Recipe } from "./api";
 import { mergeValue, mergeChecks, type DraftConflict } from "./draftMerge";
 import { CookReviewPanel } from "./CookReviewPanel";
@@ -23,6 +23,7 @@ import {
   readableFraction,
   readableText,
 } from "./readableAmount";
+import { sameScale } from "./recipe/servings";
 import { AddToList, badScale, scaleOf } from "./shopping/AddToList";
 import { StartFromPlan } from "./StartCooking";
 import { recorded, statusWord } from "./stockLevels";
@@ -317,13 +318,25 @@ const payload = (work: Work) => ({
   component_choices: work.choices,
 });
 
+/** Whether a scale is this one. What a cook typed may be no number yet. */
+function scaleIs(typed: string, scale: string) {
+  try {
+    return sameScale(typed, scale);
+  } catch {
+    return false;
+  }
+}
+
 export function CookPlanPanel({
   recipe,
+  cook,
   onPropose,
   onPlan,
   onCook,
 }: {
   recipe: Recipe;
+  /** A press on Cook: the panel opens with this scale filled in. Each press is another object. */
+  cook?: { scale: string } | null;
   onPropose?: (document: Document, reason: string) => void;
   onPlan?: (plan: Plan | null) => void;
   onCook?: (id: string) => void;
@@ -347,10 +360,14 @@ export function CookPlanPanel({
   });
   const { value: work, latest, changed: dirty } = draft;
   const plan = work?.plan ?? null;
+  // Set until the plan has the scale of the page. The page would else jump to the saved one first.
+  const [fitting, setFitting] = useState(false);
+  // A plan that refused the scale of the page. The page keeps its own amounts then.
+  const unfit = useRef<Plan | null>(null);
   // The recipe view shows the same choices as this panel, previewed or saved.
   useEffect(() => {
-    if (plan) onPlan?.(plan);
-  }, [plan]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (plan && !fitting && plan !== unfit.current) onPlan?.(plan);
+  }, [plan, fitting]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => onPlan?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   const [refused, setRefused] = useState(false);
   const stale = refused || !!latest;
@@ -382,10 +399,39 @@ export function CookPlanPanel({
     await draft.open(next);
   }
   useEffect(() => {
-    if (open && !plan) void perform(load);
+    if (open && !plan && !fitting) void perform(load);
     // Loading is tied to opening this keyed panel.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  useEffect(() => {
+    if (!cook) return;
+    setOpen(true);
+    setFitting(true);
+    if (!plan) void perform(load);
+  }, [cook]); // eslint-disable-line react-hooks/exhaustive-deps
+  // It waits for the draft, which can hold another scale than the saved plan.
+  useEffect(() => {
+    if (!cook || !fitting || busy) return;
+    const fits =
+      !work ||
+      plan!.revision_id !== plan!.current_revision ||
+      stale ||
+      work.conflicts.length > 0 ||
+      [work.scale, plan!.scale].every((scale) => scaleIs(scale, cook.scale));
+    if (fits) {
+      setFitting(false);
+      return;
+    }
+    amend({ scale: cook.scale });
+    void perform(async () => {
+      unfit.current = plan;
+      try {
+        await preview({ ...work, scale: cook.scale });
+      } finally {
+        setFitting(false);
+      }
+    });
+  }, [cook, fitting, busy, work]); // eslint-disable-line react-hooks/exhaustive-deps
   const update = (id: string, patch: Partial<Selection>) =>
     amend({
       selections: {
@@ -420,6 +466,8 @@ export function CookPlanPanel({
       () => draft.start(draft.record!),
     );
     if (!done) return;
+    // Cook could not fill in its scale while the plan was for an earlier revision.
+    if (cook && plan!.revision_id !== plan!.current_revision) setFitting(true);
     await load();
     setMessage("Saved plan discarded. Current recipe defaults loaded.");
   }

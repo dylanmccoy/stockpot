@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { pressEnter } from "./keyboard";
-import { openLibrary, place, signOut } from "./fixtures";
+import { devMode, openLibrary, place, signOut } from "./fixtures";
+import { openLine } from "./loaded";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -15,6 +16,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
@@ -52,6 +54,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
   const checklist = page.getByLabel("Cooking checklist");
   await checklist.getByRole("checkbox", { name: "1 cup milk" }).check();
   await checklist.getByRole("checkbox", { name: "Simmer." }).check();
+  await openLine(page, "1 cup milk", pressEnter);
   await pressEnter(page.getByRole("button", { name: /Convert quantity for/ }));
   await expect(page.getByLabel("Quick display units")).toBeFocused();
   expect(
@@ -75,6 +78,7 @@ test("keyboard and touch conversion preserve checklist, drafts and account isola
     document.documentElement.style.removeProperty("zoom"),
   );
   await page.setViewportSize({ width: 390, height: 844 });
+  await pressEnter(page.getByRole("button", { name: "Close" }));
   await expect(
     checklist.getByRole("checkbox", { name: "1 cup milk" }),
   ).toBeChecked();

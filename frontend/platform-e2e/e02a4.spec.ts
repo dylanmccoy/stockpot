@@ -331,9 +331,7 @@ const printButton = (page: Page) =>
 const format = (page: Page) => page.getByLabel("Print format");
 
 async function showEngineering(page: Page) {
-  await pressEnter(
-    page.getByRole("button", { name: "Engineering", exact: true }),
-  );
+  await pressEnter(page.getByRole("tab", { name: "Diagram" }));
   await expect(page.getByRole("group", { name: "Layout" })).toBeVisible();
 }
 
@@ -371,9 +369,10 @@ test("prints the chosen format and cancel leaves the page as it was", async ({
   ).toEqual(["beforeprint", "afterprint"]);
   await expect(printButton(page)).toBeFocused();
   await expect(page.locator("[data-print-sheet]")).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: "Engineering", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("tab", { name: "Diagram" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(
     page.getByRole("button", { name: "Table", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
@@ -483,7 +482,7 @@ test("a previewed plan prints before it is saved", async ({
   ).toBeVisible();
   await page.evaluate(() => dispatchEvent(new Event("beforeprint")));
   await expect(page.locator("[data-print-sheet]")).toContainText(
-    "Amounts for scale 2.",
+    "For 2 batches",
   );
 });
 

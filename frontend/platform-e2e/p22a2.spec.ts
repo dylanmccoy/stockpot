@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { openLine, recipeLoaded } from "./loaded";
 
 /** Saves a recipe holding the given ingredient line for the signed-in cook, and opens it. */
 async function openRecipe(page: Page, line: string) {
@@ -22,15 +22,17 @@ async function openRecipe(page: Page, line: string) {
   });
   expect(created.status()).toBe(201);
   const recipe = await created.json();
-  await reopen(page);
+  await reopen(page, line);
   return { headers, recipe };
 }
 
-async function reopen(page: Page) {
+/** Opens the recipe and then everything about its line. */
+async function reopen(page: Page, line: string) {
   await page.reload();
   await openLibrary(page);
   await page.getByRole("button", { name: "P22A2 soup" }).click();
   await recipeLoaded(page);
+  await openLine(page, line);
 }
 
 /** The POSTs the browser sends to the comparison routes. */
@@ -59,11 +61,16 @@ test("rank and choose", async ({ signedInPage: page }) => {
   await expect(panel).toHaveCount(0);
   expect(sent).toEqual([]);
 
+  const close = page.getByRole("button", { name: "Close" });
+  await close.click();
   await page.getByRole("button", { name: "Kitchen view" }).click();
+  await openLine(page, "1 cooking onion");
   await expect(
     page.getByRole("button", { name: "Find a food for 1 cooking onion" }),
   ).toBeHidden();
+  await close.click();
   await page.getByRole("button", { name: "Exit kitchen view" }).click();
+  await openLine(page, "1 cooking onion");
 
   await page
     .getByRole("button", { name: "Find a food for 1 cooking onion" })
@@ -74,7 +81,7 @@ test("rank and choose", async ({ signedInPage: page }) => {
   await expect(panel.getByText("Ranking complete.")).toBeVisible({
     timeout: 15_000,
   });
-  await reopen(page);
+  await reopen(page, "1 cooking onion");
   await page
     .getByRole("button", { name: "Find a food for 1 cooking onion" })
     .click();
@@ -90,7 +97,7 @@ test("rank and choose", async ({ signedInPage: page }) => {
   await panel.getByRole("button", { name: "Approve Yellow onion" }).click();
   await expect(page.getByText("Food: Yellow onion")).toBeVisible();
   await expect(page.getByText("Revision 2")).toBeVisible();
-  await reopen(page);
+  await reopen(page, "1 cooking onion");
   await expect(page.getByText("Food: Yellow onion")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Find a food for 1 cooking onion" }),
@@ -113,7 +120,7 @@ test("late ranking", async ({ signedInPage: page }) => {
     .click();
   await panel.getByRole("button", { name: "Approve Red onion" }).click();
   await expect(page.getByText("Food: Red onion")).toBeVisible();
-  await reopen(page);
+  await reopen(page, line);
   await expect(page.getByText("Food: Red onion")).toBeVisible();
   const list = await page.request.get(
     `/api/recipes/${recipe.id}/food-proposals`,
