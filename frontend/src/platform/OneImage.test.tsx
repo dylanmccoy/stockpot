@@ -40,7 +40,7 @@ import {
   TEXT,
   title,
   visit,
-} from "./image.page";
+} from "./imagePage.fixture";
 import type { ImageSource } from "./images/image";
 import { ImageOrigin } from "./images/ImageOrigin";
 import { WholeImage } from "./images/WholeImage";

@@ -62,6 +62,13 @@ async function openReading(page: Page, press = click) {
   return id;
 }
 const click = (control: Locator) => control.click();
+async function decideAll(page: Page) {
+  await choice(page, "Keep this reading for part 3").check();
+  await choice(page, "Mark as unreadable for part 5").check();
+  await choice(page, "Keep this reading for part 9").check();
+  await choice(page, "Keep this reading for part 12").check();
+  await expect(nothingLeft(page)).toBeVisible();
+}
 const title = (page: Page, name: string) =>
   page.getByRole("heading", { name, exact: true, level: 1 });
 const count = (page: Page, words: string) => button(page, words + " to check");
@@ -167,11 +174,13 @@ test("one main button and no checkbox", async ({ page }) => {
     await expect(page.locator("summary", { hasText: "Tools" })).toHaveCount(0);
   };
   await openReading(page);
+  await decideAll(page);
   await only("Use this text");
   const id = await storedImage(page);
   await page.goto("/images/" + id);
-  await expect(box(page)).toBeVisible();
+  await box(page).fill("Curry");
   await only("Use this text");
+  await box(page).fill("");
   await saveText(page, id, TEXT);
   await page.reload();
   await expect(count(page, "3 things")).toBeVisible();
@@ -431,6 +440,10 @@ for (const [name, viewport, size] of [
     await looks();
     await button(page, "Show original").first().click();
     await expect(page.getByText("Not in the recipe")).toBeVisible();
+    // Lines that the panel cuts off lie over nothing that axe can tell.
+    await page
+      .locator("[data-original]")
+      .evaluate((node) => node.scrollTo(0, node.scrollHeight));
     await looks();
     if (viewport === SCREENS.phone) await page.keyboard.press("Escape");
     else await button(page, "Close the original").click();
@@ -770,10 +783,7 @@ test("the tools in dev mode", async ({ page }) => {
   await page.getByText("Where each part stands").click();
   await expect(page.locator("[data-mark]")).toHaveCount(12);
   await expect(page.getByText(/^Part 3 · amount · line 3/)).toBeVisible();
-  await choice(page, "Keep this reading for part 3").check();
-  await choice(page, "Mark as unreadable for part 5").check();
-  await choice(page, "Keep this reading for part 9").check();
-  await choice(page, "Keep this reading for part 12").check();
+  await decideAll(page);
   await button(page, "Use this text").click();
   await expect(title(page, "Lemon cake")).toBeVisible();
   await saveImport(page);

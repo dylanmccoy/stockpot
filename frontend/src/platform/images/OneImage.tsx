@@ -161,7 +161,12 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
       <Attribution source={source} />
     </div>
   );
-  const reject = (version: string, onStale: () => Promise<unknown>) => (
+  const reject = (
+    version: string,
+    onStale: () => Promise<unknown>,
+    // The recipe on screen can have been saved elsewhere since this page read the image.
+    closed = false,
+  ) => (
     <RemoveImage
       source={source}
       closed={closed}
@@ -267,7 +272,7 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
                 show("text");
               }),
             reject: (review: Review) =>
-              reject(review.newest.draft_id, () => review.look()),
+              reject(review.newest.draft_id, review.look, review.closed),
             tools: (review: Review) => tools(review.newest.recipe_id),
           }}
         />

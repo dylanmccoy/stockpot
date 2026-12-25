@@ -34,7 +34,7 @@ import {
   TEXT,
   title,
   visit,
-} from "./image.page";
+} from "./imagePage.fixture";
 import type { ImageSource, Recognition } from "./images/image";
 import { rowsAround } from "./images/PictureStrip";
 import { assemble, type Span } from "./pageReading";

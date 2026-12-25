@@ -18,7 +18,7 @@ import {
   ONE as IMAGE,
   TEXT,
   visit as visitImage,
-} from "./image.page";
+} from "./imagePage.fixture";
 import type { Doubt, Import } from "./review/draft";
 import {
   dal,
@@ -1659,6 +1659,10 @@ test.each([
     screen.getByRole("region", { name: "Your edits that were not saved" }),
   ).toHaveTextContent("Brown it.");
   expect(!!screen.queryByRole("link", { name: "Open the recipe" })).toBe(link);
+  expect(!!screen.queryByRole("button", { name: "Remove the image" })).toBe(
+    !link,
+  );
+  expect(screen.queryByRole("button", { name: "Reject" })).toBeNull();
 });
 
 /** An image whose text another device changes once the page is open. */
