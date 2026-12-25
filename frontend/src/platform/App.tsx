@@ -8,6 +8,7 @@ import {
 import { flushSync } from "react-dom";
 import { BrowserRouter } from "react-router-dom";
 import { request, revokeSignIn, SessionChangedError } from "./api";
+import { CookingProvider } from "./cooking/useCooking";
 import { clearPrivateDrafts } from "./draftStorage";
 import { forgetMealDrafts } from "./mealDrafts";
 import { Frame } from "./pages/Frame";
@@ -83,9 +84,11 @@ export function App() {
         <SignOutContext.Provider key={visit.number} value={expire}>
           <VisitProvider signOut={signOut}>
             <ModeProvider>
-              <Frame>
-                <Pages />
-              </Frame>
+              <CookingProvider>
+                <Frame>
+                  <Pages />
+                </Frame>
+              </CookingProvider>
             </ModeProvider>
           </VisitProvider>
         </SignOutContext.Provider>

@@ -858,7 +858,7 @@ test("a repeated request shows what happened since", async () => {
   await user.click(button("Record what was reviewed"));
   await screen.findByText(/^No answer came/);
   await user.click(button("Record what was reviewed"));
-  expect(await screen.findByText("Abandoned.")).toBeVisible();
+  expect(await screen.findByText("Dropped.")).toBeVisible();
   expect(
     await screen.findByText(
       "What you selected is recorded, and its stock is updated.",

@@ -1,0 +1,257 @@
+import { useLayoutEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { dinnerName } from "../GroceryMeal";
+import { Button, buttonLook } from "../parts/Button";
+import { Menu, MenuItem } from "../parts/Menu";
+import { errorText } from "../usePanelRequest";
+import { useFocusLost } from "../useFocusLost";
+import { useTurned } from "../useTurned";
+import { hasEnded, secondsLeft, type Cook, type CookTimer } from "./cooks";
+import { DropCook } from "./DropCook";
+import { agoInWords, clockTime } from "./time";
+import { useCooking, useSeconds, type TimerAction } from "./useCooking";
+
+/** What a press on a timer has not done yet, as far as this device knows. */
+const NOT_YET: Record<TimerAction, string> = {
+  acknowledge: "Not stopped yet",
+  pause: "Not paused yet",
+  resume: "Not resumed yet",
+  cancel: "Not cancelled yet",
+};
+
+/** One timer: how long it still takes, or that it is done until someone stops it. */
+function TimerChip({ cook, timer }: { cook: Cook; timer: CookTimer }) {
+  const { now, changeTimer } = useCooking();
+  const { label, duration_seconds } = timer;
+  const ended = hasEnded(timer, now());
+  const paused = timer.deadline_at === null;
+  const left = secondsLeft(timer, now());
+  const [open, setOpen] = useState<TimerAction | null>(null);
+  const [lost, setLost] = useState<TimerAction | null>(null);
+  const justTurned = useTurned(ended ? "done" : paused ? "paused" : "running");
+  const press = async (action: TimerAction) => {
+    if (justTurned()) return;
+    setOpen(action);
+    setLost(null);
+    const settled = await changeTimer(cook, timer, action);
+    setOpen(null);
+    setLost(settled ? null : action);
+  };
+  // Stop silences this device before the server knows, so it says that the others still ring.
+  const waiting = lost ?? (open === "acknowledge" ? open : null);
+
+  // Its button goes with it, and the next key should not start at the top of the page.
+  const row = useFocusLost<HTMLLIElement>(() =>
+    document.querySelector<HTMLElement>("[data-cook-bar]")?.focus(),
+  );
+  useLayoutEffect(() => {
+    // Only the bar scrolls. The page stays where the cook reads.
+    const bar = row.current?.closest("[data-cook-bar]");
+    if (!ended || !row.current || !bar) return;
+    const at = row.current.getBoundingClientRect();
+    const box = bar.getBoundingClientRect();
+    if (at.top < box.top || at.bottom > box.bottom)
+      bar.scrollTop += at.top - box.top;
+  }, [ended, row]);
+
+  return (
+    <li
+      ref={row}
+      className={
+        "max-w-full rounded-lg " +
+        (ended
+          ? "flex flex-wrap items-center gap-x-3 bg-bar-accent py-1 pr-1 pl-3 text-bar"
+          : "")
+      }
+    >
+      {ended ? (
+        <>
+          <div>
+            <p role="alert" className="leading-snug font-bold">
+              {label} is done
+            </p>
+            <p className="text-xs">{agoInWords(-left)}</p>
+          </div>
+          <button
+            type="button"
+            aria-label={"Stop " + label}
+            onClick={() => void press("acknowledge")}
+            className="min-h-11 min-w-11 rounded-lg bg-bar px-5 py-2 font-semibold text-on-bar"
+          >
+            Stop
+          </button>
+        </>
+      ) : (
+        <Menu
+          trigger={
+            <button
+              type="button"
+              className="relative min-h-11 max-w-full overflow-hidden rounded-lg bg-bar-button px-3 py-1 text-left"
+            >
+              <span
+                aria-hidden
+                className="absolute inset-y-0 left-0 bg-on-bar/25"
+                style={{
+                  width:
+                    Math.min(
+                      100,
+                      Math.max(0, 100 - (left / duration_seconds) * 100),
+                    ) + "%",
+                }}
+              />
+              <span className="relative block text-xs">{label}</span>{" "}
+              <span className="relative block text-lg leading-snug font-bold tabular-nums">
+                {clockTime(Math.max(0, left))}
+                {paused && " · paused"}
+              </span>
+            </button>
+          }
+        >
+          <MenuItem onClick={() => void press(paused ? "resume" : "pause")}>
+            {paused ? "Resume" : "Pause"}
+          </MenuItem>
+          <MenuItem onClick={() => void press("cancel")}>
+            Cancel this timer
+          </MenuItem>
+        </Menu>
+      )}
+      {waiting && (
+        <p role="status" className="basis-full text-xs font-semibold">
+          {NOT_YET[waiting]}
+        </p>
+      )}
+    </li>
+  );
+}
+
+/** Nobody has touched this cook for long, so the bar asks once for the whole household. */
+function Forgotten({ cook, name }: { cook: Cook; name: string }) {
+  const { stillCooking, drop } = useCooking();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [asking, setAsking] = useState(false);
+  const still = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      await stillCooking(cook);
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <p className="grow basis-40 font-bold">Still cooking {name}?</p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          look="bar"
+          busy={busy && "Saving…"}
+          onClick={() => void still()}
+        >
+          Still cooking
+        </Button>
+        <Link to={finishOf(cook)} className={buttonLook({ look: "bar" })}>
+          Finish
+        </Link>
+        <Button look="bar" onClick={() => setAsking(true)}>
+          Drop it
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="basis-full font-semibold">
+          {error}
+        </p>
+      )}
+      <DropCook
+        name={name}
+        recorded={cook.parts.some((part) => part.recorded)}
+        open={asking}
+        onClose={() => setAsking(false)}
+        onDrop={() => drop(cook)}
+      />
+    </>
+  );
+}
+
+const pageOf = ({ id }: Cook) => "/cooking/" + encodeURIComponent(id);
+/** The cook's own page, at the form that records it. */
+export const finishOf = (cook: Cook) => pageOf(cook) + "#finish";
+
+function CookRow({ cook }: { cook: Cook }) {
+  const name = dinnerName(cook.meal_name, cook.dish_titles);
+  const dishes = cook.parts.filter((part) => !part.batch_id);
+  const to =
+    dishes.length === 1
+      ? "/recipes/" + encodeURIComponent(dishes[0].recipe_id)
+      : pageOf(cook);
+  return (
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 py-1.5">
+      {cook.forgotten ? (
+        <Forgotten cook={cook} name={name} />
+      ) : (
+        <Link
+          to={to}
+          className="grid min-h-11 grow basis-40 content-center rounded-md"
+        >
+          <span className="text-xs text-bar-accent">Cooking</span>{" "}
+          <span className="leading-snug font-bold underline-offset-4 hover:underline">
+            {name}
+          </span>
+        </Link>
+      )}
+      {!!cook.timers.length && (
+        <ul
+          aria-label={"Timers of " + name}
+          className="flex max-w-full flex-wrap items-center gap-2"
+        >
+          {cook.timers.map((timer) => (
+            <TimerChip key={timer.id} cook={cook} timer={timer} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
+/**
+ * What the household cooks, at the bottom of every page, newest first. It scrolls in itself once it
+ * would take more than half of the screen. It is a list of its own and not a `Bar`, which has one row.
+ */
+export function CookBar() {
+  const { cooks, old, sound } = useCooking();
+  useSeconds(!!cooks?.some((cook) => cook.timers.length));
+  if (!cooks?.length) return null;
+  return (
+    <section
+      data-ui
+      data-cook-bar
+      tabIndex={-1}
+      aria-label="Cooking now"
+      className="relative max-h-[50dvh] overflow-y-auto overscroll-contain border-t border-bar-edge bg-bar px-3 py-1 text-on-bar md:px-10"
+    >
+      {old && (
+        <p role="status" className="py-1 text-sm">
+          No connection, so this may be out of date. Timers go on.
+        </p>
+      )}
+      {sound === "blocked" && (
+        // Any press in the app turns it on, and so does this one.
+        <Button look="bar" className="my-1">
+          Tap to turn on sound
+        </Button>
+      )}
+      {sound === "none" && (
+        <p className="py-1 text-sm">
+          This browser cannot make a sound, so look at your timers.
+        </p>
+      )}
+      <ul className="divide-y divide-on-bar/20">
+        {cooks.map((cook) => (
+          <CookRow key={cook.id} cook={cook} />
+        ))}
+      </ul>
+    </section>
+  );
+}

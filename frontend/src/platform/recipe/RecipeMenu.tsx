@@ -50,6 +50,9 @@ export function RecipeMenu({
       <MenuItem disabled={archived} onClick={onEdit}>
         Edit recipe
       </MenuItem>
+      <MenuItem disabled={archived} onClick={() => onTool("cook")}>
+        Cooking plan
+      </MenuItem>
       <MenuItem onClick={() => onTool("print")}>Print</MenuItem>
       <MenuItem onClick={onKitchen}>Kitchen view</MenuItem>
       <MenuItem onClick={() => onTool("units")}>

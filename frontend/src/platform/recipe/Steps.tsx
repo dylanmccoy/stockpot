@@ -1,45 +1,102 @@
 import type { ReactNode } from "react";
-import type { Recipe } from "../api";
+import type { Line, Recipe } from "../api";
+import type { CookPart } from "../cooking/cooks";
 import { Grouped } from "./Grouped";
 import { stepsAt, type StepAmounts } from "./stepsAt";
 import type { StepTime } from "./stepWords";
 import { StepText } from "./StepText";
 
-/** Every step, with its number in the whole recipe. */
+/** Where the cook of this page is. */
+export type Place = {
+  part: Pick<CookPart, "done_step_ids" | "current_step">;
+  /** Which part of the cook these steps follow, if that is not clear by itself. */
+  name?: string;
+  onGo: (step: Line) => void;
+  /** Whether what is cooked has this step. An earlier recipe can lack it. */
+  has: (step: Line) => boolean;
+};
+const CIRCLE =
+  "grid size-8 flex-none place-items-center rounded-round text-base font-bold after:relative after:content-[attr(data-number)] ";
+/** The whole step takes the press, but not a time in it, which lies above. */
+const WHOLE =
+  "before:absolute before:inset-0 before:rounded-xl hover:before:bg-hover";
+
+/** Every step, with its number in the whole recipe. While it cooks, a press on one goes there. */
 export function Steps({
   recipe: { document },
   amounts,
   time,
+  place,
 }: {
   recipe: Recipe;
   amounts: StepAmounts;
-  time?: (time: StepTime, words: string) => ReactNode;
+  /** Draws each time that a step writes. */
+  time?: (step: Line) => (time: StepTime, words: string) => ReactNode;
+  /** Without it nothing cooks, and a step is no control. */
+  place?: Place;
 }) {
   const at = stepsAt(document, amounts);
+  const row = (step: Line) => {
+    const number = document.steps.indexOf(step) + 1;
+    const now = place?.part.current_step?.step_id === step.id;
+    const done = !!place?.part.done_step_ids.includes(step.id!);
+    const goes = !!place?.has(step);
+    const circle = CIRCLE + (now ? "bg-accent text-on-accent" : "bg-band");
+    return (
+      <li
+        key={step.id}
+        aria-current={now ? "step" : undefined}
+        className={
+          "relative -mx-3 flex gap-3 rounded-xl px-3 py-1.5 " +
+          (now ? "bg-notice text-xl" : "")
+        }
+      >
+        {place && goes ? (
+          <button
+            type="button"
+            aria-label={"Go to step " + number}
+            onClick={() => now || place.onGo(step)}
+            data-number={number}
+            className={circle + " " + WHOLE}
+          />
+        ) : (
+          <span data-number={number} className={circle} />
+        )}
+        <div
+          className={
+            "relative flex-1 " +
+            // A press on the words is one on the step.
+            (goes ? "pointer-events-none [&_button]:pointer-events-auto" : "")
+          }
+        >
+          {now && <span className="sr-only">Current step. </span>}
+          <StepText step={step} at={at(step)} time={time?.(step)} />
+          {done && (
+            <span className="text-sm whitespace-nowrap text-quiet">
+              {" "}
+              ✓ Done
+            </span>
+          )}
+          {place && !goes && (
+            <span className="block text-sm text-quiet">
+              The recipe that you are cooking does not have this step.
+            </span>
+          )}
+        </div>
+      </li>
+    );
+  };
   return (
     <section aria-label="Steps">
       <h2 className="pb-2 text-xl font-bold">Steps</h2>
+      {place?.name && <p className="pb-2 text-quiet">For {place.name}</p>}
       {!document.steps.length && (
         <p role="status">Incomplete recipe · Steps are missing.</p>
       )}
       <Grouped
         lines={document.steps}
         groups={document.instruction_groups}
-        list={(lines) => (
-          <ol className="grid gap-3 text-lg">
-            {lines.map((step) => (
-              <li
-                key={step.id}
-                data-number={document.steps.indexOf(step) + 1}
-                className="flex gap-3 before:grid before:size-8 before:flex-none before:place-items-center before:rounded-round before:bg-band before:text-base before:font-bold before:content-[attr(data-number)]"
-              >
-                <div className="flex-1">
-                  <StepText step={step} at={at(step)} time={time} />
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
+        list={(lines) => <ol className="grid text-lg">{lines.map(row)}</ol>}
       />
     </section>
   );

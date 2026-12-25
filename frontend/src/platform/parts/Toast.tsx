@@ -77,8 +77,8 @@ export function Toaster() {
       <BaseToast.Portal>
         <BaseToast.Viewport
           data-ui
-          // Above a dialog or sheet, which can say something too.
-          className="fixed inset-x-3 bottom-20 z-60 mx-auto flex max-w-dialog flex-col-reverse gap-2 md:bottom-6"
+          // Above a dialog or sheet, which can say something too, and above the menu and the timers.
+          className="fixed inset-x-3 bottom-[calc(var(--room-below,0px)+--spacing(5))] z-60 mx-auto flex max-w-dialog flex-col-reverse gap-2"
         >
           <Messages />
         </BaseToast.Viewport>

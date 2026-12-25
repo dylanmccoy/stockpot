@@ -1,0 +1,118 @@
+import type { ReactNode } from "react";
+import type { Line, Recipe } from "../api";
+import type { CookState } from "../recipe/PageBand";
+import { sameScale, servingsText } from "../recipe/servings";
+import type { Place } from "../recipe/Steps";
+import type { StepTime } from "../recipe/stepWords";
+import type { AmountsOnPage } from "../recipe/useAmounts";
+import type { StartTimer } from "./CookPanel";
+import { partName, partOf, timerName } from "./cooks";
+import type { NewTimer } from "./presses";
+import { TimeButton } from "./TimeButton";
+import type { CookHere } from "./useCookHere";
+import { useCooking } from "./useCooking";
+
+/**
+ * What can be pressed on the page of a recipe: Cook, a step and a time. A time starts the cook too
+ * while none runs. Once one runs it only ever goes to that one, or a cook that just ended elsewhere
+ * would start anew.
+ */
+export function useCookPresses({
+  recipe,
+  here: { cook, part, document, same },
+  amounts: { asked, change },
+  onReload,
+}: {
+  recipe: Recipe;
+  here: CookHere;
+  amounts: Pick<AmountsOnPage, "asked" | "change">;
+  /** The recipe on the page is not the newest one any more. */
+  onReload: () => void;
+}) {
+  const { start, startTimer, move, say, sending, presses } = useCooking();
+  const servings = recipe.document.servings ?? null;
+
+  async function begin(timer?: NewTimer) {
+    const made = await start(recipe.id, asked, timer);
+    const cooked = made && partOf(made.cook, recipe.id);
+    if (!cooked) return;
+    if (!made.reused) {
+      if (cooked.revision_id !== recipe.revision_id) onReload();
+      return;
+    }
+    const { scale } = cooked;
+    if (!scale || sameScale(scale, asked)) return;
+    change(scale);
+    say(
+      recipe.id,
+      `Already cooking for ${servingsText(scale, servings)}, started by ${made.cook.started_by}`,
+    );
+  }
+
+  const several = !!cook && cook.parts.length > 1;
+  const name = several && part ? partName(cook.parts, part) : undefined;
+  const has = ({ id }: Line) =>
+    document
+      ? document.steps.some((step) => step.id === id)
+      : !!part?.done_step_ids.includes(id!) ||
+        part?.current_step?.step_id === id;
+  const toTimer: StartTimer = (timer, step) =>
+    cook && void startTimer(recipe.id, cook.id, timer, step);
+
+  /** Draws a time of a step as a button, unless an archived recipe would refuse it. */
+  const time =
+    (step: Line) =>
+    (written: StepTime, words: string): ReactNode => {
+      const details = recipe.step_details?.find(
+        ({ step_id }) => step_id === step.id,
+      );
+      const label = timerName({
+        engineering: recipe.document.engineering,
+        ...{ stepId: step.id!, words, part: name },
+        number: recipe.document.steps.indexOf(step) + 1,
+        times: details?.times.length ?? 1,
+      });
+      return (
+        <TimeButton
+          time={written}
+          words={words}
+          onStart={(duration_seconds) => {
+            if (!cook || !part)
+              return void begin({ label, duration_seconds, step_id: step.id! });
+            toTimer(
+              { label, duration_seconds },
+              has(step) ? { scope_id: part.scope_id, step_id: step.id! } : null,
+            );
+          }}
+        />
+      );
+    };
+  const state: CookState = {
+    cooking: !!cook,
+    scale: cook && same ? (part?.scale ?? null) : null,
+    starting: presses.some(
+      (press) =>
+        press.kind === "start" &&
+        press.recipe === recipe.id &&
+        sending.includes(press.name),
+    ),
+  };
+  const place: Place | undefined =
+    cook && part
+      ? {
+          ...{ part, name, has },
+          onGo: (step) =>
+            void move(recipe.id, cook.id, {
+              scope_id: part.scope_id,
+              step_id: step.id!,
+            }),
+        }
+      : undefined;
+  return {
+    state,
+    start: () => void begin(),
+    startTimer: toTimer,
+    time: recipe.archived && !cook ? undefined : time,
+    place,
+  };
+}

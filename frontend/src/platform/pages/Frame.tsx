@@ -5,15 +5,12 @@ import {
   useLocation,
   useNavigationType,
 } from "react-router-dom";
-import type { CookSessionSummary } from "../cookSessionApi";
-import { dinnerName } from "../GroceryMeal";
-import { Bar } from "../parts/Bar";
-import { Button, buttonLook } from "../parts/Button";
+import { CookBar } from "../cooking/CookBar";
+import { Button } from "../parts/Button";
 import { Card } from "../parts/Card";
 import { Toaster } from "../parts/Toast";
 import { useMedia } from "../useMedia";
 import { PageFault } from "./PageFault";
-import { useLoad } from "./useLoad";
 import { useOnline } from "./useOnline";
 import { useVisit } from "./visit";
 
@@ -52,42 +49,6 @@ const Places = ({ className }: { className: string }) => (
   </nav>
 );
 
-/**
- * What the household cooks. It looks again on each page change, when the cook on screen ends and
- * on "Retry connection", so that button always asks the server something.
- */
-function useCooks() {
-  const { key } = useLocation();
-  const { looks } = useVisit();
-  return useLoad(
-    async (read) => {
-      const reply = await read<{ cook_sessions: CookSessionSummary[] }>(
-        "/cook-sessions",
-      );
-      return reply?.cook_sessions ?? null;
-    },
-    { key: key + " " + looks },
-  ).data;
-}
-
-/** Shows while the household cooks something. U10 replaces it. */
-function ResumeCooking({ cooks }: { cooks: CookSessionSummary[] | null }) {
-  if (!cooks?.length) return null;
-  const [first, ...others] = cooks;
-  return (
-    <Bar label="Cooking now">
-      <p>
-        {others.length
-          ? cooks.length + " cooks are open"
-          : "Cooking " + dinnerName(first.meal_name, first.dish_titles)}
-      </p>
-      <Link to="/cooking" className={buttonLook({ look: "bar" })}>
-        Resume cooking
-      </Link>
-    </Bar>
-  );
-}
-
 function CutOff() {
   const { lookAgain } = useVisit();
   return (
@@ -105,7 +66,7 @@ function CutOff() {
   );
 }
 
-/** Keeps a control that gets the focus from hiding behind the menu at the bottom. */
+/** Keeps a control that gets the focus, and a message, from hiding behind what stays at the bottom. */
 function useRoomBelow() {
   const bottom = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -114,17 +75,19 @@ function useRoomBelow() {
     const root = document.documentElement;
     const measured = new ResizeObserver(() => {
       root.style.scrollPaddingBottom = node.offsetHeight + "px";
+      root.style.setProperty("--room-below", node.offsetHeight + "px");
     });
     measured.observe(node);
     return () => {
       measured.disconnect();
       root.style.scrollPaddingBottom = "";
+      root.style.removeProperty("--room-below");
     };
   }, []);
   return bottom;
 }
 
-/** What stays around every page: the menu, a cook that runs, a lost connection and messages. */
+/** What stays around every page: the menu, what is cooked, a lost connection and messages. */
 export function Frame({ children }: { children: ReactNode }) {
   const { kitchenFor, cutOff } = useVisit();
   const { key, pathname } = useLocation();
@@ -133,7 +96,6 @@ export function Frame({ children }: { children: ReactNode }) {
   const desktop = useMedia("(min-width: 44rem)");
   const offline = !useOnline();
   const bottom = useRoomBelow();
-  const cooks = useCooks();
   // A new page starts at its top. For Back and Forward the browser remembers the place.
   useLayoutEffect(() => {
     if (opened) window.scrollTo(0, 0);
@@ -166,13 +128,9 @@ export function Frame({ children }: { children: ReactNode }) {
         data-stays
         className="sticky bottom-0 z-10 print:hidden"
       >
-        {!kitchen && (
-          <>
-            <ResumeCooking cooks={cooks} />
-            {!desktop && (
-              <Places className="flex flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
-            )}
-          </>
+        <CookBar />
+        {!kitchen && !desktop && (
+          <Places className="flex flex-wrap justify-between border-t border-line bg-page px-4 py-1" />
         )}
       </div>
       <Toaster />

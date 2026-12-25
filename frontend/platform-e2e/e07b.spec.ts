@@ -168,7 +168,7 @@ test("the countdown follows the server and sends nothing", async ({ page }) => {
   expect(Math.abs((await left(page)) - 540)).toBeLessThan(8);
   await page.clock.runFor(11 * 60_000);
   await expect(timers(page)).toContainText(/Finished · 2 minutes .*overdue/);
-  await expect(button(page, "Acknowledge Boil")).toBeVisible();
+  await expect(button(page, "Stop Boil")).toBeVisible();
   await expect(box(page, melt)).not.toBeChecked();
   expect(sent).toEqual([]);
   await page.screenshot({ path: "shots/e07b/overdue.png", fullPage: true });
@@ -242,11 +242,11 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
 
   await session.write("/timers", { label: "Rest", duration_seconds: 1 });
   await press(page, button(page, "Refresh progress"));
-  await expect(button(page, "Acknowledge Rest")).toBeVisible();
+  await expect(button(page, "Stop Rest")).toBeVisible();
   // It can have been Pause until now, and a press within a second could be meant for that.
   // eslint-disable-next-line no-restricted-syntax -- The wait is the rule under test.
   await page.waitForTimeout(1100);
-  await press(page, button(page, "Acknowledge Rest"));
+  await press(page, button(page, "Stop Rest"));
   await expect(timers(page)).toContainText("No timers.");
   await expect(page.getByRole("heading", { name: "Timers" })).toBeFocused();
 };
@@ -316,7 +316,7 @@ onEachDevice(() => {
     await session.write("/timers", { label: "Rest", duration_seconds: 1 });
     await session.write("/timers", { label: "Chill", duration_seconds: 5400 });
     await button(page, "Refresh progress").tap();
-    await expect(button(page, "Acknowledge Rest")).toBeVisible();
+    await expect(button(page, "Stop Rest")).toBeVisible();
     await fits(page);
     await page.screenshot({
       path: `shots/e07b/timers-${page.viewportSize()!.width}.png`,
@@ -327,7 +327,7 @@ onEachDevice(() => {
     // It can have been Pause until now, and a tap within a second could be meant for that.
     // eslint-disable-next-line no-restricted-syntax -- The wait is the rule under test.
     await page.waitForTimeout(1100);
-    await button(page, "Acknowledge Rest").tap();
+    await button(page, "Stop Rest").tap();
     await openCooks(page, tap);
     await expect(page.getByText("Cooking is paused")).toHaveCount(0);
     expect((await session.now()).timers.map((t) => t.label)).toEqual(["Chill"]);

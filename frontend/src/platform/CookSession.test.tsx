@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { CookingContext, useCooking } from "./cooking/useCooking";
 import { CookSession } from "./CookSession";
 import { CookSessionList } from "./CookSessionList";
 import type {
@@ -173,8 +174,6 @@ async function open(routes: Record<string, unknown>) {
     ...routes,
   });
   const props = {
-    keepAwake: true,
-    onKeepAwake: vi.fn(),
     onOpenRecipe: vi.fn(),
     onList: vi.fn(),
     onMissing: vi.fn(),
@@ -356,37 +355,33 @@ test("abandoning asks first, then offers no checks", async () => {
     [READ]: session({ version: 2, checks: [step("s1")] }),
     [ABANDON]: { ...progress(3, step("s1")), state: "abandoned" },
   });
-  await user.click(
-    screen.getByRole("button", { name: "Abandon cook session" }),
-  );
+  await user.click(screen.getByRole("button", { name: "Drop this cook" }));
   expect(sent(calls, ABANDON)).toEqual([]);
   expect(
-    screen.getByRole("group", { name: "Abandon this cook session?" }),
-  ).toHaveFocus();
-  await user.click(screen.getByRole("button", { name: "Keep cooking" }));
-  const again = screen.getByRole("button", { name: "Abandon cook session" });
-  expect(again).toHaveFocus();
+    screen.getByRole("dialog", { name: "Drop Mash, Mash?" }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Keep it" }));
+  const again = screen.getByRole("button", { name: "Drop this cook" });
+  await waitFor(() => expect(again).toHaveFocus());
   await user.click(again);
-  await user.click(screen.getByRole("button", { name: "Confirm abandon" }));
-  expect(await screen.findByText("Abandoned.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Yes, drop it" }));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
   expect(sent(calls, ABANDON)[0].body).toMatchObject({ version: 2 });
   expect(screen.queryAllByRole("checkbox")).toEqual([]);
   expect(screen.getByText("Melt it · Checked")).toBeVisible();
-  expect(screen.queryByRole("button", { name: /Abandon|Refresh/ })).toBeNull();
-  expect(screen.getByRole("heading", { level: 2 })).toHaveFocus();
+  expect(screen.queryByRole("button", { name: /Drop|Refresh/ })).toBeNull();
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { level: 1 })).toHaveFocus(),
+  );
 });
 
 test("abandoning after another device's check shows it and asks again", async () => {
   const { user } = await open({ [ABANDON]: changed(2, step("s1")) });
-  await user.click(
-    screen.getByRole("button", { name: "Abandon cook session" }),
-  );
-  await user.click(screen.getByRole("button", { name: "Confirm abandon" }));
-  expect(await screen.findByText(/so it was not abandoned/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Drop this cook" }));
+  await user.click(screen.getByRole("button", { name: "Yes, drop it" }));
+  expect(await screen.findByText(/so it was not dropped/)).toBeVisible();
   expect(box(melt)).toBeChecked();
-  expect(
-    screen.getByRole("button", { name: "Abandon cook session" }),
-  ).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Drop this cook" })).toBeEnabled();
 });
 
 test("a check after another device abandoned says so and stops", async () => {
@@ -395,7 +390,7 @@ test("a check after another device abandoned says so and stops", async () => {
     [CHECK]: refuse(409, { code: "already_closed", message: "Closed" }),
   });
   await user.click(box(melt));
-  expect(await screen.findByText(/was already abandoned/)).toBeVisible();
+  expect(await screen.findByText(/was already dropped/)).toBeVisible();
   expect(screen.queryAllByRole("checkbox")).toEqual([]);
   expect(JSON.stringify(sessionStorage)).not.toContain("cook-session");
 });
@@ -507,11 +502,9 @@ test("a lost reply is settled before abandoning, and never blamed on another dev
   });
   await user.click(box(melt));
   await screen.findByRole("button", { name: "Save checks again" });
-  await user.click(
-    screen.getByRole("button", { name: "Abandon cook session" }),
-  );
-  await user.click(screen.getByRole("button", { name: "Confirm abandon" }));
-  expect(await screen.findByText("Abandoned.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Drop this cook" }));
+  await user.click(screen.getByRole("button", { name: "Yes, drop it" }));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
   const [first, second] = sent(calls, CHECK).map((c) => c.body);
   expect(second).toEqual(first);
   expect(sent(calls, ABANDON)[0].body).toMatchObject({ version: 2 });
@@ -1058,12 +1051,12 @@ test("an unanswered timer action is repeated unchanged, unless the timer moved",
   expect(screen.queryByText(/No answer came/)).toBeNull();
 });
 
-test("a timer like an unanswered start is not taken for it", async () => {
+test("a timer like an unanswered start answers for it, and nothing is sent again", async () => {
   setClock("12:00");
   const theirs = [timer({ id: "b1" })];
   const { calls, user } = await open({
     [READ]: inTurn(session(), session({ version: 2, timers: theirs })),
-    [TIMERS]: inTurn(lost, moved(timed(2, theirs)), {
+    [TIMERS]: inTurn(lost, {
       ...timed(3, [...theirs, timer()]),
       timer_id: "t1",
     }),
@@ -1072,17 +1065,18 @@ test("a timer like an unanswered start is not taken for it", async () => {
   await user.click(button("Start timer"));
   await screen.findByText(/No answer came/);
   show("visible");
-  expect(await screen.findByText(/^It did not start/)).toBeVisible();
-  expect(screen.getByLabelText("Timer name")).toHaveValue("Boil");
-  expect(screen.getAllByText("10:00 left")).toHaveLength(1);
+  expect(await screen.findAllByText("10:00 left")).toHaveLength(1);
+  expect(screen.queryByText(/No answer came/)).toBeNull();
+  expect(screen.getByLabelText("Timer name")).toHaveValue("");
+  expect(sent(calls, TIMERS)).toHaveLength(1);
+  // The next one is a new one, even with the same words.
+  await user.type(screen.getByLabelText("Timer name"), "Boil");
+  await user.type(screen.getByLabelText("Minutes"), "10");
   await user.click(button("Start timer"));
   await waitFor(() =>
     expect(screen.getAllByText("10:00 left")).toHaveLength(2),
   );
-  expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([
-    [1, 1, 2],
-    2,
-  ]);
+  expect([versions(calls, TIMERS), keys(calls, TIMERS)]).toEqual([[1, 2], 2]);
 });
 
 test("a repeated start says when its timer has ended since", async () => {
@@ -1149,17 +1143,17 @@ test("abandoning after an unsaved check still asks about a timer it finds", asyn
   });
   await user.click(box(melt));
   await screen.findByRole("button", { name: "Save checks again" });
-  await user.click(button("Abandon cook session"));
-  await user.click(button("Confirm abandon"));
+  await user.click(button("Drop this cook"));
+  await user.click(button("Yes, drop it"));
   expect(
-    await screen.findByText(/^The timers changed, so it was not abandoned/),
+    await screen.findByText(/^The timers changed, so it was not dropped/),
   ).toBeVisible();
   expect(sent(calls, ABANDON)).toEqual([]);
   expect(screen.getByText("7:00 left")).toBeVisible();
   expect(box(melt)).toBeChecked();
-  await user.click(button("Abandon cook session"));
-  await user.click(button("Confirm abandon"));
-  expect(await screen.findByText("Abandoned.")).toBeVisible();
+  await user.click(button("Drop this cook"));
+  await user.click(button("Yes, drop it"));
+  expect(await screen.findByText("Dropped.")).toBeVisible();
 });
 
 test("a cook session removed elsewhere stops here too", async () => {
@@ -1168,7 +1162,7 @@ test("a cook session removed elsewhere stops here too", async () => {
     [PAUSE]: refuse(404, "Cook session not found"),
   });
   await user.click(button("Pause Boil"));
-  expect(await screen.findByText("Abandoned.")).toBeVisible();
+  expect(await screen.findByText("Dropped.")).toBeVisible();
   expect(screen.getByText(/It has since been removed/)).toBeVisible();
   expect(screen.queryByRole("region", { name: "Timers" })).toBeNull();
 });
@@ -1228,9 +1222,7 @@ test("returning to the page keeps or reports an unsaved check", async () => {
   expect(conflict()).toBeNull();
   show("visible");
   expect(
-    await screen.findByText(
-      /already abandoned. Your last change was not saved/,
-    ),
+    await screen.findByText(/already dropped. Your last change was not saved/),
   ).toBeVisible();
   expect(JSON.stringify(sessionStorage)).not.toContain("cook-session");
   // It is closed, so there is nothing left to look for.
@@ -1252,14 +1244,14 @@ test("abandoning after a timer started elsewhere asks again", async () => {
   const { calls, user } = await open({
     [ABANDON]: moved(timed(2, [timer()])),
   });
-  await user.click(button("Abandon cook session"));
-  await user.click(button("Confirm abandon"));
+  await user.click(button("Drop this cook"));
+  await user.click(button("Yes, drop it"));
   expect(
-    await screen.findByText(/^The timers changed, so it was not abandoned/),
+    await screen.findByText(/^The timers changed, so it was not dropped/),
   ).toBeVisible();
   expect(screen.getByText("7:00 left")).toBeVisible();
   expect(sent(calls, ABANDON)).toHaveLength(1);
-  expect(button("Abandon cook session")).toBeEnabled();
+  expect(button("Drop this cook")).toBeEnabled();
 });
 
 test("timers stay on screen across dishes and formats", async () => {
@@ -1339,20 +1331,21 @@ function wakeLock() {
 }
 /** The tab, which keeps the wake choice while cook sessions open and close. */
 function Tab() {
-  const [keepAwake, onKeepAwake] = useState(true);
+  const [keepAwake, setKeepAwake] = useState(true);
   const [id, setId] = useState<string | null>("k");
+  const cooking = useCooking();
   return id ? (
-    <CookSession
-      key={id}
-      id={id}
-      keepAwake={keepAwake}
-      onKeepAwake={onKeepAwake}
-      onOpenRecipe={vi.fn()}
-      onList={() => setId(null)}
-      onMissing={vi.fn()}
-      onEnded={vi.fn()}
-      onClose={vi.fn()}
-    />
+    <CookingContext.Provider value={{ ...cooking, keepAwake, setKeepAwake }}>
+      <CookSession
+        key={id}
+        id={id}
+        onOpenRecipe={vi.fn()}
+        onList={() => setId(null)}
+        onMissing={vi.fn()}
+        onEnded={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </CookingContext.Provider>
   ) : (
     <button onClick={() => setId("other")}>Open another</button>
   );
@@ -1442,9 +1435,9 @@ test("leaving or abandoning anywhere releases the lock", async () => {
     [ABANDON]: timed(2, [], { state: "abandoned" }),
   });
   await held();
-  await here.user.click(button("Abandon cook session"));
-  await here.user.click(button("Confirm abandon"));
-  await screen.findByText("Abandoned.");
+  await here.user.click(button("Drop this cook"));
+  await here.user.click(button("Yes, drop it"));
+  await screen.findByText("Dropped.");
   expect(wake.held()).toBe(0);
   here.unmount();
   await cookInTab({
@@ -1452,7 +1445,7 @@ test("leaving or abandoning anywhere releases the lock", async () => {
   });
   await held();
   show("visible");
-  await screen.findByText("Abandoned.");
+  await screen.findByText("Dropped.");
   expect(wake.held()).toBe(0);
   expect(wake.request).toHaveBeenCalledTimes(3);
 });
@@ -1467,7 +1460,7 @@ test("unavailable timer and wake controls say why", async () => {
     screen.getByText(/browser cannot keep the screen awake/),
   ).toBeVisible();
   show("visible");
-  await screen.findByText("Abandoned.");
+  await screen.findByText("Dropped.");
   expect(
     screen.queryByRole("button", { name: /timer|Pause|awake/i }),
   ).toBeNull();
@@ -1517,7 +1510,7 @@ test("a cook session recorded elsewhere shows its record", async () => {
     "Your last change was not saved.",
   );
   expect(screen.getByText("Recorded.")).toBeVisible();
-  expect(document.body).not.toHaveTextContent(/abandoned/i);
+  expect(document.body).not.toHaveTextContent(/dropped/i);
   expect(screen.queryAllByRole("checkbox")).toEqual([]);
   expect(screen.queryByRole("button", { name: /record this meal/ })).toBeNull();
 });
@@ -1573,17 +1566,17 @@ test("abandoning keeps a recorded part on screen", async () => {
   expect(button(/^Dish 1: Mash · .* checked · Recorded$/)).toBeVisible();
   // A recorded part can still be checked.
   expect(box(melt)).toBeEnabled();
-  await user.click(button("Abandon cook session"));
-  expect(
-    screen.getByRole("group", { name: "Abandon this cook session?" }),
-  ).toHaveTextContent("What you recorded stays recorded");
-  await user.click(button("Confirm abandon"));
+  await user.click(button("Drop this cook"));
+  expect(screen.getByRole("dialog")).toHaveTextContent(
+    "What you recorded stays recorded",
+  );
+  await user.click(button("Yes, drop it"));
   expect(
     await screen.findByText(
-      "Cook session abandoned. What was recorded stays recorded, and nothing else was taken from stock.",
+      "Dropped. What was recorded stays recorded, and nothing else was taken from stock.",
     ),
   ).toBeVisible();
-  expect(screen.getByText("Abandoned.").parentElement).toHaveTextContent(
+  expect(screen.getByText("Dropped.").parentElement).toHaveTextContent(
     "The rest was not recorded.",
   );
   expect(screen.getByRole("region", { name: "Cook record" })).toBeVisible();
@@ -1601,11 +1594,11 @@ test("a part recorded elsewhere stops abandoning until the cook has seen it", as
       cook_records,
     }),
   });
-  await user.click(button("Abandon cook session"));
-  await user.click(button("Confirm abandon"));
+  await user.click(button("Drop this cook"));
+  await user.click(button("Yes, drop it"));
   expect(
     await screen.findByText(
-      /^The recorded parts changed, so it was not abandoned/,
+      /^The recorded parts changed, so it was not dropped/,
     ),
   ).toBeVisible();
   expect(
@@ -2013,7 +2006,7 @@ test("late replies and closed cook sessions show no answers", async () => {
     await waitFor(() =>
       expect(screen.queryByRole("radio", { name: /^One/ })).toBeNull(),
     );
-    expect(screen.getByText(/already (recorded|abandoned)/)).toBeVisible();
+    expect(screen.getByText(/already (recorded|dropped)/)).toBeVisible();
     view.unmount();
   }
 });
@@ -2050,7 +2043,7 @@ test("late replies and closed cook sessions show no schedule form", async () => 
     await waitFor(() =>
       expect(screen.queryByRole("region", { name: "Schedule" })).toBeNull(),
     );
-    expect(screen.getByText(/already (recorded|abandoned)/)).toBeVisible();
+    expect(screen.getByText(/already (recorded|dropped)/)).toBeVisible();
     view.unmount();
   }
 });
@@ -2116,20 +2109,20 @@ const refused = (...given: Parameters<typeof guided>) => {
 const taskButton = (text: string) => button(`${text} Boil, Dish 1: Mash`);
 const guidedSwitch = () => button("Guided cooking");
 
-test("a press meant for Pause acknowledges nothing", async () => {
+test("a press meant for Pause stops nothing", async () => {
   const ACKNOWLEDGE = TIMERS + "/t1/acknowledge";
   const { calls, user } = await open({
     [READ]: withTimer("12:03"),
     [ACKNOWLEDGE]: timed(2, []),
   });
   const pause = button("Pause Boil");
-  // It finishes at the moment the cook presses Pause, which is one element with Acknowledge.
+  // It finishes at the moment the cook presses Pause, which is one element with Stop.
   setClock("12:10");
   await screen.findByText(/^Finished/, undefined, { timeout: 3000 });
-  expect(button("Acknowledge Boil")).toBe(pause);
+  expect(button("Stop Boil")).toBe(pause);
   await user.click(pause);
   expect(sent(calls, ACKNOWLEDGE)).toEqual([]);
-  expect(button("Acknowledge Boil")).toBeVisible();
+  expect(button("Stop Boil")).toBeVisible();
   setClock("12:11");
   await user.click(pause);
   expect(await screen.findByText("No timers.")).toBeVisible();
@@ -2375,7 +2368,7 @@ test("closed cook sessions offer no guidance and no task actions", async () => {
       }),
     });
     await user.click(taskButton("Start"));
-    await screen.findByText(/^(Recorded|Abandoned)\.$/);
+    await screen.findByText(/^(Recorded|Dropped)\.$/);
     expect(
       screen.queryByRole("button", { name: /Boil|Guided cooking/ }),
     ).toBeNull();

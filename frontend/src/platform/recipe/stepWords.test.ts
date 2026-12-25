@@ -94,6 +94,33 @@ test("an amount in a unit that the server does not know says that it did not sca
     expect(read(size)).toEqual([]);
 });
 
+/** What a step without any place from the server marks at another size. */
+const marked = (text: string) =>
+  kinds(stepWords({ id: "s", text }, undefined, "2")).map((part) =>
+    part.replace("unscaled ", ""),
+  );
+
+test("a number with an unknown unit says that it did not scale", () => {
+  expect(marked("Add 2 sachets yeast.")).toEqual(["2 sachets"]);
+  expect(marked("Stir in another 1-2 tubs of yoghurt.")).toEqual(["1-2 tubs"]);
+  expect(marked("Dissolve two cubes stock.")).toEqual(["two cubes"]);
+  expect(marked("Add the remaining 3 nests noodles.")).toEqual(["3 nests"]);
+});
+
+test("heat, tins, times and steps are no amounts", () => {
+  for (const text of [
+    "Heat the oven to 200 °C.",
+    "Add it to a 23 cm tin, for 10 minutes.",
+    "Add 10 minutes if it is still wet.",
+    "Repeat step 3, then add 2 more.",
+    "Cut it into 4 pieces.",
+    "Add 2 layers and turn it 3 times.",
+    "Add 2 at a time.",
+    "Serve in 4 bowls for 6 people.",
+  ])
+    expect([text, marked(text)]).toEqual([text, []]);
+});
+
 test("a step with a food that the plan changes keeps that amount", () => {
   const parts = stepWords(step, details, "2", (id) => id === "butter");
   expect(kinds(parts)).toEqual([

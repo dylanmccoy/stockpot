@@ -1,0 +1,249 @@
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { held, lost, refuse } from "../fakeServer";
+import { fakeAudio } from "./audio.fixture";
+import {
+  curryDocument,
+  listedCook,
+  partAt,
+  readCook,
+  timerOf,
+} from "./cooking.fixture";
+import type { Cook } from "./cooks";
+import {
+  bar,
+  household,
+  NOON,
+  openPage,
+  panel,
+  pass,
+} from "./household.fixture";
+
+let audio: ReturnType<typeof fakeAudio>;
+beforeEach(() => {
+  vi.useFakeTimers({ now: NOON });
+  audio = fakeAudio();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  show(true);
+});
+
+const QUESTION = "may not have arrived";
+const page = () => screen.getByRole("article");
+const press = async (name: string | RegExp) => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await pass(0.1);
+};
+const tapTime = async (words = "8 minutes") => {
+  const steps = screen.getByRole("region", { name: "Steps" });
+  fireEvent.click(
+    within(steps).getByRole("button", { name: "Start a timer of " + words }),
+  );
+  await pass(0.1);
+};
+const show = (visible: boolean) => {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value: visible ? "visible" : "hidden",
+  });
+  document.dispatchEvent(new Event("visibilitychange"));
+};
+const at = (step: number, over: Partial<Cook> = {}) =>
+  listedCook({ parts: [partAt(curryDocument(), step)], ...over });
+const START = "POST /cook-sessions";
+const TIMERS = "POST /cook-sessions/c1/timers";
+const own = timerOf({ id: "own" });
+
+test("the same key after a reload, and one cook", async () => {
+  let answer: unknown = lost;
+  const { world, sent } = household({
+    routes: {
+      [START]: () => (typeof answer === "function" ? answer() : answer),
+    },
+  });
+  await openPage();
+  await press("Cook");
+  expect(page()).toHaveTextContent(QUESTION);
+  // Nothing is sent again by itself.
+  await pass(60);
+  expect(sent()).toHaveLength(1);
+  cleanup();
+  await openPage();
+  expect(page()).toHaveTextContent(QUESTION);
+  answer = () => {
+    world.cooks = [at(1)];
+    return { ...readCook(at(1)), reused: false, timer_id: null };
+  };
+  await press("Cook");
+  expect(sent()).toHaveLength(2);
+  expect(sent()[1].body).toEqual(sent()[0].body);
+  expect(page()).not.toHaveTextContent(QUESTION);
+  expect(panel()).toHaveTextContent("Step 1 of 8");
+});
+
+test("a read that shows the cook answers the question", async () => {
+  const { world, sent } = household({ routes: { [START]: lost } });
+  await openPage();
+  await press("Cook");
+  world.cooks = [at(1)];
+  await pass(3.1);
+  expect(page()).not.toHaveTextContent(QUESTION);
+  expect(panel()).not.toBeNull();
+  expect(sent()).toHaveLength(1);
+});
+
+test("a timer like it from another device", async () => {
+  const { world, sent } = household({
+    cooks: [at(4)],
+    routes: { [TIMERS]: lost },
+  });
+  await openPage();
+  await tapTime();
+  expect(page()).toHaveTextContent(QUESTION);
+  world.cooks = [at(4, { version: 2, timers: [own] })];
+  await pass(3.1);
+  expect(page()).not.toHaveTextContent(QUESTION);
+  expect(sent()).toHaveLength(1);
+  // So the next press is a new one.
+  await tapTime();
+  expect(sent()[1].body.operation_id).not.toBe(sent()[0].body.operation_id);
+});
+
+test("a timer that ran before does not answer for a lost one", async () => {
+  household({
+    cooks: [at(4, { timers: [own] })],
+    routes: { [TIMERS]: lost },
+  });
+  await openPage();
+  await tapTime();
+  await pass(10);
+  expect(page()).toHaveTextContent(QUESTION);
+});
+
+test("an old answer names a cook that ended", async () => {
+  let answer: unknown = lost;
+  const { sent } = household({
+    routes: {
+      [START]: () => (typeof answer === "function" ? answer() : answer),
+    },
+  });
+  await openPage();
+  await press("Cook");
+  answer = { ...readCook(at(1)), reused: false, timer_id: null };
+  await pass(2);
+  await press("Cook");
+  expect(page()).toHaveTextContent(
+    "That cook had started, and has ended since.",
+  );
+  expect(panel()).toBeNull();
+  await pass(2);
+  await press("Cook");
+  expect(sent()[2].body.operation_id).not.toBe(sent()[1].body.operation_id);
+});
+
+test("an old answer names a timer that ended", async () => {
+  let answer: unknown = lost;
+  household({
+    cooks: [at(4)],
+    routes: {
+      [TIMERS]: () => (typeof answer === "function" ? answer() : answer),
+    },
+  });
+  await openPage();
+  await tapTime();
+  answer = { ...readCook(at(4)), timer_id: "gone" };
+  await pass(2);
+  await tapTime();
+  expect(page()).toHaveTextContent(
+    "“Cook onion” had started, and has ended since.",
+  );
+});
+
+test("a cook that just ended", async () => {
+  const { world, sent } = household({
+    cooks: [at(4)],
+    routes: {
+      [TIMERS]: () => {
+        world.cooks = [];
+        world.state.c1 = "completed";
+        return refuse(409, {
+          ...{ code: "already_closed", state: "completed" },
+          message: "It is recorded",
+        });
+      },
+    },
+  });
+  await openPage();
+  await tapTime();
+  await pass(5);
+  expect(sent()).toHaveLength(1);
+  expect(page()).toHaveTextContent("This cook has ended. No timer started.");
+  expect(panel()).toBeNull();
+});
+
+test("a lost move is asked about until the place shows", async () => {
+  const { world, sent } = household({
+    cooks: [at(4)],
+    routes: { "POST /cook-sessions/c1/move": lost },
+  });
+  await openPage();
+  await press("Go to step 6");
+  expect(page()).toHaveTextContent("Press the step again to make sure");
+  world.cooks = [at(6, { version: 2 })];
+  await pass(3.1);
+  expect(page()).not.toHaveTextContent(QUESTION);
+  expect(sent()).toHaveLength(1);
+});
+
+test("a phone that slept", async () => {
+  const slow = held();
+  let asleep = false;
+  const cooks = [at(4, { timers: [timerOf()] })];
+  const { calls } = household({
+    routes: {
+      "GET /cook-sessions": (body: Record<string, unknown>) =>
+        asleep
+          ? slow.route(body)
+          : { cook_sessions: cooks, read_at: new Date().toISOString() },
+    },
+  });
+  await openPage();
+  expect(bar()).toHaveTextContent("Cook onion 8:00");
+  show(false);
+  asleep = true;
+  vi.setSystemTime(NOON + 180_000);
+  const before = calls.length;
+  show(true);
+  await pass(0);
+  // Right before any reply.
+  expect(bar()).toHaveTextContent("Cook onion 5:00");
+  expect(calls.slice(before).map(({ path }) => path)).toEqual([
+    "/cook-sessions",
+  ]);
+});
+
+test("a hidden tab stays quiet for a timer that was stopped elsewhere", async () => {
+  const deadline_at = new Date(NOON + 20_000).toISOString();
+  const { world } = household({
+    cooks: [at(4, { timers: [timerOf({ deadline_at })] })],
+  });
+  await openPage();
+  show(false);
+  world.cooks = [at(4, { version: 2 })];
+  await pass(60);
+  expect(audio.tones()).toBe(0);
+});
+
+test("a late reply after signing out", async () => {
+  const slow = held();
+  household({ routes: { [START]: slow.route } });
+  await openPage();
+  await press("Cook");
+  cleanup();
+  await slow.answer({ ...readCook(at(1)), reused: false });
+  household();
+  await openPage();
+  expect(panel()).toBeNull();
+  expect(audio.tones()).toBe(0);
+});

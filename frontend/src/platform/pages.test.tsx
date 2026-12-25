@@ -9,6 +9,7 @@ import {
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { listedCook } from "./cooking/cooking.fixture";
 import type { Recipe } from "./api";
 import { held, inTurn, lost, refuse, sent, serve } from "./fakeServer";
 import { listed, summarized } from "./recipes.fixture";
@@ -538,19 +539,16 @@ test("a late refusal for one picture says nothing about the next", async () => {
   expect(screen.getByRole("button", { name: "Save text" })).toBeEnabled();
 });
 
-test("the menu says which place is open and what cooks", async () => {
-  const cook = (id: string, dish: string) => ({
-    id,
-    meal_name: null,
-    dish_titles: [dish],
-    paused_at: null,
-  });
+test("the menu says which place is open, and the bar what cooks", async () => {
+  const read_at = new Date().toISOString();
+  const cook = (id: string, title: string) =>
+    listedCook({ id, dish_titles: [title] });
   visit("/recipes/soup", {
     "GET /cook-sessions": inTurn(
-      { cook_sessions: [] },
-      { cook_sessions: [cook("a", "Soup")] },
-      { cook_sessions: [cook("a", "Soup"), cook("b", "Stew")] },
-      { cook_sessions: [] },
+      { cook_sessions: [], read_at },
+      { cook_sessions: [cook("a", "Soup")], read_at },
+      { cook_sessions: [cook("b", "Stew"), cook("a", "Soup")], read_at },
+      { cook_sessions: [], read_at },
     ),
   });
   await screen.findByRole("heading", { name: "Soup" });
@@ -565,15 +563,16 @@ test("the menu says which place is open and what cooks", async () => {
     ["Shopping", null],
     ["Stock", null],
   ]);
-  const resume = () => screen.queryByRole("link", { name: "Resume cooking" });
-  expect(resume()).toBeNull();
+  const bar = () => screen.queryByRole("region", { name: "Cooking now" });
+  expect(bar()).toBeNull();
   await goTo("Recipes");
-  expect(await screen.findByText("Cooking Soup")).toBeVisible();
-  expect(resume()).toHaveAttribute("href", "/cooking");
+  await waitFor(() => expect(bar()).toHaveTextContent("Cooking Soup"));
   await goTo("Recipes");
-  expect(await screen.findByText("2 cooks are open")).toBeVisible();
+  await waitFor(() =>
+    expect(bar()).toHaveTextContent("Cooking StewCooking Soup"),
+  );
   await goTo("Recipes");
-  await waitFor(() => expect(resume()).toBeNull());
+  await waitFor(() => expect(bar()).toBeNull());
 });
 
 const MODE = "/preferences/interface";
