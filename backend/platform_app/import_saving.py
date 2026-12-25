@@ -1,5 +1,6 @@
 """One press that saves an import with its edits and answers, and the undo of a saved import."""
 import json
+from typing import TypedDict
 
 from fastapi import HTTPException
 from pydantic import Field
@@ -143,6 +144,13 @@ def _approve(engine, actor, import_id, payload):
             current = read_import(connection, actor, import_id)
         return save_as_recipe(connection, actor, payload.operation_id, current, recipe, read)
     return operation(engine, actor, payload.operation_id, "import.approve", data, action)
+
+
+class UndoneImport(TypedDict):
+    """What undo replies. It only documents, as in measurement_evidence.py."""
+    deleted_import_id: str
+    removed_recipe_id: str
+    source_deleted: bool
 
 
 def undo(engine, actor, import_id, payload):

@@ -1,6 +1,6 @@
 """Recipe, revision history, link review and ingredient reading routes."""
 import json
-from typing import Annotated
+from typing import Annotated, Any, TypedDict
 
 from fastapi import Depends, Query
 from pydantic import Field
@@ -16,12 +16,30 @@ class IngredientPreview(StrictModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
+# What the list replies. It only documents, as in measurement_evidence.py.
+class ListedRecipe(TypedDict):
+    id: str
+    archived: bool
+    source_revision_id: str | None
+    revision_id: str
+    number: int
+    family_id: str
+    title: str
+    outputs: list[dict[str, Any]]
+    family_title: str
+    picture: recipe_pictures.RecipePicture
+
+
+class RecipeList(TypedDict):
+    recipes: list[ListedRecipe]
+
+
 def install(app, authenticate, engine):
     @app.post("/api/ingredients/interpret")
     def ingredient_preview(payload: IngredientPreview, actor=Depends(authenticate)):
         return read_line(payload.text).model_copy(update={"source_text": payload.text}).model_dump()
 
-    @app.get("/api/recipes")
+    @app.get("/api/recipes", responses={200: {"model": RecipeList}})
     def list_recipes(include_archived: bool = False, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             rows = execute(connection, """WITH RECURSIVE family(id, root) AS (
@@ -38,7 +56,7 @@ def install(app, authenticate, engine):
                              "family_title": titles[row["family_id"]], "picture": pictures[row["id"]]}
                             for row in rows if include_archived or not row["archived"]]}
 
-    @app.get("/api/recipe-summaries")
+    @app.get("/api/recipe-summaries", responses={200: {"model": recipe_summaries.SummaryList}})
     def list_summaries(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"recipes": recipe_summaries.read_all(connection, actor)}

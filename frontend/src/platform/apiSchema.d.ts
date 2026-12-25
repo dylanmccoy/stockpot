@@ -3788,6 +3788,45 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** CapturedImport */
+        CapturedImport: {
+            /** Document */
+            document: {
+                [key: string]: unknown;
+            };
+            /** Doubts */
+            doubts: {
+                [key: string]: unknown;
+            }[];
+            /** Draft Id */
+            draft_id: string;
+            /** Evidence */
+            evidence: {
+                [key: string]: unknown;
+            };
+            /** Id */
+            id: string;
+            /** Original Document */
+            original_document: {
+                [key: string]: unknown;
+            };
+            /** Original Revision */
+            original_revision: string;
+            /** Recipe Id */
+            recipe_id: string | null;
+            /** Recipe Removed */
+            recipe_removed: boolean;
+            /** Review Reasons */
+            review_reasons: string[];
+            source: components["schemas"]["ImportSource"];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved";
+            /** Unmatched Food Count */
+            unmatched_food_count?: number;
+        };
         /** CaseSelection */
         CaseSelection: {
             /** Case Ids */
@@ -4189,6 +4228,21 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** DrawnDish */
+        DrawnDish: {
+            /**
+             * Color
+             * @enum {string}
+             */
+            color: "white" | "cream" | "yellow" | "golden" | "orange" | "red" | "pink" | "purple" | "green" | "brown" | "dark_brown" | "black";
+            /**
+             * Dish Type
+             * @enum {string}
+             */
+            dish_type: "soup" | "stew" | "curry" | "stir_fry" | "salad" | "pasta" | "noodles" | "rice" | "bowl" | "plate" | "roast" | "casserole" | "skewers" | "sandwich" | "burger" | "taco" | "wrap" | "pizza" | "dumplings" | "eggs" | "vegetables" | "pie" | "bread" | "flatbread" | "pancakes" | "muffins" | "cake" | "cookies" | "bars" | "pudding" | "ice_cream" | "porridge" | "dip" | "sauce" | "jar" | "drink";
+            /** Ingredients */
+            ingredients: ("beef" | "pork" | "chicken" | "bacon" | "sausage" | "fish" | "salmon" | "shrimp" | "shellfish" | "tofu" | "egg" | "tomato" | "onion" | "scallion" | "garlic" | "carrot" | "potato" | "sweet_potato" | "squash" | "beet" | "bell_pepper" | "chili" | "cucumber" | "zucchini" | "eggplant" | "broccoli" | "cauliflower" | "cabbage" | "leafy_greens" | "asparagus" | "celery" | "radish" | "mushroom" | "corn" | "peas" | "green_beans" | "beans" | "chickpeas" | "lentils" | "avocado" | "olives" | "rice" | "pasta" | "noodles" | "bread" | "cheese" | "cream" | "butter" | "apple" | "banana" | "orange" | "lemon" | "lime" | "strawberry" | "blueberry" | "raspberry" | "cherry" | "peach" | "pear" | "pineapple" | "mango" | "grapes" | "coconut" | "raisins" | "herbs" | "seeds" | "nuts" | "chocolate" | "syrup")[];
+        };
         /** Engineering */
         Engineering: {
             /** Actions */
@@ -4402,6 +4456,75 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** ImportLink */
+        ImportLink: {
+            /** Cancelling */
+            cancelling: boolean;
+            /** Done */
+            done: boolean;
+            /**
+             * Doubt Count
+             * @description Null while nobody counted yet, which is not 0.
+             */
+            doubt_count: number | null;
+            /** Fallback */
+            fallback: "paste" | null;
+            /** Import Id */
+            import_id: string | null;
+            /** Job Id */
+            job_id: string;
+            /** Link Id */
+            link_id: string;
+            /** Matches */
+            matches: components["schemas"]["LinkMatch"][];
+            /** Matches Truncated */
+            matches_truncated: boolean;
+            /** Problem */
+            problem: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Recipe Id */
+            recipe_id: string | null;
+            /** Retries Left */
+            retries_left: number;
+            /** Review Reasons */
+            review_reasons: string[] | null;
+            /** Site */
+            site: string | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "waiting" | "reading" | "question" | "failed" | "ready_to_check" | "saved";
+            /** Started At */
+            started_at: string;
+            /** State */
+            state: string;
+            /** Title */
+            title: string | null;
+        };
+        /** ImportList */
+        ImportList: {
+            /** Imports */
+            imports: components["schemas"]["ListedImport"][];
+        };
+        /** ImportSource */
+        ImportSource: {
+            /** Captured At */
+            captured_at: string;
+            /** Digest */
+            digest: string;
+            /** Encoding */
+            encoding: string;
+            /** Media Type */
+            media_type: string;
+            /** Method */
+            method: string;
+            /** Origin */
+            origin: string | null;
+            /** Source Id */
+            source_id: string;
         };
         /** IngredientPreview */
         IngredientPreview: {
@@ -4618,6 +4741,32 @@ export interface components {
             /** Unit */
             unit: string | null;
         };
+        /** LinePlace */
+        LinePlace: {
+            /** Ingredient Id */
+            ingredient_id: string | null;
+            /** Path */
+            path: string[];
+        };
+        /** LinkList */
+        LinkList: {
+            /** Links */
+            links: components["schemas"]["ImportLink"][];
+        };
+        /** LinkMatch */
+        LinkMatch: {
+            /** Id */
+            id: string;
+            /** Recipe Id */
+            recipe_id: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved" | "rejected";
+            /** Title */
+            title: string;
+        };
         /**
          * LinkQuestion
          * @description The parts of a use that decide its flags. A whole use may be sent.
@@ -4636,6 +4785,49 @@ export interface components {
              * @default
              */
             unit?: string;
+        };
+        /** ListedImport */
+        ListedImport: {
+            /** Id */
+            id: string;
+            /**
+             * Refresh Of
+             * @description The recipe that a refresh or a regeneration is about.
+             */
+            refresh_of: string | null;
+            /** Source Id */
+            source_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "review" | "approved" | "rejected";
+            /** Title */
+            title: string;
+        };
+        /** ListedRecipe */
+        ListedRecipe: {
+            /** Archived */
+            archived: boolean;
+            /** Family Id */
+            family_id: string;
+            /** Family Title */
+            family_title: string;
+            /** Id */
+            id: string;
+            /** Number */
+            number: number;
+            /** Outputs */
+            outputs: {
+                [key: string]: unknown;
+            }[];
+            picture: components["schemas"]["RecipePicture"];
+            /** Revision Id */
+            revision_id: string;
+            /** Source Revision Id */
+            source_revision_id: string | null;
+            /** Title */
+            title: string;
         };
         /**
          * LiveRequest
@@ -4683,6 +4875,15 @@ export interface components {
             draft_id: string;
             /** Operation Id */
             operation_id: string;
+        };
+        /** MissingFood */
+        MissingFood: {
+            /** Food Id */
+            food_id: string;
+            /** Lines */
+            lines: components["schemas"]["LinePlace"][];
+            /** Name */
+            name: string;
         };
         /** Move */
         Move: {
@@ -5052,6 +5253,11 @@ export interface components {
                 [key: string]: components["schemas"]["platform_app__plan_lines__Selection"];
             };
         };
+        /** RecipeList */
+        RecipeList: {
+            /** Recipes */
+            recipes: components["schemas"]["ListedRecipe"][];
+        };
         /**
          * RecipeOutput
          * @description What one batch of this recipe makes. No yield means the amount is unknown.
@@ -5064,6 +5270,28 @@ export interface components {
             /** Label */
             label: string;
             yield?: components["schemas"]["Measure"] | null;
+        };
+        /** RecipePhoto */
+        RecipePhoto: {
+            /** Height */
+            height: number;
+            /** Media Type */
+            media_type: string;
+            /** Origin */
+            origin: string | null;
+            /** Width */
+            width: number;
+        };
+        /** RecipePicture */
+        RecipePicture: {
+            drawing: components["schemas"]["DrawnDish"] | null;
+            /** Kind */
+            kind: ("photo" | "drawing") | null;
+            photo: components["schemas"]["RecipePhoto"] | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Version */
+            version: number;
         };
         /** RecipeViewWrite */
         RecipeViewWrite: {
@@ -5131,6 +5359,11 @@ export interface components {
             operation_id: string;
             /** Version */
             version: number;
+        };
+        /** RemovedLink */
+        RemovedLink: {
+            /** Removed Link Id */
+            removed_link_id: string;
         };
         /** Replay */
         Replay: {
@@ -5515,6 +5748,49 @@ export interface components {
             /** Target */
             target: string;
         };
+        /** SummarizedRecipe */
+        SummarizedRecipe: {
+            /** Clean Plates Count */
+            clean_plates_count: number;
+            /** Cooked Count */
+            cooked_count: number;
+            drawing: components["schemas"]["DrawnDish"] | null;
+            /** Food Count */
+            food_count: number;
+            /** Id */
+            id: string;
+            /** Last Cooked At */
+            last_cooked_at: string | null;
+            /** Last Rating */
+            last_rating: number | null;
+            /** Missing */
+            missing: components["schemas"]["MissingFood"][];
+            /** Missing Count */
+            missing_count: number;
+            picture: components["schemas"]["RecipePicture"];
+            /** Revision Id */
+            revision_id: string;
+            /** Servings */
+            servings: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "missing" | "unsure";
+            /** Title */
+            title: string;
+            /** Total Minutes */
+            total_minutes: number | null;
+            /** Unsure */
+            unsure: components["schemas"]["UnsureLine"][];
+            /** Unsure Count */
+            unsure_count: number;
+        };
+        /** SummaryList */
+        SummaryList: {
+            /** Recipes */
+            recipes: components["schemas"]["SummarizedRecipe"][];
+        };
         /** Temperature */
         Temperature: {
             /**
@@ -5577,6 +5853,25 @@ export interface components {
             save_when_clear?: boolean;
             /** Url */
             url: string;
+        };
+        /**
+         * UndoneImport
+         * @description What undo replies. It only documents, as in measurement_evidence.py.
+         */
+        UndoneImport: {
+            /** Deleted Import Id */
+            deleted_import_id: string;
+            /** Removed Recipe Id */
+            removed_recipe_id: string;
+            /** Source Deleted */
+            source_deleted: boolean;
+        };
+        /** UnsureLine */
+        UnsureLine: {
+            /** Lines */
+            lines: components["schemas"]["LinePlace"][];
+            /** Text */
+            text: string;
         };
         /** ValidationError */
         ValidationError: {
@@ -10360,7 +10655,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportList"];
                 };
             };
             /** @description Validation Error */
@@ -10395,7 +10690,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["CapturedImport"];
                 };
             };
             /** @description Validation Error */
@@ -10426,7 +10721,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["LinkList"];
                 };
             };
             /** @description Validation Error */
@@ -10461,7 +10756,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportLink"];
                 };
             };
             /** @description Validation Error */
@@ -10498,7 +10793,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportLink"];
                 };
             };
             /** @description Validation Error */
@@ -10535,7 +10830,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RemovedLink"];
                 };
             };
             /** @description Validation Error */
@@ -10572,7 +10867,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RemovedLink"];
                 };
             };
             /** @description Validation Error */
@@ -10609,7 +10904,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ImportLink"];
                 };
             };
             /** @description Validation Error */
@@ -11150,7 +11445,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["UndoneImport"];
                 };
             };
             /** @description Validation Error */
@@ -13205,7 +13500,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SummaryList"];
                 };
             };
             /** @description Validation Error */
@@ -13273,7 +13568,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["RecipeList"];
                 };
             };
             /** @description Validation Error */

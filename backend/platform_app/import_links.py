@@ -11,7 +11,7 @@ import hashlib
 import json
 from threading import Lock
 import time
-from typing import Literal
+from typing import Annotated, Literal, TypedDict
 from urllib.parse import urlsplit
 
 from fastapi import Depends, HTTPException
@@ -60,31 +60,69 @@ class Answer(Action):
     decision: Literal["recheck", "copy"]
 
 
+# What the routes reply. These only document, as in measurement_evidence.py.
+class LinkMatch(TypedDict):
+    id: str
+    state: Literal["review", "approved", "rejected"]
+    recipe_id: str | None
+    title: str
+
+
+class ImportLink(TypedDict):
+    link_id: str
+    stage: Literal["waiting", "reading", "question", "failed", "ready_to_check", "saved"]
+    started_at: str
+    site: str | None
+    title: str | None
+    job_id: str
+    state: str
+    done: bool
+    cancelling: bool
+    problem: str | None
+    reason: str | None
+    fallback: Literal["paste"] | None
+    retries_left: int
+    matches: list[LinkMatch]
+    matches_truncated: bool
+    import_id: str | None
+    recipe_id: str | None
+    doubt_count: Annotated[int | None, Field(description="Null while nobody counted yet, which is not 0.")]
+    review_reasons: list[str] | None
+
+
+class LinkList(TypedDict):
+    links: list[ImportLink]
+
+
+class RemovedLink(TypedDict):
+    removed_link_id: str
+
+
 def install(app, authenticate, engine, inference, clock, fetch):
     """Register before `GET /api/imports/{import_id}`, which would take the list's address for an import."""
     links = app.state.import_links = Links(engine, inference, clock, fetch)
 
-    @app.post("/api/imports/links", status_code=202)
+    @app.post("/api/imports/links", status_code=202, responses={202: {"model": ImportLink}})
     def paste_link(payload: Paste, actor=Depends(authenticate)):
         return links.paste(actor, payload)
 
-    @app.get("/api/imports/links")
+    @app.get("/api/imports/links", responses={200: {"model": LinkList}})
     def list_links(actor=Depends(authenticate)):
         return {"links": links.listed(actor)}
 
-    @app.post("/api/imports/links/{link_id}/answer", status_code=202)
+    @app.post("/api/imports/links/{link_id}/answer", status_code=202, responses={202: {"model": ImportLink}})
     def answer_link(link_id: str, payload: Answer, actor=Depends(authenticate)):
         return links.again(actor, link_id, payload, "answer")
 
-    @app.post("/api/imports/links/{link_id}/retry", status_code=202)
+    @app.post("/api/imports/links/{link_id}/retry", status_code=202, responses={202: {"model": ImportLink}})
     def retry_link(link_id: str, payload: Action, actor=Depends(authenticate)):
         return links.again(actor, link_id, payload, "retry")
 
-    @app.post("/api/imports/links/{link_id}/cancel")
+    @app.post("/api/imports/links/{link_id}/cancel", responses={200: {"model": RemovedLink}})
     def cancel_link(link_id: str, payload: Action, actor=Depends(authenticate)):
         return links.remove(actor, link_id, payload, "cancel")
 
-    @app.post("/api/imports/links/{link_id}/dismiss")
+    @app.post("/api/imports/links/{link_id}/dismiss", responses={200: {"model": RemovedLink}})
     def dismiss_link(link_id: str, payload: Action, actor=Depends(authenticate)):
         return links.remove(actor, link_id, payload, "dismiss")
 
