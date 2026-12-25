@@ -71,10 +71,11 @@ def read(connection, actor, today, time_zone):
             if session in under_way:
                 snapshot, recorded = under_way[session]
                 rest = cook_remainder.Remainder(household, snapshot, recorded, plan["recipe_id"])
-                alone, begun = _Needed(household).add(plan, rest.steps()), rest.begun
+                alone, begun = _Needed(household).add(plan, rest.steps(), rest.portions), rest.begun
                 # Two plans can share a cook. It takes each part once, for the first of them.
                 before = counted.setdefault(session, set())
-                needed.add(plan, cook_remainder.Remainder(household, snapshot, recorded | before, plan["recipe_id"]).steps())
+                further = cook_remainder.Remainder(household, snapshot, recorded | before, plan["recipe_id"])
+                needed.add(plan, further.steps(), further.portions)
                 before |= rest.scopes
             else:
                 steps = [partial(meal_plan.work_out, dishes=_to_cook(household, inclusion, plan, saved.get(plan["meal_id"])))]
@@ -85,7 +86,7 @@ def read(connection, actor, today, time_zone):
             problem = code if code in PROBLEMS else "cannot_calculate"
             week.append({**shown, **_nothing(NOT_WORKED_OUT), "problem": problem, "reason": PROBLEMS[problem]})
             continue
-        week.append({**shown, **_lacks(alone, remarks, foods.names, begun=begun, single=plan["recipe_id"] is not None)})
+        week.append({**shown, **_lacks(*alone, remarks, foods.names, begun=begun, single=plan["recipe_id"] is not None)})
     offered = partial(filter, lambda food_id: not listed(foods.names[food_id], food_id))
     one_short = recipe_summaries.missing_one_food(household, inclusion, remarks)
     return {"buy_soon": [foods.entry(food_id, needed, *why) for food_id, why in _soon(foods, needed, offered)],
@@ -144,7 +145,7 @@ def _nothing(status):
             "problem": None, "reason": None}
 
 
-def _lacks(plans, remarks, names, begun, single):
+def _lacks(plans, portions, remarks, names, begun, single):
     """What one plan lacks. The dishes of a meal count each food once."""
     found = recipe_summaries.Checked()
     for plan, dish in ((plan, dish) for plan in plans for dish in plan["dishes"]):
@@ -153,7 +154,7 @@ def _lacks(plans, remarks, names, begun, single):
         if not checked and not single and not dish.get("asks_more"):
             checked.doubt((dish["dish_id"],), dish["title"], [])
         found.join(checked)
-    for portion, sort in (each for plan in plans for each in plan.get("portions", ())):
+    for portion, sort in portions:
         if sort == UNSURE:
             found.doubt((portion.food_id, portion.name), portion.name, [])
         elif sort == MISSING:
@@ -196,9 +197,14 @@ class _Needed:
     def __init__(self, household):
         self.household, self.taken, self.foods = household, {}, {}
 
-    def add(self, plan, steps):
-        """Take what a plan needs, one step after the other, and return each as it was worked out."""
-        return [self._add(plan, step(self.household.with_stock(self.household.stocked.less(self.taken)))) for step in steps]
+    def add(self, plan, steps, portions=()):
+        """Take what a plan needs: first the portions that were set aside, then one step after the other.
+
+        Returns each step as it was worked out, and each portion with how it stands once the whole plan has taken its share.
+        """
+        given = [(portion, self._set_aside(plan, portion)) for portion in portions]
+        worked_out = [self._add(plan, step(self.household.with_stock(self.household.stocked.less(self.taken)))) for step in steps]
+        return worked_out, [(portion, self._standing(plan, portion, amount)) for portion, amount in given]
 
     def _add(self, plan, worked_out):
         self._prepared(plan, worked_out)
@@ -212,7 +218,7 @@ class _Needed:
                     found.missed_by = found.missed_by or plan
                     found.ask(plan)
                 found.unsure |= need.sort == UNSURE
-        return {**worked_out, "portions": [(portion, self._portion(plan, portion)) for portion in worked_out.get("portions", ())]}
+        return worked_out
 
     def _of(self, food_id):
         return self.foods.setdefault(food_id, _Need())
@@ -227,24 +233,28 @@ class _Needed:
             self._of(place.food_id).taken_by = plan
         return amount
 
-    def _portion(self, plan, portion):
-        """Take a portion that was set aside from its own balance, as recording does, and say how that stands."""
+    def _set_aside(self, plan, portion):
+        """Take a portion from its own balance, as recording does. Returns what that gave."""
+        if not portion.place:
+            return F()
+        self._of(portion.food_id).ask(plan, portion.place.unit, portion.amount)
+        return self._take(plan, portion.place, portion.amount)
+
+    def _standing(self, plan, portion, given):
+        """Whether there was enough of a portion."""
         if not portion.food_id:
             return UNSURE
         found = self._of(portion.food_id)
+        rows = {stock_check.balance_key(row): row for row in self.household.stocked.balances.get(portion.food_id, ()) if row["unit"] != "presence"}
         if not portion.place:
             found.ask(plan)
-            found.unsure = True
-            return UNSURE
-        found.ask(plan, portion.place.unit, portion.amount)
-        rows = {stock_check.balance_key(row): row for row in self.household.stocked.balances.get(portion.food_id, ()) if row["unit"] != "presence"}
-        if self._take(plan, portion.place, portion.amount) >= portion.amount:
+        elif given >= portion.amount:
             if not rows[portion.place]["stale"]:
                 return HAD
         elif not any(row["stale"] or F(row["value"]) > self.taken.get(place, F()) for place, row in rows.items()):
             found.missed_by = found.missed_by or plan
             return MISSING
-        # There is some, in a balance that needs a count or in another size or form, which this cook cannot take.
+        # Nobody can tell its amount, or there is some in a balance that needs a count or in another size or form.
         found.unsure = True
         return UNSURE
 

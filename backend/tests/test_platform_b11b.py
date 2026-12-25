@@ -1423,8 +1423,13 @@ def links_below(recipes, made, above=()):
         yield from links_below(recipes, below, (*above, each["id"]))
 
 
+def grams(amount, unit, estimated=False):
+    """A jar holds 40 g."""
+    return Fraction(amount) * (40 if unit == "jar" else 1)
+
+
 # Each case has a household of its own and many saves, so it tries fewer than usual.
-@settings(max_examples=60, deadline=None)
+@settings(max_examples=40, deadline=None)
 @given(draw=st.randoms(use_true_random=False))
 def test_a_started_cook_needs_what_a_cook_review_would_take(tmp_path_factory, draw):
     """Any dinner with linked recipes and lines of two foods, any choices and stock, any parts recorded, and stock counted again after Start."""
@@ -1451,6 +1456,8 @@ def test_a_started_cook_needs_what_a_cook_review_would_take(tmp_path_factory, dr
         for food in kept.values():
             if draw.random() < 0.7:
                 count(alice, food, draw.choice(["15", "40", "90", "400"]))
+            if draw.random() < 0.4:
+                count(alice, food, draw.choice(["1", "3"]), "jar", basis="40 g")
         # Bread keeps the plan open when all else is recorded.
         session, dish_ids, batches = started(alice, *dishes, (cook(alice, "Bread", line("1 g salt", choice("salt", SALT, "1"))), "1"))
         everything = [*dish_ids, *(scope for made in batches.values() for scope in made)]
@@ -1461,17 +1468,20 @@ def test_a_started_cook_needs_what_a_cook_review_would_take(tmp_path_factory, dr
             if draw.random() < 0.4:
                 change(alice, food, "recalibrate", draw.choice(["0", "30", "200"]), "g", reason="Counted again")
 
-        expected = defaultdict(Fraction)
+        expected, taken = defaultdict(Fraction), defaultdict(Fraction)
         for scope in review(alice, session, *(each for each in everything if each not in recorded),
                             operation="look", version=2 if recorded else 1)["scopes"]:
             for each in scope["lines"]:
-                expected[each["food"].casefold()] += Fraction(each["requested"])
+                expected[each["food"].casefold()] += grams(each["requested"], each["unit"])
+                taken[each["food"].casefold()] += grams(each["actual"], each["unit"])
         # A food that is out is named too when nothing needs it.
-        needed = {each["food"]["name"].casefold(): sum(Fraction(amount["amount"]) for amount in each["needed"])
+        needed = {each["food"]["name"].casefold(): sum(grams(**amount) for amount in each["needed"])
                   for each in read(alice)["buy_soon"] if each["needed"]}
-    # Food that lasts beyond the week is not named, and salt is in no unit that anyone counts.
+        held = {food["name"].casefold(): sum(grams(row["value"], row["unit"]) for row in food["balances"] if row["unit"] != "presence")
+                for food in alice.get("/api/stock", params={"view": "all"}).json()["foods"]}
+    # There is some left of a food that is not named. Nobody counts salt.
     left_out = {food for food, amount in expected.items() if amount and food not in needed}
-    assert left_out <= {"salt", "butter", "olive oil", *(name.casefold() for name in kept)}
+    assert not {food for food in left_out - {"salt"} if held[food] <= taken[food]}
     assert {food: amount for food, amount in needed.items() if food != "salt"} == {
         food: amount for food, amount in expected.items() if amount and food not in left_out | {"salt"}}
 
@@ -1564,7 +1574,9 @@ def test_two_plans_of_one_cook_need_its_food_once(platform):
     for key, made, day in (("pasta", pasta, FRIDAY), ("dinner", dinner, SATURDAY)):
         link(alice, planned(alice, made, day), key=key, session=session["id"])
     assert soon(alice) == [("Egg", "used_up", FRIDAY), ("Butter", "short", SATURDAY)]
-    assert entry_of(alice, EGG)["needed"] == [{"amount": "1", "unit": "unit", "estimated": False}]
+    egg = entry_of(alice, EGG)
+    assert egg["needed"] == [{"amount": "1", "unit": "unit", "estimated": False}]
+    assert [each["title"] for each in egg["planned_meals"]] == ["Pasta"]
     assert week(alice) == [("Pasta", "ready", [], []), ("Dinner", "missing", ["Butter"], [])]
 
 
@@ -1581,6 +1593,48 @@ def test_a_portion_comes_only_from_where_it_was_set_aside(platform):
     assert (week(alice), soon(alice)) == ([("Pasta", "unsure", [], ["Red sauce"])], [])
     change(alice, food, "recalibrate", "0", "jar", basis="100 g", reason="Eaten")
     assert (week(alice), soon(alice)) == ([("Pasta", "missing", ["Red sauce"], [])], [("Red sauce", "short", FRIDAY)])
+
+
+@pytest.mark.parametrize("eaten", [("60", "g", ""), ("1", "jar", "40 g")])
+def test_portions_of_one_food_are_judged_together(platform, eaten):
+    """The cook set 60 g and a 40 g jar aside. What one portion takes is not left for the other."""
+    alice = platform.register()
+    food = prepared_food(alice)
+    count(alice, food, "60")
+    count(alice, food, "1", "jar", basis="40 g")
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{**PART[0], "food_id": food}])
+    as_started(alice, cook(alice, "Pasta", components=[use(sauce, "100")]))
+    assert (week(alice), soon(alice)) == ([("Pasta", "ready", [], [])], [("Red sauce", "used_up", FRIDAY)])
+    amount, unit, basis = eaten
+    change(alice, food, "remove", amount, unit, basis=basis)
+    assert (week(alice), soon(alice)) == ([("Pasta", "missing", ["Red sauce"], [])], [("Red sauce", "short", FRIDAY)])
+
+
+def test_two_started_cooks_that_set_the_same_sauce_aside_run_short(platform):
+    alice = platform.register()
+    food = prepared_food(alice)
+    count(alice, food, "60")
+    count(alice, food, "1", "jar", basis="40 g")
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{**PART[0], "food_id": food}])
+    as_started(alice, cook(alice, "Pizza", components=[use(sauce, "30")]), THURSDAY, key="pizza")
+    as_started(alice, cook(alice, "Pasta", components=[use(sauce, "100")]), key="pasta")
+    assert week(alice) == [("Pizza", "ready", [], []), ("Pasta", "ready", [], [])]
+    assert soon(alice) == [("Red sauce", "short", FRIDAY)]
+
+
+def test_two_cooks_started_with_the_same_sauce_lack_it(platform):
+    """Each set the 100 g aside and planned to make none, so sauce is missing, and no butter."""
+    alice = platform.register()
+    food = prepared_food(alice)
+    count(alice, food, "100")
+    count(alice, BUTTER, "0")
+    sauce = cook(alice, "Sauce", butter("50"), outputs=[{**PART[0], "food_id": food}])
+    for name, day in (("Pizza", THURSDAY), ("Pasta", FRIDAY)):
+        as_started(alice, cook(alice, name, components=[use(sauce, "100")]), day, key=f"start {name}")
+    assert [each for each in soon(alice) if each[0] == "Red sauce"] == [("Red sauce", "short", FRIDAY)]
+    assert entry_of(alice, food)["needed"] == [{"amount": "200", "unit": "g", "estimated": False}]
+    # Butter is out, and nothing needs it.
+    assert entry_of(alice, BUTTER)["needed"] == []
 
 
 def test_a_portion_that_was_always_there_can_run_out(platform):

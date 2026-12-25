@@ -34,13 +34,16 @@ def under_way(household, identities):
 
 
 class Remainder:
-    """The parts of a cook that are not recorded. `recipe_id` leaves out the dishes of other recipes."""
+    """The parts of a cook that are not recorded. `recipe_id` leaves out the dishes of other recipes.
+
+    `portions` were set aside and take their stock before the `steps`, as when a cook records.
+    """
 
     def __init__(self, household, snapshot, recorded, recipe_id=None):
         self.redirects, self.recorded = household.redirects, recorded
         self.snapshot = {**snapshot, "dishes": [dish for dish in snapshot["dishes"] if recipe_id in (None, dish["recipe_id"])]}
-        self.parts = {dish["dish_id"]: {*meal_deductions.parts_of(dish)} for dish in self.snapshot["dishes"]}
-        everything = {scope for parts in self.parts.values() for scope in parts}
+        self.scopes_of = {dish["dish_id"]: {*meal_deductions.parts_of(dish)} for dish in self.snapshot["dishes"]}
+        everything = {scope for parts in self.scopes_of.values() for scope in parts}
         self.begun, self.scopes = not recorded.isdisjoint(everything), everything - recorded
         self.portions, self.lines, self.asking = [], {}, set()
         for dish in self.snapshot["dishes"]:
@@ -65,23 +68,20 @@ class Remainder:
             self.lines[place] = self.lines.get(place, 0) + Fraction(line.view["requested"])
 
     def steps(self):
-        """The rest of the cook as functions that work it out for a household, in the order they take stock.
-
-        What was set aside goes first, as when a cook records, and what has no place in stock last.
-        """
-        return [lambda now: {**_NOTHING, "portions": self.portions}, self._open_parts, *([self._other_lines] if self.lines else [])]
+        """The rest of the cook as functions that work it out for a household. What has no place in stock comes last."""
+        return [self._open_parts, *([self._other_lines] if self.lines else [])]
 
     def _open_parts(self, household):
         """The dishes and batches that are open, as `meal_plan.work_out` returns them."""
         scope_of = {scope: {"dish_id": dish_id, "batch_id": None if scope == dish_id else scope}
-                    for dish_id, scopes in self.parts.items() for scope in scopes}
+                    for dish_id, scopes in self.scopes_of.items() for scope in scopes}
         parts = {scope: stock_check.Part(part["document"], {"requirements": [
             {**line, "source_choice": food_redirects.live_choice(self.redirects, line["source_choice"])} for _, line in lines],
             "unresolved": []}, scope_of[scope], settled=True) for scope, part, lines in meal_deductions.pinned(self.snapshot, self.scopes)}
         _, checked = stock_check.allocate_parts(household.stocked, [*parts.values()])
-        views = [self._view(dish, parts) for dish in self.snapshot["dishes"] if self.parts[dish["dish_id"]] & self.scopes]
+        views = [self._view(dish, parts) for dish in self.snapshot["dishes"] if self.scopes_of[dish["dish_id"]] & self.scopes]
         links = {(dish["dish_id"], tuple(use["path"])) for dish in views for use in dish["uses"]}
-        return {**_NOTHING, "expansion": self.snapshot["expansion"], "dishes": views, "rows": checked["rows"], "warnings": [
+        return {"expansion": self.snapshot["expansion"], "dishes": views, "rows": checked["rows"], "needs": [], "suggestions": [], "warnings": [
             warning for warning in self.snapshot["warnings"] if (
                 (warning["dish_id"], tuple(warning["path"])) in links if "path" in warning
                 else (warning.get("batch_id") or warning["dish_id"]) in self.scopes)]}
@@ -99,7 +99,7 @@ class Remainder:
                 "batches": [{**batch, **lines(scope)} for scope, batch in meal_deductions.batches_of(dish).items() if scope in self.scopes],
                 "uses": [{**use, "supply": {**use["supply"], "stored": "0", "bought": "0", "shares": []}} for use in waiting],
                 # Whether it asks for something beside this, or did.
-                "asks_more": dish_id in self.asking or not self.recorded.isdisjoint(self.parts[dish_id])}
+                "asks_more": dish_id in self.asking or not self.recorded.isdisjoint(self.scopes_of[dish_id])}
 
     def _other_lines(self, household):
         """The prepared foods without a place in stock, worked out like the lines of a recipe."""
@@ -113,6 +113,3 @@ class Remainder:
         document = {"title": "Portions", "ingredients": ingredients}
         dish = meals.Dish(id="portions", recipe_id="portions", revision_id="portions", selections=selections)
         return meal_plan.work_out(household, [meal_plan.OpenDish(dish, document, "1", *cook_plan.plan_lines_for(None, document, "1", selections))])
-
-
-_NOTHING = {"expansion": {"complete": True, "problem": None}, "dishes": [], "rows": [], "warnings": [], "needs": [], "suggestions": []}
