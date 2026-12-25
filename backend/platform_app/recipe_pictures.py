@@ -6,7 +6,7 @@ stored and the app draws the dish itself.
 from datetime import datetime, timezone
 import hashlib
 import json
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 import zlib
 
 from fastapi import Depends, Header, HTTPException, Request
@@ -66,6 +66,28 @@ class Drawing(StrictModel):
 class Clear(StrictModel):
     operation_id: str = Field(min_length=1, max_length=128)
     version: int = Field(ge=1)
+
+
+# What the routes reply. These only document, as in measurement_evidence.py.
+class DrawnDish(TypedDict):
+    dish_type: DishType
+    color: Color
+    ingredients: list[Ingredient]
+
+
+class RecipePhoto(TypedDict):
+    media_type: str
+    width: int
+    height: int
+    origin: str | None
+
+
+class RecipePicture(TypedDict):
+    kind: Literal["photo", "drawing"] | None
+    version: int
+    updated_at: str | None
+    photo: RecipePhoto | None
+    drawing: DrawnDish | None
 
 
 def _view(row):

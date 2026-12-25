@@ -6,8 +6,10 @@ and 300 of them take as many queries as three. `shortages` judges each line as s
 from dataclasses import dataclass, field
 from fractions import Fraction as F
 import json
+from typing import Annotated, Literal, TypedDict
 
 from fastapi import HTTPException
+from pydantic import Field
 
 from platform_app import (component_batches, cook_plan, food_redirects, line_remarks, meal_plan, meals, preferences,
                           recipe_drawings, recipe_facts, recipe_pictures)
@@ -19,6 +21,52 @@ from platform_app.shortages import HAD, LOW, MISSING, needs
 READY, UNSURE = "ready", "unsure"
 CLEAN_PLATES = 5  # The rating a cook gives when everything was eaten.
 NEVER = {"cooked_count": 0, "last_cooked_at": None, "last_rating": None, "clean_plates_count": 0, "last_note": None}
+
+
+# What the routes reply. These only document, as in measurement_evidence.py.
+class LinePlace(TypedDict):
+    path: list[str]
+    ingredient_id: str | None
+
+
+class MissingFood(TypedDict):
+    food_id: str
+    name: str
+    lines: list[LinePlace]
+
+
+class UnsureLine(TypedDict):
+    text: str
+    lines: list[LinePlace]
+    remarks: Annotated[list[str], Field(description="Words of the line that nobody could read. Adding leaves them off the list.")]
+
+
+class SummarizedRecipe(TypedDict):
+    id: str
+    revision_id: str
+    title: str
+    servings: int | None
+    total_minutes: int | None
+    picture: recipe_pictures.RecipePicture
+    drawing: recipe_pictures.DrawnDish | None
+    cooked_count: int
+    last_cooked_at: str | None
+    last_rating: int | None
+    clean_plates_count: int
+    status: Literal["ready", "missing", "unsure"]
+    food_count: int
+    missing_count: int
+    unsure_count: int
+    missing: list[MissingFood]
+    unsure: list[UnsureLine]
+
+
+class ScaledSummary(SummarizedRecipe):
+    scale: str
+
+
+class SummaryList(TypedDict):
+    recipes: list[SummarizedRecipe]
 
 
 def read_all(connection, actor):
@@ -118,14 +166,16 @@ class _Checked:
     missing: dict = field(default_factory=dict)  # The places of each food.
     # The foods that lines with a missing one asked for. Another line can have some of the same food.
     asked: set = field(default_factory=set)
-    unsure: dict = field(default_factory=dict)  # The text and places of each line or link.
+    # The text and places of each line or link, with the words of it that nobody could read.
+    unsure: dict = field(default_factory=dict)
 
     def lack(self, food_id, asked, places):
         self.missing.setdefault(food_id, []).extend(place for place in places if place not in self.missing.get(food_id, ()))
         self.asked |= {food_id, asked}
 
-    def doubt(self, thing, text, places):
-        entry = self.unsure.setdefault(thing, {"text": text, "lines": []})
+    def doubt(self, thing, text, places, remarks=()):
+        entry = self.unsure.setdefault(thing, {"text": text, "lines": [], "remarks": []})
+        entry["remarks"] += [words for words in remarks if words not in entry["remarks"]]
         entry["lines"] += [place for place in places if place not in entry["lines"]]
 
     def shown(self, names):
@@ -170,10 +220,10 @@ def _judge(plan, remarks):
     batch_at = {tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}
     lines = {name: {line["id"]: line for line in source["document"]["ingredients"]} for name, source in sources.items()}
 
-    def doubt_line(batch_id, ingredient_id):
+    def doubt_line(batch_id, ingredient_id, unread=()):
         source = sources[batch_id]
         found.doubt((source["recipe_id"], ingredient_id), lines[batch_id][ingredient_id]["text"],
-                    [_place(path, ingredient_id) for path in source.get("paths", [[]])])
+                    [_place(path, ingredient_id) for path in source.get("paths", [[]])], unread)
 
     if plan["expansion"]["problem"]:
         _doubt_links(found, dish["document"])
@@ -205,7 +255,7 @@ def _judge(plan, remarks):
             line = lines[warning["batch_id"]][warning["ingredient_id"]]
             wanted = remarks.read(warning["fragments"], own.keys(), _amount(line, own))
             if wanted == line_remarks.UNKNOWN or wanted == line_remarks.FURTHER and "quantity" in own.values():
-                doubt_line(warning["batch_id"], warning["ingredient_id"])
+                doubt_line(warning["batch_id"], warning["ingredient_id"], warning["fragments"])
     for use in dish["uses"]:
         if F(use["supply"]["stored"]):
             found.had.add(use["supply"]["food"]["id"])

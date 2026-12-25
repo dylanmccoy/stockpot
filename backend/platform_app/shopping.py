@@ -20,7 +20,7 @@ about it. `shopping_purchases` buys items and undoes that.
 """
 from datetime import datetime, timezone
 import json
-from typing import Annotated, Literal, get_args
+from typing import Annotated, Any, Literal, TypedDict, get_args
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -130,6 +130,41 @@ def read(c, actor):
     still = _rows(c, household, "i.received_at IS NULL ORDER BY i.added_at,i.rowid")
     bought = _rows(c, household, "i.received_at IS NOT NULL ORDER BY i.received_at DESC,i.rowid DESC LIMIT :limit", limit=BOUGHT_LIMIT + 1)
     return {"items": _show(c, household, still), **capped("bought_items", _show(c, household, bought), BOUGHT_LIMIT)}
+
+
+class ListedFood(TypedDict):
+    id: str
+    name: str
+    category: dict[str, Any] | None
+
+
+class ListedItem(TypedDict):
+    """One item as every route shows it. It only documents, as in measurement_evidence.py."""
+    id: str
+    version: int
+    name: str
+    food: ListedFood | None
+    amount: str | None
+    unit: str | None
+    state: str | None
+    basis: str | None
+    package_size: str | None
+    packages: int | None
+    amount_edited: bool
+    food_edited: bool
+    uncertain: bool
+    optional: bool
+    recipe: dict[str, Any] | None
+    added_from: str
+    added_by: str
+    added_at: str
+    ticked_by: str | None
+    ticked_at: str | None
+    received_purchase_id: str | None
+    received_by: str | None
+    received_at: str | None
+    received_amount: str | None
+    received_unit: str | None
 
 
 def items(c, actor, identities):

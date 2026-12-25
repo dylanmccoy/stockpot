@@ -270,7 +270,7 @@ def test_missing_foods_are_named_and_counted(platform):
     lines = [each["id"] for each in made["document"]["ingredients"]]
     assert shown["missing"] == [{"food_id": BUTTER, "name": "Butter", "lines": [
         {"path": [], "ingredient_id": lines[1]}, {"path": [], "ingredient_id": lines[2]}]}]
-    assert shown["unsure"] == [{"text": "2 glugs milk", "lines": [{"path": [], "ingredient_id": lines[3]}]}]
+    assert shown["unsure"] == [{"text": "2 glugs milk", "lines": [{"path": [], "ingredient_id": lines[3]}], "remarks": []}]
 
 
 def test_ready_needs_something_that_is_had(platform):
