@@ -141,7 +141,7 @@ const AS_WRITTEN = {
 };
 
 let saved: Document;
-function Editor({ initial }: { initial: Document }) {
+function Editor({ initial, wrong }: { initial: Document; wrong?: string }) {
   const [document, setDocument] = useState(initial);
   saved = document;
   return (
@@ -155,6 +155,8 @@ function Editor({ initial }: { initial: Document }) {
         document={document}
         recipeId="parent"
         onChange={setDocument}
+        withActions
+        wrong={wrong}
       />
     </form>
   );
@@ -361,11 +363,12 @@ test("asks only what decides a flag and clears a failure once a check succeeds",
   });
 });
 
-test("refuses a zero amount in the field before saving", async () => {
+test("marks a zero amount that a save refused, until it is corrected", async () => {
   const user = userEvent.setup();
   renderPanel(
     <Editor
       initial={{ ...parentDocument, components: [{ ...use, amount: "" }] }}
+      wrong="u"
     />,
   );
   const amount = screen.getByLabelText<HTMLInputElement>("Required amount");
@@ -380,7 +383,10 @@ test("refuses a zero amount in the field before saving", async () => {
   ] as const) {
     await user.clear(amount);
     await user.type(amount, value);
-    expect([value, amount.validity.patternMismatch]).toEqual([value, !valid]);
+    expect([value, amount.getAttribute("aria-invalid")]).toEqual([
+      value,
+      valid ? null : "true",
+    ]);
   }
 });
 
@@ -554,6 +560,8 @@ test("explains why there is nothing to link yet", async () => {
   request.mockImplementation(async () => ({ recipes: [] }));
   const user = userEvent.setup();
   renderPanel(<Editor initial={parentDocument} />);
+  // Closed, because there are none yet.
+  await user.click(screen.getByText("Outputs and linked recipes"));
   await user.click(screen.getByRole("button", { name: "Link a saved recipe" }));
   expect(
     await screen.findByText(
@@ -649,20 +657,6 @@ test.each([
     expect(screen.queryByText(label)).not.toBeInTheDocument();
   },
 );
-
-test("offers promoting a group beside linking a saved recipe", () => {
-  renderPanel(
-    <ComponentLinks
-      document={parentDocument}
-      onChange={() => {}}
-      promote={<button type="button">Promote a group</button>}
-    />,
-  );
-  const link = screen.getByRole("button", { name: "Link a saved recipe" });
-  expect(link.nextElementSibling).toBe(
-    screen.getByRole("button", { name: "Promote a group" }),
-  );
-});
 
 test("keeps an archived child's reviewed method readable from its parent", async () => {
   const user = userEvent.setup();

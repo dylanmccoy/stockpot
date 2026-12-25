@@ -1,0 +1,381 @@
+import {
+  prepareDraft,
+  reconcileDraftWithLatest,
+  RequestError,
+  type Document,
+  type Line,
+} from "../api";
+import { AMOUNT } from "../ComponentLinks";
+import { sameValue } from "../draftMerge";
+import type { Interpretation } from "../IngredientReview";
+import { withoutBlanks } from "../lineFood";
+import {
+  decidedWords,
+  mergeReading,
+  readingOf,
+  type ReadWords,
+} from "../lineReading";
+import { errorText } from "../usePanelRequest";
+import { faultsOf } from "./faults";
+
+type Reading = Interpretation | null;
+export type LineField = "ingredients" | "steps";
+/** Something a save has to tell about one line. */
+type Told = {
+  line: string;
+  /** `lost` names what went for good. `check` says that a line needs a look, and is found anew. */
+  kind: "lost" | "check";
+  words: string;
+};
+/** What the recipe editor keeps until it is saved. Only the first three are sent. */
+export type EditorDraft = {
+  document: Document;
+  reason: string;
+  /** This save leaves the diagram unfinished. Each press decides it anew. */
+  unfinished?: true;
+  /** Text in a paste box that was not inserted yet. */
+  pasted?: Partial<Record<LineField, string>>;
+  told?: Told[];
+  /** The readings that the last try to save put together, by line, and what the draft had instead. */
+  made?: Record<string, { was: Reading; reading: Reading }>;
+  /** Lines saved with a line break that the latest revision no longer has. */
+  whole?: string[];
+};
+
+/** Where Save found something that it cannot send. */
+export type Problem = {
+  at:
+    | "title"
+    | "servings"
+    | "total_minutes"
+    | { line: string; inDetails?: boolean }
+    | { paste: LineField }
+    /** An output or a linked recipe. */
+    | { entry: string };
+  words: string;
+};
+export class ProblemError extends Error {
+  constructor(readonly problem: Problem) {
+    super(problem.words);
+  }
+}
+
+export const LINES = { ingredients: 500, steps: 500 };
+const LETTERS = 4000;
+export const NAME = { ingredients: "Ingredient", steps: "Step" };
+
+/** A line with a name of its own from the start, so that it is found again wherever it goes. */
+export const newLine = (text: string, group?: string | null): Line => ({
+  id: "temp:" + crypto.randomUUID(),
+  text,
+  ...(group ? { group } : {}),
+});
+
+const lineOf = (saved: Document | null, field: LineField, id: string | null) =>
+  id ? saved?.[field].find((line) => line.id === id) : undefined;
+export const savedLine = lineOf;
+
+/** The rows of a text that say something. Text without a break stays exactly as it is. */
+export const rowsOf = (text: string) =>
+  text.split(/\r?\n/).filter((row) => row.trim());
+
+/** The lines that a save makes of one line. One saved with a line break stays one line. */
+export function rowsOfLine(
+  draft: Pick<EditorDraft, "whole">,
+  line: Line,
+  saved?: Line,
+) {
+  const whole =
+    /\n/.test(saved?.text ?? "") || !!draft.whole?.includes(line.id ?? "");
+  return whole && line.text.trim() ? [line.text] : rowsOf(line.text);
+}
+
+const graphNames = ({ engineering: graph }: Document) =>
+  new Set([
+    ...(graph?.totals ?? []).map((total) => total.ingredient_id),
+    ...(graph?.actions ?? []).flatMap((action) => [
+      action.step_id,
+      ...action.inputs
+        .filter((input) => input.source === "ingredient")
+        .map((input) => input.source_id),
+    ]),
+  ]);
+export { graphNames };
+
+/** A new line that says nothing. A save leaves it out. */
+const isBlank = (line: Line, isNew: boolean, inGraph: Set<string>) =>
+  isNew &&
+  !line.text.trim() &&
+  !line.group &&
+  !line.interpretation &&
+  !line.optional &&
+  !inGraph.has(line.id ?? "");
+
+const amount = new RegExp("^(?:" + AMOUNT + ")$");
+const FACTS = {
+  servings: [1000, "Servings is a whole number from 1 to 1,000."],
+  total_minutes: [
+    10_080,
+    "Total time is a whole number of minutes from 1 to 10,080.",
+  ],
+} as const;
+export const factWords = (field: keyof typeof FACTS) => FACTS[field][1];
+
+/** The first thing on the page that cannot be saved, from the top. */
+export function problemOf(
+  draft: EditorDraft,
+  saved: Document | null,
+): Problem | null {
+  const { document, pasted } = draft;
+  if (!document.title.trim())
+    return { at: "title", words: "Give the recipe a title." };
+  for (const field of ["servings", "total_minutes"] as const) {
+    const value = document[field] ?? null;
+    const [max, words] = FACTS[field];
+    if (
+      value !== null &&
+      !(Number.isInteger(value) && value > 0 && value <= max)
+    )
+      return { at: field, words };
+  }
+  const inGraph = graphNames(document);
+  for (const field of ["ingredients", "steps"] as const) {
+    const name = NAME[field];
+    let count = 0;
+    const tooLong = (row: string) => [...row].length > LETTERS;
+    const long = (row: string) =>
+      `“${row.slice(0, 40)}…” is too long. One line has at most 4,000 characters.`;
+    const tooMany = (n: number) =>
+      `A recipe has at most ${LINES[field]} ${field}, and this one would have ${n}.`;
+    const lines = document[field];
+    for (const [i, line] of lines.entries()) {
+      const before = lineOf(saved, field, line.id);
+      if (isBlank(line, !before, inGraph)) continue;
+      const rows = rowsOfLine(draft, line, before);
+      const at = { line: line.id ?? "" };
+      if (!rows.length)
+        return {
+          at,
+          words: `${name} ${i + 1} is empty. Write it or remove it.`,
+        };
+      const over = rows.find(tooLong);
+      if (over) return { at, words: long(over) };
+      count += rows.length;
+      const reading = line.interpretation;
+      if (reading && !sameValue(reading, before?.interpretation ?? null)) {
+        const [fault] = faultsOf(withoutBlanks(reading)).values();
+        if (fault)
+          return {
+            at: { ...at, inDetails: true },
+            words: `“${rows[0]}”: ${fault}`,
+          };
+      }
+    }
+    const rows = rowsOf(pasted?.[field] ?? "");
+    const over = rows.find(tooLong);
+    if (over) return { at: { paste: field }, words: long(over) };
+    if (count + rows.length > LINES[field])
+      return {
+        at: rows.length
+          ? { paste: field }
+          : { line: lines[lines.length - 1].id ?? "" },
+        words: tooMany(count + rows.length),
+      };
+  }
+  for (const { id, label, yield: made } of document.outputs ?? []) {
+    const at = { entry: id };
+    if (!label.trim())
+      return { at, words: "Name what this recipe makes, or remove it." };
+    if (made && !(amount.test(made.amount) && made.unit.trim()))
+      return {
+        at,
+        words: `“${label}” needs an amount above zero and a unit, or neither.`,
+      };
+  }
+  for (const use of document.components ?? [])
+    if (!(amount.test(use.amount) && use.unit.trim()))
+      return {
+        at: { entry: use.id },
+        words: `“${use.label}” needs an amount above zero and a unit.`,
+      };
+  return null;
+}
+
+/** Every row as a line of its own, also those in a paste box. */
+function rowsToLines(draft: EditorDraft, saved: Document | null): Document {
+  const { document, pasted } = draft;
+  const inGraph = graphNames(document);
+  const split = (field: LineField) => [
+    ...document[field].flatMap((line) => {
+      const before = lineOf(saved, field, line.id);
+      if (isBlank(line, !before, inGraph)) return [];
+      const [first, ...others] = rowsOfLine(draft, line, before);
+      return [
+        first === line.text ? line : { ...line, text: first },
+        ...others.map((row) => newLine(row, line.group)),
+      ];
+    }),
+    ...rowsOf(pasted?.[field] ?? "").map((row) => newLine(row)),
+  ];
+  return {
+    ...document,
+    ingredients: split("ingredients"),
+    steps: split("steps"),
+  };
+}
+
+export const lostWords = (text: string, lost: string[]) =>
+  `“${text}”: ${lost.join(", ")} went, because the words changed.`;
+
+/** The draft as it was before a save that was refused put readings together. */
+function unmade(draft: EditorDraft) {
+  const { made = {} } = draft;
+  const back = new Set<string>();
+  const ingredients = draft.document.ingredients.map((line) => {
+    const it = made[line.id ?? ""];
+    if (!it || !sameValue(it.reading, line.interpretation ?? null)) return line;
+    back.add(line.id!);
+    return { ...line, interpretation: it.was };
+  });
+  return {
+    draft: { ...draft, document: { ...draft.document, ingredients } },
+    /** The lines whose reading is what it was. */
+    back,
+  };
+}
+
+const sameTold = (a: Told, b: Told) => a.line === b.line && a.words === b.words;
+export const addTold = (
+  told: Told[] = [],
+  more: Told[],
+): Told[] | undefined => {
+  const all = [
+    ...told,
+    ...more.filter((one) => !told.some((other) => sameTold(one, other))),
+  ];
+  return all.length ? all : undefined;
+};
+
+/**
+ * The draft as it can be sent: each row is a line, and each reading that a cook set follows the
+ * words of its line. It throws a `ProblemError` for what cannot be saved, or why a line could not
+ * be read. Then nothing changed.
+ */
+export async function complete(
+  last: EditorDraft,
+  saved: Document | null,
+  read: ReadWords,
+): Promise<EditorDraft> {
+  const { draft, back } = unmade(last);
+  const problem = problemOf(draft, saved);
+  if (problem) throw new ProblemError(problem);
+  const document = prepareDraft(rowsToLines(draft, saved));
+  const decided = decidedWords(saved);
+  const told: Told[] = [];
+  const made: NonNullable<EditorDraft["made"]> = {};
+  const ingredients = await Promise.all(
+    document.ingredients.map(async (line) => {
+      const before = lineOf(saved, "ingredients", line.id);
+      const { text } = line;
+      const own = line.interpretation;
+      const untouched =
+        !own || own.automatic || sameValue(own, before?.interpretation ?? null);
+      const now = untouched
+        ? line
+        : { ...line, interpretation: withoutBlanks(own) };
+      const todo = readingOf(now, text, before);
+      const tell = (kind: Told["kind"], words: string) =>
+        told.push({ line: line.id!, kind, words });
+      if (todo.does === "keep") return now;
+      if (todo.does === "server") {
+        if (decided.has(text))
+          tell(
+            "check",
+            `“${text}” gets no food by itself, because another line has the same words. Choose one in its details.`,
+          );
+        // The server knows its own reading of a saved line. Any other would count as the cook's.
+        return own && !before ? { ...now, interpretation: null } : now;
+      }
+      const result = await mergeReading(read, todo.own, todo.words, text).catch(
+        (e: unknown) => {
+          if (e instanceof RequestError && e.status === 401) throw e;
+          throw new Error(
+            `Nothing was saved, because “${text}” could not be read. Save again to retry. ${errorText(e)}`,
+            { cause: e },
+          );
+        },
+      );
+      if (result.unmatched)
+        tell(
+          "check",
+          `“${text}” does not count until someone checks it. What was set by hand does not fit its new words.`,
+        );
+      if (result.lost.length) tell("lost", lostWords(text, result.lost));
+      made[line.id!] = { was: own!, reading: result.reading };
+      return { ...now, interpretation: result.reading };
+    }),
+  );
+  return {
+    ...draft,
+    document: { ...document, ingredients },
+    pasted: undefined,
+    told: addTold(
+      draft.told?.filter(
+        ({ kind, line }) => kind === "lost" && !back.has(line),
+      ),
+      told,
+    ),
+    made: Object.keys(made).length ? made : undefined,
+  };
+}
+
+/**
+ * The draft moved onto a newer revision. A line that it lost there keeps what only its saved line
+ * could tell: that it is one line in spite of its break, and which words its reading came from.
+ */
+export function moveOnto(
+  last: EditorDraft,
+  latest: Document,
+  base: Document,
+): EditorDraft {
+  // A reading that nobody changed follows the latest revision.
+  const { draft } = unmade(last);
+  const has = (field: LineField, id: string | null) =>
+    !!lineOf(latest, field, id);
+  const document: Document = {
+    ...draft.document,
+    ingredients: draft.document.ingredients.map((line) => {
+      const before = lineOf(base, "ingredients", line.id);
+      const own = line.interpretation;
+      return !own || own.source_text || !before || has("ingredients", line.id)
+        ? line
+        : { ...line, interpretation: { ...own, source_text: before.text } };
+    }),
+  };
+  const moved = reconcileDraftWithLatest(document, latest, base);
+  const whole: string[] = [];
+  const named = (field: LineField) =>
+    moved[field].map((line, i) => {
+      const was = draft.document[field][i];
+      const one = line.id ? line : { ...line, id: newLine("").id };
+      if (
+        !has(field, one.id) &&
+        rowsOfLine(draft, { ...was, text: "a\nb" }, lineOf(base, field, was.id))
+          .length === 1
+      )
+        whole.push(one.id!);
+      return one;
+    });
+  return {
+    ...draft,
+    document: {
+      ...moved,
+      ingredients: named("ingredients"),
+      steps: named("steps"),
+    },
+    whole: undefined,
+    made: undefined,
+    told: undefined,
+    ...(whole.length ? { whole } : {}),
+  };
+}

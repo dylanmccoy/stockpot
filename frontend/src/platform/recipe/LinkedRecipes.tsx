@@ -15,7 +15,6 @@ import { sameScale } from "./servings";
 import { mayHave, uncounted } from "./shoppingWords";
 import { usesOf, type AmountsOnPage } from "./useAmounts";
 import { Mark } from "./Words";
-import "../ComponentLinks.css";
 
 const same = (a: string[], b: string[]) =>
   a.length === b.length && a.every((id, i) => id === b[i]);
@@ -111,11 +110,7 @@ export function LinkedRecipes({
             {!linked && loading && !archived && (
               <p role="status">Working out its ingredients…</p>
             )}
-            {state && (
-              <div data-old>
-                <LinkReview state={state} />
-              </div>
-            )}
+            {state && <LinkReview state={state} />}
             {state?.current && !kitchen && (
               <Button
                 className="justify-self-start"
