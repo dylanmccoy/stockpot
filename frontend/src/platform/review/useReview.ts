@@ -162,12 +162,26 @@ export function useReview(first: Import) {
       if (!made) return;
       const told =
         typeof words === "string" ? words : words(made.after.document);
+      if (sameValue({ ...made.before, sent: null }, made.after)) {
+        say(told);
+        return;
+      }
       const away = say(told, () =>
         change((now) => takenBack(now, made.before, made.after)),
       );
       messages.current.push({ ...made, away });
     },
     [change, unread],
+  );
+
+  /** The same for what a reason offers. What stands in the open box is an edit of its own, which Undo keeps. */
+  const changeClosed = useCallback(
+    (words: Parameters<typeof changeWithUndo>[0], next: Change) => {
+      if (unread()) return;
+      change(closeBox);
+      changeWithUndo(words, next);
+    },
+    [change, changeWithUndo, unread],
   );
 
   // What the server says of the document as it is now.
@@ -242,11 +256,14 @@ export function useReview(first: Import) {
         say("Nothing was changed, because you made another change meanwhile.");
       else if (!ids.length)
         say("Nothing was changed. This is not true of these lines any more.");
-      else
-        changeWithUndo(words(settled.document), () => ({
-          ...settled,
-          document: effect(settled.document, ids),
+      else {
+        // The very lines that the server was asked about. Closing the box again makes other IDs.
+        change(() => settled);
+        changeWithUndo(words(settled.document), (now) => ({
+          ...now,
+          document: effect(now.document, ids),
         }));
+      }
     });
 
   /** Reads the import again. The edits stay, whatever became of it. */
@@ -414,6 +431,7 @@ export function useReview(first: Import) {
     found,
     change,
     changeWithUndo,
+    changeClosed,
     changeNamed,
     unread,
     look,

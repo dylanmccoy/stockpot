@@ -486,6 +486,11 @@ export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
   const same = Object.entries(now.answers).filter(
     ([id]) => id in before.answers || !(id in after.answers),
   );
+  // The box that the change closed, unless its line was changed since.
+  const { box } = before;
+  const mine = ({ document }: Draft) =>
+    box && (lineOf(document, box.at) ?? document.title);
+  const shut = !after.box && sameValue(mine(now), mine(after)) ? box : null;
   return inStep(now, {
     ...now,
     document: doc,
@@ -493,7 +498,7 @@ export function takenBack(now: Draft, before: Draft, after: Draft): Draft {
     fine: now.fine.filter(
       (code) => before.fine.includes(code) || !after.fine.includes(code),
     ),
-    box: held(now.box, doc) ?? (after.box ? null : held(before.box, doc)),
+    box: held(now.box, doc) ?? held(shut, doc),
   });
 }
 /**

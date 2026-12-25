@@ -4,7 +4,6 @@ import {
   answered,
   below,
   numbered,
-  closeBox,
   fineAt,
   lineOf,
   typedOver,
@@ -162,7 +161,7 @@ export function ReasonCheck({
   ways: Ways;
 }) {
   const { view, draft, busy } = ways.review;
-  const { change, changeWithUndo, changeNamed } = ways.review;
+  const { change, changeWithUndo, changeClosed, changeNamed } = ways.review;
   const { words, offers } = reasonOf(code, view);
   const text = line ? (lineOf(draft!.document, line)?.text ?? "") : "";
   const mine = line && !isTogether(code) ? [line] : lines;
@@ -214,22 +213,18 @@ export function ReasonCheck({
     unnumbered: [
       "Remove the numbers",
       () =>
-        changeWithUndo(
+        changeClosed(
           (after) => {
             const left = numbered(after, mine).map(({ text }) => text);
             return left.length
-              ? "These may be amounts, so look at them: " +
+              ? "Numbers that may be amounts are still there: " +
                   shortened(left.join(", "))
               : "Removed the numbers";
           },
-          (now) => {
-            const settled = closeBox(now);
-            const { document } = settled;
-            return {
-              ...settled,
-              document: EFFECTS.unnumbered(document, mine, view),
-            };
-          },
+          (now) => ({
+            ...now,
+            document: EFFECTS.unnumbered(now.document, mine, view),
+          }),
         ),
     ],
     divide: ["Divide it", () => ways.openBox(line!, divided)],

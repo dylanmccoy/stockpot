@@ -1399,8 +1399,47 @@ test("a number that may be an amount is named", async () => {
   await press(/^Remove the numbers/);
   expect(
     await screen.findByText(
-      "These may be amounts, so look at them: 1 cup milk goes in",
+      "Numbers that may be amounts are still there: 1 cup milk goes in",
     ),
   ).toBeVisible();
   expect(shown("Steps")).toEqual(["1 cup milk goes in", "Bake it"]);
+});
+
+test("Undo of what a reason offers brings back no box over a later edit", async () => {
+  const egg = [...TWICE.ingredients, { id: "i5", text: "1 egg", group: null }];
+  const { item, names } = reasoned("repeated_lines", ["i3", "i4"], {
+    ingredients: egg,
+  });
+  const { calls } = visit(item, { [REASONS]: names(["i3", "i4"]) });
+  await ready();
+  const type = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  // The box closes with the press, and what was typed in it is an edit of its own.
+  await press("Change the name");
+  type("Name of the recipe", "Dal");
+  await press(REPEATS);
+  await screen.findByText("Removed the repeats");
+  await press("Change the name");
+  type("Name of the recipe", "Bread");
+  await press("Done");
+  await press("Undo");
+  expect(spaces(shown("Ingredients"))).toEqual([...ALL, "1 egg"]);
+  expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Bread");
+  expect(screen.queryByLabelText("Name of the recipe")).toBeNull();
+
+  await press("Edit 1 egg");
+  await press(REPEATS);
+  await waitFor(() => expect(shown("Ingredients")).toHaveLength(3));
+  await press("Edit 1 egg");
+  type("Ingredient", "2 eggs");
+  await press("Done");
+  await press("Undo");
+  expect(screen.queryByLabelText("Ingredient")).toBeNull();
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, SAVE)).toHaveLength(1));
+  expect(documentOf(calls).title).toBe("Bread");
+  expect(spaces(textsOf(documentOf(calls).ingredients))).toEqual([
+    ...ALL,
+    "2 eggs",
+  ]);
 });

@@ -420,6 +420,22 @@ test("where a line stands in the original", () => {
   ).toBe(3);
 });
 
+test("Undo opens no box over a later edit", () => {
+  const before = {
+    ...start,
+    box: { at: "i1", text: "3 cups flour", section: "" },
+  };
+  const after = answered(before, FLOUR, "keep", view);
+  expect(takenBack(after, before, after).box).toEqual(before.box);
+  const later = {
+    ...after,
+    document: moved(after.document, "i2", -1),
+  };
+  expect(takenBack(later, before, after).box).toEqual(before.box);
+  const grouped = box(after, "i1", "3 cups flour", "Dough");
+  expect(takenBack(grouped, before, after).box).toBeNull();
+});
+
 test("Undo keeps later edits", () => {
   const split = answered(start, SALT, "split", view);
   const later = box(split, "s2", "Bake at 200 degrees.");
