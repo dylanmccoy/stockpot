@@ -517,12 +517,13 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       if (!made) return null;
       const { reply, cooks } = made;
       const cook = cooks?.find(({ id }) => id === reply.id);
-      // The answer to a repeated press is the first one, whatever became of that cook since.
+      // A cook that is not in the list has ended. A repeated press gets its first answer all the same.
       if (cooks && !cook) {
         say(about, "That cook had started, and has ended since." + hint);
         return null;
       }
-      return { ...{ reply, cooks }, by: reply.reused && cook?.started_by };
+      const startedBy = (reply.reused && cook?.started_by) || null;
+      return { reply, cooks, startedBy };
     };
 
     const startPlan: Cooking["startPlan"] = async (plan, dishTitle) => {
@@ -533,12 +534,12 @@ export function CookingProvider({ children }: { children: ReactNode }) {
       };
       const made = await startSaved(saidOf(plan), fields, { dishTitle });
       if (!made) return null;
-      const { reply, cooks, by } = made;
+      const { reply, cooks, startedBy } = made;
       return {
         cookId: reply.id,
         onRecipe:
           !!recipe_id && (!cooks || cookOf(cooks, recipe_id)?.id === reply.id),
-        startedBy: by || null,
+        startedBy,
       };
     };
 
@@ -553,8 +554,9 @@ export function CookingProvider({ children }: { children: ReactNode }) {
         },
       );
       if (!made) return null;
-      const { reply, by } = made;
-      if (by) say(saidOfCook(reply.id), `Already cooking, started by ${by}`);
+      const { reply, startedBy } = made;
+      if (startedBy)
+        say(saidOfCook(reply.id), `Already cooking, started by ${startedBy}`);
       return reply.id;
     };
 

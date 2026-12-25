@@ -1194,9 +1194,9 @@ export function MealEditor({
               )}
               {!!draft.dishes.length && work.base && (
                 <p>
-                  “Finish together” goes on with a cook of this meal, if there
-                  is one. “Start cooking” always starts another one, with the
-                  totals above.
+                  “Finish together” goes on with a cook of this meal that was
+                  used in the last 12 hours, if there is one. “Start cooking” is
+                  for a cook of its own, with the totals above.
                 </p>
               )}
               {!!draft.dishes.length && (

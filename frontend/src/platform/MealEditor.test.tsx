@@ -2902,7 +2902,7 @@ test("unsaved changes, another version and a one-off meal cannot finish together
   await user.selectOptions(await screen.findByLabelText("Add a dish"), "mash");
   expect(press()).toBeDisabled();
   expect(press()).toHaveAccessibleDescription("Save the meal first.");
-  const differ = /“Start cooking” always starts another one/;
+  const differ = /“Start cooking” is for a cook of its own/;
   expect(screen.queryByText(differ)).toBeNull();
   await user.click(screen.getByRole("button", { name: "Discard changes" }));
   if (!screen.queryByRole("button", { name: /Steak dinner/ }))
