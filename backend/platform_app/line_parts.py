@@ -8,11 +8,13 @@ from platform_app.ingredient_parser import JOINED, interpret
 _FOR_ALL = re.compile(r"(.*?[^\s,])((?:,\s*|\s+)(?:to\s+taste|as\s+needed))\W*", re.I)
 # "1 tsp each cumin and coriander" and "1 tsp each of salt and pepper".
 _EACH = re.compile(r"(.*?\S)\s+each\s+(of\s+)?(.+)", re.I)
+# "1 lb chicken breast, plus 2 cups chicken broth".
+_PLUS = re.compile(r",\s*plus\s+", re.I)
 
 
 def separate(text):
-    """The lines, only when each alone reads as its food does in the whole line and no word but "and", "&" or "each" is
-    lost. Otherwise None."""
+    """The lines, only when each alone reads as its food does in the whole line and no word but "and", "&", "each"
+    or "plus" is lost. Otherwise None."""
     whole = interpret(text)
     if len(whole.requirements) < 2 or whole.unresolved:
         return None
@@ -27,6 +29,7 @@ def _begins_like(first, line):
 
 def _ways(text):
     yield JOINED.split(text)
+    yield _PLUS.split(text)
     if found := _FOR_ALL.fullmatch(text):
         yield [part + found[2] for part in JOINED.split(found[1])]
     if found := _EACH.fullmatch(text):
@@ -40,7 +43,7 @@ def _same(whole, text, lines):
     if any(len(each.requirements) != 1 or each.unresolved for each in alone):
         return False
     lost = Counter(_words(text)) - sum((Counter(_words(line)) for line in lines), Counter())
-    return lost.keys() <= {"and", "each"} and [_said(each) for each in alone] == [
+    return lost.keys() <= {"and", "each", "plus"} and [_said(each) for each in alone] == [
         _said(whole, requirement) for requirement in whole.requirements]
 
 
