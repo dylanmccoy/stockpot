@@ -107,6 +107,8 @@ export function useLineAmounts({
   const load = useCallback(async () => {
     const mine = ++turn.current;
     const { recipe, line, needs, factors, units, base } = about.current;
+    // A line that nobody has read has no amounts to work out.
+    if (!factors.length) return;
     setProblem(null);
     const ask = (mode: "metric" | "us", scale: string) =>
       read<Shown>(`/recipes/${encodeURIComponent(recipe.id)}/measurements`, {
@@ -167,9 +169,7 @@ export function useLineAmounts({
     }
   }, [read, asked]);
   useEffect(() => {
-    if (!waiting && factors.length) void load();
-    // `asked` holds the factors.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!waiting) void load();
   }, [load, waiting]);
 
   return {

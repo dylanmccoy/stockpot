@@ -180,7 +180,7 @@ function Offers({
   return (
     <>
       {!choice.candidates.length && (
-        <p>No food in the catalog fits “{choice.wanted}”.</p>
+        <p>Stockpot found no food for “{choice.wanted}”.</p>
       )}
       {GROUPS.map(([match, title]) => {
         const some = choice.candidates.filter((each) => each.match === match);

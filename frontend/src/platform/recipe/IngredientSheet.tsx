@@ -213,10 +213,15 @@ function AboutLine({
           <Part title="What a save keeps">
             <p>
               Nobody has saved a reading of this line yet. Choosing a food saves
-              this one
-              {left.length > 0 && `, without ${quoted(left)}`}:{" "}
-              {readingWords(kept)}
+              this one: {readingWords(kept)}
             </p>
+            {left.length > 0 && (
+              // Another food of the line can be chosen first, and then it stays.
+              <p>
+                {quoted(left)} is left out once its own food is chosen, because
+                Stockpot cannot read that amount.
+              </p>
+            )}
             {kept.unresolved.length > 0 && (
               <p>It does not count {quoted(kept.unresolved)}.</p>
             )}

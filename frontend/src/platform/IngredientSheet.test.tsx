@@ -208,9 +208,9 @@ test("loading, empty, not loaded and offline", async () => {
       },
     ),
   );
-  // "Not suitable" lists one that has the name.
+  // "Not suitable" lists one that has the name, and a search can find others.
   expect(
-    await screen.findByText("No food in the catalog fits “cooking onion”."),
+    await screen.findByText("Stockpot found no food for “cooking onion”."),
   ).toBeVisible();
   expect(screen.getByText("Onion (fresh). " + why)).toBeInTheDocument();
   expect(await button("Search all foods for cooking onion")).toBeEnabled();
@@ -224,8 +224,13 @@ test("loading, empty, not loaded and offline", async () => {
 
 test("offline no food can be pressed", async () => {
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  open({});
+  const { unmount } = open({});
   expect(await button(YELLOW)).toBeDisabled();
+  expect(screen.getByText(/A food can be saved once/)).toBeVisible();
+  unmount();
+  // In kitchen view there is nothing to save.
+  open({}, { reading: true });
+  expect(await screen.findByText("You are offline.")).toBeVisible();
   vi.restoreAllMocks();
 });
 
@@ -523,6 +528,23 @@ test("Undo after a lost reply and after someone else's change", async () => {
   const [first, second] = sent(calls, UNDO).map(({ body }) => body);
   expect(second).toEqual(first);
   expect(screen.getByText("Page shows v3")).toBeInTheDocument();
+});
+
+test("an Undo sent again does not say how the line is", async () => {
+  // Someone changed the line after the first try, which had arrived.
+  const theirs = lineWith(undefined, { text: "2 onions" });
+  const { user } = open({
+    [LOOK]: inTurn(foodsWith(), afterSave(), foodsWith({ revision_id: "v4" })),
+    [SAVE]: recipeWith("v2", savedLine),
+    [UNDO]: inTurn(lost, recipeWith("v3")),
+    "GET /recipes/r": recipeWith("v4", theirs),
+  });
+  await user.click(await button(YELLOW));
+  await user.click(await button("Undo"));
+  await screen.findByText(/it may be undone already/);
+  await user.click(await button("Undo"));
+  expect(await screen.findByText("Undone.")).toBeVisible();
+  expect(screen.getByText("Page shows v4")).toBeInTheDocument();
 });
 
 test("another food for a line that has one", async () => {
@@ -844,7 +866,9 @@ test("what a save keeps names the amount that it leaves out", async () => {
   await button(YELLOW);
   await user.click(screen.getByText("More"));
   expect(
-    await screen.findByText(/saves this one, without “1 cooking”: /),
+    await screen.findByText(
+      /^“1 cooking” is left out once its own food is chosen/,
+    ),
   ).toBeVisible();
 });
 
