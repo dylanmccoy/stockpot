@@ -624,3 +624,17 @@ test("a late failure never stands beside a case of another dataset", async () =>
     screen.getByRole("group", { name: "Training cases" }),
   ).not.toContainElement(problem);
 });
+
+test("only the case of the decision says that it is being saved", async () => {
+  const slow = held();
+  const { user } = await open({
+    "POST /training-consents/revoke": slow.route,
+  });
+  const [first, other] = screen.getAllByRole("button", { name: /^Revoke/ });
+  await user.click(first);
+  expect(first).toHaveAccessibleDescription("Saving…");
+  expect(other).toHaveAccessibleDescription("Another decision is being saved.");
+  expect(screen.getAllByText("Saving…")).toHaveLength(1);
+  await slow.answer(refuse(503, "Not now."));
+  expect(other).toHaveAccessibleDescription("");
+});

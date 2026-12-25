@@ -864,3 +864,55 @@ test.each([
     expect(second.body).toEqual(first.body);
   },
 );
+
+test("a busy database says itself whether it saved", async () => {
+  const words =
+    "The database is busy. This attempt saved nothing, and trying again is safe.";
+  const busy = () => refuse(503, { code: "busy", message: words });
+  const { person } = await openCase(line("one"), {
+    "POST /challenges/one/reject": inTurn(busy, lost, busy),
+  });
+  await person.type(reasonField(), "No");
+  const reject = async (says: string) => {
+    await person.click(button("Reject Line one"));
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(says),
+    );
+  };
+  await reject(words);
+  await reject("Failed to fetch. " + MAYBE);
+  // The try before may still have been saved.
+  await reject(words + " " + MAYBE);
+});
+
+test("a case sealed by its assignment leaves the choice, even if the list fails", async () => {
+  const { person } = await openList({
+    [LIST]: inTurn(list(verified("one"), verified("two")), refuse(503)),
+    "GET /challenges/one": inTurn(line("one"), {
+      ...line("one"),
+      title: null,
+      sealed: true,
+      input: null,
+      suggested_answer: null,
+      recorded_answer: null,
+    }),
+    "POST /challenges/one/assign-family": {
+      challenge_id: "one",
+      state: "unverified",
+      version: "v2",
+    },
+  });
+  await person.click(
+    await screen.findByRole("checkbox", { name: "Export Line one" }),
+  );
+  await person.click(button("Review Line one"));
+  await person.type(
+    await screen.findByRole("textbox", { name: "Source family of Line one" }),
+    "Kept-Back",
+  );
+  await person.click(button("Assign the source family of Line one"));
+  await screen.findByRole("heading", { name: "Review of sealed case one" });
+  await person.click(button("Back to the challenge cases"));
+  expect(screen.getByText(/A chosen case is held back now/)).toBeVisible();
+  expect(screen.queryByText(/Line one/)).not.toBeInTheDocument();
+});

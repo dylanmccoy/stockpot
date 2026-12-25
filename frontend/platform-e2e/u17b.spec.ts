@@ -361,6 +361,7 @@ async function fill(page: Page, line: string) {
       other("unchecked", { state: "unverified" }),
       other("lost", { source_available: false }),
       other("unnamed", { source_family: "digest:1" }),
+      other("two", { task: "measurement_spans", title: "A line" }),
     ],
     challenges_truncated: true,
   };
@@ -386,6 +387,18 @@ async function fill(page: Page, line: string) {
       ],
     },
   };
+  const underLine: Reply<"ChallengeCase"> = {
+    ...under,
+    challenge_id: "two",
+    task: "measurement_spans",
+    title: "A line",
+    state: "unverified",
+    input: { media_type: "text/plain", origin: ORIGIN, text: line },
+    suggested_answer: line_.expected,
+    recorded_answer: line_.recorded_answer,
+    decision: null,
+    earlier_decisions: [],
+  };
   const challenged: Reply<"ChallengePreview"> = {
     bundle: {
       format: "stockpot-challenges",
@@ -400,6 +413,7 @@ async function fill(page: Page, line: string) {
   };
   await reply("/challenges", cases);
   await reply("/challenges/one", under);
+  await reply("/challenges/two", underLine);
   await reply("/challenges/export/preview", challenged);
 }
 
@@ -439,6 +453,15 @@ const VIEWS = {
     await page.goto(CHALLENGES.address);
     await button(page, /^Review c{128}/).click();
     await expect(field(page, "Title of the answer")).toBeVisible();
+    for (const more of await page.locator("main summary").all())
+      await more.click();
+  },
+  "review of a line": async (page: Page) => {
+    await page.goto(CHALLENGES.address);
+    await button(page, "Review A line").click();
+    await expect(
+      page.getByRole("group", { name: "Must stay unknown" }),
+    ).toBeVisible();
     for (const more of await page.locator("main summary").all())
       await more.click();
   },

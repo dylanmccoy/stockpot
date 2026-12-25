@@ -135,11 +135,14 @@ function CaseReview({
   first,
   name: opened,
   onChanged,
+  onSealed,
   onClose,
 }: {
   first: Case;
   name: string;
   onChanged: () => void;
+  /** It is held back for final testing now, so nothing may show its text. */
+  onSealed: () => void;
   onClose: () => void;
 }) {
   const { read, write, run, busy, error, setError } = usePanelRequest();
@@ -156,6 +159,8 @@ function CaseReview({
   // What was pressed last. A message about it stands beside its button.
   const [about, setAbout] = useState<"case" | "decision" | "family">("case");
   const [status, setStatus] = useState("");
+  // What was sent and never got an answer. It may be saved, whatever a later try says.
+  const lost = useRef(new Set<string>());
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), []);
 
@@ -163,6 +168,7 @@ function CaseReview({
     const next = await read<Case>("/challenges/" + id);
     if (!next) return false;
     setItem(next);
+    if (next.sealed) onSealed();
     setAnswer((now) => now ?? startingDraft(next));
     setOutdated(false);
     return true;
@@ -181,6 +187,7 @@ function CaseReview({
     run(async () => {
       setAbout(action === "assign-family" ? "family" : "decision");
       setStatus("");
+      const sent = JSON.stringify([action, item.version, body]);
       let saved: Reply<"SavedChallenge"> | null;
       try {
         saved = await write<Reply<"SavedChallenge">>(
@@ -191,7 +198,10 @@ function CaseReview({
         );
       } catch (e) {
         if (whyRefused(e)?.stale) setOutdated(true);
-        if (isFinal(e)) throw e;
+        if (isFinal(e)) lost.current.delete(sent);
+        // A busy database says itself what it did to this try.
+        else if (whyRefused(e)?.code !== "busy") lost.current.add(sent);
+        if (!lost.current.has(sent)) throw e;
         throw new Error(
           errorText(e).replace(/\.?$/, ".") +
             " It may have been saved. Sending it again does not save it twice.",
@@ -491,6 +501,13 @@ export function ChallengePanel({
   const chosen = useRef(filters);
   chosen.current = filters;
 
+  /** A sealed case can go into no file, and its name would show its text. */
+  const keepOut = useCallback((sealed: string[]) => {
+    if (!picked.current.some((pick) => sealed.includes(pick.id))) return;
+    setPicks((now) => now.filter((pick) => !sealed.includes(pick.id)));
+    setNotice("A chosen case is held back now, so it was left out.");
+  }, []);
+
   const load = useCallback(async () => {
     const ticket = ++latestList.current;
     const query = new URLSearchParams(
@@ -501,21 +518,18 @@ export function ChallengePanel({
       if (!next || ticket !== latestList.current) return;
       setListing(next);
       setError("");
-      // A sealed case can go into no file, and its name would show its text.
-      const sealed = next.challenges
-        .filter((item) => item.sealed)
-        .map((item) => item.challenge_id);
-      if (picked.current.some((pick) => sealed.includes(pick.id))) {
-        setPicks((now) => now.filter((pick) => !sealed.includes(pick.id)));
-        setNotice("A chosen case is held back now, so it was left out.");
-      }
+      keepOut(
+        next.challenges
+          .filter((item) => item.sealed)
+          .map((item) => item.challenge_id),
+      );
     } catch (e) {
       if (ticket !== latestList.current) return;
       // The list on screen answers other filters, so it goes.
       setListing(null);
       setError("The challenge cases could not be loaded. " + errorText(e));
     }
-  }, [read, setError]);
+  }, [read, setError, keepOut]);
   useEffect(() => void load(), [load, filters]);
   // Back in the list, the focus returns to the case that was open, or to the heading.
   useEffect(() => {
@@ -556,6 +570,7 @@ export function ChallengePanel({
         first={open.item}
         name={open.name}
         onChanged={() => void load()}
+        onSealed={() => keepOut([open.item.challenge_id])}
         onClose={() => {
           returning.current = open.item.challenge_id;
           setOpen(null);

@@ -6,7 +6,14 @@ import {
   useState,
 } from "react";
 import { RequestError, type Reply } from "./api";
-import { Action, EntryView, LeftOut, save, Subhead } from "./BundlePanel";
+import {
+  Action,
+  EntryView,
+  LeftOut,
+  save,
+  Subhead,
+  toggled,
+} from "./BundlePanel";
 import { AnswerView, Parts } from "./ChallengeAnswer";
 import { Button } from "./parts/Button";
 import { Problem, Section } from "./parts/Section";
@@ -123,9 +130,7 @@ export function ChallengeExport({
       setWorking(null);
     }
     setStatus("");
-    setReviewed((now) =>
-      now.includes(id) ? now.filter((other) => other !== id) : [...now, id],
-    );
+    setReviewed((now) => toggled(now, id));
   }
 
   const previewBlocked =

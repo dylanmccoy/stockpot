@@ -113,25 +113,23 @@ function ExampleView({
 function AllowForm({
   caseId,
   reason,
-  busy,
+  waiting,
   onReason,
   onSave,
   onCancel,
 }: {
   caseId: string;
   reason: string;
-  busy: boolean;
+  /** Why a decision has to wait, or an empty text. */
+  waiting: string;
   onReason: (reason: string) => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
-  const blocked = busy
-    ? "Saving…"
-    : reason.trim() === ""
-      ? "Write a reason first."
-      : "";
+  const blocked =
+    waiting || (reason.trim() === "" ? "Write a reason first." : "");
   return (
     <form
       className="grid w-full max-w-text justify-items-start gap-3 py-2"
@@ -175,6 +173,8 @@ export function TrainingExport() {
   const [picked, setPicked] = useState<Selection>({ manifest: "", cases: [] });
   const [notice, setNotice] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
+  // The case of the decision on its way.
+  const [deciding, setDeciding] = useState("");
   // What the message is about: a case, the file or, without a word, the list.
   const [about, setAbout] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -285,10 +285,11 @@ export function TrainingExport() {
   const decide = (item: Case, reason?: string) =>
     run(async () => {
       const manifest_id = picked.manifest;
+      setDeciding(caseOf(manifest_id, item.case_id));
       setError("");
       setNotice("");
       try {
-        const saved = await write<{ consent: Consent }>(
+        const saved = await write<Reply<"SavedConsent">>(
           "/training-consents/" + (reason === undefined ? "revoke" : "allow"),
           "POST",
           {
@@ -480,6 +481,12 @@ export function TrainingExport() {
             <legend className="mb-2 text-lg font-bold">Training cases</legend>
             {manifest?.cases.map((item, index) => {
               const id = item.case_id;
+              const saving = deciding === caseOf(picked.manifest, id);
+              const waiting = !busy
+                ? ""
+                : saving
+                  ? "Saving…"
+                  : "Another decision is being saved.";
               const fixed = item.reasons.filter((r) => !lifted(r));
               return (
                 <Choice key={id}>
@@ -521,7 +528,7 @@ export function TrainingExport() {
                       <AllowForm
                         caseId={id}
                         reason={draft.reason}
-                        busy={busy}
+                        waiting={waiting}
                         onReason={(reason) => setDraft({ ...draft, reason })}
                         onSave={() => void decide(item, draft.reason)}
                         onCancel={() => {
@@ -548,7 +555,8 @@ export function TrainingExport() {
                     {item.consent?.state === "allowed" && (
                       <Action
                         about={"training-revoke-" + index}
-                        blocked={busy ? "Saving…" : ""}
+                        quiet={!saving}
+                        blocked={waiting}
                         onClick={() => void decide(item)}
                       >
                         Revoke training use of {id}
