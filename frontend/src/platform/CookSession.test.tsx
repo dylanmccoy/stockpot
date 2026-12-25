@@ -2481,6 +2481,8 @@ test("the schedule is found once", async () => {
     </Around>,
   );
   fireEvent.pointerDown(document.body);
+  // Replies wait while a finger is down.
+  fireEvent.pointerUp(document.body);
   act(answer);
   await screen.findByText(/^Started /);
   expect(title()).not.toHaveFocus();
