@@ -3932,8 +3932,11 @@ export interface components {
              * @enum {string}
              */
             next_mode: "quantity" | "presence" | "always" | "untracked";
-            /** Origin */
-            origin: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "food" | "category" | "manual" | "manual_category" | "learned" | "learned_category" | "curated" | "unknown";
             /** Overridden */
             overridden: boolean;
         };
@@ -4548,6 +4551,11 @@ export interface components {
             redaction: string;
             /** Scorer */
             scorer: string;
+        };
+        /** Categories */
+        Categories: {
+            /** Categories */
+            categories: components["schemas"]["SavedCategory"][];
         };
         /** CategoryCreate */
         CategoryCreate: {
@@ -6387,13 +6395,19 @@ export interface components {
          * @description `basis` says what matched: its `name`, an `alias`, or how it relates to the food that did.
          */
         FoundFood: {
-            /** Basis */
-            basis: string;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "name" | "alias" | "satisfies" | "substitute";
             /** Category Id */
             category_id: string | null;
             /** Form */
             form: string;
-            /** Household Id */
+            /**
+             * Household Id
+             * @description Null for one of the app's own.
+             */
             household_id: string | null;
             /** Id */
             id: string;
@@ -6403,10 +6417,16 @@ export interface components {
             normalized: string;
             /** Relationships */
             relationships?: components["schemas"]["OfferedRelation"][];
-            /** Score */
+            /**
+             * Score
+             * @description 1 for the same name, 0.95 for one that differs only in number.
+             */
             score: number;
-            /** State */
-            state: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "curated" | "draft" | "approved";
         };
         /** FrozenCase */
         FrozenCase: {
@@ -8139,6 +8159,35 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /** PackageChecked */
+        PackageChecked: {
+            /** Alternatives */
+            alternatives?: ("out" | "low" | "half" | "available" | "full" | "unknown")[];
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: boolean;
+            /**
+             * Fraction
+             * @enum {string}
+             */
+            fraction: "1" | "3/4" | "1/2" | "1/4" | "0";
+            /** Id */
+            id: string;
+            /**
+             * Needs Count
+             * @description Sent when nobody counted what an undo left.
+             */
+            needs_count?: boolean;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
+            /** Version */
+            version: number;
+        };
         /** PackageSize */
         PackageSize: {
             /** Basis */
@@ -9458,6 +9507,19 @@ export interface components {
             /** Target Id */
             target_id: string;
         };
+        /** RememberedSize */
+        RememberedSize: {
+            /** Basis */
+            basis: string;
+            /** Size */
+            size: string;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Version */
+            version: number;
+        };
         /** Remove */
         Remove: {
             /** Operation Id */
@@ -10049,6 +10111,20 @@ export interface components {
             /** Ran Out */
             ran_out: string[];
         };
+        /** SavedCategory */
+        SavedCategory: {
+            /**
+             * Household Id
+             * @description Null for one of the app's own.
+             */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Normalized */
+            normalized: string;
+        };
         /**
          * SavedChallenge
          * @description The case after a decision. It can have joined another one, with another ID.
@@ -10166,6 +10242,29 @@ export interface components {
             unit_kind: ("item" | "package") | null;
             /** Version */
             version: string;
+        };
+        /** SavedFood */
+        SavedFood: {
+            /** Category Id */
+            category_id: string | null;
+            /** Form */
+            form: string;
+            /**
+             * Household Id
+             * @description Null for one of the app's own.
+             */
+            household_id: string | null;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Normalized */
+            normalized: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "curated" | "draft" | "approved";
         };
         /**
          * SavedLeftovers
@@ -10936,6 +11035,164 @@ export interface components {
             /** Operation Id */
             operation_id: string;
         };
+        /** Stock */
+        Stock: {
+            /** Foods */
+            foods: components["schemas"]["StockedFood"][];
+        };
+        /** StockBalance */
+        StockBalance: {
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: number;
+            /** Food Id */
+            food_id: string;
+            /** Household Id */
+            household_id: string;
+            /**
+             * Level
+             * @description How full it is, from 0 to 1. Null for a level and where nobody knows.
+             */
+            level: number | null;
+            /**
+             * Stale
+             * @description 1 when it needs a count.
+             */
+            stale: number;
+            /** State */
+            state: string;
+            /**
+             * Unit
+             * @description `presence` for a food tracked by level.
+             */
+            unit: string;
+            /**
+             * Value
+             * @description An exact amount, such as 1/3, or the word for a level.
+             */
+            value: string;
+            /** Version */
+            version: number;
+        };
+        /** StockChanged */
+        StockChanged: {
+            /** Alternatives */
+            alternatives?: ("out" | "low" | "half" | "available" | "full" | "unknown")[];
+            /** Basis */
+            basis: string;
+            /** Estimated */
+            estimated: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Needs Count
+             * @description Sent when nobody counted what an undo left.
+             */
+            needs_count?: boolean;
+            /** State */
+            state: string;
+            /** Unit */
+            unit: string;
+            /** Value */
+            value: string;
+            /** Version */
+            version: number;
+        };
+        /** StockEntry */
+        StockEntry: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "add" | "remove" | "recalibrate" | "reverse" | "mode" | "transfer" | "transfer_back" | "split";
+            /** Actor */
+            actor: string;
+            /** Actor Id */
+            actor_id: string;
+            /** After Value */
+            after_value: string;
+            /** Basis */
+            basis: string;
+            /** Before Estimated */
+            before_estimated: number;
+            /** Before Value */
+            before_value: string;
+            /** Created At */
+            created_at: string;
+            /** Estimated */
+            estimated: number;
+            /** Food Id */
+            food_id: string;
+            /** Household Id */
+            household_id: string;
+            /** Id */
+            id: string;
+            /** Merge Id */
+            merge_id: string | null;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "quantity" | "presence" | "always" | "untracked";
+            /** Reason */
+            reason: string;
+            /** Reversed By */
+            reversed_by: string | null;
+            /** Reverses Id */
+            reverses_id: string | null;
+            /** Sequence */
+            sequence: number;
+            /** State */
+            state: string;
+            /**
+             * Unit
+             * @description `mode` for a change of tracking.
+             */
+            unit: string;
+            /** Version */
+            version: number;
+        };
+        /** StockHistory */
+        StockHistory: {
+            /**
+             * Changes
+             * @description Newest first.
+             */
+            changes: components["schemas"]["StockEntry"][];
+        };
+        /** StockedFood */
+        StockedFood: {
+            /** Balances */
+            balances: components["schemas"]["StockBalance"][];
+            /** Category Id */
+            category_id: string | null;
+            /** Form */
+            form: string;
+            /** Id */
+            id: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "quantity" | "presence" | "always" | "untracked";
+            /** Name */
+            name: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "food" | "category" | "manual" | "manual_category" | "learned" | "learned_category" | "curated" | "unknown";
+            /** Package Sizes */
+            package_sizes: components["schemas"]["RememberedSize"][];
+            /**
+             * Recorded
+             * @description Whether a change to its stock still counts. A change of tracking is none.
+             */
+            recorded: boolean;
+            /** States */
+            states: ("out" | "low" | "half" | "available" | "full" | "unknown")[];
+        };
         /** StoredQualification */
         StoredQualification: {
             /** Qualification Id */
@@ -11234,6 +11491,20 @@ export interface components {
             value: string;
             /** Version */
             version: number;
+        };
+        /** TrackingChanged */
+        TrackingChanged: {
+            /** Alternatives */
+            alternatives: string[];
+            /** Id */
+            id: string;
+            /** Mode */
+            mode: ("quantity" | "presence" | "always" | "untracked") | null;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "food" | "category";
         };
         /** TrackingPreview */
         TrackingPreview: {
@@ -12730,7 +13001,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Categories"];
                 };
             };
             /** @description Validation Error */
@@ -12800,7 +13071,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedFood"];
                 };
             };
             /** @description Validation Error */
@@ -12907,7 +13178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["SavedFood"];
                 };
             };
             /** @description Validation Error */
@@ -21455,7 +21726,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["Stock"];
                 };
             };
             /** @description Validation Error */
@@ -21490,7 +21761,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StockChanged"];
                 };
             };
             /** @description Validation Error */
@@ -21523,7 +21794,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["StockHistory"];
                 };
             };
             /** @description Validation Error */
@@ -21558,7 +21829,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PackageChecked"];
                 };
             };
             /** @description Validation Error */
@@ -21593,7 +21864,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["TrackingChanged"];
                 };
             };
             /** @description Validation Error */

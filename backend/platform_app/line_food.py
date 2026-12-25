@@ -158,7 +158,7 @@ def _held(connection, household, foods, tracking, choice):
     if identity not in foods.foods:
         return {"food": None, "stock": None}
     return {"food": {"id": identity, "name": foods.foods[identity]["name"]},
-            "stock": stock.as_tracked(connection, household, identity, tracking)}
+            "stock": stock.as_read(connection, household, identity, tracking)}
 
 
 def _ranking(connection, recipe, choice, offered, row, provider):

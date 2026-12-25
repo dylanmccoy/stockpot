@@ -6,8 +6,7 @@ import { More } from "./parts/More";
 import { Problem } from "./parts/Section";
 import { Tag } from "./parts/Tag";
 import { readable } from "./readableAmount";
-import { recorded } from "./stockLevels";
-import { stockAction } from "./StockPanel";
+import { recorded, stockAction } from "./stockLevels";
 import { errorText, usePanelRequest } from "./usePanelRequest";
 
 export type Relation = {

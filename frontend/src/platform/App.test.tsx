@@ -700,7 +700,7 @@ test("an ended session leaves the stock panel for sign-in", async () => {
   render(<App />);
   await userEvent.click(await screen.findByRole("link", { name: "Stock" }));
   expect(await screen.findByLabelText("Username")).toBeVisible();
-  expect(screen.queryByRole("region", { name: "Food stock" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Stock", level: 1 })).toBeNull();
   // The sign-in and every private draft are gone.
   expect(sessionStorage).toHaveLength(0);
 });
@@ -1189,7 +1189,11 @@ test("signing out from food stock signs the next person in to their own", async 
             ? { ok: true }
             : url.startsWith("/api/stock")
               ? { foods: [] }
-              : { recipes: [] },
+              : url.startsWith("/api/shopping-offers")
+                ? { buy_soon: [] }
+                : url === "/api/catalog/categories"
+                  ? { categories: [] }
+                  : { recipes: [] },
     })),
   );
   const user = userEvent.setup();
@@ -1202,7 +1206,7 @@ test("signing out from food stock signs the next person in to their own", async 
   await user.click(screen.getByRole("button", { name: "Sign in" }));
   await user.click(await screen.findByRole("link", { name: "Stock" }));
   expect(
-    await screen.findByRole("region", { name: "Food stock" }),
+    await screen.findByRole("heading", { name: "Stock", level: 1 }),
   ).toBeVisible();
 });
 

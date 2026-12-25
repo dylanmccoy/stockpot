@@ -5,11 +5,11 @@ import {
   register,
   storedText,
   test,
-  place,
   openCooks,
   tap,
   signOut,
 } from "./fixtures";
+import { historyLine, openFood, openPart } from "./pantry";
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole("button", { name });
@@ -116,14 +116,12 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   // It left the list of what can be resumed, and the Stock screen shows what it took.
   await openCooks(page);
   await expect(button(page, /^Resume Mash/)).toHaveCount(0);
-  await place(page, "Stock").click();
-  await button(page, "Browse tracking settings").click();
-  await page
-    .getByRole("button", { name: /Butter · quantity/ })
-    .first()
-    .click();
-  const history = page.getByRole("listitem").filter({ hasText: "· Cook " });
-  await expect(history).toHaveText([/remove · 30 → 0 g/, /remove · 70 → 30 g/]);
+  await openFood(page, "Butter");
+  await openPart(page, "History");
+  await expect(historyLine(page, "· Cook ")).toHaveText([
+    /^Removed 30 g → 0 g/,
+    /^Removed 70 g → 30 g/,
+  ]);
 };
 
 test("signing out leaves no answers behind", async ({ browser, page }) => {

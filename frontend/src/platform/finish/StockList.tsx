@@ -95,7 +95,7 @@ function whyLess(line: ReviewLine, taking: Taking, answer?: LineAnswer) {
       ? whyWords(line.reason)
       : toNumber(line.available)
         ? ALL
-        : "None in stock";
+        : "None counted in stock";
   return line.unused.length ? `${words}. ${unusedText(line)}` : words;
 }
 
