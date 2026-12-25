@@ -295,13 +295,18 @@ const history = (page: Page) =>
 /** The last thing to press on the page, so all that comes late could push it. */
 const lowest = (page: Page) =>
   page.getByRole("button", { name: "Library", exact: true });
-/** A click still lands, and is noted, but opens nothing. So the page stays to be looked at. */
-const stay = (page: Page) =>
-  page.evaluate(() =>
+/**
+ * A click still lands, and is noted, but opens nothing. So the page stays to be looked at.
+ * A button shrinks by a pixel while it is pressed, unless less motion is asked for.
+ */
+async function stay(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.evaluate(() =>
     document.addEventListener("click", (event) => event.stopPropagation(), {
       capture: true,
     }),
   );
+}
 const clicked = (page: Page) =>
   expect.poll(() => page.evaluate(() => window.probe.clicked));
 const frames = (page: Page) =>
