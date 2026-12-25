@@ -76,7 +76,9 @@ export function Band({
             ref={titleRef}
             tabIndex={titleRef ? -1 : undefined}
             className={
-              "leading-title font-heavy tracking-title text-balance " +
+              "leading-title font-heavy tracking-title " +
+              // Beside the float of a drawing, a balanced title can run out of the screen.
+              (picture && drawn ? "md:text-balance " : "text-balance ") +
               (picture ? "text-hero" : "text-title") +
               // Its first line leaves room for the drawing, and the others go below it.
               (picture && drawn

@@ -404,7 +404,18 @@ for (const [device, viewport] of Object.entries(SCREENS))
 
 test("does not scroll sideways", async ({ page }) => {
   await register(page, { chef: true });
-  await check(page, "Shared sauce");
+  // A name of this length once ran out of the recipe page, beside its drawing.
+  const { recipe, path } = await check(page, "Branch butter sauce");
+  await page.setViewportSize(SCREENS.phone);
+  await page.goto(recipe);
+  await recipeLoaded(page);
+  await expect(button(page, "Check it")).toBeVisible();
+  await expectNoSideways(page);
+  const title = page.getByRole("heading", { level: 1 });
+  expect(
+    await title.evaluate((each) => each.scrollWidth - each.clientWidth),
+  ).toBeLessThanOrEqual(0);
+  await page.goto(path);
   await button(page, change(3)).click();
   for (const viewport of [
     SCREENS.desktop,
