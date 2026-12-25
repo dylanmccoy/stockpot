@@ -7,18 +7,24 @@ import {
   type RefObject,
 } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
-import type { RecipeSummary, Reply } from "../api";
+import type { Reply } from "../api";
 import { useMode } from "../mode";
 import { Band } from "../parts/Band";
 import { Button } from "../parts/Button";
 import { Input } from "../parts/Field";
-import { Empty, Failed, Loading } from "../parts/States";
+import { Failed, Loading } from "../parts/States";
 import { say } from "../parts/Toast";
 import { useDeviceTheme } from "../parts/useDeviceTheme";
 import { RecipeLibrary, useSearch } from "../RecipeLibrary";
 import { ImportCards } from "../recipes/ImportCards";
 import { isLink, readPaste, typedLink } from "../recipes/links";
-import { ArchivedRecipes, MoreRecipes, Tools } from "../recipes/OtherRecipes";
+import {
+  ArchivedRecipes,
+  MoreRecipes,
+  NoRecipes,
+  Tools,
+  type ListedRecipe,
+} from "../recipes/OtherRecipes";
 import {
   draftName,
   PasteRecipe,
@@ -29,12 +35,11 @@ import {
 import { without } from "../recipes/pastes";
 import { keepEqual, useImports } from "../recipes/useImports";
 import { useSavedToast } from "../recipes/useSavedToast";
-import { byTitle, type ShownRecipe } from "../recipes/words";
-import { drawInPlace } from "../steadyPage";
+import { useSteadyLoad } from "../recipes/useSteadyLoad";
+import { byTitle, type ImportLink, type ShownRecipe } from "../recipes/words";
 import { useFocusLost } from "../useFocusLost";
 import { usePanelRequest } from "../usePanelRequest";
 import { useGo, usePageTitle } from "./address";
-import { useLoad } from "./useLoad";
 import { useVisit } from "./visit";
 
 /** The browser puts the page somewhere too, and new cards settle, before this many frames are over. */
@@ -43,34 +48,46 @@ const PLACE_FRAMES = 3;
 /** The recipes in the order of their titles. The ones from the last visit show until the new ones are in. */
 function useRecipes(at: string, room: RefObject<HTMLElement | null>) {
   const { library } = useVisit();
-  const [recipes, setRecipes] = useState(library.current.recipes);
-  const shown = useRef(recipes);
+  const loaded = useSteadyLoad<ShownRecipe[]>(
+    async (read, before) => {
+      const reply = await read<Reply<"SummaryList">>("/recipe-summaries");
+      return (
+        reply &&
+        keepEqual(before, [...reply.recipes].sort(byTitle), ({ id }) => id)
+      );
+    },
+    // Pressing Recipes again looks again.
+    { key: at, room, initial: library.current.recipes },
+  );
+  const { data: recipes } = loaded;
   useEffect(() => {
     // Once it is on the page, so one that the page cannot show is not kept.
     library.current.recipes = recipes;
   }, [recipes, library]);
-  const turn = useRef(0);
-  const { state, error, again } = useLoad(
-    async (read) => {
-      const mine = ++turn.current;
-      const reply = await read<Reply<"SummaryList">>("/recipe-summaries");
-      if (!reply || mine !== turn.current) return null;
-      const before = shown.current;
-      const next = keepEqual(
-        before,
-        [...reply.recipes].sort(byTitle),
-        (recipe: ShownRecipe) => recipe.id,
-      );
-      if (next !== before) {
-        shown.current = next;
-        drawInPlace(() => setRecipes(next), room.current);
-      }
-      return true;
-    },
-    // Pressing Recipes again looks again.
-    { key: at },
-  );
-  return { recipes, state, error, again };
+  return { ...loaded, recipes };
+}
+
+/**
+ * Recipes and links are read apart, so a link can say that a recipe is saved before the list has
+ * it. Then the list is read again, once for each, because an archived recipe is never in it.
+ */
+function useSavedRecipes(
+  recipes: ShownRecipe[] | null,
+  links: ImportLink[] | null,
+  again: () => void,
+) {
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!recipes || !links) return;
+    const known = new Set([...recipes.map(({ id }) => id), ...asked.current]);
+    const lacking = links.flatMap(({ stage, recipe_id }) =>
+      stage === "saved" && recipe_id && !known.has(recipe_id)
+        ? [recipe_id]
+        : [],
+    );
+    for (const id of lacking) asked.current.add(id);
+    if (lacking.length) again();
+  }, [recipes, links, again]);
 }
 
 /**
@@ -124,22 +141,25 @@ export function Recipes() {
   library.current.search = search;
   library.current.show = show;
 
-  const { recipes, state, error, again } = useRecipes(at, room);
+  const { recipes, problem, again, retry } = useRecipes(at, room);
   usePlace(at, !!recipes);
-  const imports = useImports({ at, room, onRecipes: () => void again() });
+  const imports = useImports({ at, room, onRecipes: again });
   const { put, keep, showPastes, look } = imports;
+  useSavedRecipes(recipes, imports.links, again);
 
   // The list in full is asked for once someone looks at what else there is.
   const [more, setMore] = useState(false);
-  const others = useLoad<RecipeSummary[]>(
+  const none = recipes?.length === 0;
+  const wanted = more || archived || none;
+  const others = useSteadyLoad<ListedRecipe[]>(
     async (read) => {
-      if (!more && !archived) return null;
-      const reply = await read<{ recipes: RecipeSummary[] }>(
+      if (!wanted) return null;
+      const reply = await read<Reply<"RecipeList">>(
         "/recipes?include_archived=true",
       );
       return reply && [...reply.recipes].sort(byTitle);
     },
-    { key: [at, more || archived].join(" ") },
+    { key: [at, wanted].join(" "), room },
   );
 
   const drafts = useTextDrafts();
@@ -170,7 +190,7 @@ export function Recipes() {
     const lookNow = () => {
       refreshDrafts();
       showPastes();
-      void again();
+      again();
       void look();
     };
     visit.look = lookNow;
@@ -196,7 +216,7 @@ export function Recipes() {
     if (!more) closePanel();
     showPastes();
     if (made.state !== "approved") return go("/imports/" + made.id);
-    void again();
+    again();
   }
 
   const link = typedLink(search);
@@ -277,24 +297,22 @@ export function Recipes() {
             onPasteText={pasteText}
             onCorrect={correct}
           />
-          {!recipes && state === "loading" && (
-            <Loading words="Loading your recipes…" />
-          )}
-          {error && (
-            <Failed
-              title="Your recipes could not load."
-              onRetry={() => void again()}
-            >
-              <p>{error}</p>
+          {!recipes && !problem && <Loading words="Loading your recipes…" />}
+          {problem && (
+            <Failed title="Your recipes could not load." onRetry={retry}>
+              <p>{problem}</p>
             </Failed>
           )}
-          {recipes && !recipes.length && (
-            <Empty title="No recipes yet">
-              <p>
-                Paste a link to a recipe in the box above, or write one yourself
-                with “New recipe”.
-              </p>
-            </Empty>
+          {none && (
+            <NoRecipes
+              others={others}
+              archived={archived}
+              onArchived={() => {
+                update({ archived: true });
+                // The button goes.
+                title.current?.focus();
+              }}
+            />
           )}
         </RecipeLibrary>
         {archived && <ArchivedRecipes all={others} matches={matches} />}

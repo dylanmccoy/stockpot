@@ -69,7 +69,7 @@ export function useImports({
   at: string;
   /** Stands above the cards. See `drawInPlace`. */
   room: RefObject<HTMLElement | null>;
-  /** A link became a recipe, or its recipe is gone. */
+  /** A saved link is gone, and its recipe perhaps too. */
   onRecipes: () => void;
 }) {
   const { read, write } = usePanelRequest();
@@ -129,7 +129,6 @@ export function useImports({
         );
       const now = new Set(after.links.map(linkId));
       if (
-        moved.some((link) => link.stage === "saved") ||
         before.links.some(
           (link) => link.stage === "saved" && !now.has(linkId(link)),
         )

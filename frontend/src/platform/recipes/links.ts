@@ -30,13 +30,13 @@ const linksIn = (text: string) =>
 const whole = (link: string) =>
   /^www\./i.test(link) ? "https://" + link : link;
 
-export type Paste =
+export type Pasted =
   | { kind: "links"; links: string[]; left: number }
   | { kind: "text"; text: string }
   | { kind: "search" };
 
 /** What a cook means by pasting this into the box on Recipes (U04B-D1). */
-export function readPaste(text: string): Paste {
+export function readPaste(text: string): Pasted {
   const found = linksIn(text);
   const other = found
     .reduce((rest, link) => rest.replace(link, ""), text)
@@ -55,10 +55,11 @@ export function readPaste(text: string): Paste {
     : { kind: "search" };
 }
 
-/** The link in the box when it holds one and nothing else, or null. */
+/** The link in the box when it holds one and nothing else but punctuation, or null. */
 export function typedLink(text: string) {
   const [link] = linksIn(text);
-  return link && link === text.trim() ? whole(link) : null;
+  const only = link && !/[\s\p{L}\p{N}]/u.test(text.trim().replace(link, ""));
+  return only ? whole(link) : null;
 }
 
 /** Whether it is a link or the start of one, so nobody looks for a title like it. */

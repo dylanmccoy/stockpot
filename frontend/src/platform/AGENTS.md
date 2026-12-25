@@ -75,7 +75,8 @@ Test links open colocated Vitest files followed by signed-in journeys from `fron
 - Use stable occurrence IDs for links and reordering. Server responses own quantities, authorization and persisted effects. Keep reading, editing, starting a cook and recording stock changes separate.
 - Show the server’s exact amounts through [readableAmount](readableAmount.ts). Edit one in an [AmountBox](AmountBox.tsx), which shows the author’s decimal and keeps the exact value. Build a listed recipe in tests with [recipes.fixture](recipes.fixture.ts).
 - A late reply must not move a control that a cook can tap ([F02-D1](../../../docs/platform/followups.md#decisions)). [steadyPage](steadyPage.ts) does this for every panel on a recipe that loads through `usePanelRequest`, so a panel needs nothing of its own. [f02g3](../../platform-e2e/f02g3.spec.ts) proves it.
-- A page with hundreds of cards draws a change by itself with `drawInPlace` from [steadyPage](steadyPage.ts), because `useSteadyPage` looks at every control. [useImports](recipes/useImports.ts) does this.
+- A page with hundreds of cards draws a change by itself with `drawInPlace` from [steadyPage](steadyPage.ts), because `useSteadyPage` looks at every control. [useImports](recipes/useImports.ts) does this, and [useSteadyLoad](recipes/useSteadyLoad.ts) does it for `useLoad`.
+- What waits to be sent, such as a pasted link, is kept with [useKept](recipes/useKept.ts). It has no saved version to merge with.
 - New panel names in tickets describe future work.
 - [Platform Playwright](../../playwright.platform.config.ts) boots a disposable API and Vite. Use [apiUrl](../../platform-e2e/api-url.ts) for direct calls. The default v1 browser suite targets a different app.
 

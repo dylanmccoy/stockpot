@@ -15,6 +15,7 @@ import {
   test,
 } from "./fixtures";
 import { pressEnter } from "./keyboard";
+import { recipeLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
 
 const DAL = "https://kitchen.example/dal";
@@ -128,6 +129,7 @@ const EVERY_LINE: Shown[] = [
   { title: "G unsure", unsure: 12 },
   { title: "H one unsure", unsure: 1 },
   { title: "I nobody knows", unsure: 0, of: 0 },
+  { title: "J many unsure", unsure: 28 },
 ];
 
 for (const [name, viewport, size] of [
@@ -155,6 +157,9 @@ for (const [name, viewport, size] of [
           );
           const [card] = item.children;
           const line = item.querySelector<HTMLElement>("[data-food]")!;
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const words = range.getBoundingClientRect();
           found.push({
             left: Math.round(item.getBoundingClientRect().left),
             row: item.offsetTop,
@@ -163,9 +168,8 @@ for (const [name, viewport, size] of [
             lines: Math.round(
               line.offsetHeight / parseFloat(getComputedStyle(line).lineHeight),
             ),
-            cut:
-              line.scrollWidth > line.clientWidth ||
-              line.scrollHeight > line.clientHeight,
+            // The line grows with its words, so only the card shows whether they fit.
+            cut: words.right > card.getBoundingClientRect().right - 2,
           });
         }
         return found;
@@ -348,6 +352,7 @@ test("Undo after an edit", async ({ page }) => {
   await register(page, { chef: true });
   await paste(page, DAL);
   await recipe(page, "Coconut dal").click();
+  await recipeLoaded(page);
   await button(page, "Edit recipe").click();
   await page.getByLabel("Title").fill("Red dal");
   await button(page, "Save recipe").click();
@@ -408,6 +413,37 @@ test("Back finds the same place", async ({ page }) => {
     "true",
   );
   await expect.poll(() => asked).toBeGreaterThan(0);
+});
+
+test("a list that cannot be read again moves no card", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(SCREENS.phone);
+  await register(page, { chef: true });
+  await shows(page, EVERY_LINE);
+  const first = recipe(page, "A none");
+  await settings(page).click();
+  await expect(button(page, "Sign out")).toBeVisible();
+  let answer = () => undefined as void;
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/recipe-summaries", async (route) => {
+    await answered;
+    return route.fulfill({ status: 503, json: { detail: "Busy" } });
+  });
+  await page.goBack();
+  await expect(first).toBeVisible();
+  const place = async () => Math.round((await first.boundingBox())!.y);
+  const before = await place();
+  const problem = page.getByText("Your recipes could not load.");
+  // Held down, so nothing is drawn yet.
+  await first.hover();
+  await page.mouse.down();
+  answer();
+  await page.waitForResponse("**/api/recipe-summaries");
+  expect(await place()).toBe(before);
+  await page.mouse.move(1, 300);
+  await page.mouse.up();
+  await expect(problem).toBeAttached();
+  expect(Math.abs((await place()) - before)).toBeLessThanOrEqual(1);
 });
 
 const LINK = {

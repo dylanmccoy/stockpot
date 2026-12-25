@@ -168,7 +168,8 @@ function OneCard({ recipe, food }: { recipe: ShownRecipe; food: string }) {
             FOOD_LINE,
             status === "ready" && "text-good",
             // These words cannot be fewer, so on a phone they come close to the edge.
-            status === "unsure" && "max-md:-mr-2 max-md:text-xs",
+            status === "unsure" &&
+              "max-md:-mr-2 max-md:text-xs max-md:tracking-title",
           ]
             .filter(Boolean)
             .join(" ")}

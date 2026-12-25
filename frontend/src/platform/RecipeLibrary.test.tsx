@@ -117,7 +117,7 @@ const titles = () =>
     .queryAllByRole("heading", { level: 2 })
     .filter((heading) => heading.closest("li"))
     .map((heading) => heading.textContent);
-const card = (name: string) => screen.findByRole("group", { name });
+const card = (name: string | RegExp) => screen.findByRole("group", { name });
 /** The controls of a card, as they look. */
 const controls = async (name: string) =>
   [...(await card(name)).querySelectorAll("button, a")].map(
@@ -705,23 +705,78 @@ test.each([
   ).toBeVisible();
 });
 
-test("a lost reply to an action", async () => {
-  const { calls } = visit({
-    ["GET " + LINKS]: links(link("failed", { reason: "Blocked." })),
-    [`POST ${LINKS}/one/dismiss`]: inTurn(lost, { removed_link_id: "one" }),
-  });
-  await card("example.com could not be imported");
-  await press("Dismiss: example.com");
-  expect(await screen.findByText("Failed to fetch.")).toBeVisible();
-  await press("Dismiss: example.com");
-  await waitFor(() =>
-    expect(screen.queryByRole("group", { name: /could not/ })).toBeNull(),
-  );
-  const [first, second] = sent(calls, `POST ${LINKS}/one/dismiss`);
-  expect(second.body).toEqual(first.body);
-  expect(screen.queryByText(/somewhere else/)).toBeNull();
-  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
-});
+test.each<[string, ImportLink, string, unknown, RegExp, object?]>([
+  [
+    "Dismiss: example.com",
+    link("failed", { reason: "Blocked." }),
+    LINKS + "/one/dismiss",
+    { removed_link_id: "one" },
+    /could not/,
+  ],
+  [
+    "Try again: example.com",
+    link("failed", { reason: "Blocked." }),
+    LINKS + "/one/retry",
+    link("waiting", { job_id: "j2" }),
+    /could not/,
+  ],
+  [
+    "Cancel: example.com",
+    link("reading"),
+    LINKS + "/one/cancel",
+    { removed_link_id: "one" },
+    /Reading/,
+  ],
+  [
+    "Check it again: example.com",
+    link("question"),
+    LINKS + "/one/answer",
+    link("waiting", { job_id: "j2" }),
+    /before/,
+    { decision: "recheck" },
+  ],
+  [
+    "Make a copy: example.com",
+    link("question"),
+    LINKS + "/one/answer",
+    link("waiting", { job_id: "j2" }),
+    /before/,
+    { decision: "copy" },
+  ],
+  [
+    "Undo: Coconut dal",
+    saved,
+    "/imports/i1/undo",
+    { deleted_import_id: "i1" },
+    /saved/,
+  ],
+])(
+  "a lost reply to an action · %s",
+  async (name, shown, path, reply, card_, body) => {
+    let now = [shown];
+    const { calls } = visit({
+      ["GET " + LINKS]: () => links(...now),
+      ["POST " + path]: inTurn(lost, () => {
+        now = "link_id" in (reply as object) ? [reply as ImportLink] : [];
+        return reply;
+      }),
+    });
+    await card(card_);
+    await press(name);
+    expect(await screen.findByText("Failed to fetch.")).toBeVisible();
+    await press(name);
+    await waitFor(() =>
+      expect(screen.queryByRole("group", { name: card_ })).toBeNull(),
+    );
+    const [first, second, ...more] = sent(calls, "POST " + path);
+    expect(second.body).toEqual(first.body);
+    expect(second.body).toMatchObject(body ?? {});
+    expect(more).toEqual([]);
+    expect(screen.queryByText(/somewhere else/)).toBeNull();
+    if (!now.length)
+      expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+  },
+);
 
 test("a refused Undo keeps the card and says why", async () => {
   visit({
@@ -867,8 +922,15 @@ test("when the links are read again", async () => {
   await later();
   await later();
   expect(reads()).toBe(3);
+  // Nor while there is no connection.
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  await act(async () => void window.dispatchEvent(new Event("offline")));
   seen.mockReturnValue("visible");
   await turn();
+  await later();
+  expect(reads()).toBe(3);
+  online.mockReturnValue(true);
+  await act(async () => void window.dispatchEvent(new Event("online")));
   expect(reads()).toBe(4);
   await later();
   expect(reads()).toBe(5);
@@ -899,6 +961,31 @@ test("a link that is saved brings its recipe, said once", async () => {
     await screen.findByRole("link", { name: "Coconut dal" }),
   ).toBeVisible();
   expect(said()).toEqual(["Coconut dal is saved. Nothing to check."]);
+});
+
+test("a link that was saved before anyone looked brings its recipe", async () => {
+  // The list was read before the import ended, and the links only after it.
+  const { calls } = visit({
+    "GET /recipe-summaries": inTurn(
+      recipes(recipe("Soup")),
+      recipes(recipe("Soup")),
+      recipes(recipe("Dal"), recipe("Soup")),
+    ),
+    ["GET " + LINKS]: inTurn(refuse(500, "Not today"), links(saved)),
+  });
+  await list();
+  await userEvent.click(
+    within((await screen.findByText("Not today")).parentElement!).getByRole(
+      "button",
+    ),
+  );
+  await card("Coconut dal is saved");
+  await waitFor(() =>
+    expect(sent(calls, "GET /recipe-summaries")).toHaveLength(2),
+  );
+  // One that the list never has, such as an archived recipe, is asked for once.
+  await settle();
+  expect(sent(calls, "GET /recipe-summaries")).toHaveLength(2);
 });
 
 test("each part loads apart", async () => {
@@ -1021,6 +1108,34 @@ test("minutes and history", () => {
   ]);
 });
 
+test("with archived recipes alone", async () => {
+  const old = listed({ id: "old", document: { title: "Old soup" } });
+  visit({
+    "GET /recipe-summaries": recipes(),
+    "GET /recipes?include_archived=true": {
+      recipes: [{ ...old, archived: true }],
+    },
+  });
+  expect(await screen.findByText("No recipes to show")).toBeVisible();
+  expect(screen.getByText("Archived recipes are hidden.")).toBeVisible();
+  expect(screen.queryByText("No recipes yet")).toBeNull();
+  await press("Show archived recipes");
+  expect(
+    await screen.findByRole("link", { name: "Old soup (archived)" }),
+  ).toBeVisible();
+  expect(screen.getByText(/All of your recipes are archived/)).toBeVisible();
+  expect(screen.getByRole("heading", { level: 1 })).toHaveFocus();
+});
+
+test("without recipes while the archived ones cannot load", async () => {
+  visit({
+    "GET /recipe-summaries": recipes(),
+    "GET /recipes?include_archived=true": refuse(500, "Not today"),
+  });
+  expect(await screen.findByText("No recipes to show")).toBeVisible();
+  expect(screen.getByText(/Whether some are archived/)).toBeVisible();
+});
+
 test("without recipes", async () => {
   visit({ "GET /recipe-summaries": recipes() });
   expect(await screen.findByText("No recipes yet")).toBeVisible();
@@ -1034,7 +1149,7 @@ test("an equal reply draws nothing again", async () => {
   const same = () => recipes(recipe("Coconut dal"), recipe("Soup"));
   const { calls } = visit({
     "GET /recipe-summaries": () => same(),
-    ["GET " + LINKS]: () => links(saved),
+    ["GET " + LINKS]: () => links({ ...saved, recipe_id: "coconut-dal" }),
   });
   const cards = await list();
   await card("Coconut dal is saved");

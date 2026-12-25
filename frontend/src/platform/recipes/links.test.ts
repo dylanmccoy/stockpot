@@ -62,7 +62,7 @@ test.each([
 
 test("a typed link is one link and nothing else", () => {
   expect(typedLink(` ${DAL} `)).toBe(DAL);
-  expect(typedLink("www.example.com")).toBe("https://www.example.com");
+  expect(typedLink("www.example.com.")).toBe("https://www.example.com");
   expect(typedLink("http://user:pass@example.org")).toBe(
     "http://user:pass@example.org",
   );

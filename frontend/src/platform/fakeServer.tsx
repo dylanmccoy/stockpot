@@ -89,6 +89,7 @@ export const ALWAYS: Record<string, unknown> = {
   "GET /cook-sessions": { cook_sessions: [] },
   "GET /preferences/interface": { version: 1, mode: "dev" },
   // Recipes, where the app starts.
+  "GET /recipes?include_archived=true": { recipes: [] },
   "GET /imports": { imports: [] },
   "GET /imports/links": { links: [] },
   // Settings, where someone signs out.

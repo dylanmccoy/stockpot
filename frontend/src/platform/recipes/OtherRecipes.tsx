@@ -1,20 +1,21 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import type { RecipeSummary } from "../api";
+import type { Reply } from "../api";
 import { useGo } from "../pages/address";
-import type { useLoad } from "../pages/useLoad";
 import { Button } from "../parts/Button";
 import { Checkbox } from "../parts/Checkbox";
 import { More } from "../parts/More";
 import { Section } from "../parts/Section";
-import { Failed, Loading } from "../parts/States";
+import { Empty, Failed, Loading } from "../parts/States";
+import type { SteadyLoad } from "./useSteadyLoad";
 
+export type ListedRecipe = Reply<"RecipeList">["recipes"][number];
 /** Every recipe of the household, also the archived ones, in the order of their titles. */
-type All = ReturnType<typeof useLoad<RecipeSummary[]>>;
+type All = SteadyLoad<ListedRecipe[]>;
 
 /** Recipes that were made from one another, by the name of their family. */
-function familiesOf(recipes: RecipeSummary[]) {
-  const families = new Map<string, RecipeSummary[]>();
+function familiesOf(recipes: ListedRecipe[]) {
+  const families = new Map<string, ListedRecipe[]>();
   for (const recipe of recipes)
     families.set(recipe.family_id, [
       ...(families.get(recipe.family_id) ?? []),
@@ -25,7 +26,7 @@ function familiesOf(recipes: RecipeSummary[]) {
   );
 }
 
-function RecipeLinks({ recipes }: { recipes: RecipeSummary[] }) {
+function RecipeLinks({ recipes }: { recipes: ListedRecipe[] }) {
   return (
     <ul className="grid justify-items-start">
       {recipes.map(({ id, title, archived }) => (
@@ -44,14 +45,14 @@ function RecipeLinks({ recipes }: { recipes: RecipeSummary[] }) {
 }
 
 function State({ all }: { all: All }) {
-  if (all.state === "loading") return <Loading words="Loading the others…" />;
+  if (!all.data && !all.problem) return <Loading words="Loading the others…" />;
   return (
-    all.error && (
+    all.problem && (
       <Failed
         title="Archived recipes and families could not load."
-        onRetry={() => void all.again()}
+        onRetry={all.retry}
       >
-        <p>{all.error}</p>
+        <p>{all.problem}</p>
       </Failed>
     )
   );
@@ -132,6 +133,42 @@ export function ArchivedRecipes({
       )}
       {!!found?.length && <RecipeLinks recipes={found} />}
     </Section>
+  );
+}
+
+/** In place of the cards. The list leaves archived recipes out, so without cards there can be some. */
+export function NoRecipes({
+  others,
+  archived,
+  onArchived,
+}: {
+  others: All;
+  archived: boolean;
+  onArchived: () => void;
+}) {
+  const { data, problem } = others;
+  if (!data && !problem) return <Loading words="Loading your recipes…" />;
+  const how =
+    "Paste a link to a recipe in the box above, or write one yourself with “New recipe”.";
+  if (data && !data.some((recipe) => recipe.archived))
+    return (
+      <Empty title="No recipes yet">
+        <p>{how}</p>
+      </Empty>
+    );
+  return (
+    <Empty title="No recipes to show">
+      {!data ? (
+        <p>Whether some are archived could not be loaded. {how}</p>
+      ) : archived ? (
+        <p>All of your recipes are archived. They are listed below.</p>
+      ) : (
+        <>
+          <p>Archived recipes are hidden.</p>
+          <Button onClick={onArchived}>Show archived recipes</Button>
+        </>
+      )}
+    </Empty>
   );
 }
 

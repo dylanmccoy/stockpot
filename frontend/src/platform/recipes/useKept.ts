@@ -6,7 +6,8 @@ import { tabToken } from "../signIn";
  * Something this tab keeps until the server has it, also after a reload.
  *
  * A request can end after its page was left, when another visit shows the same thing. So `change`
- * starts from what is kept and not from what is on screen, and `refresh` shows what is kept.
+ * starts from what is kept and not from what is on screen, and `refresh` shows what is kept. An
+ * edit of something saved has a version to compare, so that one uses `useRecoverableDraft`.
  */
 export function useKept<T>(scope: string, empty: T) {
   const owner = useRef(tabToken()).current;
