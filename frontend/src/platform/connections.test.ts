@@ -174,6 +174,50 @@ test.each([
   });
 });
 
+test("two actions share a food that the recipe gives no amount of", () => {
+  const salted = (text: string, line = {}) => {
+    const doc = flour(true);
+    doc.ingredients.push({ id: "salt", text, ...line });
+    inputs(doc, "mix").push({ source: "ingredient", source_id: "salt" });
+    return checkConnection(doc, { ...knead(), source_id: "salt" }).refusal;
+  };
+  const reading = (value: string | null, more = {}) => ({
+    interpretation: {
+      requirements: [
+        {
+          choices: [
+            {
+              food: "salt",
+              amount: { kind: value ? "measured" : "to_taste", value },
+            },
+          ],
+        },
+      ],
+      ...more,
+    },
+  });
+  for (const text of ["salt", "Salt and pepper, to taste", "some oil", "eggs"])
+    expect(salted(text)).toBeNull();
+  expect(salted("salt", reading(null))).toBeNull();
+  expect(salted("salt", reading("1", { automatic: true }))).toBeNull();
+  for (const text of [
+    ...[
+      "dozen eggs",
+      "a pinch of salt",
+      "flour 100g",
+      "an egg",
+      "tin tomatoes",
+    ],
+    ...["cardamom pods", "short ribs", "cupful flour", "twenty prunes"],
+  ])
+    expect(salted(text)).toBe(
+      `${text} is already used by Mix. Give this connection an amount or make it the remainder.`,
+    );
+  expect(salted("salt", reading("1"))).toMatch(/^salt is already used by Mix/);
+  expect(salted("salt", reading(null, { needs_review: true }))).not.toBeNull();
+  expect(salted("salt", { unresolved: true })).not.toBeNull();
+});
+
 test.each(["abc", "1/0", "-1", "1.", ""])(
   "refuses the amount %j",
   (quantity) => {

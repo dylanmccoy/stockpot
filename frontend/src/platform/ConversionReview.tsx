@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
 import {
   type Document,
   type EngineeringAction,
@@ -13,21 +13,30 @@ import { sameValue } from "./draftMerge";
 import {
   EngineeringEditor,
   EngineeringSummary,
+  Flag,
   type FieldWarning,
 } from "./EngineeringEditor";
 import {
   LocalConversionPanel,
+  SENDING,
+  STOPPING,
   type Applied,
   type Generation,
   type LocalQueue,
 } from "./LocalConversionPanel";
+import { Points } from "./Points";
+import { Facts } from "./BundlePanel";
 import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
 import { Close, Dialog } from "./parts/Dialog";
+import { Input, Select } from "./parts/Field";
+import { Problem, Section } from "./parts/Section";
+import { Loading } from "./parts/States";
+import { Tag } from "./parts/Tag";
 import { PromptExchangePanel, RelinkWarnings } from "./PromptExchangePanel";
 import { typedAmount } from "./readableAmount";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 import { useRecoverableDraft } from "./useRecoverableDraft";
-import "./ConversionReview.css";
 
 /** Words in the pinned source that the cook says give one ingredient's amount. */
 export type Passage = { ingredient_id: string; line_id: string; text: string };
@@ -166,7 +175,9 @@ function Highlighted({ text, passages }: { text: string; passages: string[] }) {
         return (
           <Fragment key={start}>
             {before}
-            <mark>{text.slice(start, end)}</mark>
+            <mark className="rounded-sm bg-tint-yellow text-ink underline">
+              {text.slice(start, end)}
+            </mark>
           </Fragment>
         );
       })}
@@ -201,19 +212,21 @@ function PassageMarker({
   const chosen = lines.find((item) => item.id === line);
   const copied = !!chosen && !!text && chosen.text.includes(text);
   return (
-    <fieldset>
-      <legend>Mark the passage that states an amount</legend>
-      <p>
+    <fieldset className="grid gap-3 rounded-xl border border-line bg-card p-4 md:p-5">
+      <legend className="float-left text-xl font-bold">
+        Mark the passage that states an amount
+      </legend>
+      <p className="max-w-text">
         Use this when the draft says an amount is not stated but the source does
         state it.
       </p>
-      <p>
+      <p className="max-w-text">
         A marked amount is taken on your word: check the rest of its step, such
         as “for each tin”.
       </p>
-      <label>
-        Amount of
-        <select
+      <div className="grid items-start gap-3 md:grid-cols-3">
+        <Select
+          label="Amount of"
           value={ingredient}
           onChange={(e) => setIngredient(e.target.value)}
         >
@@ -223,11 +236,9 @@ function PassageMarker({
               {i + 1}. {item.text}
             </option>
           ))}
-        </select>
-      </label>
-      <label>
-        Source line
-        <select
+        </Select>
+        <Select
+          label="Source line"
           value={line}
           onChange={(e) => {
             setLine(e.target.value);
@@ -242,21 +253,19 @@ function PassageMarker({
               {item.name}
             </option>
           ))}
-        </select>
-      </label>
-      <label>
-        Passage
-        <input
+        </Select>
+        <Input
+          label="Passage"
           value={text}
           maxLength={500}
           onChange={(e) => setText(e.target.value)}
         />
-      </label>
+      </div>
       {!!chosen && !!text && !copied && (
         <p>Copy the words exactly as the source has them.</p>
       )}
-      <button
-        type="button"
+      <Button
+        className="justify-self-start"
         disabled={!ingredient || !copied}
         onClick={() => {
           onMark({ ingredient_id: ingredient, line_id: line, text });
@@ -265,7 +274,7 @@ function PassageMarker({
         }}
       >
         Mark passage
-      </button>
+      </Button>
     </fieldset>
   );
 }
@@ -353,6 +362,39 @@ function savable(
   return !pending.size;
 }
 
+/** Whether an action waits for another one, by its order or by a result. */
+const needs = (action: EngineeringAction, other: EngineeringAction) =>
+  action.prerequisites.includes(other.id) ||
+  action.inputs.some(
+    (input) =>
+      input.source === "output" &&
+      other.outputs.some((output) => output.id === input.source_id),
+  );
+
+/**
+ * The actions with one that the draft lacks: before the first one of its step that needs it, or last.
+ * What it needs itself moves before it if that came back too late, as nothing told its place then.
+ */
+function withAction(action: EngineeringAction, others: EngineeringAction[]) {
+  const at = others.findIndex(
+    (other) => other.step_id === action.step_id && needs(other, action),
+  );
+  if (at < 0) return [...others, action];
+  const before = new Set([action]);
+  // A set also visits what is added to it on the way.
+  for (const one of before)
+    for (const other of others)
+      if (other.step_id === action.step_id && needs(one, other))
+        before.add(other);
+  const late = others.filter((other, n) => n >= at && before.has(other));
+  return [
+    ...others.slice(0, at),
+    ...late,
+    action,
+    ...others.slice(at).filter((other) => !late.includes(other)),
+  ];
+}
+
 /**
  * The corrected value put back into the new draft. Null when any of it has no place
  * there or the draft would no longer save, so nothing moves to another step or drops
@@ -410,7 +452,7 @@ export function putBack(
       ...graph,
       actions:
         at < 0
-          ? [...others, previous]
+          ? withAction(previous, others)
           : graph.actions.map((item) => (item.id === id ? previous : item)),
     });
   }
@@ -686,12 +728,26 @@ type Report = Partial<
   >
 >;
 
+const ORIGIN = "Opening the original draft…";
+const STARTING = "Starting the draft…";
+const SAVING = "Saving the draft…";
+const ENDING = {
+  approve: "Saving the recipe…",
+  reject: "Rejecting the draft…",
+  cancel: "Cancelling the draft…",
+};
+
 export function ConversionReview({
   recipe,
+  prompt = false,
+  titleRef,
   onClose,
   onApproved,
 }: {
   recipe: Recipe;
+  /** The cook asked for the prompt exchange, so the focus goes there, or to the title if a draft hides it. */
+  prompt?: boolean;
+  titleRef?: RefObject<HTMLHeadingElement | null>;
   onClose: () => void;
   onApproved: (recipe: Recipe) => void;
 }) {
@@ -700,6 +756,9 @@ export function ConversionReview({
   const [ended, setEnded] = useState("");
   const [reported, setReported] = useState<Report>({});
   const [loaded, setLoaded] = useState(false);
+  const [unread, setUnread] = useState(false);
+  /** What it is doing, in the words of the button that started it. */
+  const [doing, setDoing] = useState("");
   /** An unconfirmed save is being settled, so there is no draft to show yet. */
   const [opening, setOpening] = useState(false);
   const [status, setStatus] = useState("");
@@ -788,13 +847,16 @@ export function ConversionReview({
   const amend = (patch: Partial<Work>) =>
     draft.change(onto({ ...work!, ...patch }, record!));
 
-  const run = (action: () => Promise<void>) =>
+  const run = (action: () => Promise<void>, words = "") =>
     runOnce(async () => {
       setStatus("");
+      setDoing(words);
       try {
         await action();
       } catch (e) {
         await explain(e);
+      } finally {
+        setDoing("");
       }
     });
 
@@ -877,8 +939,9 @@ export function ConversionReview({
       setStatus("The local answer updated this draft.");
   }
 
-  useEffect(() => {
-    void run(async () => {
+  const load = () =>
+    run(async () => {
+      setUnread(true);
       const saved = await read<{
         engineering_conversions: ConversionSummary[];
       }>("/recipes/" + recipe.id + "/engineering-conversions");
@@ -891,15 +954,26 @@ export function ConversionReview({
       if (listed && !unfinished) return;
       setReviews(items);
       setEnded(unfinished ? "" : (items[0]?.state ?? ""));
+      setUnread(false);
       try {
         if (unfinished) await open(unfinished);
       } finally {
         setLoaded(true);
       }
     });
+  useEffect(() => {
+    void load();
     // Load once per recipe. The helpers only close over refs and state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
+
+  const promptTitle = useRef<HTMLHeadingElement>(null);
+  const led = useRef(!prompt);
+  useEffect(() => {
+    if (led.current || !loaded || opening) return;
+    led.current = true;
+    (promptTitle.current ?? titleRef?.current)?.focus();
+  });
 
   /** Opens what another panel brought, outside `run`. */
   const show = (next: Conversion) =>
@@ -974,7 +1048,9 @@ export function ConversionReview({
 
   /** Ends the draft, but asks first if that throws edits away. */
   const end = (decision: "reject" | "cancel") =>
-    dirty ? setAsking(decision) : void run(() => decide(decision));
+    dirty
+      ? setAsking(decision)
+      : void run(() => decide(decision), ENDING[decision]);
 
   const source = review?.source;
   const flagged = (field: string) =>
@@ -991,15 +1067,15 @@ export function ConversionReview({
           <p key={mark.ingredient_id + mark.text}>
             Marked for ingredient {number},{" "}
             {source?.ingredients[number - 1]?.text}: “{mark.text}”{" "}
-            <button
-              type="button"
+            <Button
+              look="link"
               aria-label={`Remove marked passage “${mark.text}”`}
               onClick={() =>
                 amend({ passages: passages.filter((item) => item !== mark) })
               }
             >
               Remove
-            </button>
+            </Button>
           </p>
         );
       });
@@ -1024,6 +1100,7 @@ export function ConversionReview({
     (item.origin_engineering_conversion_id
       ? ` · carried from revision ${originOf(item)?.provenance.revision_number ?? "?"}`
       : "");
+  const opened = (item: ConversionSummary) => `Opening ${reviewName(item)}…`;
   const conflicts = review?.conflicts ?? [];
   const generatedElsewhere =
     !!elsewhere?.generated &&
@@ -1039,23 +1116,42 @@ export function ConversionReview({
           : review.blockers.length
             ? "Fix what is listed before approval."
             : "";
+  const lines = (field: "ingredients" | "steps") =>
+    source?.[field].map((line) => (
+      <li key={line.id} className="wrap-anywhere">
+        {highlighted(line)}
+        {flagged(field + "." + line.id).map((w) => (
+          <Flag key={w.message}>Check: {w.message}</Flag>
+        ))}
+        {marks(line.id!)}
+      </li>
+    ));
   return (
-    <section aria-label="Engineering conversion" className="conversion-review">
-      <h2>Convert {recipe.document.title}</h2>
-      <button type="button" onClick={onClose}>
-        Close engineering conversion
-      </button>
-      {error && <p role="alert">{error}</p>}
-      {status && <p role="status">{status}</p>}
+    <section aria-label="Engineering conversion" className="grid gap-4">
+      <div className="grid justify-items-start gap-3">
+        <h2 className="text-xl font-bold">Convert {recipe.document.title}</h2>
+        <Button onClick={onClose}>Close engineering conversion</Button>
+        {error && <Problem>{error}</Problem>}
+        {status && <p role="status">{status}</p>}
+        {unread && !busy && (
+          <Button onClick={() => void load()}>Load the drafts again</Button>
+        )}
+      </div>
+      {unread && busy && <Loading words="Loading the drafts…" />}
       {(reviews.length > 1 || (!review && reviews.length > 0)) && (
-        <nav aria-label="Conversion drafts of this recipe">
-          <h3>Conversion drafts of this recipe</h3>
-          <ul>
+        <nav
+          aria-label="Conversion drafts of this recipe"
+          className="grid gap-2"
+        >
+          <h3 className="text-lg font-bold">
+            Conversion drafts of this recipe
+          </h3>
+          <ul className="grid gap-2">
             {reviews.map((item) => (
               <li key={item.id}>
-                <button
-                  type="button"
+                <Button
                   disabled={busy}
+                  busy={doing === opened(item) && opened(item)}
                   aria-current={item.id === review?.id ? "true" : undefined}
                   onClick={() =>
                     void run(async () => {
@@ -1063,11 +1159,11 @@ export function ConversionReview({
                         "/engineering-conversions/" + item.id,
                       );
                       if (next) await open(next);
-                    })
+                    }, opened(item))
                   }
                 >
                   {reviewName(item)}
-                </button>
+                </Button>
                 {item.id === review?.id && " (open)"}
               </li>
             ))}
@@ -1076,17 +1172,25 @@ export function ConversionReview({
       )}
       {loaded && !review && !opening && (
         <>
-          {ended && <p>The last draft was {ended}.</p>}
-          <p>
-            Draft engineering actions against revision {recipe.number}. The
-            recipe changes only when you approve.
-          </p>
-          <button type="button" disabled={busy} onClick={() => void run(start)}>
-            Start conversion draft
-          </button>
+          <Section title="A draft of your own">
+            {ended && <p>The last draft was {ended}.</p>}
+            <p className="max-w-text">
+              Draft engineering actions against revision {recipe.number}. The
+              recipe changes only when you approve.
+            </p>
+            <Button
+              look="main"
+              disabled={busy}
+              busy={doing === STARTING && STARTING}
+              onClick={() => void run(start, STARTING)}
+            >
+              Start conversion draft
+            </Button>
+          </Section>
           <PromptExchangePanel
             key={recipe.id}
             recipe={recipe}
+            titleRef={promptTitle}
             onOpened={(next) => {
               setError("");
               show(next);
@@ -1095,424 +1199,445 @@ export function ConversionReview({
         </>
       )}
       {review && source && document && (
-        <fieldset disabled={busy} className="session">
-          {elsewhere && (
-            <div role="group" aria-label="Draft changed elsewhere">
-              <p>
-                {generatedElsewhere
-                  ? "The local answer updated the saved draft."
-                  : "This draft was saved again after you started these edits."}{" "}
-                Your edits are still here.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  draft.keep();
-                  setReported({});
-                  setError("");
-                }}
+        <>
+          {/* A save locks the draft, so that nothing typed meanwhile is lost. */}
+          <fieldset disabled={busy} className="grid gap-4">
+            {elsewhere && (
+              <Card
+                role="group"
+                aria-label="Draft changed elsewhere"
+                tone="notice"
+                className="grid gap-3 p-4"
               >
-                Keep my edits
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  draft.start(elsewhere);
-                  setReported({});
-                  setError("");
-                }}
-              >
-                Use the saved draft
-              </button>
-            </div>
-          )}
-          <p>
-            {closed
-              ? "Draft " + review.state + " · read only"
-              : "Draft · saved version " + review.version}
-          </p>
-          {closed && (
-            <button type="button" onClick={draft.close}>
-              Back to new draft
-            </button>
-          )}
-          {review.provenance.exchange_id && (
-            <dl aria-label="Response provenance" className="source-digest">
-              <dt>Prompt version</dt>
-              <dd>{review.provenance.prompt_version}</dd>
-              <dt>Prompt digest</dt>
-              <dd>{review.provenance.prompt_sha256}</dd>
-              <dt>Response digest</dt>
-              <dd>{review.provenance.response_digest}</dd>
-            </dl>
-          )}
-          {review.origin_engineering_conversion_id && (
-            <p>
-              Corrections carried from the draft of revision{" "}
-              {originOf(review)?.provenance.revision_number ?? "unknown"}.{" "}
-              <button
-                type="button"
-                onClick={() =>
-                  void run(async () => {
-                    const next = await read<Conversion>(
-                      "/engineering-conversions/" +
-                        review.origin_engineering_conversion_id,
-                    );
-                    if (next) await open(next);
-                  })
-                }
-              >
-                Open the original draft
-              </button>
-            </p>
-          )}
-          {!closed && review.stale && (
-            <p role="status">
-              Warning: the recipe changed after this draft was pinned, so it
-              cannot be approved. Your edits stay here.
-            </p>
-          )}
-          {!closed && review.stale && !comparing && (
-            <>
-              <button
-                type="button"
-                disabled={dirty || !!elsewhere}
-                onClick={() => setComparing(true)}
-              >
-                Compare with latest revision
-              </button>
-              {(dirty || !!elsewhere) && (
-                <p>Save your edits before comparing.</p>
+                <p>
+                  {generatedElsewhere
+                    ? "The local answer updated the saved draft."
+                    : "This draft was saved again after you started these edits."}{" "}
+                  Your edits are still here.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    onClick={() => {
+                      draft.keep();
+                      setReported({});
+                      setError("");
+                    }}
+                  >
+                    Keep my edits
+                  </Button>
+                  <Button
+                    onClick={() => {
+                      draft.start(elsewhere);
+                      setReported({});
+                      setError("");
+                    }}
+                  >
+                    Use the saved draft
+                  </Button>
+                </div>
+              </Card>
+            )}
+            <div className="grid justify-items-start gap-3">
+              <Tag strong>
+                {closed
+                  ? "Draft " + review.state + " · read only"
+                  : "Draft · saved version " + review.version}
+              </Tag>
+              {!closed && (
+                <p>
+                  The prompt exchange for outside tools comes back once this
+                  draft is approved, rejected or cancelled.
+                </p>
               )}
-            </>
-          )}
-          {comparing && (
-            <ConversionTransfer
-              key={review.id}
+              {closed && (
+                <Button onClick={draft.close}>Back to new draft</Button>
+              )}
+              {review.provenance.exchange_id && (
+                <Facts
+                  label="Response provenance"
+                  rows={[
+                    ["Prompt version", review.provenance.prompt_version ?? ""],
+                    ["Prompt digest", review.provenance.prompt_sha256 ?? ""],
+                    [
+                      "Response digest",
+                      review.provenance.response_digest ?? "",
+                    ],
+                  ]}
+                />
+              )}
+              {review.origin_engineering_conversion_id && (
+                <>
+                  <p>
+                    Corrections carried from the draft of revision{" "}
+                    {originOf(review)?.provenance.revision_number ?? "unknown"}.
+                  </p>
+                  <Button
+                    busy={doing === ORIGIN && ORIGIN}
+                    onClick={() =>
+                      void run(async () => {
+                        const next = await read<Conversion>(
+                          "/engineering-conversions/" +
+                            review.origin_engineering_conversion_id,
+                        );
+                        if (next) await open(next);
+                      }, ORIGIN)
+                    }
+                  >
+                    Open the original draft
+                  </Button>
+                </>
+              )}
+              {!closed && review.stale && (
+                <Card role="status" tone="notice" className="w-full p-4">
+                  Warning: the recipe changed after this draft was pinned, so it
+                  cannot be approved. Your edits stay here.
+                </Card>
+              )}
+              {!closed && review.stale && !comparing && (
+                <>
+                  <Button
+                    disabled={dirty || !!elsewhere}
+                    onClick={() => setComparing(true)}
+                  >
+                    Compare with latest revision
+                  </Button>
+                  {(dirty || !!elsewhere) && (
+                    <p>Save your edits before comparing.</p>
+                  )}
+                </>
+              )}
+            </div>
+            {comparing && (
+              <ConversionTransfer
+                key={review.id}
+                review={review}
+                onCancel={() => setComparing(false)}
+                onTransferred={(next) => {
+                  show(next);
+                  setError("");
+                  setStatus(
+                    "Opened a new draft on the latest revision. The earlier draft is unchanged.",
+                  );
+                }}
+              />
+            )}
+            <LocalConversionPanel
+              key={"local:" + review.id}
               review={review}
-              onCancel={() => setComparing(false)}
-              onTransferred={(next) => {
-                show(next);
-                setError("");
-                setStatus(
-                  "Opened a new draft on the latest revision. The earlier draft is unchanged.",
-                );
+              dirty={dirty}
+              choosing={!!elsewhere}
+              doing={doing}
+              onPolled={(next) => {
+                if (!busy) receive(next);
               }}
-            />
-          )}
-          <LocalConversionPanel
-            key={"local:" + review.id}
-            review={review}
-            dirty={dirty}
-            choosing={!!elsewhere}
-            onPolled={(next) => {
-              if (!busy) receive(next);
-            }}
-            onRequest={() =>
-              void run(async () => {
-                try {
+              onRequest={() =>
+                void run(async () => {
+                  try {
+                    const next = await write<Conversion>(
+                      "/engineering-conversions/" + review.id + "/generate",
+                      "POST",
+                      { version: review.version },
+                    );
+                    if (next) receive(next);
+                  } catch (e) {
+                    // Another tab or device may have asked first, or closed or archived this. Show how it is now.
+                    const code = whyRefused(e)?.code;
+                    if (
+                      code === "blocked" ||
+                      code === "already_closed" ||
+                      code === "recipe_archived"
+                    ) {
+                      const latest = await read<Conversion>(
+                        "/engineering-conversions/" + review.id,
+                      ).catch(() => null);
+                      if (latest) receive(latest);
+                    }
+                    throw e;
+                  }
+                }, SENDING)
+              }
+              onCancel={(jobId) =>
+                void run(async () => {
                   const next = await write<Conversion>(
-                    "/engineering-conversions/" + review.id + "/generate",
+                    "/engineering-conversions/" +
+                      review.id +
+                      "/generate/cancel",
                     "POST",
-                    { version: review.version },
+                    { job_id: jobId },
                   );
                   if (next) receive(next);
-                } catch (e) {
-                  // Another tab or device may have asked first, or closed or archived this. Show how it is now.
-                  const code = whyRefused(e)?.code;
-                  if (
-                    code === "blocked" ||
-                    code === "already_closed" ||
-                    code === "recipe_archived"
-                  ) {
-                    const latest = await read<Conversion>(
-                      "/engineering-conversions/" + review.id,
-                    ).catch(() => null);
-                    if (latest) receive(latest);
-                  }
-                  throw e;
-                }
-              })
-            }
-            onCancel={(jobId) =>
-              void run(async () => {
-                const next = await write<Conversion>(
-                  "/engineering-conversions/" + review.id + "/generate/cancel",
-                  "POST",
-                  { job_id: jobId },
-                );
-                if (next) receive(next);
-              })
-            }
-          />
-          <section aria-label="Source">
-            <h3>Source · revision {review.provenance.revision_number}</h3>
-            {review.provenance.import_method && (
-              <p>
-                Imported by {review.provenance.import_method}
-                {review.provenance.origin && (
-                  <>
-                    {" "}
-                    from{" "}
-                    <span className="source-digest">
-                      {review.provenance.origin}
-                    </span>
-                  </>
-                )}
-              </p>
-            )}
-            {review.provenance.source_image_id && (
-              <dl aria-label="Image provenance" className="source-digest">
-                <dt>Attribution</dt>
-                <dd>{review.provenance.attribution ?? "None recorded"}</dd>
-                <dt>Captured</dt>
-                <dd>
-                  {new Date(review.provenance.captured_at!).toLocaleString()}
-                </dd>
-                <dt>Image</dt>
-                <dd>{review.provenance.source_image_id}</dd>
-                <dt>Transcript version</dt>
-                <dd>{review.provenance.transcript_version}</dd>
-                <dt>Approved revision</dt>
-                <dd>{review.provenance.approved_revision}</dd>
-              </dl>
-            )}
-            <h4>Ingredients</h4>
-            <ul>
-              {source.ingredients.map((line) => (
-                <li key={line.id}>
-                  {highlighted(line)}
-                  {flagged("ingredients." + line.id).map((w) => (
-                    <p className="conversion-flag" key={w.message}>
-                      Check: {w.message}
-                    </p>
-                  ))}
-                  {marks(line.id!)}
-                </li>
-              ))}
-            </ul>
-            <h4>Steps</h4>
-            <ol>
-              {source.steps.map((line) => (
-                <li key={line.id}>
-                  {highlighted(line)}
-                  {flagged("steps." + line.id).map((w) => (
-                    <p className="conversion-flag" key={w.message}>
-                      Check: {w.message}
-                    </p>
-                  ))}
-                  {marks(line.id!)}
-                </li>
-              ))}
-            </ol>
-          </section>
-          {!!conflicts.length && (
-            <section aria-label="Conflicts">
-              <h3>Conflicts</h3>
-              <ul>
-                {conflicts.map((conflict) => {
-                  const words = conflictText(conflict, source, document);
-                  const repaired = putBack(
-                    conflict,
-                    document,
-                    passages,
-                    source,
-                  );
-                  const marked =
-                    resolutions[conflict.id] ?? conflict.resolution;
-                  const as = (value: "repaired" | "discarded") => ({
-                    resolutions: { ...resolutions, [conflict.id]: value },
-                  });
-                  const generated = GENERATED.test(conflict.id);
-                  // Each choice holds what stood just before it, so choices that share a value come back newest first.
-                  const later =
-                    taken[conflict.id] &&
-                    conflicts.find(
-                      (other) =>
-                        other.id ===
-                        Object.keys(taken)[
-                          Object.keys(taken).indexOf(conflict.id) + 1
-                        ],
-                    );
-                  // Saved as used, so nothing here remembers what the generated value replaced.
-                  const used =
-                    generated && marked === "repaired" && !taken[conflict.id];
-                  const settled = used && holdsGenerated(conflict, document);
-                  // Another device's choice, or a later edit, can leave the draft without it.
-                  const resolution = used && !settled ? null : marked;
-                  const whyNotMine = later
-                    ? "Press “Keep mine” for " +
-                      later.label +
-                      " first, since it was chosen later."
-                    : settled
-                      ? "The generated value is saved. Change the draft by hand to take it out."
-                      : "";
-                  return (
-                    <li key={conflict.id}>
-                      <p>
-                        <strong>
-                          {resolution ? "Resolved" : "Conflict"} ·{" "}
-                          {conflict.label}
-                        </strong>
-                        : {conflict.reason}
-                      </p>
-                      <p>
-                        {generated
-                          ? "Your version: " + words.current
-                          : "Your correction: " + words.previous}
-                      </p>
-                      <p>
-                        {!generated
-                          ? "Latest version: " + words.current
-                          : (conflict.beside
-                              ? "Also generated: "
-                              : "Generated version: ") + words.previous}
-                      </p>
-                      {resolution && <p>Marked {resolution}.</p>}
-                      {used && !settled && (
-                        <p>
-                          “{conflict.beside ? "Add as well" : "Use generated"}”
-                          was saved, but this draft holds something else.
-                        </p>
-                      )}
-                      {!closed && generated && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={!!whyNotMine}
-                            aria-label={"Keep mine for " + conflict.label}
-                            onClick={() => {
-                              const held = taken[conflict.id];
-                              amend({
-                                ...(held && {
-                                  document: giveBack(conflict, held, document),
-                                  taken: Object.fromEntries(
-                                    Object.entries(taken).filter(
-                                      ([id]) => id !== conflict.id,
-                                    ),
-                                  ),
-                                }),
-                                ...as("discarded"),
-                              });
-                            }}
-                          >
-                            Keep mine
-                          </button>
-                          <button
-                            type="button"
-                            disabled={!repaired || settled}
-                            aria-label={
-                              conflict.beside
-                                ? "Add " + conflict.label + " as well"
-                                : "Use generated for " + conflict.label
-                            }
-                            onClick={() =>
-                              amend({
-                                ...repaired!,
-                                ...as("repaired"),
-                                // Newest last. A value taken twice keeps what it first replaced.
-                                taken: taken[conflict.id]
-                                  ? taken
-                                  : {
-                                      ...taken,
-                                      [conflict.id]: heldBy(conflict, document),
-                                    },
-                              })
-                            }
-                          >
-                            {conflict.beside ? "Add as well" : "Use generated"}
-                          </button>
-                          {whyNotMine && <p>{whyNotMine}</p>}
-                          {!repaired && (
-                            <p>
-                              The generated value cannot be put into this draft
-                              as it stands. Keep yours, or change the draft by
-                              hand first.
-                            </p>
-                          )}
-                        </>
-                      )}
-                      {!closed && !generated && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={!repaired}
-                            aria-label={"Put back " + conflict.label}
-                            onClick={() =>
-                              amend({ ...repaired!, ...as("repaired") })
-                            }
-                          >
-                            Put it back
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={"Mark repaired " + conflict.label}
-                            onClick={() => amend(as("repaired"))}
-                          >
-                            Mark repaired
-                          </button>
-                          <button
-                            type="button"
-                            aria-label={"Discard " + conflict.label}
-                            onClick={() => amend(as("discarded"))}
-                          >
-                            Discard
-                          </button>
-                          {!repaired && (
-                            <p>
-                              It cannot be put back exactly in this draft. Put
-                              back what it relies on first, or repair it by hand
-                              and mark it, or discard it.
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          )}
-          <RelinkWarnings uses={review.unlinked_components} />
-          {closed ? (
-            <section aria-label="Final actions">
-              <h3>Final actions</h3>
-              <EngineeringSummary document={review.document} />
-            </section>
-          ) : (
-            <>
-              <PassageMarker
-                key={review.id}
-                source={source}
-                onMark={(mark) =>
-                  amend({
-                    passages: [
-                      ...passages.filter(
-                        (item) => JSON.stringify(item) !== JSON.stringify(mark),
-                      ),
-                      mark,
+                }, STOPPING)
+              }
+            />
+            <Section
+              title={"Source · revision " + review.provenance.revision_number}
+              label="Source"
+            >
+              {review.provenance.import_method && (
+                <p className="wrap-anywhere">
+                  Imported by {review.provenance.import_method}
+                  {review.provenance.origin &&
+                    " from " + review.provenance.origin}
+                </p>
+              )}
+              {review.provenance.source_image_id && (
+                <Facts
+                  label="Image provenance"
+                  rows={[
+                    [
+                      "Attribution",
+                      review.provenance.attribution ?? "None recorded",
                     ],
-                  })
-                }
-              />
-              <section aria-label="Draft actions">
-                <h3>Draft actions</h3>
-                <EngineeringEditor
-                  document={document}
-                  flags={dirty ? [] : review.warnings}
-                  onChange={(next) =>
-                    amend({ document: dropUnlinkedReferences(next, source) })
+                    [
+                      "Captured",
+                      new Date(review.provenance.captured_at!).toLocaleString(),
+                    ],
+                    ["Image", review.provenance.source_image_id],
+                    [
+                      "Transcript version",
+                      String(review.provenance.transcript_version ?? ""),
+                    ],
+                    [
+                      "Approved revision",
+                      String(review.provenance.approved_revision ?? ""),
+                    ],
+                  ]}
+                />
+              )}
+              <div className="grid w-full gap-4 md:grid-cols-2">
+                <div className="grid content-start gap-2">
+                  <h3 className="text-lg font-bold">Ingredients</h3>
+                  <Points>{lines("ingredients")}</Points>
+                </div>
+                <div className="grid content-start gap-2">
+                  <h3 className="text-lg font-bold">Steps</h3>
+                  <ol className="grid list-decimal gap-1 pl-6">
+                    {lines("steps")}
+                  </ol>
+                </div>
+              </div>
+            </Section>
+            {!!conflicts.length && (
+              <Section title="Conflicts">
+                <ul className="grid w-full gap-4">
+                  {conflicts.map((conflict) => {
+                    const words = conflictText(conflict, source, document);
+                    const repaired = putBack(
+                      conflict,
+                      document,
+                      passages,
+                      source,
+                    );
+                    const marked =
+                      resolutions[conflict.id] ?? conflict.resolution;
+                    const as = (value: "repaired" | "discarded") => ({
+                      resolutions: { ...resolutions, [conflict.id]: value },
+                    });
+                    const generated = GENERATED.test(conflict.id);
+                    // Each choice holds what stood just before it, so choices that share a value come back newest first.
+                    const later =
+                      taken[conflict.id] &&
+                      conflicts.find(
+                        (other) =>
+                          other.id ===
+                          Object.keys(taken)[
+                            Object.keys(taken).indexOf(conflict.id) + 1
+                          ],
+                      );
+                    // Saved as used, so nothing here remembers what the generated value replaced.
+                    const used =
+                      generated && marked === "repaired" && !taken[conflict.id];
+                    const settled = used && holdsGenerated(conflict, document);
+                    // Another device's choice, or a later edit, can leave the draft without it.
+                    const resolution = used && !settled ? null : marked;
+                    const whyNotMine = later
+                      ? "Press “Keep mine” for " +
+                        later.label +
+                        " first, since it was chosen later."
+                      : settled
+                        ? "The generated value is saved. Change the draft by hand to take it out."
+                        : "";
+                    return (
+                      <li
+                        key={conflict.id}
+                        className="grid gap-2 border-t border-line pt-3 wrap-anywhere"
+                      >
+                        <p>
+                          <strong className="font-bold">
+                            {resolution ? "Resolved" : "Conflict"} ·{" "}
+                            {conflict.label}
+                          </strong>
+                          : {conflict.reason}
+                        </p>
+                        <p>
+                          {generated
+                            ? "Your version: " + words.current
+                            : "Your correction: " + words.previous}
+                        </p>
+                        <p>
+                          {!generated
+                            ? "Latest version: " + words.current
+                            : (conflict.beside
+                                ? "Also generated: "
+                                : "Generated version: ") + words.previous}
+                        </p>
+                        {resolution && <p>Marked {resolution}.</p>}
+                        {used && !settled && (
+                          <p>
+                            “{conflict.beside ? "Add as well" : "Use generated"}
+                            ” was saved, but this draft holds something else.
+                          </p>
+                        )}
+                        {!closed && generated && (
+                          <>
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                disabled={!!whyNotMine}
+                                aria-label={"Keep mine for " + conflict.label}
+                                onClick={() => {
+                                  const held = taken[conflict.id];
+                                  amend({
+                                    ...(held && {
+                                      document: giveBack(
+                                        conflict,
+                                        held,
+                                        document,
+                                      ),
+                                      taken: Object.fromEntries(
+                                        Object.entries(taken).filter(
+                                          ([id]) => id !== conflict.id,
+                                        ),
+                                      ),
+                                    }),
+                                    ...as("discarded"),
+                                  });
+                                }}
+                              >
+                                Keep mine
+                              </Button>
+                              <Button
+                                disabled={!repaired || settled}
+                                aria-label={
+                                  conflict.beside
+                                    ? "Add " + conflict.label + " as well"
+                                    : "Use generated for " + conflict.label
+                                }
+                                onClick={() =>
+                                  amend({
+                                    ...repaired!,
+                                    ...as("repaired"),
+                                    // Newest last. A value taken twice keeps what it first replaced.
+                                    taken: taken[conflict.id]
+                                      ? taken
+                                      : {
+                                          ...taken,
+                                          [conflict.id]: heldBy(
+                                            conflict,
+                                            document,
+                                          ),
+                                        },
+                                  })
+                                }
+                              >
+                                {conflict.beside
+                                  ? "Add as well"
+                                  : "Use generated"}
+                              </Button>
+                            </div>
+                            {whyNotMine && <p>{whyNotMine}</p>}
+                            {!repaired && (
+                              <p>
+                                The generated value cannot be put into this
+                                draft as it stands. Keep yours, or change the
+                                draft by hand first.
+                              </p>
+                            )}
+                          </>
+                        )}
+                        {!closed && !generated && (
+                          <>
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                disabled={!repaired}
+                                aria-label={"Put back " + conflict.label}
+                                onClick={() =>
+                                  amend({ ...repaired!, ...as("repaired") })
+                                }
+                              >
+                                Put it back
+                              </Button>
+                              <Button
+                                aria-label={"Mark repaired " + conflict.label}
+                                onClick={() => amend(as("repaired"))}
+                              >
+                                Mark repaired
+                              </Button>
+                              <Button
+                                aria-label={"Discard " + conflict.label}
+                                onClick={() => amend(as("discarded"))}
+                              >
+                                Discard
+                              </Button>
+                            </div>
+                            {!repaired && (
+                              <p>
+                                It cannot be put back exactly in this draft. Put
+                                back what it relies on first, or repair it by
+                                hand and mark it, or discard it.
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Section>
+            )}
+            <RelinkWarnings uses={review.unlinked_components} />
+            {closed ? (
+              <Section title="Final actions">
+                <EngineeringSummary document={review.document} />
+              </Section>
+            ) : (
+              <>
+                <PassageMarker
+                  key={review.id}
+                  source={source}
+                  onMark={(mark) =>
+                    amend({
+                      passages: [
+                        ...passages.filter(
+                          (item) =>
+                            JSON.stringify(item) !== JSON.stringify(mark),
+                        ),
+                        mark,
+                      ],
+                    })
                   }
                 />
-                <EngineeringSummary document={document} />
-              </section>
-            </>
-          )}
+                <section
+                  aria-label="Draft actions"
+                  className="grid gap-4 border-t border-line pt-4"
+                >
+                  <h2 className="text-xl font-bold">Draft actions</h2>
+                  <EngineeringEditor
+                    document={document}
+                    flags={dirty ? [] : review.warnings}
+                    wayBack="Until you save the draft, the saved draft still has it."
+                    onChange={(next) =>
+                      amend({ document: dropUnlinkedReferences(next, source) })
+                    }
+                  />
+                  <EngineeringSummary document={document} />
+                </section>
+              </>
+            )}
+          </fieldset>
           {dirty && <p>Save the draft to refresh the checks below.</p>}
           {!!review.allocations.length && (
-            <section aria-label="Resolved amounts">
-              <h3>Resolved amounts</h3>
-              <ul>
+            <Section title="Resolved amounts">
+              <Points>
                 {review.allocations
                   .filter(
                     (a) => a.quantity !== null && a.source === "ingredient",
@@ -1536,71 +1661,87 @@ export function ConversionReview({
                       {total(a.source_id)}
                     </li>
                   ))}
-              </ul>
-            </section>
+              </Points>
+            </Section>
           )}
           {!closed && !!review.warnings.length && (
-            <section aria-label="Uncertain fields">
-              <h3>Uncertain fields</h3>
-              <ul>
+            <Section title="Uncertain fields">
+              <Points>
                 {review.warnings.map((w, i) => (
                   <li key={i}>
                     {w.kind} · {w.subject}: {w.message}
                   </li>
                 ))}
-              </ul>
-            </section>
+              </Points>
+            </Section>
           )}
           {!!review.blockers.length && (
-            <section aria-label="Before approval">
-              <h3>Before approval</h3>
-              <ul>
+            <Section title="Before approval">
+              <Points>
                 {review.blockers.map((reason) => (
                   <li key={reason}>{reason}</li>
                 ))}
-              </ul>
-            </section>
+              </Points>
+            </Section>
           )}
           {!closed && (
-            <>
-              <button
-                type="button"
-                disabled={!dirty || !!elsewhere}
-                onClick={() => void run(save)}
-              >
-                Save draft
-              </button>
-              <button
-                type="button"
-                disabled={!!whyNotApproved}
-                onClick={() => void run(() => decide("approve"))}
-              >
-                Approve and save recipe
-              </button>
-              <label>
-                Why (optional)
-                <select
-                  value={why}
-                  onChange={(e) => setWhy(e.target.value as typeof why)}
-                >
-                  <option value="">No reason</option>
-                  {WHY.map(([reason, words]) => (
-                    <option key={reason} value={reason}>
-                      {words}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" onClick={() => end("reject")}>
-                Reject draft
-              </button>
-              <button type="button" onClick={() => end("cancel")}>
-                Cancel draft
-              </button>
+            <div className="grid justify-items-start gap-4 border-t border-line pt-4">
               {whyNotApproved && <p>Approval unavailable: {whyNotApproved}</p>}
-            </>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  look={dirty ? "main" : "plain"}
+                  disabled={busy || !dirty || !!elsewhere}
+                  busy={doing === SAVING && SAVING}
+                  onClick={() => void run(save, SAVING)}
+                >
+                  Save draft
+                </Button>
+                <Button
+                  look="main"
+                  disabled={busy || !!whyNotApproved}
+                  busy={doing === ENDING.approve && ENDING.approve}
+                  onClick={() =>
+                    void run(() => decide("approve"), ENDING.approve)
+                  }
+                >
+                  Approve and save recipe
+                </Button>
+              </div>
+              <Select
+                label="Why (optional)"
+                className="w-full max-w-dialog"
+                disabled={busy}
+                value={why}
+                onChange={(e) => setWhy(e.target.value as typeof why)}
+              >
+                <option value="">No reason</option>
+                {WHY.map(([reason, words]) => (
+                  <option key={reason} value={reason}>
+                    {words}
+                  </option>
+                ))}
+              </Select>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  look="danger"
+                  disabled={busy}
+                  busy={doing === ENDING.reject && ENDING.reject}
+                  onClick={() => end("reject")}
+                >
+                  Reject draft
+                </Button>
+                <Button
+                  look="danger"
+                  disabled={busy}
+                  busy={doing === ENDING.cancel && ENDING.cancel}
+                  onClick={() => end("cancel")}
+                >
+                  Cancel draft
+                </Button>
+              </div>
+            </div>
           )}
-        </fieldset>
+        </>
       )}
       <Dialog
         open={asking !== null}
@@ -1619,7 +1760,7 @@ export function ConversionReview({
               onClick={() => {
                 const decision = asking!;
                 setAsking(null);
-                void run(() => decide(decision));
+                void run(() => decide(decision), ENDING[decision]);
               }}
             >
               {asking === "cancel" ? "Cancel draft" : "Reject draft"}

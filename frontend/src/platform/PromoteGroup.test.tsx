@@ -126,6 +126,7 @@ function panel(props: Partial<Parameters<typeof PromoteGroup>[0]> = {}) {
         recipe={recipe}
         dirty={false}
         awaitingReview={false}
+        busy={false}
         {...calls}
         {...extra}
       />
@@ -446,4 +447,24 @@ test("an archived recipe is not offered as a newer revision", async () => {
   expect(
     screen.queryByRole("button", { name: "Load the latest revision" }),
   ).toBeNull();
+});
+
+test("a repair can be undone, and then holds the promotion back again", async () => {
+  const user = userEvent.setup();
+  panel();
+  await choose(user);
+  await user.click(button("Preview promotion"));
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Use the promoted output in Layer",
+    }),
+  );
+  await screen.findByRole("region", { name: "Proposed recipe" });
+  await user.click(button("Undo repair for Layer"));
+  expect(screen.queryByText(/Layer takes 400 g/)).toBeNull();
+  expect(screen.queryByRole("region", { name: "Proposed recipe" })).toBeNull();
+  await user.click(button("Preview promotion"));
+  await screen.findByRole("region", { name: "References to repair" });
+  expect(sent[sent.length - 1].body.handoffs).toEqual([]);
+  expect(button("Promote group")).toBeDisabled();
 });

@@ -156,9 +156,10 @@ test("each doubt has its words and place", () => {
     ],
     ["s1", "Nothing says how much salt goes in here.", ""],
   ]);
-  // Salt in two steps is what the server refuses. Salt in one is not.
+  // The server refuses a food in two steps only if the recipe gives an amount of it. Salt has none.
   const unknown = "The amount for this use is unknown.";
-  const salted = (ids: string[]) =>
+  const unstated = "The recipe gives no amount for this use.";
+  const salted = (ids: string[], message = unknown) =>
     words(
       reviewOf({
         document: drawnBy(
@@ -173,7 +174,7 @@ test("each doubt has its words and place", () => {
           })),
         ),
         warnings: ids.map((id) =>
-          warn("allocation", `actions.${id}.inputs.1`, unknown),
+          warn("allocation", `actions.${id}.inputs.1`, message),
         ),
         blockers: [NEVER, SHARED],
       }),
@@ -186,6 +187,11 @@ test("each doubt has its words and place", () => {
     ["s1", "blocks"],
     ["s3", "blocks"],
     ["s2,s3", "fixable"],
+  ]);
+  expect(salted(["melt", "rest"], unstated)).toEqual([
+    ["s2,s3", "fixable"],
+    ["s1", ""],
+    ["s3", ""],
   ]);
   const later = ACTIONS.map((action) =>
     action.id === "melt" ? { ...action, prerequisites: ["rest"] } : action,
@@ -829,6 +835,52 @@ test("what was left out can be settled, so nothing says otherwise", async () => 
   });
   expect(list).toHaveTextContent("this was left out: Stir");
   expect(list).not.toHaveTextContent("This cannot be fixed here");
+});
+
+test("the rest that was left out can still come back", async () => {
+  const short = {
+    ...carriedWithout("stir"),
+    // Rest still waits for it, so that its link is there when it comes back.
+    blockers: [NEVER, "Unknown prerequisite"],
+  };
+  const settledAs = (resolution: string | null, more = {}) => ({
+    ...short,
+    conflicts: short.conflicts.map((each) => ({ ...each, resolution })),
+    ...more,
+  });
+  const away = settledAs("discarded") as Review;
+  const { calls, unmount } = open(away, {
+    ["PATCH " + DRAFT]: reviewOf({ version: 3 }),
+  });
+  await loaded();
+  await press("Accept");
+  const list = screen.getByRole("region", {
+    name: "Before you can accept this",
+  });
+  expect(list).toHaveTextContent(
+    "Nothing takes the rest of 100 g butter now, because this was left out: Stir",
+  );
+  expect(list).not.toHaveTextContent("This cannot be fixed here");
+  expect(screen.queryByRole("button", { name: /^Leave it out/ })).toBeNull();
+  await press("Put it back: Stir");
+  await waitFor(() => expect(sent(calls, "PATCH " + DRAFT)).toHaveLength(1));
+  const { body } = sent(calls, "PATCH " + DRAFT)[0] as unknown as {
+    body: { resolutions: object; document: ReturnType<typeof drawnBy> };
+  };
+  expect(body.resolutions).toEqual({ "action:stir": "repaired" });
+  expect(body.document.engineering!.actions).toHaveLength(ACTIONS.length);
+  expect(
+    body.document.engineering!.actions.find(({ id }) => id === "stir")!.inputs,
+  ).toEqual(ACTIONS.find(({ id }) => id === "stir")!.inputs);
+  expect(
+    body.document.engineering!.actions.find(({ id }) => id === "rest"),
+  ).toEqual(ACTIONS.find(({ id }) => id === "rest"));
+  unmount();
+
+  // Without a refusal, a settled choice stays away.
+  open(settledAs("discarded", { blockers: [NEVER] }) as Review);
+  await loaded();
+  expect(screen.queryByRole("button", { name: /^Put it back/ })).toBeNull();
 });
 
 test("a link stays while what it points to can still be put back", async () => {

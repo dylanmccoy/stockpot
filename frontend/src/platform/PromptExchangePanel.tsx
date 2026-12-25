@@ -1,6 +1,14 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type Ref } from "react";
 import type { Recipe } from "./api";
 import type { Conversion } from "./ConversionReview";
+import { Issues, Points } from "./Points";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Checkbox } from "./parts/Checkbox";
+import { Input, Select, TextArea } from "./parts/Field";
+import { Problem, Section } from "./parts/Section";
+import { Question } from "./Question";
+import { Exact } from "./QueuedRun";
 import {
   readPrivateDraft,
   removePrivateDraft,
@@ -9,6 +17,8 @@ import {
 import { REMOVED } from "./redactionText";
 import { tabToken } from "./signIn";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
+
+const LOOKING = "Looking for an exported prompt…";
 
 /** The server's own size limit reports no path, so a larger paste is refused here. */
 const MAX_BYTES = 256_000;
@@ -71,23 +81,30 @@ export function RelinkWarnings({
 }) {
   if (!uses?.length) return null;
   return (
-    <section aria-label="Links to repair">
-      <h4>Warning: links to repair</h4>
-      <ul>
+    <Card
+      role="region"
+      aria-label="Links to repair"
+      tone="notice"
+      className="grid w-full gap-2 p-4"
+    >
+      <h3 className="font-bold">Warning: links to repair</h3>
+      <Points>
         {uses.map((use) => (
           <li key={use.id}>{use.label} needs relinking.</li>
         ))}
-      </ul>
-    </section>
+      </Points>
+    </Card>
   );
 }
 
 /** Carry a prompt to an outside tool by hand and bring its answer back. Nothing is sent for you. */
 export function PromptExchangePanel({
   recipe,
+  titleRef,
   onOpened,
 }: {
   recipe: Recipe;
+  titleRef?: Ref<HTMLHeadingElement>;
   onOpened: (review: Conversion) => void;
 }) {
   const {
@@ -121,6 +138,12 @@ export function PromptExchangePanel({
   );
   const [checked, setChecked] = useState<Checked | null>(null);
   const [status, setStatus] = useState("");
+  /** What it is doing, in the words of the button that started it. */
+  const [doing, setDoing] = useState("");
+  /** The list of exported prompts could not be read. */
+  const [unread, setUnread] = useState(false);
+  /** The prompt that a question about discarding is about. */
+  const [asking, setAsking] = useState<string | null>(null);
   const statusLine = useRef<HTMLParagraphElement>(null);
   const errorLine = useRef<HTMLParagraphElement>(null);
   // Discarding can remove the button that had focus, so focus moves to what it came to.
@@ -131,9 +154,10 @@ export function PromptExchangePanel({
     (statusLine.current ?? errorLine.current)?.focus();
   }, [busy]);
 
-  const run = (action: () => Promise<void>) =>
+  const run = (words: string, action: () => Promise<void>) =>
     runOnce(async () => {
       setStatus("");
+      setDoing(words);
       try {
         await action();
       } catch (e) {
@@ -143,11 +167,14 @@ export function PromptExchangePanel({
           await load().catch(() => undefined);
         }
         throw e;
+      } finally {
+        setDoing("");
       }
     });
 
   /** Shows the newest unfinished exchange, if there is one, and returns it. */
   async function load() {
+    setUnread(true);
     const saved = await read<{ prompt_exchanges: ExchangeSummary[] }>(
       `/recipes/${recipe.id}/prompt-exchanges`,
     );
@@ -157,6 +184,7 @@ export function PromptExchangePanel({
       ? await read<Exchange>("/prompt-exchanges/" + listed.id)
       : null;
     if (listed && !found) return null;
+    setUnread(false);
     setExchange(found);
     if (found?.draft_response) {
       // Text typed here and not yet checked wins over the saved answer.
@@ -172,10 +200,12 @@ export function PromptExchangePanel({
     return found;
   }
 
-  useEffect(() => {
-    void run(async () => {
+  const look = () =>
+    void run(LOOKING, async () => {
       await load();
     });
+  useEffect(() => {
+    look();
     // Load once per recipe. The helpers only close over refs and state setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recipe.id]);
@@ -337,16 +367,9 @@ export function PromptExchangePanel({
       );
   }
 
-  function askDiscard() {
-    if (
-      response.text.trim() &&
-      !window.confirm(
-        "Discard this exported prompt and the response in the box? You cannot get the response back here.",
-      )
-    )
-      return;
+  function agreed() {
     discarding.current = true;
-    void run(discard);
+    void run("Discarding…", discard);
   }
 
   const answered =
@@ -361,210 +384,245 @@ export function PromptExchangePanel({
         ? "Check this response before opening a draft from it."
         : "";
 
+  const button = (words: string) => ({
+    disabled: busy,
+    busy: doing === words && words,
+  });
+
   return (
-    <section aria-label="Prompt exchange" className="prompt-exchange">
-      <h3>Use an outside tool by hand</h3>
-      <p>
-        Destination: manual. You copy the prompt into a tool you choose and
-        paste its answer back. Stockpot sends nothing.
-      </p>
-      <p>
-        Expected answer: an Interchange v1 recipe in YAML or JSON with an
-        engineering graph.
-      </p>
-      <p>
-        This recipe cannot be permanently removed while an exported prompt is
-        unfinished. To finish one, use “Discard this exported prompt”, or open a
-        draft from its answer, then approve, reject or cancel that draft.
-      </p>
-      {error && (
-        <p role="alert" ref={errorLine} tabIndex={-1}>
-          {error}
+    <Section
+      title="Use an outside tool by hand"
+      label="Prompt exchange"
+      headingRef={titleRef}
+    >
+      <div className="grid max-w-text gap-3">
+        <p>
+          Destination: manual. You copy the prompt into a tool you choose and
+          paste its answer back. Stockpot sends nothing.
         </p>
+        <p>
+          Expected answer: an Interchange v1 recipe in YAML or JSON with an
+          engineering graph.
+        </p>
+        <p>
+          This recipe cannot be permanently removed while an exported prompt is
+          unfinished. To finish one, use “Discard this exported prompt”, or open
+          a draft from its answer, then approve, reject or cancel that draft.
+        </p>
+      </div>
+      {error && <Problem ref={errorLine}>{error}</Problem>}
+      {unread && !busy && (
+        <Button onClick={look}>Look for an exported prompt again</Button>
       )}
-      {status && (
+      {(status || doing === LOOKING) && (
         <p role="status" ref={statusLine} tabIndex={-1}>
-          {status}
+          {status || LOOKING}
         </p>
       )}
-      <fieldset disabled={busy} className="session">
-        <label>
-          Instructions for the tool (optional)
-          <textarea
-            maxLength={2000}
-            value={instructions}
-            onChange={(e) => {
-              setInstructions(e.target.value);
-              forgetPreview();
-            }}
-          />
-        </label>
-        <button type="button" onClick={() => void run(show)}>
-          Preview prompt
-        </button>
-        {preview && (
-          <div role="group" aria-label="Prompt preview">
-            <h4>Removed before export</h4>
-            {preview.redactions.length ? (
-              <ul>
-                {preview.redactions.map((item) => (
-                  <li key={item.path}>
-                    {place(item.path)}:{" "}
-                    {item.categories
-                      .map((name) => REMOVED[name] ?? name)
-                      .join(", ")}{" "}
-                    ({item.count})
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p>
-                Nothing matched the removal patterns. Names and private notes
-                are not detected.
-              </p>
-            )}
-            <h4>Exact prompt</h4>
-            <pre className="exact-text" tabIndex={0} aria-label="Exact prompt">
-              {preview.redacted_prompt}
-            </pre>
-            {released === null ? (
-              <>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={readThrough}
-                    onChange={(e) => setReadThrough(e.target.checked)}
-                  />
-                  I read the free text and it holds nothing private
-                </label>
-                <button
-                  type="button"
-                  disabled={!readThrough}
-                  onClick={() => void run(release)}
+      <TextArea
+        label="Instructions for the tool (optional)"
+        className="w-full max-w-text"
+        maxLength={2000}
+        disabled={busy}
+        value={instructions}
+        onChange={(e) => {
+          setInstructions(e.target.value);
+          forgetPreview();
+        }}
+      />
+      <Button
+        look={preview || exchange ? "plain" : "main"}
+        {...button("Making the preview…")}
+        onClick={() => void run("Making the preview…", show)}
+      >
+        Preview prompt
+      </Button>
+      {preview && (
+        <div
+          role="group"
+          aria-label="Prompt preview"
+          className="grid w-full justify-items-start gap-3 border-t border-line pt-4"
+        >
+          <h3 className="text-lg font-bold">Removed before export</h3>
+          {preview.redactions.length ? (
+            <Points>
+              {preview.redactions.map((item) => (
+                <li key={item.path}>
+                  {place(item.path)}:{" "}
+                  {item.categories
+                    .map((name) => REMOVED[name] ?? name)
+                    .join(", ")}{" "}
+                  ({item.count})
+                </li>
+              ))}
+            </Points>
+          ) : (
+            <p>
+              Nothing matched the removal patterns. Names and private notes are
+              not detected.
+            </p>
+          )}
+          <h3 className="text-lg font-bold">Exact prompt</h3>
+          <Exact label="Exact prompt">{preview.redacted_prompt}</Exact>
+          {released === null ? (
+            <>
+              <Checkbox
+                disabled={busy}
+                checked={readThrough}
+                onChange={(e) => setReadThrough(e.target.checked)}
+              >
+                I read the free text and it holds nothing private
+              </Checkbox>
+              {!readThrough && (
+                <p>
+                  Copy and download become available after you confirm and
+                  export.
+                </p>
+              )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  look="main"
+                  {...button("Exporting…")}
+                  disabled={busy || !readThrough}
+                  onClick={() => void run("Exporting…", release)}
                 >
                   Export prompt
-                </button>
-                <button type="button" onClick={forgetPreview}>
+                </Button>
+                <Button disabled={busy} onClick={forgetPreview}>
                   Cancel export
-                </button>
-                {!readThrough && (
-                  <p>
-                    Copy and download become available after you confirm and
-                    export.
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <button type="button" onClick={copy}>
+                </Button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <Button look="main" disabled={busy} onClick={copy}>
                   Copy prompt
-                </button>
-                <button type="button" onClick={download}>
+                </Button>
+                <Button disabled={busy} onClick={download}>
                   Download prompt
-                </button>
-                {manualCopy && (
-                  <label>
-                    Prompt to copy
-                    <textarea
-                      readOnly
-                      rows={8}
-                      value={released}
-                      onFocus={(e) => e.target.select()}
-                    />
-                  </label>
-                )}
-              </>
-            )}
-          </div>
-        )}
-        {exchange && (
-          <div role="group" aria-label="Response">
-            <h4>Response</h4>
-            <label>
-              Format
-              <select
-                value={response.format}
-                onChange={(e) => {
-                  setResponse({
-                    ...response,
-                    format: e.target.value as Format,
-                  });
-                  setChecked(null);
-                }}
-              >
-                <option value="yaml">YAML</option>
-                <option value="json">JSON</option>
-              </select>
-            </label>
-            <label>
-              Pasted response
-              <textarea
-                rows={10}
-                className="interchange-editor"
-                value={response.text}
-                onChange={(e) => {
-                  setResponse({ ...response, text: e.target.value });
-                  setChecked(null);
-                }}
-              />
-            </label>
-            <label>
-              Or upload a response file
-              <input
-                type="file"
-                accept=".yaml,.yml,.json,.txt"
-                onChange={(e) => void upload(e)}
-              />
-            </label>
-            <button
-              type="button"
-              disabled={!response.text.trim() || exchange.stale}
-              onClick={() => void run(check)}
+                </Button>
+              </div>
+              {manualCopy && (
+                <TextArea
+                  label="Prompt to copy"
+                  className="w-full"
+                  readOnly
+                  rows={8}
+                  value={released}
+                  onFocus={(e) => e.target.select()}
+                />
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {exchange && (
+        <div
+          role="group"
+          aria-label="Response"
+          className="grid w-full justify-items-start gap-3 border-t border-line pt-4"
+        >
+          <h3 className="text-lg font-bold">Response</h3>
+          <Select
+            label="Format"
+            disabled={busy}
+            value={response.format}
+            onChange={(e) => {
+              setResponse({ ...response, format: e.target.value as Format });
+              setChecked(null);
+            }}
+          >
+            <option value="yaml">YAML</option>
+            <option value="json">JSON</option>
+          </Select>
+          <TextArea
+            label="Pasted response"
+            look="code"
+            className="w-full"
+            rows={10}
+            disabled={busy}
+            value={response.text}
+            onChange={(e) => {
+              setResponse({ ...response, text: e.target.value });
+              setChecked(null);
+            }}
+          />
+          <Input
+            label="Or upload a response file"
+            className="w-full max-w-text"
+            type="file"
+            accept=".yaml,.yml,.json,.txt"
+            disabled={busy}
+            onChange={(e) => void upload(e)}
+          />
+          {!!checked?.errors.length && (
+            <Card role="alert" tone="bad" className="grid w-full gap-2 p-4">
+              <p className="font-bold text-bad">
+                Error: the response was not accepted. Your text is kept.
+              </p>
+              <Issues items={checked.errors} />
+            </Card>
+          )}
+          {checked?.valid && (
+            <Card role="status" tone="good" className="w-full p-4">
+              The response is valid. Open a draft from it to check the amounts.
+            </Card>
+          )}
+          {!!checked?.restored?.length && (
+            <p>
+              Original wording put back in:{" "}
+              {checked.restored.map(place).join(", ")}.
+            </p>
+          )}
+          <RelinkWarnings uses={checked?.summary?.unlinked_components} />
+          {whyNot && <p>{whyNot}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              look={whyNot ? "main" : "plain"}
+              {...button("Checking…")}
+              disabled={busy || !response.text.trim() || exchange.stale}
+              onClick={() => void run("Checking…", check)}
             >
               Check response
-            </button>
-            <button
-              type="button"
-              disabled={!!whyNot}
-              onClick={() => void run(openReview)}
+            </Button>
+            <Button
+              look="main"
+              {...button("Opening the draft…")}
+              disabled={busy || !!whyNot}
+              onClick={() => void run("Opening the draft…", openReview)}
             >
               Open draft
-            </button>
-            <button type="button" onClick={askDiscard}>
+            </Button>
+            <Button
+              look="danger"
+              {...button("Discarding…")}
+              onClick={() =>
+                response.text.trim() ? setAsking(exchange.id) : agreed()
+              }
+            >
               Discard this exported prompt
-            </button>
-            {whyNot && <p>{whyNot}</p>}
-            {!!checked?.errors.length && (
-              <div role="alert" className="interchange-errors">
-                <p>Error: the response was not accepted. Your text is kept.</p>
-                <ul>
-                  {checked.errors.map((item, i) => (
-                    <li key={i}>
-                      <code>{item.path}</code>: {item.message}
-                      {item.hint && (
-                        <span className="interchange-hint">{item.hint}</span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {checked?.valid && (
-              <p role="status">
-                The response is valid. Open a draft from it to check the
-                amounts.
-              </p>
-            )}
-            {!!checked?.restored?.length && (
-              <p>
-                Original wording put back in:{" "}
-                {checked.restored.map(place).join(", ")}.
-              </p>
-            )}
-            <RelinkWarnings uses={checked?.summary?.unlinked_components} />
+            </Button>
           </div>
-        )}
-      </fieldset>
-    </section>
+        </div>
+      )}
+      <Question
+        // About this prompt only. Another one that comes meanwhile needs its own question.
+        asked={
+          asking !== null && asking === exchange?.id
+            ? {
+                title: "Discard this exported prompt?",
+                words:
+                  "The response in the box goes with it. You cannot get it back here.",
+                yes: "Discard",
+                act: agreed,
+              }
+            : null
+        }
+        onClose={() => setAsking(null)}
+        // Its answer can be here before the question has faded.
+        goTo={() => statusLine.current ?? errorLine.current}
+      />
+    </Section>
   );
 }

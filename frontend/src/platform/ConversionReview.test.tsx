@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
 import {
   ConversionReview,
@@ -1029,6 +1030,68 @@ test("a conflict is put back or discarded, survives a reload and is saved with t
   ).toMatchObject([{ quantity: "60", remainder: false }, { remainder: true }]);
 });
 
+test("two actions of one step come back in their order", () => {
+  const act = (
+    id: string,
+    prerequisites: string[] = [],
+  ): EngineeringAction => ({
+    ...proposal.engineering!.actions[1],
+    ...{ id, label: id, step_id: saved.steps[0].id!, prerequisites },
+    inputs: [],
+    outputs: [{ id: "made by " + id, label: id }],
+  });
+  const chop = act("chop");
+  const melt = act("warm", ["chop"]);
+  const stir = {
+    ...act("whisk"),
+    inputs: [{ source: "output" as const, source_id: "made by warm" }],
+  };
+  const other = act("other");
+  const back = (missing: EngineeringAction, ...there: EngineeringAction[]) =>
+    putBack(
+      {
+        ...{ id: "action:" + missing.id, kind: "action", label: missing.id },
+        ...{ reason: "", current: "removed", resolution: null },
+        previous: missing,
+      },
+      {
+        ...saved,
+        engineering: { complete: false, totals: [], actions: there },
+      },
+      [],
+      saved,
+    )!.document.engineering!.actions.map(({ id }) => id);
+  // Before the first that needs it, by its order or by its result.
+  expect(back(chop, other, melt, stir)).toEqual([
+    "other",
+    "chop",
+    "warm",
+    "whisk",
+  ]);
+  expect(back(melt, chop, other, stir)).toEqual([
+    "chop",
+    "other",
+    "warm",
+    "whisk",
+  ]);
+  expect(back(stir, chop, melt, other)).toEqual([
+    "chop",
+    "warm",
+    "other",
+    "whisk",
+  ]);
+  // Two that came back without what stands between them did not know their order yet.
+  expect(back(melt, stir, other, chop)).toEqual([
+    "chop",
+    "warm",
+    "whisk",
+    "other",
+  ]);
+  // What a later step needs says nothing about the order in this one.
+  const later = { ...melt, step_id: saved.steps[1].id! };
+  expect(back(chop, later, other)).toEqual(["warm", "other", "chop"]);
+});
+
 test("putting back restores an action or passage only while every part still has its place", () => {
   const rest = proposal.engineering!.actions[1];
   const empty: Document = {
@@ -1234,6 +1297,14 @@ test("a closed review is listed and read only", async () => {
   expect(
     screen.queryByRole("group", { name: "Engineering actions" }),
   ).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("region", { name: "Final actions" }),
+  ).toHaveTextContent("Stir");
+  await user.click(screen.getByRole("button", { name: "Back to new draft" }));
+  expect(
+    screen.getByRole("button", { name: "Start conversion draft" }),
+  ).toBeEnabled();
+  expect(screen.queryByText("Draft approved · read only")).toBeNull();
 });
 
 test("a comparison that went out of date has to be made again", async () => {
@@ -1371,4 +1442,143 @@ test("a dialog asks before edits go", async () => {
     reason: "missing_content",
   });
   expect(box).not.toHaveBeenCalled();
+});
+
+test("a draft saved elsewhere can take the place of the edits", async () => {
+  const other = {
+    ...conversion,
+    version: 2,
+    document: { ...proposal, title: "Brown butter sauce" },
+  };
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
+    "PATCH /engineering-conversions/c": () =>
+      refuse(409, {
+        code: "engineering_conversion_changed",
+        message: "x",
+        version: 2,
+      }),
+    "GET /engineering-conversions/c": () => other,
+  });
+  const user = userEvent.setup();
+  show();
+  await screen.findByRole("region", { name: "Source" });
+  await user.type(screen.getAllByLabelText("label")[0], " gently");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Use the saved draft" }),
+  );
+  expect(elsewhere()).toBeNull();
+  expect(screen.getAllByLabelText("label")[0]).toHaveValue("Melt");
+  expect(screen.getByText("Draft · saved version 2")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Save draft" })).toBeDisabled();
+});
+
+test("a conflict is marked repaired by hand, and nothing else changes", async () => {
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [transferred],
+    }),
+    "PATCH /engineering-conversions/t": (body) => ({
+      ...transferred,
+      version: 2,
+      document: (body as { document: Document }).document,
+      conflicts: [{ ...conflict, resolution: "repaired" }],
+    }),
+  });
+  const user = userEvent.setup();
+  show();
+  const conflicts = await screen.findByRole("region", { name: "Conflicts" });
+  await user.click(
+    screen.getByRole("button", { name: "Mark repaired 100 g butter" }),
+  );
+  expect(conflicts).toHaveTextContent("Marked repaired.");
+  await user.click(screen.getByRole("button", { name: "Save draft" }));
+  await screen.findByText("Draft saved.");
+  expect(calls("PATCH")[0].body).toMatchObject({
+    document: transferred.document,
+    resolutions: { "allocation:butter": "repaired" },
+  });
+});
+
+test("closing changes nothing", async () => {
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: [conversion],
+    }),
+  });
+  const onClose = vi.fn();
+  const user = userEvent.setup();
+  show({ onClose });
+  await screen.findByRole("region", { name: "Source" });
+  await user.click(
+    screen.getByRole("button", { name: "Close engineering conversion" }),
+  );
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(calls("POST")).toEqual([]);
+  expect(calls("PATCH")).toEqual([]);
+});
+
+test.each([
+  ["the prompt exchange, if no draft hides it", [], "tool"],
+  ["the title, while a draft is open", [conversion], "title"],
+])("the menu leads to %s", async (_, drafts, place) => {
+  serve({
+    "GET /recipes/r/engineering-conversions": () => ({
+      engineering_conversions: drafts,
+    }),
+  });
+  const titleRef = createRef<HTMLHeadingElement>();
+  renderPanel(
+    <>
+      <h1 ref={titleRef} tabIndex={-1}>
+        Convert a recipe
+      </h1>
+      <ConversionReview
+        recipe={recipe}
+        prompt
+        titleRef={titleRef}
+        onClose={vi.fn()}
+        onApproved={vi.fn()}
+      />
+    </>,
+  );
+  const comesBack =
+    /prompt exchange .* comes back once this draft is approved, rejected or cancelled/;
+  await waitFor(() =>
+    expect(
+      place === "title"
+        ? titleRef.current
+        : screen.queryByRole("heading", {
+            name: "Use an outside tool by hand",
+          }),
+    ).toHaveFocus(),
+  );
+  expect(screen.queryAllByText(comesBack)).toHaveLength(
+    place === "title" ? 1 : 0,
+  );
+});
+
+test("drafts that could not be read are asked for again", async () => {
+  let fail = true;
+  serve({
+    "GET /recipes/r/engineering-conversions": () => {
+      if (fail) throw new TypeError("offline");
+      return { engineering_conversions: [conversion] };
+    },
+  });
+  const user = userEvent.setup();
+  show();
+  await screen.findByRole("alert");
+  expect(
+    screen.queryByRole("button", { name: "Start conversion draft" }),
+  ).toBeNull();
+  fail = false;
+  await user.click(
+    screen.getByRole("button", { name: "Load the drafts again" }),
+  );
+  expect(await screen.findByRole("region", { name: "Source" })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
 });

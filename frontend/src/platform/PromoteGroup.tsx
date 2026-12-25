@@ -1,7 +1,12 @@
 import { useRef, useState } from "react";
 import { typedAmount } from "./readableAmount";
 import { RequestError, type Document, type Recipe } from "./api";
-import { AmountInput, isAmount, yieldText } from "./ComponentLinks";
+import { AMOUNT, isAmount, yieldText } from "./ComponentLinks";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Checkbox } from "./parts/Checkbox";
+import { AmountInput, Input } from "./parts/Field";
+import { Problem } from "./parts/Section";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 type Measure = { amount: string; unit: string };
@@ -70,12 +75,12 @@ function analyze(doc: Document, stepGroups: string[]) {
 function Method({ document: doc }: { document: Document }) {
   return (
     <>
-      <ul>
+      <ul className="grid list-disc gap-1 pl-5">
         {doc.ingredients.map((line) => (
           <li key={line.id}>{line.text}</li>
         ))}
       </ul>
-      <ol>
+      <ol className="grid list-decimal gap-1 pl-6">
         {doc.steps.map((line) => (
           <li key={line.id}>{line.text}</li>
         ))}
@@ -89,6 +94,7 @@ export function PromoteGroup({
   recipe,
   dirty,
   awaitingReview,
+  busy,
   onSave,
   onRun,
   onPromoted,
@@ -99,6 +105,8 @@ export function PromoteGroup({
   /** The editor holds changes the saved revision does not. */
   dirty: boolean;
   awaitingReview: boolean;
+  /** Something is being saved, so nothing here can change or start. */
+  busy: boolean;
   /** Save the whole draft and keep the editor open. Null when it was not saved. */
   onSave: () => Promise<Recipe | null>;
   /** One write at a time. It says why one could not run. */
@@ -119,6 +127,7 @@ export function PromoteGroup({
     null,
   );
   const [conflict, setConflict] = useState(false);
+  const [doing, setDoing] = useState<"look" | "promote" | null>(null);
   const { read, write, error, setError } = usePanelRequest();
   const sequence = useRef(0);
 
@@ -188,6 +197,7 @@ export function PromoteGroup({
 
   function invalidate() {
     sequence.current += 1;
+    setDoing(null);
     setShown(null);
     setConflict(false);
     setError("");
@@ -209,6 +219,7 @@ export function PromoteGroup({
       repaired,
     );
     if (problem) return;
+    setDoing("look");
     try {
       const result = await read<Preview>(
         "/recipes/" + saved.id + "/promote-group/preview",
@@ -219,6 +230,8 @@ export function PromoteGroup({
       if (asked !== sequence.current) return;
       if (whyRefused(e)?.stale) setConflict(true);
       setError(errorText(e));
+    } finally {
+      if (asked === sequence.current) setDoing(null);
     }
   }
 
@@ -264,6 +277,7 @@ export function PromoteGroup({
     onRun(async () => {
       if (!current?.result.preview_digest) return;
       setError("");
+      setDoing("promote");
       let receipt: object | null;
       try {
         receipt = await write<object>(
@@ -279,6 +293,8 @@ export function PromoteGroup({
         if (whyRefused(e)?.stale) setConflict(true);
         setError(errorText(e));
         return;
+      } finally {
+        setDoing(null);
       }
       if (receipt) await onPromoted();
     });
@@ -303,109 +319,109 @@ export function PromoteGroup({
     }));
   };
   // These inputs belong to no form, so they never block or submit "Save recipe".
-  const detached = { form: "promote-group" };
+  const detached = { form: "promote-group", disabled: busy };
+  const amounts = {
+    ...detached,
+    pattern: AMOUNT,
+    title: "A number or fraction above zero",
+    maxLength: 32,
+  };
+  const units = { ...detached, maxLength: 40 };
+  const PAIR = "grid items-start gap-3 md:grid-cols-2";
 
   return (
-    <>
-      <button
-        type="button"
+    <Card className="grid justify-items-start gap-4 p-4 md:p-5">
+      <Button
         aria-expanded={open && !unavailable}
-        disabled={!!unavailable}
+        disabled={busy || !!unavailable}
         onClick={() => setOpen(!open)}
       >
         Promote a group
-      </button>
+      </Button>
       {unavailable && <p>{unavailable}</p>}
       {open && !unavailable && (
-        <fieldset>
-          <legend>Promote a group into a linked recipe</legend>
+        <fieldset className="grid w-full gap-4">
+          <legend className="float-left text-xl font-bold">
+            Promote a group into a linked recipe
+          </legend>
           {FIELDS.map(([field, groups, name]) => (
-            <fieldset key={field}>
-              <legend>{name} to move</legend>
+            <fieldset key={field} className="border-t border-line pt-3">
+              <legend className="float-left w-full text-lg font-bold">
+                {name} to move
+              </legend>
               {(doc[groups] ?? []).map((group) => (
-                <label key={group.id}>
-                  <input
-                    type="checkbox"
-                    {...detached}
-                    checked={picked[field].includes(group.id!)}
-                    onChange={(e) => toggle(field, group.id!, e.target.checked)}
-                  />{" "}
+                <Checkbox
+                  key={group.id}
+                  {...detached}
+                  checked={picked[field].includes(group.id!)}
+                  onChange={(e) => toggle(field, group.id!, e.target.checked)}
+                >
                   {name}: {group.title}
-                </label>
+                </Checkbox>
               ))}
               {!doc[groups]?.length && <p>No groups.</p>}
             </fieldset>
           ))}
-          <label>
-            New recipe title{" "}
-            <input
+          <div className={PAIR}>
+            <Input
+              label="New recipe title"
               {...detached}
               maxLength={300}
               value={draft.body.child_title}
               onChange={(e) => change(setTitle)(e.target.value)}
             />
-          </label>
-          <label>
-            Promoted output label{" "}
-            <input
+            <Input
+              label="Promoted output label"
               {...detached}
               maxLength={300}
               value={draft.body.output.label}
               onChange={(e) => change(setLabel)(e.target.value)}
             />
-          </label>
-          <label>
-            Promoted yield amount{" "}
             <AmountInput
-              {...detached}
+              label="Promoted yield amount"
+              {...amounts}
               value={draft.yielded.amount}
               unit={draft.yielded.unit}
               onEdit={(amount) => change(setMade)({ ...draft.yielded, amount })}
             />
-          </label>
-          <label>
-            Promoted yield unit{" "}
-            <input
-              {...detached}
-              maxLength={40}
+            <Input
+              label="Promoted yield unit"
+              {...units}
               value={draft.yielded.unit}
               onChange={(e) =>
                 change(setMade)({ ...draft.yielded, unit: e.target.value })
               }
             />
-          </label>
-          {!draft.consumed.length && !!chosen.steps.length && (
-            <>
-              <label>
-                Amount this recipe takes{" "}
+            {!draft.consumed.length && !!chosen.steps.length && (
+              <>
                 <AmountInput
-                  {...detached}
+                  label="Amount this recipe takes"
+                  {...amounts}
                   value={draft.needs.amount}
                   unit={draft.needs.unit}
                   onEdit={(amount) =>
                     change(setTaken)({ ...draft.needs, amount })
                   }
                 />
-              </label>
-              <label>
-                Unit this recipe takes{" "}
-                <input
-                  {...detached}
-                  maxLength={40}
+                <Input
+                  label="Unit this recipe takes"
+                  {...units}
                   value={draft.needs.unit}
                   onChange={(e) =>
                     change(setTaken)({ ...draft.needs, unit: e.target.value })
                   }
                 />
-              </label>
-            </>
-          )}
+              </>
+            )}
+          </div>
           {Object.entries(repairs.actions).map(([id, measure]) => (
-            <p key={id}>
-              {actionLabel(id)} takes {typedAmount(measure.amount)}{" "}
-              {measure.unit} of the promoted output.{" "}
-              <button
-                type="button"
+            <div key={id} className="grid justify-items-start gap-2">
+              <p>
+                {actionLabel(id)} takes {typedAmount(measure.amount)}{" "}
+                {measure.unit} of the promoted output.
+              </p>
+              <Button
+                disabled={busy}
                 onClick={() => {
                   invalidate();
                   const { [id]: _, ...actions } = repairs.actions;
@@ -413,34 +429,39 @@ export function PromoteGroup({
                 }}
               >
                 Undo repair for {actionLabel(id)}
-              </button>
-            </p>
+              </Button>
+            </div>
           ))}
           {draft.problem && <p>{draft.problem}</p>}
-          <button
-            type="button"
-            disabled={!!draft.problem}
+          <Button
+            className="justify-self-start"
+            disabled={busy || !!draft.problem}
+            busy={doing === "look" && "Making the preview…"}
             onClick={(e) => void previewSaved(e.currentTarget.form)}
           >
             {dirty ? "Save changes and preview" : "Preview promotion"}
-          </button>
-          {error && <p role="alert">{error}</p>}
+          </Button>
+          {error && <Problem>{error}</Problem>}
           {conflict && (
-            <button
-              type="button"
+            <Button
+              className="justify-self-start"
+              disabled={busy}
               onClick={() => {
                 invalidate();
                 onReload();
               }}
             >
               Load the latest revision
-            </button>
+            </Button>
           )}
           {current && (
             <>
               {!!current.result.crossings.length && (
-                <section aria-label="References to repair">
-                  <h5>References to repair</h5>
+                <section
+                  aria-label="References to repair"
+                  className="grid gap-4 border-t border-line pt-3"
+                >
+                  <h3 className="text-lg font-bold">References to repair</h3>
                   {current.result.crossings.map((crossing) => {
                     const id = crossing.action_id;
                     const repairable =
@@ -452,14 +473,17 @@ export function PromoteGroup({
                       unit: crossing.unit ?? "",
                     };
                     return (
-                      <div key={crossing.kind + id + crossing.source_id}>
+                      <div
+                        key={crossing.kind + id + crossing.source_id}
+                        className="grid gap-3"
+                      >
                         <p>{crossing.message}</p>
                         {repairable ? (
                           <>
-                            <label>
-                              Amount for {actionLabel(id)}{" "}
+                            <div className={PAIR}>
                               <AmountInput
-                                {...detached}
+                                label={`Amount for ${actionLabel(id)}`}
+                                {...amounts}
                                 value={measure.amount}
                                 unit={measure.unit}
                                 onEdit={(amount) =>
@@ -469,12 +493,9 @@ export function PromoteGroup({
                                   })
                                 }
                               />
-                            </label>
-                            <label>
-                              Unit for {actionLabel(id)}{" "}
-                              <input
-                                {...detached}
-                                maxLength={40}
+                              <Input
+                                label={`Unit for ${actionLabel(id)}`}
+                                {...units}
                                 value={measure.unit}
                                 onChange={(e) =>
                                   setEdits({
@@ -483,10 +504,10 @@ export function PromoteGroup({
                                   })
                                 }
                               />
-                            </label>
-                            <button
-                              type="button"
-                              disabled={!complete(measure)}
+                            </div>
+                            <Button
+                              className="justify-self-start"
+                              disabled={busy || !complete(measure)}
                               onClick={() => {
                                 const next = {
                                   source: crossing.source_id,
@@ -500,7 +521,7 @@ export function PromoteGroup({
                               }}
                             >
                               Use the promoted output in {actionLabel(id)}
-                            </button>
+                            </Button>
                           </>
                         ) : (
                           <p>Change the selected groups or edit the recipe.</p>
@@ -510,8 +531,13 @@ export function PromoteGroup({
                   })}
                 </section>
               )}
-              <section aria-label="Proposed recipe">
-                <h5>Proposed recipe: {current.result.child_document.title}</h5>
+              <section
+                aria-label="Proposed recipe"
+                className="grid gap-2 border-t border-line pt-3"
+              >
+                <h3 className="text-lg font-bold">
+                  Proposed recipe: {current.result.child_document.title}
+                </h3>
                 {current.result.child_document.outputs?.map((o) => (
                   <p key={o.id}>
                     Makes {o.label} — {yieldText(o)}
@@ -519,8 +545,11 @@ export function PromoteGroup({
                 ))}
                 <Method document={current.result.child_document} />
               </section>
-              <section aria-label="In this recipe">
-                <h5>In this recipe</h5>
+              <section
+                aria-label="In this recipe"
+                className="grid gap-2 border-t border-line pt-3"
+              >
+                <h3 className="text-lg font-bold">In this recipe</h3>
                 <Method document={current.result.parent_document} />
                 {current.result.parent_document.components
                   ?.filter((use) => use.recipe_id === "temp:child")
@@ -543,15 +572,17 @@ export function PromoteGroup({
                 : "Preview the promotion before saving it."}
             </p>
           )}
-          <button
-            type="button"
-            disabled={!current?.result.preview_digest}
+          <Button
+            look="main"
+            className="justify-self-start"
+            disabled={busy || !current?.result.preview_digest}
+            busy={doing === "promote" && "Promoting…"}
             onClick={() => void promote()}
           >
             Promote group
-          </button>
+          </Button>
         </fieldset>
       )}
-    </>
+    </Card>
   );
 }

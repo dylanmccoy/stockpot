@@ -3,7 +3,7 @@ import { Outlet, useOutletContext, useParams } from "react-router-dom";
 import type { Recipe as Saved } from "../api";
 import type { EditRequest } from "../RecipePage";
 import { LateSaveContext } from "../usePanelRequest";
-import { OldState } from "./Old";
+import { PageState } from "./PageState";
 import { useLoad } from "./useLoad";
 import { useVisit } from "./visit";
 
@@ -43,7 +43,7 @@ function OpenRecipe({ id }: { id: string }) {
   );
   if (loaded.state !== "ready")
     return (
-      <OldState
+      <PageState
         title="Recipe"
         words="Loading the recipe…"
         {...loaded}
