@@ -155,6 +155,15 @@ def as_tracked(c, household, food, tracking):
         for row in held if (row["unit"] == "presence") == (mode == "presence")]}
 
 
+def as_read(c, household, food, tracking):
+    """`as_tracked` as a cook reads it, where a 0 that nobody said needs a count."""
+    now = as_tracked(c, household, food, tracking)
+    if any(row["value"] == "0" for row in now["stock"]):
+        counted = counted_foods(c, household, tracking.redirects)
+        now["stock"] = [{**row, "stale": row["stale"] or nobody_said(row, food, counted)} for row in now["stock"]]
+    return now
+
+
 def run_out(c, actor, food, tracking, *, operation_id, reason):
     """Say that nothing is left of a food, in every unit, form and package, and return each entry that this wrote.
 
@@ -313,7 +322,7 @@ def write(c, actor, p, exact=None, tracking=None, checked=False):
                   estimated=bool(now["estimated"]), version=now["version"])
     if mode == "presence" and p.action == "recalibrate":
         result["alternatives"] = list(get_args(Presence))
-    if waits or targets and not checked and result["value"] == "0" and (foods[0], mode) not in counted_foods(c, h, redirects):
+    if waits or targets and not checked and nobody_said(result, foods[0], counted_foods(c, h, redirects)):
         result["needs_count"] = True
     return result, entries
 
@@ -760,12 +769,14 @@ def standing_changes(c, household):
 
 
 def counted_foods(c, household, redirects):
-    """Each food with a way of tracking in which a change to its stock still counts.
-
-    Without one, a balance of 0 is only what an undo left. Nobody said that the food is out.
-    """
+    """Each food with a way of tracking in which a change to its stock still counts."""
     return {(food_redirects.resolve(redirects, entry["food_id"]), entry["mode"])
             for change in standing_changes(c, household) for entry in change if entry["action"] != "mode"}
+
+
+def nobody_said(balance, food, counted):
+    """Whether a counted food's balance is 0 only because an undo left it so. `counted` comes from `counted_foods`."""
+    return balance["unit"] != "presence" and balance["value"] == "0" and (food, "quantity") not in counted
 
 
 def _without_undone_merges(changes):

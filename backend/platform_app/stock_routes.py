@@ -112,8 +112,7 @@ def install(app, authenticate, engine):
                 active = [{**r, "level": level_of(r)} for r in rows if (r["unit"] == "presence") == (mode == "presence")]
                 if mode not in ("quantity", "presence"):
                     active = []
-                if mode == "quantity" and (food["id"], mode) not in counted:
-                    active = [{**r, "level": None, "stale": 1} if r["value"] == "0" else r for r in active]
+                active = [{**r, "level": None, "stale": 1} if stock.nobody_said(r, food["id"], counted) else r for r in active]
                 current = [r for r in active if not r["stale"]]
                 if mode == "quantity":
                     states = {"available" if Fraction(r["value"]) > 0 else "out" for r in current}
