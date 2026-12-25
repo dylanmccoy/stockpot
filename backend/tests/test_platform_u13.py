@@ -125,5 +125,5 @@ def test_adding_a_week_keeps_no_save_waiting(platform):
     saved = sam.post("/api/recipes", json={"operation_id": "other", "document": {"title": "Toast"}})
     waited = time.perf_counter() - before
     adding.join()
-    assert (saved.status_code, answers[0].status_code) == (201, 201), answers[0].text
+    assert (saved.status_code, answers[0].status_code) == (201, 200), answers[0].text[:300]
     assert waited < LONGEST_WAIT

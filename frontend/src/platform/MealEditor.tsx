@@ -95,6 +95,7 @@ export function MealEditor({
   kitchen = false,
   onReading,
   onKitchen,
+  kitchenLater = false,
 }: {
   /** The meal in the address, "new" for one that has no record yet, or null for the list. */
   id: string | null;
@@ -113,6 +114,8 @@ export function MealEditor({
   onReading?: (key: string | null) => void;
   /** Opens kitchen view on the meal that is open to read. */
   onKitchen?: () => void;
+  /** Its settings are still on their way. */
+  kitchenLater?: boolean;
 }) {
   const [meals, setMeals] = useState<MealSummary[]>([]);
   const [listed, setListed] = useState(false);
@@ -1092,11 +1095,17 @@ export function MealEditor({
                   >
                     Read the meal
                   </Button>
-                  {openToRead && onKitchen && (
-                    <Button ref={kitchenButton} onClick={onKitchen}>
-                      Kitchen view
-                    </Button>
-                  )}
+                  {openToRead &&
+                    onKitchen &&
+                    (kitchenLater ? (
+                      <p role="status" className="self-center text-quiet">
+                        Loading kitchen view…
+                      </p>
+                    ) : (
+                      <Button ref={kitchenButton} onClick={onKitchen}>
+                        Kitchen view
+                      </Button>
+                    ))}
                 </div>
               )}
               {totalled && working && (

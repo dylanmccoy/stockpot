@@ -15,7 +15,7 @@ export function SavedMeals() {
   const { id = null } = useParams();
   const [missing, setMissing] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
-  const { kitchen, controls, enter } = useReading(
+  const { kitchen, controls, enter, isOffered } = useReading(
     open && "meal:" + open,
     false,
   );
@@ -38,6 +38,7 @@ export function SavedMeals() {
         kitchen={kitchen}
         onReading={setOpen}
         onKitchen={enter}
+        kitchenLater={!isOffered}
       />
     </main>
   );

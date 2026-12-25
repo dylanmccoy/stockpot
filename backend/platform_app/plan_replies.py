@@ -243,15 +243,18 @@ class PreviewedPlan(TypedDict):
     warnings: list[dict[str, Any]]
 
 
-class MealDish(TypedDict):
-    """A dish as the meal keeps it."""
-    id: str
+class ChosenDish(TypedDict):
     recipe_id: str
     revision_id: str
     included: bool
     factor: str
     selections: dict[str, PlannedSelection]
     component_choices: list[PlannedComponent]
+
+
+class MealDish(ChosenDish):
+    """A dish as the meal keeps it."""
+    id: str
 
 
 class NamedRevision(TypedDict):
@@ -268,7 +271,7 @@ class ReviewedRequirement(TypedDict):
     choices: list[PlannedChoice]
 
 
-class ReviewedDish(MealDish):
+class ReviewedDish(ChosenDish):
     """A dish beside the recipe as it is now."""
     id: str | None
     effective_factor: str
