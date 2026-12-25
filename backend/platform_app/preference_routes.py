@@ -4,7 +4,7 @@ from fastapi import Depends, Query
 from platform_app import preferences, view_preferences
 from platform_app.database import read_transaction
 from platform_app.measurements import (
-    PersonalUnits, TrustedEstimates, remember_personal_units, save_trusted_estimates, trusted_estimates,
+    EstimateTrust, PersonalUnits, TrustedEstimates, remember_personal_units, save_trusted_estimates, trusted_estimates,
 )
 
 
@@ -54,20 +54,20 @@ def install(app, authenticate, engine):
     def save_household_settings(payload: view_preferences.HouseholdWrite, actor=Depends(authenticate)):
         return view_preferences.save_household(engine, actor, payload)
 
-    @app.get("/api/preferences/display")
+    @app.get("/api/preferences/display", responses={200: {"model": preferences.PersonalDisplay}})
     def personal_display(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return preferences.personal_units(connection, actor)
 
-    @app.post("/api/preferences/display")
+    @app.post("/api/preferences/display", responses={200: {"model": preferences.PersonalDisplay}})
     def save_personal_display(payload: PersonalUnits, actor=Depends(authenticate)):
         return remember_personal_units(engine, actor, payload)
 
-    @app.get("/api/preferences/trusted-estimates")
+    @app.get("/api/preferences/trusted-estimates", responses={200: {"model": EstimateTrust}})
     def get_trusted_estimates(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return trusted_estimates(connection, actor["household_id"])
 
-    @app.post("/api/preferences/trusted-estimates")
+    @app.post("/api/preferences/trusted-estimates", responses={200: {"model": EstimateTrust}})
     def set_trusted_estimates(payload: TrustedEstimates, actor=Depends(authenticate)):
         return save_trusted_estimates(engine, actor, payload)

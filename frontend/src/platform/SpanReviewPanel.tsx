@@ -1,70 +1,35 @@
-import { useEffect, useState, type ReactNode } from "react";
-import type { Job, Line, Recipe } from "./api";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { Line, Recipe, Reply } from "./api";
 import { sliceCodePoints } from "./codePoints";
 import type { Amount } from "./IngredientReview";
 import type { Convention, EvidenceInput } from "./measurementApi";
-import { isFinal, usePanelRequest, whyRefused } from "./usePanelRequest";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Checkbox } from "./parts/Checkbox";
+import { Select } from "./parts/Field";
+import { Problem } from "./parts/Section";
+import { Failed, Loading } from "./parts/States";
+import { CONVENTIONS } from "./recipe/line/HowWorkedOut";
+import { Disagreement } from "./recipe/line/Question";
+import {
+  errorText,
+  isFinal,
+  LateSaveContext,
+  usePanelRequest,
+  whyRefused,
+} from "./usePanelRequest";
 import { usePoll } from "./usePoll";
-import "./SpanReviewPanel.css";
 
-type Field =
-  | "quantity"
-  | "unit"
-  | "size"
-  | "food"
-  | "preparation"
-  | "equivalent"
-  | "yield"
-  | "other";
-export type Term = {
-  id: number;
-  field: Field;
-  start: number;
-  end: number;
-  /** Cut from the frozen line. Null when the offsets lie outside it. */
-  text: string | null;
-  kind: string;
-  value: string | null;
-  reason: "unfamiliar" | "ambiguous" | "conflicting" | "unsupported" | null;
-  state: "accepted" | "unresolved" | "rejected";
-  code: string | null;
-  message: string | null;
-  opaque: boolean;
-  can_retry: boolean;
-};
-export type SpanReview = {
-  id: string;
-  revision_id: string;
-  ingredient_id: string;
-  state: "open" | "approved" | "cancelled" | "superseded";
-  stale: boolean;
-  frozen: {
-    text: string;
-    conflict: { visible: string; structured: string[] } | null;
-  };
-  ranking: (Job & { attempt: number }) | null;
-  can_rank: boolean;
-  /** Why a first review cannot be asked for. */
-  ranking_blocked: string | null;
-  worker: { alive: boolean };
-  review: { terms: Term[] } | null;
-  suggestions: {
-    knowledge: null | {
-      food: string;
-      food_id: string | null;
-      form: string;
-      state: string;
-      basis: "consumption";
-      convention: Convention | null;
-      context: string;
-      source: string;
-      from_amount: Amount;
-      to_amount: Amount;
-    };
-    tracking: null | { food_id: string; name: string; mode: "presence" };
-  };
-  challenge: { id: string } | null;
-};
+export type SpanReview = Reply<"WordingReview">;
+export type Term = Reply<"MeasuredTerm">;
+type Field = Term["field"];
 
 /** A review as its recipe lists it. */
 type ReviewSummary = Pick<SpanReview, "id" | "state" | "ingredient_id">;
@@ -165,28 +130,38 @@ function currentReading(line: Line) {
   return stale ? undefined : reading;
 }
 
+/** How a food is tracked, in the words of a cook. */
+const TRACKED: Record<string, string> = {
+  quantity: "by amount",
+  presence: "only whether you have it",
+  always: "always there",
+  untracked: "not at all",
+};
+
+/**
+ * Checks how the amount in a line was read, with the local AI if the cook asks for it. It reads
+ * what is open once it is on screen.
+ */
 export function SpanReviewPanel({
   recipe,
   line,
-  hideActions,
   onChange,
-  onEdit,
+  onSaved,
+  onRules,
 }: {
   recipe: Recipe;
   line: Line;
-  /** Kitchen view hides editing and keeps it mounted. */
-  hideActions?: boolean;
   onChange: (recipe: Recipe) => void;
-  onEdit: () => void;
+  /** The measurement was saved, and the recipe on the page is the new one. */
+  onSaved: () => void;
+  /** An estimate or the tracking of a food was saved, which the household uses from now on. */
+  onRules: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [found, setFound] = useState<LineReview | null>(null);
   const [view, setView] = useState<SpanReview | null>(null);
   const [ticked, setTicked] = useState<number[]>([]);
   const [reviewed, setReviewed] = useState(false);
   const [notice, setNotice] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [moved, setMoved] = useState(false);
   const [convention, setConvention] = useState<Convention>("us_customary");
   const [estimated, setEstimated] = useState("");
   const [preview, setPreview] = useState<{
@@ -203,6 +178,25 @@ export function SpanReviewPanel({
     setError,
   } = usePanelRequest();
   const base = "/recipes/" + recipe.id + "/food-proposals";
+  /** For a reply that comes after this was closed. */
+  const reloadPage = useContext(LateSaveContext);
+  /** The recipe on the page is known to be old. */
+  const [unloaded, setUnloaded] = useState(false);
+
+  /** The recipe as it is now goes on the page. */
+  async function reload(problem: string) {
+    try {
+      const latest = await read<Recipe>("/recipes/" + recipe.id);
+      setUnloaded(false);
+      if (latest) onChange(latest);
+      else reloadPage();
+      return true;
+    } catch {
+      setUnloaded(true);
+      setError(problem);
+      return false;
+    }
+  }
 
   /** Controls stay disabled while anything is in flight. A refusal keeps what was ticked. */
   const run = (action: () => Promise<void>) =>
@@ -212,8 +206,20 @@ export function SpanReviewPanel({
         await action();
       } catch (e) {
         const why = whyRefused(e);
-        if (why?.code === "recipe_changed" || why?.applied_revision)
-          setMoved(true);
+        if (why?.code === "recipe_changed" || why?.applied_revision) {
+          const changed = why.code === "recipe_changed";
+          const loaded = await reload(
+            changed
+              ? "Someone else changed this recipe, so nothing was saved. Their version could not be loaded."
+              : "The recipe has changed and could not be loaded.",
+          );
+          if (changed)
+            return loaded
+              ? setNotice(
+                  "Someone else changed this recipe, so nothing was saved. The page shows their version now.",
+                )
+              : undefined;
+        }
         // Closed somewhere else. Its parts and ticks stay on screen, with nothing left to do to it.
         const state = why?.state as SpanReview["state"] | undefined;
         if (state) setView((shown) => shown && { ...shown, state });
@@ -225,40 +231,42 @@ export function SpanReviewPanel({
       }
     });
 
-  async function load() {
-    const found = await read<{ proposals: ReviewSummary[]; line: LineReview }>(
-      base + "?task=" + TASK + "&ingredient_id=" + encodeURIComponent(line.id!),
-    );
-    if (!found) return;
-    const listed = found.proposals.find(
-      (p) => p.state === "open" && p.ingredient_id === line.id,
-    );
-    const shown = listed
-      ? await read<SpanReview>("/food-proposals/" + listed.id)
-      : null;
-    if (listed && !shown) return;
-    setFound(found.line);
-    setView(shown);
-  }
+  const reading = currentReading(line);
+  const offered =
+    reading !== undefined &&
+    (!reading?.requirements.length || !!reading.unresolved.length);
 
-  async function reload(afterSave: boolean) {
+  const [failed, setFailed] = useState("");
+  const load = useCallback(async () => {
+    setFailed("");
     try {
-      const latest = await read<Recipe>("/recipes/" + recipe.id);
-      if (latest) onChange(latest);
-    } catch {
-      setError(
-        afterSave
-          ? "The measurement was saved, but this page could not reload the recipe."
-          : "Could not load the latest recipe.",
+      const found = await read<{
+        proposals: ReviewSummary[];
+        line: LineReview;
+      }>(
+        base +
+          "?task=" +
+          TASK +
+          "&ingredient_id=" +
+          encodeURIComponent(line.id!),
       );
+      if (!found) return;
+      const listed = found.proposals.find(
+        (p) => p.state === "open" && p.ingredient_id === line.id,
+      );
+      const shown = listed
+        ? await read<SpanReview>("/food-proposals/" + listed.id)
+        : null;
+      if (listed && !shown) return;
+      setFound(found.line);
+      setView(shown);
+    } catch (e) {
+      setFailed(errorText(e));
     }
-  }
-
-  function toggle() {
-    setOpen(!open);
-    if (open) setSaved(false);
-    if (!open && !busy) void run(load);
-  }
+  }, [read, base, line.id]);
+  useEffect(() => {
+    if (offered) void load();
+  }, [load, offered, recipe.revision_id]);
 
   const start = () =>
     run(async () => {
@@ -293,7 +301,7 @@ export function SpanReviewPanel({
   const approve = (terms: number[]) =>
     run(async () => {
       if (view!.frozen.conflict && !reviewed) {
-        setError("Review the conflicting source evidence below, then approve.");
+        setError("Look at both versions of the line below, then approve.");
         return;
       }
       const done = await write<SpanReview>(
@@ -306,10 +314,12 @@ export function SpanReviewPanel({
         },
       );
       if (!done) return;
-      setSaved(true);
       setView(null);
       setTicked([]);
-      await reload(true);
+      onSaved();
+      await reload(
+        "The measurement was saved, but this page could not reload the recipe.",
+      );
     });
 
   const estimate = () =>
@@ -324,8 +334,9 @@ export function SpanReviewPanel({
         package_size: null,
         supersedes: null,
       };
-      if (await write("/measurements/evidence", "POST", evidence))
-        setEstimated(view!.id);
+      if (!(await write("/measurements/evidence", "POST", evidence))) return;
+      setEstimated(view!.id);
+      onRules();
     });
 
   const tracking = () => ({
@@ -336,10 +347,10 @@ export function SpanReviewPanel({
 
   const previewTracking = () =>
     run(async () => {
-      const result = await read<{
-        preview_digest: string;
-        affected: Array<{ mode: string; next_mode: string }>;
-      }>("/stock/settings/preview", tracking());
+      const result = await read<Reply<"TrackingPreview">>(
+        "/stock/settings/preview",
+        tracking(),
+      );
       if (result)
         setPreview({
           digest: result.preview_digest,
@@ -364,11 +375,12 @@ export function SpanReviewPanel({
       if (!done) return;
       setPreview(null);
       setNotice("Tracking changed.");
+      onRules();
       const next = await read<SpanReview>("/food-proposals/" + view!.id);
       if (next) setView(next);
     });
 
-  const live = open && view?.state === "open" && view.ranking?.done === false;
+  const live = view?.state === "open" && view.ranking?.done === false;
   const viewId = view?.id;
   // What was ticked belongs to one review. Another one numbers its own terms.
   useEffect(() => {
@@ -382,10 +394,18 @@ export function SpanReviewPanel({
     show: (next) => setView(next.state === "open" ? next : null),
   });
 
-  const reading = currentReading(line);
-  const offered =
-    reading !== undefined &&
-    (!reading?.requirements.length || !!reading.unresolved.length);
+  // The pressed button can be gone after an answer, and then the focus stays here.
+  const box = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  useEffect(() => {
+    if (busy)
+      pressed.current ||= !!box.current?.contains(document.activeElement);
+    else if (pressed.current) {
+      pressed.current = false;
+      if (!box.current?.contains(document.activeElement)) box.current?.focus();
+    }
+  }, [busy]);
+
   // `outdated`: the review is for another revision than this page. `behind`: the recipe was saved elsewhere.
   const outdated = !!view && view.revision_id !== recipe.revision_id;
   const behind = !!view && view.stale && !outdated;
@@ -399,294 +419,292 @@ export function SpanReviewPanel({
   const knowledge = closed ? null : view?.suggestions.knowledge;
   const suggested = closed ? null : view?.suggestions.tracking;
 
-  if (!open && !offered) return null;
+  if (!offered)
+    return (
+      <p className="text-quiet">
+        {reading === undefined
+          ? "This line changed after it was read. Check it in the editor."
+          : "This check is only for words that were left out of the reading, and this line has none."}
+      </p>
+    );
   return (
-    <div className="span-review" hidden={hideActions}>
-      <button
-        type="button"
-        disabled={!!recipe.archived}
-        aria-expanded={open}
-        aria-label={"Review measurement: " + line.text}
-        onClick={toggle}
-      >
-        Review measurement
-      </button>
-      {open && (
-        <section aria-label={"Measurement of " + line.text}>
-          {error && <p role="alert">{error}</p>}
-          {notice && <p role="status">{notice}</p>}
-          {saved && <p role="status">Measurement saved.</p>}
-          {behind && (
-            <p role="status">
-              The recipe was saved somewhere else. Load it before approving.
-            </p>
-          )}
-          {((saved && error) || moved || behind) && (
-            <button
-              type="button"
-              aria-label={"Load the latest recipe for " + line.text}
-              onClick={() => void run(() => reload(saved))}
-            >
-              Load the latest recipe
-            </button>
-          )}
-          {found?.problem && <p role="status">{found.problem}</p>}
-          {!saved && found && !found.problem && (
+    <div
+      ref={box}
+      tabIndex={-1}
+      role="group"
+      aria-label={"Measurement of " + line.text}
+      className="grid justify-items-start gap-3"
+    >
+      {error && <Problem>{error}</Problem>}
+      {notice && <p role="status">{notice}</p>}
+      {(unloaded || behind) && (
+        <Button
+          aria-label={"Load the latest recipe for " + line.text}
+          onClick={() =>
+            void run(async () => {
+              await reload("The recipe could not be loaded.");
+            })
+          }
+        >
+          Load the latest recipe
+        </Button>
+      )}
+      {failed && (
+        <Failed title="This could not load." onRetry={() => void load()}>
+          <p>{failed}</p>
+        </Failed>
+      )}
+      {!found && !failed && <Loading words="Looking for an earlier check…" />}
+      {found?.problem && <p role="status">{found.problem}</p>}
+      {found && !found.problem && (
+        <>
+          {(!view || stale) && (
             <>
-              {(!view || outdated || closed) && (
-                <>
-                  {outdated && (
-                    <p role="status">
-                      The recipe changed since this review. Review it again.
-                    </p>
-                  )}
-                  {closed && !outdated && (
-                    <p role="status">This review was closed somewhere else.</p>
-                  )}
-                  <p>{DISCLOSURE}</p>
-                  <button
-                    type="button"
-                    disabled={busy || !!found.blocked}
-                    aria-label={"Review with local AI: " + line.text}
-                    onClick={() => void start()}
-                  >
-                    Review with local AI
-                  </button>
-                  {found.blocked && <p>{found.blocked}</p>}
-                </>
+              {(outdated || behind) && (
+                <p role="status">
+                  The recipe changed since this review. Review it again.
+                </p>
               )}
-              {view && !outdated && (
+              {closed && !outdated && (
+                <p role="status">This review was closed somewhere else.</p>
+              )}
+              <p>{DISCLOSURE}</p>
+              <Button
+                disabled={busy || !!found.blocked || behind}
+                focusableWhenDisabled={busy}
+                aria-label={"Review with local AI: " + line.text}
+                onClick={() => void start()}
+              >
+                Review with local AI
+              </Button>
+              {found.blocked && <p>{found.blocked}</p>}
+            </>
+          )}
+          {view && !outdated && (
+            <>
+              {view.frozen.conflict && (
+                <fieldset className="grid gap-2">
+                  <legend className="float-left font-semibold">
+                    The web page and its data disagree
+                  </legend>
+                  <Disagreement {...view.frozen.conflict} />
+                  <Checkbox
+                    checked={reviewed}
+                    onChange={(e) => setReviewed(e.target.checked)}
+                  >
+                    I looked at both versions of {line.text}
+                  </Checkbox>
+                </fieldset>
+              )}
+              <p role="status">{statusText(view)}</p>
+              {live && !view.worker.alive && (
+                <p>
+                  The part of Stockpot that asks the local AI is not running, so
+                  this waits.
+                </p>
+              )}
+              {!stale &&
+                view.ranking?.state !== "complete" &&
+                view.ranking?.done !== false && (
+                  <Button
+                    disabled={busy || !view.can_rank}
+                    focusableWhenDisabled={busy}
+                    aria-label={
+                      (view.ranking ? "Retry review: " : "Send for review: ") +
+                      line.text
+                    }
+                    onClick={() =>
+                      void act("rank", { job_id: view.ranking?.job_id ?? null })
+                    }
+                  >
+                    {view.ranking ? "Retry review" : "Send for review"}
+                  </Button>
+                )}
+              {!!terms.length && (
                 <>
-                  {view.frozen.conflict && (
-                    <fieldset>
-                      <legend>The source page and its metadata disagree</legend>
-                      <p>Page: “{view.frozen.conflict.visible}”</p>
-                      <p>
-                        Metadata:{" "}
-                        {view.frozen.conflict.structured
-                          .map((text) => "“" + text + "”")
-                          .join(", ")}
-                      </p>
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={reviewed}
-                          onChange={(e) => setReviewed(e.target.checked)}
-                        />
-                        I reviewed the conflicting evidence for {line.text}
-                      </label>
-                    </fieldset>
-                  )}
-                  <p role="status">{statusText(view)}</p>
-                  {view.ranking?.done === false && !view.worker.alive && (
-                    <p>
-                      The background worker is not running, so nothing will
-                      progress.
-                    </p>
-                  )}
-                  {!behind &&
-                    !closed &&
-                    view.ranking?.state !== "complete" &&
-                    view.ranking?.done !== false && (
-                      <button
-                        type="button"
-                        disabled={busy || !view.can_rank}
-                        aria-label={
-                          (view.ranking
-                            ? "Retry review: "
-                            : "Send for review: ") + line.text
-                        }
-                        onClick={() =>
-                          void act("rank", {
-                            job_id: view.ranking?.job_id ?? null,
-                          })
-                        }
-                      >
-                        {view.ranking ? "Retry review" : "Send for review"}
-                      </button>
-                    )}
-                  {!!terms.length && (
+                  <p>{marked(view.frozen.text, terms)}</p>
+                  {!!accepted.length && (
                     <>
-                      <p className="span-review-line">
-                        {marked(view.frozen.text, terms)}
-                      </p>
-                      {!!accepted.length && (
-                        <>
-                          <h4>Accepted</h4>
-                          <ul>
-                            {accepted.map((term) => (
-                              <li key={term.id}>
-                                <label className="span-review-part">
-                                  <input
-                                    type="checkbox"
-                                    disabled={busy || stale}
-                                    checked={ticked.includes(term.id)}
-                                    onChange={(e) =>
-                                      setTicked(
-                                        e.target.checked
-                                          ? [...ticked, term.id]
-                                          : ticked.filter(
-                                              (id) => id !== term.id,
-                                            ),
-                                      )
-                                    }
-                                  />
-                                  {named(term)}
-                                </label>
-                                {term.opaque && (
-                                  <p>Kept as written. Nothing converts it.</p>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        </>
-                      )}
-                      {!!unresolved.length && (
-                        <>
-                          <h4>Not resolved</h4>
-                          <ul>
-                            {unresolved.map((term) => (
-                              <li key={term.id}>
-                                {named(term)} · {REASONS[term.reason!]}
-                              </li>
-                            ))}
-                          </ul>
-                        </>
-                      )}
-                      {!!rejected.length && (
-                        <>
-                          <h4>Rejected</h4>
-                          <ul>
-                            {rejected.map((term) => (
-                              <li key={term.id}>
-                                {named(term)} · {term.message}
-                                {term.can_retry && !stale && (
-                                  <button
-                                    type="button"
-                                    disabled={busy}
-                                    aria-label={
-                                      "Retry this part: " + named(term)
-                                    }
-                                    onClick={() =>
-                                      void act("retry-term", {
-                                        job_id: view.ranking?.job_id ?? null,
-                                        term: term.id,
-                                      })
-                                    }
-                                  >
-                                    Retry this part
-                                  </button>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        </>
-                      )}
-                      {view.challenge && (
-                        <p>Kept on this computer as an unverified example.</p>
-                      )}
-                      {knowledge && (
-                        <fieldset>
-                          <legend>Suggested estimate for {line.text}</legend>
-                          <p>
-                            {measure(knowledge.from_amount)} ={" "}
-                            {measure(knowledge.to_amount)} of {knowledge.food}
-                          </p>
-                          {!knowledge.convention && (
-                            <label>
-                              Convention for this estimate
-                              <select
-                                aria-label={
-                                  "Convention for this estimate: " + line.text
-                                }
-                                value={convention}
-                                onChange={(e) =>
-                                  setConvention(e.target.value as Convention)
-                                }
-                              >
-                                <option value="us_customary">
-                                  US customary
-                                </option>
-                                <option value="metric">Metric</option>
-                                <option value="uk">UK imperial</option>
-                              </select>
-                            </label>
-                          )}
-                          {estimated === view.id ? (
-                            <p role="status">Estimate saved.</p>
-                          ) : (
-                            <button
-                              type="button"
+                      <h4 className="font-semibold">Accepted</h4>
+                      <ul>
+                        {accepted.map((term) => (
+                          <li key={term.id}>
+                            <Checkbox
                               disabled={busy || stale}
-                              aria-label={"Save as an estimate: " + line.text}
-                              onClick={() => void estimate()}
-                            >
-                              Save as an estimate
-                            </button>
-                          )}
-                        </fieldset>
-                      )}
-                      {suggested && (
-                        <fieldset>
-                          <legend>
-                            Suggested tracking for {suggested.name}
-                          </legend>
-                          <p>
-                            {suggested.name} is tracked by quantity, and this
-                            unit cannot be counted. You can track only whether
-                            you have it.
-                          </p>
-                          {preview ? (
-                            <>
-                              <p>
-                                {suggested.name}: {preview.mode} →{" "}
-                                {preview.next}
-                              </p>
-                              <button
-                                type="button"
-                                disabled={busy}
-                                aria-label={
-                                  "Confirm tracking change for " +
-                                  suggested.name
-                                }
-                                onClick={() => void confirmTracking()}
-                              >
-                                Confirm
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              aria-label={
-                                "Preview tracking change for " + suggested.name
+                              checked={ticked.includes(term.id)}
+                              onChange={(e) =>
+                                setTicked(
+                                  e.target.checked
+                                    ? [...ticked, term.id]
+                                    : ticked.filter((id) => id !== term.id),
+                                )
                               }
-                              onClick={() => void previewTracking()}
                             >
-                              Preview tracking change
-                            </button>
-                          )}
-                        </fieldset>
-                      )}
-                      {!!selected.length && !closed && (
-                        <fieldset>
-                          <legend>
-                            Confirm the measurement for {line.text}
-                          </legend>
-                          <p>
-                            Line: “{view.frozen.text}”. Its wording stays as it
-                            is.
-                          </p>
-                          <p>
-                            Parts:{" "}
-                            {[...selected]
-                              .sort((a, b) => a.start - b.start)
-                              .map((term) => "“" + term.text + "”")
-                              .join(", ")}
-                          </p>
-                          <button
-                            type="button"
+                              {named(term)}
+                            </Checkbox>
+                            {term.opaque && (
+                              <p>Kept as written. Nothing converts it.</p>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {!!unresolved.length && (
+                    <>
+                      <h4 className="font-semibold">Not resolved</h4>
+                      <ul className="grid gap-1">
+                        {unresolved.map((term) => (
+                          <li key={term.id}>
+                            {named(term)} ·{" "}
+                            {REASONS[term.reason as keyof typeof REASONS]}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {!!rejected.length && (
+                    <>
+                      <h4 className="font-semibold">Rejected</h4>
+                      <ul className="grid gap-2">
+                        {rejected.map((term) => (
+                          <li
+                            key={term.id}
+                            className="grid justify-items-start gap-2"
+                          >
+                            <span>
+                              {named(term)} · {term.message}
+                            </span>
+                            {term.can_retry && !stale && (
+                              <Button
+                                disabled={busy}
+                                focusableWhenDisabled
+                                aria-label={"Retry this part: " + named(term)}
+                                onClick={() =>
+                                  void act("retry-term", {
+                                    job_id: view.ranking?.job_id ?? null,
+                                    term: term.id,
+                                  })
+                                }
+                              >
+                                Retry this part
+                              </Button>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {view.challenge && (
+                    <p>Kept on this computer as an unverified example.</p>
+                  )}
+                  {knowledge && (
+                    <Card className="w-full p-4">
+                      <fieldset className="grid justify-items-start gap-3">
+                        <legend className="float-left font-semibold">
+                          Suggested estimate for {line.text}
+                        </legend>
+                        <p>
+                          {measure(knowledge.from_amount)} ={" "}
+                          {measure(knowledge.to_amount)} of {knowledge.food}
+                        </p>
+                        {!knowledge.convention && (
+                          <Select
+                            label={"Convention for this estimate: " + line.text}
+                            value={convention}
+                            onChange={(e) =>
+                              setConvention(e.target.value as Convention)
+                            }
+                          >
+                            {Object.entries(CONVENTIONS).map(
+                              ([value, name]) => (
+                                <option key={value} value={value}>
+                                  {name}
+                                </option>
+                              ),
+                            )}
+                          </Select>
+                        )}
+                        {estimated === view.id ? (
+                          <p role="status">Estimate saved.</p>
+                        ) : (
+                          <Button
                             disabled={busy || stale}
+                            focusableWhenDisabled={busy}
+                            aria-label={"Save as an estimate: " + line.text}
+                            onClick={() => void estimate()}
+                          >
+                            Save as an estimate
+                          </Button>
+                        )}
+                      </fieldset>
+                    </Card>
+                  )}
+                  {suggested && (
+                    <Card className="w-full p-4">
+                      <fieldset className="grid justify-items-start gap-3">
+                        <legend className="float-left font-semibold">
+                          Suggested tracking for {suggested.name}
+                        </legend>
+                        <p>
+                          {suggested.name} is tracked by amount, and this unit
+                          cannot be counted. You can track only whether you have
+                          it.
+                        </p>
+                        {preview ? (
+                          <>
+                            <p>
+                              Now {TRACKED[preview.mode] ?? preview.mode}, then{" "}
+                              {TRACKED[preview.next] ?? preview.next}.
+                            </p>
+                            <Button
+                              disabled={busy}
+                              focusableWhenDisabled
+                              aria-label={
+                                "Confirm tracking change for " + suggested.name
+                              }
+                              onClick={() => void confirmTracking()}
+                            >
+                              Confirm
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            disabled={busy}
+                            focusableWhenDisabled
+                            aria-label={
+                              "Preview tracking change for " + suggested.name
+                            }
+                            onClick={() => void previewTracking()}
+                          >
+                            Preview tracking change
+                          </Button>
+                        )}
+                      </fieldset>
+                    </Card>
+                  )}
+                  {!!selected.length && !closed && (
+                    <Card tone="notice" className="w-full p-4">
+                      <fieldset className="grid gap-3">
+                        <legend className="float-left font-semibold">
+                          Confirm the measurement for {line.text}
+                        </legend>
+                        <p>
+                          Line: “{view.frozen.text}”. Its wording stays as it
+                          is.
+                        </p>
+                        <p>
+                          Parts:{" "}
+                          {[...selected]
+                            .sort((a, b) => a.start - b.start)
+                            .map((term) => "“" + term.text + "”")
+                            .join(", ")}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            look="main"
+                            disabled={busy || stale}
+                            focusableWhenDisabled={busy}
                             aria-label={
                               "Approve selected parts of " + line.text
                             }
@@ -695,42 +713,37 @@ export function SpanReviewPanel({
                             }
                           >
                             Approve selected parts
-                          </button>
-                          <button
-                            type="button"
+                          </Button>
+                          <Button
                             disabled={busy}
                             aria-label={"Clear selection for " + line.text}
-                            onClick={() => setTicked([])}
+                            onClick={() => {
+                              setTicked([]);
+                              box.current?.focus();
+                            }}
                           >
                             Clear selection
-                          </button>
-                        </fieldset>
-                      )}
-                    </>
-                  )}
-                  {!closed && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={"Keep unresolved measurement: " + line.text}
-                      onClick={() => void act("cancel", {})}
-                    >
-                      Keep unresolved
-                    </button>
+                          </Button>
+                        </div>
+                      </fieldset>
+                    </Card>
                   )}
                 </>
               )}
+              {!closed && (
+                <Button
+                  look="bare"
+                  disabled={busy}
+                  focusableWhenDisabled
+                  aria-label={"Keep unresolved measurement: " + line.text}
+                  onClick={() => void act("cancel", {})}
+                >
+                  Keep unresolved
+                </Button>
+              )}
             </>
           )}
-          <button
-            type="button"
-            disabled={!!recipe.archived}
-            aria-label={"Edit in the ingredient editor: " + line.text}
-            onClick={onEdit}
-          >
-            Edit in the ingredient editor
-          </button>
-        </section>
+        </>
       )}
     </div>
   );

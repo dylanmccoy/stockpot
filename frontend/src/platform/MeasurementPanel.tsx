@@ -1,70 +1,54 @@
-import {
-  useEffect,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
-import { readableText } from "./readableAmount";
-import type { Recipe } from "./api";
+import { useEffect, useRef, useState } from "react";
+import type { Recipe, Reply } from "./api";
 import { MeasurementEvidencePanel } from "./MeasurementEvidencePanel";
+import { useMode } from "./mode";
+import { Button } from "./parts/Button";
+import { Card } from "./parts/Card";
+import { Checkbox } from "./parts/Checkbox";
+import { Input, Select } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem } from "./parts/Section";
+import { CONVENTIONS, Evidence } from "./recipe/line/HowWorkedOut";
+import { sayAmount } from "./recipe/line/useLineAmounts";
 import { usePanelRequest, whyRefused } from "./usePanelRequest";
 
 type Mode = "original" | "metric" | "us" | "weight_first" | "personal";
-type Convention = "us_customary" | "metric" | "uk";
+type Convention = keyof typeof CONVENTIONS;
 type Personal = Exclude<Mode, "personal">;
-type Result = {
-  resolution?: {
-    status: string;
-    reason?: string;
-    evidence?: Array<{
-      source: string;
-      certainty?: string;
-      context?: string;
-      from_amount?: {
-        value?: string;
-        min?: string;
-        max?: string;
-        unit?: string;
-      };
-      to_amount?: { value?: string; min?: string; max?: string; unit?: string };
-    }>;
-  };
-  text: string;
-  units: string[];
-  estimated: boolean;
-  id: string;
-  food: string;
-  optional: boolean;
-  requirement_id: string;
-  additional?: Array<{ purpose: string; text: string; estimated: boolean }>;
-  display_subjects?: { food: string; category?: string };
-};
-type Presentation = {
-  version: string;
-  convention: Convention;
-  basis: string;
-  lines: Record<string, Result[]>;
-};
-const conventions: Array<[Convention, string]> = [
-  ["us_customary", "US customary"],
-  ["metric", "Metric"],
-  ["uk", "UK imperial"],
-];
+type Presentation = Reply<"ShownMeasurements">;
+type Shown = Reply<"ShownAmount">;
 
-export type MeasurementHandle = { openLine: (id: string) => void };
+const MODES: Array<[Personal, string]> = [
+  ["original", "Original"],
+  ["metric", "Metric"],
+  ["us", "US"],
+  ["weight_first", "Weight-first"],
+];
+const FROM = {
+  override: "picked here",
+  source: "as the recipe says",
+  fallback: "because the recipe names none",
+};
+const options = (all: ReadonlyArray<readonly [string, string]>) =>
+  all.map(([value, name]) => (
+    <option key={value} value={value}>
+      {name}
+    </option>
+  ));
+const conventions = options(Object.entries(CONVENTIONS));
+
+/** The amounts of the whole recipe in other units. It changes nothing in the recipe. */
 export function MeasurementPanel({
   recipe,
   scale: shown = "1",
   onRefresh,
-  panelRef,
 }: {
   recipe: Recipe;
   /** The scale on the page, which this one follows until the cook types another. */
   scale?: string;
   onRefresh: () => void;
-  panelRef?: RefObject<MeasurementHandle | null>;
 }) {
+  const { dev } = useMode();
   const [mode, setMode] = useState<Mode>("original");
   const touched = useRef(false);
   const [personal, setPersonal] = useState<Personal>("original");
@@ -87,13 +71,12 @@ export function MeasurementPanel({
   const [result, setResult] = useState<Presentation | null>(null);
   const { read, write, run, busy, error } = usePanelRequest();
   const [stale, setStale] = useState(false);
-  const [focusLine, setFocusLine] = useState<string | null>(null);
   const [temperature, setTemperature] = useState("350");
   const [from, setFrom] = useState<"F" | "C">("F");
   const [tempResult, setTempResult] = useState("");
   useEffect(() => {
     let active = true;
-    void read<{ mode: Personal; scoped?: boolean }>("/preferences/display")
+    void read<Reply<"PersonalDisplay">>("/preferences/display")
       .then((saved) => {
         if (
           active &&
@@ -114,7 +97,7 @@ export function MeasurementPanel({
     };
   }, [read]);
   async function loadPersonal() {
-    const saved = await read<{ mode: Personal }>("/preferences/display");
+    const saved = await read<Reply<"PersonalDisplay">>("/preferences/display");
     if (!saved) return;
     setPersonal(saved.mode);
     setPersonalLoaded(true);
@@ -156,64 +139,47 @@ export function MeasurementPanel({
     setResult(response);
     setUnits(nextUnits);
   }
-  useImperativeHandle(panelRef, () => ({
-    openLine: (id) => {
-      if (busy) return;
-      setFocusLine(id);
-      void perform(async () => {
-        try {
-          await display();
-        } catch (e) {
-          setFocusLine(null);
-          throw e;
-        }
+  const waits = mode === "personal" && !personalLoaded;
+  const remember = (scope: "food" | "category", value: Shown) =>
+    perform(async () => {
+      const saved = await write("/learning/override", "POST", {
+        capability: "display.personal_units",
+        subject: value.display_subjects[scope],
+        value: units[value.id],
       });
-    },
-  }));
-  useEffect(() => {
-    if (busy || !focusLine || !result?.lines[focusLine]?.length) return;
-    const element = document.getElementById("measurement-" + focusLine);
-    element?.scrollIntoView?.({ block: "center" });
-    (element?.querySelector("select") ?? element)?.focus();
-    setFocusLine(null);
-  }, [busy, focusLine, result]);
+      if (saved) setScopeSaved("Personal " + scope + " unit saved.");
+    });
   return (
-    <section aria-label="Measurement display">
-      <h3>Measurement display</h3>
+    <section aria-label="Measurement display" className="grid min-w-0 gap-5">
       <form
+        className="grid gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           void perform(() => display({}));
         }}
       >
-        <fieldset disabled={busy}>
-          <legend>Display settings</legend>
-          <label>
-            Display units
-            <select
-              value={mode}
-              onChange={(e) => {
-                touched.current = true;
-                const next = e.target.value as Mode;
-                setMode(next);
-                setRemembered(false);
-                if (next === "personal") {
-                  setPersonalLoaded(false);
-                  void perform(loadPersonal);
-                }
-              }}
-            >
-              <option value="original">Original</option>
-              <option value="metric">Metric</option>
-              <option value="us">US</option>
-              <option value="weight_first">Weight-first</option>
-              <option value="personal">Personal</option>
-            </select>
-          </label>
+        <fieldset disabled={busy} className="grid gap-4">
+          <legend className="sr-only">Display settings</legend>
+          <Select
+            label="Display units"
+            value={mode}
+            onChange={(e) => {
+              touched.current = true;
+              const next = e.target.value as Mode;
+              setMode(next);
+              setRemembered(false);
+              if (next === "personal") {
+                setPersonalLoaded(false);
+                void perform(loadPersonal);
+              }
+            }}
+          >
+            {options([...MODES, ["personal", "Personal"]])}
+          </Select>
           {mode === "personal" && (
-            <label>
-              Personal units for this view
-              <select
+            <>
+              <Select
+                label="Personal units for this view"
                 disabled={!personalLoaded}
                 value={personal}
                 onChange={(e) => {
@@ -221,293 +187,226 @@ export function MeasurementPanel({
                   setRemembered(false);
                 }}
               >
-                <option value="original">Original</option>
-                <option value="metric">Metric</option>
-                <option value="us">US</option>
-                <option value="weight_first">Weight-first</option>
-              </select>
-            </label>
+                {options(MODES)}
+              </Select>
+              {waits && !busy && (
+                <Button
+                  className="justify-self-start"
+                  onClick={() => void perform(loadPersonal)}
+                >
+                  Retry loading personal units
+                </Button>
+              )}
+              <Button
+                className="justify-self-start"
+                disabled={busy || !personalLoaded}
+                focusableWhenDisabled={busy}
+                onClick={() =>
+                  void perform(async () => {
+                    const saved = await write("/preferences/display", "POST", {
+                      mode: personal,
+                    });
+                    if (saved) setRemembered(true);
+                  })
+                }
+              >
+                Remember personal units
+              </Button>
+              {remembered && <p role="status">Personal units saved.</p>}
+            </>
           )}
-          {mode === "personal" && !personalLoaded && !busy && (
-            <button type="button" onClick={() => void perform(loadPersonal)}>
-              Retry loading personal units
-            </button>
-          )}
-          {mode === "personal" && (
-            <button
-              type="button"
-              disabled={busy || !personalLoaded}
-              onClick={() =>
-                void perform(async () => {
-                  const saved = await write("/preferences/display", "POST", {
-                    mode: personal,
-                  });
-                  if (saved) setRemembered(true);
-                })
-              }
-            >
-              Remember personal units
-            </button>
-          )}
-          {mode === "personal" && remembered && (
-            <span role="status">Personal units saved.</span>
-          )}
-          <label>
-            Fallback convention
-            <select
+          <Input
+            label="Scale factor"
+            hint="2 is twice the recipe as written."
+            value={scale}
+            onChange={(e) => setScale(e.target.value)}
+            required
+            maxLength={20}
+          />
+          <More title="More settings">
+            <Select
+              label="Fallback convention"
               value={fallback}
               onChange={(e) => setFallback(e.target.value as Convention)}
             >
-              {conventions.map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Override source convention
-            <select
+              {conventions}
+            </Select>
+            <Select
+              label="Override source convention"
               value={override}
               onChange={(e) => setOverride(e.target.value as Convention | "")}
             >
               <option value="">Use source or fallback</option>
-              {conventions.map(([v, label]) => (
-                <option key={v} value={v}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Display activity
-            <select
+              {conventions}
+            </Select>
+            <Select
+              label="Display activity"
               value={activity}
               onChange={(e) => setActivity(e.target.value as typeof activity)}
             >
               <option value="cooking">Cooking</option>
               <option value="shopping">Shopping</option>
               <option value="inventory">Inventory</option>
-            </select>
-          </label>
-          <label>
-            Scale factor
-            <input
-              value={scale}
-              onChange={(e) => setScale(e.target.value)}
-              required
-              maxLength={20}
-            />
-          </label>
-          <label>
-            Measurement basis
-            <select
+            </Select>
+            <Select
+              label="Measurement basis"
               value={basis}
               onChange={(e) => setBasis(e.target.value as typeof basis)}
             >
               <option value="consumption">Consumption</option>
               <option value="purchase">Purchase</option>
               <option value="usable">Usable yield</option>
-            </select>
-          </label>
-          <label>
-            Evidence context
-            <input
+            </Select>
+            <Input
+              label="Evidence context"
               value={context}
               maxLength={300}
               onChange={(e) => setContext(e.target.value)}
             />
-          </label>
-          <label>
-            <input
-              type="checkbox"
+            <Checkbox
               checked={accounting}
               onChange={(e) => setAccounting(e.target.checked)}
-            />{" "}
-            Use food accounting units
-          </label>
-          <button disabled={busy || (mode === "personal" && !personalLoaded)}>
-            Update measurements
-          </button>
+            >
+              Use food accounting units
+            </Checkbox>
+          </More>
         </fieldset>
+        <Button
+          type="submit"
+          look="main"
+          className="justify-self-start"
+          busy={busy && "Working…"}
+          disabled={waits}
+        >
+          Update measurements
+        </Button>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <Problem>{error}</Problem>}
       {stale && (
-        <button type="button" onClick={onRefresh}>
+        <Button className="justify-self-start" onClick={onRefresh}>
           Refresh recipe
-        </button>
+        </Button>
       )}
       {result && (
-        <div aria-live="polite">
-          <p>
-            Convention · {result.convention} ({result.basis}) · {result.version}
-          </p>
+        <div aria-live="polite" className="grid gap-4">
           {recipe.document.ingredients.map((line, lineIndex) => {
             const values = result.lines[line.id ?? ""] ?? [];
             if (!values.length) return null;
             return (
-              <div key={line.id} id={"measurement-" + line.id} tabIndex={-1}>
-                <p>{line.text}</p>
+              <Card key={line.id} className="grid gap-3 p-4">
+                <p className="text-quiet">{line.text}</p>
                 {values.map((v, index) => (
-                  <div key={v.id}>
-                    {index > 0 &&
-                      v.requirement_id === values[index - 1].requirement_id && (
-                        <span>Or · </span>
-                      )}
-                    <span>
+                  <div key={v.id} className="grid gap-2">
+                    <p>
+                      {index > 0 &&
+                        v.requirement_id === values[index - 1].requirement_id &&
+                        "Or "}
                       {v.food}
-                      {v.optional ? " (optional)" : ""} ·{" "}
-                    </span>
-                    <span>
-                      {v.estimated ? "Approximately " : ""}
-                      {readableText(v.text)}
-                    </span>
-                    {v.additional?.map((a, i) => (
-                      <span key={i}>
-                        {" "}
-                        · Additional {a.estimated ? "approximately " : ""}
-                        {readableText(a.text)} for {a.purpose}
-                      </span>
+                      {v.optional && " (optional)"}:{" "}
+                      <b className="font-bold">
+                        {sayAmount(v.text, v.estimated)}
+                      </b>
+                    </p>
+                    {v.additional.map((a, i) => (
+                      <p key={i}>
+                        {a.purpose}: {sayAmount(a.text, a.estimated)}
+                      </p>
                     ))}
-                    {v.resolution && (
-                      <details>
-                        <summary>
-                          Measurement evidence · {v.resolution.status}
-                        </summary>
-                        {v.resolution.reason && <p>{v.resolution.reason}</p>}
-                        <ul>
-                          {(v.resolution.evidence ?? []).map((e, i) => (
-                            <li key={i}>
-                              {e.source} ·{" "}
-                              {e.from_amount &&
-                                readableText(
-                                  [
-                                    e.from_amount.value ??
-                                      [
-                                        e.from_amount.min,
-                                        e.from_amount.max,
-                                      ].join("–"),
-                                    e.from_amount.unit,
-                                  ].join(" "),
-                                )}
-                              {" = "}
-                              {e.to_amount &&
-                                readableText(
-                                  [
-                                    e.to_amount.value ??
-                                      [e.to_amount.min, e.to_amount.max].join(
-                                        "–",
-                                      ),
-                                    e.to_amount.unit,
-                                  ].join(" "),
-                                )}
-                              {" · "}
-                              {e.certainty}
-                              {e.context ? " · " + e.context : ""}
-                            </li>
-                          ))}
-                        </ul>
-                      </details>
-                    )}
                     {!!v.units.length && (
-                      <label>
-                        Unit for {v.food} {readableText(v.text)} (ingredient{" "}
-                        {lineIndex + 1}, choice {index + 1})
-                        <select
-                          disabled={
-                            busy || (mode === "personal" && !personalLoaded)
-                          }
-                          value={units[v.id] ?? ""}
-                          onChange={(e) => {
-                            const next = { ...units };
-                            if (e.target.value) next[v.id] = e.target.value;
-                            else delete next[v.id];
-                            void perform(() => display(next));
-                          }}
-                        >
-                          <option value="">Display default</option>
-                          {v.units.map((u) => (
-                            <option key={u} value={u}>
-                              {u}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <Select
+                        label={`Unit for ${v.food} (ingredient ${lineIndex + 1}, choice ${index + 1})`}
+                        disabled={busy || waits}
+                        value={units[v.id] ?? ""}
+                        onChange={(e) => {
+                          const next = { ...units };
+                          if (e.target.value) next[v.id] = e.target.value;
+                          else delete next[v.id];
+                          void perform(() => display(next));
+                        }}
+                      >
+                        <option value="">Display default</option>
+                        {v.units.map((unit) => (
+                          <option key={unit}>{unit}</option>
+                        ))}
+                      </Select>
                     )}
-                    {v.display_subjects &&
-                      units[v.id] &&
-                      (["food", "category"] as const).map(
-                        (scope) =>
-                          v.display_subjects?.[scope] && (
-                            <button
-                              key={scope}
-                              type="button"
-                              disabled={busy}
-                              onClick={() =>
-                                void perform(async () => {
-                                  const saved = await write(
-                                    "/learning/override",
-                                    "POST",
-                                    {
-                                      capability: "display.personal_units",
-                                      subject: v.display_subjects?.[scope],
-                                      value: units[v.id],
-                                    },
-                                  );
-                                  if (!saved) return;
-                                  setScopeSaved(
-                                    "Personal " + scope + " unit saved.",
-                                  );
-                                })
-                              }
-                            >
-                              Remember unit for {scope}
-                            </button>
-                          ),
-                      )}
+                    {units[v.id] && (
+                      <div className="flex flex-wrap gap-2">
+                        {(["food", "category"] as const).map(
+                          (scope) =>
+                            v.display_subjects[scope] && (
+                              <Button
+                                key={scope}
+                                disabled={busy}
+                                focusableWhenDisabled
+                                onClick={() => void remember(scope, v)}
+                              >
+                                Remember unit for {scope}
+                              </Button>
+                            ),
+                        )}
+                      </div>
+                    )}
+                    {v.resolution && (
+                      <More title="How it was worked out">
+                        <Evidence way={v.resolution} />
+                      </More>
+                    )}
                   </div>
                 ))}
-              </div>
+              </Card>
             );
           })}
+          <More title="About these units">
+            <p>
+              Cups and spoons: {CONVENTIONS[result.convention]},{" "}
+              {FROM[result.basis]}.{dev && ` Rules ${result.version}.`}
+            </p>
+          </More>
         </div>
       )}
       {scopeSaved && <p role="status">{scopeSaved}</p>}
       <MeasurementEvidencePanel />
       <form
+        className="grid gap-4 border-t border-line pt-4"
         onSubmit={(e) => {
           e.preventDefault();
           void perform(async () => {
-            const r = await read<{ text: string; estimated: boolean }>(
+            const r = await read<Reply<"ShownTemperature">>(
               "/measurements/temperature",
               { value: temperature, from, to: from === "F" ? "C" : "F" },
             );
             if (!r) return;
-            setTempResult((r.estimated ? "Approximately " : "") + r.text);
+            setTempResult(sayAmount(r.text, r.estimated));
           });
         }}
       >
-        <label>
-          Temperature
-          <input
-            required
-            value={temperature}
-            maxLength={20}
-            onChange={(e) => setTemperature(e.target.value)}
-          />
-        </label>
-        <label>
-          Temperature unit
-          <select
-            value={from}
-            onChange={(e) => setFrom(e.target.value as "F" | "C")}
-          >
-            <option value="F">°F</option>
-            <option value="C">°C</option>
-          </select>
-        </label>
-        <button disabled={busy}>Convert temperature</button>
-        {tempResult && <output>{tempResult}</output>}
+        <Input
+          label="Temperature"
+          required
+          value={temperature}
+          maxLength={20}
+          onChange={(e) => setTemperature(e.target.value)}
+        />
+        <Select
+          label="Temperature unit"
+          value={from}
+          onChange={(e) => setFrom(e.target.value as "F" | "C")}
+        >
+          <option value="F">°F</option>
+          <option value="C">°C</option>
+        </Select>
+        <Button
+          type="submit"
+          className="justify-self-start"
+          disabled={busy}
+          focusableWhenDisabled
+        >
+          Convert temperature
+        </Button>
+        {tempResult && (
+          <output className="text-xl font-bold">{tempResult}</output>
+        )}
       </form>
     </section>
   );

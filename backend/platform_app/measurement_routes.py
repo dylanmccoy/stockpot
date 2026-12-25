@@ -4,10 +4,10 @@ from fastapi import Depends, HTTPException, Query
 from platform_app import food_redirects, preferences
 from platform_app.database import read_transaction
 from platform_app.measurement_evidence import (
-    AccountingList, AccountingPreference, EvidenceList, ObservationInput, SavedAccounting, SavedEvidence,
+    AccountingList, AccountingPreference, CandidateList, EvidenceList, ObservationInput, SavedAccounting, SavedEvidence,
     list_evidence, recipe_candidates, save_accounting, save_evidence, usable_evidence,
 )
-from platform_app.measurements import Presentation, SumRequest, Temperature, present, present_temperature
+from platform_app.measurements import Presentation, ShownMeasurements, ShownTemperature, SumRequest, Temperature, present, present_temperature
 from platform_app.preference_subjects import PERSONAL_UNITS
 from platform_app.recipes import read_recipe
 from platform_app.stale import recipe_changed
@@ -33,12 +33,12 @@ def install(app, authenticate, engine):
     def record_measurement_evidence(payload: ObservationInput, actor=Depends(authenticate)):
         return save_evidence(engine, actor, payload)
 
-    @app.get("/api/measurements/candidates")
+    @app.get("/api/measurements/candidates", responses={200: {"model": CandidateList}})
     def measurement_candidates(actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             return {"candidates": recipe_candidates(connection, actor)}
 
-    @app.post("/api/measurements/temperature")
+    @app.post("/api/measurements/temperature", responses={200: {"model": ShownTemperature}})
     def convert_temperature(payload: Temperature, actor=Depends(authenticate)):
         try:
             return present_temperature(payload)
@@ -52,7 +52,7 @@ def install(app, authenticate, engine):
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
-    @app.post("/api/recipes/{recipe_id}/measurements")
+    @app.post("/api/recipes/{recipe_id}/measurements", responses={200: {"model": ShownMeasurements}})
     def recipe_measurements(recipe_id: str, payload: Presentation, actor=Depends(authenticate)):
         with read_transaction(engine) as connection:
             recipe = read_recipe(connection, actor, recipe_id)

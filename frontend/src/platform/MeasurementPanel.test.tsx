@@ -1,10 +1,9 @@
-import { createRef } from "react";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, test, vi } from "vitest";
 import { RequestError, type Recipe } from "./api";
 import { renderPanel, scripted } from "./fakeServer";
-import { MeasurementPanel, type MeasurementHandle } from "./MeasurementPanel";
+import { MeasurementPanel } from "./MeasurementPanel";
 
 const request = scripted();
 const recipe: Recipe = {
@@ -32,6 +31,8 @@ const result = {
         text: "250 ml",
         units: ["ml", "cup"],
         estimated: false,
+        additional: [],
+        display_subjects: { food: "Milk" },
       },
     ],
   },
@@ -41,32 +42,23 @@ beforeEach(() => {
   sessionStorage.setItem("platform-token", "test");
 });
 
-test("inline conversion pins the displayed revision and focuses its result", async () => {
+test("a conversion pins the displayed revision, and a unit for one food too", async () => {
+  const user = userEvent.setup();
   request.mockResolvedValueOnce(result).mockResolvedValueOnce(result);
-  const ref = createRef<MeasurementHandle>();
-  renderPanel(
-    <MeasurementPanel recipe={recipe} panelRef={ref} onRefresh={vi.fn()} />,
+  renderPanel(<MeasurementPanel recipe={recipe} onRefresh={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "Update measurements" }));
+  const unit = await screen.findByLabelText(
+    "Unit for Milk (ingredient 1, choice 1)",
   );
-  act(() => ref.current?.openLine("line"));
-  await waitFor(() =>
-    expect(
-      screen.getByLabelText("Unit for Milk 250 ml (ingredient 1, choice 1)"),
-    ).toHaveFocus(),
-  );
-  expect(request).toHaveBeenCalledWith(
+  await user.selectOptions(unit, "cup");
+  await screen.findByRole("button", { name: "Remember unit for food" });
+  expect(request).toHaveBeenLastCalledWith(
     "/recipes/recipe/measurements",
     "POST",
-    expect.objectContaining({ base_revision: "revision" }),
-  );
-  expect(
-    screen.getByLabelText("Unit for Milk 250 ml (ingredient 1, choice 1)"),
-  ).toBeInTheDocument();
-  screen.getByRole("button", { name: "Update measurements" }).focus();
-  act(() => ref.current?.openLine("line"));
-  await waitFor(() =>
-    expect(
-      screen.getByLabelText("Unit for Milk 250 ml (ingredient 1, choice 1)"),
-    ).toHaveFocus(),
+    expect.objectContaining({
+      base_revision: "revision",
+      units: { choice: "cup" },
+    }),
   );
 });
 

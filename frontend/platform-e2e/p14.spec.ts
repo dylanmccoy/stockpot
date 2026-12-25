@@ -2,7 +2,7 @@ import { expect, type Locator } from "@playwright/test";
 import { devMode, test, openLibrary } from "./fixtures";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
-import { recipeLoaded } from "./loaded";
+import { deeper, openUnits } from "./loaded";
 
 test("scoped evidence, package conversion and usable yield survive reload", async ({
   page,
@@ -58,12 +58,12 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Drained chickpeas" }));
+  await openUnits(page, pressEnter);
+  await deeper(page, "More settings").click();
   await page.getByLabel("Measurement basis").selectOption("usable");
   await pressEnter(page.getByRole("button", { name: "Update measurements" }));
   await expect(page.getByText("240 g", { exact: true })).toBeVisible();
-  await pressEnter(
-    page.getByRole("button", { name: "Food measurement evidence" }),
-  );
+  await pressEnter(deeper(page, "Food measurement evidence"));
   const form = page.getByRole("group", { name: "New evidence" });
   await form.getByLabel("Food", { exact: true }).fill("Flour");
   await form.getByLabel("State", { exact: true }).fill("sifted");
@@ -90,9 +90,8 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Drained chickpeas" }));
-  await pressEnter(
-    page.getByRole("button", { name: "Food measurement evidence" }),
-  );
+  await openUnits(page, pressEnter);
+  await pressEnter(deeper(page, "Food measurement evidence"));
   await expect(
     page.getByRole("button", { name: "Correct evidence" }),
   ).toBeVisible();
@@ -165,6 +164,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({
   await page.reload();
   await openLibrary(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Flour test" }));
+  await openUnits(page, pressEnter);
   await pressEnter(page.getByRole("button", { name: "Update measurements" }));
   await page.getByLabel(/Unit for Flour/).selectOption("g");
   await expect(page.getByText("240 g", { exact: true })).toBeVisible();
@@ -242,8 +242,8 @@ test.describe("household measurements", () => {
           activate(page.getByRole("button", { name, exact: true }));
         await openLibrary(page, activate);
         await press("Sifted flour");
-        await recipeLoaded(page);
-        await press("Food measurement evidence");
+        await openUnits(page, activate);
+        await activate(deeper(page, "Food measurement evidence"));
       };
       const save = async (last: Locator, name: string) => {
         const button = page.getByRole("button", { name });
@@ -282,6 +282,7 @@ test.describe("household measurements", () => {
       await expect(
         page.getByText(/1 cup = 120 g.*kitchen scale/),
       ).toBeVisible();
+      await activate(deeper(page, "More settings"));
       await page.getByLabel("Evidence context").fill("level");
       const accounting = page.getByLabel("Use food accounting units");
       if (input === "touch") await accounting.tap();

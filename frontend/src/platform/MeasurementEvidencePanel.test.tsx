@@ -42,11 +42,9 @@ test("records an estimate with provenance and permits an explicit correction", a
     .mockResolvedValueOnce({ evidence: [] })
     .mockResolvedValueOnce({ candidates: [] });
   renderPanel(<MeasurementEvidencePanel />);
+  await user.click(screen.getByText("Food measurement evidence"));
   await user.click(
-    screen.getByRole("button", { name: "Food measurement evidence" }),
-  );
-  await user.click(
-    await screen.findByRole("button", { name: "Correct evidence" }),
+    await screen.findByRole("button", { name: /^Correct evidence/ }),
   );
   const form = screen.getByRole("group", { name: "Correct evidence" });
   expect(within(form).getByLabelText("Food")).toHaveValue("Flour");
@@ -83,9 +81,7 @@ test("says when a split left a measurement with neither food", async () => {
     })
     .mockResolvedValueOnce({ candidates: [] });
   renderPanel(<MeasurementEvidencePanel />);
-  await userEvent.click(
-    screen.getByRole("button", { name: "Food measurement evidence" }),
-  );
+  await userEvent.click(screen.getByText("Food measurement evidence"));
   const [counts, open] = (await screen.findAllByText(/Market scallions/)).map(
     (each) => each.closest("li")!,
   );
@@ -102,9 +98,7 @@ test("accounting preferences are saved only after an explicit action", async () 
     .mockResolvedValueOnce({ candidates: [] })
     .mockResolvedValueOnce({});
   renderPanel(<MeasurementEvidencePanel />);
-  await user.click(
-    screen.getByRole("button", { name: "Food measurement evidence" }),
-  );
+  await user.click(screen.getByText("Food measurement evidence"));
   await user.type(screen.getByLabelText("Accounting food"), "Flour");
   await user.type(screen.getByLabelText("Accounting unit"), "g");
   await user.click(
@@ -124,9 +118,7 @@ test("changes the household estimate policy only on explicit save", async () => 
     .mockResolvedValueOnce({ enabled: false })
     .mockResolvedValueOnce({ enabled: true });
   renderPanel(<MeasurementEvidencePanel />);
-  await user.click(
-    screen.getByRole("button", { name: "Household estimate policy" }),
-  );
+  await user.click(screen.getByText("Household estimate policy"));
   const checkbox = await screen.findByLabelText("Trust estimated deductions");
   await user.click(checkbox);
   expect(request).toHaveBeenCalledTimes(1);
@@ -147,9 +139,7 @@ async function openForms() {
     .mockResolvedValueOnce({ evidence: [] })
     .mockResolvedValueOnce({ candidates: [] });
   const view = renderPanel(<MeasurementEvidencePanel />);
-  await user.click(
-    screen.getByRole("button", { name: "Food measurement evidence" }),
-  );
+  await user.click(screen.getByText("Food measurement evidence"));
   const form = within(screen.getByRole("group", { name: "New evidence" }));
   await user.type(form.getByLabelText("Food"), "Flour");
   await user.type(form.getByLabelText("Context"), "level");
@@ -228,8 +218,10 @@ test("editing a failed submission uses a new operation ID and preserves fields o
     await user.clear(input);
     await user.type(input, value);
     await user.click(button);
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "Idempotency key was used for different input",
+    await waitFor(() =>
+      expect(screen.getAllByRole("alert").slice(-1)[0]).toHaveTextContent(
+        "Idempotency key was used for different input",
+      ),
     );
     expect(input).toHaveValue(value);
     expect(screen.getByLabelText("Food")).toHaveValue("Flour");
@@ -244,11 +236,16 @@ test("a successful evidence save survives failed refresh", async () => {
   request
     .mockResolvedValueOnce({})
     .mockRejectedValueOnce(new Error("Offline"))
-    .mockResolvedValueOnce({ candidates: [] });
+    .mockResolvedValueOnce({ candidates: [] })
+    .mockResolvedValue({ evidence: [], candidates: [] });
   await user.click(evidence);
-  expect(await screen.findByRole("status")).toHaveTextContent(
-    "Evidence saved. Could not refresh",
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The list could not load.",
   );
+  expect(screen.getByRole("status")).toHaveTextContent("Evidence saved.");
+  // Closing the part keeps it, so the way to read the list again is here.
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   expect(screen.getByLabelText("Food")).toHaveValue("");
   expect(submissions("evidence")).toHaveLength(1);
 });
@@ -285,9 +282,7 @@ test("measurement forms clear drafts and pending keys on sign-out", async () => 
     .mockResolvedValueOnce({ candidates: [] })
     .mockResolvedValue({});
   renderPanel(<MeasurementEvidencePanel />);
-  await user.click(
-    screen.getByRole("button", { name: "Food measurement evidence" }),
-  );
+  await user.click(screen.getByText("Food measurement evidence"));
   expect(screen.getByLabelText("Food")).toHaveValue("");
   expect(screen.getByLabelText("Accounting food")).toHaveValue("");
   await user.type(screen.getByLabelText("Accounting food"), "Flour");
@@ -327,11 +322,9 @@ test("Enter in a food search finds the food and saves nothing until asked", asyn
     return { evidence: [row] };
   });
   renderPanel(<MeasurementEvidencePanel />);
+  await user.click(screen.getByText("Food measurement evidence"));
   await user.click(
-    screen.getByRole("button", { name: "Food measurement evidence" }),
-  );
-  await user.click(
-    await screen.findByRole("button", { name: "Correct evidence" }),
+    await screen.findByRole("button", { name: "Correct evidence for Flour" }),
   );
   for (const [group, details] of [
     ["Correct evidence", "Choose catalog identity"],

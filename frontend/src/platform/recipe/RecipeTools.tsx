@@ -29,7 +29,7 @@ export const toolPlace = (tool: ToolName) =>
 /**
  * The tools of a recipe, below it. In chef mode only the last one that was opened shows, and one
  * that was open stays mounted, so its unsaved work stays. In dev mode all of them always stand here
- * (U05A-D7).
+ * (U05A-D7), but for the units, which open from the menu in both modes.
  */
 export function RecipeTools({
   recipe,
@@ -79,34 +79,44 @@ export function RecipeTools({
   const { source_import_id, source_image_id } = recipe;
   const key = recipe.id + ":" + recipe.revision_id;
   const { shown } = amounts;
-  const tool = (name: ToolName, applies: boolean, content: ReactNode) =>
-    applies &&
-    (dev || opened.includes(name)) && (
-      <div
-        key={name}
-        id={"recipe-tool-" + name}
-        role="group"
-        aria-label={TITLES[name]}
-        tabIndex={-1}
-        hidden={!dev && open !== name}
-        // Room to scroll its title to the top before it has loaded.
-        className={
-          "grid min-w-0 content-start gap-3" + (dev ? "" : " min-h-dvh")
-        }
-      >
-        {!dev && (
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="text-xl font-bold">{TITLES[name]}</h2>
-            <Button look="bare" className="flex-none" onClick={onClose}>
-              Close
-            </Button>
+  const tool = (
+    name: ToolName,
+    applies: boolean,
+    content: ReactNode,
+    // One of the new parts, which opens alone in dev mode too.
+    fresh = false,
+  ) => {
+    const always = dev && !fresh;
+    return (
+      applies &&
+      (always || opened.includes(name)) && (
+        <div
+          key={name}
+          id={"recipe-tool-" + name}
+          role="group"
+          aria-label={TITLES[name]}
+          tabIndex={-1}
+          hidden={!always && open !== name}
+          // Room to scroll its title to the top before it has loaded.
+          className={
+            "grid min-w-0 content-start gap-3" + (always ? "" : " min-h-dvh")
+          }
+        >
+          {!always && (
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-xl font-bold">{TITLES[name]}</h2>
+              <Button look="bare" className="flex-none" onClick={onClose}>
+                Close
+              </Button>
+            </div>
+          )}
+          <div data-old={fresh ? undefined : ""} className="min-w-0">
+            {content}
           </div>
-        )}
-        <div data-old className="min-w-0">
-          {content}
         </div>
-      </div>
+      )
     );
+  };
   const print = (
     <RecipePrint
       recipe={recipe}
@@ -133,6 +143,7 @@ export function RecipeTools({
           scale={shown.scale}
           onRefresh={onRefresh}
         />,
+        true,
       )}
       {tool(
         "opens",
