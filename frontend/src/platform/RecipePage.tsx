@@ -22,6 +22,7 @@ import { RecipeTools, toolPlace, type ToolName } from "./recipe/RecipeTools";
 import { Steps } from "./recipe/Steps";
 import { Strip } from "./recipe/Strip";
 import { useAmounts } from "./recipe/useAmounts";
+import { useShopping } from "./recipe/useShopping";
 import { useRecipeView, VIEW_NAME } from "./recipe/useRecipeView";
 import { OpeningContext, useOpening } from "./steadyPage";
 import { useDiagramLayout } from "./useDiagramLayout";
@@ -91,6 +92,8 @@ function Page({
   const archived = !!recipe.archived;
   const amounts = useAmounts({ recipe, panel: plan, opening, onReload });
   const { shown } = amounts;
+  // Kept here, so that kitchen view does not forget what the last press did.
+  const shopping = useShopping(recipe, amounts.asked);
   const view = useRecipeView(recipe.id);
   // Until the page has opened it reads as text, because the diagram still changes.
   const drawn =
@@ -211,10 +214,9 @@ function Page({
               <b className="font-bold">Last time</b> “{shown.note}”
             </p>
           )}
-          {/* It stays, because it knows what the last press put on the list. */}
-          <div hidden={kitchen}>
-            <Strip recipe={recipe} amounts={amounts} />
-          </div>
+          {!kitchen && (
+            <Strip recipe={recipe} amounts={amounts} shopping={shopping} />
+          )}
           {/* Both hold controls, so Tab does not stop at the panel itself. */}
           <TabPanel value="recipe" tabIndex={-1}>
             <div className="grid gap-8">

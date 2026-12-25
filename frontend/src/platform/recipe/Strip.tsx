@@ -11,7 +11,7 @@ import {
   uncounted,
 } from "./shoppingWords";
 import { usesOf, type AmountsOnPage, type Summary } from "./useAmounts";
-import { useShopping } from "./useShopping";
+import type { useShopping } from "./useShopping";
 
 /** The food as the recipe names it, such as “heavy cream” for the catalog's “Heavy cream”. */
 function nameIn(recipe: Recipe, { food_id, name, lines }: Missing) {
@@ -49,13 +49,14 @@ function words(recipe: Recipe, summary: Summary): [string, ...string[]] {
 /** What is missing for the servings on the page, with one press that puts it on the shopping list. */
 export function Strip({
   recipe,
-  amounts: { shown, asked, loading, retry },
+  amounts: { shown, loading, retry },
+  shopping,
 }: {
   recipe: Recipe;
-  amounts: Pick<AmountsOnPage, "shown" | "asked" | "loading" | "retry">;
+  amounts: Pick<AmountsOnPage, "shown" | "loading" | "retry">;
+  shopping: ReturnType<typeof useShopping>;
 }) {
   const { summary, summaryError, plan } = shown;
-  const shopping = useShopping(recipe, asked);
   // Its room is kept from the start, because the answer comes after the page.
   const place =
     "flex min-h-36 flex-wrap items-center gap-3 px-4 py-3 md:min-h-20";
