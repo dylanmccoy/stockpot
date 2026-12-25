@@ -2,7 +2,7 @@ import { pancakes } from "./placements.fixture";
 import { render, screen, within } from "@testing-library/react";
 import { expect, test } from "vitest";
 import type { Document, EngineeringAction } from "./api";
-import { shaped } from "./lanes.fixture";
+import { curry, shaped } from "./lanes.fixture";
 import { EngineeringTable, type PlanNote } from "./EngineeringTable";
 import { VerticalStages } from "./VerticalStages";
 
@@ -179,6 +179,12 @@ test("a rest with a recorded interval shows it, and a plain gap never rests", ()
   d.engineering!.actions[1].passive_minutes = "30";
   render(<EngineeringTable document={d} />);
   expect(screen.getByRole("table")).toHaveTextContent("30 min waiting");
+  const kinds = screen
+    .getAllByRole("article")
+    .map((each) => [each.getAttribute("aria-label"), each.dataset.kind]);
+  expect(kinds.filter(([, kind]) => kind === "rest")).toEqual([
+    ["Dough", "rest"],
+  ]);
 });
 
 test("shows waiting cells, far connectors and the full step", () => {
@@ -766,12 +772,9 @@ test("saved widths size their stage's header and cells, but never paper", () => 
     <EngineeringTable document={pancakes()} widths={widths} />,
   );
   expect(container.querySelector("table")).toHaveAttribute("data-sized");
-  const widthOf = (cell: HTMLElement) =>
-    cell.style.getPropertyValue("--stage-width");
-  expect([...container.querySelectorAll("td")].map(widthOf)).toContain("20rem");
-  const header = (name: string) => screen.getByRole("columnheader", { name });
-  expect(widthOf(header("Phase 3"))).toBe("20rem");
-  expect(widthOf(header("Phase 1"))).toBe("");
+  expect(
+    container.querySelector("table")!.style.getPropertyValue("--columns"),
+  ).toMatch(/^var\(--first\) (fit-content\(16rem\) ){2}20rem/);
   rerender(<EngineeringTable document={pancakes()} widths={widths} print />);
   expect(container.querySelector("[style], [data-sized]")).toBeNull();
 });
@@ -793,4 +796,61 @@ test("a cell says which step to wait for when no food comes from it", () => {
   );
   // The row of the flour leads from Mix to Bake.
   expect(bake.getByText("Result 2 from Mix (step 2)")).toHaveClass("sr-only");
+});
+
+test("the steps stand in the order of the recipe, each with the rows it covers", () => {
+  const { container } = render(
+    <EngineeringTable document={curry()} tools={false} />,
+  );
+  const numbers = [...container.querySelectorAll("summary")].map((each) =>
+    parseInt(each.textContent!),
+  );
+  expect(numbers).toEqual([1, 3, 4, 5, 6, 7, 8]);
+  // What a screen reader says with a cell: its phase and its ingredients.
+  const heads = (name: string) =>
+    screen
+      .getByRole("article", { name })
+      .closest("td")!
+      .getAttribute("headers")!
+      .split(" ")
+      .map((id) => document.getElementById(id)!.textContent);
+  expect(heads("Season")).toEqual([
+    ...["Phase 1", "1 lb chicken", "1 1/2 tsp salt", "1 tsp garam masala"],
+  ]);
+  expect(heads("Combine and simmer")).toHaveLength(12);
+});
+
+test("a cell names a result that no row leads to it", () => {
+  const told = (name: string, words: string) =>
+    within(screen.getByRole("article", { name })).getByText(words);
+  const { unmount } = render(
+    <EngineeringTable
+      document={shaped("Pasta", [
+        { label: "Boil", lines: ["200 g pasta"], makes: "Pasta water" },
+        { label: "Toss", takes: [1] },
+        { label: "Emulsify", takes: [2, 1] },
+      ])}
+      tools={false}
+    />,
+  );
+  expect(told("Emulsify", "Pasta water from Boil (step 1)")).not.toHaveClass(
+    "sr-only",
+  );
+  expect(told("Emulsify", "Result 2 from Toss (step 2)")).toHaveClass(
+    "sr-only",
+  );
+  unmount();
+  render(
+    <EngineeringTable
+      document={shaped("Grains", [
+        { label: "Boil the water", makes: "Boiling water" },
+        { label: "Rinse", lines: ["1 cup bulgur"] },
+        { label: "Soak", takes: [2, 1] },
+      ])}
+      tools={false}
+    />,
+  );
+  expect(
+    told("Soak", "Boiling water from Boil the water (step 1)"),
+  ).not.toHaveClass("sr-only");
 });

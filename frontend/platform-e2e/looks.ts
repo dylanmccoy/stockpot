@@ -89,36 +89,6 @@ const showCropped = (page: Page) =>
       delete picture.dataset.unmeasured;
   });
 
-/**
- * Whether the element stands in a table cell of several rows, wholly on a colored box in that cell.
- * axe counts the rows behind each line of its words, and cannot tell once the lines have other ones.
- */
-const wrapsInTallCell = (page: Page, selector: string) =>
-  page
-    .locator(selector)
-    .first()
-    .evaluate((element) => {
-      const cell = element.closest<HTMLTableCellElement>("td, th");
-      const words = element.getBoundingClientRect();
-      for (
-        let box = element.parentElement;
-        box && box !== cell?.parentElement;
-        box = box.parentElement
-      )
-        if (getComputedStyle(box).backgroundColor.startsWith("rgb(")) {
-          const { left, right, top, bottom } = box.getBoundingClientRect();
-          return (
-            !!cell &&
-            cell.rowSpan > 1 &&
-            left <= words.left &&
-            top <= words.top &&
-            right >= words.right &&
-            bottom >= words.bottom
-          );
-        }
-      return false;
-    });
-
 type Rule = Awaited<ReturnType<AxeBuilder["analyze"]>>["violations"][number];
 
 /**
@@ -189,10 +159,7 @@ async function faults(page: Page, colorScheme: "light" | "dark") {
   // has to look. Only words that cannot be seen whole right now are left out.
   for (const rule of incomplete.filter(({ id }) => id === "color-contrast"))
     for (const node of rule.nodes)
-      if (
-        !(await covered(page, node.target.join(" "))) &&
-        !(await wrapsInTallCell(page, node.target.join(" ")))
-      )
+      if (!(await covered(page, node.target.join(" "))))
         found.push(words(rule, node));
   return found;
 }

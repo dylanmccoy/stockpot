@@ -114,6 +114,10 @@ function LineWords({
   );
 }
 
+/** Whether a line names several foods, as in “10 g salt and pepper”. */
+const holdsSeveral = (line: Line) =>
+  (line.interpretation?.requirements.length ?? 0) > 1;
+
 /** An ingredient line at the step that takes it, with what the plan does to it there. */
 function LineTaken({
   r,
@@ -137,7 +141,7 @@ function LineTaken({
     // A share of another food is measured in that food.
     const changes = props.notes?.get(line.id!) ?? [];
     const swapped =
-      !!share?.amount && changes.length === 1 && !!changes[0].food;
+      !!share?.amount && !!changes[0]?.food && !holdsSeveral(line);
     return (
       <>
         <LineWords
@@ -168,7 +172,7 @@ function LineTaken({
   // The planned amount stands beside the words of the recipe. A line of several foods has a note
   // for each, which its row or the list below has already unless the step is all there is.
   const all = props.notes?.get(line.id!) ?? [];
-  const several = (line.interpretation?.requirements.length ?? 0) > 1;
+  const several = holdsSeveral(line);
   const note = several ? undefined : all[0];
   const amount = r.displayQty(
     r.amount(action, input, position),

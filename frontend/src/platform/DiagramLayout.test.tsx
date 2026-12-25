@@ -115,6 +115,12 @@ const SWAPPED = [
   "No ingredients",
 ];
 
+/** The width of a phase in the table, where there is room for a saved one. */
+const phaseWidth = (phase: number) =>
+  screen.getByRole("table").style.getPropertyValue("--columns").split(" ")[
+    phase
+  ];
+
 test("a branch moves by keyboard, keeps focus and writes nothing until saved", async () => {
   const state = server();
   const { user } = await open();
@@ -164,18 +170,17 @@ test("a typed width applies on Enter and a narrow one is refused", async () => {
   const { user } = await open();
   const field = screen.getByRole("spinbutton", { name: "Phase 1 width" });
   await user.type(field, "14{Enter}");
-  const header = screen.getByRole("columnheader", { name: "Phase 1" });
-  expect(header.style.getPropertyValue("--stage-width")).toBe("14rem");
+  expect(phaseWidth(1)).toBe("14rem");
   await user.clear(field);
   await user.type(field, "5{Enter}");
   expect(diagram().getByRole("alert")).toHaveTextContent(
     "Phase 1 stays at 14. Enter a whole number from 12 to 40.",
   );
   expect(field).toHaveValue(14);
-  expect(header.style.getPropertyValue("--stage-width")).toBe("14rem");
+  expect(phaseWidth(1)).toBe("14rem");
   await user.clear(field);
   await user.tab();
-  expect(header.style.getPropertyValue("--stage-width")).toBe("");
+  expect(phaseWidth(1)).toBe("auto");
   await user.type(
     screen.getByRole("spinbutton", { name: "Phase 3 width" }),
     "20",
@@ -202,11 +207,7 @@ test("the saved layout survives switching format and layout", async () => {
     "250 ml milk",
     "1 lemon",
   ]);
-  expect(
-    screen
-      .getByRole("columnheader", { name: "Phase 3" })
-      .style.getPropertyValue("--stage-width"),
-  ).toBe("20rem");
+  expect(phaseWidth(3)).toBe("20rem");
 });
 
 test("kitchen view draws the saved layout without its controls", async () => {

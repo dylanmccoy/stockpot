@@ -487,6 +487,37 @@ test("a screen reader gets the steps in order", async ({ page }) => {
   `);
 });
 
+test("on a desktop the steps are read and reached in order too", async ({
+  page,
+}) => {
+  await page.setViewportSize(SCREENS.desktop);
+  await register(page, { chef: true });
+  await open(page, await seed(page, curry()));
+  await expect(page.getByRole("table")).toBeVisible();
+  const order = [
+    ...["Season", "Brown", "Cook until soft", "Stir", "Simmer"],
+    ...["Combine and simmer", "Garnish"],
+  ];
+  await expect(
+    page.getByRole("table").getByRole("heading", { level: 4 }),
+  ).toHaveText(order);
+  await tabTo(page, step(page, "Season").locator("summary"));
+  for (const name of order.slice(1)) {
+    await page.keyboard.press("Tab");
+    await expect(step(page, name).locator("summary")).toBeFocused();
+  }
+  // A tall cell still covers the rows of its ingredients.
+  const cell = await box(page.locator("td", { has: step(page, "Season") }));
+  const row = (text: string) =>
+    box(page.getByRole("rowheader", { name: text, exact: true }).first());
+  const [first, last] = [
+    await row("1 lb chicken"),
+    await row("1 tsp garam masala"),
+  ];
+  expect(cell.y).toBeCloseTo(first.y, 0);
+  expect(cell.y + cell.height).toBeCloseTo(last.y + last.height, 0);
+});
+
 test("servings against the real server", async ({ page }) => {
   await page.setViewportSize(SCREENS.phone);
   await register(page, { chef: true });
@@ -590,6 +621,7 @@ test("the page follows the device", async ({ page }) => {
 for (const [device, viewport] of Object.entries(SCREENS)) {
   test(`the curry on a phone and a desktop · ${device}`, async ({ page }) => {
     await page.setViewportSize(viewport);
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await inState(page, "closed");
     const table = page.getByRole("table");
     if (device === "phone") {

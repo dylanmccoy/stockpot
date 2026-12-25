@@ -137,7 +137,7 @@ const rowNames = (table: Locator) =>
 /** No row overlaps the next, and no action spills out of its cell. */
 async function expectAligned(table: Locator) {
   const problems = await table.evaluate((node) => {
-    const rows = [...node.querySelectorAll("tbody tr")].map((row) =>
+    const rows = [...node.querySelectorAll("tbody th")].map((row) =>
       row.getBoundingClientRect(),
     );
     const overlapping = rows.filter(

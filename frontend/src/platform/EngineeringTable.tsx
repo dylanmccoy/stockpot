@@ -1,4 +1,10 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { readableFraction, typedAmount } from "./readableAmount";
 import type {
   Document,
@@ -19,8 +25,10 @@ import {
   type Selection,
 } from "./diagram";
 import { DiagramStep, NotDrawn, RowHeader } from "./DiagramStep";
+import { lanesOf } from "./lanes";
 import { PaperTable } from "./PaperTable";
 import type { Part } from "./recipe/lineWords";
+import { tablePlaces } from "./tablePlaces";
 
 export { AS_WRITTEN, LineTags } from "./LineTags";
 
@@ -618,89 +626,117 @@ export function EngineeringTable(props: EngineeringReadingProps) {
   return <ScreenTable {...props} r={r} />;
 }
 
-const CELL = "rounded-md p-0 text-center align-middle ";
-/** A saved width counts only where there is room for it. */
-const SIZED =
-  "@min-[20.5rem]:w-(--stage-width) @min-[20.5rem]:max-w-(--stage-width) @min-[20.5rem]:min-w-(--stage-width) ";
+/** The cell of a step and the words beside it, centered in the rows that it covers. */
+const CELL = "flex flex-col justify-center bg-notice text-center ";
+/** A column is as wide as its words need, and at least this. */
+const WIDE = "@min-[20.5rem]:min-w-32 ";
 /** The ingredients stay in sight while the table scrolls, unless large text leaves no room. */
-const FIRST =
-  "@min-[20.5rem]:sticky @min-[20.5rem]:left-0.75 @min-[20.5rem]:w-48 @min-[20.5rem]:max-w-48 @min-[20.5rem]:min-w-48 @min-[44rem]:w-72 @min-[44rem]:max-w-72 ";
+const FIRST = "@min-[20.5rem]:sticky @min-[20.5rem]:left-0 ";
 
-/** One row for each ingredient and one column for each stage, from left to right. */
+/**
+ * One row for each ingredient and one column for each stage, from left to right. A grid puts every
+ * cell in its place, so the steps can stand in the page in the order to read them.
+ */
 function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
-  const { tools = true, widths } = props;
+  const { tools = true, widths, rowOrder, scope } = props;
   const layout = r.layout!;
+  const { tracks, cells, leads } = tablePlaces(
+    layout,
+    lanesOf(props.document, rowOrder, scope?.before).order,
+  );
   const columns = Array.from({ length: layout.columns }, (_, c) => c);
-  const sizing = (column: number, className: string) => {
-    const width = widths?.[column];
-    return width === undefined
-      ? { className: className + "@min-[20.5rem]:min-w-32 max-w-64" }
-      : {
-          className: className + SIZED,
-          style: { "--stage-width": width + "rem" } as CSSProperties,
-        };
-  };
-  const cell = (row: number, column: number) => {
-    const span = layout.actions.find(
-      (s) => s.column === column && s.row <= row && row < s.row + s.span,
-    );
-    if (span)
-      return span.row === row ? (
-        <td
-          key={column}
-          rowSpan={span.span}
-          {...sizing(column, CELL + "bg-notice ")}
-        >
-          {span.actionIds.map((id) => (
-            <DiagramStep
-              key={id}
-              {...{ r, props, id }}
-              told={() => "above"}
-              inTable
-            />
-          ))}
-          {span.also?.map((mark) => {
-            const { groupId, ingredientId } = layout.rows[mark.row];
-            const members = groupId
-              ? r.ingredients.filter((line) => line.group === groupId)
-              : r.ingredients.filter((line) => line.id === ingredientId);
-            const feeding = feedingIngredients(
-              r.graph!,
-              mark.actionId,
-              members.map((line) => line.id!),
-            );
-            const names = feeding.length ? feeding : [ingredientId];
-            return (
-              <p key={mark.actionId + mark.row} className="px-3 pb-2 text-sm">
-                {names.map((id) => r.lineText(id)).join(" and ")}
-                {" also into "}
-                {r.labelOf(mark.actionId)}
-              </p>
-            );
-          })}
-        </td>
-      ) : null;
+  const sized = widths?.some((width) => width !== undefined);
+  const key = useId();
+  /** The heads of a cell, since a step can be read in a later row than its first. */
+  const heads = (row: number, rows: number, column: number) =>
+    [
+      `${key}-column-${column}`,
+      ...Array.from({ length: rows }, (_, n) => `${key}-row-${row + n}`),
+    ].join(" ");
+  /** From one line of the grid to another. The heads of the columns stand in the first row. */
+  const area = (from: number, to: number, column: number) => ({
+    gridArea: `${from + 2} / ${column + 1} / ${to + 2} / ${column + 2}`,
+  });
+  const inRow = (row: number, column: number) =>
+    area(row * tracks, (row + 1) * tracks, column);
+
+  const step = ({
+    id,
+    cell,
+    from,
+    to,
+    first,
+    last,
+  }: (typeof cells)[number]) => (
+    <td
+      key={id}
+      headers={heads(cell.row, cell.span, cell.column)}
+      style={area(from, to, cell.column + 1)}
+      className={
+        CELL +
+        WIDE +
+        // Steps that share a cell look like one.
+        (first ? "rounded-t-md " : "-mt-0.75 ") +
+        (last ? "rounded-b-md" : "")
+      }
+    >
+      <DiagramStep
+        {...{ r, props, id }}
+        told={(need) => (leads(need, id) ? "above" : "apart")}
+        inTable
+      />
+      {last &&
+        cell.also?.map((mark) => {
+          const { groupId, ingredientId } = layout.rows[mark.row];
+          const members = groupId
+            ? r.ingredients.filter((line) => line.group === groupId)
+            : r.ingredients.filter((line) => line.id === ingredientId);
+          const feeding = feedingIngredients(
+            r.graph!,
+            mark.actionId,
+            members.map((line) => line.id!),
+          );
+          const names = feeding.length ? feeding : [ingredientId];
+          return (
+            <p key={mark.actionId + mark.row} className="px-3 pb-2 text-sm">
+              {names.map((id) => r.lineText(id)).join(" and ")}
+              {" also into "}
+              {r.labelOf(mark.actionId)}
+            </p>
+          );
+        })}
+    </td>
+  );
+  /** A place without a step says where its row goes on. */
+  const between = (row: number, column: number) => {
     const at = (mark: { row: number; column: number }) =>
       mark.row === row && mark.column === column;
     const into = layout.connectors.filter(at);
+    const idle = layout.idle.find(at);
+    const place = {
+      headers: heads(row, 1, column),
+      style: inRow(row, column + 1),
+    };
     if (into.length)
       return (
         <td
           key={column}
           data-goes-on
-          {...sizing(column, "px-2 text-center text-sm ")}
+          {...place}
+          className={WIDE + "self-center px-2 text-center text-sm"}
         >
           <span aria-hidden="true">↳ </span>Into{" "}
           {into.map((mark) => r.labelOf(mark.actionId)).join(" and ")}
         </td>
       );
-    const idle = layout.idle.find(at);
-    return idle ? (
-      <td key={column} data-idle {...sizing(column, "p-0 ")}>
-        <span className="sr-only">Waiting for {r.labelOf(idle.actionId)}</span>
-      </td>
-    ) : (
-      <td key={column} {...sizing(column, "p-0 ")} />
+    return (
+      idle && (
+        <td key={column} data-idle {...place}>
+          <span className="sr-only">
+            Waiting for {r.labelOf(idle.actionId)}
+          </span>
+        </td>
+      )
     );
   };
   /** The heads of the columns are for who arranges them, and for screen readers. */
@@ -708,7 +744,7 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
     tools ? words : <span className="sr-only">{words}</span>;
   const headLook = tools
     ? "sticky top-0 bg-page px-2 py-1 text-left text-sm font-bold "
-    : "p-0 ";
+    : "";
 
   return (
     <section
@@ -716,7 +752,7 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
       aria-label="Steps as a table"
       className="@container grid w-full gap-5"
     >
-      {tools && props.scaled && !props.scope && (
+      {tools && props.scaled && !scope && (
         <p className="text-sm">Amounts for scale {props.scale ?? "1"}.</p>
       )}
       <div
@@ -729,35 +765,55 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
         aria-label="Table of the diagram"
       >
         <table
-          data-sized={widths?.some((width) => width !== undefined) || undefined}
+          data-sized={sized || undefined}
+          style={
+            {
+              "--plain": `repeat(${columns.length + 1}, auto)`,
+              // A saved width counts only where there is room for it. It leaves the others alone.
+              "--columns": [
+                "var(--first)",
+                ...columns.map((column) =>
+                  widths?.[column] !== undefined
+                    ? widths[column] + "rem"
+                    : sized
+                      ? "fit-content(16rem)"
+                      : "auto",
+                ),
+              ].join(" "),
+            } as CSSProperties
+          }
           className={
-            "border-separate border-spacing-0.75 " +
-            (widths?.some((width) => width !== undefined)
-              ? "@min-[20.5rem]:w-max"
-              : "min-w-full")
+            (sized ? "@min-[20.5rem]:w-max " : "min-w-full ") +
+            "grid w-min gap-0.75 [--first:12rem] [grid-template-columns:var(--plain)] @min-[20.5rem]:[grid-template-columns:var(--columns)] @min-[44rem]:[--first:18rem]"
           }
         >
           <caption className="sr-only">
             The steps run from left to right. Each row is one ingredient, and a
             tall cell joins the rows it covers.
           </caption>
-          <thead>
-            <tr>
-              <th scope="col" className={headLook + FIRST + "z-2"}>
+          <thead className="contents">
+            <tr className="contents">
+              <th
+                scope="col"
+                style={area(-1, 0, 0)}
+                className={headLook + FIRST + "z-2"}
+              >
                 {head("Ingredients and amounts")}
               </th>
               {columns.map((column) => (
                 <th
                   scope="col"
                   key={column}
-                  {...sizing(column, headLook + "z-1 ")}
+                  id={`${key}-column-${column}`}
+                  style={area(-1, 0, column + 1)}
+                  className={headLook + WIDE + "z-1"}
                 >
                   {head(`Phase ${column + 1}`)}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="contents">
             {layout.rows.map((row, index) => (
               <tr
                 key={
@@ -765,17 +821,21 @@ function ScreenTable({ r, ...props }: EngineeringReadingProps & { r: Reader }) {
                   row.ingredientId ??
                   (row.laneId ? "lane-" + row.laneId : "shared-" + index)
                 }
+                className="contents"
               >
                 <th
                   scope="row"
+                  id={`${key}-row-${index}`}
+                  style={inRow(index, 0)}
                   className={
                     FIRST +
-                    "z-1 rounded-md bg-soft px-3 py-2 text-left align-middle font-normal"
+                    "z-1 flex flex-col justify-center rounded-md bg-soft px-3 py-2 text-left font-normal"
                   }
                 >
                   <RowHeader {...{ r, props, row }} />
                 </th>
-                {columns.map((column) => cell(index, column))}
+                {cells.filter(({ readIn }) => readIn === index).map(step)}
+                {columns.map((column) => between(index, column))}
               </tr>
             ))}
           </tbody>
