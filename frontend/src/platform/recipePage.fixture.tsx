@@ -1,7 +1,7 @@
 /** The recipe page for tests, with the replies it always asks for. */
 import { act, screen, waitFor } from "@testing-library/react";
 import { expect, vi } from "vitest";
-import type { Recipe } from "./api";
+import type { Recipe, Reply } from "./api";
 import { RecipePage } from "./RecipePage";
 import type { Summary } from "./recipe/useAmounts";
 
@@ -18,6 +18,12 @@ export const summaryOf = (over: Partial<Summary> = {}): Summary => ({
   },
   ...over,
 });
+
+/** A recipe that nobody works on a diagram of, on a server without a model. */
+export const noDiagrams: Reply<"ReviewList"> = {
+  engineering_conversions: [],
+  local: { configured: false, reason: null, worker: { alive: false } },
+};
 
 let shown: Recipe;
 /** The page of a recipe, as `ViewRecipe` shows it. */
@@ -40,6 +46,7 @@ export function recipePage(
       onOpen={does}
       onEdit={does}
       onConvert={does}
+      onCheckDiagram={does}
       onHistory={does}
       onInterchange={does}
       onImport={does}
@@ -57,6 +64,8 @@ export function pageReply(path: string, body?: unknown): unknown {
     return summaryOf({ id: shown.id, revision_id: shown.revision_id, scale });
   if (path.startsWith(`/recipes/${shown.id}?scale=`))
     return { ...shown, step_details: [] };
+  if (path === `/recipes/${shown.id}/engineering-conversions`)
+    return noDiagrams;
   if (path === "/components/review")
     return {
       links: (body as { components: Array<{ id: string }> }).components.map(
@@ -80,6 +89,7 @@ export const tab = (name: "Recipe" | "Diagram") =>
 /** The routes behind `pageReply` for a test that uses `serve`, at each scale that it asks for. */
 export const pageRoutes = (...scales: string[]) =>
   Object.fromEntries([
+    ["GET /recipes/r1/engineering-conversions", () => noDiagrams],
     [
       "POST /components/review",
       (body: unknown) => pageReply("/components/review", body),

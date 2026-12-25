@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { Cooking } from "./Cooking";
+import { CheckDiagram } from "./CheckDiagram";
 import { ConvertRecipe } from "./ConvertRecipe";
 import { EditRecipe } from "./EditRecipe";
 import {
@@ -40,6 +41,7 @@ export const Pages = () => (
       <Route index element={<ViewRecipe />} />
       <Route path="edit" element={<EditRecipe />} />
       <Route path="history" element={<RecipeHistory />} />
+      <Route path="diagram/:draft" element={<CheckDiagram />} />
       <Route path="convert" element={<ConvertRecipe />} />
       <Route path="edit-text" element={<RecipeText mode="edit" />} />
       <Route path="export" element={<RecipeText mode="export" />} />
