@@ -1,12 +1,25 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import type userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { App } from "../App";
 import type { Reply } from "../api";
-import { held, inTurn, lost, refuse, sent, serve } from "../fakeServer";
+import { held, inTurn, lost, refuse, sent } from "../fakeServer";
 import { scaleOf } from "../shopping/AddToList";
 import type { Item } from "../shopping/lines";
-import { item as shown } from "../shopping/shopping.fixture";
+import {
+  NO_OFFERS,
+  LIST,
+  box,
+  button,
+  comeBack,
+  connect,
+  item,
+  list,
+  offers,
+  open,
+  says,
+  ticked,
+} from "../shopping/shoppingPage.fixture";
 import {
   addedText,
   listedText,
@@ -14,75 +27,13 @@ import {
   type Dish,
 } from "../shopping/waiting";
 
-/** An item as the server sends it. */
-const item = (...from: Parameters<typeof shown>): Item => {
-  const { ticked: _, ...sent } = shown(...from);
-  return sent;
-};
-const list = (
-  items: Item[],
-  bought_items: Item[] = [],
-  bought_items_truncated = false,
-) => ({ items, bought_items, bought_items_truncated });
-const ticked = (one: Item): Item => ({
-  ...one,
-  version: one.version + 1,
-  ticked_by: "alice",
-  ticked_at: "2026-12-25T10:00:00Z",
-});
 const eggs = item("Egg", { amount: "2", unit: "unit" });
 const more = item("Egg", { amount: "1", unit: "dozen" });
 const lemons = item("Lemon", { amount: "3", unit: "unit" });
 const salt = item("Salt");
 
-const LIST = "GET /shopping-list";
-const NO_OFFERS = { week: [], buy_soon: [], usual: [], buy_too: [] };
-let offers: () => unknown;
-/** Opens the page with these routes. The offers are answered whatever day it is. */
-async function open(routes: Record<string, unknown>) {
-  window.history.replaceState(null, "", "/shopping");
-  const calls = serve(routes);
-  const answer = globalThis.fetch;
-  vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-    if (!url.startsWith("/api/shopping-offers")) return answer(url, init);
-    const reply = offers();
-    return Promise.resolve(
-      reply instanceof Response
-        ? reply.clone()
-        : new Response(JSON.stringify(reply)),
-    );
-  });
-  const view = render(<App />);
-  return { calls, user: userEvent.setup(), ...view };
-}
-const box = (title: string) =>
-  screen.findByRole("checkbox", { name: "Tick " + title });
-const button = (name: string | RegExp) => screen.getByRole("button", { name });
-const says = (words: string | RegExp) =>
-  waitFor(() =>
-    expect(
-      screen
-        .getAllByRole("dialog")
-        .some((message) =>
-          typeof words === "string"
-            ? message.textContent?.includes(words)
-            : words.test(message.textContent ?? ""),
-        ),
-    ).toBe(true),
-  );
-const connect = (on: boolean) =>
-  act(async () => {
-    vi.spyOn(navigator, "onLine", "get").mockReturnValue(on);
-    window.dispatchEvent(new Event(on ? "online" : "offline"));
-  });
-/** The connection goes and returns, and then the list is read again. */
-const comeBack = async () => {
-  await connect(false);
-  await connect(true);
-};
-
 beforeEach(() => {
-  offers = () => NO_OFFERS;
+  offers.reply = () => NO_OFFERS;
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -436,7 +387,7 @@ describe("offers", () => {
     titles.map((title) => ({ id: title, title }));
 
   test("name what they are for, and go when they are pressed", async () => {
-    offers = () => ({
+    offers.reply = () => ({
       ...NO_OFFERS,
       buy_too: [
         { food: cream, recipes: recipes("A", "B", "C", "D", "E", "F") },
@@ -474,7 +425,7 @@ describe("offers", () => {
 
   test("are read after Undo reached the server, not before", async () => {
     let asked = 0;
-    offers = () => {
+    offers.reply = () => {
       asked++;
       return NO_OFFERS;
     };
@@ -499,13 +450,13 @@ describe("offers", () => {
   });
 
   test("that cannot be read leave the list working", async () => {
-    offers = () => refuse(500, "Not today");
+    offers.reply = () => refuse(500, "Not today");
     const { user } = await open({ [LIST]: list([eggs]) });
     expect(
       await screen.findByText(/What else to buy could not load/),
     ).toBeVisible();
     expect(await box("2 eggs")).toBeEnabled();
-    offers = () => ({
+    offers.reply = () => ({
       ...NO_OFFERS,
       buy_too: [{ food: cream, recipes: recipes("Soup") }],
     });

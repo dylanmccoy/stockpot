@@ -1,6 +1,6 @@
 import type { Body } from "../api";
 import { sameValue } from "../draftMerge";
-import { exact, same } from "../recipe/exact";
+import { exact, written } from "../recipe/exact";
 import { AMOUNT, sameToBuy, type Item } from "./lines";
 import type { NewItem } from "./waiting";
 
@@ -42,100 +42,117 @@ export const fieldsOf = (item: Item): Fields => ({
   usual: false,
 });
 
-/** Whether two boxes say the same. The server keeps “1.5” as “3/2”. */
-const alike = (a: string, b: string) =>
-  a.trim() === b.trim() ||
-  (AMOUNT.test(a.trim()) &&
-    AMOUNT.test(b.trim()) &&
-    same(exact(a.trim()), exact(b.trim())));
+const PARTS = {
+  name: ["name"],
+  food: ["food"],
+  howMuch: ["how", "amount", "unit", "packages", "size"],
+} as const;
+type Part = keyof typeof PARTS;
 
-/** What of these boxes is not the same as on the item. Empty when nothing is. */
-export function changesOf(item: Item, fields: Fields) {
-  const before = fieldsOf(item);
-  const unit = fields.unit.trim();
-  const said = (value: string) => value.trim() || null;
-  type Changes = Partial<ItemChange>;
-  const wanted = (
-    fields.how === "packages"
-      ? {
-          amount: null,
-          package_size: said(fields.size),
-          packages: said(fields.packages) ? Number(fields.packages) : null,
-          unit: said(fields.size) && (unit || "unit"),
-        }
-      : {
-          amount: said(fields.amount),
-          package_size: null,
-          packages: null,
-          unit: said(fields.amount) && (unit || "unit"),
-        }
-  ) satisfies Changes;
-  // A spread is not checked by the type of what it goes into.
+/** A number as the server writes it: “3/2” for “1.5”. Null when there is none. */
+const number = (text: string | null) => {
+  const value = (text ?? "").trim();
+  return AMOUNT.test(value) ? written(exact(value)) : value || null;
+};
+/**
+ * What the boxes ask for. Two edits are compared by this and never by their text, which is only
+ * what the cook sees. A box that is not shown, or a unit of nothing, asks for nothing.
+ */
+const meaningOf = (fields: Fields) => {
+  const inPackages = fields.how === "packages";
+  const much = number(inPackages ? fields.size : fields.amount);
   return {
-    ...(fields.name.trim() !== item.name &&
-      ({ name: fields.name.trim() } satisfies Changes)),
-    ...(fields.food?.id !== item.food?.id &&
-      ({ food_id: fields.food?.id ?? null } satisfies Changes)),
-    ...(!sameAmount(before, fields) &&
-      (Object.fromEntries(
-        Object.entries(wanted).filter(
-          ([name, value]) =>
-            !alike(
-              String(item[name as keyof typeof wanted] ?? ""),
-              String(value ?? ""),
-            ),
-        ),
-      ) as Partial<typeof wanted>)),
-  };
-}
-const sameAmount = (before: Fields, now: Fields) =>
-  (now.how === "packages"
-    ? (["how", "packages", "size", "unit"] as const)
-    : (["how", "amount", "unit"] as const)
-  ).every((name) => alike(before[name], now[name]));
-
-const isEmpty = (changes: object) => !Object.keys(changes).length;
-/** Whether the item asks for just what these boxes say. */
-export const says = (item: Item, fields: Fields) =>
-  isEmpty(changesOf(item, fields));
-/** Whether nothing is wrong with a box. */
-export const fits = (fields: Fields) => isEmpty(problemsOf(fields));
-
-/** Whether what is there now is only the save of this edit whose answer got lost. */
-const isOwn = (item: Item, { sent }: Edit) => !!sent && says(item, sent.fields);
-
-/** The edit moved onto a newer state of its item. What the cook did not touch is as it is there. */
-export function movedOnto(item: Item, edit: Edit): Edit {
-  const { base, fields, sent } = edit;
-  // Also what was typed back to the old words after a save that has no answer.
-  const touched = (same: (before: Fields) => boolean) =>
-    !same(fieldsOf(base)) || (!!sent && !same(sent.fields));
-  const { how, amount, unit, packages, size } = fields;
-  return {
-    base: item,
-    fields: {
-      ...fieldsOf(item),
-      ...(touched(({ name }) => name.trim() === fields.name.trim()) && {
-        name: fields.name,
-      }),
-      ...(touched(({ food }) => food?.id === fields.food?.id) && {
-        food: fields.food,
-      }),
-      ...(touched((before) => sameAmount(before, fields)) && {
-        ...{ how, amount, unit, packages, size },
-      }),
-      usual: fields.usual,
+    name: fields.name.trim(),
+    food: fields.food?.id ?? null,
+    howMuch: {
+      amount: inPackages ? null : much,
+      package_size: inPackages ? much : null,
+      packages: inPackages ? number(fields.packages) : null,
+      unit: much && (fields.unit.trim() || "unit"),
     },
   };
+};
+const sameIn = (part: Part, a: Fields, b: Fields) =>
+  sameValue(meaningOf(a)[part], meaningOf(b)[part]);
+
+/** Whether the item asks for just what these boxes say. */
+export const says = (item: Item, fields: Fields) =>
+  sameValue(meaningOf(fieldsOf(item)), meaningOf(fields));
+
+/** What of these boxes is not the same as on the item. */
+export function changesOf(item: Item, fields: Fields) {
+  type Changes = Partial<ItemChange>;
+  const there = fieldsOf(item);
+  const { name, food, howMuch } = meaningOf(fields);
+  const { amount, package_size, packages, unit } = howMuch;
+  // A spread is not checked by the type of what it goes into.
+  return {
+    ...(!sameIn("name", there, fields) && ({ name } satisfies Changes)),
+    ...(!sameIn("food", there, fields) &&
+      ({ food_id: food } satisfies Changes)),
+    ...(!sameIn("howMuch", there, fields) &&
+      ({
+        ...(amount !== number(item.amount) && { amount }),
+        ...(package_size !== number(item.package_size) && { package_size }),
+        ...(Number(packages) !== (item.packages ?? 0) && {
+          packages: packages === null ? null : Number(packages),
+        }),
+        ...(unit !== item.unit && { unit }),
+      } satisfies Changes)),
+  };
 }
+
+/** Whether nothing is wrong with a box. */
+export const fits = (fields: Fields) => !Object.keys(problemsOf(fields)).length;
+
+/**
+ * The boxes on another state of the item. A part that means something else than in one of `since`
+ * is the cook's, and any other is as the item has it. Text that means what the item says stays.
+ */
+function onto(item: Item, fields: Fields, ...since: Fields[]): Edit {
+  const there = fieldsOf(item);
+  const next: Fields = { ...there, usual: false };
+  for (const part of Object.keys(PARTS) as Part[])
+    if (
+      sameIn(part, there, fields) ||
+      since.some((before) => !sameIn(part, before, fields))
+    )
+      Object.assign(
+        next,
+        Object.fromEntries(PARTS[part].map((box) => [box, fields[box]])),
+      );
+  // It is about the size that was ticked, and not about another one.
+  next.usual =
+    fields.usual &&
+    !!next.food &&
+    next.how === "packages" &&
+    sameIn("howMuch", next, fields);
+  return { base: item, fields: next };
+}
+/** The edit on a newer state of its item. Nobody knows if its lost save was made, so both count. */
+export const movedOnto = (item: Item, { base, fields, sent }: Edit) =>
+  onto(item, fields, fieldsOf(base), ...(sent ? [sent.fields] : []));
+/**
+ * What was typed after `sent`, on the reply to it. The reply is what `sent` meant, also where it
+ * has other words, such as the food that another one was merged into.
+ */
+export const typedSince = (reply: Item, sent: Fields, fields: Fields) =>
+  onto(reply, fields, sent);
+
 /** Whether a newer state of the item leaves the cook nothing to choose. */
 export const isSettled = (item: Item, edit: Edit) =>
   sameToBuy(item, edit.base) ||
-  isOwn(item, edit) ||
+  (!!edit.sent && says(item, edit.sent.fields)) ||
   says(item, movedOnto(item, edit).fields);
-/** The edit, or null when it changes nothing. */
-export const unlessDone = (edit: Edit): Edit | null =>
-  !edit.sent && sameValue(edit.fields, fieldsOf(edit.base)) ? null : edit;
+/** Whether an edit still has something to save. One that does not can still hold text in its boxes. */
+export function isLeft(edit: Edit, item: Item) {
+  const { base, fields, sent } =
+    item.version > edit.base.version ? movedOnto(item, edit) : edit;
+  return !!sent || fields.usual || !says(base, fields);
+}
+/** Whether an item that is gone, as it was last seen, had all of the edit. */
+export const wasDone = (edit: Edit, last: Item = edit.base) =>
+  says(last, movedOnto(last, edit).fields);
 
 /** What is wrong with a box, by its name. */
 export function problemsOf(fields: Fields) {
@@ -159,16 +176,12 @@ export function problemsOf(fields: Fields) {
 }
 
 /** The same thing once more, for an item that is gone. */
-export const asNew = (fields: Fields): NewItem => ({
-  name: fields.name.trim(),
-  food_id: fields.food?.id ?? null,
-  ...(fields.how === "packages"
-    ? {
-        packages: Number(fields.packages),
-        package_size: fields.size.trim(),
-        unit: fields.unit.trim() || "unit",
-      }
-    : fields.amount.trim()
-      ? { amount: fields.amount.trim(), unit: fields.unit.trim() || "unit" }
-      : {}),
-});
+export const asNew = (fields: Fields): NewItem => {
+  const { name, food, howMuch } = meaningOf(fields);
+  const { amount, package_size, packages, unit } = howMuch;
+  return {
+    ...{ name, food_id: food },
+    ...(packages && { packages: Number(packages), package_size, unit }),
+    ...(amount && { amount, unit }),
+  };
+};

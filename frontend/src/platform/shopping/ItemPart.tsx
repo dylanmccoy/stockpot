@@ -20,7 +20,8 @@ import {
   movedOnto,
   problemsOf,
   says,
-  unlessDone,
+  typedSince,
+  wasDone,
   type Edit,
   type Fields,
 } from "./edits";
@@ -78,10 +79,10 @@ export function ItemPart({
   const settled = moved && isSettled(item, edit);
   const buyer =
     !item && base ? bought.find(({ id }) => id === base.id) : undefined;
-  // It was saved, though the answer got lost, and then bought.
-  const over = !!buyer && !!edit?.sent && says(buyer, edit.fields);
+  // It was saved, though the answer got lost, or it changed nothing.
+  const over = !item && !!edit && wasDone(edit, buyer);
   useEffect(() => {
-    if (settled) onEdit(unlessDone(movedOnto(item, edit)));
+    if (settled) onEdit(movedOnto(item, edit));
     else if (over) onEdit(null);
   }, [settled, over, edit, item, onEdit]);
 
@@ -97,7 +98,7 @@ export function ItemPart({
 
   const change = (next: Partial<Fields>) => {
     setError("");
-    onEdit(unlessDone({ ...edit, base, fields: { ...fields, ...next } }));
+    onEdit({ ...edit, base, fields: { ...fields, ...next } });
   };
   const problems = tried ? problemsOf(fields) : {};
   const { food, how } = fields;
@@ -129,43 +130,58 @@ export function ItemPart({
       operation_id: key,
       ...body,
     });
+  /** Ahead of `newest` between a change and its render. */
+  const put = (next: Edit | null) => {
+    newest.current = next ?? undefined;
+    onEdit(next);
+  };
   const save = () =>
     run(async () => {
       setTried(true);
       if (!fits(fields)) return;
       let now: Edit = { ...edit, base, fields };
+      /** Keeps what was typed while a request was under way. */
+      const move = (to: (fields: Fields) => Edit) => {
+        now = to(now.fields);
+        if (newest.current) put(to(newest.current.fields));
+      };
       if (now.sent && !sameValue(now.sent.fields, fields)) {
         // What was typed since is a change of what this save made, if it was made.
+        const { sent } = now;
         try {
-          const reply = await send(now.sent);
+          const reply = await send(sent);
           if (!reply) return;
-          now = movedOnto(reply, now);
+          move((typed) => typedSince(reply, sent.fields, typed));
         } catch (e) {
           if (!isFinal(e)) throw e;
-          now = { base, fields };
+          move((typed) => ({ base, fields: typed }));
           if (says(base, fields)) {
-            onEdit(unlessDone(now));
             await look();
             throw e;
           }
         }
-        onEdit(now);
+        // It was given up meanwhile.
+        if (!newest.current) return;
       }
       let saved = now.base;
+      const goOn = async () => {
+        say(`Saved ${titleOf([saved])}`);
+        await look();
+      };
       if (now.sent || !says(saved, now.fields)) {
         const sent = now.sent ?? {
           key: crypto.randomUUID(),
           body: { version: saved.version, ...changesOf(saved, now.fields) },
           fields: now.fields,
         };
-        onEdit({ ...now, sent });
+        put({ ...now, fields: newest.current?.fields ?? now.fields, sent });
         try {
           const reply = await send(sent);
           if (!reply) return;
           saved = reply;
         } catch (e) {
           if (isFinal(e) && newest.current)
-            onEdit({ ...newest.current, sent: undefined });
+            put({ ...newest.current, sent: undefined });
           const why = whyRefused(e);
           // The list says what is there now, and this part then offers what to do. The reason stands
           // for a mere tick, after which another press saves.
@@ -176,21 +192,22 @@ export function ItemPart({
             await look();
           throw e;
         }
-        const typed = newest.current;
-        if (typed && !says(saved, typed.fields)) {
-          onEdit(unlessDone(movedOnto(saved, { ...typed, sent })));
-          say(`Saved ${titleOf([saved])}`);
-          await look();
-          return;
-        }
-        now = typed ?? now;
+        move((typed) => typedSince(saved, sent.fields, typed));
+        if (newest.current && !says(saved, newest.current.fields))
+          return goOn();
+        now = newest.current ?? now;
       }
       if (now.fields.usual && saved.food && now.fields.how === "packages") {
         // Only this is left if it fails.
-        onEdit({ base: saved, fields: { ...fieldsOf(saved), usual: true } });
+        put({ base: saved, fields: now.fields });
         if (!(await saveSize(saved, now.fields))) return;
+        if (newest.current && !says(saved, newest.current.fields)) {
+          const { fields } = newest.current;
+          put({ base: saved, fields: { ...fields, usual: false } });
+          return goOn();
+        }
       }
-      onEdit(null);
+      put(null);
       // Before the next wait, after which someone else can be signed in.
       say(`Saved ${titleOf([saved])}`);
       await look();
