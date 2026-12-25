@@ -1622,15 +1622,20 @@ def test_two_started_cooks_that_set_the_same_sauce_aside_run_short(platform):
     assert soon(alice) == [("Red sauce", "short", FRIDAY)]
 
 
-def test_two_cooks_started_with_the_same_sauce_lack_it(platform):
-    """Each set the 100 g aside and planned to make none, so sauce is missing, and no butter."""
+@pytest.mark.parametrize("both", [True, False])
+def test_a_cook_started_with_sauce_that_an_earlier_plan_needs_lacks_it(platform, both):
+    """Friday's cook set the 100 g aside and planned to make none, so sauce is missing, and no butter."""
     alice = platform.register()
     food = prepared_food(alice)
     count(alice, food, "100")
     count(alice, BUTTER, "0")
     sauce = cook(alice, "Sauce", butter("50"), outputs=[{**PART[0], "food_id": food}])
-    for name, day in (("Pizza", THURSDAY), ("Pasta", FRIDAY)):
-        as_started(alice, cook(alice, name, components=[use(sauce, "100")]), day, key=f"start {name}")
+    pizza, pasta = (cook(alice, name, components=[use(sauce, "100")]) for name in ("Pizza", "Pasta"))
+    if both:
+        as_started(alice, pizza, THURSDAY, key="start pizza")
+    else:
+        planned(alice, pizza, THURSDAY)
+    as_started(alice, pasta, key="start pasta")
     assert [each for each in soon(alice) if each[0] == "Red sauce"] == [("Red sauce", "short", FRIDAY)]
     assert entry_of(alice, food)["needed"] == [{"amount": "200", "unit": "g", "estimated": False}]
     # Butter is out, and nothing needs it.
