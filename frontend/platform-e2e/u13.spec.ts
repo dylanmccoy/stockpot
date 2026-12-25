@@ -131,7 +131,7 @@ test("other weeks by button, address, reload and Back", async ({ page }) => {
   await expect(rowOf(page, 0)).toBeVisible();
 });
 
-test("a planned dinner cooks, on two devices, until it is cooked", async ({
+test("a dinner of the week cooks, on two devices, until it is cooked", async ({
   page,
   browser,
 }) => {
@@ -160,7 +160,7 @@ test("a planned dinner cooks, on two devices, until it is cooked", async ({
   await expect(rowOf(other, 0)).toContainText("Cooked");
 });
 
-test("a planned saved meal cooks at its scale", async ({ page }) => {
+test("a saved meal of the week cooks at its scale", async ({ page }) => {
   const [curry, rice] = await few(page);
   const meal = await call<{ id: string }>(page, "POST", "/meals", {
     ...{ name: "Feast", multiplier: "2" },
@@ -180,7 +180,7 @@ test("a planned saved meal cooks at its scale", async ({ page }) => {
   expect(await status(page, "Feast")()).toBe("cooking");
 });
 
-test("deleting a meal that is planned twice", async ({ page }) => {
+test("deleting a meal that is in the week twice", async ({ page }) => {
   const [curry] = await few(page);
   const meal = await call<{ id: string }>(page, "POST", "/meals", {
     ...{ name: "Feast", multiplier: "1" },

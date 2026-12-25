@@ -110,7 +110,7 @@ test("when ideas are read", async () => {
   expect(reads()).toBe(3);
 });
 
-test("none, loading, failed and offline", async () => {
+test("no ideas, and before they are in", async () => {
   const { world, hold } = kitchen({ ideas: [] });
   const go = hold("GET /dinner-ideas");
   await open();

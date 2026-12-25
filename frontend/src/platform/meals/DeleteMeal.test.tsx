@@ -16,7 +16,7 @@ test.each([
   [2, "“Feast” was deleted, and 2 planned meals with it."],
   [1, "“Feast” was deleted, and 1 planned meal with it."],
   [0, "“Feast” was deleted."],
-])("how many planned meals went with it: %d", async (count, says) => {
+])("how many dinners of the week went with it: %d", async (count, says) => {
   const deleted = { id: "m1", deleted: true, planned_meal_count: count };
   serve({ "DELETE /meals/m1": deleted });
   const onDeleted = vi.fn();
