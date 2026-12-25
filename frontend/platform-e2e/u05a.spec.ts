@@ -782,6 +782,10 @@ test("by keyboard", async ({ page }) => {
   expect(await focusShows(page)).toBe(true);
   await expect(page.getByRole("table")).toBeVisible();
   await byKey(page, button(page, "More actions"));
+  // The menu takes the focus a moment after it opens. An earlier key only gets that far.
+  await expect(
+    page.getByRole("menuitem", { name: "Edit recipe" }),
+  ).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("menuitem", { name: "Print" })).toBeFocused();
   await page.keyboard.press("Escape");
