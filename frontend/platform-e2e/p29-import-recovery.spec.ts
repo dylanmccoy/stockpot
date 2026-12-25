@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openLibrary } from "./fixtures";
+import { devMode, openLibrary } from "./fixtures";
 
 test("an import correction committed before a lost response resumes safely", async ({
   page,
@@ -9,6 +9,7 @@ test("an import correction committed before a lost response resumes safely", asy
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Source format").selectOption("text/html");
   await page
@@ -60,6 +61,7 @@ test("a rejected import correction can be repaired after reload", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
   await page.getByLabel("Source format").selectOption("text/html");
   await page

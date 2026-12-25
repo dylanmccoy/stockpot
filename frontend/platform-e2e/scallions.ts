@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { tabToken } from "./fixtures";
+import { openMore, tabToken } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 /** Sends one request as the signed-in cook. */
@@ -101,8 +101,8 @@ export async function openFood(page: Page, name: string, touch = false) {
   const press = (control: Locator) =>
     touch ? control.tap() : pressEnter(control);
   if (!new URL(page.url()).pathname.startsWith("/foods")) {
-    const foods = button(page, "Food catalog");
-    await press(foods);
+    await openMore(page, press);
+    await press(button(page, "Food catalog"));
   } else if (await page.getByRole("link", { name: "All foods" }).isVisible())
     await press(page.getByRole("link", { name: "All foods" }));
   const box = page.getByLabel("Food name");

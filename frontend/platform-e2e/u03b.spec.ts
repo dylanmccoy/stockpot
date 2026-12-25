@@ -106,7 +106,9 @@ const toolsOf = (recipe: string): Tool[] => [
 async function waysIn(page: Page, soup: string, draft: string, dev: boolean) {
   const count = dev ? 1 : 0;
   await page.goto("/recipes");
-  await expect(button(page, "Soup")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Soup", exact: true }),
+  ).toBeVisible();
   await expect(button(page, "Evaluation runs")).toHaveCount(count);
   await expect(page.getByText("⋯ Advanced import")).toHaveCount(count);
   await page.goto("/recipes/" + soup);
@@ -473,7 +475,8 @@ const frames = (page: Page, count: number) =>
     while (left--) await new Promise((done) => requestAnimationFrame(done));
   }, count);
 const LATE = [
-  ["Recipes", "/recipes", "Loading your recipes…", "Soup", "Evaluation runs"],
+  // Its tools come last, so it waits for nothing.
+  ["Recipes", "/recipes", null, "Soup", "Evaluation runs"],
   [
     "a recipe",
     "/recipes/ID",
@@ -494,13 +497,17 @@ for (const [name, path, waits, control, tool] of LATE)
     test(`a late mode moves no control · ${name}, ${pressed ? "pressed" : "last used"}`, async ({
       signedInPage: page,
     }) => {
+      // A recipe card under the pointer lifts, which is not what is measured.
+      await page.emulateMedia({ reducedMotion: "reduce" });
       const { soup } = await recipes(page);
       const address = path.replace("ID", soup.id);
       // In time: the control comes together with the tools.
       let release = await holdMode(page);
       await page.goto(address);
-      await expect(page.getByText(waits)).toBeVisible();
-      await expect(button(page, control)).toBeHidden();
+      if (waits) {
+        await expect(page.getByText(waits)).toBeVisible();
+        await expect(button(page, control)).toBeHidden();
+      } else await expect(button(page, control)).toBeVisible();
       await release();
       await expect(button(page, control)).toBeVisible();
       await expect(button(page, tool)).toBeVisible();

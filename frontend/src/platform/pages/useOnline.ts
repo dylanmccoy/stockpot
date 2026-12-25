@@ -12,3 +12,12 @@ const follow = (tell: () => void) => {
 /** Whether the device says it has a connection. */
 export const useOnline = () =>
   useSyncExternalStore(follow, () => navigator.onLine);
+
+const followView = (tell: () => void) => {
+  document.addEventListener("visibilitychange", tell);
+  return () => document.removeEventListener("visibilitychange", tell);
+};
+
+/** Whether anyone can see the page: it is not in another tab or behind a locked screen. */
+export const useVisible = () =>
+  useSyncExternalStore(followView, () => document.visibilityState !== "hidden");

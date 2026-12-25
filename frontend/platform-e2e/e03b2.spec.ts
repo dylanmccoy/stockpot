@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { recipeLoaded } from "./loaded";
 import { apiUrl } from "./api-url";
-import { register, test, openLibrary } from "./fixtures";
+import { register, test, openLibrary, openMore } from "./fixtures";
 
 const accepted = [
   "Lemon cake",
@@ -24,6 +24,7 @@ const fits = (page: Page) =>
   );
 
 async function upload(page: Page, name: string) {
+  await openMore(page);
   await button(page, "Recipe from an image").click();
   await page
     .getByLabel(/^Photo, screenshot/)
@@ -38,6 +39,7 @@ async function upload(page: Page, name: string) {
 async function reopen(page: Page, state = "open draft") {
   await page.reload();
   await openLibrary(page);
+  await openMore(page);
   await button(page, "Recipe from an image").click();
   await page.getByRole("button", { name: new RegExp(state) }).click();
 }

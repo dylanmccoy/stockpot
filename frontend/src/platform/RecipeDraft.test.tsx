@@ -89,7 +89,7 @@ test.each(Object.keys(PATHS))("an unfinished diagram · %s", async (name) => {
   const { put, reason, get = soup, press, finished } = PATHS[name];
   window.history.replaceState(null, "", PATH + "/edit");
   const calls = serve({
-    "GET /recipes": { recipes: [] },
+    "GET /recipe-summaries": { recipes: [] },
     ["GET " + PATH]: get,
     ["PUT " + PATH]: inTurn(...put),
     "GET /preferences/interface": { version: 1, mode: "chef" },
@@ -122,7 +122,7 @@ test.each(Object.keys(PATHS))("an unfinished diagram · %s", async (name) => {
 test("someone else saved, and that cannot load · it says that the recipe changed", async () => {
   window.history.replaceState(null, "", PATH + "/edit");
   serve({
-    "GET /recipes": { recipes: [] },
+    "GET /recipe-summaries": { recipes: [] },
     ["GET " + PATH]: inTurn(soup, lost),
     ["PUT " + PATH]: stale,
     "GET /preferences/recipe-view": { version: 0, format: "traditional" },

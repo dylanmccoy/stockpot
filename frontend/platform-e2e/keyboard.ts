@@ -11,3 +11,13 @@ export async function pressEnter(control: Locator) {
   await expect(control).toBeEnabled();
   await control.press("Enter");
 }
+
+/** Checks that the control with the focus shows it. A card shows it for the link inside. */
+export async function expectFocusShown(control: Locator) {
+  const shown = await control.evaluate((node) =>
+    [node, node.closest("li > [data-ui]")].some(
+      (each) => each && getComputedStyle(each).outlineStyle !== "none",
+    ),
+  );
+  expect(shown).toBe(true);
+}

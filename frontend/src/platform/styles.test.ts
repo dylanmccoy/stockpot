@@ -247,13 +247,14 @@ const NEW_PANELS = [
   "FoodMergeUndo",
   "FoodSplit",
   "PreferencesPanel",
+  "RecipeLibrary",
   "SignIn",
   "foodMergeEffects",
 ];
 // U09A redraws `RecipeDiagram`, which has the classes of the old diagram until then.
 const parts = Object.entries(everything).filter(
   ([path]) =>
-    /^\.\/(parts(-page)?|dish|pages|foods|recipe)\/(?!RecipeDiagram).*\.tsx?$/.test(
+    /^\.\/(parts(-page)?|dish|pages|foods|recipes?)\/(?!RecipeDiagram).*\.tsx?$/.test(
       path,
     ) || NEW_PANELS.some((name) => path === `./${name}.tsx`),
 );

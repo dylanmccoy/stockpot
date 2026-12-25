@@ -135,7 +135,12 @@ async function faults(page: Page, colorScheme: "light" | "dark") {
       document
         .getAnimations()
         .filter(
-          ({ effect }) => effect?.getComputedTiming().endTime !== Infinity,
+          ({ effect }) =>
+            effect?.getComputedTiming().endTime !== Infinity &&
+            // One in a part that the browser skips never ends.
+            (effect as KeyframeEffect).target?.checkVisibility({
+              contentVisibilityAuto: true,
+            }),
         )
         .map((animation) => animation.finished.catch(() => {})),
     ),

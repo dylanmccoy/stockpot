@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 
 /** How long a page may keep its controls back for a slow reply. */
 export const OPENING_LIMIT_MS = 2000;
@@ -194,4 +195,40 @@ export function useSteadyPage(reading: string | null) {
       leave(0);
     };
   }, [reading]);
+}
+
+/** What a reader sees at the top of the screen, without asking every control where it is. */
+function atTop() {
+  for (let y = 8; y < window.innerHeight / 2; y += 40) {
+    const found = document
+      .elementFromPoint?.(window.innerWidth / 3, y)
+      ?.closest("li, header, h1, h2, button, a[href]");
+    if (found && !found.closest("[data-stays]")) return found;
+  }
+  return null;
+}
+
+/**
+ * Draws a change that nobody pressed for, such as a card that says something else by itself. The
+ * control last used, or else what is at the top of the screen, stays where it is. It is for a page
+ * with too many controls for `useSteadyPage`, which looks at each one. `room` stands above what can
+ * move. It gets longer where the page is too close to its top to scroll back.
+ */
+export function drawInPlace(change: () => void, room: HTMLElement | null) {
+  const box = used?.getBoundingClientRect();
+  const inView =
+    !!used?.isConnected &&
+    !!box?.height &&
+    box.bottom > 0 &&
+    box.top < window.innerHeight &&
+    !used.closest("[data-stays]");
+  const kept = inView ? used : atTop();
+  const before = kept?.getBoundingClientRect().top ?? 0;
+  if (room) room.style.paddingTop = "";
+  flushSync(change);
+  if (!kept?.getClientRects().length) return;
+  const away = () => kept.getBoundingClientRect().top - before;
+  if (Math.abs(away()) >= 1)
+    window.scrollBy({ top: away(), behavior: "instant" });
+  if (room && away() <= -1) room.style.paddingTop = -away() + "px";
 }

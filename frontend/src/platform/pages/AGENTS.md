@@ -32,6 +32,7 @@ Chef mode hides the technical tools. That is about looks. The server answers the
 
 - `dev` is false until the server said otherwise. Never say that dev mode is off while it is unknown ([U03B-D3](../../../../docs/platform/followups.md#decisions)).
 - Settings links to a tool that no other page opens.
+- Tools at the very end of a page move nothing when they come late, so such a page needs no `useModeOnPage()`. [Recipes.tsx](Recipes.tsx) does this.
 - In tests, `register(page)` turns dev mode on and `register(page, { chef: true })` does not. `renderPanel` shows a panel in dev mode unless its last argument is `"chef"`.
 
 ## Finish an old screen
@@ -51,6 +52,7 @@ An old screen sits in [Old](Old.tsx). It keeps its look and stays light, and so 
 | The menu, “Resume cooking”, a lost connection, messages | [Frame.tsx](Frame.tsx), around every page. A fault in one page stays inside [PageFault](PageFault.tsx) |
 | Something that outlives a page | [visit.tsx](visit.tsx) · gone once the person changes. Unsaved work goes in a [draft](../useRecoverableDraft.ts) instead |
 | The open recipe | `useRecipe()` from [Recipe.tsx](Recipe.tsx), which reads it once for its pages |
+| Whether someone can see the page, or is online | `useVisible()` and `useOnline()` from [useOnline.ts](useOnline.ts) |
 | A recipe that was just saved | `useVisit().saved`, so its page need not read it again |
 | Kitchen view and a steady page | [useReading.tsx](useReading.tsx) |
 | The recipe editor and its draft | [RecipeDraft.tsx](RecipeDraft.tsx) |

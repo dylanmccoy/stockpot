@@ -213,14 +213,14 @@ test("a lost connection or a 5xx keeps the sign-in", async ({
   await context.setOffline(false);
   await page.goto("/platform.html");
   for (const answer of ["abort", 500, 503] as const) {
-    await page.route("**/api/recipes", (route) =>
+    await page.route("**/api/recipe-summaries", (route) =>
       answer === "abort"
         ? route.abort()
         : route.fulfill({ status: answer, body: "Internal Server Error" }),
     );
     await openLibrary(page);
     await expect(page.getByRole("alert")).toBeVisible();
-    await page.unroute("**/api/recipes");
+    await page.unroute("**/api/recipe-summaries");
     await page.reload();
     await expect(library(page)).toBeVisible();
     expect(await tabToken(page)).toBe(mine);
@@ -274,7 +274,7 @@ test("a tab that shows the previous person sends nothing", async ({
   expect(await tabToken(page)).toBe(mine);
   expect(await storedText(page)).not.toContain("Private soup");
   await openLibrary(page);
-  await expect(page.getByText(/^No recipes to show/)).toBeVisible();
+  await expect(page.getByText("No recipes yet")).toBeVisible();
   const { recipes } = await call<{ recipes: object[] }>(
     page,
     "GET",
