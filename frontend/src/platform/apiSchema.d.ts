@@ -3618,6 +3618,21 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * Acceptance
+         * @description With `complete` the person also says that every link of the graph is there.
+         */
+        Acceptance: {
+            /**
+             * Complete
+             * @default false
+             */
+            complete?: boolean;
+            /** Operation Id */
+            operation_id: string;
+            /** Version */
+            version: number;
+        };
         /** AccountingList */
         AccountingList: {
             /** Preferences */
@@ -8735,7 +8750,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["platform_app__conversion__Decision"];
+                "application/json": components["schemas"]["Acceptance"];
             };
         };
         responses: {

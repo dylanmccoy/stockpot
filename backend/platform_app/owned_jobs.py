@@ -31,10 +31,15 @@ ENDED = ("completed", "failed", "cancelled")  # what the queue calls a finished 
 
 # Local jobs run in the app itself and never reach the queue, so the worker leaves them alone. See "Local jobs" below.
 _FOR_THE_QUEUE = "owner_kind <> 'import_link'"
+# A job that the app queued by itself says so beside its frozen policy. It waits until nothing else needs the queue.
+_BY_ITSELF = "json_extract(requested, '$.automatic') IS NOT NULL"
+_QUEUE_NEEDED = f"""(EXISTS (SELECT 1 FROM owned_jobs WHERE {_FOR_THE_QUEUE} AND (state IN ('sending', 'submitted')
+        OR (state = 'queued' AND NOT {_BY_ITSELF})))
+    OR EXISTS (SELECT 1 FROM import_stages WHERE state IN ('queued', 'sending', 'submitted')))"""
 # An acknowledged job whose task has no handler here waits, unless only its cancellation is left.
 _CLAIMABLE = f"""SELECT * FROM owned_jobs
     WHERE {_FOR_THE_QUEUE} AND next_due <= :now AND (claim_expires IS NULL OR claim_expires <= :now)
-    AND (state = 'queued' OR (state = 'submitted' AND (cancel_requested = 1 OR :registered IS NULL
+    AND ((state = 'queued' AND NOT ({_BY_ITSELF} AND {_QUEUE_NEEDED})) OR (state = 'submitted' AND (cancel_requested = 1 OR :registered IS NULL
         OR EXISTS (SELECT 1 FROM json_each(:registered) WHERE json_extract(value, '$[0]') = owner_kind
                    AND json_extract(value, '$[1]') = task))))
     ORDER BY next_due, rowid LIMIT 1"""
@@ -129,7 +134,8 @@ def enqueue(conn, *, household_id, owner_kind, owner_id, input_version, input_di
             now, attempt=1, requested=None):
     """One row per key. Repeating the key returns that row. A newer version supersedes older live rows.
 
-    `requested` freezes the model policy and priority now, in place of the worker's at the first submission.
+    `requested` freezes the model policy and priority now, in place of the worker's at the first submission. With
+    `automatic` in it too, the job is sent only while no person's job and no import check needs the queue.
     """
     if input_version < 1 or attempt < 1:
         raise ValueError("Versions and attempts start at 1.")
@@ -477,6 +483,19 @@ def retry_uncertain(conn, *, household_id, job_id, now):
         raise Conflict("Only an uncertain submission without a remote ID can be retried.")
     conn.execute(text("""UPDATE owned_jobs SET state = 'queued', problem = NULL, backoff = 0, next_due = :now,
         updated_at = :now WHERE id = :id"""), {"now": now, "id": job_id})
+
+
+def waits_by_itself(job):
+    """Whether this job was queued by the app itself and nothing has been sent for it yet."""
+    return job["state"] == "queued" and "automatic" in json.loads(job["requested"] or "{}")
+
+
+def adopt(conn, *, household_id, owner_kind, owner_id, now):
+    """A person asked for this owner's work now, so its unsent job waits behind nothing more."""
+    conn.execute(text(f"""UPDATE owned_jobs SET requested = json_remove(requested, '$.automatic'), updated_at = :now
+        WHERE household_id = :h AND owner_kind = :k AND owner_id = :o AND {_BY_ITSELF}
+        AND state IN ('queued', 'uncertain', 'needs_attention')"""),
+                 {"h": household_id, "k": owner_kind, "o": owner_id, "now": now})
 
 
 def cancel(conn, *, household_id, job_id, now):

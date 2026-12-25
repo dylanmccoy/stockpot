@@ -39,7 +39,7 @@ class Handler:
                                      the 120 second lease, or the answer is dropped and polled again.
     apply(connection, job, result)   In the publishing transaction. Check access and version again, then write.
 
-    advance(engine, now)             Optional. Called before each claim, so an owner can queue its next job
+    advance(engine, now, provider)   Optional. Called before each claim, so an owner can queue its next job, such as
                                      after one ended without an answer. Makes no queue call.
     group(job)                       Optional. The queue's group for a job, when the owner ID must not be sent.
     needs_images                     Its messages hold a picture. Refused before load when the provider takes none.
@@ -74,7 +74,7 @@ class OwnerWork:
         for kind, handler in self.handlers.items():
             if handler.advance:
                 try:
-                    handler.advance(self.engine, self.clock())
+                    handler.advance(self.engine, self.clock(), self.provider)
                 except Exception:
                     log_failure("The %s handler could not queue its next job", kind)
         with read_transaction(self.engine) as connection:

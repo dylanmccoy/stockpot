@@ -99,12 +99,12 @@ def _draft(connection, actor, import_id, draft_id):
     return {**current, "document": json.loads(row["document"])}
 
 
-def approve(engine, actor, import_id, payload):
+def approve(engine, actor, import_id, payload, inference):
     """Save the draft or the document made of it. Its doubts and foods are worked out before the write, which then only
     looks whether anything changed."""
     while True:
         try:
-            return _approve(engine, actor, import_id, payload)
+            return _approve(engine, actor, import_id, payload, inference)
         except _Finished:
             continue
 
@@ -119,7 +119,7 @@ def _documents(view, checked, payload):
                                     known=view["state"] == "review")
 
 
-def _approve(engine, actor, import_id, payload):
+def _approve(engine, actor, import_id, payload, inference):
     data = operations.sent(payload, import_id=import_id)
     view = checked = document = recipe = None
     with read_transaction(engine) as connection:
@@ -142,7 +142,7 @@ def _approve(engine, actor, import_id, payload):
             raise _Finished
         if correct(connection, actor, payload.operation_id, current, document):
             current = read_import(connection, actor, import_id)
-        return save_as_recipe(connection, actor, payload.operation_id, current, recipe, read)
+        return save_as_recipe(connection, actor, payload.operation_id, current, recipe, read, inference)
     return operation(engine, actor, payload.operation_id, "import.approve", data, action)
 
 

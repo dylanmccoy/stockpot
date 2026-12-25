@@ -7,7 +7,7 @@ The automatic reading refuses an amount when anything in its sentence or step co
 A marked passage is judged only beside its amount: the reviewer answers for the rest.
 Anything neither can read stays unsupported.
 
-Conversion reviews call only `unsupported_shares` and `stated_numbers`.
+Conversion reviews call only `unsupported_shares`, `stated_numbers` and `has_number`.
 """
 from collections import Counter
 from fractions import Fraction
@@ -33,7 +33,7 @@ SPELLED = [(r"\bhalf(?: an)?[ -]hour\b", "30 minutes"), (r"\bquarter of an hour\
            (r"\b(\d+) and a half\b", r"\1.5"), (r"\b(?:(?:a|1)[ -])?half\b", "1/2"),
            # "a tablespoon" is one; "half a cup" and "a third of a cup" are not.
            (rf"(?<!of )(?<![\d/] )\b(?:a|an) (?=(?:{UNIT_WORDS})\b)", "1 ")]
-# Larger number words are read only inside a passage the reviewer marked.
+# Larger number words are read only inside a passage the reviewer marked, and by `has_number`.
 TEENS = ("thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen")
 TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
 
@@ -236,6 +236,11 @@ def stated_numbers(text):
         if hours:
             found.add(amount * 60)
     return found
+
+
+def has_number(text):
+    """Whether the words hold any number, also a written one."""
+    return bool(re.search(r"[\d¼½¾⅓⅔⅛⅜⅝⅞]", _all_digits(text)))
 
 
 def _name(food):

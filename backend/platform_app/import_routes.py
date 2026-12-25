@@ -119,8 +119,8 @@ def install(app, authenticate, engine, path, inference, clock):
     @app.post("/api/imports/{import_id}/approve")
     def approve_import(import_id: str, payload: Approval, actor=Depends(authenticate)):
         if payload.doubts is None:
-            return review(engine, actor, import_id, payload, "approve")
-        return import_saving.approve(engine, actor, import_id, payload)
+            return review(engine, actor, import_id, payload, "approve", inference)
+        return import_saving.approve(engine, actor, import_id, payload, inference)
 
     @app.post("/api/imports/{import_id}/reject")
     def reject_import(import_id: str, payload: Rejection, actor=Depends(authenticate)):
