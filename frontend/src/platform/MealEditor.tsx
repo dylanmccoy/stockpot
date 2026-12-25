@@ -582,7 +582,7 @@ export function MealEditor({
               : "This meal is being checked."
             : fresh.ready
               ? ""
-              : "Not ready: " + problems.join("; ") + ".");
+              : "Cannot be added yet: " + problems.join("; ") + ".");
 
   // Someone else can delete a meal that has unsaved work here. Its draft must stay in reach.
   const unlisted = works.filter(

@@ -418,7 +418,9 @@ describe("offers", () => {
     await box("milk");
     await waitFor(() => expect(asked).toBe(2));
     await user.click(button("Undo"));
-    await screen.findByText("Nothing to buy");
+    await waitFor(() =>
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument(),
+    );
     expect(asked).toBe(2);
     await gone.answer({ id: milk.id });
     await waitFor(() => expect(asked).toBe(3));

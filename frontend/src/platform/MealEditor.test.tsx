@@ -497,7 +497,9 @@ test("an archived dish can be omitted or restored", async () => {
   library[2].archived = true;
   const { user } = await openDinner();
   expect(
-    screen.getByText(/dish 3: Sauce needs unarchiving, replacing or omitting/),
+    screen.getByText(
+      /^Not ready: .*dish 3: Sauce needs unarchiving, replacing or omitting/,
+    ),
   ).toBeVisible();
   await user.click(screen.getByLabelText("Include dish 3: Sauce"));
   expect(await screen.findByText("Ready to use.")).toBeVisible();
@@ -1409,7 +1411,9 @@ test("a one-off asks with no meal, and an unready one shows no stock", async () 
   library[0].archived = true;
   await click(view, "Show totals");
   expect(await screen.findByText(/Stock was not checked/)).toBeVisible();
-  expect(screen.getByText(/dish 1: Steak needs unarchiving/)).toBeVisible();
+  expect(
+    screen.getByText(/^Not ready: .*dish 1: Steak needs unarchiving/),
+  ).toBeVisible();
   expect(screen.queryByText(/Combined needs/)).toBeNull();
 });
 
