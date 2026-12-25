@@ -1,4 +1,4 @@
-"""What the cooking plan and the preview of a meal reply. It only documents, as in measurement_evidence.py.
+"""What the cooking plan, a saved meal and the preview of a meal reply. It only documents, as in measurement_evidence.py.
 
 The recipe page reads the parts with a model of their own. The rest is `Any` until a screen that reads it describes it.
 """
@@ -68,7 +68,7 @@ class PlannedComponent(TypedDict):
     separate: bool
     selections: dict[str, dict[str, Any]]
     measurement_context: str
-    sourcing: NotRequired[Literal["make", "stock", "buy"]]
+    sourcing: NotRequired[Literal["buy", "make_all"]]
     stock_amount: NotRequired[str]
     extra_amount: NotRequired[str]
     retained_food_id: NotRequired[str]
@@ -243,10 +243,84 @@ class PreviewedPlan(TypedDict):
     warnings: list[dict[str, Any]]
 
 
+class MealDish(TypedDict):
+    """A dish as the meal keeps it."""
+    id: str
+    recipe_id: str
+    revision_id: str
+    included: bool
+    factor: str
+    selections: dict[str, PlannedSelection]
+    component_choices: list[PlannedComponent]
+
+
+class NamedRevision(TypedDict):
+    revision_id: str
+    number: int
+    title: str
+
+
+class ReviewedLine(TypedDict):
+    id: str
+    original: str
+    optional: bool
+    included: bool
+    choices: list[PlannedChoice]
+
+
+class ReviewedDish(MealDish):
+    """A dish beside the recipe as it is now."""
+    id: str | None
+    effective_factor: str
+    flags: list[Literal["missing", "changed", "archived"]]
+    reviewed: NamedRevision | None
+    current: NamedRevision | None
+    requirements: list[ReviewedLine]
+    incompatible: list[str]
+    incompatible_components: list[list[str]]
+
+
+class MealReview(TypedDict):
+    multiplier: str
+    dishes: list[ReviewedDish]
+    ready: bool
+
+
+class OpenedMeal(MealReview):
+    id: str
+    version: int
+    name: str
+
+
+class SavedMeal(TypedDict):
+    id: str
+    version: int
+    name: str
+    multiplier: str
+    dishes: list[MealDish]
+
+
+class ListedMeal(TypedDict):
+    id: str
+    version: int
+    name: str
+    dish_count: int
+
+
+class MealList(TypedDict):
+    meals: list[ListedMeal]
+
+
+class DeletedMeal(TypedDict):
+    id: str
+    deleted: bool
+    planned_meal_count: int
+
+
 class MealPreview(TypedDict):
     """`plan` is None while a dish needs an answer, such as one of an archived recipe."""
     multiplier: str
-    dishes: list[dict[str, Any]]
+    dishes: list[ReviewedDish]
     ready: bool
     plan: PreviewedPlan | None
     preview_digest: str | None
