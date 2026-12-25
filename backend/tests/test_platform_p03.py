@@ -289,7 +289,7 @@ def test_a_long_method_without_breaks_loses_no_word():
 
 
 @pytest.mark.parametrize("method, lines", [
-    ("Mix\nBake", ["Mix\nBake"]), ("<p>Mix</p><p>Bake</p>", ["Mix Bake"]), ("<b>Mix</b> well", ["Mix well"]),
+    ("Mix\nBake", ["Mix\nBake"]), ("<b>Mix</b> well", ["Mix well"]),
     ("a" * 4000, ["a" * 4000]),
 ])
 def test_a_method_that_fits_stays_one_line(method, lines):

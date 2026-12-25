@@ -3,7 +3,8 @@
 The snapshot is copied from the preview worked out inside the Start transaction and never changes.
 A scope is one dish or one of its batches. Checks name the scope they belong to, so the same line
 in two dishes is checked apart. Nothing here changes stock, a cooking plan or a cook record. `meal_completion`
-reviews and records it, in one go or part by part, and closes it with `close` once no part is left.
+reviews and records it, in one go or part by part, and closes it with `close` once no part is left. `cook_undo` takes a
+record back. The closed session stays, and `reopen` starts a copy of it.
 
 `cook_start` starts one, or goes on with one, and `cook_steps` says where the cook is.
 
@@ -310,20 +311,21 @@ def dishes_recorded(connection, actor, identity):
 def progress_of(connection, actor, identities):
     """What a planned meal asks of these cook sessions, by ID, in one query.
 
-    Each has its state, its saved meal and, in `dishes`, for the recipe of each dish whether every dish of it is
-    recorded. A batch of a linked recipe is no dish.
+    Each has its state, whether it was taken back, its saved meal and, in `dishes`, for the recipe of each dish whether
+    every dish of it is recorded. A batch of a linked recipe is no dish.
     """
     found = {}
     for row in execute(connection, """SELECT s.id, s.state, json_extract(s.snapshot, '$.meal.id') AS meal_id,
             json_extract(s.snapshot, '$.scopes') AS scopes,
-            (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded
+            (SELECT json_group_array(p.scope_id) FROM meal_cook_scopes p WHERE p.cook_session_id = s.id) AS recorded,
+            EXISTS (SELECT 1 FROM meal_cook_undos u JOIN meal_cook_records r ON r.id = u.record_id WHERE r.cook_session_id = s.id) AS undone
         FROM cook_sessions s WHERE s.household_id=:household AND s.id IN (SELECT value FROM json_each(:ids))""",
             household=actor["household_id"], ids=encode(sorted(identities))).mappings():
-        made, dishes = set(json.loads(row["recorded"])), {}
+        made, dishes = set() if row["undone"] else set(json.loads(row["recorded"])), {}
         for scope in json.loads(row["scopes"]):
             if not scope["batch_id"]:
                 dishes[scope["recipe_id"]] = dishes.get(scope["recipe_id"], True) and scope["scope_id"] in made
-        found[row["id"]] = {"state": row["state"], "meal_id": row["meal_id"], "dishes": dishes}
+        found[row["id"]] = {"state": row["state"], "undone": bool(row["undone"]), "meal_id": row["meal_id"], "dishes": dishes}
     return found
 
 
@@ -445,6 +447,22 @@ def begin(connection, actor, plan, digest, multiplier, meal, now):
     for recipe_id, revision_id in _pins(plan):
         execute(connection, "INSERT INTO cook_session_pins VALUES (:id, :recipe, :revision)",
                 id=identity, recipe=recipe_id, revision=revision_id)
+    return identity
+
+
+def reopen(connection, row, snapshot, now):
+    """Open a copy of a closed cook session, with this snapshot and the same pins and checks, and return its ID.
+
+    It is the same occasion, so it keeps who started it and when. It was last touched now, or an old one would count as forgotten.
+    """
+    identity = uid()
+    execute(connection, """INSERT INTO cook_sessions (id, household_id, actor_id, started_at, touched_at, state,
+        version, checks_version, guidance, snapshot)
+        VALUES (:id, :household_id, :actor_id, :started_at, :now, 'active', 1, 1, :guidance, :snapshot)""",
+            **{**row, "id": identity, "snapshot": encode(snapshot)}, now=now.isoformat())
+    for table, columns in (("cook_session_pins", "recipe_id, revision_id"), ("cook_session_checks", "scope_id, kind, line_id")):
+        execute(connection, f"""INSERT INTO {table} (cook_session_id, {columns})
+            SELECT :id, {columns} FROM {table} WHERE cook_session_id=:source""", id=identity, source=row["id"])
     return identity
 
 

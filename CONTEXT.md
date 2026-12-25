@@ -183,7 +183,8 @@ One occasion of cooking a recipe or meal, with its progress and timers.
 _Avoid_: session (unqualified)
 
 **Cook record**:
-The saved result of cooking, including what was taken from stock.
+The saved result of cooking, including what was taken from stock. It never changes. That of a whole recipe or meal can be
+taken back, which returns the stock and opens a copy of the cook session.
 _Avoid_: completion, a cook
 
 ### Food and stock

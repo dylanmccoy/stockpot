@@ -145,11 +145,9 @@ def read(c, actor):
 
 
 def listed(c, actor, redirects):
-    """A check whether a food, by its name and ID in use, is still to be bought. An item without a food counts by its name."""
-    rows = execute(c, "SELECT name,food_id FROM shopping_items WHERE household_id=:h AND received_at IS NULL", h=actor["household_id"]).mappings().all()
-    foods = {food_redirects.resolve(redirects, row["food_id"]) for row in rows if row["food_id"]}
-    names = {key(row["name"]) for row in rows if not row["food_id"]}
-    return lambda name, food_id: food_id in foods or any(same_but_for_number(key(name), typed) for typed in names)
+    """A check whether a food is still to be bought."""
+    of_food = _by_food(c, actor["household_id"], redirects, _to_buy_still(c, actor["household_id"]))
+    return lambda food_id: bool(of_food(food_id))
 
 
 def items(c, actor, identities):
@@ -176,10 +174,35 @@ def add(c, actor, wanted, operation_id, *, added_from: Reason = "typed"):
 
 def add_ran_out(c, actor, foods, operation_id):
     """Put foods that ran out on the list, given as IDs in use and names. Returns the new item of each, or None if it was listed."""
-    now = datetime.now(timezone.utc).isoformat()
-    is_listed = listed(c, actor, food_redirects.saved(c, actor["household_id"]))
-    return [None if is_listed(name, food) else _insert(
+    household, now = actor["household_id"], datetime.now(timezone.utc).isoformat()
+    of_food = _by_food(c, household, food_redirects.saved(c, household), _to_buy_still(c, household))
+    return [None if of_food(food) else _insert(
         c, actor, {**dict.fromkeys(WANTED), "food_id": food, "name": name}, operation_id, "ran_out", now) for food, name in foods]
+
+
+def _to_buy_still(c, household):
+    return execute(c, "SELECT name,food_id FROM shopping_items WHERE household_id=:h AND received_at IS NULL", h=household).mappings().all()
+
+
+def _by_food(c, household, redirects, rows):
+    """A function that gives the items among these rows that mean a food, by any ID of it.
+
+    One that nobody matched to a food can still say the same by its name, apart from number. That is a name of the
+    food or of one that was merged into it.
+    """
+    matched, unmatched, names = {}, [(key(row["name"]), row) for row in rows if not row["food_id"]], {}
+    for row in rows:
+        if row["food_id"]:
+            matched.setdefault(food_redirects.resolve(redirects, row["food_id"]), []).append(row)
+    if unmatched:
+        for food in execute(c, "SELECT id,name FROM foods WHERE household_id IS NULL OR household_id=:h", h=household).mappings():
+            names.setdefault(food_redirects.resolve(redirects, food["id"]), set()).add(key(food["name"]))
+
+    def of_food(food):
+        food = food_redirects.resolve(redirects, food)
+        return matched.get(food, []) + [row for typed, row in unmatched if any(
+            same_but_for_number(name, typed) for name in names.get(food, ()))]
+    return of_food
 
 
 def _insert(c, actor, stored, operation_id, added_from, now, found=None):
@@ -374,6 +397,16 @@ def as_stored(c, household, identities):
     """These items as stored, by ID, without those that are gone."""
     return {row["id"]: dict(row) for row in execute(c, """SELECT * FROM shopping_items WHERE household_id=:h
         AND id IN (SELECT value FROM json_each(:ids))""", h=household, ids=encode(identities)).mappings()}
+
+
+def bought_since(c, household, redirects, food, moment, added=None):
+    """Whether a food was bought since. An untracked food has no stock change that tells.
+
+    An item counts for the food that `add_ran_out` would take it for now. The one it `added` counts whatever it says.
+    """
+    bought = execute(c, "SELECT id,name,food_id FROM shopping_items WHERE household_id=:h AND received_at>=:moment",
+                     h=household, moment=moment).mappings().all()
+    return any(row["id"] == added for row in bought) or bool(_by_food(c, household, redirects, bought)(food))
 
 
 # Buying items. `shopping_purchases` decides what goes in stock

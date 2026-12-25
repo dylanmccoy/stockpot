@@ -15,6 +15,8 @@ import pytest
 from platform_app import food_merge_undo, shopping, stock, stock_settings
 from tests.platform_fixtures import cook_session, dish_of, fail_after_write, meal, measurement, platform, race_writes, temporary_platform
 from tests.test_platform_b09 import EGG, eggs, fill, queries, summary, unmatched
+from tests.test_platform_b10a import finished, on_list
+from tests.test_platform_b10b import again, purchase, undone
 from tests.test_platform_e04b import use
 from tests.test_platform_e04c import count, prepared_food, presence, quantity_mode, recount, track
 from tests.test_platform_e05a import archive, edit, everything
@@ -1578,6 +1580,47 @@ def test_two_plans_of_one_cook_need_its_food_once(platform):
     assert egg["needed"] == [{"amount": "1", "unit": "unit", "estimated": False}]
     assert [each["title"] for each in egg["planned_meals"]] == ["Pasta"]
     assert week(alice) == [("Pasta", "ready", [], []), ("Dinner", "missing", ["Butter"], [])]
+
+
+def test_an_undone_cook_reads_as_before_done(platform):
+    """The undo opens a copy for both plans of the cook. It needs all of it again, once."""
+    alice = platform.register()
+    food = prepared_food(alice)
+    count(alice, food, "100")
+    count(alice, BUTTER, "60")
+    count(alice, EGG, "1", "unit")
+    sauce = cook(alice, "Sauce", rice("50"), outputs=[{**PART[0], "food_id": food}])
+    pasta = cook(alice, "Pasta", eggs(), butter("20"), components=[use(sauce, "100")])
+    dinner = meal(alice, [(pasta, "1"), (cook(alice, "Bread", butter("10")), "1")], name="Dinner", multiplier="1")
+    session = from_meal(alice, dinner)
+    for key, made, day in (("pasta", pasta, FRIDAY), ("dinner", dinner, SATURDAY)):
+        link(alice, planned(alice, made, day), key=key, session=session["id"])
+    before = read(alice)
+    assert soon(alice) == [("Egg", "used_up", FRIDAY), ("Red sauce", "used_up", FRIDAY)]
+    cooked = finished(alice, session, review(alice, session), ran_out=[BUTTER])
+    assert {each["status"] for each in read(alice)["week"]} == {"nothing_needed"} and [name for name, *_ in on_list(alice)] == ["Butter"]
+    copy = undone(alice, cooked)
+    assert read(alice) == before
+    again(alice, copy)
+    assert {each["status"] for each in read(alice)["week"]} == {"nothing_needed"}
+
+
+def test_the_offers_done_and_undo_agree_which_item_means_a_food(kitchen, pair):
+    """An item without a food says the one that was merged away, in another number."""
+    alice, (garden, market) = kitchen.client, pair
+    count(alice, market, "20")
+    kitchen.merge(garden, market)
+    planned(alice, cook(alice, "Salad", line("50 g market scallions", choice("market scallions", market, "50"))))
+    assert soon(alice) == [(kitchen.name(market), "short", FRIDAY)]
+    add(alice, {"name": "Garden scallion", "food_id": None}, key="typed")
+    assert soon(alice) == []
+    session = cook_session(alice, [dish_of(cook(alice, "Rolls", line("20 g market scallions", choice("market scallions", market, "20"))), id="dish")])
+    cooked = finished(alice, session, review(alice, session), ran_out=[market])
+    assert [name for name, *_ in on_list(alice)] == ["Garden scallion"]
+    copy = undone(alice, cooked)
+    assert copy["answers"]["ran_out"] == [market]
+    purchase(alice, "Garden scallion")
+    assert alice.get(f"/api/cook-sessions/{copy['id']}").json()["answers"]["ran_out"] == []
 
 
 def test_a_portion_comes_only_from_where_it_was_set_aside(platform):

@@ -1,6 +1,6 @@
 """Offline recipe card extraction with snapshot-local provenance."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from difflib import SequenceMatcher
 import hashlib
 import json
@@ -11,36 +11,91 @@ from bs4 import BeautifulSoup
 import extruct
 from recipe_scrapers import scrape_html
 
-from platform_app import card_lines, recipe_facts
+from platform_app import card_lines, page_lines, recipe_facts
 from platform_app.capture import BLOCKS, extract, part_fractions
+from platform_app.text_repair import repaired
 
-VERSION = "recipe-cards/4"
-LINE_LIMIT = 4000
+VERSION = "recipe-cards/5"
+LINE_LIMIT = card_lines.LONGEST
 STEP_LIMIT = 500
 STEP_LABEL = re.compile(r"[\s#]*(?:(?:step|direction)[\s:.#]*)?\d+[\s:.]*", re.I)
 LABELS = {"ingredients": "ingredients", "ingredient": "ingredients",
           "directions": "steps", "instructions": "steps", "method": "steps",
           "steps": "steps", "preparation": "steps"}
+BULLET = re.compile(r"\s*[*•]\s+")
 LINE_FIELDS = ("ingredients", "steps")
+SEARCHES = 6  # Fields to look for in the lists of one page.
+
+
+# Text without any of these needs no parser.
+ICON_NAME = re.compile(r"<(?:title|desc)\b[^<>]*>[^<]*(?=</(?:title|desc)\b)", re.I)
+MARKUP = re.compile(r"<|&[#a-z]", re.I)
 
 
 def plain(value):
     if not isinstance(value, str):
         return ""
-    return BeautifulSoup(part_fractions(value), "html.parser").get_text(" ", strip=True)[:LINE_LIMIT]
+    if not MARKUP.search(value):
+        return repaired(value.strip())[:LINE_LIMIT].strip()
+    return repaired(BeautifulSoup(part_fractions(value), "html.parser").get_text(" ", strip=True))[:LINE_LIMIT].strip()
 
 
-def step_lines(value):
-    """One line, or several when the text is too long for one. No word is lost."""
+def step_lines(value, *, alone=False):
+    """One line, or several when the text is too long for one or, if it is `alone`, holds several steps. No word is lost."""
+    if not alone and len(value) <= LINE_LIMIT and not MARKUP.search(value) and not BULLET.match(value):
+        return [text] if (text := repaired(value.strip())) else []
     soup = BeautifulSoup(part_fractions(value), "html.parser")
-    text = soup.get_text(" ", strip=True)
+    text = repaired(soup.get_text(" ", strip=True))
+    if not soup.find(True) and BULLET.match(source := repaired(soup.get_text())):
+        found = [line for each in re.split(r"\n\s*(?=[*•]\s)", source) if (line := " ".join(BULLET.sub("", each).split()))]
+        return [part for line in found for part in textwrap.wrap(line, LINE_LIMIT, break_on_hyphens=False)]
+    if alone and len(found := divided(soup)) > 1:
+        return [part for line in found for part in textwrap.wrap(line, LINE_LIMIT, break_on_hyphens=False)]
     if len(text) <= LINE_LIMIT:
         return [text] if text else []
     for tag in soup.find_all(list(BLOCKS)):
         tag.insert(0, "\n")
         tag.append("\n")
-    return [part for line in soup.get_text(" ").splitlines()
+    return [part for line in repaired(soup.get_text(" ")).splitlines()
             for part in textwrap.wrap(" ".join(line.split()), LINE_LIMIT, break_on_hyphens=False)]
+
+
+def divided(soup):
+    """The steps in one text, if it marks them: a paragraph or list item each, a number each, or a line for each sentence."""
+    blocks = [tag for tag in soup.find_all(["p", "li"]) if not tag.find(["p", "li"])]
+    loose = [text for text in soup.find_all(string=True) if text.strip() and not text.find_parent(["p", "li"])]
+    if len(blocks) > 1 and not loose:
+        lines = [repaired(tag.get_text(" ", strip=True)) for tag in blocks]
+    elif soup.find(True):
+        lines = [repaired(soup.get_text(" ", strip=True))]
+    else:
+        lines = re.split(r"\s*\n\s*\n\s*|(?<=[.!?:])[ \t\r]*\n\s*", repaired(soup.get_text()).strip())
+    lines = [line for line in lines if line]
+    if len(lines) == 1:
+        return numbered(lines[0])
+    counted = [found for n, line in enumerate(lines, 1) if (found := re.match(rf"{n}\s?[.)]\s*(?=[^\W\d_])", line))]
+    return [found.string[found.end():] for found in counted] if len(counted) == len(lines) else lines
+
+
+def without_icon_names(html):
+    """The page without the names that its drawn icons have, such as "Info". Nobody sees them, but a reader of the
+    page's data takes them for the first word of an ingredient."""
+    body = re.search(r"<body\b", html, re.I)
+    return html if not body else html[:body.start()] + ICON_NAME.sub(lambda found: found[0][:found[0].index(">") + 1], html[body.start():])
+
+
+def numbered(text):
+    """The steps of "1.Mix it. 2.Bake it." without their numbers, or the text itself."""
+    if not (first := re.match(r"\W{0,3}1\s?[.)]\s*(?=[^\W\d_])", text)):
+        return [text]
+    # Without the end of a sentence before it, "egg 2. " may be no step, so such numbers have to go on to 3.
+    for before, least in ((r"(?<=[.!?…。！？)])\s*", 2), (r"(?<=\s)", 3)):
+        places = [(0, first.end())]
+        while found := re.compile(rf"{before}{len(places) + 1}\s?[.)]\s*(?=[^\W\d_])").search(text, places[-1][1]):
+            places.append((found.start(), found.end()))
+        if len(places) >= least:
+            return [text[start:end].strip() for (_, start), (end, _) in zip(places, [*places[1:], (len(text), 0)])]
+    return [text]
 
 
 def types_of(value):
@@ -69,39 +124,35 @@ def step_fields(value, group):
     """Where a step's words can be, best first, each with its group. Only a step can speak through its name,
     never a section, and only when the name says more than a number or its section's name."""
     name = plain(value.get("name"))[:300]
-    fields = [("itemListElement", name or group), ("item", group), ("text", group)]
-    label = STEP_LABEL.fullmatch(name) or (group and name.casefold().strip(" :") == group.casefold().strip(" :"))
-    if types_of(value) & {"howtostep", "howtodirection"} and not label:
+    label = STEP_LABEL.fullmatch(name) or page_lines.is_step_number(name) or (
+        group and name.casefold().strip(" :") == group.casefold().strip(" :"))
+    a_step = types_of(value) & {"howtostep", "howtodirection"} and not label
+    fields = [("itemListElement", name or group), ("item", group),
+              ("text", section_name(name, value.get("text")) if a_step and not group else group)]
+    if a_step:
         fields.append(("name", group))
     return [(field, inner) for field, inner in fields if field in value]
 
 
-def instructions(value, group=None, depth=0):
+def section_name(name, text):
+    """The name of a step, if it says something that its text does not start with or hold."""
+    own = card_lines.key(name)
+    return name if own and len(name) <= 120 and own not in card_lines.key(plain(text)) else None
+
+
+def instruction_lines(value, path="", group=None, depth=0, alone=True):
+    """The steps of page data, each with the place of its words. `alone` is whether one text holds the whole method."""
     if depth > 20:
         return []
     if isinstance(value, str):
-        return [{"text": line, **({"group": group} if group else {})} for line in step_lines(value)]
+        return [({"text": line, **({"group": group} if group else {})}, path) for line in step_lines(value, alone=alone)]
     if isinstance(value, list):
-        return [line for item in value for line in instructions(item, group, depth + 1)]
+        return [found for n, item in enumerate(value)
+                for found in instruction_lines(item, f"{path}/{n}", group, depth + 1, alone and len(value) == 1)]
     if isinstance(value, dict):
         for field, inner in step_fields(value, group):
-            if lines := instructions(value[field], inner, depth + 1):
+            if lines := instruction_lines(value[field], f"{path}/{field}", inner, depth + 1, alone):
                 return lines
-    return []
-
-
-def instruction_paths(value, path, group=None, depth=0):
-    if depth > 20:
-        return []
-    if isinstance(value, str):
-        return [path for _ in step_lines(value)]
-    if isinstance(value, list):
-        return [p for i, item in enumerate(value)
-                for p in instruction_paths(item, path + "/" + str(i), group, depth + 1)]
-    if isinstance(value, dict):
-        for field, inner in step_fields(value, group):
-            if paths := instruction_paths(value[field], path + "/" + field, inner, depth + 1):
-                return paths
     return []
 
 
@@ -123,8 +174,8 @@ def source_paths(recipe, path):
     else:
         paths = []
     return {"ingredients": paths[:500],
-            "steps": instruction_paths(recipe.get("recipeInstructions", []),
-                                       path + "/recipeInstructions")[:STEP_LIMIT]}
+            "steps": [place for _, place in instruction_lines(
+                recipe.get("recipeInstructions", []), path + "/recipeInstructions")][:STEP_LIMIT]}
 
 
 def structured(recipe):
@@ -133,7 +184,7 @@ def structured(recipe):
         ingredients = [ingredients]
     lines = [{"text": text} for item in ingredients if (text := ingredient(item))] if isinstance(ingredients, list) else []
     return {"version": 1, "title": plain(recipe.get("name"))[:300],
-            "ingredients": lines[:500], "steps": instructions(recipe.get("recipeInstructions", []))}
+            "ingredients": lines[:500], "steps": [line for line, _ in instruction_lines(recipe.get("recipeInstructions", []))]}
 
 
 def library_recipe(html, origin):
@@ -164,9 +215,11 @@ def library_recipe(html, origin):
         for line, (group, _) in zip(ingredients, groups):
             if group:
                 line["group"] = group
+    steps = [x for x in read(scraper.instructions) if x.strip()]
+    if len(steps) > 1:
+        steps = [re.sub(r"^(?:\d+[.)]\s+|\d{1,2}[.)](?=[^\W\d_]))", "", x.strip()) for x in steps]
     return {"title": title, "labels": [group for group, _ in groups if group], "ingredients": ingredients[:500],
-            "steps": [{"text": line} for x in read(scraper.instructions)
-                      for line in step_lines(re.sub(r"^\d+[.)]\s+", "", x.strip()))]}
+            "steps": [{"text": line} for x in steps for line in step_lines(x, alone=len(steps) == 1)]}
 
 
 def names_in(value, depth=0):
@@ -181,11 +234,11 @@ def names_in(value, depth=0):
             yield from names_in(item, depth + 1)
 
 
-def improve(doc, recipe, library, others):
+def improve(doc, source, recipe, library, others, page):
     """Put the library's lines in our reading of the same page data. Returns the fields that changed.
 
     Ours stays where both say the same, since it knows the sections and the source of each line. It also stays where the
-    library has lines of `others`, the page's other recipes.
+    library has lines of `others`, the page's other recipes. `page` is the key of all the page's visible text.
     """
     def keys(lines):
         return [card_lines.key(line["text"]) for line in lines]
@@ -199,6 +252,7 @@ def improve(doc, recipe, library, others):
     # Site rules that no longer fit a page miss lines, and some data comes out as Python code.
     whole = len(theirs) == len(ours) or card_lines.covers(read, own, library["labels"])
     whole = whole and len(card_lines.numbers(" ".join(read))) >= len(card_lines.numbers(" ".join(own)))
+    whole = whole or page_lines.holds_all(read, own, page)
     if ours != theirs and theirs and whole and not foreign("ingredients") and not any(x.startswith("{'") for x in read):
         doc["ingredients"] = [dict(line) for line in library["ingredients"]]
         changed.append("ingredients")
@@ -213,7 +267,12 @@ def improve(doc, recipe, library, others):
     sections = any(line.get("group") for line in doc["steps"])
     if foreign("steps"):
         return changed
-    if len(theirs) > len(ours) or (theirs == ours and not sections and len(steps) != len(doc["steps"])):
+    # The library leaves out a name of the whole method, as in "Method: stir well".
+    lead = card_lines.key(found[0]) if doc["steps"] and (found := page_lines.LEAD.match(doc["steps"][0]["text"])) else ""
+    more = len(steps) - len(doc["steps"])
+    if len(set(source["fields"].get("steps", ()))) > 1:
+        more = abs(more)  # Data that was divided within its sentences.
+    if len(theirs) > len(ours) or (not sections and more > 0 and ours in (theirs, lead + theirs)):
         doc["steps"] = steps
         changed.append("steps")
     return changed
@@ -247,7 +306,7 @@ def distinct(metadata):
     return list(kept.values())
 
 
-def ask_library(library, data):
+def ask_library(library, data, page):
     """Let the library improve the one recipe it read, and note that in the recipe's source."""
     # With two recipes of one name, the library fills the gaps of one from the other.
     same = [entry for entry in data if card_lines.key(entry[0]["title"]) == card_lines.key(library["title"])]
@@ -258,7 +317,7 @@ def ask_library(library, data):
     if len(same) != 1:
         return
     [(doc, source, recipe)] = same
-    if changed := improve(doc, recipe, library, [other for other, _, _ in data if other is not doc]):
+    if changed := improve(doc, source, recipe, library, [other for other, _, _ in data if other is not doc], page):
         source["adapter"] = "recipe-scrapers"
         source["fields"].update({field: {"steps": "instructions"}.get(field, field) for field in changed})
 
@@ -329,37 +388,47 @@ def recipes_named(html, title):
 
 
 def visible_cards(spans):
+    """The recipes that a page shows under headings we know, each with the lines of its fields and its locators."""
     cards = []
     current = None
     field = None
     group = None
     title_level = 6
     list_started = False
+    parts = {}
+
+    def start(title):
+        return {"title": title, "locators": [], "parts": {name: [] for name in LINE_FIELDS}}
+
+    # A list item that is more than the word itself, such as one with a button, is a part of the site's menu.
+    parts_of = Counter(span["item"] for span in spans if "item" in span)
     for span in spans:
-        value = span["text"]
-        label = value.lower().strip(" :")
+        value = repaired(span["text"])
+        # In a list, a word that has a hidden sign is more often a part of the site's menu.
+        label = (span["text"] if span["kind"] == "item" else value).lower().strip(" :") if parts_of[span.get("item")] < 2 else ""
         level = span.get("level", 6)
         if label in LABELS:
             if current is None:
-                current = {"title": "Untitled import", "ingredients": [], "steps": [], "locators": [], "lists": {"ingredients": [], "steps": []}}
+                # A heading below that of the ingredients is a section, and one beside it another part of the page.
+                current, title_level = start("Untitled import"), level
+                parts = current["parts"]
             field = LABELS[label]
             group = None
             list_started = False
             current["locators"].append({"field": field, "locator": span["locator"], "role": "heading"})
             continue
         if span["kind"] == "heading":
-            if current and level <= title_level and (current["ingredients"] or current["steps"]):
+            if current and level <= title_level and any(parts.values()):
                 cards.append(current)
                 current = None
                 field = None
             if current is None:
-                current = {"title": value[:300], "ingredients": [], "steps": [],
-                           "locators": [{"field": "title", "locator": span["locator"]}],
-                           "lists": {"ingredients": [], "steps": []}}
-                title_level = level
+                current, title_level = start(value[:300]), level
+                parts = current["parts"]
+                current["locators"].append({"field": "title", "locator": span["locator"]})
                 field = None
             elif field:
-                group = value[:300]
+                group = page_lines.section(value)
                 list_started = False
                 current["locators"].append({"field": field, "locator": span["locator"], "role": "group"})
             else:
@@ -371,32 +440,150 @@ def visible_cards(spans):
                 list_started = True
             elif list_started:
                 continue
-            cleaned = re.sub(r"^(?:[-*•]\s+|[▢☐□]\s*|\d+[.)]\s+)", "", value)
-            if cleaned and len(cleaned) <= 4000:
-                current[field].append({"text": cleaned, **({"group": group} if group else {})})
-                current["locators"].append({"field": field, "locator": span["locator"], "role": "line"})
-                current["lists"][field].append(span.get("list"))
-    if current and (current["ingredients"] or current["steps"]):
+            if line := page_lines.line(span, group):
+                parts[field].append((span, line))
+    if current and any(parts.values()):
         cards.append(current)
+    cards = _across_tools(cards)
+    for card in cards:
+        parts = card.pop("parts")
+        card["lines"] = {field: [line for _, line in parts[field]] for field in LINE_FIELDS}
+        with_lines(card, {field: page_lines.whole(parts[field], steps=field == "steps") for field in LINE_FIELDS})
     return cards
 
 
-def merge(card, doc, data):
+def _across_tools(cards):
+    """The cards, with the ingredients before a list of kitchen tools and the steps behind it as one."""
+    result = []
+    for card in cards:
+        before = result[-1] if result else None
+        if before and page_lines.heads_tools(card["title"]) and (
+                not before["parts"]["steps"] and not card["parts"]["ingredients"]):
+            before["parts"]["steps"] = card["parts"]["steps"]
+            before["locators"] += [entry for entry in card["locators"] if entry["field"] != "title"]
+        else:
+            result.append(card)
+    return result
+
+
+def with_lines(card, lines, role="around"):
+    """Give a card other lines. The spans of a line that is gone stay in its locators, so a later look finds the same card."""
+    for field in LINE_FIELDS:
+        kept = {locator for line in lines[field] for locator in line.locators}
+        card["locators"] = card["locators"] + [{"field": field, "locator": locator, "role": role}
+                                               for line in card["lines"][field] for locator in line.locators if locator not in kept]
+    card["lines"] = lines
+    return card
+
+
+def lines_of(card, field):
+    """The lines that a card shows, as a document has them."""
+    return [{"text": line.text, **({"group": line.group} if line.group else {})} for line in card["lines"][field]][:500]
+
+
+def locators_of(card):
+    """Every span that a card was read from, in page order."""
+    found = card["locators"] + [{"field": field, "locator": locator, "role": "line"}
+                                for field in LINE_FIELDS for line in card["lines"][field] for locator in line.locators]
+    return sorted(found, key=lambda entry: entry["locator"])
+
+
+def shown_card(entry, spans, tried, taken):
+    """The lines of a recipe in the page data that the page lists under other headings than those we know, or None."""
+    doc = entry[0]
+    card = {"title": doc["title"], "locators": [], "lines": {field: [] for field in LINE_FIELDS}}
+    fill_in(card, doc, spans, tried, taken)
+    return card if any(card["lines"].values()) else None
+
+
+def fill_in(card, doc, spans, tried, taken):
+    """Look for each field that the card lacks and the page data has. `taken` are the locators of the page's cards."""
+    for field in LINE_FIELDS:
+        if card["lines"][field] or not doc[field] or len(tried) >= SEARCHES:
+            continue
+        tried.append(field)
+        found = page_lines.find(spans, [line["text"] for line in doc[field]], steps=field == "steps", taken=taken)
+        if found:
+            card["lines"][field] = found.lines
+            card["found"] = True
+            card["locators"] = card["locators"] + [{"field": field, **entry} for entry in found.around]
+            taken = taken | {locator for line in found.lines for locator in line.locators}
+
+
+def cleaned(entry, card, tools, said):
+    """The page data of a recipe and its card without what is no line of it, once for each recipe that they hold.
+
+    Returns the pairs, and whether they seem to hold two recipes that nothing tells apart.
+    """
+    doc, source, recipe = entry
+    runs = {field: page_lines.in_runs(card["lines"][field], steps=field == "steps") for field in LINE_FIELDS}
+    ingredients, shown = page_lines.ingredients(doc["ingredients"], runs["ingredients"], tools, said)
+    names = set(names_in(recipe.get("recipeInstructions"))) | {card_lines.key(line["group"]) for line in doc["steps"] if line.get("group")}
+    foods = {card_lines.key(line["text"]) for line in ingredients} | {card_lines.key(line.text) for line in shown}
+    steps, shown_steps = page_lines.steps(doc["steps"], runs["steps"], names, foods, said)
+    data = {**doc, "ingredients": ingredients, "steps": steps}
+    card = with_lines({**card, "lines": runs}, {"ingredients": shown, "steps": shown_steps})
+    card = with_lines(card, {"ingredients": shown, "steps": page_lines.beside_one_text(steps, shown_steps)}, role="line")
+    parts, unclear = page_lines.apart(data, card["lines"])
+    if not parts:
+        return [((data, source, recipe), card)], unclear
+    pairs = []
+    for n, (part, lines) in enumerate(parts):
+        title = doc["title"] if n == 0 else f"{doc['title'][:290]} ({n + 1})"
+        pairs.append((({**data, "title": title, **part}, source, recipe), {**card, "title": title, "lines": lines}))
+    return pairs, False
+
+
+def lines_missing(doc, lines, pairs, settled, tools, spans):
+    """Whether a line of the data or the page that `cleaned` and `merge` took out may be one of the recipe."""
+    after = []
+    for merged, conflicts in settled:
+        merged_lines = [line for field in LINE_FIELDS for line in merged[field]]
+        after += [merged["title"], *(line["text"] for line in merged_lines), *(line.get("group") or "" for line in merged_lines)]
+        after += [text for conflict in conflicts for text in (*conflict["visible"], *conflict["structured"])]
+    keys = [card_lines.key(line["text"]) for merged, _ in settled for field in LINE_FIELDS for line in merged[field]]
+    everything = "".join(keys)
+    # A card can go on to the end of its page, so look only around the lines that the recipe has.
+    own = {field: {locator for line in lines[field] for locator in line.locators if (
+        said := card_lines.key(line.text)) in keys or len(said) >= 20 and said in everything} for field in LINE_FIELDS}
+    here = [line["text"] for merged, _ in settled for field in LINE_FIELDS for line in merged[field]]
+    if any(own["ingredients"] & set(line.locators) and page_lines.lost_amount(spans, line) for line in lines["ingredients"]):
+        return True
+    for field, other in zip(LINE_FIELDS, reversed(LINE_FIELDS)):
+        steps = field == "steps"
+        told = [line["text"] for line in doc[field]]
+        kept = {card_lines.key(line["text"]) for (data, *_), _ in pairs for line in data[field]}
+        shown = {locator for _, card in pairs for line in card["lines"][field] for locator in line.locators}
+        ours = [text for text in told if card_lines.key(text) not in kept]
+        groups = [{line.get("group") for line in data[field]} for (data, *_), _ in pairs]
+        ours += [name for found in groups if len(found) > 1 for name in found if name]
+        often = Counter(card_lines.key(line.text) for line in lines[field])
+        theirs = [line.text for line in page_lines.without_tools(lines[field]) if not shown & set(line.locators)
+                  and not (steps and page_lines.around(line.text, often[card_lines.key(line.text)]))]
+        near = page_lines.beside(spans, own[field], own[other], steps=steps)
+        if page_lines.lacks(near, here, after) or page_lines.left_out([*ours, *theirs], after, tools=tools):
+            return True
+    return False
+
+
+def merge(card, data):
     """A visible card settled with its page data: the document and the conflicts.
 
     Data without one ingredient of the card may be another version of the recipe, such as a double batch. What the card
     lacks is then only shown.
     """
-    other = doc["ingredients"] and data["ingredients"] and not card_lines.overlap(data["ingredients"], doc["ingredients"])[0]
+    doc = {"version": 1, "title": card["title"], **{field: lines_of(card, field) for field in LINE_FIELDS}}
+    other = not card.get("found") and doc["ingredients"] and data["ingredients"] and not card_lines.overlap(data["ingredients"], doc["ingredients"])[0]
     same_title = SequenceMatcher(None, data["title"].casefold(), doc["title"].casefold()).ratio() >= 0.6
     merged = {**doc, "title": doc["title"] if same_title else data["title"]}
     conflicts = []
-    for field in ("ingredients", "steps"):
+    for field in LINE_FIELDS:
         if other and not doc[field]:
             if data[field]:
                 conflicts.append({"field": field, "visible": [], "structured": [line["text"] for line in data[field]]})
             continue
-        settled = card_lines.settle(data[field], doc[field], card["lists"][field], steps=field == "steps")
+        lists = [line.list for line in card["lines"][field]][:500]
+        settled = card_lines.settle(data[field], doc[field], lists, steps=field == "steps")
         merged[field] = settled.lines
         if settled.conflict:
             conflicts.append({"field": field, "visible": settled.shown,
@@ -409,7 +596,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
     if media_type != "text/html":
         return fallback, {**evidence, "version": VERSION,
                           "candidates": [{"title": fallback["title"], "document": fallback}], "selected": 0}
-    html = raw.decode("utf-8-sig")
+    html = without_icon_names(raw.decode("utf-8-sig"))
     soup = BeautifulSoup(html, "html.parser")
     metadata = []  # Per recipe in the page data: our reading, its source, the data itself and its servings and time.
     structured_sources = []
@@ -431,8 +618,9 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
     del metadata[200:]
     library = library_recipe(html, origin)
     read = [doc for doc, *_ in metadata] + ([library] if library else [])
-    cut = [doc for doc in read if len(doc["steps"]) > STEP_LIMIT]
-    for doc in cut:
+    cut_docs = [doc for doc in read if len(doc["steps"]) > STEP_LIMIT]
+    cut = [source for doc, source, *_ in metadata if any(doc is other for other in cut_docs)]
+    for doc in cut_docs:
         del doc["steps"][STEP_LIMIT + 1:]
     if library and not metadata and library["title"] and (library["ingredients"] or library["steps"]):
         # Microdata, RDFa and sites that only the library knows.
@@ -443,41 +631,68 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
         own = recipes_named(part_fractions(html), library["title"])
         doc = {"version": 1, **{field: library[field] for field in ("title", *LINE_FIELDS)}}
         metadata.append((doc, source, {}, recipe_facts.read(own[0], plain) if len(own) == 1 else {}))
+    for doc, *_ in metadata:
+        doc["steps"] = page_lines.without_numbers(doc["steps"])
+    if library:
+        library["steps"] = page_lines.without_numbers(library["steps"])
     # Before matching, so a page that repeats its data reads like one that states it once.
     data = distinct(metadata)
     if library:
-        ask_library(library, data)
+        ask_library(library, data, card_lines.key(" ".join(span["text"] for span in evidence["spans"])))
     visible = []
     fingerprints = set()
     for card in visible_cards(evidence["spans"])[:200]:
-        doc = {"version": 1, "title": card["title"], "ingredients": card["ingredients"][:500],
-               "steps": card["steps"][:500]}
+        doc = {"version": 1, "title": card["title"], **{field: lines_of(card, field) for field in LINE_FIELDS}}
         if fingerprint(doc) not in fingerprints:
             fingerprints.add(fingerprint(doc))
             visible.append((doc, card))
     matched, sure = match_data([doc for doc, _ in visible], [doc for doc, *_ in data])
     candidates = []
     shortened = []
+    searches = []
+    taken = {entry["locator"] for _, card in visible for entry in locators_of(card)}
 
-    def add(doc, entry=None, locators=(), conflicts=()):
-        if len(doc["steps"]) > STEP_LIMIT or (entry and any(entry[0] is other for other in cut)):
+    def add(doc, entry=None, locators=(), conflicts=(), unclear=False):
+        if len(doc["steps"]) > STEP_LIMIT or (entry and any(entry[1] is other for other in cut)):
             shortened.append(doc)
-        doc["ingredients"], doc["steps"] = doc["ingredients"][:500], doc["steps"][:STEP_LIMIT]
-        candidates.append({"title": doc["title"], "document": doc, "locators": list(locators),
-                           "conflicts": list(conflicts), "structured_source": entry and entry[1]})
+        for field, most in (("ingredients", 500), ("steps", STEP_LIMIT)):
+            doc[field] = [{**line, "text": part} for line in doc[field] for part in (
+                [line["text"]] if len(line["text"]) <= LINE_LIMIT else textwrap.wrap(line["text"], LINE_LIMIT, break_on_hyphens=False))][:most]
+        candidates.append({"title": doc["title"], "document": doc, "locators": list(locators), "conflicts": list(conflicts),
+                           "structured_source": entry and entry[1], **({"two_recipes": True} if unclear else {}),
+                           **({"steps_run_together": True} if page_lines.run_together(doc["steps"]) else {})})
+
+    said = page_lines.all_said(evidence["spans"])
+
+    def add_settled(entry, card, own_facts):
+        fill_in(card, entry[0], evidence["spans"], searches, taken)
+        tools, unsure = page_lines.tools(evidence["spans"], [x["text"] for x in entry[0]["ingredients"]])
+        before = card["lines"]
+        pairs, unclear = cleaned(entry, card, tools, said)
+        settled = [merge(shown, each[0]) for each, shown in pairs]
+        missing = lines_missing(entry[0], before, pairs, settled, tools, evidence["spans"])
+        for (each, shown), (merged, conflicts) in zip(pairs, settled):
+            if own_facts:
+                merged.update(recipe_facts.stated(entry[0]))
+            add(merged, each, locators_of(shown), conflicts, unclear)
+            if unsure:
+                candidates[-1]["perhaps_tools"] = sorted(unsure)
+            if missing:
+                candidates[-1]["lines_missing"] = True
 
     for place, (doc, card) in enumerate(visible):
-        if place not in matched:
-            add(doc, locators=card["locators"])
-            continue
-        entry = data[matched[place]]
-        merged, conflicts = merge(card, doc, entry[0])
-        if place in sure:
-            merged.update(recipe_facts.stated(entry[0]))
-        add(merged, entry, card["locators"], conflicts)
+        if place in matched:
+            add_settled(data[matched[place]], card, place in sure)
+        else:
+            add(doc, locators=locators_of(card))
     # Keep unmatched standalone recipes; nested recommendation lists are excluded above.
     for index, entry in enumerate(data):
-        if index not in matched.values() and fingerprint(entry[0]) not in fingerprints:
+        if index in matched.values() or fingerprint(entry[0]) in fingerprints:
+            continue
+        if card := shown_card(entry, evidence["spans"], searches, taken):
+            add_settled(entry, card, True)
+        else:
+            entry[0]["ingredients"] = page_lines.under_headings(entry[0]["ingredients"])
             add(entry[0], entry)
     if not candidates:
         candidates.append({"title": fallback["title"], "document": fallback, "locators": [], "conflicts": []})
@@ -496,6 +711,7 @@ def extract_cards(raw, media_type, origin=None, *, check=True):
         warnings.append("Steps are missing")
     if any(doc is first for doc in shortened):
         warnings.append(f"Only the first {STEP_LIMIT} steps were read")
-    return first, {**evidence, "warnings": warnings, "version": VERSION, "candidates": candidates,
+    spans = [{name: value for name, value in span.items() if name != "tag"} for span in evidence["spans"]]  # Only for `beside`.
+    return first, {**evidence, "spans": spans, "warnings": warnings, "version": VERSION, "candidates": candidates,
                                        "selected": selected, "structured_sources": structured_sources,
                                        "snapshot": hashlib.sha256(raw).hexdigest()}

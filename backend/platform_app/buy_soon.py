@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from fractions import Fraction as F
 from functools import partial
+from itertools import filterfalse
 from statistics import median
 from typing import Annotated
 from zoneinfo import ZoneInfo
@@ -87,7 +88,7 @@ def read(connection, actor, today, time_zone):
             week.append({**shown, **_nothing(NOT_WORKED_OUT), "problem": problem, "reason": PROBLEMS[problem]})
             continue
         week.append({**shown, **_lacks(*alone, remarks, foods.names, begun=begun, single=plan["recipe_id"] is not None)})
-    offered = partial(filter, lambda food_id: not listed(foods.names[food_id], food_id))
+    offered = partial(filterfalse, listed)
     one_short = recipe_summaries.missing_one_food(household, inclusion, remarks)
     return {"buy_soon": [foods.entry(food_id, needed, *why) for food_id, why in _soon(foods, needed, offered)],
             "usual": [{"food": foods.shown(food_id), "purchase_day_count": len(foods.lately(food_id))} for food_id in sorted(

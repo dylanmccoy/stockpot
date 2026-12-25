@@ -665,7 +665,6 @@ def filled(full, tmp_path):
             "purge_authorizations": (one("SELECT id FROM recipes"),),
             "owned_job_grants": (home, "key", "kind", "owner", "task", "calls", 1.5, 2.5),
             "import_stage_grants": ("grant", home, "budget", "import", "task", "calls", 3.5, user, "key", None, "hash", "2026-12-24"),
-            "meal_cook_undos": (one("SELECT id FROM meal_cook_records"), user, "2026-12-24T00:00:00+00:00"),
             "learning_invalidations": (home, "observation", 1, "2026-12-24T00:00:00+00:00", "[]"),
         }.items():
             db.execute(f"INSERT INTO {table} VALUES ({','.join('?' * len(values))})", values)
