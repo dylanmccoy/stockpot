@@ -265,7 +265,7 @@ function InTheWay({
   title: () => HTMLElement | null;
   onChanged: (news: string) => void;
 }) {
-  const { dev } = useMode();
+  const { dev, waiting } = useMode();
   const {
     dependent_cook_session_count: cooking = 0,
     dependent_cook_record_count: cooked = 0,
@@ -333,6 +333,7 @@ function InTheWay({
         recipe, then finish or cancel it under “Convert to engineering” in the
         “…” menu.
         {!dev &&
+          !waiting &&
           " That is one of the technical tools. Dev mode in Settings shows them."}
       </>
     ),
