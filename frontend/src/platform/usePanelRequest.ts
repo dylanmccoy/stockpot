@@ -152,6 +152,10 @@ export type Refusal = {
     state: "review" | "approved" | "rejected";
   }>;
   matches_truncated?: boolean;
+  /** What to look at in a line before its food is saved. */
+  conflict?: { visible: string; structured: string[] } | null;
+  unsure?: boolean;
+  unread_amount?: string | null;
   /** Recipe text that could not be read. */
   errors?: Array<{ path: string; message: string; hint: string }>;
   /** Fields that failed validation, and whether there are more than these. */

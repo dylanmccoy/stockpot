@@ -1,0 +1,286 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  RequestError,
+  type Body,
+  type Line,
+  type Recipe,
+  type Reply,
+} from "../../api";
+import {
+  errorText,
+  isFinal,
+  usePanelRequest,
+  whyRefused,
+} from "../../usePanelRequest";
+
+export type LineFoods = Reply<"LineFoods">;
+export type LineChoice = LineFoods["choices"][number];
+export type Place = Pick<LineChoice, "requirement" | "choice">;
+export type Picked = Place & {
+  food_id: string;
+  name: string;
+  /** It was found by searching, so it is not in the list. */
+  searched?: boolean;
+};
+/** What has to be looked at before a food is saved. */
+export type Doubts = Pick<LineFoods, "conflict" | "unsure"> &
+  Pick<LineChoice, "unread_amount">;
+/** Why the chosen food is not saved. The food stays chosen. */
+export type Trouble =
+  | { kind: "ask"; doubts: Doubts }
+  | { kind: "changed" }
+  | { kind: "lost" }
+  | { kind: "refused"; message: string; editor: boolean };
+
+export const samePlace = (a: Place, b: Place) =>
+  a.requirement === b.requirement && a.choice === b.choice;
+
+/** What a line has at a place. Null when nobody chose a food there. */
+const foodAt = ({ interpretation }: Line, { requirement, choice }: Place) =>
+  interpretation?.requirements[requirement]?.choices[choice]?.food_id ?? null;
+
+const CHANGED =
+  "Someone changed this ingredient in the meantime, so nothing was saved. This is how it is now.";
+
+/**
+ * The foods of one line and what a cook does with them. It outlives a new revision of the recipe,
+ * so it can say what happened to a save. Mount it again for each line and each time the sheet opens.
+ */
+export function useLineFood({
+  recipe,
+  line,
+  onChange,
+}: {
+  recipe: Recipe;
+  line: Line;
+  onChange: (recipe: Recipe) => void;
+}) {
+  const { read, write, run, busy } = usePanelRequest();
+  const [found, setFound] = useState<LineFoods | null>(null);
+  const [failed, setFailed] = useState("");
+  const [picked, setPicked] = useState<Picked | null>(null);
+  const [trouble, setTrouble] = useState<Trouble | null>(null);
+  const [saved, setSaved] = useState<{
+    name: string;
+    before: string;
+    after: string;
+  } | null>(null);
+  const [undoError, setUndoError] = useState("");
+  /** What happened to the last press, when nothing else on screen says so. */
+  const [notice, setNotice] = useState("");
+  /** The save that got no answer. It is sent again as it was, so that it cannot be saved twice. */
+  const lost = useRef<{ picked: Picked; body: Body<"SaveFood"> } | null>(null);
+  const now = useRef({ recipe, line, onChange });
+  now.current = { recipe, line, onChange };
+  const address = "/recipes/" + encodeURIComponent(recipe.id);
+  const lineId = line.id!;
+
+  /** Puts the newest recipe on the page. Null when this was closed meanwhile. */
+  const newest = useCallback(async () => {
+    const latest = await read<Recipe>(address);
+    if (latest) now.current.onChange(latest);
+    return latest;
+  }, [read, address]);
+
+  const turn = useRef(0);
+  const load = useCallback(async () => {
+    const mine = ++turn.current;
+    setFailed("");
+    try {
+      let answer: LineFoods | null = null;
+      try {
+        answer = await read<LineFoods>(
+          `${address}/line-food?ingredient_id=${encodeURIComponent(lineId)}`,
+        );
+      } catch (e) {
+        // The line can be gone from a recipe that is newer than the page.
+        if (!(e instanceof RequestError && e.status === 404)) throw e;
+        const { recipe: shown } = now.current;
+        if ((await newest())?.revision_id === shown.revision_id) throw e;
+        return;
+      }
+      if (!answer || mine !== turn.current) return;
+      if (answer.revision_id === now.current.recipe.revision_id)
+        setFound(answer);
+      // Someone saved the recipe since the page read it. Its new revision asks again.
+      else await newest();
+    } catch (e) {
+      if (mine === turn.current) setFailed(errorText(e));
+    }
+  }, [read, address, lineId, newest]);
+  useEffect(() => {
+    void load();
+  }, [load, recipe.revision_id]);
+
+  /** What to do when the recipe was saved elsewhere first. */
+  async function compare(chosen: Picked) {
+    const before = now.current.line;
+    const latest = await newest();
+    if (!latest) return;
+    const line = latest.document.ingredients.find((l) => l.id === lineId);
+    const its = line && foodAt(line, chosen);
+    if (its && its === lost.current?.picked.food_id) {
+      const { name } = lost.current.picked;
+      setPicked(null);
+      setTrouble(null);
+      setNotice(`${name} was saved after all.`);
+    } else if (
+      latest.archived ||
+      line?.text !== before.text ||
+      its !== foodAt(before, chosen)
+    ) {
+      setPicked(null);
+      setTrouble(null);
+      setNotice(
+        latest.archived
+          ? "Someone archived this recipe in the meantime, so nothing was saved."
+          : CHANGED,
+      );
+    } else setTrouble({ kind: "changed" });
+    lost.current = null;
+  }
+
+  const save = (chosen: Picked, looked: Doubts | null = null) =>
+    run(async () => {
+      setNotice("");
+      setSaved(null);
+      setPicked(chosen);
+      const again =
+        lost.current?.picked.food_id === chosen.food_id &&
+        samePlace(lost.current.picked, chosen);
+      const body = again
+        ? lost.current!.body
+        : {
+            base_revision: now.current.recipe.revision_id,
+            ingredient_id: lineId,
+            ...{ requirement: chosen.requirement, choice: chosen.choice },
+            food_id: chosen.food_id,
+            // Only what was on screen is answered.
+            reviewed_line: !!looked && (looked.unsure || !!looked.conflict),
+            reviewed_amount: !!looked?.unread_amount,
+          };
+      try {
+        const reply = await write<Reply<"SavedRecipe">>(
+          address + "/line-food",
+          "POST",
+          body,
+        );
+        if (!reply) return;
+        lost.current = null;
+        setPicked(null);
+        setTrouble(null);
+        setSaved({
+          name: chosen.name,
+          before: body.base_revision,
+          after: reply.revision_id,
+        });
+        const shown = reply as unknown as Recipe;
+        // The first try may have been saved long ago, so the recipe can be newer than its reply.
+        if (!again || !(await newest().catch(() => null)))
+          now.current.onChange(shown);
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 401) throw e;
+        if (!isFinal(e)) {
+          lost.current = { picked: chosen, body };
+          setTrouble({ kind: "lost" });
+          return;
+        }
+        const why = whyRefused(e)!;
+        if (why.code === "recipe_changed" || why.code === "recipe_archived")
+          return compare(chosen).catch(() =>
+            setTrouble({
+              kind: "refused",
+              message:
+                "Someone else changed this recipe, so nothing was saved. Their version could not be loaded.",
+              editor: false,
+            }),
+          );
+        const { conflict = null, unsure = false, unread_amount = null } = why;
+        setTrouble(
+          why.code === "review_required"
+            ? { kind: "ask", doubts: { conflict, unsure, unread_amount } }
+            : {
+                kind: "refused",
+                message: why.message,
+                editor: why.code === "diagram_does_not_fit",
+              },
+        );
+      }
+    });
+
+  /** Saves a food at once, or asks first about what the server said of the line. */
+  function pick(chosen: Picked) {
+    if (busy) return;
+    const choice = found?.choices.find((each) => samePlace(each, chosen));
+    const doubts = {
+      conflict: found?.conflict ?? null,
+      unsure: !!found?.unsure,
+      unread_amount: choice?.unread_amount ?? null,
+    };
+    if (!doubts.conflict && !doubts.unsure && !doubts.unread_amount)
+      return void save(chosen);
+    setNotice("");
+    setSaved(null);
+    setPicked(chosen);
+    setTrouble({ kind: "ask", doubts });
+  }
+
+  const undo = () =>
+    run(async () => {
+      if (!saved) return;
+      setUndoError("");
+      try {
+        const reply = await write<Recipe>(address + "/restore", "POST", {
+          base_revision: saved.after,
+          revision_id: saved.before,
+        });
+        if (!reply) return;
+        setSaved(null);
+        setNotice("Undone. The line is as it was before.");
+        if (!undoError || !(await newest().catch(() => null)))
+          now.current.onChange(reply);
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 401) throw e;
+        if (!isFinal(e))
+          return setUndoError(
+            "No answer came, so it may be undone already. Try Undo again to be sure.",
+          );
+        if (whyRefused(e)?.code !== "recipe_changed")
+          return setUndoError(errorText(e));
+        setSaved(null);
+        setNotice(
+          "The recipe has changed since, so Undo changed nothing. This is how it is now.",
+        );
+        await newest().catch(() => null);
+      }
+    });
+
+  return {
+    /** What the server says of this revision. Null until it is in. */
+    found: found?.revision_id === recipe.revision_id ? found : null,
+    /** Why it could not be read. */
+    failed,
+    load,
+    newest,
+    busy,
+    picked,
+    trouble,
+    saved,
+    undoError,
+    notice,
+    pick,
+    /** Saves the chosen food, with a yes to what was asked. */
+    confirm: () =>
+      picked &&
+      void save(picked, trouble?.kind === "ask" ? trouble.doubts : null),
+    cancel: () => {
+      setPicked(null);
+      setTrouble(null);
+      // It may be saved, so the page shows what the recipe is now.
+      if (lost.current) void newest().catch(() => null);
+    },
+    undo: () => void undo(),
+    say: setNotice,
+  };
+}
+export type LineFoodState = ReturnType<typeof useLineFood>;

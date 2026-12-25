@@ -1,11 +1,26 @@
+import { useEffect, useRef } from "react";
 import type { Line, Recipe } from "../api";
-import { FoodResolutionPanel } from "../FoodResolutionPanel";
+import { EstimatePolicy } from "../EstimatePolicy";
+import type { Interpretation } from "../IngredientReview";
 import { Button } from "../parts/Button";
+import { Card } from "../parts/Card";
 import { Sheet } from "../parts/Dialog";
-import { QuickQuantity } from "../QuickQuantity";
+import { Problem } from "../parts/Section";
+import { Failed, Loading } from "../parts/States";
+import { useOnline } from "../pages/useOnline";
 import { SpanReviewPanel } from "../SpanReviewPanel";
-import { readBefore, wellRead } from "./readLine";
-import { sameScale } from "./servings";
+import { amountWords } from "./amountWords";
+import type { PlannedLines } from "./lineTotal";
+import { FoodChoice } from "./line/FoodChoice";
+import { HowWorkedOut } from "./line/HowWorkedOut";
+import { InYourKitchen } from "./line/InYourKitchen";
+import { Later } from "./line/Later";
+import { LineAmounts } from "./line/LineAmounts";
+import { Part } from "./line/Part";
+import { useLineAmounts } from "./line/useLineAmounts";
+import { useLineFood, type LineFoodState } from "./line/useLineFood";
+import { readBefore } from "./readLine";
+import { servingsText } from "./servings";
 
 /** What the server made of a line, in plain words. Nothing when it read all of it. */
 function howRead(line: Line) {
@@ -14,7 +29,7 @@ function howRead(line: Line) {
     return "This line changed after it was read, so its amounts may be wrong. Check it in the editor.";
   // Such as a line that someone left open when they checked an import.
   if (unresolved && read?.requirements.length)
-    return "Nobody was sure about this line, so it is not counted anywhere. If it is right, say so in the editor.";
+    return "Nobody was sure about this line, so it is not counted anywhere. If it is right, choose its food here or say so in the editor.";
   if (!read?.requirements.length)
     return "Nobody could read an amount and a food in this line, so it is not counted anywhere.";
   if (read.unresolved.length)
@@ -24,74 +39,198 @@ function howRead(line: Line) {
   return "";
 }
 
-/** Everything about one ingredient line: other units, which food it is and how it was read. */
-export function IngredientSheet({
-  recipe,
-  line,
-  scale,
-  reading,
-  open,
-  onChange,
-  onRefresh,
-  onEdit,
-  onClose,
-  returnTo,
-}: {
+/** A reading of the line in words, such as “1 onion, chop or 2 shallots”. */
+const readingWords = (reading: Interpretation) =>
+  reading.requirements
+    .map(
+      ({ choices, optional }) =>
+        choices
+          .map(({ amount, food, preparation }) =>
+            [
+              [amountWords(amount), food].filter(Boolean).join(" "),
+              ...preparation,
+            ].join(", "),
+          )
+          .join(" or ") + (optional ? " (optional)" : ""),
+    )
+    .join("; ");
+
+type Props = {
   recipe: Recipe;
   line: Line;
-  /** What the page shows. The sheet itself is about the line as written. */
+  /** The line is no longer in the recipe. */
+  gone: boolean;
+  /** The page's own amounts, for the servings on it. Null shows the recipe as written. */
+  plan: PlannedLines | null;
   scale: string;
+  /** The page is still working out its amounts. */
+  waiting: boolean;
   /** Leaves out what changes the recipe. */
   reading: boolean;
-  open: boolean;
   /** Shows the recipe that a save here returned. */
   onChange: (recipe: Recipe) => void;
   /** Reads the recipe again. */
   onRefresh: () => void;
   /** Opens the editor at the line in this place. */
   onEdit: (place: number) => void;
+};
+
+/** Everything about one ingredient line: how much, which food it is and what there is of it. */
+export function IngredientSheet({
+  open,
+  onClose,
+  returnTo,
+  ...about
+}: Props & {
+  open: boolean;
   onClose: () => void;
   returnTo: () => HTMLElement | null;
 }) {
-  const problem = howRead(line);
-  const place = recipe.document.ingredients.indexOf(line);
-  const edit = () => onEdit(place);
-  const about = { recipe, line, onChange, onEdit: edit, hideActions: reading };
-  // Another revision has another reading of the line, so its tools start again.
-  const key = recipe.revision_id + ":" + line.id;
   return (
     <Sheet
       open={open}
       onOpenChange={(next) => !next && onClose()}
-      title={line.text}
+      title={about.line.text}
       returnTo={returnTo}
     >
-      {!sameScale(scale, "1") && (
-        <p>
-          Amounts here are for the recipe as written, not for the servings on
-          the page.
-        </p>
+      <AboutLine key={about.line.id} {...about} />
+    </Sheet>
+  );
+}
+
+/** What is in the sheet. It stays for a new revision, so a save can say here what became of it. */
+function AboutLine({
+  recipe,
+  line,
+  gone,
+  plan,
+  scale,
+  waiting,
+  reading,
+  onChange,
+  onRefresh,
+  onEdit,
+}: Props) {
+  const online = useOnline();
+  const foods = useLineFood({ recipe, line, onChange });
+  const amounts = useLineAmounts({ recipe, line, plan, waiting });
+  const { found, failed } = foods;
+  const archived = !!recipe.archived;
+  const fixed = reading || archived;
+  const problem = howRead(line);
+  const edit = () => onEdit(recipe.document.ingredients.indexOf(line));
+  if (gone)
+    return (
+      <p role="status">
+        Someone took this ingredient out of the recipe in the meantime. Nothing
+        was saved.
+      </p>
+    );
+  return (
+    <>
+      {archived && <p>Unarchive the recipe first to change it.</p>}
+      {!online && (
+        <Card tone="notice" className="p-4">
+          <p role="status">
+            You are offline. A food can be saved once there is a connection.
+          </p>
+        </Card>
       )}
       {problem && <p>{problem}</p>}
-      {problem && !reading && (
-        <Button disabled={!!recipe.archived} onClick={edit}>
+      <LineAmounts
+        line={line}
+        amounts={amounts}
+        servings={servingsText(scale, recipe.document.servings ?? null)}
+        onRefresh={onRefresh}
+      />
+      <Part title="Which food">
+        <WhatHappened foods={foods} />
+        {failed && (
+          <Failed
+            title="The foods of this line could not load."
+            onRetry={() => void foods.load()}
+          >
+            <p>{failed}</p>
+          </Failed>
+        )}
+        {!found && !failed && <Loading words="Looking up its food…" />}
+        {found?.problem && !problem && <p>{found.problem}</p>}
+        {found?.choices.map((choice) => (
+          <FoodChoice
+            key={[choice.requirement, choice.choice, choice.food?.id].join(":")}
+            {...{ recipe, line, choice, found, foods, fixed }}
+            named={found.choices.length > 1}
+            offline={!online}
+            onEdit={edit}
+          />
+        ))}
+      </Part>
+      {found && <InYourKitchen choices={found.choices} />}
+      <Later title="More" className="border-t border-line pt-3">
+        <Part title="How it was worked out">
+          <HowWorkedOut line={line} amounts={amounts} />
+        </Part>
+        {found?.reading && (
+          <Part title="What a save keeps">
+            <p>
+              Nobody has saved a reading of this line yet. Choosing a food saves
+              this one: {readingWords(found.reading as Interpretation)}
+            </p>
+          </Part>
+        )}
+        {!fixed && (
+          <>
+            <Part title="Check of the wording">
+              <SpanReviewPanel
+                recipe={recipe}
+                line={line}
+                onChange={onChange}
+                onSaved={() => foods.say("Measurement saved.")}
+              />
+            </Part>
+            <Part title="Estimates in this household">
+              <EstimatePolicy />
+            </Part>
+          </>
+        )}
+      </Later>
+      {!reading && (
+        <Button
+          className="justify-self-start self-start"
+          disabled={archived}
+          onClick={edit}
+        >
           Review ingredient
         </Button>
       )}
-      {recipe.archived && <p>Unarchive the recipe first to change it.</p>}
-      <div data-old className="grid gap-2">
-        {wellRead(line) && (
-          <QuickQuantity
-            key={"units:" + key}
-            line={line}
-            index={place}
-            recipe={recipe}
-            onRefresh={onRefresh}
-          />
-        )}
-        <FoodResolutionPanel key={"food:" + key} {...about} />
-        <SpanReviewPanel key={"spans:" + key} {...about} />
-      </div>
-    </Sheet>
+    </>
+  );
+}
+
+/** What became of the last press, with a way back. It takes the focus of the button that did it. */
+function WhatHappened({ foods }: { foods: LineFoodState }) {
+  const { saved, notice, undoError, busy, undo } = foods;
+  const box = useRef<HTMLDivElement>(null);
+  const words = saved ? "Saved: " + saved.name : notice;
+  useEffect(() => {
+    if (words) box.current?.focus();
+  }, [words]);
+  return (
+    <div role="status" ref={box} tabIndex={-1}>
+      {words && (
+        <Card
+          tone={saved ? "good" : "notice"}
+          className="flex flex-wrap items-center gap-3 p-4"
+        >
+          <p className="flex-1 font-bold">{words}</p>
+          {saved && (
+            <Button busy={busy && "Undoing…"} onClick={undo}>
+              Undo
+            </Button>
+          )}
+          {undoError && <Problem>{undoError}</Problem>}
+        </Card>
+      )}
+    </div>
   );
 }

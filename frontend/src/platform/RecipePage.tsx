@@ -228,6 +228,7 @@ function Page({
                     recipe={recipe}
                     plan={shown.plan}
                     scale={shown.scale}
+                    waiting={amounts.waiting}
                     marks={marks}
                     opening={opening}
                     kitchen={kitchen}

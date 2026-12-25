@@ -118,6 +118,7 @@ export function useAmounts({
   const cook = newest?.revision_id === recipe.revision_id ? newest : null;
   const planScale = cook?.scale ?? "1";
 
+  const [at, setAt] = useState(revision);
   // While rendering, so that the requests below count as part of opening the page.
   const [followed, setFollowed] = useState<CookPlanView | null>(null);
   if (followed !== cook) {
@@ -126,11 +127,16 @@ export function useAmounts({
       if (!sameScale(asked.scale, planScale))
         ask({ scale: planScale, by: "plan" });
       setFailed(null);
-    } else if (!cook && asked.by === "plan") ask({ scale: "1", by: "recipe" });
+    } else if (!cook && asked.by === "plan")
+      // A save on this page leaves the plan behind, but not the servings that the cook looks at.
+      ask(
+        at === revision
+          ? { scale: "1", by: "recipe" }
+          : { scale: asked.scale, by: "cook" },
+      );
   }
 
   // Another revision has other lines, so nothing of the old one stays.
-  const [at, setAt] = useState(revision);
   let shown = state;
   if (at !== revision) {
     shown = asWritten(recipe, state.note);

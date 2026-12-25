@@ -66,10 +66,12 @@ export function unitFor(word: string, count: Exact): string {
 }
 
 const METRIC = new Set(["g", "kg", "mg", "ml", "l"]);
+export const inMetric = (unit: string | null | undefined) =>
+  METRIC.has(unitNamed(unit ?? "") ?? "");
 
 /** One number as a cook reads it. Nobody measures 100/3 g or 37/96 cup, so those are rounded. */
 export const numberWords = (value: Exact, unit: string | null | undefined) =>
-  METRIC.has(unitNamed(unit ?? "") ?? "") || value[1] > 16n
+  inMetric(unit) || value[1] > 16n
     ? readable(written(value), "g")
     : mixed(value);
 

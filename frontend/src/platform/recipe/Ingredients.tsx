@@ -78,6 +78,7 @@ export function Ingredients({
   recipe,
   plan,
   scale,
+  waiting,
   marks,
   opening,
   kitchen,
@@ -86,6 +87,8 @@ export function Ingredients({
   recipe: Recipe;
   plan: Plan | null;
   scale: string;
+  /** The amounts on the page are still for other servings. */
+  waiting: boolean;
   marks: Marks;
   /** Nothing can be pressed yet, so the lines are only words. */
   opening: boolean;
@@ -94,7 +97,16 @@ export function Ingredients({
   /** What the sheet of a line needs besides the line. */
   sheet: Omit<
     Parameters<typeof IngredientSheet>[0],
-    "recipe" | "line" | "scale" | "reading" | "open" | "onClose" | "returnTo"
+    | "recipe"
+    | "line"
+    | "gone"
+    | "plan"
+    | "scale"
+    | "waiting"
+    | "reading"
+    | "open"
+    | "onClose"
+    | "returnTo"
   >;
 }) {
   const { document } = recipe;
@@ -102,9 +114,13 @@ export function Ingredients({
   const [chosen, choose] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const from = useRef<HTMLElement>(null);
-  const line = document.ingredients.find(
+  const now = document.ingredients.find(
     (each) => each.id && each.id === chosen,
   );
+  // Someone else can take the line out while its sheet is open, which then says so.
+  const [last, setLast] = useState(now);
+  if (now && now !== last) setLast(now);
+  const line = now ?? (last?.id === chosen ? last : undefined);
   return (
     <section aria-label="Ingredients">
       <h2 className="pb-2 text-xl font-bold">Ingredients</h2>
@@ -144,7 +160,10 @@ export function Ingredients({
           {...sheet}
           recipe={recipe}
           line={line}
+          gone={!now}
+          plan={plan}
           scale={scale}
+          waiting={waiting}
           reading={kitchen}
           open={open}
           onClose={() => setOpen(false)}

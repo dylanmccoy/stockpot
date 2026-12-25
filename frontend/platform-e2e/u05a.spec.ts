@@ -436,14 +436,10 @@ test("the note stays after a save", async ({ page }) => {
   await servings(page, "1½ batches");
   const sheet = await openLine(page, "cooking onion");
   await sheet
-    .getByRole("button", { name: "Find a food for 1 cooking onion" })
-    .click();
-  await sheet.getByRole("button", { name: /^Compare without AI/ }).click();
-  await sheet
     .getByRole("button", { name: /^Choose Yellow onion \(fresh\)/ })
     .click();
-  await sheet.getByRole("button", { name: "Approve Yellow onion" }).click();
-  await expect(sheet.getByText("Food: Yellow onion")).toBeVisible();
+  await sheet.getByRole("button", { name: "Save Yellow onion" }).click();
+  await expect(sheet.getByText("Saved: Yellow onion")).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toHaveCount(0);
   await expect(page.locator("p", { hasText: "Last time" })).toHaveText(
@@ -460,15 +456,11 @@ test("two people change one recipe", async ({ page }) => {
     steps: [{ text: "Fry it." }],
   });
   await open(page, made);
-  const find = button(page, "Find a food for 1 cooking onion");
-  const panel = page.getByRole("region", { name: "Food for 1 cooking onion" });
-  const pick = panel.getByRole("button", {
+  const sheet = await openLine(page, "1 cooking onion");
+  const pick = sheet.getByRole("button", {
     name: /^Choose Yellow onion \(fresh\)/,
   });
-  const approve = panel.getByRole("button", { name: "Approve Yellow onion" });
-  await openLine(page, "1 cooking onion");
-  await find.click();
-  await panel.getByRole("button", { name: /^Compare without AI/ }).click();
+  const approve = sheet.getByRole("button", { name: "Save Yellow onion" });
   await pick.click();
   // Someone else saves the recipe meanwhile.
   await call(page, "PUT", "/recipes/" + made.id, {
@@ -476,9 +468,10 @@ test("two people change one recipe", async ({ page }) => {
     document: { ...made.document, title: "Better soup" },
   });
   await approve.click();
-  await expect(panel.getByRole("alert")).toContainText("This recipe changed.");
+  await expect(sheet.getByRole("alert")).toContainText(
+    "Someone else changed this recipe",
+  );
   await expect(approve).toBeVisible();
-  await panel.getByRole("button", { name: "Load the latest recipe" }).click();
   await expect(
     page.getByRole("heading", {
       name: "Better soup",
@@ -486,11 +479,11 @@ test("two people change one recipe", async ({ page }) => {
       includeHidden: true,
     }),
   ).toBeVisible();
-  await find.click();
-  await panel.getByRole("button", { name: /^Compare without AI/ }).click();
-  await pick.click();
+  // “1 cooking” is no amount that Stockpot can read, so their version asks about it too.
   await approve.click();
-  await expect(page.getByText("Food: Yellow onion")).toBeVisible();
+  await expect(sheet.getByRole("alert")).toHaveCount(0);
+  await approve.click();
+  await expect(sheet.getByText("Saved: Yellow onion")).toBeVisible();
   const saved = await call<Saved>(page, "GET", "/recipes/" + made.id);
   expect(saved.document.title).toBe("Better soup");
   expect(JSON.stringify(saved.document)).toContain("food:yellow-onion");
@@ -774,9 +767,7 @@ async function journey(page: Page, act: (control: Locator) => Promise<void>) {
   const butter = ingredients(page).getByRole("button", { name: "butter" });
   await act(butter);
   const sheet = page.getByRole("dialog", { name: "100 g butter" });
-  await expect(sheet).toContainText(
-    "Amounts here are for the recipe as written",
-  );
+  await expect(sheet).toContainText("How much for 3 servings");
   await act(sheet.getByRole("button", { name: "Close" }));
   await expect(sheet).toHaveCount(0);
   await expect(butter).toBeFocused();
