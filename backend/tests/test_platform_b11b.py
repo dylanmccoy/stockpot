@@ -2,7 +2,7 @@
 
 Unless a test says otherwise, today is Thursday 24 December 2026 in UTC, whatever the server's clock says.
 """
-from collections import Counter
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from fractions import Fraction
 from itertools import combinations, count as numbers
@@ -1461,7 +1461,7 @@ def test_a_started_cook_needs_what_a_cook_review_would_take(tmp_path_factory, dr
             if draw.random() < 0.4:
                 change(alice, food, "recalibrate", draw.choice(["0", "30", "200"]), "g", reason="Counted again")
 
-        expected = Counter()
+        expected = defaultdict(Fraction)
         for scope in review(alice, session, *(each for each in everything if each not in recorded),
                             operation="look", version=2 if recorded else 1)["scopes"]:
             for each in scope["lines"]:
