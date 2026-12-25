@@ -59,14 +59,15 @@ export async function signOut(
   await press(page.getByRole("button", { name: "Sign out" }));
 }
 
-/** One of the four places in the menu. */
+/** One of the four places in the menu. Shopping says how much there is to buy. */
 export const place = (
   page: Page,
   name: "Recipes" | "Meals" | "Shopping" | "Stock",
 ) =>
-  page
-    .getByRole("navigation", { name: "Pages" })
-    .getByRole("link", { name, exact: true });
+  page.getByRole("navigation", { name: "Pages" }).getByRole("link", {
+    name: name === "Shopping" ? /^Shopping(, \d+ to buy)?$/ : name,
+    exact: true,
+  });
 
 export const tap = (control: Locator) => control.tap();
 

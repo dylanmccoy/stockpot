@@ -97,7 +97,7 @@ test("lines saved by a request whose reply was lost are not saved twice", async 
   expect(saved.steps).toMatchObject([{ text: "Stir", id: first!.steps[0].id }]);
 });
 
-test("a cooking plan and a grocery list saved without a reply reopen as saved", async ({
+test("a cooking plan saved without a reply reopens as saved", async ({
   signedInPage: page,
 }) => {
   await page.getByRole("button", { name: "New recipe" }).click();
@@ -137,26 +137,8 @@ test("a cooking plan and a grocery list saved without a reply reopen as saved", 
     0,
   );
 
-  await page
-    .getByRole("button", { name: "Create or open grocery list" })
-    .click();
-  await loseNextSave(/\/groceries\/[^/]+$/);
-  const mark = page.getByLabel("Mark for purchase");
-  const marked = !(await mark.isChecked());
-  await mark.click();
-  await page.getByRole("button", { name: "Save grocery list" }).click();
-  await expect(page.getByRole("alert").first()).toBeVisible();
-  await reopenPlan();
-  await page.getByRole("button", { name: "Browse grocery lists" }).click();
-  await page.getByRole("button", { name: /^Open list/ }).click();
-  await expect(mark).toBeChecked({ checked: marked });
-  await expect(
-    page.getByRole("region", { name: "Latest grocery list" }),
-  ).toHaveCount(0);
-
-  expect(operations).toHaveLength(4);
+  expect(operations).toHaveLength(2);
   expect(operations[1]).toBe(operations[0]);
-  expect(operations[3]).toBe(operations[2]);
 
   // A preview made while a save is unconfirmed is no later edit to review.
   await page.unrouteAll();

@@ -10,7 +10,7 @@ from fractions import Fraction as F
 from functools import partial
 import json
 import math
-from typing import Annotated, Literal
+from typing import Annotated, Literal, TypedDict
 
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -185,6 +185,16 @@ def save_default(c, actor, food_id: str, unit, state, basis, size, version, oper
                        action="purchase.size", source=food_id, revision=None, result=encode(result),
                        choice="deliberate"))
     return result
+
+
+# What a route replies. It only documents, as in measurement_evidence.py.
+class PackageSize(TypedDict):
+    food_id: str
+    unit: Annotated[str, Field(description="Always g, ml or unit, as stock counts it.")]
+    state: str
+    basis: str
+    size: str
+    version: int
 
 
 def create(engine, actor, recipe_id, payload):
@@ -551,7 +561,7 @@ def install(app, authenticate, engine):
     def receive_purchases(identity: str, payload: Receive, actor=Depends(authenticate)):
         return receive(engine, actor, identity, payload)
 
-    @app.post("/api/groceries/purchase-defaults")
+    @app.post("/api/groceries/purchase-defaults", responses={200: {"model": PackageSize}})
     def set_default(payload: Default, actor=Depends(authenticate)):
         return write(engine, actor, payload, "default", lambda c: save_default(
             c, actor, payload.food_id, payload.unit, payload.state, payload.basis, payload.size, payload.version,

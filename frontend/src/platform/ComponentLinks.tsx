@@ -294,7 +294,7 @@ function FoodPicker({
   useEffect(() => {
     if (!foodId || known?.id === foodId) return;
     let active = true;
-    read<Reply<"ShownFood">>(
+    read<Reply<"FoodDetail">>(
       "/catalog/foods/" + encodeURIComponent(foodId),
     ).then(
       (food) => {

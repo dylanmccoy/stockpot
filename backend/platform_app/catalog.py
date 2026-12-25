@@ -56,20 +56,20 @@ class RelationCreate(Mutation):
     substitute_unit: str | None = Field(default=None, max_length=80)
 
 
-# What the food routes reply. They only document, as in measurement_evidence.py.
-class FoodRelation(TypedDict):
+# What a search replies. These only document, as in measurement_evidence.py.
+class SavedRelation(TypedDict):
     id: str
     household_id: str | None
     source_id: str
     target_id: str
-    kind: str
+    kind: Literal["satisfies", "substitute"]
     note: str
     quantity_factor: str | None
     requested_unit: str | None
     substitute_unit: str | None
 
 
-class OfferedRelation(FoodRelation):
+class OfferedRelation(SavedRelation):
     target_name: str
     target_form: str
 
@@ -91,21 +91,6 @@ class FoundFood(TypedDict):
 class FoodResults(TypedDict):
     foods: list[FoundFood]
     foods_truncated: bool
-
-
-class NamedRelation(FoodRelation):
-    source_name: str
-    target_name: str
-
-
-class FoodName(TypedDict):
-    id: str
-    name: str
-
-
-class FoodRecipe(TypedDict):
-    id: str
-    title: str
 
 
 def visible(connection, table, identity, household):
