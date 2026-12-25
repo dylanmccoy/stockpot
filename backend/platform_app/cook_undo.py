@@ -197,8 +197,7 @@ def _answers(connection, actor, session):
     own = _stock_changes(made)
     came_in = {food_redirects.resolve(redirects, food) for food, emptied in zip(said["ran_out"], made["ran_out"])
                if stock.came_in_since(connection, household, food, made["created_at"], redirects, own)
-               or shopping.bought_since(connection, household, food_redirects.alike(redirects, food), made["created_at"],
-                                        emptied["shopping_item_id"])}
+               or shopping.bought_since(connection, household, redirects, food, made["created_at"], emptied["shopping_item_id"])}
     ran_out = dict.fromkeys(food_redirects.resolve(redirects, food) for food in said["ran_out"])
     # A leftover plan that stayed is not planned again.
     planned = {plan["id"] for plan in planned_meals.as_added(connection, actor, [each["planned_meal_id"] for each in made["leftovers"]])}

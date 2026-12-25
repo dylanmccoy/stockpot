@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type PlaywrightTestArgs } from "@playwright/test";
-import { SCREENS, test, openLibrary } from "./fixtures";
+import { devMode, SCREENS, test, openLibrary } from "./fixtures";
 import { pressEnter } from "./keyboard";
 
 const source = (title: string, last: string) =>
@@ -12,6 +12,7 @@ async function register(page: Page, name: string) {
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await page.getByRole("button", { name: "Register" }).click();
+  await devMode(page);
   await page.getByRole("button", { name: "Import recipe" }).click();
 }
 
