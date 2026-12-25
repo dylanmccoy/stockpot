@@ -253,12 +253,20 @@ test("an answer for an older revision keeps its text and says why it cannot open
 
 const discard = "Discard this exported prompt";
 const cancelled = { ...exported, state: "cancelled" };
+/** Discards a prompt that has an answer, and says yes. */
+async function discardAnswer(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole("button", { name: discard }));
+  await user.click(
+    within(await screen.findByRole("dialog")).getByRole("button", {
+      name: "Discard",
+    }),
+  );
+}
 
 test.each([
   ["a fresh export", exported],
   ["a stale one", { ...exported, stale: true }],
 ])("discards %s with no answer, without asking", async (_, item) => {
-  const confirm = vi.spyOn(window, "confirm");
   let items: unknown[] = [item];
   serve({
     "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
@@ -274,18 +282,12 @@ test.each([
   expect(
     screen.queryByRole("group", { name: "Response" }),
   ).not.toBeInTheDocument();
-  expect(confirm).not.toHaveBeenCalled();
   expect(posts().map((call) => call.body)).toEqual([
     { operation_id: expect.any(String) },
   ]);
-  confirm.mockRestore();
 });
 
 test("asks before discarding an answer, then clears it and the exported prompt", async () => {
-  const confirm = vi
-    .spyOn(window, "confirm")
-    .mockReturnValueOnce(false)
-    .mockReturnValueOnce(true);
   let items: unknown[] = [];
   serve({
     "GET /recipes/r/prompt-exchanges": () => ({ prompt_exchanges: items }),
@@ -306,15 +308,21 @@ test("asks before discarding an answer, then clears it and the exported prompt",
   await user.click(button("Export prompt"));
   await user.type(await screen.findByLabelText("Pasted response"), "title: a");
 
-  await user.click(button(discard));
-  expect(confirm).toHaveBeenLastCalledWith(
-    "Discard this exported prompt and the response in the box? You cannot get the response back here.",
-  );
-  expect(posts()).toHaveLength(2);
-  expect(screen.getByLabelText("Pasted response")).toHaveValue("title: a");
-  expect(button("Copy prompt")).toBeInTheDocument();
+  for (const no of ["Keep it", "Close"]) {
+    await user.click(button(discard));
+    expect(
+      screen.getByRole("dialog", { name: "Discard this exported prompt?" }),
+    ).toHaveTextContent(
+      "The response in the box goes with it. You cannot get it back here.",
+    );
+    await user.click(button(no));
+    await waitFor(() => expect(button(discard)).toHaveFocus());
+    expect(posts()).toHaveLength(2);
+    expect(screen.getByLabelText("Pasted response")).toHaveValue("title: a");
+    expect(button("Copy prompt")).toBeInTheDocument();
+  }
 
-  await user.click(button(discard));
+  await discardAnswer(user);
   await screen.findByText("Exported prompt discarded.");
   expect(
     screen.queryByRole("group", { name: "Prompt preview" }),
@@ -324,7 +332,6 @@ test("asks before discarding an answer, then clears it and the exported prompt",
   items = [exported];
   show();
   expect(await screen.findByLabelText("Pasted response")).toHaveValue("");
-  confirm.mockRestore();
 });
 
 test("discarding the newest export shows the older unfinished one", async () => {
@@ -341,7 +348,6 @@ test("discarding the newest export shows the older unfinished one", async () => 
       return { ...older, state: "cancelled" };
     },
   });
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   const user = userEvent.setup();
   show();
   await user.click(await screen.findByRole("button", { name: discard }));
@@ -353,7 +359,7 @@ test("discarding the newest export shows the older unfinished one", async () => 
   expect(screen.getByLabelText("Pasted response")).toHaveValue(
     older.draft_response,
   );
-  await user.click(button(discard));
+  await discardAnswer(user);
   expect(
     await screen.findByText("Exported prompt discarded."),
   ).toBeInTheDocument();
@@ -361,7 +367,6 @@ test("discarding the newest export shows the older unfinished one", async () => 
     "/prompt-exchanges/e/cancel",
     "/prompt-exchanges/old/cancel",
   ]);
-  confirm.mockRestore();
 });
 
 test.each([
@@ -399,7 +404,6 @@ test.each([
 });
 
 test("a discard that fails keeps everything, and the retry repeats its key", async () => {
-  const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
   let items: unknown[] = [validated];
   const replies: Array<() => unknown> = [
     lost,
@@ -416,18 +420,17 @@ test("a discard that fails keeps everything, and the retry repeats its key", asy
   const user = userEvent.setup();
   show();
   for (const message of ["Failed to fetch", "Refused"]) {
-    await user.click(await screen.findByRole("button", { name: discard }));
+    await discardAnswer(user);
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(screen.getByLabelText("Pasted response")).toHaveValue(
       validated.draft_response,
     );
     expect(button("Open draft")).toBeEnabled();
   }
-  await user.click(button(discard));
+  await discardAnswer(user);
   await screen.findByText("Exported prompt discarded.");
   expect(new Set(posts().map((call) => call.body.operation_id)).size).toBe(1);
   expect(posts()).toHaveLength(3);
-  confirm.mockRestore();
 });
 
 test("shows both unresolved component uses", async () => {
@@ -539,4 +542,46 @@ test("an expired session signs out, and every control is named", async () => {
   });
   const { signOut } = show();
   await waitFor(() => expect(signOut).toHaveBeenCalled());
+});
+
+test("a question about one prompt does not count for the next one", async () => {
+  serve({
+    "GET /recipes/r/prompt-exchanges": () => ({
+      prompt_exchanges: [validated],
+    }),
+    "GET /recipes/other/prompt-exchanges": () => ({
+      prompt_exchanges: [{ ...validated, id: "next" }],
+    }),
+  });
+  const user = userEvent.setup();
+  const view = show();
+  await user.click(await screen.findByRole("button", { name: discard }));
+  expect(screen.getByRole("dialog")).toBeVisible();
+  view.rerender(
+    <PromptExchangePanel
+      recipe={{ ...recipe, id: "other" }}
+      onOpened={vi.fn()}
+    />,
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(button(discard)).toBeEnabled();
+  expect(posts()).toEqual([]);
+});
+
+test("exported prompts that could not be read are asked for again", async () => {
+  const replies: Array<() => unknown> = [
+    lost,
+    () => ({ prompt_exchanges: [validated] }),
+  ];
+  serve({ "GET /recipes/r/prompt-exchanges": () => replies.shift()!() });
+  const user = userEvent.setup();
+  show();
+  await user.click(
+    await screen.findByRole("button", {
+      name: "Look for an exported prompt again",
+    }),
+  );
+  expect(await screen.findByLabelText("Pasted response")).toHaveValue(
+    validated.draft_response,
+  );
 });

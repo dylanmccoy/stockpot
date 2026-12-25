@@ -1,7 +1,10 @@
 import { useState, type ReactNode } from "react";
 import type { Job } from "./api";
+import { Facts } from "./BundlePanel";
+import { Button } from "./parts/Button";
+import { More } from "./parts/More";
+import { Problem } from "./parts/Section";
 import { usePanelRequest } from "./usePanelRequest";
-import "./LocalRequest.css";
 
 /** One request to the local queue, as the server reports it on the record it belongs to. */
 export type LocalJob = Job & {
@@ -96,30 +99,25 @@ export function QueueConnection({
     });
   return (
     <>
-      <p>
-        Destination:{" "}
-        {local.destination ? (
-          <span className="source-digest">{local.destination}</span>
-        ) : (
-          "none configured"
-        )}
+      <p className="wrap-anywhere">
+        Destination: {local.destination || "none configured"}
       </p>
       {children}
-      <button
-        type="button"
-        disabled={busy || !local.configured}
+      <Button
+        className="justify-self-start"
+        disabled={!local.configured}
+        busy={busy && "Testing the connection…"}
         onClick={() => void test()}
       >
         Test connection to the local queue
-      </button>
-      {busy && <p role="status">Testing the connection.</p>}
+      </Button>
       {availability && (
         <p role="status">
           {!availability.available && "Not available. "}
           {availability.message}
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <Problem>{error}</Problem>}
     </>
   );
 }
@@ -132,6 +130,7 @@ export function LatestRequest({
   warning,
   workerAlive,
   busy = false,
+  cancelling = false,
   onCancel,
 }: {
   job: LocalJob;
@@ -142,12 +141,20 @@ export function LatestRequest({
   warning: string;
   workerAlive: boolean;
   busy?: boolean;
+  /** Its button is being answered. */
+  cancelling?: boolean;
   onCancel: (jobId: string) => void;
 }) {
   const live = !job.done;
   return (
-    <div role="group" aria-label="Latest local request">
-      <p role="status">{jobStatus(job, outcomes)}</p>
+    <div
+      role="group"
+      aria-label="Latest local request"
+      className="grid w-full justify-items-start gap-2 rounded-lg border border-line bg-soft p-4 wrap-anywhere"
+    >
+      <p role="status" className="font-semibold">
+        {jobStatus(job, outcomes)}
+      </p>
       <p>
         Attempt {job.attempt} · retries left {job.retries_left}
       </p>
@@ -170,13 +177,13 @@ export function LatestRequest({
         <p>The local worker is not running, so nothing is being sent.</p>
       )}
       {open && (live || WAITING.includes(job.state)) && !job.cancelling && (
-        <button
-          type="button"
+        <Button
           disabled={busy}
+          busy={cancelling && "Cancelling the request…"}
           onClick={() => onCancel(job.job_id)}
         >
           Cancel the local request
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -192,24 +199,23 @@ export function AnswerSource({
 }) {
   const [label, value, version] = digest;
   return (
-    <details>
-      <summary>Where the local answer came from</summary>
-      <dl className="source-digest">
-        <dt>{label}</dt>
-        <dd>{value}</dd>
-        <dt>{version}</dt>
-        <dd>{job.input_version}</dd>
-        <dt>Attempt</dt>
-        <dd>{job.attempt}</dd>
-        <dt>Requested model policy</dt>
-        <dd>{job.requested?.model_policy ?? "unknown"}</dd>
-        <dt>Prompt version</dt>
-        <dd>{job.versions.prompt}</dd>
-        <dt>Schema version</dt>
-        <dd>{job.versions.schema}</dd>
-        <dt>Validator version</dt>
-        <dd>{job.versions.validator}</dd>
-      </dl>
-    </details>
+    <More title="Where the local answer came from" className="w-full">
+      <div className="wrap-anywhere">
+        <Facts
+          rows={[
+            [label, value],
+            [version, String(job.input_version)],
+            ["Attempt", String(job.attempt)],
+            [
+              "Requested model policy",
+              job.requested?.model_policy ?? "unknown",
+            ],
+            ["Prompt version", job.versions.prompt],
+            ["Schema version", job.versions.schema],
+            ["Validator version", job.versions.validator],
+          ]}
+        />
+      </div>
+    </More>
   );
 }

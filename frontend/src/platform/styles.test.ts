@@ -86,7 +86,6 @@ const KNOWN = [
   "CookingPart cook-lines",
   "DiagramSummary repair-link",
   "Equipment cook-flag",
-  "LocalConversionPanel local-request",
   "MealReference meal-flag",
   "MealTotals meal-flag",
   "PaperTable engineering-table-scroll",
@@ -202,7 +201,6 @@ it("refuses a color outside the theme", () => {
 // The old screens' colors, one line per file in the order of the alphabet. A file's own ticket
 // removes its line. If you change an old sheet, correct its number. Add no line.
 const OLD_COLORS = [
-  "ConversionTransfer.css 1",
   "CookSession.css 2",
   "CookTimers.css 3",
   "KitchenControls.css 6",
@@ -213,7 +211,7 @@ const OLD_COLORS = [
   "RecipePrintSheet.css 6",
   "TaskActions.css 1",
   "Timeline.css 1",
-  "platform.css 14",
+  "platform.css 7",
 ];
 
 it("the list of old files is exact and sorted", () => {
@@ -233,9 +231,13 @@ const NEW_PANELS = [
   "ChallengePanel",
   "ChoicePicker",
   "ComponentLinks",
+  "ConversionReview",
+  "ConversionTransfer",
+  "DiagramConnections",
   "DiagramLayout",
   "DiagramStep",
   "DinnerTime",
+  "EngineeringEditor",
   "EngineeringTable",
   "EstimatePolicy",
   "EvaluationPanel",
@@ -243,10 +245,17 @@ const NEW_PANELS = [
   "FoodMergeUndo",
   "FoodSplit",
   "IngredientReview",
+  "InterchangePanel",
+  "LocalConversionPanel",
+  "LocalRequest",
   "MeasurementEvidencePanel",
   "MeasurementPanel",
+  "Points",
   "PreferencesPanel",
+  "PromoteGroup",
+  "PromptExchangePanel",
   "QualificationReport",
+  "Question",
   "QueuedRun",
   "RecipeEditor",
   "RecipeLibrary",

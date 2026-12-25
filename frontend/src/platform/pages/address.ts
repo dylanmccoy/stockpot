@@ -78,7 +78,9 @@ export function useInside() {
   return {
     /** The page it was opened from, if that is known. */
     from,
-    enter: (address: string) => go(address, { state: { from: pathname } }),
+    /** `more` is what the page there needs to know, such as where to put the focus. */
+    enter: (address: string, more?: object) =>
+      go(address, { state: { ...more, from: pathname } }),
     leave: (address: string) =>
       from === address ? go(-1) : go(address, { replace: true }),
   };

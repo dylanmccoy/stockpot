@@ -1,9 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { numberChangeText, type NumberChange } from "./api";
 import { Button } from "./parts/Button";
 import { Card } from "./parts/Card";
 import { Select, TextArea } from "./parts/Field";
 import { Section } from "./parts/Section";
+import { Issues, Points } from "./Points";
 import { errorText, usePanelRequest, whyRefused } from "./usePanelRequest";
 
 export type InterchangeFormat = "yaml" | "json";
@@ -297,7 +298,9 @@ export function InterchangePanel<TRecipe>({
           <strong className="font-bold text-bad">
             Validation issues ({errors.length})
           </strong>
-          <Issues items={errors} />
+          <Issues
+            items={errors.map((err) => ({ ...err, hint: "Hint: " + err.hint }))}
+          />
         </Card>
       )}
 
@@ -399,25 +402,3 @@ export function InterchangePanel<TRecipe>({
 
 const moved = (name: string, { kept, added, removed }: DiffCounts) =>
   `${name}: ${kept} kept, ${added} added, ${removed} removed`;
-
-export const Points = ({ children }: { children: ReactNode }) => (
-  <ul className="grid list-disc gap-1 pl-5">{children}</ul>
-);
-
-/** What is wrong in a document: where, what and how to put it right. */
-export const Issues = ({
-  items,
-}: {
-  items: Array<Omit<InterchangeErrorItem, "hint"> & { hint?: string }>;
-}) => (
-  <Points>
-    {items.map((item, index) => (
-      <li key={index}>
-        <code className="font-mono text-sm">{item.path}</code>: {item.message}
-        {item.hint && (
-          <span className="block text-quiet">Hint: {item.hint}</span>
-        )}
-      </li>
-    ))}
-  </Points>
-);
