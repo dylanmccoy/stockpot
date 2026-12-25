@@ -272,6 +272,12 @@ def test_the_place_of_a_line_makes_the_import_wait_and_not_its_words(tag, extra)
         assert not reads(foods, steps).clear
 
 
+def test_a_further_section_that_the_data_lacks_makes_the_import_wait():
+    for heading in ("Belag", "Extra nodig"):
+        foods = f"{items(MORE)}<h3>{heading}</h3>{items(['2 eggs'])}"
+        assert not Import(page(data(MORE, METHOD), foods, METHOD, heads=("Zutaten", "Zubereitung"))).clear
+
+
 def test_a_second_amount_on_the_page_is_not_lost():
     for line in ("200 g flour, plus 20 g for dusting", "20 g butter and 200 g flour"):
         for foods in ([line, *MORE[1:]], "".join(f"<p>{each}</p>" for each in [line, *MORE[1:]])):

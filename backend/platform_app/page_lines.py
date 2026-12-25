@@ -842,7 +842,8 @@ def left_out(before, after, *, tools):
 
 def beside(spans, own, others, *, steps):
     """The texts that stand where the page has the lines of this field: between two of them, or next to them in the same
-    kind of block without a heading between. What they say does not count, only their place.
+    kind of block without a heading between. What they say does not count, only their place. List items with an amount
+    count up to the first step, also under a further heading.
 
     `own` are the locators of these lines, and `others` those of the other field, where the look around ends.
     """
@@ -870,9 +871,14 @@ def beside(spans, own, others, *, steps):
                 if steps else FOOD.fullmatch(card_lines.plain(text[:200]).strip()))
             if alike or other:
                 yield span
-    around = [*next_to(range(first - 1, max(-1, first - 1 - NEAR), -1), False), *spans[first:last + 1],
-              *next_to(range(last + 1, min(len(spans), last + 1 + NEAR)), True)]
-    return [(span["text"][:card_lines.LONGEST], span["locator"] in own | others) for span in sorted(around, key=lambda span: span["locator"])
+    # A further section of ingredients can stand under a heading of its own, before the steps.
+    until = next((n for n in sorted(others) if n > last), last) if not steps else last
+    further = [span for span in spans[last + 1:until] if span["kind"] == "item" and wording(span["text"][:200])
+               and FOOD.fullmatch(card_lines.plain(span["text"][:200]).strip())]
+    around = {span["locator"]: span for span in (
+        *next_to(range(first - 1, max(-1, first - 1 - NEAR), -1), False), *spans[first:last + 1],
+        *next_to(range(last + 1, min(len(spans), last + 1 + NEAR)), True), *further)}
+    return [(span["text"][:card_lines.LONGEST], place in own | others) for place, span in sorted(around.items())
             if span["kind"] != "heading" and not span.get("button") and not span.get("caption")]
 
 
