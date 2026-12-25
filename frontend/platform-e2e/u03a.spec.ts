@@ -177,7 +177,8 @@ async function addresses(page: Page) {
       ["/images/" + card.id, (on) => on.getByLabel("Transcription")],
     ],
     "meals and shopping": [
-      ["/meals", (on) => button(on, "New meal")],
+      ["/meals", (on) => heading(on, "This week")],
+      ["/meals/saved", (on) => button(on, "New meal")],
       ["/meals/new", (on) => on.getByLabel("Add a dish")],
       ["/meals/" + meal.id, (on) => on.getByLabel("Meal name")],
       ["/meals/" + meal.id + "/cooks", (on) => heading(on, "Past cooks")],
@@ -492,7 +493,7 @@ test("the menu and the page work while a save waits", async ({
   await expect(button(page, "Saving…")).toBeDisabled();
   await page.getByLabel("Title").fill("Soup one and a half");
   await place(page, "Meals").click();
-  await expect(button(page, "New meal")).toBeEnabled();
+  await expect(heading(page, "This week")).toBeVisible();
   await page.goBack();
   // As the page was left: the words typed since the save began are here too.
   await expect(page.getByLabel("Title")).toHaveValue("Soup one and a half");
@@ -700,8 +701,8 @@ test("the new pages follow the device", async ({ signedInPage: page }) => {
     await expect.poll(() => background(page)).toBe("rgb(27, 18, 12)");
   }
   // A screen with an old sheet stays light, and so does its menu.
-  await place(page, "Meals").click();
-  await expect(button(page, "New meal")).toBeVisible();
+  await page.goto("/images");
+  await expect(heading(page, "Saved images")).toBeVisible();
   await expect.poll(() => background(page)).toBe("rgb(249, 250, 246)");
 });
 

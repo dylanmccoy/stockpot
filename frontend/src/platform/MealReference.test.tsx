@@ -66,6 +66,42 @@ test("a simple dish opens unified", async () => {
   expect(screen.queryByRole("button", { name: /^Group/ })).toBeNull();
 });
 
+test("the diagram and its …", async () => {
+  const plan = previewOf(planOf([lasagna()]));
+  const view = (mode: "chef" | "dev") =>
+    renderPanel(
+      <MealReference
+        {...{ title: "Dinner", unsaved: "", result: plan, names: meal }}
+        {...{ problems: [], error: "", onRetry: () => undefined }}
+      />,
+      undefined,
+      mode,
+    );
+  const group = () => screen.queryByRole("button", { name: /^Group/ });
+  const options = () => button("Diagram options");
+  const user = userEvent.setup();
+  view("chef");
+  await inFormat("Engineering");
+  const table = screen.getByRole("table");
+  // An old box would keep it light on a dark device.
+  expect(table.closest("[data-old]")).toBeNull();
+  expect(table.closest("[data-ui]")).not.toBeNull();
+  expect(options()).toHaveAttribute("aria-expanded", "false");
+  expect(group()).toBeNull();
+  await user.click(options());
+  expect(group()).toBeVisible();
+  await user.click(options());
+  expect(group()).toBeNull();
+  await user.click(button("Traditional"));
+  expect(screen.queryByRole("button", { name: "Diagram options" })).toBeNull();
+  cleanup();
+
+  view("dev");
+  await inFormat("Engineering");
+  expect(options()).toHaveAttribute("aria-expanded", "true");
+  expect(group()).toBeVisible();
+});
+
 test("linked lasagna opens by component and collapses each one", async () => {
   const user = await read(planOf([lasagna()]), meal);
   const groups = within(screen.getByRole("group", { name: "Linked recipes" }));

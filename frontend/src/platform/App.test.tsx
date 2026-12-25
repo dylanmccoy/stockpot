@@ -1528,6 +1528,7 @@ async function openDinner(routes: Record<string, unknown> = {}) {
   const click = (name: string | RegExp) =>
     user.click(screen.getByRole("button", { name }));
   await user.click(await screen.findByRole("link", { name: "Meals" }));
+  await user.click(await screen.findByRole("link", { name: "Saved meals" }));
   await user.click(
     await screen.findByRole("button", { name: /^Steak dinner/ }),
   );

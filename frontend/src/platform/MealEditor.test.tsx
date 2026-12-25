@@ -38,6 +38,8 @@ let receipts: Record<string, SavedMeal>;
 /** Why the server refuses to delete a meal, if it does. */
 let cooking: string;
 let loseReply: boolean;
+/** The words of a recipe that nobody could read. */
+let remarks: Record<string, string>;
 /** The format this reader opens recipes in. */
 let usual: string;
 /** What the server works out for a ready meal. */
@@ -179,6 +181,13 @@ async function fake(path: string, method = "GET", body?: any): Promise<any> {
           title: r.title,
         })),
     };
+  if (path === "/recipe-summaries")
+    return {
+      recipes: library.map(({ id }) => ({
+        id,
+        unsure: remarks[id] ? [{ text: id, remarks: [remarks[id]] }] : [],
+      })),
+    };
   if (path === "/preferences/recipe-view") return { version: 0, format: usual };
   if (path === "/meals/review") return reviewed(body.multiplier, body.dishes);
   if (path === "/meals/preview") {
@@ -306,6 +315,7 @@ beforeEach(() => {
   sent = [];
   receipts = {};
   loseReply = false;
+  remarks = {};
   cooking = "";
   usual = "engineering";
   keepsIds = false;
@@ -1832,6 +1842,7 @@ test("the included dishes go on the shopping list at their amounts, without tota
   expect(dishes).toEqual([
     {
       title: "Steak",
+      left: [],
       sent: {
         recipe_id: "steak",
         scale: "3",
@@ -1841,6 +1852,7 @@ test("the included dishes go on the shopping list at their amounts, without tota
     },
     {
       title: "Sauce",
+      left: [],
       sent: {
         recipe_id: "sauce",
         scale: "2",
@@ -1861,6 +1873,18 @@ test("the included dishes go on the shopping list at their amounts, without tota
     ),
   );
   expect(button()).toBeDisabled();
+});
+
+test("words that are not on the list", async () => {
+  remarks = { mash: "then 2 cups chicken broth", other: "not in this meal" };
+  const view = await openDinner();
+  await click(view, "Add to shopping list");
+  const [, dishes] = vi.mocked(view.shopping.addRecipes).mock.calls[0];
+  expect(dishes.map(({ title, left }) => [title, left])).toEqual([
+    ["Steak", []],
+    ["Mash", ["then 2 cups chicken broth"]],
+    ["Sauce", []],
+  ]);
 });
 
 test("an optional line follows the usual choice until the cook makes one", async () => {

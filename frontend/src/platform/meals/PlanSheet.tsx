@@ -83,7 +83,9 @@ export function PlanSheet({
           ? "Change " + shown.plan!.title
           : shown.mode === "swap"
             ? `Another dish for ${shown.plan!.title}`
-            : "Add to " + dayName(shown.day, today)
+            : isDay(shown.day)
+              ? "Add to " + dayName(shown.day, today)
+              : "Add a dish"
       }
       open={!!choice}
       onOpenChange={(open) => {

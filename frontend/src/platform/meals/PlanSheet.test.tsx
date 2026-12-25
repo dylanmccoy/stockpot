@@ -1,0 +1,192 @@
+import { fireEvent, screen, within } from "@testing-library/react";
+import { expect, test } from "vitest";
+import { refuse } from "../fakeServer";
+import {
+  choose,
+  day,
+  kitchen,
+  mealOf,
+  on,
+  open,
+  pass,
+  planOf,
+  press,
+  recipeOf,
+  TODAY,
+} from "./household.fixture";
+
+const RECIPES = [
+  recipeOf("Curry", { servings: 4 }),
+  recipeOf("Salt", { servings: null }),
+];
+const sheet = () => screen.getByRole("dialog", { name: /^(Add|Change) / });
+const type = (label: string | RegExp, value: string) =>
+  fireEvent.change(within(sheet()).getByLabelText(label), {
+    target: { value },
+  });
+const pick = (name: string | RegExp) => press(name, sheet());
+const dishes = () =>
+  within(within(sheet()).getByRole("list", { name: "Dishes" }))
+    .getAllByRole("button")
+    .map((dish) => dish.textContent);
+
+test("a recipe, a meal and leftovers", async () => {
+  const { writes } = kitchen({
+    recipes: RECIPES,
+    meals: [mealOf("Sunday lunch", [{}, {}])],
+    plans: [
+      planOf({ id: "old", title: "Old soup", planned_on: on(17), scale: "2" }),
+      planOf({ id: "tacos", title: "Tacos", recipe_id: "tacos" }),
+      planOf({ title: "Too old", planned_on: on(16) }),
+      planOf({ title: "Rest", kind: "leftovers", scale: null, portions: 1 }),
+    ],
+  });
+  await open();
+  await press("Add to today");
+  expect(screen.getByRole("button", { name: "Dinner" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  expect(dishes()).toEqual(["Curry", "Salt"]);
+  await pick("Saved meal");
+  expect(dishes()).toEqual(["Sunday lunchSaved meal, 2 dishes"]);
+  await pick(/^Sunday lunch/);
+  type("How many times the recipe", "3/2");
+  await pick("Lunch");
+  await pick("Plan it");
+  expect(writes()[0].body).toEqual({
+    ...{ operation_id: expect.any(String), planned_on: TODAY, slot: "lunch" },
+    ...{ kind: "cook", recipe_id: null, meal_id: "sunday-lunch", scale: "3/2" },
+  });
+  expect(day("Today")).toHaveTextContent("Sunday lunch × 1½");
+  expect(day("Today")).toHaveTextContent("2 dishes");
+
+  await press("Add to today");
+  await pick("Leftovers");
+  expect(dishes()).toEqual([
+    ...["TacosPlanned today", "Sunday lunchPlanned for lunch today"],
+    ...["Old soupPlanned on Thursday, December 17"],
+    ...["Sunday lunchSaved meal, 2 dishes", "Curry", "Salt"],
+  ]);
+  await pick(/^Old soup/);
+  await pick("Plan it");
+  expect(writes()[1].body).toEqual({
+    ...{ operation_id: expect.any(String), planned_on: TODAY, slot: "dinner" },
+    ...{ kind: "leftovers", recipe_id: "soup", meal_id: null, portions: 2 },
+    leftover_of_id: "old",
+  });
+  // Nothing of what is left over is to cook.
+  expect(screen.queryByRole("button", { name: /^Cook Old soup/ })).toBeNull();
+});
+
+test("servings as a scale", async () => {
+  const { writes } = kitchen({ recipes: RECIPES });
+  await open();
+  await press("Add to Thursday");
+  await pick("Curry");
+  expect(within(sheet()).getByLabelText("Servings")).toHaveValue("4");
+  type("Servings", "6");
+  await pick("Plan it");
+  expect(writes()[0].body).toMatchObject({ scale: "3/2", recipe_id: "curry" });
+  expect(screen.queryByRole("dialog", { name: /^Add/ })).toBeNull();
+
+  await press("Add to Friday");
+  await pick("Salt");
+  type("How many times the recipe", "1/2");
+  await pick("Plan it");
+  expect(writes()[1].body).toMatchObject({ scale: "1/2" });
+});
+
+test("amounts that cannot be saved", async () => {
+  const { writes } = kitchen({ recipes: RECIPES });
+  await open();
+  await press("Add to Thursday");
+  await pick("Plan it");
+  expect(sheet()).toHaveTextContent("Pick what to plan first.");
+  await pick("Curry");
+  for (const [typed, says] of [
+    ["0", "Type more than 0."],
+    ["1001", "Type at most 1000."],
+    ["abc", "Type a number, such as 2 or 1/2."],
+  ]) {
+    type("Servings", typed);
+    await pick("Plan it");
+    expect(sheet()).toHaveTextContent(says);
+  }
+  await pick("Pick another");
+  await pick("Leftovers");
+  await pick("Curry");
+  expect(within(sheet()).getByLabelText("Portions")).toHaveValue("2");
+  for (const typed of ["1/2", "0", "1001"]) {
+    type("Portions", typed);
+    await pick("Plan it");
+  }
+  type("Portions", "3");
+  type("Day", "");
+  await pick("Plan it");
+  expect(sheet()).toHaveTextContent("Pick a day.");
+  expect(writes()).toEqual([]);
+});
+
+test("each refusal keeps the choice", async () => {
+  const { world, writes } = kitchen({ recipes: RECIPES });
+  await open();
+  await press("Add to Thursday");
+  await pick("Curry");
+  type("Servings", "6");
+  const refused = (status: number, code: string, message: string) => {
+    world.routes["POST /planned-meals"] = () =>
+      refuse(status, { code, message });
+  };
+  refused(409, "blocked", "This day has 20 planned meals");
+  await pick("Plan it");
+  expect(sheet()).toHaveTextContent("This day has 20 planned meals");
+  type("Day", on(25));
+  refused(409, "recipe_archived", "Unarchive this recipe first");
+  await pick("Plan it");
+  expect(sheet()).toHaveTextContent("Unarchive this recipe first");
+  expect(
+    screen.getByRole("link", { name: "Open Curry to unarchive it" }),
+  ).toHaveAttribute("href", "/recipes/curry");
+  refused(404, "not_found", "Not found");
+  await pick("Plan it");
+  expect(sheet()).toHaveTextContent(/Curry × 1½ is no longer there/);
+  expect(within(sheet()).getByLabelText("Servings")).toHaveValue("6");
+  world.routes = {};
+  await pick("Plan it");
+  expect(world.plans[0]).toMatchObject({ planned_on: on(25), scale: "3/2" });
+  const keys = writes().map(({ body }) => body.operation_id);
+  expect(new Set(keys).size).toBe(4);
+});
+
+test("a plan that someone changed or removed meanwhile", async () => {
+  const curry = planOf({ title: "Curry", recipe_id: "curry" });
+  const { world, writes } = kitchen({ recipes: RECIPES, plans: [curry] });
+  await open();
+  await choose(/^More for Curry/, "Change day, meal or amount");
+  type("Servings", "6");
+  world.plans = [{ ...curry, version: 2, slot: "lunch", scale: "2" }];
+  await pick("Save");
+  expect(sheet()).toHaveTextContent("Curry was changed meanwhile.");
+  expect(sheet()).toHaveTextContent("Curry × 2, lunch today");
+  expect(within(sheet()).getByLabelText("Servings")).toHaveValue("6");
+  expect(
+    within(sheet()).getByRole("button", { name: "Lunch" }),
+  ).toHaveAttribute("aria-pressed", "true");
+  // The lunch of the other one stays.
+  await pick("Save");
+  expect(writes()[1].body).toEqual({
+    ...{ operation_id: expect.any(String), version: 2, scale: "3/2" },
+  });
+
+  await pass(1);
+  await choose(/^More for Curry/, "Change day, meal or amount");
+  type("Servings", "8");
+  world.plans = [];
+  await pick("Save");
+  expect(sheet()).toHaveTextContent(/Curry × 1½ was removed meanwhile/);
+  await pick("Plan it");
+  expect(world.plans).toMatchObject([
+    { title: "Curry", planned_on: TODAY, slot: "lunch", scale: "2" },
+  ]);
+});
