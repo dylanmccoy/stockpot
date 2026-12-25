@@ -157,18 +157,6 @@ function Compared({
   );
   return (
     <>
-      {!!schedule.conflicts.length && (
-        <p>
-          <strong>
-            {schedule.conflicts.length === 1
-              ? "One question is open."
-              : `${schedule.conflicts.length} questions are open.`}
-          </strong>{" "}
-          With your answer the rest is planned again. Tasks can move then, and
-          the start and the finish can change or stay. You can cook without
-          answering.
-        </p>
-      )}
       {!schedule.conflicts.length && !silent.length && !unsure.length && (
         <p>
           {several
@@ -347,6 +335,18 @@ export function Equipment({
     <section aria-label="Tools" className="grid w-full gap-3">
       <h3 className="text-lg leading-snug font-bold">Tools</h3>
       <Compared schedule={schedule} left={left} fullName={fullName} />
+      {!!conflicts.length && (
+        <p>
+          <strong>
+            {conflicts.length === 1
+              ? "One question is open."
+              : `${conflicts.length} questions are open.`}
+          </strong>{" "}
+          With your answer the rest is planned again. Tasks can move then, and
+          the start and the finish can change or stay. You can cook without
+          answering.
+        </p>
+      )}
       {!!questions.length && (
         <form
           noValidate

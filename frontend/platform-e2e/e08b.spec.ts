@@ -5,6 +5,7 @@ import {
   cook,
   fits,
   focusShows,
+  guidedCooking as guided,
   open,
   plan,
   press,
@@ -31,8 +32,7 @@ const meal = [
   ),
   recipe("Salad", action("chop", "10", "0")),
 ];
-const RICE = "Dish 1: Rice";
-const guided = (page: Page) => button(page, "Guided cooking");
+const RICE = "Rice";
 const task = (page: Page, name: string) =>
   plan(page).getByRole("listitem").filter({ hasText: name });
 /** A press within a second after a task changed does nothing. */
@@ -41,10 +41,9 @@ const settle = (page: Page) => page.waitForTimeout(1100);
 
 /** Plans the open cook session for 18:30 on 2 January 2099. */
 async function readyBy(page: Page) {
-  await plan(page).getByText("Plan the times").click();
   await page.getByLabel("Be ready by a time").check();
   await page.getByLabel(/^Ready by/).fill("2099-01-02T18:30");
-  await button(page, "Save schedule").click();
+  await button(page, "Save plan").click();
   await expect(plan(page)).toContainText(/to be ready at 6:30\sPM/);
 }
 
@@ -54,10 +53,10 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await open(page, "Rice");
   const checked = page.getByRole("checkbox", { name: /Rice: Boil it\.$/ });
   await checked.check();
-  await press(page, guided(page));
-  await expect(plan(page)).toContainText("Save one first to be guided");
-  await plan(page).getByText("Plan the times").click();
-  await button(page, "Save schedule").click();
+  await guided(page).focus();
+  await page.keyboard.press("Space");
+  await expect(plan(page)).toContainText("Save a plan first to be guided");
+  await button(page, "Save plan").click();
   const { id } = await now();
 
   await press(page, button(page, `Start Boil, ${RICE}`));
@@ -96,8 +95,9 @@ const byKeyboard = async ({ page }: PlaywrightTestArgs) => {
   await expect(button(page, `Done Boil, ${RICE}`)).toBeFocused();
   await expect(task(page, "Boil · ")).toContainText("Running");
 
-  await press(page, guided(page));
-  await expect(guided(page)).toHaveAttribute("aria-pressed", "false");
+  await guided(page).focus();
+  await page.keyboard.press("Space");
+  await expect(guided(page)).not.toBeChecked();
   await expect(guided(page)).toBeFocused();
   await expect(button(page, `Done Boil, ${RICE}`)).toHaveCount(0);
   await expect(task(page, "Boil · ")).toContainText("Running");
@@ -114,8 +114,7 @@ test("a running task past its planned end says so on a phone", async ({
   await cook(page, meal);
   await open(page, "Rice");
   await guided(page).click();
-  await plan(page).getByText("Plan the times").click();
-  await button(page, "Save schedule").click();
+  await button(page, "Save plan").click();
   await button(page, `Start Boil, ${RICE}`).click();
   await expect(task(page, "Boil · ")).toContainText("Running");
   await expect(plan(page)).not.toContainText("Overdue.");
@@ -146,31 +145,33 @@ test("a reload keeps progress and signing out clears it", async ({ page }) => {
 
   // One that never arrives does not show as saved, and is gone after a reload.
   await page.route("**/tasks/*/delay", (route) => route.abort());
-  await button(page, `Save delay of Fluff, ${RICE}`).click();
+  await button(page, `Save delay Fluff, ${RICE}`).click();
   await expect(plan(page)).toContainText("No answer came");
   await expect(plan(page)).not.toContainText("Delay you reported");
   await page.reload();
   await open(page, "Rice");
-  await expect(guided(page)).toHaveAttribute("aria-pressed", "true");
+  await expect(guided(page)).toBeChecked();
   await expect(plan(page)).toContainText(/to be ready at 6:30\sPM/);
   await expect(plan(page)).not.toContainText("Delay you reported");
   await page.unroute("**/tasks/*/delay");
 
   await button(page, `Delay Fluff, ${RICE}`).click();
   await page.getByLabel("Start later by (min)").fill("10");
-  await button(page, `Save delay of Fluff, ${RICE}`).click();
+  await button(page, `Save delay Fluff, ${RICE}`).click();
   const late = async () => {
     await expect(plan(page)).toContainText(/ready by 6:30\sPM/);
-    await expect(plan(page)).toContainText(/it is ready at 6:40\sPM/);
+    await expect(plan(page)).toContainText(
+      /Start at .* to be ready at 6:40\sPM/,
+    );
     await expect(
       page.getByRole("list", { name: "Delayed dishes" }),
-    ).toContainText("Dish 1: Rice · 10 minutes later than you planned.");
+    ).toContainText("Rice · 10 minutes later than you planned.");
     await expect(task(page, "Fluff · ")).toContainText(
       "Delay you reported: 10 minutes later start.",
     );
   };
   await late();
-  await button(page, "Done Chop, Dish 2: Salad").click();
+  await button(page, "Done Chop, Salad").click();
   await expect(task(page, "Chop · ")).toContainText("Done at");
   await page.reload();
   await open(page, "Rice");
@@ -205,7 +206,7 @@ onEachDevice(() => {
       path: `shots/e08b/delay-form-${page.viewportSize()!.width}.png`,
       fullPage: true,
     });
-    await button(page, `Save delay of Fluff, ${RICE}`).tap();
+    await button(page, `Save delay Fluff, ${RICE}`).tap();
     await expect(task(page, "Fluff · ")).toContainText(
       "Delay you reported: 10 minutes later start, 2 minutes 30 seconds more hands-on.",
     );
@@ -214,10 +215,10 @@ onEachDevice(() => {
     await settle(page);
     await button(page, `Undo delay Fluff, ${RICE}`).tap();
     await expect(plan(page)).toContainText(/ready at 6:30\sPM/);
-    await button(page, "Start Chop, Dish 2: Salad").tap();
+    await button(page, "Start Chop, Salad").tap();
     await expect(task(page, "Chop · ")).toContainText("Running");
     await settle(page);
-    await button(page, "Done Chop, Dish 2: Salad").tap();
+    await button(page, "Done Chop, Salad").tap();
     await expect(task(page, "Chop · ")).toContainText("Done");
     await fits(page);
     await page.screenshot({
@@ -225,10 +226,10 @@ onEachDevice(() => {
       fullPage: true,
     });
     await settle(page);
-    await button(page, "Undo done Chop, Dish 2: Salad").tap();
+    await button(page, "Undo done Chop, Salad").tap();
     await settle(page);
-    await button(page, "Undo start Chop, Dish 2: Salad").tap();
-    await expect(button(page, "Start Chop, Dish 2: Salad")).toBeVisible();
+    await button(page, "Undo start Chop, Salad").tap();
+    await expect(button(page, "Start Chop, Salad")).toBeVisible();
     await guided(page).tap();
     await expect(button(page, /^Start Chop/)).toHaveCount(0);
     await fits(page);

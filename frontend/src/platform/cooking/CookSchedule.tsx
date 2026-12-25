@@ -24,11 +24,9 @@ import { usePanelRequest } from "../usePanelRequest";
 import { clockOf, placeOf } from "./planClock";
 import { lacksTime, leftOf } from "./planFacts";
 import { PlanOutcome } from "./PlanOutcome";
+import { saidOfCook } from "./presses";
 import { duration } from "./time";
 import { useCooking } from "./useCooking";
-
-/** Where `useCooking` keeps what the cook's own page should say of how it was opened. */
-export const saidOfCook = (id: string) => "cook:" + id;
 
 type Cooked = ReturnType<typeof useCookSession>;
 
