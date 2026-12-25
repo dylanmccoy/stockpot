@@ -143,6 +143,11 @@ export function ItemPart({
         } catch (e) {
           if (!isFinal(e)) throw e;
           now = { base, fields };
+          if (says(base, fields)) {
+            onEdit(unlessDone(now));
+            await look();
+            throw e;
+          }
         }
         onEdit(now);
       }
@@ -172,14 +177,15 @@ export function ItemPart({
           throw e;
         }
         const typed = newest.current;
-        if (typed && !sameValue(typed.fields, now.fields)) {
+        if (typed && !says(saved, typed.fields)) {
           onEdit(unlessDone(movedOnto(saved, { ...typed, sent })));
           say(`Saved ${titleOf([saved])}`);
           await look();
           return;
         }
+        now = typed ?? now;
       }
-      if (now.fields.usual && saved.food && how === "packages") {
+      if (now.fields.usual && saved.food && now.fields.how === "packages") {
         // Only this is left if it fails.
         onEdit({ base: saved, fields: { ...fieldsOf(saved), usual: true } });
         if (!(await saveSize(saved, now.fields))) return;

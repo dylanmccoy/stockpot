@@ -612,6 +612,33 @@ describe("what stays on the list", () => {
     expect(screen.getByRole("heading", { name: "Shopping" })).toHaveFocus();
   });
 
+  test("the sheet closes when only some amounts are given", async () => {
+    const pepper = item("Pepper");
+    const { user } = await open({
+      [LIST]: list([ticked(salt), ticked(pepper)]),
+      [buy]: inTurn(
+        purchase(
+          [],
+          [salt, pepper].map(({ id }) => ({
+            ...{ id, problem: "needs_amount", reason: "" },
+          })),
+        ),
+        purchase([ticked(salt)]),
+      ),
+    });
+    await box("salt");
+    await user.click(button("Put 2 things in stock"));
+    await user.type(await screen.findByLabelText("Amount of salt"), "500");
+    await user.click(button("Put in stock"));
+    await says("Bought 1 thing");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "How much did you buy?" }),
+      ).toBeNull(),
+    );
+    expect(await box("pepper")).toBeChecked();
+  });
+
   test("an amount without an answer says so in its sheet, also of packages", async () => {
     const eggBox = item("Egg", { ...{ packages: 2, package_size: null } });
     const { user } = await open({
@@ -902,6 +929,70 @@ describe("a change that is typed", () => {
     expect(last.body).toMatchObject({ version: 2, amount: "800" });
     expect(last.body.operation_id).not.toBe(first.body.operation_id);
     expect(screen.queryByText("Someone else changed this.")).toBeNull();
+  });
+
+  test("typed back is offered when someone else changed another box meanwhile", async () => {
+    const theirs = { ...flour, name: "Rye", amount: "700", version: 3 };
+    const { user, calls } = await start({
+      [LIST]: inTurn(list([flour]), list([theirs])),
+      [PATCH]: lost,
+    });
+    await type(user, "Amount", "700");
+    await user.click(button("Save"));
+    await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+    await type(user, "Amount", "500");
+    await comeBack();
+    const card = await screen.findByRole("group", {
+      name: "Someone else changed this",
+    });
+    expect(card).toHaveTextContent(/Theirs: 700 g.*Yours: 500 g/);
+  });
+
+  test("typed back to the start is not called saved when the lost save is refused", async () => {
+    const { user, calls } = await start({
+      [LIST]: list([flour]),
+      [PATCH]: inTurn(lost, refuse(422, "Not that much.")),
+    });
+    await type(user, "Amount", "700");
+    await user.click(button("Save"));
+    await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+    await type(user, "Amount", "500");
+    await user.click(button("Save"));
+    expect(await screen.findByText("Not that much.")).toBeVisible();
+    expect(screen.queryByText(/^Saved/)).toBeNull();
+  });
+
+  test("the size to remember is saved also when the list was faster than the reply", async () => {
+    const saved = {
+      ...{ ...flour, amount: null, unit: "kg", version: 2 },
+      ...{ packages: 2, package_size: "3/2" },
+    };
+    const saving = held();
+    let now = list([flour]);
+    const SIZE = "POST /groceries/purchase-defaults";
+    const { user, calls } = await start({
+      [LIST]: () => now,
+      [PATCH]: saving.route,
+      "GET /catalog/foods/food%3Aflour": {
+        knowledge: { purchase_defaults: [] },
+      },
+      [SIZE]: {},
+    });
+    await user.click(screen.getByRole("radio", { name: "Packages" }));
+    await type(user, "Packages", "2");
+    await type(user, "Size of one", "1.5");
+    await type(user, "Unit", "kg");
+    await user.click(
+      screen.getByRole("checkbox", { name: "I usually buy this size" }),
+    );
+    await user.click(button("Save"));
+    await waitFor(() => expect(bodies(calls)).toHaveLength(1));
+    now = list([saved]);
+    await comeBack();
+    await screen.findByRole("dialog", { name: /1\.5 kg flour/ });
+    await saving.answer(saved);
+    await says(/^Saved 2 × 1\.5 kg flour/);
+    await waitFor(() => expect(sent(calls, SIZE)).toHaveLength(1));
   });
 
   test("“No food” leaves the focus on the button that chooses one", async () => {

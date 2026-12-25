@@ -50,14 +50,12 @@ const alike = (a: string, b: string) =>
     same(exact(a.trim()), exact(b.trim())));
 
 /** What of these boxes is not the same as on the item. Empty when nothing is. */
-export function changesOf(
-  item: Item,
-  fields: Fields,
-): Omit<ItemChange, "version"> {
+export function changesOf(item: Item, fields: Fields) {
   const before = fieldsOf(item);
   const unit = fields.unit.trim();
   const said = (value: string) => value.trim() || null;
-  const wanted =
+  type Changes = Partial<ItemChange>;
+  const wanted = (
     fields.how === "packages"
       ? {
           amount: null,
@@ -70,12 +68,14 @@ export function changesOf(
           package_size: null,
           packages: null,
           unit: said(fields.amount) && (unit || "unit"),
-        };
+        }
+  ) satisfies Changes;
+  // A spread is not checked by the type of what it goes into.
   return {
-    ...(fields.name.trim() !== item.name && { name: fields.name.trim() }),
-    ...(fields.food?.id !== item.food?.id && {
-      food_id: fields.food?.id ?? null,
-    }),
+    ...(fields.name.trim() !== item.name &&
+      ({ name: fields.name.trim() } satisfies Changes)),
+    ...(fields.food?.id !== item.food?.id &&
+      ({ food_id: fields.food?.id ?? null } satisfies Changes)),
     ...(!sameAmount(before, fields) &&
       (Object.fromEntries(
         Object.entries(wanted).filter(
@@ -107,15 +107,21 @@ const isOwn = (item: Item, { sent }: Edit) => !!sent && says(item, sent.fields);
 /** The edit moved onto a newer state of its item. What the cook did not touch is as it is there. */
 export function movedOnto(item: Item, edit: Edit): Edit {
   const { base, fields, sent } = edit;
-  const before = sent && isOwn(item, edit) ? sent.fields : fieldsOf(base);
+  // Also what was typed back to the old words after a save that has no answer.
+  const touched = (same: (before: Fields) => boolean) =>
+    !same(fieldsOf(base)) || (!!sent && !same(sent.fields));
   const { how, amount, unit, packages, size } = fields;
   return {
     base: item,
     fields: {
       ...fieldsOf(item),
-      ...(fields.name.trim() !== before.name.trim() && { name: fields.name }),
-      ...(fields.food?.id !== before.food?.id && { food: fields.food }),
-      ...(!sameAmount(before, fields) && {
+      ...(touched(({ name }) => name.trim() === fields.name.trim()) && {
+        name: fields.name,
+      }),
+      ...(touched(({ food }) => food?.id === fields.food?.id) && {
+        food: fields.food,
+      }),
+      ...(touched((before) => sameAmount(before, fields)) && {
         ...{ how, amount, unit, packages, size },
       }),
       usual: fields.usual,

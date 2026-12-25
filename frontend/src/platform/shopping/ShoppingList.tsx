@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from "react";
 import { useLocation } from "react-router-dom";
-import { RequestError, type Reply } from "../api";
+import { RequestError, type Body, type Reply } from "../api";
 import { sameValue } from "../draftMerge";
 import { useOnline, useVisible } from "../pages/useOnline";
 import { useVisit } from "../pages/visit";
@@ -263,7 +263,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
             ],
           }));
           setLeft((before) => [
-            ...before.filter(({ id }) => !asked.has(id)),
+            // An amount is asked for again with the next press.
+            ...before.filter(
+              ({ id, problem }) => !asked.has(id) && problem === "needs_count",
+            ),
             ...left_items,
           ]);
           if (!received_purchase_id) return;
@@ -405,9 +408,10 @@ export function ShoppingListProvider({ children }: { children: ReactNode }) {
         const [{ id, version, title, key }, ...rest] = left;
         let end: (typeof said)[number]["end"] = "taken";
         try {
+          const body: Body<"Versioned"> = { version };
           const reply = await write("/shopping-list/items/" + id, "DELETE", {
             operation_id: key,
-            version,
+            ...body,
           });
           if (!reply) return false;
         } catch (e) {
