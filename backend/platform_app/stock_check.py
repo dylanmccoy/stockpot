@@ -164,10 +164,10 @@ class Stocked:
         return self._modes[food_id]
 
     def less(self, taken):
-        """The same stock without these amounts, by balance. One that holds less is then empty."""
+        """The same stock without these amounts, by balance. None may be more than there is."""
         balances = {**self.balances}
         for food_id in {place.food_id for place in taken}:
-            balances[food_id] = [{**row, "value": str(max(F(row["value"]) - taken.get(balance_key(row), 0), F()))}
+            balances[food_id] = [{**row, "value": str(F(row["value"]) - taken[balance_key(row)])}
                                  if balance_key(row) in taken else row for row in balances.get(food_id, [])]
         return replace(self, balances=balances)
 

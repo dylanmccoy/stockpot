@@ -38,6 +38,8 @@ class Line:
     position: int = 0
     # The use IDs down to the linked use, for a prepared portion.
     path: tuple = ()
+    # Why nothing is taken for a prepared portion, in one word. Empty for one that has its place in stock.
+    untaken: str = ""
     # The food that is used up, also when stock has no amount of it. None when it is left out, made here or nobody knows.
     food_id: str | None = None
 
@@ -61,7 +63,7 @@ def lines(connection, actor, snapshot, chosen):
     return sorted(found, key=lambda line: order.get(line.key, -1))
 
 
-def _parts(dish):
+def parts_of(dish):
     """The dish and each of its batches, by scope ID."""
     return {dish["dish_id"]: dish, **batches_of(dish)}
 
@@ -70,14 +72,14 @@ def batches_of(dish):
     return {batch["batch_id"]: batch for batch in dish["batches"]}
 
 
-def _users(dish):
+def users_of(dish):
     """The scope that uses what each linked path brings, by the path above it. A batch that was not made is left out."""
     return {(): dish["dish_id"], **{tuple(path): batch["batch_id"] for batch in dish["batches"] for path in batch["paths"]}}
 
 
 def fresh_uses(dish):
     """Each use that takes its portion straight from a batch, with the scope that uses it."""
-    users = _users(dish)
+    users = users_of(dish)
     for use in dish["uses"]:
         scope = users.get(tuple(use["path"][:-1]))
         if scope and use["batch_id"] and use["supply"]["made"] != "0":
@@ -110,7 +112,7 @@ def prepared_lines(dish):
     `dish` holds the `uses` and `batches` of one expansion. A single recipe's plan has them too.
     """
     broken = {batch["batch_id"] for batch in dish["batches"] if batch["problem"]}
-    users = _users(dish)
+    users = users_of(dish)
     for use in dish["uses"]:
         supply = use["supply"]
         # A batch that was not made has no uses of its own to supply.
@@ -143,7 +145,7 @@ def prepared_lines(dish):
                  "The extra planned for it could not be worked out, so nothing is taken")):
             if amount != "0":
                 yield Line(scope, _view(_identity(name, use["path"]), "prepared", use["label"], food["name"],
-                                        unit=supply["unit"], requested=amount), path=tuple(use["path"]), reason=reason,
+                                        unit=supply["unit"], requested=amount), path=tuple(use["path"]), reason=reason, untaken=name,
                            food_id=None if name in ("unmade", "extra") else food["id"])
 
 
@@ -153,7 +155,7 @@ def prepared_picks(dish, scopes=None):
     It counts too when nothing is deducted for it, since the review says which food that is. In a meal, a use
     that is all made fresh follows the output of its batch. A recipe also keeps stock for a use beyond what that takes.
     """
-    users = _users(dish) if scopes is not None else {}
+    users = users_of(dish) if scopes is not None else {}
     found = []
     for use in dish["uses"]:
         supply, scope = use["supply"], users.get(tuple(use["path"][:-1]))
@@ -168,7 +170,14 @@ def supplied_by(connection, household, supply, food):
 
     Its amounts are worked out again with the measurements of that food. What none of them tells is `unmeasured`.
     """
-    convert, measure = component_batches.converter(connection, household), supply["measured_in"]
+    return moved_to(supply, food, component_batches.converter(connection, household),
+                    lambda each: catalog.visible(connection, "foods", each, household)["name"],
+                    lambda each: stock.setting(connection, household, each)[0])
+
+
+def moved_to(supply, food, convert, name_of, mode_of):
+    """See `supplied_by`. This reads nothing itself."""
+    measure = supply["measured_in"]
     found, unmeasured = {"shares": [], "set_aside": []}, Fraction(supply.get("unmeasured", "0"))
     for name, parts in found.items():
         for part in supply[name]:
@@ -182,15 +191,20 @@ def supplied_by(connection, household, supply, food):
                 part = {**part, "amount": str(amount / size)}
             parts.append(part)
     # The food it was planned with was always on hand, and this one may be counted.
-    counted = supply["coverage"] == "always" and stock.setting(connection, household, food)[0] != "always"
+    counted = supply["coverage"] == "always" and mode_of(food) != "always"
     return {**supply, **found, **({"coverage": "uncounted"} if counted else {}), "unmeasured": str(unmeasured), "food": {
-        "id": food, "name": catalog.visible(connection, "foods", food, household)["name"]},
+        "id": food, "name": name_of(food)},
         "reviewed_food_id": supply.get("reviewed_food_id", supply["food"]["id"])}
 
 
 def as_assigned(connection, household, identity, snapshot):
     """The snapshot of a cook session, where each line that a split assigned names that food. The stored one never changes."""
-    assigned = split_answers.of_lines(connection, household, "cook_session", identity)
+    return reassigned(snapshot, split_answers.of_lines(connection, household, "cook_session", identity),
+                      lambda supply, food: supplied_by(connection, household, supply, food))
+
+
+def reassigned(snapshot, assigned, supplied):
+    """See `as_assigned`. `supplied` gives what a linked use takes of another food."""
     if not assigned:
         return snapshot
     snapshot = json.loads(encode(snapshot))
@@ -202,18 +216,19 @@ def as_assigned(connection, household, identity, snapshot):
             entry["food_id"] = assigned.food(place, entry["food_id"])
 
     for dish in snapshot["dishes"]:
-        users = _users(dish)
+        users = users_of(dish)
         for use in dish["uses"]:
             place = users.get(tuple(use["path"][:-1])), use_line(use["path"])
             if place in assigned and use["supply"]["food"]:
-                use["supply"] = supplied_by(connection, household, use["supply"], assigned.last(place).food)
-        for scope, part in _parts(dish).items():
+                use["supply"] = supplied(use["supply"], assigned.last(place).food)
+        for scope, part in parts_of(dish).items():
             for line in part.get("requirements", ()):
                 place, row = (scope, line["id"]), rows.get((scope, line["id"]))
                 if place not in assigned or not row:
                     continue
                 asked = [choice for _, requirement in requirements(part["document"]) if requirement["id"] == line["id"]
                          for choice in requirement["choices"] if choice["id"] == row["choice_id"]]
+                asked += [line["source_choice"]] if line["source_choice"]["id"] == row["choice_id"] else []
                 for choice in (*asked, line["choice"]):
                     move(place, choice)
                 # A third food that was planned stays unless the split replaced it.
@@ -241,7 +256,7 @@ def picks(snapshot, recorded):
     """
     found = []
     for dish in snapshot["dishes"]:
-        parts = {scope: part for scope, part in _parts(dish).items() if scope not in recorded}
+        parts = {scope: part for scope, part in parts_of(dish).items() if scope not in recorded}
         found += prepared_picks(dish, parts)
         planned = {(scope, row["requirement_id"]): row for row in snapshot["rows"] if (scope := row["batch_id"] or row["dish_id"]) in parts}
         found += [Pick(row["food_id"], parts[scope]["revision_id"], line, row["choice_id"], at=(scope, line))
@@ -257,25 +272,28 @@ def picks(snapshot, recorded):
     return found
 
 
+def pinned(snapshot, chosen):
+    """The planned lines of these dishes and batches: the scope, its part, and each line beside the same one with its choice
+    and food fixed. What a cook takes, and what it still needs, both start here."""
+    frozen = {(row["batch_id"] or row["dish_id"], row["requirement_id"]): row for row in snapshot["rows"]}
+    for dish in snapshot["dishes"]:
+        for scope, part in parts_of(dish).items():
+            if scope in chosen:
+                # A line without a row still waits for its amount. The warnings say so.
+                yield scope, part, [(line, {**line, "selection": {
+                    **line["selection"], "choice_id": row["choice_id"], "explicit": True,
+                    "stock_food_id": None if line["selection"]["substitute"] else row["food_id"]}})
+                    for line in part.get("requirements", ()) if (row := frozen.get((scope, line["id"])))]
+
+
 def _raw(connection, actor, snapshot, prepared, chosen_scopes):
     """The planned ingredients with their choice and food fixed, and the balances they can use now."""
     frozen = {(row["batch_id"] or row["dish_id"], row["requirement_id"]): row for row in snapshot["rows"]}
     parts, planned = [], {}
-    for dish in snapshot["dishes"]:
-        for scope, part in _parts(dish).items():
-            if scope not in chosen_scopes:
-                continue
-            chosen = []
-            for line in part.get("requirements", ()):
-                row = frozen.get((scope, line["id"]))
-                if not row:
-                    continue  # Still waiting for its amount. The warnings say so.
-                planned[scope, line["id"]] = line
-                chosen.append({**line, "selection": {
-                    **line["selection"], "choice_id": row["choice_id"], "explicit": True,
-                    "stock_food_id": None if line["selection"]["substitute"] else row["food_id"]}})
-            parts.append(stock_check.Part(part["document"], {"requirements": chosen, "unresolved": []},
-                                          {"scope_id": scope}, settled=True))
+    for scope, part, chosen in pinned(snapshot, chosen_scopes):
+        planned.update({(scope, line["id"]): line for line, _ in chosen})
+        parts.append(stock_check.Part(part["document"], {"requirements": [line for _, line in chosen], "unresolved": []},
+                                      {"scope_id": scope}, settled=True))
     redirects = food_redirects.saved(connection, actor["household_id"])
     reserved = defaultdict(Fraction)
     for line in prepared:

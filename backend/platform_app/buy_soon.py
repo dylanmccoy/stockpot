@@ -17,13 +17,13 @@ from zoneinfo import ZoneInfo
 from fastapi import Depends, HTTPException
 from pydantic import AfterValidator
 
-from platform_app import (component_batches, cook_plan, cook_remainder, cook_sessions, cook_start, draw_down, food_redirects, meal_plan, meals,
+from platform_app import (component_batches, cook_plan, cook_remainder, cook_start, draw_down, food_redirects, meal_plan, meals,
                           planned_meals, recipe_summaries, session_schedule, shopping, stock, stock_check)
 from platform_app.database import read_transaction
 from platform_app.lists import capped
 from platform_app.persistence import execute
 from platform_app.plan_lines import factor
-from platform_app.shortages import MISSING, UNSURE, needs
+from platform_app.shortages import HAD, MISSING, UNSURE, needs
 
 WEEK_DAYS, USUAL_DAYS = 7, 90
 # On how many days a food has to be bought before that says anything.
@@ -54,33 +54,38 @@ def read(connection, actor, today, time_zone):
     calendar = Calendar(date.fromisoformat(today), ZoneInfo(time_zone))
     plans = planned_meals.between(connection, actor, today, (calendar.today + timedelta(WEEK_DAYS - 1)).isoformat())
     saved = meals.every(connection, actor, {plan["meal_id"] for plan in plans} - {None})
-    sessions = {plan["cook_session_id"] for plan in plans if plan["status"] == "cooking"}
-    under_way = cook_sessions.under_way(connection, actor, sessions)
     household = component_batches.Household(connection, actor)
     household.read_all(chosen=_revisions(saved.values()))
     inclusion, remarks = recipe_summaries.to_judge_with(household)
+    under_way = cook_remainder.under_way(household, {plan["cook_session_id"] for plan in plans if plan["status"] == "cooking"})
     foods, listed = _Foods(connection, household, calendar), shopping.listed(connection, actor, household.redirects)
 
-    week, needed = [], _Needed(household)
+    week, needed, counted = [], _Needed(household), {}
     for plan in plans:
         shown = {"planned_meal_id": plan["id"], **{name: plan[name] for name in ("planned_on", "title")}}
         if plan["kind"] != "cook" or plan["status"] == "cooked":
             week.append({**shown, **_nothing(NOTHING_NEEDED)})
             continue
         try:
-            snapshot, recorded = under_way.get(plan["cook_session_id"], (None, ()))
-            if snapshot:
-                steps = cook_remainder.steps(household, snapshot, recorded, recipe_id=plan["recipe_id"])
+            session, begun = plan["cook_session_id"], False
+            if session in under_way:
+                snapshot, recorded = under_way[session]
+                rest = cook_remainder.Remainder(household, snapshot, recorded, plan["recipe_id"])
+                alone, begun = _Needed(household).add(plan, rest.steps()), rest.begun
+                # Two plans can share a cook. It takes each part once, for the first of them.
+                before = counted.setdefault(session, set())
+                needed.add(plan, cook_remainder.Remainder(household, snapshot, recorded | before, plan["recipe_id"]).steps())
+                before |= rest.scopes
             else:
                 steps = [partial(meal_plan.work_out, dishes=_to_cook(household, inclusion, plan, saved.get(plan["meal_id"])))]
-            alone = _Needed(household).add(plan, steps)
-            needed.add(plan, steps)
+                alone = _Needed(household).add(plan, steps)
+                needed.add(plan, steps)
         except HTTPException as exc:
             code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
             problem = code if code in PROBLEMS else "cannot_calculate"
             week.append({**shown, **_nothing(NOT_WORKED_OUT), "problem": problem, "reason": PROBLEMS[problem]})
             continue
-        week.append({**shown, **_lacks(alone, remarks, foods.names, begun=bool(recorded), single=plan["recipe_id"] is not None)})
+        week.append({**shown, **_lacks(alone, remarks, foods.names, begun=begun, single=plan["recipe_id"] is not None)})
     offered = partial(filter, lambda food_id: not listed(foods.names[food_id], food_id))
     one_short = recipe_summaries.missing_one_food(household, inclusion, remarks)
     return {"buy_soon": [foods.entry(food_id, needed, *why) for food_id, why in _soon(foods, needed, offered)],
@@ -145,9 +150,16 @@ def _lacks(plans, remarks, names, begun, single):
     for plan, dish in ((plan, dish) for plan in plans for dish in plan["dishes"]):
         own = {name: [each for each in plan[name] if each["dish_id"] == dish["dish_id"]] for name in ("rows", "warnings")}
         checked = recipe_summaries.judge({**plan, **own, "dishes": [dish]}, remarks)
-        if not checked and not single and not dish.get("begun"):
+        if not checked and not single and not dish.get("asks_more"):
             checked.doubt((dish["dish_id"],), dish["title"], [])
         found.join(checked)
+    for portion, sort in (each for plan in plans for each in plan.get("portions", ())):
+        if sort == UNSURE:
+            found.doubt((portion.food_id, portion.name), portion.name, [])
+        elif sort == MISSING:
+            found.lack(portion.food_id, portion.food_id, [])
+        else:
+            found.had.add(portion.food_id)
     if begun and not found:
         return _nothing(NOTHING_NEEDED)
     shown = found.shown(names)
@@ -200,7 +212,7 @@ class _Needed:
                     found.missed_by = found.missed_by or plan
                     found.ask(plan)
                 found.unsure |= need.sort == UNSURE
-        return worked_out
+        return {**worked_out, "portions": [(portion, self._portion(plan, portion)) for portion in worked_out.get("portions", ())]}
 
     def _of(self, food_id):
         return self.foods.setdefault(food_id, _Need())
@@ -214,6 +226,27 @@ class _Needed:
             self.taken[place] = self.taken.get(place, F()) + amount
             self._of(place.food_id).taken_by = plan
         return amount
+
+    def _portion(self, plan, portion):
+        """Take a portion that was set aside from its own balance, as recording does, and say how that stands."""
+        if not portion.food_id:
+            return UNSURE
+        found = self._of(portion.food_id)
+        if not portion.place:
+            found.ask(plan)
+            found.unsure = True
+            return UNSURE
+        found.ask(plan, portion.place.unit, portion.amount)
+        rows = {stock_check.balance_key(row): row for row in self.household.stocked.balances.get(portion.food_id, ()) if row["unit"] != "presence"}
+        if self._take(plan, portion.place, portion.amount) >= portion.amount:
+            if not rows[portion.place]["stale"]:
+                return HAD
+        elif not any(row["stale"] or F(row["value"]) > self.taken.get(place, F()) for place, row in rows.items()):
+            found.missed_by = found.missed_by or plan
+            return MISSING
+        # There is some, in a balance that needs a count or in another size or form, which this cook cannot take.
+        found.unsure = True
+        return UNSURE
 
     def _line(self, plan, row):
         """A range takes its low end, which is all that a cook needs."""

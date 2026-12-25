@@ -34,6 +34,14 @@ def of_lines(connection, household, kind, record_id) -> "Lines":
     return Lines({(scope, line): answers for (_, scope, line), answers in _read(connection, household, kind, record_id).items()})
 
 
+def of_sessions(connection, household) -> dict[str, "Lines"]:
+    """The answers about the lines of every cook session, by its ID."""
+    found = {}
+    for (record, scope, line), answers in _read(connection, household, "cook_session").items():
+        found.setdefault(record, {})[scope, line] = answers
+    return {record: Lines(lines) for record, lines in found.items()}
+
+
 def _read(connection, household, kind, record_id=None):
     found = {}
     for row in execute(connection, """SELECT r.record_id,r.scope_id,r.line_id,r.food_id,r.replaces,f.name,m.source_id,m.survivor_id

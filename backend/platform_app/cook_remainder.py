@@ -1,88 +1,118 @@
 """What a running cook still needs, checked against the stock of now.
 
-The cook goes on with what its snapshot froze at Start, and recording takes just that. So nothing is planned again
-here. A part is a dish or a batch of a linked recipe, by its scope ID. The snapshot keeps its food IDs, and stock
-answers for the food that each stands for now.
+The cook goes on with what its snapshot froze at Start, and recording takes just that. So nothing is planned again, and
+the lines and prepared portions come from `meal_deductions`, as they do for recording. A part is a dish or a batch of a
+linked recipe, by its scope ID.
 """
-from collections import defaultdict
+from dataclasses import dataclass
 from fractions import Fraction
 
-from platform_app import cook_plan, food_redirects, meal_plan, meals, stock_check
+from platform_app import cook_plan, cook_sessions, draw_down, food_redirects, meal_deductions, meal_plan, meals, split_answers, stock_check
 
 
-def steps(household, snapshot, recorded, recipe_id=None):
-    """The rest of a cook as functions that work it out for a household, in the order they take stock.
+@dataclass(frozen=True)
+class Portion:
+    """A prepared portion that was set aside. Only its own balance can give it. Without one, nobody can tell how it stands."""
 
-    What was set aside for a part that is still to come goes first, and what the cook chose to buy last. `recipe_id`
-    leaves out the dishes of other recipes.
-    """
-    dishes = [_Dish(dish, recorded) for dish in snapshot["dishes"] if recipe_id in (None, dish["recipe_id"])]
-    found = [lambda now: _parts(now, snapshot, [dish for dish in dishes if dish.open])]
-    from_stock, to_buy = defaultdict(Fraction), defaultdict(Fraction)
-    for supply in (use["supply"] for dish in dishes for use in dish.uses if dish.user(use) not in recorded and use["supply"]["food"]):
-        food_id = food_redirects.resolve(household.redirects, supply["food"]["id"])
-        for share in supply["shares"]:
-            from_stock[food_id, share["unit"]] += Fraction(share["amount"])
-        if Fraction(supply["bought"]):
-            to_buy[food_id, supply["unit"]] += Fraction(supply["bought"])
-    if from_stock:
-        found.insert(0, lambda now: _portions(now, from_stock))
-    if to_buy:
-        found.append(lambda now: _portions(now, to_buy))
-    return found
+    name: str
+    food_id: str | None
+    place: draw_down.BalanceKey | None = None
+    amount: Fraction = Fraction()
 
 
-class _Dish:
-    """A dish of a snapshot with the parts that are not recorded."""
+def under_way(household, identities):
+    """The snapshot of each of these cook sessions with the foods it means now, and the scopes it recorded, by ID."""
+    connection, actor, stocked = household.connection, household.actor, household.stocked
+    answers = split_answers.of_sessions(connection, actor["household_id"])
 
-    def __init__(self, frozen, recorded):
-        self.frozen, self.uses, self.recorded = frozen, frozen["uses"], recorded
-        self.scopes = {(): frozen["dish_id"], **{tuple(use["path"]): use["batch_id"] for use in frozen["uses"]}}
-        self.batches = [batch for batch in frozen["batches"] if batch["batch_id"] not in recorded]
-        self.open = [part for part in (frozen, *self.batches) if (part.get("batch_id") or frozen["dish_id"]) not in recorded]
+    def supplied(supply, food):
+        return meal_deductions.moved_to(supply, food, household.convert, lambda each: stocked.foods[each]["name"],
+                                        lambda each: stocked.mode(stocked.foods[each]["id"]))
 
-    def user(self, use):
-        """The part that a linked recipe goes into."""
-        return self.scopes[tuple(use["path"][:-1])]
-
-    def view(self):
-        """The dish as a worked out plan shows it. `steps` counts what its links take or buy, so here they only make."""
-        # A link that could not be planned has no batch. Its dish still waits for it.
-        kept = [use for use in self.uses if (use["batch_id"] or self.user(use)) not in self.recorded]
-        return {**self.frozen, "batches": self.batches,
-                "uses": [{**use, "supply": {**use["supply"], "stored": "0", "bought": "0", "shares": []}} for use in kept],
-                # Whether anything of it was recorded.
-                "begun": not self.recorded.isdisjoint(self.scopes.values())}
+    return {identity: (meal_deductions.reassigned(snapshot, answers.get(identity), supplied), recorded)
+            for identity, (snapshot, recorded) in cook_sessions.under_way(connection, actor, identities).items()}
 
 
-def _parts(household, snapshot, dishes):
-    """The open parts of these dishes, as `meal_plan.work_out` returns them."""
-    planned = {(row["dish_id"], row["batch_id"], row["requirement_id"]) for row in snapshot["rows"]}
-    parts, views = [], {}
-    for dish in dishes:
-        dish_id = dish.frozen["dish_id"]
-        views[dish_id] = dish.view()
-        for part in dish.open:
-            scope = {"dish_id": dish_id, "batch_id": part.get("batch_id")}
-            # A line without a row still waits for its amount, and the warnings say so.
-            lines = [line for line in part.get("requirements", ()) if (*scope.values(), line["id"]) in planned]
-            parts.append(stock_check.Part(part["document"], {"requirements": lines, "unresolved": []}, scope, settled=True))
-    _, checked = stock_check.allocate_parts(household.stocked, parts)
-    open_scopes = {(part.scope["dish_id"], part.scope["batch_id"]) for part in parts}
-    links = {(dish_id, tuple(use["path"])) for dish_id, view in views.items() for use in view["uses"]}
-    return {"expansion": snapshot["expansion"], "dishes": [*views.values()], "rows": checked["rows"], "needs": [], "suggestions": [],
-            "warnings": [warning for warning in snapshot["warnings"] if (
+class Remainder:
+    """The parts of a cook that are not recorded. `recipe_id` leaves out the dishes of other recipes."""
+
+    def __init__(self, household, snapshot, recorded, recipe_id=None):
+        self.redirects, self.recorded = household.redirects, recorded
+        self.snapshot = {**snapshot, "dishes": [dish for dish in snapshot["dishes"] if recipe_id in (None, dish["recipe_id"])]}
+        self.parts = {dish["dish_id"]: {*meal_deductions.parts_of(dish)} for dish in self.snapshot["dishes"]}
+        everything = {scope for parts in self.parts.values() for scope in parts}
+        self.begun, self.scopes = not recorded.isdisjoint(everything), everything - recorded
+        self.portions, self.lines, self.asking = [], {}, set()
+        for dish in self.snapshot["dishes"]:
+            for line in meal_deductions.prepared_lines(dish):
+                # What could not be planned has a warning.
+                if line.scope_id in self.scopes and line.untaken not in ("unmade", "extra"):
+                    self.asking.add(dish["dish_id"])
+                    self._ask(line, household.stocked)
+
+    def _ask(self, line, stocked):
+        """Sort one prepared portion by where it is to come from."""
+        food_id = line.food_id and food_redirects.resolve(self.redirects, line.food_id)
+        if not food_id or line.untaken == "unmeasured":
+            self.portions.append(Portion(line.view["original"], food_id))
+        elif line.row and stocked.mode(food_id) == "quantity":
+            [source] = line.row["deduction_resources"]
+            self.portions.append(Portion(stocked.foods[food_id]["name"], food_id, draw_down.BalanceKey(*source["key"])._replace(food_id=food_id),
+                                         Fraction(line.row["requested"]) / Fraction(source["factor"])))
+        else:
+            # To buy, always on hand at Start, or no longer counted. How the food is tracked now decides.
+            place = food_id, line.view["unit"]
+            self.lines[place] = self.lines.get(place, 0) + Fraction(line.view["requested"])
+
+    def steps(self):
+        """The rest of the cook as functions that work it out for a household, in the order they take stock.
+
+        What was set aside goes first, as when a cook records, and what has no place in stock last.
+        """
+        return [lambda now: {**_NOTHING, "portions": self.portions}, self._open_parts, *([self._other_lines] if self.lines else [])]
+
+    def _open_parts(self, household):
+        """The dishes and batches that are open, as `meal_plan.work_out` returns them."""
+        scope_of = {scope: {"dish_id": dish_id, "batch_id": None if scope == dish_id else scope}
+                    for dish_id, scopes in self.parts.items() for scope in scopes}
+        parts = {scope: stock_check.Part(part["document"], {"requirements": [
+            {**line, "source_choice": food_redirects.live_choice(self.redirects, line["source_choice"])} for _, line in lines],
+            "unresolved": []}, scope_of[scope], settled=True) for scope, part, lines in meal_deductions.pinned(self.snapshot, self.scopes)}
+        _, checked = stock_check.allocate_parts(household.stocked, [*parts.values()])
+        views = [self._view(dish, parts) for dish in self.snapshot["dishes"] if self.parts[dish["dish_id"]] & self.scopes]
+        links = {(dish["dish_id"], tuple(use["path"])) for dish in views for use in dish["uses"]}
+        return {**_NOTHING, "expansion": self.snapshot["expansion"], "dishes": views, "rows": checked["rows"], "warnings": [
+            warning for warning in self.snapshot["warnings"] if (
                 (warning["dish_id"], tuple(warning["path"])) in links if "path" in warning
-                else (warning["dish_id"], warning.get("batch_id")) in open_scopes)]}
+                else (warning.get("batch_id") or warning["dish_id"]) in self.scopes)]}
+
+    def _view(self, dish, parts):
+        """A dish with its open parts. What its links take or buy is asked in the other steps, so here they only make."""
+        dish_id, users = dish["dish_id"], meal_deductions.users_of(dish)
+
+        def lines(scope):
+            return {"requirements": parts[scope].plan["requirements"]} if scope in parts else {}
+
+        # A link that could not be planned has no batch. Its dish still waits for it.
+        waiting = [use for use in dish["uses"] if (use["batch_id"] or users.get(tuple(use["path"][:-1]))) in self.scopes]
+        return {**dish, **lines(dish_id),
+                "batches": [{**batch, **lines(scope)} for scope, batch in meal_deductions.batches_of(dish).items() if scope in self.scopes],
+                "uses": [{**use, "supply": {**use["supply"], "stored": "0", "bought": "0", "shares": []}} for use in waiting],
+                # Whether it asks for something beside this, or did.
+                "asks_more": dish_id in self.asking or not self.recorded.isdisjoint(self.parts[dish_id])}
+
+    def _other_lines(self, household):
+        """The prepared foods without a place in stock, worked out like the lines of a recipe."""
+        ingredients, selections = [], {}
+        for number, ((food_id, unit), amount) in enumerate(self.lines.items()):
+            identity, name = f"portion-{number}", household.stocked.foods[food_id]["name"]
+            choice = {"id": identity, "food": name, "food_id": food_id, "amount": {"kind": "measured", "value": str(amount), "unit": unit}}
+            ingredients.append({"id": identity, "text": name, "interpretation": {"requirements": [{"id": identity, "choices": [choice]}]}})
+            # No other food will do.
+            selections[identity] = {"choice_id": identity, "explicit": True, "stock_food_id": food_id}
+        document = {"title": "Portions", "ingredients": ingredients}
+        dish = meals.Dish(id="portions", recipe_id="portions", revision_id="portions", selections=selections)
+        return meal_plan.work_out(household, [meal_plan.OpenDish(dish, document, "1", *cook_plan.plan_lines_for(None, document, "1", selections))])
 
 
-def _portions(household, amounts):
-    """Portions of prepared foods, by food and unit, worked out like the lines of a recipe."""
-    lines = []
-    for number, ((food_id, unit), amount) in enumerate(amounts.items()):
-        identity, name = f"portion-{number}", household.stocked.foods[food_id]["name"]
-        choice = {"id": identity, "food": name, "food_id": food_id, "amount": {"kind": "measured", "value": str(amount), "unit": unit}}
-        lines.append({"id": identity, "text": name, "interpretation": {"requirements": [{"id": identity, "choices": [choice]}]}})
-    document = {"title": "Portions", "ingredients": lines}
-    dish = meals.Dish(id="portions", recipe_id="portions", revision_id="portions")
-    return meal_plan.work_out(household, [meal_plan.OpenDish(dish, document, "1", *cook_plan.plan_lines_for(None, document, "1"))])
+_NOTHING = {"expansion": {"complete": True, "problem": None}, "dishes": [], "rows": [], "warnings": [], "needs": [], "suggestions": []}
