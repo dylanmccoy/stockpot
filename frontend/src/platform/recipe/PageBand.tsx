@@ -201,11 +201,10 @@ export function PageBand({
   const justTurned = useTurned(cooking ? "finish" : "cook", opening);
   const latest = saved && (!summary || summary === saved.over) ? saved : null;
   const picture = latest?.picture ?? summary?.picture;
-  const drawing = latest
-    ? // The one for no picture is not known until the page has read it.
-      (latest.picture.drawing ??
-      (latest.picture.kind === "photo" ? (summary?.drawing ?? null) : null))
-    : (summary?.drawing ?? null);
+  // After a picked one is replaced, the page has to read what the app draws instead.
+  const known =
+    latest && summary?.picture.kind === "drawing" ? null : summary?.drawing;
+  const drawing = latest?.picture.drawing ?? known ?? null;
   // A photo is taller than a drawing. One that is known late gets the room of a drawing, so that
   // it moves nothing. Only a save by the cook gives the other room later.
   const photo = picture?.kind === "photo";

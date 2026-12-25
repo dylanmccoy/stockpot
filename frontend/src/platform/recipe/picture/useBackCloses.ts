@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 
 const MARK = "sheet";
+const marked = () =>
+  !!(window.history.state as Record<string, unknown> | null)?.[MARK];
 
 /**
  * While something is open over a page, the browser's Back closes that and stays on the page. For
@@ -10,6 +12,10 @@ const MARK = "sheet";
 export function useBackCloses(open: boolean, onBack: () => void) {
   const latest = useRef(onBack);
   latest.current = onBack;
+  // A reload closes what was open, and then its entry would take a press of Back that does nothing.
+  useEffect(() => {
+    if (marked()) window.history.back();
+  }, []);
   useEffect(() => {
     if (!open) return;
     const own = { ...(window.history.state as object | null), [MARK]: true };
@@ -23,8 +29,7 @@ export function useBackCloses(open: boolean, onBack: () => void) {
     return () => {
       window.removeEventListener("popstate", back);
       // Not once another page has opened, which has a state of its own.
-      if ((window.history.state as Record<string, unknown> | null)?.[MARK])
-        window.history.back();
+      if (marked()) window.history.back();
     };
   }, [open]);
 }

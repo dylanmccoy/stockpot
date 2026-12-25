@@ -93,7 +93,7 @@ function Body({
   change,
   unarchive,
 }: Pick<Props, "recipe" | "open" | "unarchive"> & { change: PictureChange }) {
-  const { now, choice, busy, problem, changed, archived, gone, unread } =
+  const { now, choice, sending, problem, changed, archived, gone, unread } =
     change;
   const online = useOnline();
   const box = useRef<HTMLDivElement>(null);
@@ -183,7 +183,13 @@ function Body({
       ) : (
         now && <Start recipeId={recipe.id} {...{ now, change, blocked }} />
       )}
-      {busy && !choice && <p role="status">Removing the picture…</p>}
+      {sending && !choice && (
+        <p role="status">
+          {sending === "removal"
+            ? "Removing the picture…"
+            : `Your ${sending} from before is still being saved…`}
+        </p>
+      )}
       {problem && !choice && <Problem>{problem}</Problem>}
     </div>
   );
@@ -276,8 +282,8 @@ function Start({
         {kind && (
           <Button
             look="danger"
-            disabled={blocked}
-            busy={change.busy && "Removing…"}
+            disabled={off}
+            busy={change.sending === "removal" && "Removing…"}
             onClick={() => change.remove()}
           >
             {kind === "photo" ? "Remove photo" : "Remove drawing"}

@@ -69,15 +69,12 @@ type Props = {
  * Everything that “Change picture” knows and sends. It lives as long as the recipe page and not only
  * as long as the sheet, so that a save still ends in a message after the sheet was closed.
  */
-export function usePictureChange({
-  recipe,
-  open,
-  onClose,
-  onSaved,
-  onChanged,
-  onReload,
-}: Props) {
+export function usePictureChange(props: Props) {
+  const { recipe, open, onClose } = props;
   const { id } = recipe;
+  // A reply is for the page as it is by then, not as it was at the press.
+  const page = useRef(props);
+  page.current = props;
   const { read, upload, write, run, busy } = usePanelRequest();
   const [now, setNow] = useState<Now | null>(null);
   /** Why `now` is not known. */
@@ -95,6 +92,8 @@ export function usePictureChange({
   const [problem, setProblem] = useState("");
   const [refusedFile, setRefusedFile] = useState("");
   const [openingFile, setOpeningFile] = useState(false);
+  /** What is on its way, also from before the sheet was opened again. */
+  const [sending, setSending] = useState<What | null>(null);
   const [unanswered, setUnanswered] = useState<What | null>(null);
   const [asking, setAsking] = useState<"close" | "back" | "remove" | null>(
     null,
@@ -102,8 +101,6 @@ export function usePictureChange({
 
   /** Counts the times it was opened. A reply for an earlier one says its outcome in a message. */
   const visit = useRef(0);
-  const isOpen = useRef(open);
-  isOpen.current = open;
   const files = useRef(0);
   const photo = useRef<Cropped["photo"] | null>(null);
   /** The crop as it was sent, so that a repeat after a lost reply has the same key and bytes. */
@@ -179,7 +176,7 @@ export function usePictureChange({
   function discard() {
     keep(() => null);
     files.current++;
-    if (unanswered) onChanged();
+    if (unanswered) page.current.onChanged();
   }
   function close() {
     discard();
@@ -242,8 +239,9 @@ export function usePictureChange({
   const send = (what: What, request: () => Promise<Picture | null>) =>
     run(async () => {
       const mine = visit.current;
-      const inSheet = () => isOpen.current && mine === visit.current;
+      const inSheet = () => page.current.open && mine === visit.current;
       const { done, not, maybe, again } = WORDS[what];
+      setSending(what);
       const photoWent = now?.picture.kind === "photo";
       setProblem("");
       try {
@@ -251,13 +249,13 @@ export function usePictureChange({
         if (!reply) return;
         sent.current = null;
         keep(() => null);
-        onSaved(reply, inSheet());
+        page.current.onSaved(reply, inSheet());
         say(done || (photoWent ? "Photo removed" : "Drawing removed"));
         if (inSheet()) {
           setUnanswered(null);
           setAsking(null);
-          onClose();
-        } else if (isOpen.current) void start();
+          page.current.onClose();
+        } else if (page.current.open) void start();
       } catch (e) {
         if (e instanceof RequestError && e.status === 401) throw e;
         if (e instanceof PhotoRefusal) return setProblem(e.message);
@@ -270,24 +268,26 @@ export function usePictureChange({
             setProblem(maybe + " " + again);
           } else {
             say(maybe);
-            onChanged();
+            page.current.onChanged();
+            if (page.current.open) void load();
           }
           return;
         }
         if (!inSheet()) {
           say(`${not} ${sentence(errorText(e))}`);
-          onChanged();
+          page.current.onChanged();
+          if (page.current.open) void load();
           return;
         }
         setUnanswered(null);
         setAsking(null);
         if (why?.stale) {
           setChanged(what);
-          onChanged();
+          page.current.onChanged();
           await load();
         } else if (why?.code === "recipe_archived") {
-          setArchivedAt(recipe);
-          onReload();
+          setArchivedAt(page.current.recipe);
+          page.current.onReload();
         } else if ([404, 410].includes((e as RequestError).status))
           setGone(true);
         else setProblem(`${not} ${sentence(errorText(e))}`);
@@ -351,6 +351,7 @@ export function usePictureChange({
     save,
     remove,
     busy,
+    sending: busy ? sending : null,
     unanswered: !!unanswered,
     problem,
     /** The picture is another one than when this started, and what that got in the way of. */
