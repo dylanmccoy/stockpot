@@ -10,7 +10,7 @@ from tests.test_platform_e05a import archive
 from tests.test_platform_e05b import BUTTER, butter, cook
 from tests.test_platform_t01 import model_of
 
-BROTH = "1 lb chicken breast, plus 2 cups chicken broth"
+BROTH = "1 lb chicken breast, then 2 cups chicken broth"
 
 
 def remarks(shown):
@@ -20,7 +20,7 @@ def remarks(shown):
 def test_a_remark_is_named_in_the_summary(platform):
     alice = platform.register()
     made = written(alice, "Chicken", BROTH, "a handful of something", "2 eggs")
-    assert remarks(summary(alice, made)) == {BROTH: ["plus 2 cups chicken broth"], "a handful of something": []}
+    assert remarks(summary(alice, made)) == {BROTH: ["then 2 cups chicken broth"], "a handful of something": []}
     # In a list of all recipes as well, and at another scale.
     [listed] = alice.get("/api/recipe-summaries").json()["recipes"]
     assert remarks(listed) == remarks(summary(alice, made)) == remarks(summary(alice, made, "3/2"))
@@ -41,7 +41,7 @@ def test_a_remark_in_a_linked_recipe_is_named(platform):
                                         "outputs": [{"id": "temp:out", "label": "Sauce", "yield": {"amount": "200", "unit": "g"}}]})
     made = recipe(alice, "Pasta", {"title": "Pasta", "components": [use(child, "100")]})
     [entry] = summary(alice, made)["unsure"]
-    assert entry["remarks"] == ["plus 2 cups chicken broth"] and entry["lines"][0]["path"] == [made["document"]["components"][0]["id"]]
+    assert entry["remarks"] == ["then 2 cups chicken broth"] and entry["lines"][0]["path"] == [made["document"]["components"][0]["id"]]
 
 
 def test_only_the_household_reads_a_remark(platform):

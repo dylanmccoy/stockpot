@@ -70,9 +70,8 @@ def test_words_that_may_make_another_food_stay_in_its_name(line, food):
 
 
 @pytest.mark.parametrize("line,food,amount,left", [
-    ("2 celery stalks", "food:celery", None, ["2 celery stalks"]),
-    ("2 celery ribs, chopped", "food:celery", None, ["2 celery ribs"]),
-    ("2 rosemary sprigs", "food:fresh-rosemary", None, ["2 rosemary sprigs"]),
+    ("2 celery stalks", "food:celery", "2", []), ("2 celery ribs, chopped", "food:celery", "2", []),
+    ("2 rosemary sprigs", "food:fresh-rosemary", "2", []),
     ("4 basil leaves", "food:fresh-basil", None, ["4 basil leaves"]),
     ("2 salmon fillets", "food:salmon", None, ["2 salmon fillets"]),
     ("2 stalks celery", "food:celery", "2", []), ("1 cup basil leaves", "food:fresh-basil", "1", []),

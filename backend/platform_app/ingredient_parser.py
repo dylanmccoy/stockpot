@@ -147,7 +147,7 @@ EITHER_WAY = re.compile(rf"(?<!\S)(?:{_WAY}\s+or\s+{_WAY}|(?P<size>{_SIZE}\s+or\
 EITHER_WAY_AFTER = re.compile(rf"(?<=,)\s*{_WAY}\s+or\s+{_WAY}\s*(?=,|$)", re.I)
 HELD = "\0"  # Stands for each space of such a phrase, so that it is one word and nothing splits it.
 # "9-inch pie crust": how long or thick a food is, never how many. Two measures may say the same, as in "5cm/2in piece".
-_LENGTH = rf"{NUMBER}(?:\s*(?:{DASH}|to\b)\s*{NUMBER})?[\s-]*(?:inch(?:es)?(?!\w)|in(?!\w)\.?|cm(?!\w)|mm(?!\w)|\"|”|″)"
+_LENGTH = rf"{NUMBER}(?:\s*(?:{DASH}|to\b)\s*{NUMBER})?[\s-]*(?:inch(?:es)?(?!\w)|in(?!\w|-(?!thick|long|wide|square|round|diameter|cube|piece|slice))\.?|cm(?!\w)|mm(?!\w)|\"|”|″)"
 _LONG = rf"{_LENGTH}(?:\s*/\s*{_LENGTH})?(?:[\s-]*(?:thick|long|wide|square|round|diameter)(?!\w))?"
 _CUTS = r"(?:chunks|cubes|fingers|knobs|lengths|pieces|rounds|slabs|slices|sprigs|squares|stalks|sticks|strips|wedges|branch|chunk|cube|length|section|square)"
 _LENGTH_AND_CUT = rf"(?:about\s+)?{_LONG}(?:[\s-]+(?:thick\s+)?{_CUTS}(?!\w))?"
@@ -345,9 +345,9 @@ def _or_so(parts):
         part.split(",")[0].strip().casefold() in {*WORDS, "so", "more"} for part in parts)
 
 
-def _measured_food(choice):
+def _measured_food(choice, length=None):
     """Whether this part of a line states an amount and a whole food of its own. "2 slices" and "2 tbsp juice" do not."""
-    return bool(choice and choice.amount.kind == "measured" and choice.food[0].isalpha() and names_food(choice.food)
+    return bool(choice and (length or choice.amount.kind == "measured") and choice.food[0].isalpha() and names_food(choice.food)
                 and not re.search(r"\d|\b(?:per|apiece|reserved)\b", choice.food, re.I) and choice.food.casefold() not in NOT_BY_ITSELF)
 
 
@@ -364,11 +364,12 @@ def _each_measured(text):
         # What follows a comma is read by the caller. With a number, it may divide the first food,
         # as in "2 lemons, 1 juiced and 1 cut into wedges".
         named, *rest = part.split(",")
+        length, named = _without_length(named)
         try:
             choice = _choice(named)
         except PartRead:
             return None
-        if not _measured_food(choice) or any(ANOTHER.search(segment) for segment in rest):
+        if not _measured_food(choice, length) or length and re.fullmatch(_CUTS, choice.food, re.I) or any(ANOTHER.search(segment) for segment in rest):
             return None
     return parts
 
@@ -553,7 +554,7 @@ def _choice(text) -> Choice | None:
     short = word in SHORT and len(tokens) > 1 and re.match(r"of$|[^\W\d]{3}", tokens[1], re.I)
     if amount and amount.kind == "measured" and not amount.unit and (word in UNITS or short):
         original_unit = tokens.pop(0).rstrip(".")
-        unit = LINE_UNITS[word]
+        unit = UNITS.get(word) or SHORT[word]
         amount.unit = unit
         if original_unit != unit:
             amount.source_unit = original_unit

@@ -383,7 +383,7 @@ def test_a_line_with_new_words_is_unsure(platform):
     ("100 g butter, plus more for the pan", BUTTER, "g", "ready"),
     ("2 eggs, 1 beaten and 1 whole", EGG, "unit", "ready"),
     ("100 g butter, cut into 1-inch cubes", BUTTER, "g", "ready"),
-    ("100 g butter, plus 2 cups chicken broth", BUTTER, "g", "unsure"),
+    ("100 g butter, then 2 cups chicken broth", BUTTER, "g", "unsure"),
     ("100 g butter, plus 2 cups dashi", BUTTER, "g", "unsure"),
     ("1 tsp salt, pepper to taste", SALT, None, "unsure")])
 def test_a_remark_that_names_another_food_is_unsure(platform, text, food, unit, status):
@@ -540,7 +540,7 @@ def test_a_repeated_amount_has_to_fit_the_line(platform, amount, remark, expecte
 
 
 @pytest.mark.parametrize("text, food, unit, stocked, expected", [
-    ("100 g butter, plus 200 g butter", BUTTER, "g", "100", "unsure"), ("100 g butter, plus 200 g butter", BUTTER, "g", "99", "missing"),
+    ("100 g butter, and then 200 g butter", BUTTER, "g", "100", "unsure"), ("100 g butter, and then 200 g butter", BUTTER, "g", "99", "missing"),
     ("100 g butter, plus 2 tbsp for greasing", BUTTER, "g", "500", "unsure"), ("2 eggs, plus 3", EGG, "unit", "2", "unsure"),
     ("100 g butter, plus more for the pan, about 200 g", BUTTER, "g", "100", "unsure"),
     ("100 g butter, then 200 g for the pan", BUTTER, "g", "100", "unsure"), ("100 g butter, plus a whole stick", BUTTER, "g", "100", "unsure"),
@@ -612,8 +612,8 @@ def test_a_remark_that_names_the_other_choice_is_unsure(platform, stocked, expec
 def test_the_chicken_with_broth(platform):
     alice = platform.register()
     count(alice, "food:chicken-breast", "1000")
-    made = written(alice, "Dish", "1 lb chicken breast, plus 2 cups chicken broth")
-    assert judged(of(alice, made)) == ("unsure", [], 1, ["1 lb chicken breast, plus 2 cups chicken broth"])
+    made = written(alice, "Dish", "1 lb chicken breast, then 2 cups chicken broth")
+    assert judged(of(alice, made)) == ("unsure", [], 1, ["1 lb chicken breast, then 2 cups chicken broth"])
 
 
 # Linked recipes

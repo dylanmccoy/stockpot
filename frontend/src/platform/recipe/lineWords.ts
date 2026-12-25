@@ -41,6 +41,9 @@ const saysAmount = (text: string) =>
     ([, thing]) => !thing || !!unitNamed(thing),
   );
 
+/** What follows a number that is a length, as in “9-inch pie crust”. */
+const LENGTH =
+  /^\s*-?\s*(?:["″”]|(?:inch(?:es)?|[cm]m|centimet(?:er|re)s?)\b)/i;
 /** An amount that the words should hold, and what it is now. */
 type Expected = { amount: Amount; factor: Exact; must: boolean };
 type Change = { from: number; to: number; text: string };
@@ -78,6 +81,8 @@ function changes(text: string, expected: Expected[]): Change[] | null {
         ends.every((end, n) => same(numbers[i + n].value, end)) &&
         (first === last || JOINS.test(text.slice(first.end, last.start)));
       if (!fits || taken.has(first) || taken.has(last)) return [];
+      // “1-inch piece ginger” is one piece, and the 1 in it is a length.
+      if (LENGTH.test(text.slice(last.end))) return [];
       const unit = amount.unit && amount.unit !== "unit" ? amount.unit : null;
       const says =
         !!unit &&
@@ -136,8 +141,6 @@ function around(text: string, { start, unitEnd }: Found): [number, number] {
     : [start, unitEnd];
 }
 
-const LENGTH =
-  /^\s*-?\s*(?:["″”]|(?:inch(?:es)?|[cm]m|centimet(?:er|re)s?)\b)/i;
 /** The server read the size of one piece as how many there are, as in “9-inch pie crust”. */
 function readsSize(text: string, { amount }: Choice) {
   if (amount.unit && amount.unit !== "unit") return false;

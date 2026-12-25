@@ -228,6 +228,15 @@ export function reread(
   const shape = ({ requirements }: Interpretation) =>
     requirements.map(({ choices }) => choices.length).join();
   if (shape(hand) !== shape(old) || shape(now) !== shape(old)) return stuck;
+  // The app may have read this amount itself, by rules that it no longer has. Nobody can tell, so a cook looks.
+  const rules = (each: Interpretation) => each.parser_version?.split("+")[0];
+  const otherAmount = hand.requirements.some((need, r) =>
+    need.choices.some(
+      (each, c) =>
+        !same(asked(each).amount, old.requirements[r].choices[c].amount),
+    ),
+  );
+  if (rules(hand) && rules(hand) !== rules(old) && otherAmount) return stuck;
   const lost: string[] = [];
   /** One value that is a group by itself. */
   function pick<T>(mine: T, before: T, after: T, words: () => string[]) {

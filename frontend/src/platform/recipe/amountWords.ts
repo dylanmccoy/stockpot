@@ -25,7 +25,15 @@ const COUNTED: Array<[one: string, many: string]> = [
   ...["head", "jar", "knob", "package", "sprig", "stalk", "stick"],
   ...["wineglass", "box", "bunch", "pinch", "dash", "splash"],
   ...["bottle", "packet", "piece", "drop", "glug", "dollop", "tin"],
-].map((one) => [one, one + (/(s|x|ch|sh)$/.test(one) ? "es" : "s")]);
+  ...["branch", "carton", "container", "dessertspoon", "ear", "envelope"],
+  ...["leaf", "loaf", "pod", "punnet", "rasher", "rib", "sachet", "scoop"],
+  ...["sheet", "stem", "strip", "tub"],
+].map((one) => [
+  one,
+  /f$/.test(one)
+    ? one.slice(0, -1) + "ves"
+    : one + (/(s|x|ch|sh)$/.test(one) ? "es" : "s"),
+]);
 const SHORT: Record<string, string> = {
   ...{ tsp: "tsp", tsps: "tsp", tbsp: "tbsp", tbsps: "tbsp", tbs: "tbsp" },
   ...{ g: "g", kg: "kg", mg: "mg", ml: "ml", l: "l" },
