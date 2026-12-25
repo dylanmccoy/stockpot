@@ -20,6 +20,7 @@ import {
 } from "./fixtures";
 import { fromMenu, recipeLoaded, settingsLoaded } from "./loaded";
 import { expectNoSideways, expectReadable, expectTouchable } from "./looks";
+import { details, inStock, openShopping, said, tick, typed } from "./shopping";
 
 // Cooking as a cook in chef mode meets it. The curry serves 4, and its step 4 is “Add the remaining
 // 1 tbsp oil and cook the onion until soft, about 8 minutes.”
@@ -543,6 +544,48 @@ test.describe("on a phone", () => {
     }).toPass();
     expect(made).toHaveLength(3);
   });
+
+  for (const large of [false, true])
+    test(`beside the shopping list${large ? " with 200% text" : ""}`, async ({
+      page,
+    }) => {
+      await busyStove(page);
+      await typed(page, "3 lemons", "2 limes", "1 mango");
+      await openShopping(page, tap);
+      if (large)
+        await page.evaluate(() =>
+          document.documentElement.style.setProperty("font-size", "200%"),
+        );
+      await expect(rows(page)).toHaveCount(3);
+      const menu = page.getByRole("navigation", { name: "Pages" });
+      await expect(menu).toContainText("3");
+      const box = async (part: Locator) => (await part.boundingBox())!;
+      /** Each stands wholly below the one before it, once nothing moves. */
+      const inOrder = (...parts: Locator[]) =>
+        expect(async () => {
+          let end = 0;
+          for (const part of parts) {
+            const { y, height } = await box(part);
+            expect(y).toBeGreaterThanOrEqual(end - 1);
+            end = y + height;
+          }
+          expect(end).toBeLessThanOrEqual(SCREENS.phone.height + 1);
+        }).toPass();
+      await tap(tick(page, "3 lemons"));
+      await inOrder(inStock(page), bar(page), menu);
+      await tap(tick(page, "2 limes"));
+      await tap(inStock(page));
+      const message = said(page, "Bought 2 things");
+      await expect(message).toBeVisible();
+      await inOrder(message, bar(page), menu);
+      // A sheet is at the bottom too, so the message goes to the top and stays off the timers.
+      await tap(details(page, "1 mango"));
+      await expect(page.locator("[data-sheet]")).toBeVisible();
+      await expect(async () => {
+        expect((await box(message)).y).toBeLessThan(20);
+      }).toPass();
+      await inOrder(message, bar(page), menu);
+    });
 
   test("by touch", async ({ page }) => journey(page, tap));
 });
