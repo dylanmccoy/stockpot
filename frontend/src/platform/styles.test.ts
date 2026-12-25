@@ -225,14 +225,13 @@ const OLD_COLORS = [
   "MealRecord.css 1",
   "MealReference.css 2",
   "MealTotals.css 2",
-  "QualificationReport.css 5",
   "RecipePrintSheet.css 6",
   "SpanReviewPanel.css 1",
   "StoredPicture.css 4",
   "TaskActions.css 1",
   "Timeline.css 1",
   "TrainingExport.css 1",
-  "platform.css 16",
+  "platform.css 15",
 ];
 
 it("the list of old files is exact and sorted", () => {
@@ -247,10 +246,13 @@ const NEW_PANELS = [
   "Catalog",
   "ChoicePicker",
   "DinnerTime",
+  "EvaluationPanel",
   "FoodMerge",
   "FoodMergeUndo",
   "FoodSplit",
   "PreferencesPanel",
+  "QualificationReport",
+  "QueuedRun",
   "SignIn",
   "foodMergeEffects",
 ];

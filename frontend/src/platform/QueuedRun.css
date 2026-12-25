@@ -1,5 +1,0 @@
-/* Prompts and answers are long single lines. */
-.queued-case pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}

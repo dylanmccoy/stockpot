@@ -8,6 +8,7 @@ import {
 import { QualificationReport } from "./QualificationReport";
 import {
   awaitingCancel,
+  CaseRow,
   LiveRunForm,
   QueuedRunDetails,
   ran,
@@ -22,8 +23,14 @@ import { BundleImport } from "./BundleImport";
 import { BundlePanel } from "./BundlePanel";
 import { ChallengePanel } from "./ChallengePanel";
 import { datasetName, namespaceName, useNamespaces } from "./namespaces";
+import { Button } from "./parts/Button";
+import { Card, CardButton } from "./parts/Card";
+import { Select } from "./parts/Field";
+import { More } from "./parts/More";
+import { Problem, Section } from "./parts/Section";
+import { Empty, Failed, Loading } from "./parts/States";
 import { TrainingExport } from "./TrainingExport";
-import { errorText, usePanelRequest } from "./usePanelRequest";
+import { errorText, isFinal, usePanelRequest } from "./usePanelRequest";
 import { usePoll } from "./usePoll";
 
 type State = "pending" | "running" | "complete" | "failed" | "cancelled";
@@ -173,8 +180,8 @@ function Evidence({ checks }: { checks: Checks }) {
 function CaseSideDetails({ label, side }: { label: string; side: CaseSide }) {
   return (
     <>
-      <h6>{label}</h6>
-      <ul>
+      <h6 className="text-base font-semibold">{label}</h6>
+      <ul className="grid gap-1">
         <li>{casePassed(side)}</li>
         <li>Error: {side.error ?? "None"}</li>
         <li>
@@ -214,24 +221,27 @@ function ComparisonView({ comparison }: { comparison: Comparison }) {
           passes={comparison.passes_compared ?? 1}
         />
       )}
-      <ul>
+      <ul className="grid gap-3">
         {comparison.cases.map((item) => (
-          <li
+          <CaseRow
             key={item.id}
-            aria-label={"Comparison of " + item.id}
-            className={item.changed ? "evaluation-changed" : undefined}
+            name={"Comparison of " + item.id}
+            changed={item.changed}
+            title={
+              <>
+                <strong className="font-bold">{item.id}</strong> · {item.split}{" "}
+                · {item.changed ? "Changed" : "Unchanged"}
+                {(comparison.passes_compared ?? 1) > 1 &&
+                  `, shown for pass ${item.repetition}`}
+              </>
+            }
           >
-            <strong>{item.id}</strong> · {item.split} ·{" "}
-            {item.changed ? "Changed" : "Unchanged"}
-            {(comparison.passes_compared ?? 1) > 1 &&
-              `, shown for pass ${item.repetition}`}
             <p>
               Earlier: {casePassed(item.prior)} · Opened:{" "}
               {casePassed(item.current)}
             </p>
-            <details open={item.changed}>
-              <summary>Compare {item.id}</summary>
-              <ul>
+            <More title={"Compare " + item.id} open={item.changed}>
+              <ul className="grid gap-1">
                 {metrics.map(([name, label]) => (
                   <li key={name}>
                     {label}:{" "}
@@ -246,17 +256,17 @@ function ComparisonView({ comparison }: { comparison: Comparison }) {
               {item.current && (
                 <CaseSideDetails label="Opened run" side={item.current} />
               )}
-            </details>
-          </li>
+            </More>
+          </CaseRow>
         ))}
       </ul>
-      <h5>By split</h5>
+      <h5 className="text-base font-semibold">By split</h5>
       <p>Counts are summed over cases. Percentages are the mean per case.</p>
-      <ul>
+      <ul className="grid gap-3">
         {Object.entries(comparison.splits).map(([split, sides]) => (
           <li key={split} aria-label={"Split " + split}>
-            <strong>{split}</strong>
-            <ul>
+            <strong className="font-bold">{split}</strong>
+            <ul className="grid gap-1">
               {metrics.map(([name, label]) => (
                 <li key={name}>
                   {label}: {splitValue(sides.prior[name])} →{" "}
@@ -302,7 +312,7 @@ function ProvenanceView({
   return (
     <>
       <p>Passes compared: {passes}</p>
-      <ul>
+      <ul className="grid gap-1">
         {rows.map(([label, read]) => (
           <li key={label}>
             {label}: Earlier: {read(prior)} · Opened: {read(current)}
@@ -336,11 +346,10 @@ function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
           they were verified. Stockpot has not checked that.
         </p>
       )}
-      {run.error && <p role="alert">{run.error.message}</p>}
+      {run.error && <Problem>{run.error.message}</Problem>}
       {children}
-      <details>
-        <summary>Frozen manifest and versions</summary>
-        <ul>
+      <More title="Frozen manifest and versions">
+        <ul className="grid gap-1">
           <li>Dataset: {manifest.dataset_version}</li>
           <li>Manifest hash: {manifest.manifest_sha256}</li>
           {Object.entries(manifest.versions).map(([name, version]) => (
@@ -350,17 +359,19 @@ function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
           ))}
           {run.report && <li>code: {run.report.code_version}</li>}
         </ul>
-        <h5>Input hashes</h5>
-        <ul>
+        <h5 className="text-base font-semibold">Input hashes</h5>
+        <ul className="grid gap-1">
           {manifest.inputs.map((input) => (
             <li key={input.id}>
               {input.id}: {input.input_sha256}
             </li>
           ))}
         </ul>
-      </details>
-      <h4>Excluded cases ({manifest.exclusions.length})</h4>
-      <ul>
+      </More>
+      <h4 className="text-lg font-bold">
+        Excluded cases ({manifest.exclusions.length})
+      </h4>
+      <ul className="grid gap-1">
         {manifest.exclusions.map((item) => (
           <li key={item.id}>
             {item.id} · {item.split} · {item.reason.replace(/_/g, " ")}
@@ -369,15 +380,24 @@ function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
       </ul>
       {run.report && (
         <>
-          <h4>Eligible cases ({run.report.cases.length})</h4>
-          <ul>
+          <h4 className="text-lg font-bold">
+            Eligible cases ({run.report.cases.length})
+          </h4>
+          <ul className="grid gap-3">
             {run.report.cases.map((item) => (
-              <li key={item.id} aria-label={"Case " + item.id}>
-                <strong>{item.id}</strong> · {item.split} ·{" "}
-                {item.score.passed ? "Passed" : "Not passed"}
-                <details>
-                  <summary>Results for {item.id}</summary>
-                  <ul>
+              <CaseRow
+                key={item.id}
+                name={"Case " + item.id}
+                changed={false}
+                title={
+                  <>
+                    <strong className="font-bold">{item.id}</strong> ·{" "}
+                    {item.split} · {item.score.passed ? "Passed" : "Not passed"}
+                  </>
+                }
+              >
+                <More title={"Results for " + item.id}>
+                  <ul className="grid gap-1">
                     <li>Error: {item.error ?? "None"}</li>
                     <li>Time: {item.elapsed_ms} ms</li>
                     {metrics.map(([name, label]) => {
@@ -396,8 +416,8 @@ function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
                     })}
                     <Evidence checks={item.checks} />
                   </ul>
-                </details>
-              </li>
+                </More>
+              </CaseRow>
             ))}
           </ul>
         </>
@@ -406,19 +426,36 @@ function RunDetails({ run, children }: { run: Run; children?: ReactNode }) {
   );
 }
 
-export function EvaluationPanel({ onClose }: { onClose: () => void }) {
+const MAY_HAVE_STARTED =
+  " If it started anyway, “Refresh runs” shows it. Starting it again makes no second run.";
+
+/** What a message is about. It shows there. */
+type Place = "offline" | "live" | "runs" | "run";
+
+/**
+ * The saved runs, with the forms that start one. With `comparing` it holds only the comparison of
+ * two models, already open, and the run opened from it.
+ */
+export function EvaluationPanel({
+  onClose,
+  comparing = false,
+}: {
+  onClose?: () => void;
+  comparing?: boolean;
+}) {
   const [listing, setListing] = useState<Listing | null>(null);
   const [manifest, setManifest] = useState("");
   const [baseline, setBaseline] = useState("");
   const [run, setRun] = useState<Run | null>(null);
   const [prior, setPrior] = useState("");
   const { read, error, setError } = usePanelRequest();
+  const [place, setPlace] = useState<Place>("runs");
   const imported = useNamespaces();
   // These may overlap, so each has its own lock. They share the one message above.
   const offlineStart = usePanelRequest();
   const liveStart = usePanelRequest();
   const decision = usePanelRequest();
-  const [comparingModels, setComparingModels] = useState(false);
+  const [comparingModels, setComparingModels] = useState(comparing);
   const stateLine = useRef<HTMLHeadingElement>(null);
   // The run a report led to. It is opened far below, so focus follows once it is shown.
   const followed = useRef("");
@@ -436,7 +473,10 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
   const latestList = useRef(0);
 
   const fail = useCallback(
-    (e: unknown, context: string) => setError(`${context} ${errorText(e)}`),
+    (e: unknown, context: string, about: Place, more = "") => {
+      setPlace(about);
+      setError(`${context} ${errorText(e)}${more}`);
+    },
     [setError],
   );
 
@@ -452,7 +492,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
       setBaseline((chosen) => chosen || result.baselines[0] || "");
     } catch (e) {
       if (ticket === latestList.current)
-        fail(e, "The saved runs could not be loaded.");
+        fail(e, "The saved runs could not be loaded.", "runs");
     }
     return true;
   }, [fail, read]);
@@ -482,6 +522,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
           compareTo
             ? "The runs could not be compared."
             : "The run could not be opened.",
+          compareTo ? "run" : "runs",
         );
       }
     }
@@ -525,6 +566,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
     path: string,
     body: object,
     context: string,
+    about: Place,
   ) =>
     once(async () => {
       const chosen = ++choice.current;
@@ -533,7 +575,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
         const started = await write<{ run_id: string }>(path, "POST", body);
         if (started) await openStarted(started.run_id, chosen);
       } catch (e) {
-        fail(e, context);
+        fail(e, context, about, isFinal(e) ? "" : MAY_HAVE_STARTED);
       }
     });
 
@@ -544,7 +586,7 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
   ) =>
     decision.run(async () => {
       setError("");
-      const sent = await send().catch((e) => fail(e, context));
+      const sent = await send().catch((e) => fail(e, context, "run"));
       // Also after a refusal, because the run may have moved on.
       if (sent === null || !(await load())) return;
       const last = requested.current;
@@ -581,138 +623,173 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
             ? "Choose an earlier run."
             : "";
 
+  const problem = (about: Place) =>
+    error && place === about && <Problem>{error}</Problem>;
+
+  const refresh = (
+    <>
+      <Button
+        onClick={() => {
+          setError("");
+          void load();
+          void imported.reload();
+          // Repeat the last open or comparison, even one still loading.
+          const last = requested.current;
+          if (last) void show(last.runId, last.compareTo);
+        }}
+      >
+        Refresh runs
+      </Button>
+      {problem("runs")}
+      {listing?.runs.length === 0 && (
+        <div className="w-full">
+          <Empty title="No runs saved." />
+        </div>
+      )}
+    </>
+  );
+
   return (
-    <section aria-label="Evaluation runs">
-      <h2>Evaluation runs</h2>
-      <button type="button" onClick={onClose}>
-        Back to library
-      </button>
-      <p>
-        Offline replay of synthetic fixtures or imported cases. The results
-        measure those cases, not household accuracy.
-      </p>
-      <BundlePanel />
-      <BundleImport imported={imported} />
-      <TrainingExport />
-      <ChallengePanel />
-      {error && <p role="alert">{error}</p>}
+    <section
+      data-ui
+      aria-label={comparing ? "Compare two models" : "Evaluation runs"}
+      className="grid gap-4 wrap-anywhere"
+    >
+      {!comparing && (
+        <>
+          <p className="max-w-text">
+            Offline replay of synthetic fixtures or imported cases. The results
+            measure those cases, not household accuracy.
+          </p>
+          <Button className="justify-self-start" onClick={onClose}>
+            Back to library
+          </Button>
+        </>
+      )}
       {!listing ? (
         error ? (
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              void load();
-            }}
-          >
-            Retry loading runs
-          </button>
+          <Failed title={error}>
+            <Button
+              onClick={() => {
+                setError("");
+                void load();
+              }}
+            >
+              Retry loading runs
+            </Button>
+          </Failed>
         ) : (
-          <p>Loading runs…</p>
+          <Loading words="Loading runs…" />
         )
       ) : (
         <>
-          <label>
-            Manifest
-            <select
-              value={manifest}
-              onChange={(e) => setManifest(e.target.value)}
-            >
-              {listing.manifest_ids.map((id) => (
-                <option key={id}>{id}</option>
-              ))}
-              {imported.items.map((item) => (
-                <option key={item.namespace_id} value={item.namespace_id}>
-                  Imported {namespaceName(item)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Baseline
-            <select
-              value={baseline}
-              onChange={(e) => setBaseline(e.target.value)}
-            >
-              {listing.baselines.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
-            disabled={inProgress}
-            onClick={() =>
-              void begin(
-                offlineStart,
-                "/evaluation-runs",
-                { manifest_id: manifest, baseline },
-                "The run could not be started.",
-              )
-            }
-          >
-            Start run
-          </button>
-          {startBlocked && <p role="status">{startBlocked}</p>}
-          <LiveRunForm
-            manifests={listing.manifest_ids}
-            workflows={listing.workflows}
-            policies={listing.model_policies}
-            eligible={listing.eligible_cases}
-            workerAlive={listing.worker.alive}
-            starting={liveStart.busy}
-            onStart={(selection) =>
-              void begin(
-                liveStart,
-                "/evaluation-runs/live",
-                selection,
-                "The live run could not be started.",
-              )
-            }
-          />
-          <h3>Saved runs</h3>
-          <button
-            type="button"
-            onClick={() => {
-              setError("");
-              void load();
-              void imported.reload();
-              // Repeat the last open or comparison, even one still loading.
-              const last = requested.current;
-              if (last) void show(last.runId, last.compareTo);
-            }}
-          >
-            Refresh runs
-          </button>
-          {listing.runs.length === 0 && <p>No runs saved.</p>}
-          {listing.runs_truncated && (
-            <p>Showing the latest {listing.runs.length} runs.</p>
-          )}
-          <ul>
-            {listing.runs.map((item) => (
-              <li key={item.run_id}>
-                <button
-                  type="button"
-                  aria-current={item.run_id === run?.run_id || undefined}
-                  onClick={() => choose(item.run_id)}
+          {!comparing && (
+            <div className="grid items-start gap-4 md:grid-cols-2">
+              <Section title="Offline run">
+                <Select
+                  label="Manifest"
+                  className="w-full"
+                  value={manifest}
+                  onChange={(e) => setManifest(e.target.value)}
                 >
-                  Open {runName(item)}
-                </button>{" "}
-                {item.model ? `${item.model} · ` : ""}
-                {stateWords[item.state]} ·{" "}
-                {new Date(item.started_at).toLocaleString()}
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            aria-expanded={comparingModels}
-            onClick={() => setComparingModels((open) => !open)}
-          >
-            Compare two models
-          </button>
+                  {listing.manifest_ids.map((id) => (
+                    <option key={id}>{id}</option>
+                  ))}
+                  {imported.items.map((item) => (
+                    <option key={item.namespace_id} value={item.namespace_id}>
+                      Imported {namespaceName(item)}
+                    </option>
+                  ))}
+                </Select>
+                <Select
+                  label="Baseline"
+                  className="w-full"
+                  value={baseline}
+                  onChange={(e) => setBaseline(e.target.value)}
+                >
+                  {listing.baselines.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </Select>
+                <Button
+                  look="main"
+                  disabled={inProgress}
+                  onClick={() =>
+                    void begin(
+                      offlineStart,
+                      "/evaluation-runs",
+                      { manifest_id: manifest, baseline },
+                      "The run could not be started.",
+                      "offline",
+                    )
+                  }
+                >
+                  Start run
+                </Button>
+                {startBlocked && <p role="status">{startBlocked}</p>}
+                {problem("offline")}
+              </Section>
+              <LiveRunForm
+                manifests={listing.manifest_ids}
+                workflows={listing.workflows}
+                policies={listing.model_policies}
+                eligible={listing.eligible_cases}
+                workerAlive={listing.worker.alive}
+                starting={liveStart.busy}
+                problem={problem("live")}
+                onStart={(selection) =>
+                  void begin(
+                    liveStart,
+                    "/evaluation-runs/live",
+                    selection,
+                    "The live run could not be started.",
+                    "live",
+                  )
+                }
+              />
+            </div>
+          )}
+          {comparing ? (
+            <div className="grid justify-items-start gap-4">{refresh}</div>
+          ) : (
+            <Section title="Saved runs">
+              {refresh}
+              {listing.runs_truncated && (
+                <p>Showing the latest {listing.runs.length} runs.</p>
+              )}
+              <ul className="grid w-full gap-2 md:grid-cols-2">
+                {listing.runs.map((item) => (
+                  <li key={item.run_id} className="grid">
+                    <Card opens className="p-3">
+                      <CardButton
+                        aria-current={item.run_id === run?.run_id || undefined}
+                        onClick={() => choose(item.run_id)}
+                      >
+                        Open {runName(item)}
+                      </CardButton>
+                      <p>
+                        {item.model ? `${item.model} · ` : ""}
+                        {stateWords[item.state]} ·{" "}
+                        {new Date(item.started_at).toLocaleString()}
+                      </p>
+                    </Card>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+          {!comparing && (
+            <Button
+              className="justify-self-start"
+              aria-expanded={comparingModels}
+              onClick={() => setComparingModels((open) => !open)}
+            >
+              Compare two models
+            </Button>
+          )}
           {comparingModels && (
             <QualificationReport
+              title={comparing ? "Two sets of runs" : "Compare two models"}
               runs={listing.runs
                 .filter((item) => item.kind === "queued")
                 .map((item) => ({
@@ -728,12 +805,17 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
           )}
           {run && (
             <section aria-label="Opened run">
-              <h3 ref={stateLine} tabIndex={-1}>
-                {runName(run)}
-              </h3>
-              <label>
-                Compare with
-                <select
+              <Card className="grid gap-4 p-4 md:p-5">
+                <h3
+                  ref={stateLine}
+                  tabIndex={-1}
+                  className="text-xl leading-snug font-bold"
+                >
+                  {runName(run)}
+                </h3>
+                {problem("run")}
+                <Select
+                  label="Compare with"
                   aria-label={"Compare with, for " + runName(run)}
                   value={prior}
                   disabled={run.state !== "complete" || earlier.length === 0}
@@ -745,59 +827,71 @@ export function EvaluationPanel({ onClose }: { onClose: () => void }) {
                       {runName(item)}
                     </option>
                   ))}
-                </select>
-              </label>
-              <button
-                type="button"
-                aria-label={"Compare runs for " + runName(run)}
-                disabled={compareBlocked !== ""}
-                onClick={() => choose(run.run_id, prior)}
-              >
-                Compare runs
-              </button>
-              {compareBlocked && <p>{compareBlocked}</p>}
-              {run.comparison && (
-                <section aria-label="Comparison">
-                  <h4>
-                    Changes from {run.comparison.prior_run_id.slice(0, 8)}
-                  </h4>
-                  <ComparisonView comparison={run.comparison} />
-                </section>
-              )}
-              <RunDetails run={run}>
-                {run.queued && (
-                  <QueuedRunDetails
-                    runId={run.run_id}
-                    name={runName(run)}
-                    state={run.state}
-                    queued={run.queued}
-                    workerAlive={listing.worker.alive}
-                    busy={decision.busy}
-                    onCancel={() =>
-                      void decide(
-                        run.run_id,
-                        () =>
-                          decision.write(
-                            `/evaluation-runs/${encodeURIComponent(run.run_id)}/cancel`,
-                            "POST",
-                            {},
-                          ),
-                        "The run could not be cancelled.",
-                      )
-                    }
-                    onResolve={(send) =>
-                      void decide(
-                        run.run_id,
-                        send,
-                        "The request could not be resolved.",
-                      )
-                    }
-                  />
+                </Select>
+                <Button
+                  className="justify-self-start"
+                  aria-label={"Compare runs for " + runName(run)}
+                  disabled={compareBlocked !== ""}
+                  onClick={() => choose(run.run_id, prior)}
+                >
+                  Compare runs
+                </Button>
+                {compareBlocked && <p>{compareBlocked}</p>}
+                {run.comparison && (
+                  <section
+                    aria-label="Comparison"
+                    className="grid gap-3 rounded-lg border border-line p-3"
+                  >
+                    <h4 className="text-lg font-bold">
+                      Changes from {run.comparison.prior_run_id.slice(0, 8)}
+                    </h4>
+                    <ComparisonView comparison={run.comparison} />
+                  </section>
                 )}
-              </RunDetails>
+                <RunDetails run={run}>
+                  {run.queued && (
+                    <QueuedRunDetails
+                      runId={run.run_id}
+                      name={runName(run)}
+                      state={run.state}
+                      queued={run.queued}
+                      workerAlive={listing.worker.alive}
+                      busy={decision.busy}
+                      onCancel={() =>
+                        void decide(
+                          run.run_id,
+                          () =>
+                            decision.write(
+                              `/evaluation-runs/${encodeURIComponent(run.run_id)}/cancel`,
+                              "POST",
+                              {},
+                            ),
+                          "The run could not be cancelled.",
+                        )
+                      }
+                      onResolve={(send) =>
+                        void decide(
+                          run.run_id,
+                          send,
+                          "The request could not be resolved.",
+                        )
+                      }
+                    />
+                  )}
+                </RunDetails>
+              </Card>
             </section>
           )}
         </>
+      )}
+      {!comparing && (
+        // U17B gives each of these an address of its own.
+        <div data-old className="p-3">
+          <BundlePanel />
+          <BundleImport imported={imported} />
+          <TrainingExport />
+          <ChallengePanel />
+        </div>
       )}
     </section>
   );

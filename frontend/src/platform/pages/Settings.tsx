@@ -16,6 +16,7 @@ import { useVisit } from "./visit";
 /** The technical tools that belong to no recipe. */
 const TOOLS = [
   ["Evaluation runs", "/evaluations"],
+  ["Compare two models", "/evaluations/compare"],
   ["Import YAML / JSON", "/recipes/import-text"],
 ];
 
