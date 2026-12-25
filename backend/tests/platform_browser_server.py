@@ -13,10 +13,11 @@ from threading import Event, Thread
 from PIL import Image
 import uvicorn
 
-from platform_app import import_routes, imports, queue_client
+from platform_app import conversion_suggestions, import_routes, imports, queue_client
 from platform_app.main import create_app
 from platform_app.public_url import FetchError
 from platform_app.queue_client import Provider
+from platform_app.recipes import read_recipe
 from platform_app.worker import run
 from platform_app.worker_ticks import Worker
 from tests import disputed_page
@@ -218,7 +219,20 @@ def answer(queue, job):
     complete(queue, job, {"recipes": [{name: values[name] for name in asked}]}, **extra)
 
 
+def only_when_named(start):
+    """Suggest a diagram only for an imported recipe with "Suggested" in its title.
+
+    The queue here answers at once, so a journey that opens a draft of its own would find the suggestion instead.
+    """
+    def named(connection, actor, key, recipe_id, provider):
+        title = read_recipe(connection, actor, recipe_id)["document"]["title"]
+        start(connection, actor, key, recipe_id, provider if "Suggested" in title else None)
+
+    return named
+
+
 def main():
+    conversion_suggestions.start = only_when_named(conversion_suggestions.start)
     import_routes.fetch_public = fixture_fetch
     imports.extract_cards = newer_extractor()
     queue_client.retry_delay = lambda backoff: 0.05  # The fake queue answers at once.

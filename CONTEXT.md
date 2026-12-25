@@ -113,6 +113,11 @@ the amount it needs and the child revision it last reviewed.
 Turning a recipe's written steps into linked actions for the engineering view.
 _Avoid_: conversion (unqualified)
 
+**Suggested diagram**:
+An engineering conversion that the app asked the local model for by itself after an
+import. It is shown once it has an answer.
+_Avoid_: automatic conversion
+
 **Cooking phase**:
 One part of the engineering view, holding actions that sit at the same point in
 the method, such as mixing, resting or baking.
@@ -146,8 +151,8 @@ One saved state of a recipe being imported, before it is approved.
 _Avoid_: import revision
 
 **Doubt**:
-One place in an import where a person should look before it becomes a recipe, such
-as an amount that the page and its data give differently.
+One place in an import or a suggested diagram where a person should look before
+accepting it, such as an amount that the page and its data give differently.
 _Avoid_: warning, issue, conflict
 
 **Import task**:

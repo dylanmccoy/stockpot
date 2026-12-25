@@ -14,8 +14,8 @@ from platform_app.capture import MAX_BYTES
 from platform_app.cards import extract_cards
 from platform_app.database import one, read_transaction, write_transaction
 from platform_app.lists import capped
-from platform_app import (automatic_foods, challenge_decisions, components as component_links, import_decisions, import_doubts,
-    operations, review_records)
+from platform_app import (automatic_foods, challenge_decisions, components as component_links, conversion_suggestions,
+    import_decisions, import_doubts, operations, review_records)
 from platform_app.food_uses import EDITABLE, IMMUTABLE, Use, reading
 from platform_app.observations import Choice, Observation, record
 from platform_app.refusals import refuse
@@ -329,13 +329,13 @@ def capture(engine, actor, key, raw, media_type, method, origin, *, identity=Non
             also(connection, import_id)
         current = read_import(connection, actor, import_id)
         if clear and not _pasted_before(connection, actor, import_id):
-            return save_as_recipe(connection, actor, key, current, document, read, decided="automatic")
+            return save_as_recipe(connection, actor, key, current, document, read, inference, decided="automatic")
         return current
     return operation(engine, actor, key, "import.capture", identity, action)
 
 
-def save_as_recipe(connection, actor, key, current, document, read, *, decided: Choice = "deliberate"):
-    """Make a recipe of an open import. The recipe, the decision and the observations commit together.
+def save_as_recipe(connection, actor, key, current, document, read, inference, *, decided: Choice = "deliberate"):
+    """Make a recipe of an open import. The recipe, the decision, the observations and the request for a diagram commit together.
 
     Saved recipes own fresh line identities. The reviewed draft stays as it was.
     """
@@ -346,6 +346,7 @@ def save_as_recipe(connection, actor, key, current, document, read, *, decided: 
     record(connection, key, "import.approved", Observation(
         actor_id=actor["id"], household_id=actor["household_id"], time=now(), action="import.approved",
         source=current["id"], revision=current["draft_id"], result=saved["id"], choice=decided))
+    conversion_suggestions.start(connection, actor, key, saved["id"], inference)
     return {**read_import(connection, actor, current["id"]), "unmatched_food_count": saved["unmatched_food_count"]}
 
 
@@ -365,7 +366,7 @@ def correct(connection, actor, key, current, document):
     return True
 
 
-def review(engine, actor, import_id, payload, kind):
+def review(engine, actor, import_id, payload, kind, inference=None):
     data = operations.sent(payload, import_id=import_id)
     read = automatic_foods.read_first(engine, actor, payload.operation_id, "import.approve", data, lambda connection: (
         read_import(connection, actor, import_id)["document"], None)) if kind == "approve" else None
@@ -383,7 +384,7 @@ def review(engine, actor, import_id, payload, kind):
             selected = current["evidence"].get("selected", 0)
             if conflicts and conflicts[selected].get("conflicts") and not getattr(payload, "reviewed_conflicts", False):
                 raise HTTPException(422, "Review the conflicting source evidence before approval")
-            return save_as_recipe(connection, actor, payload.operation_id, current, current["document"], read)
+            return save_as_recipe(connection, actor, payload.operation_id, current, current["document"], read, inference)
         else:
             execute(connection, "UPDATE imports SET state = 'rejected' WHERE id = :id", id=import_id)
             stop_import(connection, actor, import_id)

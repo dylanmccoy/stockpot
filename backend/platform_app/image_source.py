@@ -13,7 +13,7 @@ from fastapi import Depends, Header, HTTPException, Request
 from pydantic import Field
 from starlette.concurrency import run_in_threadpool
 
-from platform_app import automatic_foods, import_doubts, operations, recognition_jobs
+from platform_app import automatic_foods, conversion_suggestions, import_doubts, operations, recognition_jobs
 from platform_app.capture import check_secrets, extract
 from platform_app.database import one, read_transaction
 from platform_app.image_copy import ImageRefused, sanitize
@@ -223,7 +223,7 @@ def _with_answers(row, payload):
                           lambda found: import_doubts.shown(found, draft, draft), known=row["state"] == "review")
 
 
-def approve(engine, actor, source_id, payload):
+def approve(engine, actor, source_id, payload, provider):
     """Save the transcript as one recipe and pin image, text version and revision to each other.
 
     With `doubts` it saves what the person made of the text. The transcript stays as it was.
@@ -260,6 +260,7 @@ def approve(engine, actor, source_id, payload):
                 recipe=recipe_id, revision=revision_id, version=row["version"], rules=parsed["rules"], id=source_id)
             recognition_jobs.stop(connection, row)
             observe(connection, actor, payload.operation_id, "approved", source_id, recipe_id, revision_id)
+            conversion_suggestions.start(connection, actor, payload.operation_id, recipe_id, provider)
         elif recipe_id is None:
             raise _changed(row, "The recipe from this image was permanently removed.")
         elif recipe and not same_recipe(connection, recipe_id, normalize(Document.model_validate(recipe), None)):
@@ -336,7 +337,7 @@ def install(app, authenticate, engine, provider, worker_status):
 
     @app.post("/api/image-sources/{source_id}/approve")
     def approve_image(source_id: str, payload: Approval, actor=Depends(authenticate)):
-        return approve(engine, actor, source_id, payload)
+        return approve(engine, actor, source_id, payload, provider)
 
     @app.delete("/api/image-sources/{source_id}")
     def remove_image(source_id: str, payload: Versioned, actor=Depends(authenticate)):

@@ -495,7 +495,7 @@ def test_approval_races(bench):
     assert approve(bench.alice, queued, 2, key="a1").status_code == 200
     assert bench.view(queued)["recognition"]["state"] == "cancelled"
     bench.tick()
-    assert bench.queue.requests == []
+    assert [body["task"] for body in bench.queue.submissions] == ["graph-conversion"]  # Its diagram (B05).
 
     bench.ask(sent)
     bench.submit()
@@ -935,7 +935,7 @@ def test_approval_and_conversion_after_acceptance(bench):
     first = approve(bench.alice, source, 2, key="one").json()
     assert approve(bench.alice, source, 2, key="one").json() == first
     assert approve(bench.alice, source, 2, key="two").json() == {**first, "unmatched_food_count": 0}
-    assert [bench.count(table) for table in ("recipes", "revisions", "conversions")] == [1, 1, 0]
+    assert [bench.count(table) for table in ("recipes", "revisions", "conversions")] == [1, 1, 1]
     recipe = bench.alice.get("/api/recipes/" + first["recipe_id"]).json()
     document = recipe["document"]
     assert [line["text"] for line in document["ingredients"]] == ["½ cup sugar", "[unreadable] cup milk"]
@@ -946,7 +946,7 @@ def test_approval_and_conversion_after_acceptance(bench):
     provenance = opened.json()["provenance"]
     assert (provenance["approved_revision"], provenance["transcript_version"], provenance["source_image_id"]) == (
         first["revision_id"], 2, source["id"])
-    assert [job["task"] for job in bench.jobs()] == ["image-recognition"]
+    assert [job["task"] for job in bench.jobs()] == ["image-recognition", "graph-conversion"]  # The second is B05's.
 
 
 def test_observations(bench):

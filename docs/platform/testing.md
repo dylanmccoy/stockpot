@@ -32,6 +32,7 @@ in `frontend/src/platform`. Signed-in journeys live in `frontend/platform-e2e`.
 - A temporary failure trigger makes a file incompatible. Drop it before a backup or restart.
 - `PLATFORM_TEST_PROVIDER=off` starts the [browser server](../../backend/tests/platform_browser_server.py)
   with no provider or worker.
+- The browser server makes a [suggested diagram](tickets/B05.md#for-later-tickets) only for an import with “Suggested” in its title.
 - [later_build.py](../../backend/tests/later_build.py) turns a test or a process into a build with a later schema version.
 - For a test-only table, `monkeypatch.setattr(database, "FEATURES", (*database.FEATURES, Feature(…)))`.
   See [F03](../../backend/tests/test_platform_f03.py). `populate` there saves one household
