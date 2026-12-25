@@ -16,6 +16,7 @@ import {
   takenBack,
   toOtherList,
   untouched,
+  withCarried,
   without,
   type Draft,
   type Field,
@@ -559,9 +560,63 @@ test("edits moved onto a newer version keep the answers that still count", () =>
       at === 1 ? { ...line, id: null } : line,
     ),
   };
-  const next = movedOnto(added, latest, doc);
+  const next = movedOnto(added, latest, doc, start.document);
   expect(next.answers).toEqual({ milk: "add" });
   expect(next.document.ingredients[1].id).toBe(addedFor(MILK));
+});
+
+test("an open doubt goes along with a line that the newer version lacks", () => {
+  const from = untouched(view);
+  const at = from.document.ingredients.findIndex(
+    ({ id }) => id === FLOUR.line_id,
+  );
+  const without = from.document.ingredients.filter((_, i) => i !== at);
+  const latest = imported({
+    document: { ...from.document, ingredients: without },
+    doubts: [MILK],
+  });
+  const lacking = {
+    ...from.document,
+    ingredients: from.document.ingredients.map((line, i) =>
+      i === at ? { ...line, id: null } : line,
+    ),
+  };
+  const next = movedOnto(from, latest, lacking, from.document);
+  const all = withCarried(latest, next);
+  const mine = all.doubts.find(({ id }) => id === FLOUR.id)!;
+  expect(next.document.ingredients[at]).toMatchObject({
+    id: mine.line_id,
+    unresolved: true,
+  });
+  expect(stillOpen(next, all, null).doubts).toEqual([MILK, mine]);
+  // The server is not told of a doubt that it does not have.
+  expect(answersToSend(next, latest, [MILK])).toHaveLength(1);
+  const kept = answered(next, mine, "keep", all);
+  expect(kept.document.ingredients[at].unresolved).toBe(false);
+  expect(stillOpen(kept, all, null).doubts).toEqual([MILK]);
+
+  // Moved once more, onto a version that still lacks it and one that has it again.
+  const again = movedOnto(next, latest, lacking, from.document);
+  expect(withCarried(latest, again).doubts).toHaveLength(2);
+  const back = imported({
+    document: { ...from.document, ingredients: next.document.ingredients },
+    doubts: [MILK],
+  });
+  const home = movedOnto(next, back, next.document, from.document);
+  expect(withCarried(back, home).doubts).toEqual([MILK]);
+  expect(home.document.ingredients[at].unresolved).toBe(false);
+
+  // An answer or other words settled it before.
+  for (const settled of [
+    answered(from, FLOUR, "keep", view),
+    { ...from, document: { ...dal, ingredients: without } },
+  ]) {
+    const { doubts } = withCarried(
+      latest,
+      movedOnto(settled, latest, settled.document, from.document),
+    );
+    expect(doubts).toEqual([MILK]);
+  }
 });
 
 test("an open box goes along to a newer version", () => {
@@ -581,7 +636,12 @@ test("an open box goes along to a newer version", () => {
   };
   const latest = imported({ draft_id: "two", document: newer });
   const after = (at: string, text: string, section = "") =>
-    movedOnto({ ...from, box: { at, text, section } }, latest, newer);
+    movedOnto(
+      { ...from, box: { at, text, section } },
+      latest,
+      newer,
+      from.document,
+    );
   // Only opened, so it shows what is there now.
   expect(after("title", "Coconut dal").box?.text).toBe("Red dal");
   expect(after("title", "Dal").box?.text).toBe("Dal");

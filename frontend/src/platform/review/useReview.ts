@@ -30,6 +30,7 @@ import {
   stillOpen,
   takenBack,
   untouched,
+  withCarried,
   type Change,
   type Draft,
   type Import,
@@ -71,7 +72,7 @@ export function useReview(first: Import) {
     },
     adopt: (draft, sent, saved) =>
       carried(
-        draft,
+        { ...draft, asked: saved.asked },
         adoptIdentities(draft.document, sent.document, saved.document),
       ),
     merge: (draft, latest, base) =>
@@ -83,6 +84,7 @@ export function useReview(first: Import) {
           latest.document,
           base.document,
         ),
+        base.document,
       ),
     send: (save, item) => asks.save(write, save, item),
     // What was opened or called fine is no edit.
@@ -127,7 +129,11 @@ export function useReview(first: Import) {
   const record = edit.record ?? first;
   const newest = edit.latest ?? record;
   const closed = newest.state !== "review";
-  const view = fresh?.draft_id === edit.revision ? fresh : record;
+  const served = fresh?.draft_id === edit.revision ? fresh : record;
+  const view = useMemo(
+    () => (edit.value ? withCarried(served, edit.value) : served),
+    [served, edit.value],
+  );
 
   // Ahead of the render, so that two changes in one turn build on each other.
   const latest = useRef(edit.value);
@@ -198,8 +204,8 @@ export function useReview(first: Import) {
   // What the server says of the document as it is now.
   const doc = edit.value?.document;
   const changed = useMemo(
-    () => !!doc && !sameValue(doc, withFacts(view.document)),
-    [doc, view.document],
+    () => !!doc && !sameValue(doc, withFacts(served.document)),
+    [doc, served.document],
   );
   const [now, setNow] = useState<Now | null>(null);
   const said = useRef<{ about: string; now: Now } | null>(null);
@@ -224,7 +230,7 @@ export function useReview(first: Import) {
       return;
     }
     let current = true;
-    ask(view, doc).then(
+    ask(served, doc).then(
       (reply) => current && reply && setNow(reply),
       // The reasons stay. A page without a connection says so itself.
       () => undefined,
@@ -232,7 +238,7 @@ export function useReview(first: Import) {
     return () => {
       current = false;
     };
-  }, [asking, doc, view, ask]);
+  }, [asking, doc, served, ask]);
 
   const found = useMemo(
     () =>
@@ -257,7 +263,7 @@ export function useReview(first: Import) {
       if (!draft || unread()) return;
       const settled = closeBox(draft);
       const same = sameValue(settled.document, withFacts(view.document));
-      const heard = same ? null : await ask(view, settled.document);
+      const heard = same ? null : await ask(served, settled.document);
       // The page was left.
       if (!same && !heard) return;
       const { reasons } = stillOpen(settled, view, heard);
@@ -343,13 +349,13 @@ export function useReview(first: Import) {
       const closed = closeBox(draft);
       let heard: Now | null = null;
       if (!sameValue(closed.document, withFacts(view.document))) {
-        heard = await ask(view, closed.document).catch(() => UNHEARD);
+        heard = await ask(served, closed.document).catch(() => UNHEARD);
         // The page was left.
         if (!heard) return null;
       }
       if (latest.current !== draft) continue;
       const { doubts } = stillOpen(closed, view, heard);
-      return { ...closed, sent: answersToSend(closed, view, doubts) };
+      return { ...closed, sent: answersToSend(closed, served, doubts) };
     }
   }
 

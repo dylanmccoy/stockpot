@@ -29,6 +29,8 @@ export function useImage(first: Saved) {
   const [saved, setSaved] = useState(first);
   /** Which of the buttons is at work. */
   const [doing, setDoing] = useState("");
+  /** Another text was saved after the one that the last reply confirms. */
+  const theirs = useRef<Saved | null>(null);
   /** A request was made, and how it is doing could not be loaded yet. */
   const [behind, setBehind] = useState(false);
 
@@ -46,7 +48,14 @@ export function useImage(first: Saved) {
         { operation_id: key, version: parseInt(revision), text: value },
       );
       // Without the recipe of the text nothing can be shown. Until it is here, the same press sends the same.
-      return done && readSaved(read, id);
+      const next = done && (await readSaved(read, id));
+      if (!next || next.transcript.version === done.version) return next;
+      theirs.current = next;
+      const { version } = done;
+      return {
+        source: { ...next.source, state: "review", version },
+        transcript: { ...next.transcript, version, text: value },
+      };
     },
   });
   const { open, close, keep, start, review } = draft;
@@ -129,11 +138,21 @@ export function useImage(first: Saved) {
   const saveText = (onDone: () => void) =>
     act("use", async () => {
       if (draft.changed || draft.unconfirmed) {
-        let outcome = await draft.save().catch(settle);
+        const save = async () => {
+          theirs.current = null;
+          const outcome = await draft.save().catch(settle);
+          const other = theirs.current as Saved | null;
+          if (!outcome || !other) return outcome;
+          // Another device wrote over it since.
+          setSaved(other);
+          review(other);
+          throw new Error(REFUSED.transcript_changed);
+        };
+        let outcome = await save();
         if (outcome?.edited) {
           // Only an earlier save of this same text came first, so the rest can follow it.
           keep();
-          outcome = await draft.save().catch(settle);
+          outcome = await save();
         }
         if (!outcome) return;
         setSaved(outcome.saved);

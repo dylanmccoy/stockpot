@@ -473,6 +473,39 @@ test.each([
   },
 );
 
+test.each([
+  ["", "press"],
+  ["!", "press"],
+  ["", "reload"],
+  ["!", "reload"],
+])(
+  "a lost save that another device wrote over since · %#",
+  async (more, how) => {
+    const server = keeps(true);
+    const { calls, user, unmount } = visit(server.routes);
+    await user.type(await openText(), " one");
+    await press("Use this text");
+    await screen.findByRole("alert");
+    server.put("Pancakes theirs");
+    if (more) await user.type(await box(), more);
+    if (how === "reload") {
+      unmount();
+      visit(server.routes);
+    } else await press("Use this text");
+    await waitFor(() => expect(elsewhere()).toBeVisible());
+    expect(elsewhere()!.parentElement).toHaveTextContent("Pancakes theirs");
+    expect(await box()).toHaveValue("Pancakes one" + more);
+    expect(server.text()).toEqual([4, "Pancakes theirs"]);
+    expect(new Set(sent(calls, KEEP).map(({ body }) => body.text)).size).toBe(
+      1,
+    );
+    await press("Keep my text");
+    await press("Use this text");
+    expect(await title("Pancakes one" + more)).toBeVisible();
+    expect(server.text()).toEqual([5, "Pancakes one" + more]);
+  },
+);
+
 test("a reload after a lost save has nothing to choose", async () => {
   const server = keeps(true);
   const first = visit(server.routes);

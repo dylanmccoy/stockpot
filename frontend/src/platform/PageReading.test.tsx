@@ -365,6 +365,18 @@ test("a reading that ends while someone types", async () => {
   expect(empty).toHaveFocus();
   second.unmount();
 
+  // Nor does it take away a question that is open.
+  const third = visit({
+    [ONE]: inTurn(waiting, ours({ recognition: read() })),
+  });
+  await box();
+  await press("Reject");
+  await later();
+  expect(screen.getByRole("dialog")).toBeVisible();
+  await press("Keep it");
+  expect(await screen.findByText(LOOK)).toBeVisible();
+  third.unmount();
+
   visit({ [ONE]: inTurn(waiting, ours({ recognition: read() })) });
   await box();
   await later();
@@ -628,6 +640,8 @@ test("reading it again says what goes and what stays", async () => {
   const { calls } = visit({
     [ONE]: inTurn(
       ours({ recognition: read() }),
+      // “Look at it” asks what is there now.
+      ours({ recognition: read() }),
       ours({
         recognition: recognition("queued", { job_id: "k" }),
         local: running,
@@ -666,6 +680,26 @@ test("a reading that nobody used", async () => {
   expect(await screen.findByText(LOOK)).toBeVisible();
   expect(button("Save recipe")).toBeVisible();
   expect(sent(calls, ACCEPT)).toEqual([]);
+});
+
+test("coming back from the reading shows the newest text", async () => {
+  let text = words("Typed text");
+  visit({
+    [ONE]: () => ours({ recognition: read(), version: text.version }),
+    [TEXT]: () => text,
+    [APPROVE]: refuse(409, { code: "transcript_changed", message: "Changed." }),
+  });
+  await title("Typed text");
+  text = words("Their text", 3);
+  await press("Save recipe");
+  await title("Their text");
+  await press("Look at it");
+  await opened();
+  expect(
+    screen.getByRole("region", { name: "The saved text" }),
+  ).toHaveTextContent("Their text");
+  await press("Back to the recipe");
+  await title("Their text");
 });
 
 test("a saved image tells of its reading only in dev mode", async () => {

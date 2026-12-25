@@ -232,6 +232,20 @@ test("the text changes under the edits", async ({ page }) => {
   ]);
   expect(await textOf(page, id)).toContain("1 egg");
 
+  // A line that the new text words otherwise was never checked.
+  await open(page);
+  await correctLine(page, /^Edit 1 lb chicken/, "1 lb chicken thighs");
+  await button(page, "Change the text").click();
+  await box(page).fill(TEXT.replace("2 cups", "3 cups"));
+  await button(page, "Use this text").click();
+  await button(page, "Keep my edits").click();
+  await expect(button(page, "Keep it: 2 cups flour")).toBeVisible();
+  expect((await saved(page)).ingredients).toEqual([
+    "2 cups flour ?",
+    "1 lb chicken thighs",
+    "Salt and pepper, to taste ?",
+  ]);
+
   // Without an edit there is nothing to choose.
   await open(page);
   await button(page, "Change the text").click();
@@ -440,10 +454,11 @@ for (const [name, viewport, size] of [
     await looks();
     await button(page, "Show original").first().click();
     await expect(page.getByText("Not in the recipe")).toBeVisible();
-    // Lines that the panel cuts off lie over nothing that axe can tell.
-    await page
-      .locator("[data-original]")
-      .evaluate((node) => node.scrollTo(0, node.scrollHeight));
+    // Axe cannot tell the background of lines that the panel beside the recipe cuts off.
+    if (viewport === SCREENS.desktop)
+      await page
+        .locator("[data-original]")
+        .evaluate((node) => node.scrollTo(0, node.scrollHeight));
     await looks();
     if (viewport === SCREENS.phone) await page.keyboard.press("Escape");
     else await button(page, "Close the original").click();

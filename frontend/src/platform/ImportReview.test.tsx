@@ -1720,6 +1720,33 @@ test("a new text takes that place after a reload too", async () => {
   expect(screen.queryByText("Your edits")).toBeNull();
 });
 
+test("an open doubt stays with a line that the new text lacks", async () => {
+  const { calls, change } = changes();
+  await ready();
+  await edit(/^Edit step 1/, "Brown it.");
+  change();
+  await press("Save recipe");
+  await screen.findByText("Your edits");
+  await press("Keep my edits");
+  expect(count("2 things")).toBeVisible();
+  expect(
+    screen.getByText("2 ingredients you leave open are saved as not sure."),
+  ).toBeVisible();
+  await press("Keep as one: Salt and pepper, to taste");
+  await press("Save recipe");
+  await waitFor(() => expect(sent(calls, APPROVE)).toHaveLength(2));
+  const { document, doubts } = sent(calls, APPROVE)[1].body as {
+    document: Import["document"];
+    doubts: unknown;
+  };
+  expect(document.ingredients.map(({ unresolved }) => !!unresolved)).toEqual([
+    true,
+    false,
+    false,
+  ]);
+  expect(doubts).toEqual([]);
+});
+
 test("a new text stands beside an answer", async () => {
   const { change } = changes();
   await ready();

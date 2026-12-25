@@ -138,6 +138,8 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
     if (seen.current === job) return;
     seen.current = job;
     if (!job || view !== "text" || typing) return;
+    // An open question, such as whether to reject the image, would go with this view.
+    if (document.querySelector("[role=dialog]")) return;
     if (document.activeElement !== box.current) show("reading");
   }, [job, view, typing, show]);
 
@@ -188,6 +190,13 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
     page.setError("");
     show("reading");
   };
+
+  /** The recipe can know of a newer text than this page, which coming back would then undo. */
+  const leaveRecipe = (next: "text" | "reading") =>
+    void page.act("open", async () => {
+      await look().catch(page.settle);
+      show(next);
+    });
 
   function cancel() {
     const mine = draft.value!;
@@ -255,7 +264,7 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
               <>
                 {page.error && <Problem>{page.error}</Problem>}
                 {!review.closed && reading && (
-                  <FinishedReading onLook={lookAtIt} />
+                  <FinishedReading onLook={() => leaveRecipe("reading")} />
                 )}
                 {typing && (
                   <UnusedText
@@ -266,11 +275,7 @@ export function OneImage({ first, image }: { first: Saved; image: Blob }) {
               </>
             ),
             // Someone else can have saved another text since.
-            onChangeText: () =>
-              void page.act("open", async () => {
-                await look().catch(page.settle);
-                show("text");
-              }),
+            onChangeText: () => leaveRecipe("text"),
             reject: (review: Review) =>
               reject(review.newest.draft_id, review.look, review.closed),
             tools: (review: Review) => tools(review.newest.recipe_id),

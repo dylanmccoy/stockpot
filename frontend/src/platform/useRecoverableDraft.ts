@@ -202,9 +202,15 @@ export function useRecoverableDraft<Saved, Value>(
       !sameValue(part(prepared(now.current!)), part(sent)) &&
       !sameValue(adopted(saved, sent), of().value(saved));
 
+    /** Whether a save would keep the same of the draft as of `value`. */
+    const keepsSame = (draft: Open, value: Value) => {
+      const all = (each: Value) =>
+        of().kept ? part(prepared({ ...draft, value: each })) : each;
+      return sameValue(all(draft.value), all(value));
+    };
     /** Whether the draft already reads as `record` does, so there is nothing to choose. */
     const says = (record: Saved) =>
-      sameValue(now.current?.value, of().value(record));
+      !!now.current && keepsSame(now.current, of().value(record));
 
     /** Settles a save whose reply was lost, when the record has moved since. */
     async function confirm(draft: Open, pending: PendingSave<Value>) {
@@ -244,7 +250,11 @@ export function useRecoverableDraft<Saved, Value>(
       const known = kept && value !== undefined && base !== undefined;
       const moved = !!kept && kept.revision !== draft.revision;
       // The record caught up with the copy, so there is nothing left to choose.
-      const done = moved && !pending && sameValue(value, draft.value);
+      const done =
+        moved &&
+        !pending &&
+        known &&
+        keepsSame({ ...draft, value }, draft.value);
       if (!known || done) {
         if (done) removePrivateDraft(draft.scope, kept.revision);
         set(draft);
