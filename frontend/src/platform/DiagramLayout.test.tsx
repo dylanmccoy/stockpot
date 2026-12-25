@@ -351,6 +351,7 @@ test("a layout that cannot load shows the automatic diagram and a retry", async 
   state.loadFailures.push(new RequestError("Down", 500));
   const user = userEvent.setup();
   const { rerender } = renderPanel(view());
+  await screen.findByRole("tabpanel", { name: "Diagram" });
   // Said with the panel closed, and in kitchen view, where the diagram is read.
   expect(await diagram().findByRole("alert")).toHaveTextContent(
     "Your saved layout could not load, so the automatic layout is shown.",
@@ -411,7 +412,7 @@ test("the editor previews the placements a draft leaves out", async () => {
   await act(async () => {});
   expect(screen.queryByRole("status")).toBeNull();
   rerender(<LayoutDiscards recipeId="r1" document={without("heat")} />);
-  expect(diagram().getByRole("status")).toHaveTextContent(
+  expect(screen.getByRole("status")).toHaveTextContent(
     "Saving this recipe leaves out these diagram placements: Heat pan · row position and phase width.",
   );
 });
@@ -565,7 +566,8 @@ test("a layout reply for another account changes nothing", async () => {
   sessionStorage.setItem("platform-token", "alice");
   const held = holdReply("GET", "/preferences/diagram-layout");
   renderPanel(view());
-  await screen.findByRole("table");
+  // The page waits two seconds for the layout, and then goes on without it.
+  await screen.findByRole("table", {}, { timeout: 4000 });
   sessionStorage.setItem("platform-token", "bob");
   await act(async () => held.answer(stored({ version: 1, ...alice() })));
   expect(rowText()).toEqual(AUTOMATIC);

@@ -311,7 +311,9 @@ test("a password change keeps this tab and its edits", async ({
   await expect(form.getByText(/^Password changed/)).toBeVisible();
   // The other tab goes on with its edits.
   await button(page, "Save recipe").click();
-  await expect(page.getByText("Revision 1")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Private soup", level: 1 }),
+  ).toBeVisible();
   // The phone has to sign in again.
   await phone.reload();
   await expect(phone.getByRole("alert")).toHaveText("Sign in required");

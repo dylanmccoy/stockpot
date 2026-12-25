@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * Wait until a recipe page that was just opened stops moving.
@@ -26,11 +26,16 @@ export async function recipeLoaded(page: Page) {
 }
 
 /** Opens everything about one ingredient line of a recipe, such as its food and other units. */
-export async function openLine(page: Page, text: string) {
-  await page
-    .getByRole("region", { name: "Ingredients" })
-    .getByRole("button", { name: text })
-    .click();
+export async function openLine(
+  page: Page,
+  text: string,
+  press = (control: Locator) => control.click(),
+) {
+  await press(
+    page
+      .getByRole("region", { name: "Ingredients" })
+      .getByRole("button", { name: text }),
+  );
   const sheet = page.getByRole("dialog", { name: text });
   await expect(sheet).toBeVisible();
   return sheet;

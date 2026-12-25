@@ -13,24 +13,26 @@ export function Band({
   titleRef?: Ref<HTMLHeadingElement>;
   /** A drawing or a photo. Without `alt` text only if the title says the same. */
   picture?: ReactNode;
-  /** The picture is a drawing. On a phone it is small and leaves by the corner, above the title. */
+  /** The picture is a drawing. On a phone it leaves by the corner, beside the title. */
   drawn?: boolean;
   children?: ReactNode;
 }) {
   return (
     <header data-ui className="border-b border-line bg-band">
-      <div className="mx-auto max-w-page md:flex md:items-stretch md:justify-between md:gap-6 md:px-6">
+      <div className="mx-auto relative max-w-page md:flex md:items-stretch md:justify-between md:gap-6 md:px-6">
         {picture && (
           <div
             className={
               "overflow-hidden md:order-2 md:h-auto md:max-h-72 md:w-96 md:flex-none " +
-              (drawn ? "max-md:h-32" : "h-52")
+              (drawn
+                ? "max-md:pointer-events-none max-md:absolute max-md:inset-x-0 max-md:top-0 max-md:h-44"
+                : "h-52")
             }
           >
             <div
               className={
                 drawn
-                  ? "max-md:-mt-9 max-md:-mr-6 max-md:ml-auto max-md:w-44"
+                  ? "max-md:-mt-11 max-md:-mr-14 max-md:ml-auto max-md:w-55"
                   : "h-full"
               }
             >
@@ -40,8 +42,8 @@ export function Band({
         )}
         <div
           className={
-            "grid flex-1 gap-3 px-4 pb-5 md:px-0 md:pt-7 md:pb-7 " +
-            (picture && drawn ? "" : "pt-5 ") +
+            "relative grid flex-1 gap-3 px-4 pb-5 md:px-0 md:pt-7 md:pb-7 " +
+            (picture && drawn ? "pt-27 " : "pt-5 ") +
             // Without a picture, what to do sits beside the name on a desktop.
             (picture
               ? "content-start"
@@ -53,7 +55,11 @@ export function Band({
             tabIndex={titleRef ? -1 : undefined}
             className={
               "leading-title font-heavy tracking-title text-balance " +
-              (picture ? "text-hero" : "text-title")
+              (picture ? "text-hero" : "text-title") +
+              // Its first line leaves room for the drawing, and the others go below it.
+              (picture && drawn
+                ? " max-md:before:float-right max-md:before:h-9 max-md:before:w-34 max-md:before:content-['']"
+                : "")
             }
           >
             {title}

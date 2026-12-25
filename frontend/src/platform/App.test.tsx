@@ -5,6 +5,7 @@ import { App } from "./App";
 import { carbonara } from "./connections.fixture";
 import { pancakes } from "./placements.fixture";
 import type { Document } from "./api";
+import { summaryOf } from "./recipePage.fixture";
 import { listed } from "./recipes.fixture";
 import {
   ALWAYS,
@@ -45,7 +46,9 @@ function stubFetch(answer: (url: string, init: RequestInit) => unknown) {
   const apart = (url: string, method = "GET") =>
     url.includes("/preferences/diagram-layout")
       ? layout
-      : ALWAYS[method + " " + url.replace(/^\/api/, "")];
+      : url.includes("/recipe-summaries/")
+        ? summaryOf()
+        : ALWAYS[method + " " + url.replace(/^\/api/, "")];
   vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
     const body = apart(url, init?.method);
     return body
@@ -741,6 +744,7 @@ test("kitchen view opens and closes while another request is unanswered", async 
       if (url === "/api/recipes") return json({ recipes: [listed(recipe)] });
       if (url === "/api/recipes/r1") return json(recipe);
       if (url === "/api/cook-sessions") return new Promise(() => {});
+      if (url.includes("/recipe-summaries/")) return json(summaryOf());
       if (url.includes("kitchen-view"))
         return json({
           version: 0,
@@ -874,6 +878,8 @@ test("leaving the recipe with Back ends kitchen view", async () => {
       if (url === "/api/recipes")
         return Promise.resolve(json({ recipes: [listed(recipe)] }));
       if (url === "/api/recipes/r1") return Promise.resolve(json(recipe));
+      if (url.includes("/recipe-summaries/"))
+        return Promise.resolve(json(summaryOf()));
       if (url.includes("kitchen-view"))
         return Promise.resolve(
           json({

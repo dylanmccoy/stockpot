@@ -1,55 +1,10 @@
 import type { ReactNode } from "react";
-import type { Line, Recipe, StepDetails } from "../api";
-import { Tag } from "../parts/Tag";
+import type { Recipe, StepDetails } from "../api";
 import { planChanges } from "../planNotes";
 import type { CookPlanView } from "./planView";
 import { Grouped } from "./Grouped";
-import { stepWords, type StepTime } from "./stepWords";
-import { PlanNote, Words } from "./Words";
-
-/**
- * The words of one step for the servings on the page. U10 passes `time` to make each written time
- * a button. `changes` is what `planChanges` says, and `takes` the ingredient lines that the step
- * uses.
- */
-export function StepText({
-  step,
-  details,
-  scale,
-  changes,
-  takes = [],
-  time,
-}: {
-  step: Line;
-  details: StepDetails | undefined;
-  scale: string;
-  changes?: ReturnType<typeof planChanges>;
-  takes?: string[];
-  time?: (time: StepTime, words: string) => ReactNode;
-}) {
-  const changed = takes.filter((id) => changes?.has(id));
-  return (
-    <>
-      <Words
-        parts={stepWords(step, details, scale, (id) => !!changes?.has(id))}
-        time={time}
-      />
-      {step.optional && (
-        <>
-          {" "}
-          <Tag>Optional</Tag>
-        </>
-      )}
-      {changed.flatMap((id) =>
-        changes!.get(id)!.map(({ inStep }) => (
-          <span key={id + inStep} className="block">
-            <PlanNote>{inStep}</PlanNote>
-          </span>
-        )),
-      )}
-    </>
-  );
-}
+import type { StepTime } from "./stepWords";
+import { StepText } from "./StepText";
 
 /** The ingredient lines that a step takes, as the server and the diagram say. */
 export function takenBy(
@@ -73,7 +28,7 @@ export function takenBy(
   ];
 }
 
-/** Every step, numbered. */
+/** Every step, with its number in the whole recipe. */
 export function Steps({
   recipe: { document },
   steps,
@@ -100,7 +55,7 @@ export function Steps({
         groups={document.instruction_groups}
         list={(lines) => (
           <ol className="grid gap-3 text-lg">
-            {lines.map((step, i) => {
+            {lines.map((step) => {
               const details = steps?.find((each) => each.step_id === step.id);
               return (
                 <li key={step.id} className="flex gap-3">
@@ -108,7 +63,7 @@ export function Steps({
                     aria-hidden="true"
                     className="grid size-8 flex-none place-items-center rounded-round bg-band text-base font-bold"
                   >
-                    {i + 1}
+                    {document.steps.indexOf(step) + 1}
                   </span>
                   <div className="flex-1">
                     <StepText

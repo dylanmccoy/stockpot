@@ -168,7 +168,9 @@ test("a scaled plan without an amount for a link says so", async () => {
   // Past the path limit the server lists no use at all.
   saved = plan({ uses: [] });
   renderPanel(page());
-  expect(await linked().findAllByText(/^Amount unresolved of/)).toHaveLength(2);
+  expect(await linked().findAllByText(/ of .* \(not scaled\)$/)).toHaveLength(
+    2,
+  );
 });
 
 /**
@@ -540,12 +542,12 @@ test("a line nobody read keeps the yield from scaling", async () => {
   const recipe = porridge(false);
   saved = porridgePlan(recipe, "2", DOUBLED, {}, null);
   // Added after the plan, since the server leaves a line it cannot read out of it.
-  recipe.document.ingredients.push({ id: "x", text: "a little of this" });
+  recipe.document.ingredients.push({ id: "x", text: "2 glugs of this" });
   renderPanel(page({ recipe }));
-  await openDiagram();
-  expect(
-    screen.getByText("Plan: Not scaled, amount not recognised"),
-  ).toBeVisible();
+  await pageOpened();
+  expect(screen.getByRole("button", { name: /glugs/ })).toHaveTextContent(
+    "2 glugs of this (not scaled)",
+  );
   expect((await yields())[0]).toBe("Makes Porridge — 500 g" + kept("2"));
 });
 
@@ -671,6 +673,7 @@ test("actions follow a preview at once, and never a plan for an earlier revision
   const lines = written(recipe);
   saved = { ...porridgePlan(recipe, "2", DOUBLED), revision_id: "rev0" };
   const view = renderPanel(page({ recipe }));
+  await openDiagram();
   await screen.findByText(/^Your saved plan is for an earlier revision/);
   expect(inputs()).toEqual(lines);
   expect((await yields())[0]).toBe("Makes Porridge — 500 g");

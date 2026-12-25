@@ -73,7 +73,7 @@ function Servings({
 
 /**
  * What the servings on the page have to do with the cook's plan and with what was asked for. It
- * keeps its line while it has nothing to say, because it often comes after the page.
+ * stands beside the tabs, so that it moves nothing when it comes after the page.
  */
 function About({
   recipe,
@@ -87,7 +87,7 @@ function About({
   const say = (scale: string) => servingsText(scale, servings);
   if (failed)
     return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex basis-full flex-wrap items-center gap-x-3 gap-y-1">
         <Problem>
           The amounts for {say(failed.scale)} could not be worked out. They are
           still for {say(shown.scale)}.
@@ -96,7 +96,13 @@ function About({
       </div>
     );
   return (
-    <p role="status" className="-my-1 min-h-6 text-sm">
+    <p
+      role="status"
+      className={
+        "flex-1 text-sm leading-snug " +
+        (plan.stale && !waiting ? "basis-full" : "basis-32")
+      }
+    >
       {waiting ? (
         `Amounts are still for ${say(shown.scale)}`
       ) : plan.stale ? (
@@ -170,8 +176,10 @@ export function PageBand({
           <Servings recipe={recipe} amounts={amounts} />
           {!kitchen && menu}
         </div>
-        <About recipe={recipe} amounts={amounts} />
-        {views}
+        <div className="flex flex-wrap items-center gap-3">
+          {views}
+          <About recipe={recipe} amounts={amounts} />
+        </div>
       </div>
     </Band>
   );

@@ -1,5 +1,5 @@
 import { expect, type Locator } from "@playwright/test";
-import { test, openLibrary } from "./fixtures";
+import { devMode, test, openLibrary } from "./fixtures";
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
@@ -14,6 +14,7 @@ test("scoped evidence, package conversion and usable yield survive reload", asyn
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),
@@ -106,6 +107,7 @@ test("edit an equivalent, save and reopen the converted amount", async ({
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await expect(page.getByRole("button", { name: "New recipe" })).toBeVisible();
   const token = await page.evaluate(() =>
     sessionStorage.getItem("platform-token"),

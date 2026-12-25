@@ -503,7 +503,7 @@ test("the reader's selection stays intact until a conflicting save has refreshed
   isShown("Diagram");
 });
 
-test("both reader formats retain the plan's estimated amount cue", async () => {
+test("the diagram keeps the plan's estimated amount cue, and the list the recipe's own amount", async () => {
   const estimated = plan();
   estimated.requirements![0] = {
     ...estimated.requirements![0],
@@ -511,7 +511,7 @@ test("both reader formats retain the plan's estimated amount cue", async () => {
   };
   mockServer({ plan: estimated });
   show();
-  await readsAs("about 250 g flour");
+  await readsAs("250 g flour");
   await userEvent.click(tab("Diagram"));
   expect(screen.getByRole("rowheader")).toHaveTextContent(
     "Plan: Approximately 250 g flour",
@@ -1386,14 +1386,13 @@ test("an earlier plan, hidden links and an archived recipe", async () => {
   expect(
     await screen.findByText(/plan is for an earlier revision/),
   ).toBeVisible();
-  // As written: stock is not asked, so it cannot pick another food.
-  expect(screen.getByRole("article", { name: "Layer" })).toBeVisible();
-  expect(screen.getByText(/need a cooking plan for this/)).toBeVisible();
+  // As written: every food is pinned, so stock cannot pick another one.
+  expect(await screen.findByRole("article", { name: "Layer" })).toBeVisible();
   expect(screen.queryByText(/^Plan:|Amounts for scale/)).toBeNull();
-  expect(
-    screen.queryByRole("button", { name: "Show linked recipes" }),
-  ).toBeNull();
-  expect(asked).toHaveLength(0);
+  expect(asked).toHaveLength(1);
+  expect(asked[0].dishes[0].factor).toBe("1");
+  for (const choice of Object.values(asked[0].dishes[0].selections as object))
+    expect(choice).toMatchObject({ explicit: true, included: true });
   earlier.unmount();
 
   mockLinked({}, (body) =>
@@ -1457,7 +1456,7 @@ test("linked recipes that cannot be worked out leave the recipe's own diagram", 
   expect(screen.getByRole("article", { name: "Layer" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Try again" }));
   await waitFor(() =>
-    expect(screen.getByRole("alert")).toHaveTextContent("are not drawn"),
+    expect(screen.getByRole("alert")).toHaveTextContent("are not shown"),
   );
   await user.click(screen.getByRole("button", { name: "Try again" }));
   await stir();

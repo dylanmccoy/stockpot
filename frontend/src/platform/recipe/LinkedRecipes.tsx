@@ -90,6 +90,7 @@ export function LinkedRecipes({
                   ? amountNeeded(need)
                   : `${typedAmount(use.amount, use.unit)} ${use.unit}`}{" "}
                 of {use.label}
+                {!need && !sameScale(shown.scale, "1") && " (not scaled)"}
               </h3>
               {marks([use.id], null).map((mark) => (
                 <Mark key={mark}>{mark}</Mark>

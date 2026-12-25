@@ -9,7 +9,7 @@ import {
 import { apiUrl } from "./api-url";
 import { pressEnter } from "./keyboard";
 import { recipeLoaded } from "./loaded";
-import { openLibrary } from "./fixtures";
+import { devMode, openLibrary } from "./fixtures";
 
 const shots = process.env.E02A2_SHOTS;
 
@@ -167,6 +167,7 @@ async function signUp(page: Page, name: string) {
   await page.getByLabel("Password").fill("password123");
   await page.getByLabel("Registration code").fill("p01-fixture");
   await pressEnter(page.getByRole("button", { name: "Register" }));
+  await devMode(page);
   await expect(page.getByRole("button", { name: "New recipe" })).toBeEnabled();
   return page.evaluate(() => sessionStorage.getItem("platform-token"));
 }
